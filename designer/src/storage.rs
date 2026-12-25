@@ -30,7 +30,6 @@ struct Change<'a> {
 }
 
 pub struct Snapshot {
-    #[cfg(test)]
     source_meta: std::fs::Metadata,
     source: PathBuf,
     #[cfg(unix)]
@@ -112,7 +111,6 @@ impl Snapshot {
         };
         Ok(Self {
             source: source.to_owned(),
-            #[cfg(test)]
             source_meta: meta,
             #[cfg(unix)]
             directory: dir,
@@ -203,9 +201,6 @@ impl Snapshot {
     }
 }
 
-// Test-only until the page adapter can identify a safe expression, reparse
-// the candidate and bind its exact diff and inert preview to the review.
-#[cfg(test)]
 impl Snapshot {
     pub fn source_bytes(&self) -> Result<Vec<u8>, String> {
         let mut original = Vec::new();

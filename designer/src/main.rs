@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 
 mod editor;
+mod layout;
+mod pages;
 mod storage;
 
 use axum::{
@@ -136,6 +138,9 @@ async fn run() -> Result<(), String> {
             if a == "--project" && h == "--hug" && Path::new(hug).is_absolute() =>
         {
             Project::discover(Path::new(directory))?
+        }
+        [a, path, h, hug] if a == "--source" && h == "--hug" && Path::new(hug).is_absolute() => {
+            Project::file(Path::new(path))?
         }
         [a, path, b, name, h, hug]
             if a == "--source"

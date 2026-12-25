@@ -1,5 +1,5 @@
 //! Read through Hug, edit sparse TOML, then ask Hug to validate the exact candidate.
-use crate::storage::Snapshot;
+use crate::{layout, pages, storage::Snapshot};
 use hug_render::{describe_presentation, load_presentation, preview, Presentation};
 use hug_source::Symbol;
 use serde::Deserialize;
@@ -16,6 +16,13 @@ const MISSING: &str =
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Action {
     Project,
+    Layout {
+        target: usize,
+        revision: String,
+        edits: Vec<layout::Edit>,
+        mode: pages::Mode,
+        digest: Option<String>,
+    },
     Open {
         target: usize,
     },
@@ -74,6 +81,23 @@ impl Project {
         Ok(Self { root, targets })
     }
 
+    pub fn file(path: &Path) -> Result<Self, String> {
+        let root = path
+            .parent()
+            .filter(|_| path.is_absolute())
+            .ok_or(MISSING)?
+            .to_owned();
+        if path.canonicalize().as_deref().ok() != Some(path) {
+            return Err(MISSING.into());
+        }
+        let targets = hug_source::discover_file(&root, path)?
+            .into_iter()
+            .filter(|s| s.public && s.path == path)
+            .map(Target::from)
+            .collect();
+        Ok(Self { root, targets })
+    }
+
     pub fn one(path: &Path, name: &str) -> Result<Self, String> {
         let root = path
             .parent()
@@ -103,6 +127,16 @@ impl Project {
                     })
                     .collect::<Vec<_>>();
                 return Ok(json!({"version":1, "targets":targets}));
+            }
+            Action::Layout {
+                target,
+                revision,
+                edits,
+                mode,
+                digest,
+            } => {
+                let t = self.target(target)?;
+                return pages::change(&t.source, &t.name, &revision, &edits, mode, digest);
             }
             Action::Status { target } => {
                 let snapshot = Snapshot::read(&self.target(target)?.source)?;
@@ -180,6 +214,9 @@ impl Target {
     fn open(&self) -> Result<Value, String> {
         let before = Snapshot::read(&self.source)?;
         let symbol = find(&self.source, &self.name)?;
+        if let Some(page) = pages::describe(&self.source, &self.name, &before)? {
+            return Ok(page);
+        }
         let fields = &symbol.fields;
         let names: Vec<_> = fields.iter().map(|f| f.name.clone()).collect();
         let overrides = load_presentation(&self.source, &self.name, &names)?;
@@ -205,6 +242,9 @@ impl Target {
             return Err(STALE.into());
         }
         let symbol = find(&self.source, &self.name)?;
+        if pages::describe(&self.source, &self.name, &snapshot)?.is_some() {
+            return Err("Use the page layout inspector for this function.".into());
+        }
         // Never turn a malformed or stale file into an implicit reset.
         preview::candidate(&symbol, snapshot.toml())?;
         serde_json::from_value::<Presentation>(overrides.clone())

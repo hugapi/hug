@@ -82,22 +82,17 @@ competing saves, an external edit just after the final comparison and a
 subprocess exiting after sync but before replacement. A process exit
 does not simulate power loss. Other platforms require their own runs.
 
-## Testing scoped layout writes
+## Scoped layout writes
 
 The [page edit extension to HOPE 313](https://github.com/hugapi/HOPE/blob/12a90f755eeb979f22dc08f6e6345125364540d2/all/HOPE-313--Visual-Interface-Authoring.md)
-has a **test-only** storage path. No browser endpoint invokes it. In
-settings mode GuiBuilder hashes the source as a stream. The test adapter
-reads the original bytes only on request, verifies both files again, then
-replaces one UTF-8 byte range supplied by Rust. It refuses whole-file
-replacement and preserves every byte outside that range. The same commit
-code handles staged bytes, stale revisions and displaced-file recovery.
-Unix source tests cover read-only files, multiple hard links, owner-only
-access and retaining the owner's executable bit.
+allows a separate [reviewed page workflow](layout.md). The editor first
+checks a snapshot of both files. Only Rust computes a replacement range
+from the selected page. It rejects a whole-file rewrite, reparses each
+operation and checks that the protected relationships survive. A save
+checks the reviewed digest and the current files again. The same code
+handles staging, stale revisions and displaced-file recovery.
 
-This check alone cannot establish that a range belongs to a literal page
-or that its replacement preserves behavior. Before enabling a user-facing
-edit the page adapter must identify an explicitly selected supported
-layout, compute the span and replacement itself, reparse, check behavior,
-and bind the exact reviewed diff and preview to an explicit save. Python
-encoding declarations, Windows permissions and access-boundary review
-need independent coverage in that workflow.
+Unix tests cover read-only files, multiple hard links, owner-only access
+and retaining the owner's executable bit. Check source permissions after a
+save if the project is shared. Non-UTF-8 encoding declarations, Windows
+permissions and independent review across access boundaries remain open.
