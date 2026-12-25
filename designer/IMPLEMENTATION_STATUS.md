@@ -11,7 +11,7 @@ automation run is evidence for its specific inputs and environment.
 | M1 · HOPE 313 | [form projection](src/editor.rs), [inspector](static/editor.js), [storage](src/storage.rs) | [Shipping](tests/test_runtime.py) checks companion, denial, CLI, Python, HTTP, deletion, reopen and live submission. [Browser](tests/test_editor.py) checks keyboard, conflicts, drag, narrow screens, sample inputs and branding. | Additional manual accessibility, usability, crash and compatibility checks |
 | M2 · HOPE 313 | [layout editing](src/layout.rs), [inspector](static/layout.js), [page protocol](src/pages.rs) | [Board](tests/test_layout_runtime.py) verifies exact Python bytes, guards, reopen, trusted behavior and conflict. Browser checks cover opt-in, selection, nesting, movement, undo, redo and review. | Keyboard placement across deep groups and shared content in more layouts |
 | M3 · HOPE 313, 318 | [Board effects](docs/layout.md) shown from static metadata | Inspected success, clear and focus edges and verified the saved layout in a separate runtime. [Tool library](research/acceptance/README.md) exercises two desks, a stale slip and restart. | Verify more connections and complete the timed task |
-| M4–M5 | [Acceptance work](research/acceptance/), [page representation](research/page-representation.md) | [Site appearance](static/site.js) and [page management](src/editor/management.rs) cover explicit navigation, shared styling, protected links and source review. Dynamic helpers remain opaque. | Custom components, deeper role-sensitive review and synchronized workflows |
+| M4–M5 | [Acceptance work](research/acceptance/), [page representation](research/page-representation.md) | [Site appearance](static/site.js) and [page management](src/editor/management.rs) cover explicit navigation, shared styling, protected links and source review. [Shared sections](docs/components.md) support documented arguments and individual values. [Eight scripted applications](research/acceptance/README.md) cover creation and maintenance. | Components with behavior, deeper role-sensitive review and synchronized workflows |
 | M6 | [Benchmark protocols](BENCHMARKS.md), [trial kit](research/trials/README.md) | [Browser and startup checks](BENCHMARKS.md), [one sustained session and memory samples](benchmarks/session.md) and [scripted maintenance](research/layout-edits.md) | Independent human results, multi-hour sessions, uncertainty and matched comparisons |
 | M7 | [Artifact checker](tools/check_install.py), [draft checks](../.github/workflows/hug-designer.yml) | Local packaging and failure exercises | Compatible candidate, full platform matrix, audit, real upgrades and release decision |
 
@@ -19,7 +19,7 @@ automation run is evidence for its specific inputs and environment.
 
 | Scope | Implementation and evidence | Remaining work |
 | --- | --- | --- |
-| M2–M3 · HOPE 313, 325 | [Palette](static/compose.js), [new page](src/editor/creation.rs) and [tests](research/acceptance/test_creation.py) cover a board with a writer, public columns, refresh on success, polling, focus and clear. A saved module works independently. | Reusable definitions, more layout operations and human tasks |
+| M2–M3 · HOPE 313, 325 | [Palette](static/compose.js), [new page](src/editor/creation.rs) and [tests](research/acceptance/test_creation.py) cover a board with a writer, public columns, refresh on success, polling, focus and clear. A saved module works independently. | Broader reuse of behavior, more layout operations and human tasks |
 | M4 · HOPE 325 | [Management](src/editor/management.rs) and [runtime checks](tests/test_manage_runtime.py) exercise attachment, copying, removal, route changes and table connections. | Reference checks beyond sibling Python files and editing computed layouts |
 | M5 · HOPE 313 | [Editor launch](tests/test_jump_runtime.py), [trusted run](tests/test_run_runtime.py), [reviewed undo](src/editor/reversal.rs) and [optional history](tests/test_history_runtime.py) | Real editor integrations, recovery across operation types, remote filesystems and multi-platform evidence |
 
@@ -366,3 +366,22 @@ building both pages in the editor and recovering from a stale revision.
 The [earlier draft checks](https://github.com/hugapi/hug/actions/runs/51824828234)
 at `18f360ee` passed on Linux and Windows. No macOS runner was assigned.
 Separate Intel and arm64 jobs now track both architectures.
+
+## Lowercase branding, guide and undo review
+
+The [paired offline checks](docs/runtime.md#lowercase-name-and-paired-installation)
+cover hug `2a055d8f` with the caption update. After the [history](docs/history.md)
+and [guide](README.md) changes through `194cd389`, 125 Rust and 224 installed
+checks passed on Linux x86-64 with CPython 3.12.16, Chromium and editor wheel
+`fbc2132bfd857942c2f638e03d56177505a17bfa29a4e3bdbfad2dbceb3040ad`.
+Firefox and WebKit each passed three targeted cases for branding, the
+offline guide and board creation with palette undo and file removal.
+The guide checks used axe at 320 and 1440 pixels and verified keyboard
+focus returned to its button with the draft intact. The [large project
+checks](benchmarks/rescan.md) used an earlier wheel.
+
+Page creation history now checks direct imports in neighboring Python
+modules again when confirming a removal. Redo shows an inert preview and
+the current planner notes. The [history limits](docs/history.md) include
+callers outside the folder, dynamic imports and races with independent
+writers. No human usability or assistive technology result is implied.

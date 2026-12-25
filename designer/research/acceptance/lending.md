@@ -28,7 +28,7 @@ changing Python. Leave `loans.sqlite3` in the directory.
 
 ## Make the existing component editable
 
-The original `_desk_note` accepts arbitrary positional arguments.
+The original `_desk_note` is private and takes two unannotated positional arguments.
 The [original checks](test_library.py) verify that the editor leaves
 it read-only. Make one manual change to the Python in your copy.
 Replace that helper with the following public section.

@@ -166,3 +166,21 @@ system desktop utility at a fixed location outside the launch directory
 with a restricted environment. It ignores custom `BROWSER` commands and
 project programs on `PATH`. If the utility is unavailable, the printed
 link still works while the editor is running.
+
+## Lowercase name and paired installation
+
+On 25 December 2026 the Linux x86-64 build at `3642eadb` included hug
+`2a055d8f` and the optional editor. The [installation checker](../tools/check_install.py)
+verified the following pair offline under CPython 3.12.16 and 3.15.2.
+Each environment passed 133 checks and a dependency check after removal.
+A separate CPython 3.12 run with Chromium passed 220 installed tests.
+
+| Distribution | SHA-256 |
+| --- | --- |
+| hug | `e0588f4931b73c7a7979e81be4c65c364cd4ee429fee0e3bb8f326cabff86579` |
+| hug-designer | `9b9fb27736d5e432247d6ceda56a810c3e2f1b012708fb789c857c406ad661ed` |
+
+The CLI prints “Open hug designer” in `hug design --help`. The editor
+title and package summary use the same lowercase name. Generated apps
+keep their own titles. Existing recovery files retain the original prefix
+so interrupted edits can still be detected.

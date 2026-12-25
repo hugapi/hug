@@ -159,3 +159,11 @@ page, overlay the proposal in memory and apply `set_table_filters` to
 the final child paths. Review the combined diff. Preserve these choices
 in optional history. A saved table uses the same planner and verified
 provider. See the [paired checks](IMPLEMENTATION_STATUS.md#protocol-16-and-the-paired-cli).
+
+## Form captions and package identity
+
+The [tested pair](docs/runtime.md#lowercase-name-and-paired-installation)
+uses hug `2a055d8f`, protocol 16. The composed form preview puts the
+submit caption after the inputs. Browser tests locate it separately
+from the headings. Keep the launcher command `hug design`, distribution
+`hug-designer` and module `hug_designer` unchanged.

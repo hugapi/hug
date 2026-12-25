@@ -9,7 +9,7 @@ through the [hug integration agreement](INTEGRATION.md).
 | Owner | Deliverable | Evidence to collect |
 | --- | --- | --- |
 | hug authoring | Provider-aware editing, signature checks, reusable components and semantic styling | Denial on identity change, stale actions, unsupported bodies and component preservation |
-| Editor | Author a custom component with per-use properties and review keyboard navigation | Verified keys, independent refreshes and focus, no handler activity or inferred access |
+| Editor | Extend the tested display sections to more complex custom components and review keyboard navigation | Verified keys, independent refreshes and focus, no handler activity or inferred access |
 | Storage | Extend verified inverses across multiple modules and source edits | Concurrent writers, changed source and companion, link substitution, interrupted install and recovery |
 | Workflow | Exercise editor jumps and live synchronization with more complex changes | Trusted editor setup, failed starts, stale signatures, multi-window reconciliation |
 | Acceptance | Build and maintain applications through the editor and compare with code | Traceable tasks, private fields, invalid data, onboarding, rollback and independent use |
@@ -41,13 +41,13 @@ through the [hug integration agreement](INTEGRATION.md).
 | Application | Remaining challenge |
 | --- | --- |
 | Shipping | Repeat cold install and round trip on each supported platform. |
-| CSV | Confirm transformation choices, invalid content recovery and result presentation. |
-| Images | Demonstrate appropriate input and result previews without accessing private files. |
+| CSV | Test how users interpret transformation choices, invalid content and result presentation after the [scripted conversion](research/acceptance/converters.md). |
+| Images | Check the [file picker](research/acceptance/png-picker.md) and synthetic result guidance with independent users. |
 | Expenses | Repeat the [local role exercise](research/acceptance/expenses.md) with independent signed-in users. Check concurrent filings and failure recovery. |
-| Blog | Author pages, navigation, shared content, a theme and a subsequent redesign. |
+| Blog | Repeat the [journal redesign](research/acceptance/blog.md) with independent authors and assistive technology. |
 | Board | Repeat the [two-engine board](research/acceptance/board-watch.md) with independent participants and assess maintenance changes. |
 | Issue tracker | Extend the [two-role rehearsal](research/acceptance/triage.md) to independent human tasks. |
-| Tool library | Compose and reuse the desk note, verify nested dependencies and stale return recovery. |
+| Tool library | Assess the [manual helper adaptation](research/acceptance/lending.md) and test nested dependencies beyond the scripted stale return. |
 
 Reserve machine time for [benchmarks](BENCHMARKS.md). Evaluate cold and
 warm launch, memory, hundreds and thousands of controls, sustained edits,
