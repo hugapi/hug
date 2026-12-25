@@ -62,12 +62,46 @@ parameterized pages. At capacity, opening a new one shows guidance and
 leaves existing drafts untouched. Fixed destinations and previously
 visited pages still work. Save drafts before closing the window.
 
-## Access and exclusions
+## Sign in and revisit a draft
 
-A public desktop window disables links to guarded pages. On the web,
-visiting a guarded link checks the destination's current provider.
-The [resource exercise](resource-edit/README.md) demonstrates the difference
-between selecting a book and acquiring permission to edit it.
+Copy [books.py](resource-edit/books.py) to an empty directory. Save the
+following as `desk.py` beside it. Register the imported editor in this
+application explicitly. Both pages use the same provider.
+
+```python
+import hug
+from books import edit, identify
+
+hug.page("/books/{book_id}", provide={"_actor": identify})(edit)
+
+
+@hug.page("/", provide={"_actor": identify})
+def desk(*, _actor):
+    return hug.column(
+        hug.heading(f"Desk for {_actor}"),
+        hug.link("History", edit, book_id=7),
+        hug.link("Gardens", edit, book_id=8),
+    )
+```
+
+Run `hug ui --native --sign-in desk.py`. Enter the fictional value
+`Demo Ada`. Type a draft for History, go Back and type another for
+Gardens. Return to History and check that the first draft survived.
+Save it. The [editor](resource-edit/books.py) checks permission under
+the same lock as the update. Closing this example discards its in-memory
+catalog. Run it again as `Demo Lin` and open Gardens. Expect **Access
+required** and no remaining page controls.
+
+A signed-in window disables public destinations and pages using a different
+provider. A public window disables guarded links. A protected visit checks
+the current page and destination before displaying it, including on Back.
+On a permitted return, current headings and text replace old captions while
+drafts remain. A changed identity, lost access or changed control bindings
+retire the entire session at the next check. **Protected page** is the
+default window title. An explicit title on the root overrides it.
+
+On the web, each destination checks its own provider. The [resource
+exercise](resource-edit/README.md) covers both accounts and scoped writes.
 
 For a local access check run `hug dev research/resource-edit/books.py`
 from the checkout. Set `BASE` to the printed origin without a trailing slash.
@@ -81,25 +115,45 @@ Expect 200 and 403 respectively. These fictional identities are for loopback
 only. Stop the server with Ctrl+C.
 
 Keep site menus fixed. Callable links exclude templates, API operations,
-query routing and external URLs. Protected desktop navigation and native
-resource-bound form actions remain separate work. Before enabling them,
-check identity and eligibility again on Back, retire all cached pages on
-identity change and reject a remapped writer before dispatch. A writer
-must authorize the selected record again at commit time.
+query routing and external URLs. The protected example uses a separate
+action per book. The writer must authorize the selected record again at
+commit time.
+
+## Responsiveness during access checks
+
+The [navigator](../python/hug/_desktop_navigation.py) disables the panel
+and prepares a protected transition in a worker. The Qt thread updates the
+widgets when the result arrives. This keeps account checks on both pages
+and prevents a second visit from racing the first.
+
+A local Linux offscreen probe queued a zero-delay Qt timer immediately
+before each of eight alternating History and Back clicks on cached pages.
+With a 50 ms sleep in each provider call and 25 ms in each page factory,
+median timer delay fell from 151.2 ms on the synchronous prototype to
+0.3 ms with background checks. The transition still took about 153 ms.
+These synthetic timings measure event processing during navigation.
+They exclude sign-in, initial page construction and rendering on a display.
+The regression test uses an event barrier instead of a timing threshold.
+Only a Qt timer can release the delayed factory, on both first entry and
+a cached revisit. It also attempts a competing click while blocked.
 
 ## Reproduce the checks
 
 From the checkout with the wheel installed, run
 
 ```sh
-for suite in page_links callable_links page_paths resource_partial desktop_navigation desktop_destinations desktop_signin
+for suite in page_links callable_links page_paths resource_partial \
+    desktop_navigation desktop_destinations desktop_signin desktop_protected_navigation
 do
     python -IB -m unittest discover -s tests -p "test_${suite}.py" -v || exit 1
 done
 ```
 
-All 33 checks passed on Linux CPython 3.15 with PySide6 6.11.2 offscreen.
+All 37 checks passed on Linux CPython 3.15 with PySide6 6.11.2 offscreen.
 The [desktop checks](../tests/test_desktop_destinations.py) kept two book
 drafts separate, submitted only the selected one and lowered the capacity
 to two to test refusal. The [web checks](../tests/test_callable_links.py)
 cover encoded Unicode, reserved characters, invalid bindings and revocation.
+The [protected CLI checks](../tests/test_desktop_protected_navigation.py)
+verify refreshed captions, no credential forwarding, denial on first visit
+and revocation on Back. The denied cached input received no Qt show event.

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import _native
-from ._desktop import label
+from ._desktop import label, run_task
 from ._desktop_page import build_page
 from ._desktop_theme import apply_theme
 
@@ -80,15 +80,10 @@ def build_site(bindings, site, await_result, *, images=None, account=None):
             button.setObjectName("link.unavailable")
         return button
 
-    def page(path, item, arguments=None):
+    def page(path, item, arguments=None, session=None):
         # The validated, canonical href distinguishes concrete resources.
         # Keep the widget and its draft even when its history entry expires.
         if path not in pages:
-            session = (
-                account.open(item.function, arguments or {})
-                if account is not None
-                else None
-            )
             body = build_page(
                 item.function,
                 await_result,
@@ -123,6 +118,8 @@ def build_site(bindings, site, await_result, *, images=None, account=None):
         status.setFocus()
 
     def visit(path=None, item=None, arguments=None):
+        if not panel.isEnabled() or (path is None and not history):
+            return
         current = stack.currentWidget()
         # The submit control stays disabled from validation through any
         # confirmation and the completion of the write on the UI thread.
@@ -141,33 +138,63 @@ def build_site(bindings, site, await_result, *, images=None, account=None):
                 "Page limit reached. Save your drafts before closing and reopening this window."
             )
             return
-        try:
-            cached = path is None or path in pages
+        cached = history[-1] if path is None else pages.get(path)
+
+        def finish(result):
             if account is not None:
-                sessions[current].check()
-            destination = history[-1] if path is None else page(path, item, arguments)
-            if account is not None and cached and destination is not current:
-                sessions[destination].revisit()
-        except Exception:  # noqa: BLE001 - keep private application failures out of Qt
-            explain(
-                "Could not open this page. Check the application or use the web interface."
-            )
+                if account.expired_or_closed or not panel.isVisible():
+                    return
+                panel.setEnabled(True)
+            try:
+                session, captions = result
+                if cached is None:
+                    destination = page(path, item, arguments, session)
+                else:
+                    destination = cached
+                    if captions is not None:
+                        session.update_captions(captions)
+            except Exception:  # noqa: BLE001 - keep private application failures out of Qt
+                explain(
+                    "Could not open this page. Check the application or use the web interface."
+                )
+                return
+            status.hide()
+            if destination is current:
+                current.setFocus()
+                return
+            if path is None:
+                history.pop()
+            else:
+                history.append(current)
+            back.setVisible(bool(history))
+            display(destination)
+            destination.setFocus()
+
+        if account is None:
+            finish((None, None))
             return
-        status.hide()
-        if destination is current:
-            return
-        if path is None:
-            history.pop()
-        else:
-            history.append(current)
-        back.setVisible(bool(history))
-        display(destination)
-        destination.setFocus()
+
+        source = sessions[current]
+        target = sessions.get(cached)
+
+        def prepare():
+            source.check()
+            if target is not None:
+                return target, target.revisit()
+            return account.open(item.function, arguments or {}), None
+
+        # Serialize transitions with writes without blocking the event loop
+        # on a provider or a background reader's account check.
+        explain("Opening page…")
+        panel.setEnabled(False)
+        run_task(panel, prepare, finish)
 
     for i, (text, path) in enumerate(site[0] if site else ()):
         button = link(text, path)
         menu_links.append((path, button))
         menu.addWidget(button, i // 2, i % 2)
     back.clicked.connect(lambda: visit())
-    display(page("/", routes["/"]))
+    root = routes["/"]
+    session = account.open(root.function, {}) if account is not None else None
+    display(page("/", root, session=session))
     return panel

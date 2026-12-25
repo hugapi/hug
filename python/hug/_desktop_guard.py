@@ -102,6 +102,11 @@ class Account(QObject):
         with self.authorized():
             return Session(self, factory, arguments)
 
+    @property
+    def expired_or_closed(self):
+        # Never wait for a potentially slow provider from a Qt completion.
+        return self._value is None
+
     def close(self):
         with self._lock:
             self._value = None
@@ -132,12 +137,13 @@ class Session:
         return current[0]
 
     def revisit(self):
-        # Called on the Qt thread before showing a cached destination.
-        # Keep the draft controls, but take the current text from the page.
+        # No Qt objects are touched while the provider and factory run.
         with self.account.authorized():
-            values = _captions(self._checked_layout())
-            for label_widget, value in zip(self.captions, values, strict=True):
-                label_widget.setText(value)
+            return tuple(_captions(self._checked_layout()))
+
+    def update_captions(self, values):
+        for widget, value in zip(self.captions, values, strict=True):
+            widget.setText(value)
 
     def check(self, *, layout=True):
         with self.account.authorized():

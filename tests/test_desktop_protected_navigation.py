@@ -13,8 +13,12 @@ from test_runtime import HUG
 
 APP = """
 from pathlib import Path
+from threading import Event
 
 import hug
+
+armed, entered, released = Event(), Event(), Event()
+opened = []
 
 
 def identify(request):
@@ -51,6 +55,12 @@ def home(*, _actor):
 
 @hug.page("/books/{number}", provide={"_actor": identify}, title="Book editor")
 def book(number: int, *, _actor):
+    opened.append(number)
+    if number == 7 and armed.is_set():
+        entered.set()
+        if not released.wait(3):
+            Path("stalled").touch()
+            raise TimeoutError
     if number == 9 or (number == 7 and Path("removed").exists()):
         Path("refused").touch()
         raise PermissionError("private-reason")
@@ -118,6 +128,10 @@ def _schedule(case):
                 QTest.keyClick(button, Qt.Key.Key_Space)
                 return button
 
+            def visit(text, heading="Library for Ada"):
+                click(text)
+                until(lambda: any(label.text() == heading for label in visible(QLabel)))
+
             def draft():
                 (entry,) = visible(QLineEdit)
                 assert window.windowTitle() == "Protected page"
@@ -132,17 +146,50 @@ def _schedule(case):
                 assert not blocked.isEnabled()
                 blocked.click()
             assert not Path("refused").exists()
-            if case == "first":
+            if case == "delayed":
+                from library import app as project
+
+                # Block inside the factory on initial entry and cached revisit.
+                # Only a responsive Qt event loop can release this barrier.
+                for expected in ("", "unsaved"):
+                    (other,) = [
+                        b for b in visible(QPushButton) if b.text() == "Gardens"
+                    ]
+                    project.armed.set()
+                    project.entered.clear()
+                    project.released.clear()
+                    timer = QTimer()
+
+                    def unblock(timer=timer, other=other):
+                        if project.entered.is_set():
+                            timer.stop()
+                            other.click()
+                            project.released.set()
+
+                    timer.timeout.connect(unblock)
+                    timer.start(5)
+                    try:
+                        visit("History", "Private book 7")
+                        assert project.released.is_set()
+                        assert draft().text() == expected
+                    finally:
+                        timer.stop()
+                        project.released.set()
+                        project.armed.clear()
+                    draft().setText("unsaved")
+                    visit("Back")
+                assert 8 not in project.opened
+            elif case == "first":
                 click("Restricted")
             else:
-                click("History")
+                visit("History", "Private book 7")
                 QTest.keyClicks(draft(), "local draft")
                 if case == "updated":
                     before = {label.text() for label in visible(QLabel)}
                     assert {"Private book 7", "Due Monday"} <= before
-                    click("Library")
+                    visit("Library")
                     Path("updated").touch()
-                    click("Back")
+                    visit("Back", "Revised book 7")
                     assert draft().text() == "local draft"
                     after = {label.text() for label in visible(QLabel)}
                     assert {"Revised book 7", "Due <Friday>"} <= after
@@ -150,31 +197,31 @@ def _schedule(case):
                     assert not status.isVisible()
                 elif case == "back":
                     cached = draft()
-                    click("Library")
+                    visit("Library")
                     assert not cached.isVisible()
                     observer = Redisplay()
                     cached.installEventFilter(observer)
                     Path("removed").touch()
                     click("Back")
                 else:
-                    click("Back")
-                    click("Gardens")
+                    visit("Back")
+                    visit("Gardens", "Private book 8")
                     assert not draft().text()
                     QTest.keyClicks(draft(), "second draft")
-                    click("Back")
-                    click("History")
+                    visit("Back")
+                    visit("History", "Private book 7")
                     assert draft().text() == "local draft"
                     if case == "drafts":
                         save = click("Save")
                         until(save.isEnabled)
-                        click("Back")
-                        click("Gardens")
+                        visit("Back")
+                        visit("Gardens", "Private book 8")
                         assert draft().text() == "second draft"
                     else:
                         Path("revoked").touch()
                         click("Back")
 
-            if case not in ("drafts", "updated"):
+            if case not in ("drafts", "updated", "delayed"):
                 until(status.isVisible)
                 if case == "back":
                     assert not observer.shown
@@ -253,6 +300,11 @@ class DesktopProtectedNavigation(unittest.TestCase):
         self.assertFalse((root / "forwarded").exists())
         self.assertFalse((root / "unexpected").exists())
         return root
+
+    def test_slow_new_and_cached_page_checks_keep_qt_responsive_without_racing(self):
+        root = self.launch("delayed")
+        self.assertFalse((root / "stalled").exists())
+        self.assertFalse((root / "saved").exists())
 
     def test_same_provider_drafts_and_single_write(self):
         root = self.launch("drafts")
