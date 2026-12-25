@@ -282,8 +282,19 @@ async fn form_actor(
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
 }
 
+fn access_required(site: &Site) -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        Html(hug_render::access_required(&site.path)),
+    )
+        .into_response()
+}
+
 async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response, StatusCode> {
-    let actor = form_actor(&site, &headers, "GET").await?;
+    let actor = match form_actor(&site, &headers, "GET").await {
+        Err(StatusCode::FORBIDDEN) => return Ok(access_required(&site)),
+        result => result?,
+    };
     let (id, token) = session(&site, &headers, actor)?;
     let html = site.measure("GET", "render", || {
         presented_form(
@@ -377,18 +388,23 @@ async fn submit(
         }
         Err(error) => return Err(error),
     };
-    let actor = form_actor(&site, &headers, "POST").await?;
+    let actor = match form_actor(&site, &headers, "POST").await {
+        Err(StatusCode::FORBIDDEN) => return Ok(access_required(&site)),
+        result => result?,
+    };
     if actor.is_some() {
-        let sessions = site
+        // A concurrent GET may rotate the token during the identity check.
+        let current = site
             .sessions
             .lock()
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let current = sessions.get(&id).ok_or(StatusCode::FORBIDDEN)?;
-        if current.form_actor != actor
-            || current.token != token
-            || current.created.elapsed() >= LIFETIME
-        {
-            return Err(StatusCode::FORBIDDEN);
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .get(&id)
+            .filter(|entry| entry.token == token && entry.created.elapsed() < LIFETIME)
+            .map(|entry| entry.form_actor == actor);
+        match current {
+            Some(true) => {}
+            Some(false) => return Ok(access_required(&site)),
+            None => return Ok((StatusCode::FORBIDDEN, Html(expired(&site.path))).into_response()),
         }
     }
     let edit = fields::edit(&site.app.plan, &mut values)?;

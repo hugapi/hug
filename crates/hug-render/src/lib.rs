@@ -234,8 +234,21 @@ fn local_path(action: &str) -> bool {
 
 /// Render a safe way to start over after session validation fails.
 pub fn expired(action: &str) -> String {
-    let mut html = page_start("Form expired or invalid", "");
-    html.push_str("<p>Nothing was submitted.</p></header>");
+    recovery(action, "Form expired or invalid", "Nothing was submitted.")
+}
+
+/// Never reveal a protected title, field, draft or account to a denied visitor.
+pub fn access_required(action: &str) -> String {
+    recovery(
+        action,
+        "Access required",
+        "Check that you’re signed in to the right account or ask the site owner for access.",
+    )
+}
+
+fn recovery(action: &str, heading: &str, message: &str) -> String {
+    let mut html = page_start(heading, "");
+    write!(html, "<p>{}</p></header>", Escape(message)).unwrap();
     if local_path(action) {
         write!(
             html,
