@@ -184,7 +184,7 @@ open its public root page. This imports trusted code and can write to
 the same database as `hug dev board.py`. Close the window to exit.
 In this development build, native pages require a parameterless,
 unguarded root. Use the web interface for guarded routes, file uploads,
-filtered tables, templates, links and destructive confirmations.
+externally invalidated tables, templates, links and destructive confirmations.
 
 ## hug serve
 

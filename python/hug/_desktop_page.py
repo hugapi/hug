@@ -5,6 +5,8 @@ from functools import partial
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QComboBox,
+    QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -28,8 +30,8 @@ class _Table(QGroupBox):
         _, key, read, columns, limit, interval, _, invalidate, filters = node
         if not columns:
             raise ValueError("List the public columns= to display in a desktop table.")
-        if filters or invalidate:
-            raise ValueError("Desktop tables do not support filters or invalidate_on.")
+        if invalidate:
+            raise ValueError("Desktop tables do not support invalidate_on.")
         if interval and interval * 1000 > 2**31 - 1:
             raise ValueError("Use refresh_every up to 2147483 seconds on desktop.")
 
@@ -41,6 +43,9 @@ class _Table(QGroupBox):
         self.denied = False
 
         layout = QVBoxLayout(self)
+        self.active = {name: default for name, _, default in filters}
+        if filters:
+            self.add_filters(layout, filters, key)
         self.rows = QTableWidget(0, len(columns))
         self.rows.setObjectName(key)
         self.rows.setAccessibleName(title)
@@ -81,6 +86,45 @@ class _Table(QGroupBox):
             self.timer.setInterval(interval * 1000)
             self.timer.timeout.connect(self.poll)
 
+    def add_filters(self, layout, filters, key):
+        form = QFormLayout()
+        layout.addLayout(form)
+        self.choices = {}
+        for name, options, default in filters:
+            title = name.replace("_", " ").title()
+            choice = QComboBox()
+            choice.setObjectName(f"filter.{key}.{name}")
+            choice.setAccessibleName(f"{title} · {self.title()}")
+            choice.addItems(options)
+            choice.setCurrentText(default)
+            self.choices[name] = choice
+            caption = _desktop.label(title)
+            caption.setBuddy(choice)
+            form.addRow(caption, choice)
+
+        apply = QPushButton("Apply")
+        apply.setObjectName(f"{key}.apply")
+        apply.setAccessibleName(f"Apply filters · {self.title()}")
+        form.addRow(apply)
+
+        def draft():
+            return {name: box.currentText() for name, box in self.choices.items()}
+
+        def changed():
+            apply.setEnabled(draft() != self.active)
+
+        def commit():
+            self.active = draft()
+            self.cursor = self.next_cursor = None
+            self.rows.setRowCount(0)
+            changed()
+            self.refresh()
+
+        for choice in self.choices.values():
+            choice.currentTextChanged.connect(changed)
+        apply.clicked.connect(commit)
+        changed()
+
     def showEvent(self, event):
         super().showEvent(event)
         if not self.denied:
@@ -98,8 +142,8 @@ class _Table(QGroupBox):
 
     def refresh(self):
         if self.loading:
-            # A successful write overtook this read. Discard its old rows
-            # and do one fresh read at the same position.
+            # A write or filter change overtook this read. Discard the old
+            # rows and read once with the latest applied choices and cursor.
             self.pending = True
         else:
             self.load(self.cursor)
@@ -112,10 +156,12 @@ class _Table(QGroupBox):
         self.newest.setEnabled(False)
 
         read, limit, columns = self.read, self.limit, self.columns
+        # A later Apply replaces this snapshot. Edits alone never affect a poll.
+        selections = self.active
 
         def work():
             try:
-                page = read(cursor, limit, {})
+                page = read(cursor, limit, selections)
             except PermissionError:
                 return _DENIED
             return (
@@ -169,7 +215,8 @@ def build_page(factory, await_result):
 
     def saved(key):
         for table in listeners.get(key, ()):
-            table.refresh()
+            if not table.denied:
+                table.refresh()
 
     def render(node):
         nonlocal title
