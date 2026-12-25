@@ -72,6 +72,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/section-insertion.md",
     "docs/section-text.md",
     "docs/sections.md",
+    "docs/shared-repair.md",
     "docs/shipping-site.md",
     "docs/site-authoring.md",
     "docs/streams.md",

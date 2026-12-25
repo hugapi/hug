@@ -105,3 +105,5 @@ heading or a required keyword-only `title: str` with literal values.
 Place it once per page. A static preview can show the heading, public
 field labels and caption without running Python. It cannot submit the
 form, load inventory or establish that the current user has access.
+
+If you change the writer, [repair a renamed input on both pages](shared-repair.md).

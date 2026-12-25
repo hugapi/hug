@@ -2,7 +2,7 @@
 use crate::{
     identifier, manage::references, quoted, remove::same, site_routes, Proposal, Workspace,
 };
-use hug_source::{section_catalog, LayoutProperty, PageLayout, Section};
+use hug_source::{section_catalog, ActorPageLayout, LayoutProperty, PageLayout, Section};
 use ruff_text_size::Ranged;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -10,7 +10,7 @@ use std::{
 };
 
 const USE: &str =
-    "Resolve every call to the helper in a supported page before changing shared text.";
+    "Resolve every call to the helper in a supported page before changing a shared section.";
 const TEXT: &str = "Select a literal heading or text element in the section.";
 const VERIFY: &str = "Cannot verify that only the selected section text changed.";
 
@@ -42,10 +42,10 @@ enum Change<'a> {
     Parameter(&'a str),
 }
 
-struct Audience {
-    helper: Section,
-    pages: Vec<PageLayout>,
-    providers: BTreeMap<String, (String, String)>,
+pub(super) struct Audience {
+    pub(super) helper: Section,
+    pub(super) pages: Vec<PageLayout>,
+    pub(super) providers: BTreeMap<String, (String, String)>,
 }
 
 fn inspect(files: &Workspace, path: &str, source: &str, name: &str) -> Result<Audience, String> {
@@ -55,12 +55,19 @@ fn inspect(files: &Workspace, path: &str, source: &str, name: &str) -> Result<Au
         .into_iter()
         .find(|s| s.name == name)
         .ok_or(TEXT)?;
+    audience(helper, catalog.pages, catalog.guarded)
+}
+
+pub(super) fn audience(
+    helper: Section,
+    pages: Vec<PageLayout>,
+    guarded: Vec<ActorPageLayout>,
+) -> Result<Audience, String> {
     if helper.uses.is_empty() || helper.uses.len() > 256 {
-        return Err("Select a display section with 1–256 page calls.".into());
+        return Err("Select a section with 1–256 page calls.".into());
     }
     let affected: BTreeSet<_> = helper.uses.iter().map(|u| u.page.as_str()).collect();
-    let mut pages: Vec<_> = catalog
-        .pages
+    let mut pages: Vec<_> = pages
         .into_iter()
         .filter(|p| affected.contains(p.name.as_str()))
         .collect();
@@ -68,7 +75,7 @@ fn inspect(files: &Workspace, path: &str, source: &str, name: &str) -> Result<Au
         return Err(USE.into());
     }
     let mut providers = BTreeMap::new();
-    for guard in catalog.guarded {
+    for guard in guarded {
         if let Some(page) = pages.iter_mut().find(|p| p.name == guard.layout.name) {
             providers.insert(page.name.clone(), (guard.actor.path, guard.actor.name));
             *page = guard.layout;
@@ -84,7 +91,12 @@ fn inspect(files: &Workspace, path: &str, source: &str, name: &str) -> Result<Au
 // Match exact name tokens to the catalog's direct calls. In particular an
 // alias, an import or a use inside a conditional cannot hide behind a call
 // elsewhere on the same source line.
-fn references(files: &Workspace, path: &str, audience: &Audience) -> Result<Vec<String>, String> {
+pub(super) fn references(
+    files: &Workspace,
+    path: &str,
+    audience: &Audience,
+    control_key: Option<&str>,
+) -> Result<Vec<String>, String> {
     let routes = site_routes(files, path)?;
     let mut uses = BTreeMap::new();
     for call in &audience.helper.uses {
@@ -101,11 +113,18 @@ fn references(files: &Workspace, path: &str, audience: &Audience) -> Result<Vec<
         {
             return Err(USE.into());
         }
-        let node = call
-            .path
-            .iter()
-            .try_fold(&page.root, |p, &index| p.children.get(index))
-            .ok_or(USE)?;
+        let mut node = &page.root;
+        let mut scope = Vec::new();
+        for &index in &call.path {
+            if let Some(key) = node.properties.get("key") {
+                scope.push(key.value.as_str());
+            }
+            node = node.children.get(index).ok_or(USE)?;
+        }
+        let placement = control_key.map_or_else(String::new, |key| {
+            scope.push(key);
+            format!(", key {}", scope.join("."))
+        });
         let property = node.properties.get("section").ok_or(USE)?;
         if node.span != call.call || property.value != audience.helper.name {
             return Err(USE.into());
@@ -116,7 +135,10 @@ fn references(files: &Workspace, path: &str, audience: &Audience) -> Result<Vec<
         );
         uses.insert(
             (property.span.start, property.span.end),
-            format!("{} {route} at {:?}, {guard}", call.page, call.path),
+            format!(
+                "{} {route} at {:?}{placement}, {guard}",
+                call.page, call.path
+            ),
         );
     }
     let mut review = Vec::new();
@@ -138,6 +160,26 @@ fn references(files: &Workspace, path: &str, audience: &Audience) -> Result<Vec<
     Ok(review)
 }
 
+pub(super) fn source_for_review<'a>(files: &'a Workspace, path: &str) -> Result<&'a str, String> {
+    let mut budget = 16usize * 1024 * 1024;
+    for (i, (_, source)) in files
+        .iter()
+        .filter(|(file, _)| file.ends_with(".py"))
+        .enumerate()
+    {
+        if i >= 1024 || source.len() > budget {
+            return Err(
+                "Review up to 1024 Python files and 16 MiB of Python source together.".into(),
+            );
+        }
+        budget -= source.len();
+    }
+    files
+        .get(path)
+        .map(String::as_str)
+        .ok_or_else(|| "Supply the current application source.".into())
+}
+
 fn propose(
     files: &Workspace,
     path: &str,
@@ -156,24 +198,9 @@ fn propose(
                 .into(),
         );
     }
-    let mut budget = 16usize * 1024 * 1024;
-    for (i, (_, source)) in files
-        .iter()
-        .filter(|(file, _)| file.ends_with(".py"))
-        .enumerate()
-    {
-        if i >= 1024 || source.len() > budget {
-            return Err(
-                "Review up to 1024 Python files and 16 MiB of Python source together.".into(),
-            );
-        }
-        budget -= source.len();
-    }
-    let source = files
-        .get(path)
-        .ok_or("Supply the current application source.")?;
+    let source = source_for_review(files, path)?;
     let mut original = inspect(files, path, source, section)?;
-    let mut review = references(files, path, &original)?;
+    let mut review = references(files, path, &original, None)?;
     let selected = node
         .iter()
         .try_fold(&mut original.helper.root, |p, &index| {
@@ -195,7 +222,7 @@ fn propose(
             if property.value == value {
                 return Err("Choose different display text.".into());
             }
-            let mut updated = source.clone();
+            let mut updated = source.to_owned();
             updated.replace_range(property.span.start..property.span.end, &quoted(value));
             property.value = value.into();
             selected.properties.insert("text".into(), property);
