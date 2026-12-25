@@ -1,0 +1,18 @@
+[package]
+name = "hug-author"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hug-source = { path = "../hug-source" }
+hug-core = { path = "../hug-core" }
+ruff_python_ast = "=0.0.25"
+ruff_python_parser = "=0.0.25"
+ruff_text_size = "=0.0.25"
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

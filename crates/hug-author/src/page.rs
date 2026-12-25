@@ -1,0 +1,369 @@
+//! Plan a new local entry point using only the caller's selected sources.
+use crate::{identifier, quoted, routes};
+use hug_source::{LayoutNode, PageLayout, Symbol};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
+
+pub type Workspace = BTreeMap<String, String>;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Target {
+    pub path: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Component {
+    Row {
+        children: Vec<Component>,
+    },
+    Column {
+        children: Vec<Component>,
+    },
+    Heading {
+        text: String,
+        level: u8,
+    },
+    Text {
+        text: String,
+    },
+    Form {
+        target: Target,
+        binding: String,
+        button: Option<String>,
+        clear_on_success: Vec<String>,
+        focus_on_success: Option<String>,
+    },
+    Table {
+        target: Target,
+        columns: Vec<String>,
+        page_size: u8,
+        refresh_on: Option<String>,
+        refresh_every: Option<u32>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Intent {
+    CreatePage {
+        path: String,
+        name: String,
+        route: String,
+        root: Component,
+    },
+}
+
+#[derive(Debug, Serialize)]
+pub struct Proposal {
+    pub files: Workspace,
+    pub pages: Vec<PageLayout>,
+    pub review: Vec<String>,
+}
+
+pub fn plan(files: &Workspace, intent: &Intent) -> Result<Proposal, Vec<String>> {
+    let Intent::CreatePage {
+        path,
+        name,
+        route,
+        root,
+    } = intent;
+    create(files, path, name, route, root).map_err(|e| vec![e])
+}
+
+fn module(path: &str) -> Result<&str, String> {
+    path.strip_suffix(".py")
+        .filter(|m| identifier(m) && !m.eq_ignore_ascii_case("hug"))
+        .ok_or_else(|| {
+            "Choose a public sibling Python file such as app.py, excluding hug.py.".into()
+        })
+}
+
+struct Draft<'a> {
+    files: &'a Workspace,
+    symbols: BTreeMap<String, Vec<Symbol>>,
+    imports: BTreeMap<String, BTreeSet<String>>,
+    names: BTreeSet<String>,
+    bindings: BTreeMap<String, String>,
+    events: BTreeSet<String>,
+    review: Vec<String>,
+    budget: usize,
+    source_budget: usize,
+}
+
+fn create(
+    files: &Workspace,
+    path: &str,
+    name: &str,
+    route: &str,
+    root: &Component,
+) -> Result<Proposal, String> {
+    let entry = module(path)?;
+    if files.keys().any(|k| {
+        k.eq_ignore_ascii_case(path) || k.eq_ignore_ascii_case(&format!("{entry}/__init__.py"))
+    }) {
+        return Err("Choose a new module. The destination already exists.".into());
+    }
+    if files.keys().any(|key| {
+        ["__init__.py", "hug.py", "hug/__init__.py"]
+            .iter()
+            .any(|p| key.eq_ignore_ascii_case(p))
+    }) {
+        return Err("Choose a standalone project without a package or local hug module.".into());
+    }
+    if !identifier(name) || name == "hug" {
+        return Err("Give the page a distinct public Python name.".into());
+    }
+    routes::validate_path(route)?;
+    let mut draft = Draft {
+        files,
+        symbols: BTreeMap::new(),
+        imports: BTreeMap::new(),
+        names: BTreeSet::from(["hug".into(), name.into()]),
+        bindings: BTreeMap::new(),
+        events: BTreeSet::new(),
+        budget: 512,
+        source_budget: 16 * 1024 * 1024,
+        review: vec![
+            format!("New entry point {path} registers {name} for GET and POST {route}."),
+            "No access provider is attached. Anyone reaching this page can use its controls. Review permissions before running.".into(),
+            "Running imports Python modules. Review initialization, effects and private dependencies. Existing route permissions do not transfer.".into(),
+        ],
+    };
+    let body = draft.component(root, 1)?;
+    for event in &draft.events {
+        if !draft.bindings.contains_key(event) {
+            return Err(format!("Select a form on this page for {event}.success."));
+        }
+    }
+    let mut text = String::from("import hug\n");
+    for (module, names) in draft.imports {
+        text.push_str(&format!(
+            "from {module} import {}\n",
+            names.into_iter().collect::<Vec<_>>().join(", ")
+        ));
+    }
+    text.push_str(&format!(
+        "\n\n@hug.page({})\ndef {name}():\n",
+        quoted(route)
+    ));
+    for (binding, call) in draft.bindings {
+        text.push_str(&format!("    {binding} = {call}\n"));
+    }
+    text.push_str(&format!("    return {body}\n"));
+    let pages = hug_source::pages_in_workspace(Path::new(path), &text, files)?;
+    fn known(node: &LayoutNode) -> bool {
+        node.kind != "opaque" && node.children.iter().all(known)
+    }
+    if pages.len() != 1
+        || pages[0].name != name
+        || pages[0].route.as_deref() != Some(route)
+        || !known(&pages[0].root)
+    {
+        return Err("Cannot verify the new layout against its sources. Review public targets, field names and bindings.".into());
+    }
+    Ok(Proposal {
+        files: BTreeMap::from([(path.into(), text)]),
+        pages,
+        review: draft.review,
+    })
+}
+
+fn names(values: &[String]) -> String {
+    format!(
+        "[{}]",
+        values
+            .iter()
+            .map(|v| quoted(v))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
+impl Draft<'_> {
+    fn select(&mut self, target: &Target, table: bool) -> Result<(), String> {
+        let origin = module(&target.path)?;
+        let name = &target.name;
+        if !identifier(name) || !self.names.insert(name.clone()) {
+            return Err(
+                "Choose distinct public names for functions, controls and the page.".into(),
+            );
+        }
+        let source = self
+            .files
+            .get(&target.path)
+            .ok_or("Supply the exact source for each selected function.")?;
+        // Each selected callable needs a separate signature and registration
+        // check, including when several targets share a large source file.
+        self.source_budget = self
+            .source_budget
+            .checked_sub(source.len())
+            .ok_or("Narrow the selected sources before generating this page.")?;
+        if !self.symbols.contains_key(origin) {
+            if self.files.keys().any(|key| {
+                (key != &target.path && key.eq_ignore_ascii_case(&target.path))
+                    || key.eq_ignore_ascii_case(&format!("{origin}/__init__.py"))
+            }) {
+                return Err("Resolve the ambiguous module before adding a component.".into());
+            }
+            if self.symbols.len() >= 64 {
+                return Err("Narrow the set of sources before generating this page.".into());
+            }
+            self.symbols.insert(
+                origin.into(),
+                hug_source::symbols_from_text(Path::new(&target.path), source)?,
+            );
+        }
+        let symbol = self.symbols[origin]
+            .iter()
+            .find(|s| &s.name == name)
+            .ok_or("Choose a public function declared in the selected file.")?;
+        crate::target::validate(source, symbol, table)?;
+        if !table {
+            let inputs = symbol
+                .fields
+                .iter()
+                .map(|f| f.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            self.review.push(format!("Submit {origin}.{name} with public inputs [{inputs}]. Review its result and side effects."));
+        }
+        self.imports
+            .entry(origin.into())
+            .or_default()
+            .insert(name.clone());
+        Ok(())
+    }
+
+    fn component(&mut self, node: &Component, depth: usize) -> Result<String, String> {
+        if depth > 32 || self.budget == 0 {
+            return Err("Use a smaller or shallower layout.".into());
+        }
+        self.budget -= 1;
+        let indent = "    ".repeat(depth);
+        match node {
+            Component::Column { children } | Component::Row { children } => {
+                if children.is_empty() {
+                    return Err("Add a component to each group.".into());
+                }
+                let kind = if matches!(node, Component::Column { .. }) {
+                    "column"
+                } else {
+                    "row"
+                };
+                let mut result = format!("hug.{kind}(\n");
+                for child in children {
+                    result.push_str(&format!(
+                        "{indent}    {},\n",
+                        self.component(child, depth + 1)?
+                    ));
+                }
+                Ok(format!("{result}{indent})"))
+            }
+            Component::Text { text } => Ok(format!("hug.text({})", quoted(text))),
+            Component::Heading { text, level } => {
+                if !(1..=6).contains(level) || text.trim().is_empty() {
+                    return Err("Use a heading with text and a level from 1 to 6.".into());
+                }
+                let option = if *level == 1 {
+                    String::new()
+                } else {
+                    format!(", level={level}")
+                };
+                Ok(format!("hug.heading({}{option})", quoted(text)))
+            }
+            Component::Form {
+                target,
+                binding,
+                button,
+                clear_on_success,
+                focus_on_success,
+            } => {
+                self.select(target, false)?;
+                if !identifier(binding) || !self.names.insert(binding.clone()) {
+                    return Err("Choose a distinct public local name for each form.".into());
+                }
+                let mut args = vec![target.name.clone()];
+                if let Some(button) = button {
+                    if button.trim().is_empty() {
+                        return Err("Supply a nonempty action label.".into());
+                    }
+                    args.push(format!("button={}", quoted(button)));
+                }
+                if !clear_on_success.is_empty() {
+                    args.push(format!("clear_on_success={}", names(clear_on_success)));
+                }
+                if let Some(focus) = focus_on_success {
+                    args.push(format!("focus_on_success={}", quoted(focus)));
+                }
+                self.bindings
+                    .insert(binding.clone(), call("form", args, "    "));
+                Ok(binding.clone())
+            }
+            Component::Table {
+                target,
+                columns,
+                page_size,
+                refresh_on,
+                refresh_every,
+            } => {
+                self.select(target, true)?;
+                if columns.is_empty()
+                    || columns.iter().any(|c| !identifier(c))
+                    || columns.iter().collect::<BTreeSet<_>>().len() != columns.len()
+                {
+                    return Err("Choose distinct public columns to display.".into());
+                }
+                if !(1..=100).contains(page_size) || *refresh_every == Some(0) {
+                    return Err(
+                        "Choose 1–100 rows and a positive polling interval or no polling.".into(),
+                    );
+                }
+                let mut args = vec![
+                    target.name.clone(),
+                    format!("columns={}", names(columns)),
+                    format!("page_size={page_size}"),
+                ];
+                if let Some(event) = refresh_on {
+                    if !identifier(event) {
+                        return Err("Use a form name to connect a successful submission.".into());
+                    }
+                    self.review
+                        .push(format!("Refresh {} when {event} succeeds.", target.name));
+                    self.events.insert(event.clone());
+                    args.push(format!("refresh_on={event}.success"));
+                }
+                if let Some(seconds) = refresh_every {
+                    self.review.push(format!(
+                        "Poll {} every {seconds} seconds while visible.",
+                        target.name
+                    ));
+                    args.push(format!("refresh_every={seconds}"));
+                }
+                self.review.push(format!(
+                    "Read {}.{} on page load and refresh. Verify row access and columns {}.",
+                    module(&target.path)?,
+                    target.name,
+                    names(columns)
+                ));
+                Ok(call("table", args, &indent))
+            }
+        }
+    }
+}
+
+fn call(kind: &str, args: Vec<String>, indent: &str) -> String {
+    let one = format!("hug.{kind}({})", args.join(", "));
+    if indent.len() + one.len() <= 72 {
+        return one;
+    }
+    format!(
+        "hug.{kind}(\n{indent}    {},\n{indent})",
+        args.join(&format!(",\n{indent}    "))
+    )
+}
