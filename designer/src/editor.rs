@@ -9,6 +9,7 @@ use similar::TextDiff;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 mod creation;
+mod management;
 
 const INVALID: &str = "Saved settings do not match this form. Check the sibling .hug.toml file for stale field names, unsupported properties and syntax errors.";
 const STALE: &str = "The source or settings changed. Compare with disk before saving.";
@@ -25,7 +26,28 @@ pub enum Action {
         digest: Option<String>,
         #[serde(default)]
         acknowledged: bool,
+        #[serde(default)]
+        remember: bool,
     },
+    Manage {
+        target: usize,
+        revision: String,
+        operation: management::Operation,
+        mode: pages::Mode,
+        digest: Option<String>,
+        #[serde(default)]
+        acknowledged: bool,
+    },
+    Location {
+        target: usize,
+        revision: String,
+    },
+    Jump {
+        target: usize,
+        revision: String,
+    },
+    HistoryInfo,
+    ForgetHistory,
     History {
         target: usize,
         digest: Option<String>,
@@ -220,14 +242,40 @@ impl Project {
                 mode,
                 digest,
                 acknowledged,
+                remember,
             } => {
                 let _guard = if matches!(mode, pages::Mode::Save) {
                     Some(grouped()?)
                 } else {
                     None
                 };
-                return self.create(intent, mode, digest, acknowledged);
+                return self.create(intent, mode, digest, acknowledged, remember);
             }
+            Action::Manage {
+                target,
+                revision,
+                operation,
+                mode,
+                digest,
+                acknowledged,
+            } => {
+                let _guard = if matches!(mode, pages::Mode::Save) {
+                    Some(grouped()?)
+                } else {
+                    None
+                };
+                return self.manage(target, &revision, operation, mode, digest, acknowledged);
+            }
+            Action::Location { target, revision } => {
+                let t = self.target(target)?;
+                return crate::jump::location(&self.root, &t.source, &t.name, &revision);
+            }
+            Action::Jump { target, revision } => {
+                let t = self.target(target)?;
+                return crate::jump::open(&self.root, &t.source, &t.name, &revision);
+            }
+            Action::HistoryInfo => return self.history_info(),
+            Action::ForgetHistory => return self.forget_history(),
             Action::History { target, digest } => {
                 let _guard = if digest.is_some() {
                     Some(grouped()?)

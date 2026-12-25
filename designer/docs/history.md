@@ -1,0 +1,122 @@
+# Remember a page creation after closing GuiBuilder
+
+[Grouped saves](transaction.md) provide an in-memory undo proposal. The
+[optional history module](../src/history.rs) can also remember one page
+creation per project after the editor process exits.
+
+## Decide whether to keep history
+
+**The record contains authored text.** It can include headings, button
+captions, routes, module and function names, field names, selected columns
+and connections. The JSON file is private local data in plain text.
+Account backups may retain copies. Keep confidential text out of recorded
+page choices and keep history disabled on a shared account.
+
+Only an explicit choice to record a page should store these details.
+Opening a project, finding a previous record or setting an environment
+variable grants no permission to save future choices. Forgetting removes
+the local history files for this project. It leaves the application intact.
+Moving the project changes its history location, so forget unwanted history
+before moving or deleting a project.
+
+A record contains a description of the page and a digest of the expected
+change. The application source, TOML files, runtime data and browser
+session credentials do not belong in it. Each record is limited to 64 KiB
+including metadata. A successful write replaces the previous record for
+this project. Interruption can leave one additional incomplete file.
+
+## CLI setup
+
+On Unix, create a dedicated private directory outside your project once.
+For example, from the project directory run the following in a POSIX shell.
+
+```sh
+mkdir -m 700 "$HOME/.guibuilder-history"
+GUIBUILDER_HISTORY_DIR="$HOME/.guibuilder-history" hug design .
+```
+
+Use the same launch command when returning to the project. Choose an
+absolute, canonical location without symbolic links. The environment
+variable points the editor at that directory. It does not opt a new page
+into history. Recording requires a separate choice on save and applies
+to that page and its subsequent undo or redo. The browser cannot select
+a storage path.
+
+Open the project containing the page and all the functions it uses. A
+launch restricted to a particular file or function can lack enough
+information to verify an undo. In that case reopen the complete project.
+
+## Review a change again
+
+Consider a saved `home.py` page that imports `shipping.py`. Undo would
+remove `home.py`. Read the full proposed removal before accepting it. If
+you have added code to that file, undo must stop. If you removed it and
+then created a different `home.py`, redo must stop. Replacing a dependency,
+changing a companion or upgrading the planner can also prevent a match.
+Keep your newer work and review the current source directly.
+
+The caller must follow these steps when offering restart undo or redo.
+
+1. Ask before recording. Use the same trusted, canonical project root
+   and a separate, existing private directory selected by the local editor.
+2. After a successful page creation, call `History::record` with its
+   returned inverse transaction and the original typed Hug intent. If
+   recording fails, report that the page was already saved. Never retry
+   the application write to repair missing history.
+3. On reopening, load a `Receipt<hug_author::Intent>` only for the
+   selected project. Treat its contents as untrusted input. Resolve all
+   module choices again and recheck collisions, routes and dependencies.
+   Rebuild the candidate with Hug's import-free planner. For undo compare
+   the generated file with the entire current module. For redo require
+   an unused destination.
+4. Prepare a new transaction with the same ordered dependencies.
+   `Receipt::verify` compares its direction and digest. Stop on any
+   mismatch. Present the complete current diff and exposure review,
+   require a fresh decision and confirm the digest again at commit.
+   A matching receipt alone never authorizes changes or application
+   execution.
+5. An explicit opt-in covers subsequent inverses of the same page.
+   Recheck the record before each change. Offer `History::forget` to
+   revoke it and clear active in-memory history for this project.
+   The operation is limited to single-module creation and its inverse.
+   Edits to existing handwritten functions and multi-file plans require
+   their own review workflows.
+
+## Storage and failure handling
+
+The Unix implementation requires an owner-only directory with mode 0700
+outside the project. Files use mode 0600. The filename contains a hash
+of the canonical project path. The editor checks ownership, permissions
+and single-link regular files through pinned directory handles. A
+private stage is synced, renamed under a directory lock and followed
+by a directory sync. The current code refuses to enable this feature
+on platforms where it cannot verify private storage.
+
+If a record is malformed, too large or accompanied by a pending write,
+leave the project files alone. Explicitly forget the record to start
+again. If a link or permissions change prevents removal, inspect the
+private directory yourself. Never follow a supplied link. The history
+files are separate from [interrupted project saves](transaction.md).
+
+## Evidence
+
+Run `cargo test --locked history::tests` in `designer/`. Four Linux tests
+used Hug's page planner, temporary projects and freshly opened history
+handles. They checked undo and redo, changed inputs, corrupt and oversized
+records, links, private file modes and deletion.
+
+Use the [installed editor environment](runtime.md) for the
+[restart checks](../tests/test_history_runtime.py).
+
+```sh
+"$CHECK/both/bin/python" -IB "$ROOT/designer/tests/test_history_runtime.py" -v
+```
+
+Six checks passed on Linux with CPython 3.12 and Hug at `df46f06c`.
+The tests start separate editor processes, require new reviews for undo
+and redo, check the catalog, reject private inputs and limited selections,
+and confirm that forgetting history in another process invalidates a
+pending review. They verify that a history failure leaves the successfully
+saved page intact and reports a separate warning. The installed checks use
+the local API. They do not establish browser consent or private storage
+support on other platforms.

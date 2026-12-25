@@ -1,0 +1,132 @@
+"""Exercise the source adapter with a disposable recorder. No GUI launches."""
+
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_runtime import HUG, NAME, TRIPWIRE, Project, api, server
+
+
+class Jump(Project):
+    def setUp(self):
+        super().setUp()
+        self.source = self.source.rename(self.project / "rates and fees.py")
+        self.source.write_bytes(TRIPWIRE)
+        self.tools = Path(
+            self.enterContext(tempfile.TemporaryDirectory(prefix="fake tools "))
+        )
+        self.program = self.tools / "record source"
+        self.record = self.tools / "args.json"
+
+    @contextmanager
+    def designer(self, program, kind="vscode"):
+        # Always replace any real developer preferences, including fallback variables.
+        with (
+            patch.dict(
+                os.environ,
+                GUIBUILDER_EDITOR=str(program),
+                GUIBUILDER_EDITOR_KIND=kind,
+                GUIBUILDER_TEST_SECRET="not forwarded",
+                EDITOR="unavailable",
+                VISUAL="unavailable",
+            ),
+            server(
+                self.project,
+                HUG,
+                "design",
+                f"{self.source.name}:{NAME}",
+                "--no-open",
+                python=sys.executable,
+            ) as url,
+        ):
+            current = api(url, "open", target=0)
+            yield url, {"target": 0, "revision": current["revision"]}
+        self.assertFalse((self.project / "imported").exists())
+        self.assertFalse((self.project / "called").exists())
+
+    def test_location_survives_missing_or_untrusted_configuration(self):
+        local = self.project / "editor"
+        local.write_text("placeholder", encoding="utf-8")
+        local.chmod(0o700)
+        for program, kind in (
+            ("", ""),
+            ("editor", "vscode"),
+            (self.program, "jetbrains"),
+            (local, "sublime"),
+            (sys.executable, "unknown"),
+        ):
+            with (
+                self.subTest(kind=kind),
+                self.designer(program, kind) as (url, selection),
+            ):
+                location = api(url, "location", **selection)
+                self.assertEqual(
+                    location, {"file": self.source.name, "line": 4, "editor": None}
+                )
+                denied = api(url, "jump", status=409, **selection)
+                self.assertNotIn(str(self.project), denied)
+                self.assertNotIn(str(self.tools), denied)
+                api(url, "jump", status=400, **selection, line=1)
+                api(url, "location", status=400, **selection, path="other.py")
+        self.assertEqual(self.source.read_bytes(), TRIPWIRE)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX recorder with a shebang")
+    def test_only_explicit_jump_dispatches_exact_arguments(self):
+        python = Path(sys.executable).resolve()
+        if " " in str(python) or len(str(python)) > 110:
+            self.skipTest("Test interpreter does not fit a portable shebang.")
+        self.program.write_text(
+            f"#!{python} -I\n"
+            "import json, os, sys\n"
+            "from pathlib import Path\n"
+            "out = Path(__file__).with_name('args.json')\n"
+            "temporary = out.with_suffix('.tmp')\n"
+            "temporary.write_text(json.dumps([sys.argv[1:], str(Path.cwd()), 'GUIBUILDER_TEST_SECRET' in os.environ]))\n"
+            "temporary.replace(out)\n",
+            encoding="utf-8",
+        )
+        self.program.chmod(0o700)
+        self.source = self.source.rename(self.project / "rates $number; extras.py")
+        line = f"{self.source.resolve()}:4"
+        for kind, expected in (
+            ("vscode", ["--goto", line]),
+            ("sublime", [line]),
+            ("jetbrains", ["--line", "4", str(self.source.resolve())]),
+            ("emacs", ["+4", str(self.source.resolve())]),
+        ):
+            with (
+                self.subTest(kind=kind),
+                self.designer(self.program, kind) as (url, selection),
+            ):
+                info = api(url, "location", **selection)
+                self.assertTrue(info["editor"])
+                self.assertFalse(self.record.exists())
+                self.assertEqual(api(url, "jump", **selection), info | {"opened": True})
+                deadline = time.monotonic() + 3
+                while not self.record.exists() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                argv, cwd, leaked = json.loads(self.record.read_text(encoding="utf-8"))
+                self.assertEqual(argv, expected)
+                self.assertEqual(Path(cwd), self.tools.resolve())
+                self.assertFalse(leaked)
+                self.record.unlink()
+                self.source.write_bytes(b"\n" + TRIPWIRE)
+                for op in ("location", "jump"):
+                    api(url, op, **selection, status=409)
+                refreshed = api(url, "open", target=0)
+                current = api(url, "location", target=0, revision=refreshed["revision"])
+                self.assertEqual(current["line"], 5)
+                self.source.write_bytes(TRIPWIRE)
+        self.assertFalse(self.record.exists())
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
+
+if __name__ == "__main__":
+    unittest.main()

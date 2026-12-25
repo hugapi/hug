@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 
 mod editor;
+mod history;
+mod jump;
 mod layout;
 mod pages;
 mod repair;
@@ -53,7 +55,7 @@ async fn guard(State(session): State<Arc<Session>>, req: Request, next: Next) ->
     let mut res = next.run(req).await;
     for (name, value) in [
         ("cache-control", "no-store"),
-        ("referrer-policy", "no-referrer"),
+        ("referrer-policy", "same-origin"),
         ("content-security-policy", POLICY),
         ("x-content-type-options", "nosniff"),
         ("cross-origin-resource-policy", "same-origin"),

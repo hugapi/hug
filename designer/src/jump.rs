@@ -1,0 +1,200 @@
+//! Jump only to a freshly resolved public definition. Opening an editor is
+//! separate from looking up a copyable location.
+use crate::{pages, storage::Snapshot};
+use serde_json::{json, Value};
+use std::{
+    env,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
+
+const STALE: &str = "Reopen the saved source to get its current location.";
+const CONFIG: &str = "Set GUIBUILDER_EDITOR to a trusted absolute executable outside the project and GUIBUILDER_EDITOR_KIND to vscode, sublime, jetbrains or emacs. Restart GuiBuilder or copy the location.";
+const LAUNCH: &str =
+    "Could not start the configured editor. Check its permissions or copy the location.";
+
+#[derive(Clone, Copy)]
+enum Adapter {
+    Code,
+    Sublime,
+    JetBrains,
+    Emacs,
+}
+
+impl Adapter {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Code => "VS Code",
+            Self::Sublime => "Sublime Text",
+            Self::JetBrains => "JetBrains",
+            Self::Emacs => "Emacs",
+        }
+    }
+
+    fn arguments(self, file: &Path, line: usize) -> Vec<String> {
+        let file = file.to_string_lossy();
+        match self {
+            Self::Code => vec!["--goto".into(), format!("{file}:{line}")],
+            Self::Sublime => vec![format!("{file}:{line}")],
+            Self::JetBrains => vec!["--line".into(), line.to_string(), file.into_owned()],
+            Self::Emacs => vec![format!("+{line}"), file.into_owned()],
+        }
+    }
+}
+
+struct Editor {
+    program: PathBuf,
+    adapter: Adapter,
+}
+
+impl Editor {
+    // Ignore PATH, EDITOR, project files and relative executable names.
+    fn configured(root: &Path) -> Option<Self> {
+        let adapter = match env::var("GUIBUILDER_EDITOR_KIND").ok()?.as_str() {
+            "vscode" => Adapter::Code,
+            "sublime" => Adapter::Sublime,
+            "jetbrains" => Adapter::JetBrains,
+            "emacs" => Adapter::Emacs,
+            _ => return None,
+        };
+        let configured = PathBuf::from(env::var_os("GUIBUILDER_EDITOR")?);
+        if !configured.is_absolute() {
+            return None;
+        }
+        let program = configured.canonicalize().ok()?;
+        // A single-file picker can be nested below the launch directory.
+        let cwd = env::current_dir().ok()?.canonicalize().ok()?;
+        for project in [root, &cwd] {
+            if configured.starts_with(project) || program.starts_with(project) {
+                return None;
+            }
+        }
+        if !program.is_file() {
+            return None;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if program.metadata().ok()?.permissions().mode() & 0o111 == 0 {
+                return None;
+            }
+        }
+        // CreateProcess can implicitly invoke a command interpreter for batch files.
+        #[cfg(windows)]
+        if !program.extension()?.to_str()?.eq_ignore_ascii_case("exe") {
+            return None;
+        }
+        Some(Self { program, adapter })
+    }
+
+    fn launch(&self, source: &Path, line: usize) -> Result<(), String> {
+        let mut cmd = Command::new(&self.program);
+        cmd.args(self.adapter.arguments(source, line))
+            .current_dir(self.program.parent().ok_or(CONFIG)?)
+            .env_clear()
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        for key in [
+            "HOME",
+            "USER",
+            "LANG",
+            "DISPLAY",
+            "WAYLAND_DISPLAY",
+            "XAUTHORITY",
+            "XDG_RUNTIME_DIR",
+            "DBUS_SESSION_BUS_ADDRESS",
+            "SYSTEMROOT",
+            "USERPROFILE",
+            "APPDATA",
+            "LOCALAPPDATA",
+        ] {
+            if let Some(value) = env::var_os(key) {
+                cmd.env(key, value);
+            }
+        }
+        let mut editor = cmd.spawn().map_err(|_| LAUNCH)?;
+        // A GUI may outlive GuiBuilder. Reap launchers without blocking
+        // the editor session or taking ownership of a user's open window.
+        std::thread::spawn(move || {
+            let _ = editor.wait();
+        });
+        Ok(())
+    }
+}
+
+fn line_number(root: &Path, source: &Path, name: &str, revision: &str) -> Result<usize, String> {
+    let before = Snapshot::read(source)?;
+    let mut symbols = hug_source::discover_file(root, source)
+        .map_err(|_| STALE)?
+        .into_iter()
+        .filter(|s| s.public && s.path == source && s.name == name);
+    let symbol = symbols.next().ok_or(STALE)?;
+    if symbols.next().is_some() {
+        return Err(STALE.into());
+    }
+    let current = Snapshot::read(source)?;
+    if before.revision() != current.revision() {
+        return Err(STALE.into());
+    }
+    let matches = if symbol.authored_surfaces.contains(&"page") {
+        pages::revision(source, &current).map_err(|_| STALE)? == revision
+    } else {
+        current.revision() == revision
+    };
+    if !matches {
+        return Err(STALE.into());
+    }
+    Ok(symbol.line)
+}
+
+fn resolve(
+    root: &Path,
+    source: &Path,
+    name: &str,
+    revision: &str,
+) -> Result<(Value, usize, Option<Editor>), String> {
+    let relative = source.strip_prefix(root).map_err(|_| STALE)?;
+    let file = relative.to_str().ok_or(STALE)?;
+    if !source.is_absolute() || relative.is_absolute() || file.chars().any(char::is_control) {
+        return Err(STALE.into());
+    }
+    let line = line_number(root, source, name, revision)?;
+    let editor = Editor::configured(root);
+    let label = editor.as_ref().map(|editor| editor.adapter.name());
+    Ok((
+        json!({"file":file, "line":line, "editor":label}),
+        line,
+        editor,
+    ))
+}
+
+pub fn location(root: &Path, source: &Path, name: &str, revision: &str) -> Result<Value, String> {
+    Ok(resolve(root, source, name, revision)?.0)
+}
+
+pub fn open(root: &Path, source: &Path, name: &str, revision: &str) -> Result<Value, String> {
+    let (mut result, line, editor) = resolve(root, source, name, revision)?;
+    editor.ok_or(CONFIG)?.launch(source, line)?;
+    result["opened"] = json!(true);
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filenames_are_literal_arguments() {
+        let path = Path::new("dir with spaces/a $name; b.py");
+        let raw = "dir with spaces/a $name; b.py";
+        let label = format!("{raw}:23");
+        assert_eq!(Adapter::Code.arguments(path, 23), ["--goto", &label]);
+        assert_eq!(Adapter::Sublime.arguments(path, 23), [label]);
+        assert_eq!(
+            Adapter::JetBrains.arguments(path, 23),
+            ["--line", "23", raw]
+        );
+        assert_eq!(Adapter::Emacs.arguments(path, 23), ["+23", raw]);
+    }
+}

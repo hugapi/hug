@@ -2,6 +2,7 @@
 //! content supplied by the client is interpreted as Python or a disk path.
 use crate::{
     editor::{self, Project},
+    history::{Direction, History as Store},
     pages::Mode,
     storage::Snapshot,
     transaction::{Change, Dependency, Transaction},
@@ -9,10 +10,12 @@ use crate::{
 use hug_author::{Component, Intent, Workspace};
 use hug_render::preview;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use similar::TextDiff;
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
+    sync::atomic::Ordering,
 };
 
 const STALE: &str =
@@ -25,6 +28,42 @@ pub struct History {
     inverse: Transaction,
     pub target: usize,
     removing: bool,
+    intent: Intent,
+    remember: bool,
+    reviewed: Option<String>,
+}
+
+impl History {
+    fn verify(&self, project: &Project) -> Result<Transaction, String> {
+        let (_, fresh) = project
+            .candidate(&self.intent, self.removing)
+            .map_err(|_| STALE)?;
+        if fresh.digest() != self.inverse.digest() {
+            return Err(STALE.into());
+        }
+        if self.remember {
+            let record = project
+                .store()?
+                .ok_or(STALE)?
+                .load::<Intent>()?
+                .ok_or(STALE)?;
+            record.verify(&fresh)?;
+        }
+        Ok(fresh)
+    }
+
+    fn remember(&mut self, project: &Project, response: &mut Value) {
+        if self.remember
+            && project
+                .store()
+                .and_then(|store| store.ok_or_else(|| STALE.to_owned()))
+                .and_then(|store| store.record(&self.inverse, &self.intent))
+                .is_err()
+        {
+            self.remember = false;
+            response["history_warning"] = json!("The project change was saved. Restart history could not be updated. Check private storage or forget the previous record.");
+        }
+    }
 }
 
 fn sources(node: &Component, names: &mut BTreeSet<(String, String)>) {
@@ -85,6 +124,7 @@ impl Project {
                 .iter()
                 .find(|t| {
                     t.name == name
+                        && !t.removed.load(Ordering::Relaxed)
                         && t.source.parent() == Some(&self.root)
                         && t.source.file_name().is_some_and(|s| s == path.as_str())
                 })
@@ -106,16 +146,22 @@ impl Project {
         Ok((inputs, dependencies))
     }
 
-    pub fn create(
+    // A trusted launch can supply a directory. Recording a page still
+    // requires a separate affirmative choice when saving.
+    fn store(&self) -> Result<Option<Store>, String> {
+        std::env::var_os("GUIBUILDER_HISTORY_DIR")
+            .map(|path| Store::open(&self.root, Path::new(&path)))
+            .transpose()
+    }
+
+    fn candidate(
         &self,
-        intent: Intent,
-        mode: Mode,
-        digest: Option<String>,
-        acknowledged: bool,
-    ) -> Result<Value, String> {
+        intent: &Intent,
+        removing: bool,
+    ) -> Result<(hug_author::Proposal, Transaction), String> {
         let Intent::CreatePage {
             path, name, root, ..
-        } = &intent;
+        } = intent;
         let (inputs, deps) = self.workspace(root)?;
         // Do not follow project links or inspect package contents. Local
         // modules or packages can otherwise shadow the proposed imports.
@@ -127,13 +173,14 @@ impl Project {
                 .any(|key| file.eq_ignore_ascii_case(key))
                 || inputs.keys().chain(std::iter::once(path)).any(|key| {
                     file.eq_ignore_ascii_case(key.trim_end_matches(".py"))
-                        || (file.eq_ignore_ascii_case(key) && (key == path || file != *key))
+                        || (file.eq_ignore_ascii_case(key)
+                            && ((key == path && !removing) || file != *key))
                 })
             {
                 return Err("Choose a standalone project and a new, unambiguous file name. Check for an existing module, package or local copy of hug.".into());
             }
         }
-        let proposal = hug_author::plan(&inputs, &intent).map_err(|errors| errors.join(" "))?;
+        let proposal = hug_author::plan(&inputs, intent).map_err(|errors| errors.join(" "))?;
         let [page] = proposal.pages.as_slice() else {
             return Err(INVALID.into());
         };
@@ -145,14 +192,36 @@ impl Project {
             &self.root,
             vec![Change {
                 path: path.into(),
-                before: None,
-                after: Some(text.as_bytes().to_vec()),
+                before: removing.then(|| text.as_bytes().to_vec()),
+                after: (!removing).then(|| text.as_bytes().to_vec()),
             }],
             deps,
         )?;
+        Ok((proposal, tx))
+    }
+
+    pub fn create(
+        &self,
+        intent: Intent,
+        mode: Mode,
+        digest: Option<String>,
+        acknowledged: bool,
+        remember: bool,
+    ) -> Result<Value, String> {
+        let Intent::CreatePage { path, name, .. } = &intent;
+        let (proposal, tx) = self.candidate(&intent, false)?;
+        let [page] = proposal.pages.as_slice() else {
+            return Err(INVALID.into());
+        };
         if matches!(mode, Mode::Save) {
             if !acknowledged || digest.as_deref() != Some(tx.digest()) {
                 return Err(REVIEW.into());
+            }
+            if remember && self.store()?.is_none() {
+                return Err(
+                    "Configure a private history directory before requesting restart history."
+                        .into(),
+                );
             }
             let mut history = self.history.lock().map_err(|_| STALE)?;
             let inverse = tx.commit()?;
@@ -166,15 +235,24 @@ impl Project {
                     targets.push(std::sync::Arc::new(symbol.into()));
                     targets.len() - 1
                 });
-            *history = Some(History {
+            targets[target].removed.store(false, Ordering::Relaxed);
+            drop(targets);
+            let mut response = json!({"target":target});
+            let mut entry = History {
                 inverse,
                 target,
                 removing: true,
-            });
-            return Ok(json!({"target":target}));
+                intent,
+                remember,
+                reviewed: None,
+            };
+            entry.remember(self, &mut response);
+            *history = Some(entry);
+            return Ok(response);
         }
         let mut response = json!({"page":page,"html":preview::page(page),"settings":path,"name":name,"line":page.line});
         if matches!(mode, Mode::Review) {
+            response["history_available"] = json!(matches!(self.store(), Ok(Some(_))));
             response["review"] = json!(proposal.review);
             response["digest"] = json!(tx.digest());
             response["diff"] = json!(diff(&tx)?);
@@ -182,27 +260,111 @@ impl Project {
         Ok(response)
     }
 
-    // An undo is itself a source change. Require a separate review and
-    // refuse replacement when the project has moved on since the save.
-    pub fn history(&self, target: usize, digest: Option<String>) -> Result<Value, String> {
+    pub fn history_info(&self) -> Result<Value, String> {
         let mut slot = self.history.lock().map_err(|_| STALE)?;
-        let history = slot.as_ref().filter(|h| h.target == target).ok_or(STALE)?;
-        if let Some(digest) = digest {
-            if history.inverse.digest() != digest {
-                return Err(REVIEW.into());
-            }
-            let entry = slot.take().ok_or(STALE)?;
-            let inverse = entry.inverse.commit()?;
+        if let Some(entry) = slot.as_ref() {
+            entry.verify(self)?;
+        } else {
+            let Some(store) = self.store()? else {
+                return Ok(json!({}));
+            };
+            let Some(receipt) = store.load::<Intent>()? else {
+                return Ok(json!({}));
+            };
+            let removing = receipt.direction == Direction::Undo;
+            // Treat every stored value as untrusted. Resolve through the
+            // original selection, then re-plan before exposing any metadata.
+            let (proposal, inverse) = self
+                .candidate(&receipt.intent, removing)
+                .map_err(|_| STALE)?;
+            receipt.verify(&inverse)?;
+            let Intent::CreatePage { path, name, .. } = &receipt.intent;
+            let source = self.root.join(path);
+            let mut targets = self.targets.lock().map_err(|_| STALE)?;
+            let target = if let Some(id) = targets
+                .iter()
+                .position(|t| t.source == source && &t.name == name)
+            {
+                id
+            } else if removing {
+                // The current page is outside this launch's selection.
+                return Err(STALE.into());
+            } else {
+                // A redo refers to a currently absent file. The regenerated
+                // source supplies the disabled catalog entry until a save.
+                let text = proposal.files.get(path).ok_or(STALE)?;
+                let mut symbols =
+                    hug_source::symbols_from_text(&source, text).map_err(|_| STALE)?;
+                let symbol = symbols
+                    .pop()
+                    .filter(|s| s.public && &s.name == name && symbols.is_empty())
+                    .ok_or(STALE)?;
+                let target = editor::Target::from(symbol);
+                target.removed.store(true, Ordering::Relaxed);
+                targets.push(std::sync::Arc::new(target));
+                targets.len() - 1
+            };
+            targets[target].removed.store(!removing, Ordering::Relaxed);
             *slot = Some(History {
                 inverse,
                 target,
-                removing: !entry.removing,
+                removing,
+                intent: receipt.intent,
+                remember: true,
+                reviewed: None,
             });
-            Ok(json!({"removed":entry.removing,"target":target}))
+        }
+        let entry = slot.as_ref().ok_or(STALE)?;
+        Ok(json!({"target":entry.target,"removing":entry.removing}))
+    }
+
+    pub fn forget_history(&self) -> Result<Value, String> {
+        let mut slot = self.history.lock().map_err(|_| STALE)?;
+        *slot = None;
+        if let Some(store) = self.store()? {
+            store.forget()?;
+        }
+        Ok(json!({}))
+    }
+
+    // An undo is itself a source change. Resolve dependencies and collisions
+    // again for both the review and save, including after a restart.
+    pub fn history(&self, target: usize, digest: Option<String>) -> Result<Value, String> {
+        let mut slot = self.history.lock().map_err(|_| STALE)?;
+        let entry = slot.as_mut().filter(|h| h.target == target).ok_or(STALE)?;
+        let fresh = entry.verify(self)?;
+        if let Some(digest) = digest {
+            if entry.reviewed.as_deref() != Some(&digest) {
+                return Err(REVIEW.into());
+            }
+            entry.reviewed = None;
+            let removed = entry.removing;
+            entry.inverse = fresh.commit()?;
+            entry.removing = !removed;
+            self.targets
+                .lock()
+                .map_err(|_| STALE)?
+                .get(target)
+                .ok_or(STALE)?
+                .removed
+                .store(removed, Ordering::Relaxed);
+            let mut response = json!({"removed":removed,"target":target});
+            entry.remember(self, &mut response);
+            Ok(response)
         } else {
-            Ok(
-                json!({"target":target,"removing":history.removing,"digest":history.inverse.digest(),"diff":diff(&history.inverse)?}),
-            )
+            // A receipt or an old tab's approval is never a fresh review.
+            let mut nonce = [0; 16];
+            getrandom::fill(&mut nonce).map_err(|_| REVIEW)?;
+            let digest = format!(
+                "{:x}",
+                Sha256::new()
+                    .chain_update(nonce)
+                    .chain_update(fresh.digest())
+                    .finalize()
+            );
+            let review = json!({"target":target,"removing":entry.removing,"digest":digest,"diff":diff(&fresh)?});
+            entry.reviewed = Some(digest);
+            Ok(review)
         }
     }
 }
