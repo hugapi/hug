@@ -75,10 +75,12 @@ pub enum Action {
     Location {
         target: usize,
         revision: String,
+        section: Option<String>,
     },
     Jump {
         target: usize,
         revision: String,
+        section: Option<String>,
     },
     HistoryInfo,
     ForgetHistory,
@@ -288,6 +290,16 @@ impl Project {
             .ok_or_else(|| MISSING.into())
     }
 
+    fn source_target(&self, id: usize, section: Option<&str>) -> Result<Arc<Target>, String> {
+        let target = self.target(id)?;
+        if let Some(name) = section {
+            if !self.visible_sections(&target)?.contains(name) {
+                return Err("Open the whole file to choose this section.".into());
+            }
+        }
+        Ok(target)
+    }
+
     pub fn handle(
         &self,
         action: Action,
@@ -412,13 +424,33 @@ impl Project {
                 };
                 return self.manage(target, &revision, operation, mode, digest, acknowledged);
             }
-            Action::Location { target, revision } => {
-                let t = self.target(target)?;
-                return crate::jump::location(&self.root, &t.source, &t.name, &revision);
+            Action::Location {
+                target,
+                revision,
+                section,
+            } => {
+                let t = self.source_target(target, section.as_deref())?;
+                return crate::jump::location(
+                    &self.root,
+                    &t.source,
+                    &t.name,
+                    &revision,
+                    section.as_deref(),
+                );
             }
-            Action::Jump { target, revision } => {
-                let t = self.target(target)?;
-                return crate::jump::open(&self.root, &t.source, &t.name, &revision);
+            Action::Jump {
+                target,
+                revision,
+                section,
+            } => {
+                let t = self.source_target(target, section.as_deref())?;
+                return crate::jump::open(
+                    &self.root,
+                    &t.source,
+                    &t.name,
+                    &revision,
+                    section.as_deref(),
+                );
             }
             Action::HistoryInfo => return self.history_info(),
             Action::ForgetHistory => return self.forget_history(),
@@ -680,6 +712,7 @@ impl Target {
             "revision":before.revision(), "name":self.name,
             "settings":settings, "surfaces":symbol.authored_surfaces,
             "line":symbol.line, "fields":fields, "warnings":symbol.warnings,
+            "description":symbol.doc, "preview_rows":fields.iter().filter_map(|f| f.rows.map(|rows| (&f.name, rows))).collect::<std::collections::BTreeMap<_,_>>(),
             "overrides":overrides, "defaults":defaults, "html":html
         }))
     }

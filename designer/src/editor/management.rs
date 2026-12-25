@@ -397,7 +397,7 @@ pub(super) fn preview_page(
 impl Project {
     // The source projection checks the helper body and public binding.
     // Launch scope still controls which helpers can be chosen for a new use.
-    fn visible_sections(&self, selected: &Target) -> Result<BTreeSet<String>, String> {
+    pub(super) fn visible_sections(&self, selected: &Target) -> Result<BTreeSet<String>, String> {
         let targets = self.targets.lock().map_err(|_| STALE)?;
         Ok(targets
             .iter()

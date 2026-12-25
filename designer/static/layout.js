@@ -158,6 +158,7 @@ export function inspectPage({
   changeFilters,
   changeSuccess,
   followSection,
+  sectionSource,
   editSection,
   reviewOperation,
   enable,
@@ -264,6 +265,15 @@ export function inspectPage({
     );
     if (definition) {
       info.append(row("Definition", model.settings + ":" + definition.line));
+      if (!model.create && !pending)
+        info.append(
+          button(
+            "View section source",
+            () => sectionSource(name),
+            "secondary",
+            "code",
+          ),
+        );
       sectionDetails(info, definition);
       if (definition.help) info.append(el("p", "note", definition.help));
       if (definition.parameters.length) {

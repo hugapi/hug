@@ -45,7 +45,8 @@ In `welcome`, add this last child after `visitor_note(...)`.
 3. Open **Accessibility and behavior**. Choose **Check heading level ·
    Member pickup**. The jump from H2 to H4 puts focus on the
    `collection` layer. In Properties, read **Definition** for the
-   helper's file and line. **View source details** identifies the
+   helper's file and line. Choose **View section source** for a copyable
+   location and optional editor launch. **View source details** identifies the
    enclosing page. Follow **welcome · 0.4** and check the same warning
    for **Workshop pickup**.
 4. With that layer focused and dialogs closed, change only `level=4`

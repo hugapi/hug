@@ -26,7 +26,7 @@ class Jump(Project):
         self.record = self.tools / "args.json"
 
     @contextmanager
-    def designer(self, program, kind="vscode"):
+    def designer(self, program, kind="vscode", *, whole=False):
         # Always replace any real developer preferences, including fallback variables.
         with (
             patch.dict(
@@ -43,13 +43,15 @@ class Jump(Project):
                 self.project,
                 HUG,
                 "design",
-                f"{self.source.name}:{NAME}",
+                self.source.name if whole else f"{self.source.name}:{NAME}",
                 "--no-open",
                 python=sys.executable,
             ) as url,
         ):
-            current = api(url, "open", target=0)
-            yield url, {"target": 0, "revision": current["revision"]}
+            targets = api(url, "project")["targets"]
+            target = next(i for i, t in enumerate(targets) if t["name"] == NAME)
+            current = api(url, "open", target=target)
+            yield url, {"target": target, "revision": current["revision"]}
         self.assertFalse((self.project / "imported").exists())
         self.assertFalse((self.project / "called").exists())
 
@@ -78,6 +80,63 @@ class Jump(Project):
                 api(url, "jump", status=400, **selection, line=1)
                 api(url, "location", status=400, **selection, path="other.py")
         self.assertEqual(self.source.read_bytes(), TRIPWIRE)
+
+    def test_only_a_shared_definition_used_by_the_saved_page_can_open(self):
+        content = b"""import hug
+from pathlib import Path
+Path("imported").touch()
+
+def notice():
+    return hug.text("Collect prints by five")
+
+def unused():
+    return hug.text("Different desk")
+
+@hug.page("/")
+def calculate_shipping():
+    return hug.column(hug.heading("Collection"), notice())
+"""
+        self.source.write_bytes(content)
+        if os.name == "posix":
+            self.program.write_text(
+                '#!/bin/sh\nprintf "%s\\n" "$@" > "$(dirname "$0")/args.json"\n'
+            )
+            self.program.chmod(0o700)
+        with self.designer(self.program, "vim") as (url, selection):
+            for action in ("location", "jump"):
+                api(url, action, **selection, section="notice", status=409)
+        with self.designer(self.program, "vim", whole=True) as (url, selection):
+            location = api(url, "location", **selection, section="notice")
+            self.assertEqual(location["line"], 5)
+            for helper in (
+                "unused",
+                "_private",
+                "calculate_shipping",
+                "other.py:notice",
+            ):
+                for action in ("location", "jump"):
+                    api(url, action, **selection, section=helper, status=409)
+            self.assertFalse(self.record.exists())
+            if os.name == "posix":
+                api(url, "jump", **selection, section="notice")
+                self.assertEqual(
+                    self.record.read_text().splitlines(),
+                    ["+5", "--", str(self.source.resolve())],
+                )
+            self.source.write_bytes(b"# changed\n" + content)
+            for action in ("location", "jump"):
+                api(url, action, **selection, section="notice", status=409)
+            current = api(url, "open", target=selection["target"])
+            self.assertEqual(
+                api(
+                    url,
+                    "location",
+                    target=selection["target"],
+                    revision=current["revision"],
+                    section="notice",
+                )["line"],
+                6,
+            )
 
     def test_editor_settings_are_never_mixed_across_names(self):
         with patch.dict(

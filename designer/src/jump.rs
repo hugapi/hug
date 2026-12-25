@@ -155,7 +155,13 @@ impl Editor {
     }
 }
 
-fn line_number(root: &Path, source: &Path, name: &str, revision: &str) -> Result<usize, String> {
+fn line_number(
+    root: &Path,
+    source: &Path,
+    name: &str,
+    revision: &str,
+    section: Option<&str>,
+) -> Result<usize, String> {
     let before = Snapshot::read(source)?;
     let mut symbols = hug_source::discover_file(root, source)
         .map_err(|_| STALE)?
@@ -168,6 +174,13 @@ fn line_number(root: &Path, source: &Path, name: &str, revision: &str) -> Result
     let current = Snapshot::read(source)?;
     if before.revision() != current.revision() {
         return Err(STALE.into());
+    }
+    if let Some(helper) = section {
+        if !symbol.authored_surfaces.contains(&"page") {
+            return Err(STALE.into());
+        }
+        return pages::section_line(source, &current, name, revision, helper)
+            .ok_or_else(|| STALE.into());
     }
     let matches = if symbol.authored_surfaces.contains(&"page") {
         pages::revision(source, &current).map_err(|_| STALE)? == revision
@@ -185,13 +198,14 @@ fn resolve(
     source: &Path,
     name: &str,
     revision: &str,
+    section: Option<&str>,
 ) -> Result<(Value, usize, Option<Editor>), String> {
     let relative = source.strip_prefix(root).map_err(|_| STALE)?;
     let file = relative.to_str().ok_or(STALE)?;
     if !source.is_absolute() || relative.is_absolute() || file.chars().any(char::is_control) {
         return Err(STALE.into());
     }
-    let line = line_number(root, source, name, revision)?;
+    let line = line_number(root, source, name, revision, section)?;
     let editor = Editor::configured(root);
     let label = editor.as_ref().map(|editor| editor.adapter.name());
     Ok((
@@ -201,12 +215,24 @@ fn resolve(
     ))
 }
 
-pub fn location(root: &Path, source: &Path, name: &str, revision: &str) -> Result<Value, String> {
-    Ok(resolve(root, source, name, revision)?.0)
+pub fn location(
+    root: &Path,
+    source: &Path,
+    name: &str,
+    revision: &str,
+    section: Option<&str>,
+) -> Result<Value, String> {
+    Ok(resolve(root, source, name, revision, section)?.0)
 }
 
-pub fn open(root: &Path, source: &Path, name: &str, revision: &str) -> Result<Value, String> {
-    let (mut result, line, editor) = resolve(root, source, name, revision)?;
+pub fn open(
+    root: &Path,
+    source: &Path,
+    name: &str,
+    revision: &str,
+    section: Option<&str>,
+) -> Result<Value, String> {
+    let (mut result, line, editor) = resolve(root, source, name, revision, section)?;
     editor.ok_or(CONFIG)?.launch(source, line)?;
     result["opened"] = json!(true);
     Ok(result)

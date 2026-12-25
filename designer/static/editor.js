@@ -846,6 +846,18 @@ function inspector() {
       changeFilters: () => tableFilters(pageActions()),
       changeSuccess: () => formSuccess(pageActions()),
       followSection,
+      sectionSource: (name) => {
+        dialog(
+          "Shared section source",
+          row("Function", name),
+          el(
+            "p",
+            "note",
+            "Changes to the definition affect every page using this section.",
+          ),
+        );
+        addEditorLink(name);
+      },
       editSection: (section, placement) =>
         management.editSection({ ...pageActions(), section, placement }),
       reviewOperation,
@@ -1412,9 +1424,9 @@ function failure(message) {
   p.setAttribute("role", "alert");
   body.prepend(p);
 }
-async function addEditorLink() {
+async function addEditorLink(section) {
   const current = model;
-  const selection = { target, revision: model.revision };
+  const selection = { target, revision: model.revision, section };
   const panel = el("div", "editor-link");
   body.append(panel);
   try {

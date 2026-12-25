@@ -130,6 +130,11 @@ class PrintCollection(unittest.TestCase):
                 expect(info).to_contain_text(title)
 
             inspect("Member pickup", 4)
+            source = info.get_by_role("button", name="View section source")
+            source.press("Enter")
+            expect(d.get_by_label("Source location")).to_have_value(f"app.py:{LINE}")
+            p.keyboard.press("Escape")
+            expect(source).to_be_focused()
             info.get_by_role("button", name="welcome · 0.4").press("Enter")
             expect(selected).to_be_focused()
             inspect("Workshop pickup", 4)

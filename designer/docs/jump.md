@@ -5,6 +5,14 @@ Copy the displayed relative file name and one-based line, such as
 `file.py:1`, into your own editor. An unsaved new page has no definition
 on disk yet. Save the reviewed page first.
 
+For a shared section in a saved page, open the whole Python module.
+Select the section in Layers and choose **View section source** for
+the helper definition. **View source details** still identifies the
+page itself. The editor checks that the public helper is visible in
+this session and used on the page. It checks the selected revision
+again before launch. A single-function session cannot open a different
+definition this way.
+
 ## Configure an editor
 
 Existing `GUIBUILDER_EDITOR` and `GUIBUILDER_EDITOR_KIND` settings work

@@ -122,6 +122,34 @@ pub fn revision(path: &Path, snapshot: &Snapshot) -> Result<String, String> {
     }
 }
 
+/// A section jump is scoped to a verified use on the selected page.
+pub(crate) fn section_line(
+    path: &Path,
+    snapshot: &Snapshot,
+    page: &str,
+    revision: &str,
+    helper: &str,
+) -> Option<usize> {
+    let bytes = snapshot.source_bytes().ok()?;
+    let text = std::str::from_utf8(&bytes).ok()?;
+    let inputs = Sources::load(path, snapshot, text).ok()?;
+    if inputs.ambiguous || inputs.revision != revision {
+        return None;
+    }
+    let catalog =
+        hug_source::control_section_catalog(local_name(path).ok()?, text, &inputs.files).ok()?;
+    let mut matches = catalog
+        .sections
+        .iter()
+        .chain(catalog.tables.iter().map(|item| &item.section))
+        .chain(catalog.forms.iter().map(|item| &item.section))
+        .filter(|section| {
+            section.name == helper && section.uses.iter().any(|placement| placement.page == page)
+        });
+    let section = matches.next()?;
+    matches.next().is_none().then_some(section.line)
+}
+
 pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<Value>, String> {
     let bytes = snapshot.source_bytes()?;
     // hug form discovery also accepts non-UTF-8 sources. Only exact UTF-8
