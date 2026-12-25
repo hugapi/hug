@@ -152,3 +152,25 @@ snapshots can also lack this evidence. Re-export both sides with the
 same Hug version and compare trusted runtime registrations for route
 details. A decorator still triggers the separate warning about possible
 changes to the Python signature.
+
+## Review public assets
+
+Add `hug.assets("/static", directory="public/css")` to a registered app
+with that folder beside the Python file. Export the whole application
+before and after the edit. The runtime snapshot now contains
+`"assets": [["/static", "public/css"]]`. Mounts are ordered by URL prefix.
+Strict mode requests review for a new prefix, a removed prefix or a
+different directory behind an existing prefix. The report names the
+public URL. Check the saved snapshots for the relative directory.
+
+An empty list means there were no mounts. Older snapshots with no mount
+information leave the comparison unknown. An unrepresentable directory
+also requires review and appears as `null`. Hug records only relative paths
+under the declaring module with letters, numbers, spaces, hyphens, dots and
+underscores. Keep directory names free of sensitive information.
+
+Comparing two snapshots selected by the same function name excludes
+application assets. Export both whole apps to check publication.
+The comparison reads no asset directories or file contents. Adding
+`report.png` or changing `site.css` in an existing folder does not change
+the mount. Review the files and verify the served URLs separately.

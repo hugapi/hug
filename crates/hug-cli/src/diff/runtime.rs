@@ -415,6 +415,86 @@ fn navigation(snapshot: &Value, bindings: &Bindings) -> Result<Vec<(String, Stri
     Ok(site.navigation)
 }
 
+// Missing evidence in older snapshots is distinct from an empty mount list.
+// Never open a path from either snapshot or print a directory in a finding.
+type Mounts<'a> = BTreeMap<&'a str, Option<&'a str>>;
+
+fn mounts<'a>(snapshot: &'a Value, bindings: &Bindings) -> Result<Option<Mounts<'a>>, String> {
+    if let Some(selection) = snapshot.get("selection") {
+        let name = selection.as_str().ok_or(INVALID)?;
+        if snapshot.get("assets").is_some()
+            || bindings.is_empty()
+            || bindings.values().any(|b| b.function != name)
+        {
+            return Err(INVALID.into());
+        }
+        return Ok(None);
+    }
+    let Some(items) = snapshot.get("assets") else {
+        return Ok(None);
+    };
+    let mut mounts = Mounts::new();
+    for item in items.as_array().ok_or(INVALID)? {
+        let [prefix, directory] = item.as_array().ok_or(INVALID)?.as_slice() else {
+            return Err(INVALID.into());
+        };
+        let prefix = prefix.as_str().ok_or(INVALID)?;
+        let directory = if directory.is_null() {
+            None
+        } else {
+            let path = directory.as_str().ok_or(INVALID)?;
+            if path.split('/').any(|part| {
+                part.is_empty()
+                    || part.starts_with('.')
+                    || part.ends_with(['.', ' '])
+                    || !part
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || "-_. ".contains(c))
+            }) {
+                return Err(INVALID.into());
+            }
+            Some(path)
+        };
+        if !literal_route(prefix)
+            || prefix[1..]
+                .split('/')
+                .any(|p| p.is_empty() || p.starts_with('.') || p.ends_with('.'))
+            || mounts.insert(prefix, directory).is_some()
+        {
+            return Err(INVALID.into());
+        }
+    }
+    // The live router reserves the prefix itself and every descendant.
+    let overlaps = |path: &str| {
+        path.match_indices('/')
+            .any(|(i, _)| mounts.contains_key(&path[..i]))
+    };
+    if mounts.keys().any(|path| overlaps(path))
+        || bindings.keys().any(|(kind, path)| {
+            kind != "cli" && (mounts.contains_key(path.as_str()) || overlaps(path))
+        })
+    {
+        return Err(INVALID.into());
+    }
+    Ok(Some(mounts))
+}
+
+fn compare_mounts(old: &Mounts<'_>, new: &Mounts<'_>, report: &mut Report) {
+    let prefixes: BTreeSet<_> = old.keys().chain(new.keys()).collect();
+    for prefix in prefixes {
+        let (kind, message) = match (old.get(prefix), new.get(prefix)) {
+            (None, Some(_)) => ("asset_added", "new public asset mount"),
+            (Some(_), None) => ("asset_removed", "public asset mount removed"),
+            (Some(None), _) | (_, Some(None)) => ("unknown", "asset directory unknown"),
+            (a, b) if a != b => ("asset_directory", "public asset directory changed"),
+            _ => continue,
+        };
+        report.binding = Some(json!({"kind":"assets", "name":prefix}));
+        report.add(kind, None, message, true);
+    }
+    report.binding = None;
+}
+
 pub(super) fn compare(
     before: &Value,
     after: &Value,
@@ -424,6 +504,17 @@ pub(super) fn compare(
     let (old, old_lifespans) = parse(before)?;
     let (new, new_lifespans) = parse(after)?;
     let mut report = Report::default();
+    match (mounts(before, &old)?, mounts(after, &new)?) {
+        (Some(left), Some(right)) => compare_mounts(&left, &right, &mut report),
+        (None, None)
+            if before.get("selection").is_some() && before["selection"] == after["selection"] => {}
+        _ => report.add(
+            "unknown",
+            None,
+            "asset registrations unknown or scopes differ. Re-export both whole applications.",
+            true,
+        ),
+    }
     let previous = navigation(before, &old)?;
     let current = navigation(after, &new)?;
     if previous != current {

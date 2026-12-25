@@ -2,10 +2,12 @@
 
 import json
 import os
+import re
 import sys
 from contextlib import redirect_stdout
 from dataclasses import is_dataclass
 from datetime import datetime
+from pathlib import Path
 from types import NoneType, UnionType
 from typing import Annotated, Union, get_args, get_origin
 
@@ -174,6 +176,33 @@ def _describe(fn, entry, handler, sensitive):
     return binding
 
 
+def _assets(module, path):
+    """Describe mount roots relative to the app without reading their contents."""
+    mounts = {}
+    base = path.resolve().parent
+    for prefix, root in vars(module).get("__hug_assets__", ()):
+        if (
+            type(prefix) is not str
+            or not re.fullmatch(r"(?:/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)+", prefix)
+            or any(part.endswith(".") for part in prefix.split("/"))
+            or prefix in mounts
+        ):
+            raise ValueError("Invalid asset mount")
+        directory = Path(root)
+        relative = None
+        if directory.is_relative_to(base):
+            parts = directory.relative_to(base).parts
+            if parts and all(
+                not part.startswith(".")
+                and not part.endswith((".", " "))
+                and all(c.isalnum() or c in "-_. " for c in part)
+                for part in parts
+            ):
+                relative = "/".join(parts)
+        mounts[prefix] = relative
+    return sorted(mounts.items())
+
+
 @planning()
 def export(path, name, load, select, handler, sensitive):
     try:
@@ -183,6 +212,7 @@ def export(path, name, load, select, handler, sensitive):
             site = prepare_site(module)
             # A function-specific export should reveal no sibling destinations.
             navigation = module.__hug_site__[0] if site is not None and not name else ()
+            scope = {"selection": name} if name else {"assets": _assets(module, path)}
             lifespans = len(registered(module))
             bindings = [
                 _describe(fn, entry, handler, sensitive) for fn, entry in entries
@@ -201,6 +231,7 @@ def export(path, name, load, select, handler, sensitive):
                 "evidence": "runtime",
                 "bindings": bindings,
                 "lifespans": lifespans,
+                **scope,
                 **({"navigation": navigation} if navigation else {}),
             },
             sort_keys=True,
