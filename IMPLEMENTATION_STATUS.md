@@ -1,9 +1,11 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at 7c64c52](https://github.com/hugapi/HOPE/tree/7c64c5257dd0f3733f42559e3e50207e262f5f7d/all).
+Source of truth for the specifications is [HOPE at 83496eb](https://github.com/hugapi/HOPE/tree/83496eb907cc0449d49e40c6311e66297c0ebd13/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
-All gates are open. No deferrals have been approved.
+The [owner walkthrough](research/usability/owner.md) supersedes earlier
+plans for external participants across every milestone. No human outcomes
+have been recorded. Code review and automated verification continue.
 
 | HOPE | Gate and owner | Required evidence and documentation still owed |
 | --- | --- | --- |
@@ -462,7 +464,7 @@ All gates are open. No deferrals have been approved.
   and omits literal choices and private parameters. See docs/editor.md.
 - M6/301. research/usability/comparison.md adds conventional and Hug
   shipping fixtures for paired CLI, HTTP and form rehearsals. Both ran
-  locally. Follow-up edits and repairs still need actual participants.
+  locally. Follow-up edits and repairs still need owner feedback.
 - M0/321. packaging/README.md records one portable Linux x86-64 wheel
   installed, reinstalled and removed offline on five CPython versions
   from 3.11 to 3.15 in the pinned manylinux image. No public upload.
@@ -710,7 +712,7 @@ df46f06c. It created a board from two functions, saved and ran it, posted
 a row, retained email, cleared and focused text, then undid and redid the
 save. This does not establish first-use timing, human comprehension or
 complete editor coverage. Guarded layout edits, multi-file recovery,
-cross-platform installation and independent human trials remain open.
+cross-platform installation and the owner walkthrough remain open.
 
 ### Second changes and reload recovery (HOPEs 306, 313, 325)
 
