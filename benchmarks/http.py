@@ -157,8 +157,24 @@ def resources(parent):
     return cpu, rss
 
 
-async def load(session, url, parent, connections, count, rate=None, *, request=post):
-    """Issue fixed deadlines or, for the burst, keep every connection busy."""
+async def load(
+    session,
+    url,
+    parent,
+    connections,
+    count,
+    rate=None,
+    *,
+    request=post,
+    timed_request=None,
+):
+    """Issue fixed deadlines or keep every connection busy during a burst.
+
+    A timed callback also receives the ticket index and scheduled perf_counter_ns
+    timestamp (dispatch time for a burst) to align intermediate measurements.
+    """
+    if timed_request is not None and request is not post:
+        raise ValueError("Choose one request callback.")
     tickets = iter(range(count))
     samples = [None] * count
 
@@ -173,7 +189,12 @@ async def load(session, url, parent, connections, count, rate=None, *, request=p
                     return
             dispatched = now()
             try:
-                status = await request(session, url)
+                if timed_request is None:
+                    status = await request(session, url)
+                else:
+                    status = await timed_request(
+                        session, url, index, due if rate else dispatched
+                    )
             except (aiohttp.ClientError, TimeoutError) as exc:
                 status = type(exc).__name__
             done = now()

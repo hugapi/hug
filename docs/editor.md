@@ -137,9 +137,32 @@ Hover applies to public parameter names on discoverable top-level functions.
 A position outside those names returns `null`. A broken declaration,
 ambiguous target or unresolved export list clears previous hover facts.
 Hug parses each update once and builds diagnostics and field explanations
-from that same syntax tree. Documents remain independent. Project-wide invalidation,
-binding navigation and suggested edits remain open. No editor demand
+from that same syntax tree. Documents remain independent. Project-wide invalidation and navigation across files remain open. No editor demand
 study has been conducted.
+
+## Follow a reset back to its parameter
+
+With the optional protocol build, open the following buffer.
+
+```python
+import hug
+
+
+def save(email: str, text: str):
+    pass
+
+
+def home():
+    return hug.form(save, clear_on_success=["text"], focus_on_success="text")
+```
+
+Use Go to Definition inside the quoted `text` to reach the parameter.
+Change it to `"te"` and request completions inside the quotes. Choose a
+public parameter to replace the literal contents. Other entries in the
+same clear list are excluded. The editor must apply the selected edit.
+Hug never writes the document. This first implementation handles plain
+quoted names on unambiguous local functions. Decorated functions,
+private names, computed strings and unresolved imports stay unlinked.
 
 ## Local timing sample before hover support
 

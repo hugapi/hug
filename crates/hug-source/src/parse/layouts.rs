@@ -1,6 +1,6 @@
 //! Read-only source identities for the literal subset of authored pages.
 //! A span locates syntax in one exact byte sequence. It grants no write access.
-use super::{checks, exports, parse_source, signature, source};
+use super::{bindings::Names, checks, exports, parse_source, signature, source};
 use ruff_python_ast::{
     helpers::any_over_expr,
     visitor::{self, Visitor},
@@ -78,10 +78,24 @@ pub fn pages(path: &Path) -> Result<Vec<PageLayout>, String> {
 }
 
 pub fn pages_from_text(path: &Path, text: &str) -> Result<Vec<PageLayout>, String> {
-    if text.starts_with('\u{feff}')
-        || source::cookie(text.as_bytes())
-            .is_some_and(|name| !matches!(name.as_str(), "utf-8" | "utf8" | "utf-8-sig"))
-    {
+    pages_in_workspace(path, text, &BTreeMap::new())
+}
+
+fn utf8(text: &str) -> bool {
+    !text.starts_with('\u{feff}')
+        && source::cookie(text.as_bytes())
+            .is_none_or(|name| matches!(name.as_str(), "utf-8" | "utf8" | "utf-8-sig"))
+}
+
+/// Read the current draft and optional sibling sources without filesystem
+/// access. All spans refer to `text`, which takes precedence over `files`.
+/// Paths are workspace-relative, with slash-separated keys in `files`.
+pub fn pages_in_workspace(
+    path: &Path,
+    text: &str,
+    files: &BTreeMap<String, String>,
+) -> Result<Vec<PageLayout>, String> {
+    if !utf8(text) {
         return Err("Layout inspection needs UTF-8 source without a byte-order mark.".into());
     }
     let (parsed, _) = parse_source(path, text)?;
@@ -101,14 +115,9 @@ pub fn pages_from_text(path: &Path, text: &str) -> Result<Vec<PageLayout>, Strin
             }
         }
     }
-    let mut changes = BindingChanges {
-        names: functions.keys().copied().chain(["hug"]).collect(),
-        uncertain: false,
-        in_page: false,
-    };
-    changes.collect_aliases(body);
-    changes.visit_body(body);
-    let trusted_spelling = direct_import(body) && !changes.uncertain;
+    let imported = sibling_fields(path, body, files);
+    let trusted_spelling = direct_import(body)
+        && BindingChanges::stable(body, functions.keys().chain(imported.keys()).copied());
     let mut pages = Vec::new();
     for (&name, &function) in &functions {
         for decorator in &function.decorator_list {
@@ -126,6 +135,7 @@ pub fn pages_from_text(path: &Path, text: &str) -> Result<Vec<PageLayout>, Strin
                 .and_then(literal);
             let mut scope = Scope {
                 functions: &functions,
+                imported: &imported,
                 locals: BTreeMap::new(),
             };
             let root = if trusted_spelling
@@ -155,6 +165,103 @@ pub fn pages_from_text(path: &Path, text: &str) -> Result<Vec<PageLayout>, Strin
     Ok(pages)
 }
 
+// Only copy public parameter names. A span or page from another source
+// revision must never leak into edits of this file.
+fn sibling_fields<'a>(
+    path: &Path,
+    body: &'a [Stmt],
+    files: &BTreeMap<String, String>,
+) -> BTreeMap<&'a str, Vec<String>> {
+    let mut fields = BTreeMap::new();
+    let Some(name) = path.to_str() else {
+        return fields;
+    };
+    let name = name.replace('\\', "/");
+    if files.is_empty()
+        || name.contains(':')
+        || name.split('/').any(|p| matches!(p, "" | "." | ".."))
+    {
+        return fields;
+    }
+    let dir = name
+        .rsplit_once('/')
+        .map_or(String::new(), |(dir, _)| format!("{dir}/"));
+    if files.contains_key(&format!("{dir}__init__.py")) {
+        return fields;
+    }
+    let bindings = Names::collect(body);
+    if bindings.dynamic {
+        return fields;
+    }
+    let mut wanted = BTreeMap::<_, BTreeSet<_>>::new();
+    for stmt in body {
+        let Stmt::ImportFrom(import) = stmt else {
+            continue;
+        };
+        let Some(module) = import.module.as_ref() else {
+            continue;
+        };
+        if import.level != 0 || module.contains('.') || module.starts_with('_') || module == "hug" {
+            continue;
+        }
+        for alias in &import.names {
+            let id = alias.name.as_str();
+            if alias.asname.is_none() && !id.starts_with('_') && bindings.unique(id) {
+                wanted.entry(module.as_str()).or_default().insert(id);
+            }
+        }
+    }
+    let mut remaining = 16 * 1024 * 1024;
+    for (module, targets) in wanted.into_iter().take(64) {
+        let sibling = format!("{dir}{module}.py");
+        let Some(source) = files.get(&sibling) else {
+            continue;
+        };
+        if sibling == name
+            || source.len() > remaining
+            || files.contains_key(&format!("{dir}{module}/__init__.py"))
+        {
+            continue;
+        }
+        remaining -= source.len();
+        if !utf8(source) {
+            continue;
+        }
+        let Ok((parsed, _)) = parse_source(Path::new(&sibling), source) else {
+            continue;
+        };
+        let body = &parsed.syntax().body;
+        let Ok(public) = exports::read(body) else {
+            continue;
+        };
+        let names = Names::collect(body);
+        if names.dynamic || !BindingChanges::stable(body, targets.iter().copied()) {
+            continue;
+        }
+        for stmt in body {
+            let Stmt::FunctionDef(f) = stmt else { continue };
+            let Some(&id) = targets.get(f.name.as_str()) else {
+                continue;
+            };
+            if public.includes(id)
+                && public.remains_function(id)
+                && names.unique(id)
+                && f.decorator_list.is_empty()
+                && f.parameters.vararg.is_none()
+                && f.parameters.kwarg.is_none()
+            {
+                let names = f
+                    .parameters
+                    .iter()
+                    .map(|p| p.name())
+                    .filter(|n| !n.starts_with('_'));
+                fields.insert(id, names.map(|name| name.to_string()).collect());
+            }
+        }
+    }
+    fields
+}
+
 // Even an otherwise opaque expression can change what a later literal
 // refers to. Decline the module on visible writes to these identities.
 // This is source evidence only. Arbitrary Python effects remain unknown.
@@ -165,6 +272,17 @@ struct BindingChanges<'a> {
 }
 
 impl<'a> BindingChanges<'a> {
+    fn stable(body: &'a [Stmt], names: impl Iterator<Item = &'a str>) -> bool {
+        let mut changes = Self {
+            names: names.chain(["hug"]).collect(),
+            uncertain: false,
+            in_page: false,
+        };
+        changes.collect_aliases(body);
+        changes.visit_body(body);
+        !changes.uncertain
+    }
+
     // A helper can mutate a module alias declared after its own definition.
     // Follow only direct assignments and imports, never infer call results.
     fn collect_aliases(&mut self, body: &'a [Stmt]) -> Vec<&'a str> {
@@ -309,6 +427,7 @@ fn literal(expr: &Expr) -> Option<String> {
 
 struct Scope<'a> {
     functions: &'a BTreeMap<&'a str, &'a StmtFunctionDef>,
+    imported: &'a BTreeMap<&'a str, Vec<String>>,
     locals: BTreeMap<String, LayoutNode>,
 }
 
@@ -327,6 +446,7 @@ impl Scope<'_> {
             if key.starts_with('_')
                 || key == "hug"
                 || self.functions.contains_key(key)
+                || self.imported.contains_key(key)
                 || self.locals.contains_key(key)
             {
                 return None;
@@ -403,13 +523,19 @@ impl Scope<'_> {
                 let [Expr::Name(target)] = args else {
                     return None;
                 };
-                let function = self.functions.get(target.id.as_str())?;
-                if !function.decorator_list.is_empty() {
-                    return None;
-                }
                 node.target = Some(target.id.to_string());
-                if kind == "form" {
-                    node.fields = signature(function).1.into_iter().map(|f| f.name).collect();
+                if let Some(function) = self.functions.get(target.id.as_str()) {
+                    if !function.decorator_list.is_empty() {
+                        return None;
+                    }
+                    if kind == "form" {
+                        node.fields = signature(function).1.into_iter().map(|f| f.name).collect();
+                    }
+                } else {
+                    let fields = self.imported.get(target.id.as_str())?;
+                    if kind == "form" {
+                        node.fields = fields.clone();
+                    }
                 }
             }
             _ => return None,

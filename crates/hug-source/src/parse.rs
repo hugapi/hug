@@ -12,7 +12,9 @@ mod checks;
 mod exports;
 mod hover;
 mod layouts;
-pub use layouts::{pages, pages_from_text, ByteSpan, LayoutNode, LayoutProperty, PageLayout};
+pub use layouts::{
+    pages, pages_from_text, pages_in_workspace, ByteSpan, LayoutNode, LayoutProperty, PageLayout,
+};
 mod imports;
 mod script;
 mod surfaces;
@@ -49,10 +51,24 @@ pub(super) fn module(path: &Path, local: bool) -> Result<Vec<Symbol>, String> {
 pub(super) fn select(
     path: &Path,
     local: bool,
+    wanted: impl FnMut(&str) -> bool,
+) -> Result<Vec<Symbol>, String> {
+    select_text(path, &source::read(path)?, local, wanted)
+}
+
+/// Inspect the declared public functions in one supplied project revision.
+/// The path labels evidence only. There is no filesystem or Python access.
+pub fn symbols_from_text(path: &Path, text: &str) -> Result<Vec<Symbol>, String> {
+    select_text(path, text, false, |_| true)
+}
+
+fn select_text(
+    path: &Path,
+    text: &str,
+    local: bool,
     mut wanted: impl FnMut(&str) -> bool,
 ) -> Result<Vec<Symbol>, String> {
-    let text = source::read(path)?;
-    let (parsed, script) = parse_source(path, &text)?;
+    let (parsed, script) = parse_source(path, text)?;
     let body = &parsed.syntax().body;
     let exports =
         exports::read(body).map_err(|err| format!("{}: {}", path.display(), err.reason))?;
