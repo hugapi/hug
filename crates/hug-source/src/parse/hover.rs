@@ -19,7 +19,7 @@ pub struct FieldHover {
 /// Return declarations in source order. Never guess a target if discovery
 /// would refuse to select one from the same source.
 pub(super) fn collect(body: &[Stmt], exports: &Exports<'_>) -> Vec<FieldHover> {
-    let hints = aliases::collect(body, exports);
+    let hints = aliases::collect(body, exports, &mut None);
     let mut functions = BTreeSet::new();
     let mut result = Vec::new();
     for stmt in body {

@@ -34,6 +34,9 @@ pub struct Symbol {
     pub return_type: Option<String>,
     pub is_async: bool,
     pub fields: Vec<StaticField>,
+    /// Direct source registrations in authored order. Absence is inconclusive.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub authored_surfaces: Vec<&'static str>,
     pub warnings: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub script: Option<ScriptMetadata>,

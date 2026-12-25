@@ -15,6 +15,7 @@ mod layouts;
 pub use layouts::{pages, pages_from_text, ByteSpan, LayoutNode, LayoutProperty, PageLayout};
 mod imports;
 mod script;
+mod surfaces;
 pub use checks::{analyze_editor, check, check_text, Diagnostic, EditorAnalysis, Span};
 pub use hover::FieldHover;
 pub use imports::local_imports;
@@ -57,7 +58,7 @@ pub(super) fn select(
         exports::read(body).map_err(|err| format!("{}: {}", path.display(), err.reason))?;
     // A file picker must never offer two different line numbers that would
     // both resolve to the last Python binding after import.
-    let mut aliases = None;
+    let mut evidence = None;
     let mut lines = std::collections::BTreeMap::new();
     let mut result = Vec::new();
     let mut offset = 0;
@@ -84,7 +85,13 @@ pub(super) fn select(
         if !wanted(name) {
             continue;
         }
-        let hints = aliases.get_or_insert_with(|| aliases::collect(body, &exports));
+        let (hints, surfaces) = evidence.get_or_insert_with(|| {
+            let mut bindings = None;
+            (
+                aliases::collect(body, &exports, &mut bindings),
+                surfaces::collect(body, &mut bindings),
+            )
+        });
         let (signature, fields) = signature_with_aliases(function, hints);
         let mut warnings = exports.warnings.clone();
         if !function.decorator_list.is_empty() {
@@ -106,6 +113,7 @@ pub(super) fn select(
                 .map(|r| annotation(r).unwrap_or_else(|| "?".into())),
             is_async: function.is_async,
             fields,
+            authored_surfaces: surfaces.remove(name).unwrap_or_default(),
             warnings,
             script: script.clone(),
         });

@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at 12a90f7](https://github.com/hugapi/HOPE/tree/12a90f755eeb979f22dc08f6e6345125364540d2/all).
+Source of truth for the specifications is [HOPE at 04c5137](https://github.com/hugapi/HOPE/tree/04c5137174a2a4afa5461b415a9c76f57b759d62/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 All gates are open. No deferrals have been approved.
@@ -45,6 +45,7 @@ All gates are open. No deferrals have been approved.
 | 322 | M3 scripts | Inline metadata parsing, missing/offline requirements, no implicit installs |
 | 323 | M5/M6 telemetry | Stage measurements, overload refusal and privacy tests, instrumentation cost |
 | 324 | M5 editor | Unsaved buffers, stale versions, Unicode offsets, CLI parity, language server evidence |
+| 325 | M5 applications | Two-way page creation, registration, connection review, trusted local run, management and recovery |
 
 ## Evidence log
 
