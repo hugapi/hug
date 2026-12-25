@@ -244,15 +244,11 @@ fn create(
 /// Only project the selected guarded page after confirming its exact provider.
 /// Other guarded pages stay opaque, even within the same module.
 pub(super) fn guarded(
-    files: &Workspace,
-    path: &str,
-    text: &str,
-    name: &str,
+    verified: Option<hug_source::ActorPageLayout>,
     actor: &Target,
 ) -> Result<PageLayout, String> {
-    hug_source::pages_with_actor_in_workspace(Path::new(path), text, files)?
-        .into_iter()
-        .find(|p| p.layout.name == name && p.actor.name == actor.name && p.actor.path == actor.path)
+    verified
+        .filter(|p| p.actor.name == actor.name && p.actor.path == actor.path)
         .map(|p| p.layout)
         .ok_or_else(|| "Cannot verify the selected request provider in this application.".into())
 }
@@ -264,13 +260,17 @@ pub(super) fn project(
     name: &str,
     actor: Option<&Target>,
 ) -> Result<Vec<PageLayout>, String> {
-    let mut pages = hug_source::pages_in_workspace(Path::new(path), text, files)?;
+    let catalog = hug_source::section_catalog(Path::new(path), text, files)?;
+    let mut pages = catalog.pages;
     if let Some(provider) = actor {
         let selected = pages
             .iter_mut()
             .find(|p| p.name == name)
             .ok_or("Missing guarded page.")?;
-        *selected = guarded(files, path, text, name, provider)?;
+        *selected = guarded(
+            catalog.guarded.into_iter().find(|p| p.layout.name == name),
+            provider,
+        )?;
     }
     Ok(pages)
 }

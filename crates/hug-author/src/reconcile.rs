@@ -1,7 +1,7 @@
 //! Compare public signature evidence under an unchanged, previously known page.
 //! Never reinterpret a stale layout as editable or propose a field rename.
 use crate::{identifier, Workspace};
-use hug_source::{pages_in_workspace, symbols_from_text, LayoutNode, StaticField, Symbol};
+use hug_source::{section_catalog, symbols_from_text, LayoutNode, StaticField, Symbol};
 use ruff_python_ast::Stmt;
 use ruff_text_size::Ranged;
 use serde::Serialize;
@@ -150,11 +150,11 @@ pub fn reconcile(before: &Workspace, after: &Workspace) -> Report {
             report.impacts.push(context);
             continue;
         };
-        let Ok(pages) = pages_in_workspace(Path::new(path), text, before) else {
+        let Ok(catalog) = section_catalog(Path::new(path), text, before) else {
             report.impacts.push(context);
             continue;
         };
-        for page in pages {
+        for page in catalog.pages {
             context.page = Some(page.name.clone());
             let Some(current) = new.get(path.as_str()).filter(|m| {
                 previous.bodies.get(&page.name) == m.bodies.get(&page.name)

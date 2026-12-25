@@ -45,7 +45,7 @@ fn propose(
     let selected = select(files, path, page)?;
     let source = selected.source;
     let root = match actor {
-        Some(target) => guarded(files, path, source, page, target)?.root,
+        Some(target) => guarded(selected.guarded, target)?.root,
         None => selected.root,
     };
     let node = locate(&root, table, event)?;
@@ -131,12 +131,7 @@ pub(crate) fn check_controls(root: &LayoutNode) -> Result<BTreeSet<&str>, String
         }
         if let Some(key) = explicit.or(node.target.as_deref()) {
             scope.push(key);
-            if key.is_empty()
-                || !key
-                    .chars()
-                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
-                || !identities.insert(scope.clone())
-            {
+            if !hug_source::valid_component_key(key) || !identities.insert(scope.clone()) {
                 return Err(
                     "Use valid, distinct component keys before editing connections.".into(),
                 );

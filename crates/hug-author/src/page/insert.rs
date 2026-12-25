@@ -65,7 +65,7 @@ fn insert(
     let source = selected.source;
     check_lines(source)?;
     let root = match actor {
-        Some(provider) => guarded(files, path, source, page, provider)?.root,
+        Some(provider) => guarded(selected.guarded, provider)?.root,
         None => selected.root,
     };
     let existing = check_controls(&root)?;

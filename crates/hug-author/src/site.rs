@@ -6,7 +6,7 @@ use crate::{
     routes, Proposal, Workspace,
 };
 use hug_render::Site;
-use hug_source::{pages_in_workspace, pages_with_actor_in_workspace, PageLayout};
+use hug_source::{section_catalog, PageLayout};
 use ruff_python_ast::{
     token::TokenKind,
     visitor::{self, Visitor},
@@ -256,7 +256,8 @@ fn read_for_repair(files: &Workspace, path: &str, source: &str) -> Result<Inspec
         return Err(SHAPE.into());
     }
     let claims = routes::inspect(path, source)?;
-    let pages = pages_in_workspace(Path::new(path), source, files)?;
+    let catalog = section_catalog(Path::new(path), source, files)?;
+    let pages = catalog.pages;
     let mut guarded = BTreeSet::new();
     let mut missing_link = false;
     let assets: Vec<_> = claims.iter().filter(|r| r.asset_prefix).cloned().collect();
@@ -267,7 +268,7 @@ fn read_for_repair(files: &Workspace, path: &str, source: &str) -> Result<Inspec
             .and_modify(|slot| *slot = None)
             .or_insert(Some(claim));
     }
-    let actors = pages_with_actor_in_workspace(Path::new(path), source, files)?;
+    let actors = catalog.guarded;
     let protected: BTreeSet<_> = actors
         .iter()
         .filter(|a| check_controls(&a.layout.root).is_ok())
@@ -338,6 +339,12 @@ fn source<'a>(files: &'a Workspace, path: &str) -> Result<&'a str, String> {
         .filter(|text| text.len() <= 16 * 1024 * 1024)
         .map(String::as_str)
         .ok_or_else(|| "Supply the current application source up to 16 MiB.".into())
+}
+
+/// Read literal settings for a repair dialog only. Some destinations may
+/// be missing. Never use this result as a checked preview or run plan.
+pub fn site_for_repair(files: &Workspace, path: &str) -> Result<Option<Site>, String> {
+    Ok(read_for_repair(files, path, source(files, path)?)?.site)
 }
 
 /// Inspect the exact workspace snapshot without importing Python.

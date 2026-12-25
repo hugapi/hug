@@ -1,6 +1,7 @@
 //! Move a single authored page. The caller owns review, conflict checks and saving.
 use crate::{identifier, routes, Proposal, Workspace};
-use hug_source::pages_in_workspace;
+use hug_source::{section_catalog, ActorPageLayout};
+use ruff_python_ast::{Expr, Stmt};
 use std::path::Path;
 
 /// Change only the bytes between the selected page's path quotes.
@@ -20,6 +21,7 @@ pub(super) struct Selected<'a> {
     pub span: hug_source::ByteSpan,
     pub others: Vec<routes::Route>,
     pub root: hug_source::LayoutNode,
+    pub guarded: Option<ActorPageLayout>,
 }
 
 pub(super) fn select<'a>(
@@ -47,8 +49,9 @@ pub(super) fn select<'a>(
         return Err("Choose a smaller entry file for this proposal.".into());
     }
     let mut claims = routes::inspect(path, source)?;
-    let layouts = pages_in_workspace(Path::new(path), source, files)?;
-    let selected = layouts
+    let catalog = section_catalog(Path::new(path), source, files)?;
+    let selected = catalog
+        .pages
         .into_iter()
         .find(|p| p.name == page)
         .ok_or("Choose a public function with a direct @hug.page decorator.")?;
@@ -73,7 +76,67 @@ pub(super) fn select<'a>(
         span,
         others: claims,
         root: selected.root,
+        guarded: catalog.guarded.into_iter().find(|g| g.layout.name == page),
     })
+}
+
+const ACCESS: &str = "Review page access in Python. Use a direct _actor mapping to a verified provider and a literal layout.";
+
+// Do not put an arbitrary expression from the decorator in a route diff.
+// A public template or conditional page may still have an opaque body.
+fn check_options(source: &str, page: &str) -> Result<(), String> {
+    let parsed = ruff_python_parser::parse_module(source).map_err(|_| ACCESS)?;
+    let call = parsed
+        .syntax()
+        .body
+        .iter()
+        .find_map(|statement| {
+            let Stmt::FunctionDef(f) = statement else {
+                return None;
+            };
+            if f.name.as_str() != page {
+                return None;
+            }
+            let Expr::Call(call) = &f.decorator_list.first()?.expression else {
+                return None;
+            };
+            Some(call)
+        })
+        .ok_or(ACCESS)?;
+    for keyword in &call.arguments.keywords {
+        if matches!(keyword.arg.as_deref(), Some("title" | "template"))
+            && !matches!(&keyword.value, Expr::NoneLiteral(_))
+            && !matches!(&keyword.value, Expr::StringLiteral(s) if !s.value.is_implicit_concatenated())
+        {
+            return Err("Use a literal page title or template before moving this route.".into());
+        }
+    }
+    Ok(())
+}
+
+fn access(
+    files: &Workspace,
+    path: &str,
+    source: &str,
+    route: &routes::Route,
+    verified: Option<ActorPageLayout>,
+) -> Result<Option<(String, String)>, String> {
+    match route.provider_declared {
+        None => Err(ACCESS.into()),
+        Some(false) => Ok(None),
+        Some(true) => {
+            // Existing handwritten guards may use path= or an unannotated
+            // provider. Both projections require the resolved declaration.
+            let actor = if let Some(verified) = verified {
+                verified.actor
+            } else {
+                ActorPageLayout::existing(Path::new(path), source, files, &route.name)?
+                    .ok_or(ACCESS)?
+                    .actor
+            };
+            Ok(Some((actor.path, actor.name)))
+        }
+    }
 }
 
 fn propose(files: &Workspace, path: &str, page: &str, new_route: &str) -> Result<Proposal, String> {
@@ -84,8 +147,11 @@ fn propose(files: &Workspace, path: &str, page: &str, new_route: &str) -> Result
         index,
         span,
         others: mut claims,
+        guarded,
         ..
     } = select(files, path, page)?;
+    check_options(source, page)?;
+    let provider = access(files, path, source, &original, guarded)?;
     let old = original.path.clone();
     if old == new_route {
         return Err("Choose a different route.".into());
@@ -104,7 +170,12 @@ fn propose(files: &Workspace, path: &str, page: &str, new_route: &str) -> Result
         return Err("The new registration differs from the proposed change.".into());
     }
     crate::site::validate_edit(files, path, source, &updated)?;
-    let pages = pages_in_workspace(Path::new(path), &updated, files)?;
+    let after = section_catalog(Path::new(path), &updated, files)?;
+    let guarded = after.guarded.into_iter().find(|g| g.layout.name == page);
+    if access(files, path, &updated, &claims[index], guarded)? != provider {
+        return Err(ACCESS.into());
+    }
+    let pages = after.pages;
     if !pages
         .iter()
         .any(|p| p.name == page && p.route.as_deref() == Some(new_route) && p.route_span.is_some())
@@ -113,7 +184,10 @@ fn propose(files: &Workspace, path: &str, page: &str, new_route: &str) -> Result
     }
     let mut review = vec![
         format!("{path} moves {page} from {old} to {new_route}. The registry reserves GET and POST. No redirect is added."),
-        "Review permissions and proxy rules at the new address. Provider declarations are unchanged.".into(),
+        match provider {
+            Some((module, name)) => format!("Keep _actor bound to {name} in {module}. Review permissions and proxy rules at the new address."),
+            None => "No page provider is declared. Review permissions and proxy rules at the new address.".into(),
+        },
         "Check links, forms, tests and external clients. Text matches can miss computed addresses.".into(),
     ];
     // Omit the selected literal from the search without hiding same-line comments.
@@ -178,16 +252,20 @@ mod tests {
     fn keeps_providers_comments_and_newlines_and_reviews_references_without_values() {
         let source = r#"# Café 📦
 import hug
-
+from accounts import identify
 @hug.page(
     path = '/old',  # see /old?tab=2
     provide={"_actor": identify},
 )
 def home(*, _actor):
-    return hug.text("/old") if allowed(_actor) else fallback()
+    return hug.text("/old")
 "#
         .replace('\n', "\r\n");
         let mut files = app(&source);
+        files.insert(
+            "accounts.py".into(),
+            "def identify(request): return verify(request)".into(),
+        );
         files.insert("notes.md".into(), "[See](/old#details)\n/older\n".into());
         files.insert("links.html".into(), "<a href='/old'>sensitive</a>".into());
         let change = change_route(&files, "app.py", "home", "/new").unwrap();

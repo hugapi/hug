@@ -40,7 +40,7 @@ fn propose(
     let source = selected.source;
     check_lines(source)?;
     let mut expected = match actor {
-        Some(target) => guarded(files, path, source, page, target)?.root,
+        Some(target) => guarded(selected.guarded, target)?.root,
         None => selected.root,
     };
     check_controls(&expected)?;
