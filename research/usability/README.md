@@ -27,6 +27,27 @@ fresh copy. Provide a new empty project folder after any clock practice.
 Reveal cards separately, one at a time. No participant data is collected
 by the preparation command.
 
+## Keep independent work separate from following a tutorial
+
+The installed manual now contains worked examples for several cards.
+The wheel therefore travels with solutions even when the project folder
+is blank. Before timing, explain that participants may use local command
+help, Python help, the quickstart and editor completion. Save walkthroughs
+and complete solutions for a separate session. Apply the same rule to
+both stacks in a comparison.
+
+Record any exposure to a worked solution, including a later task revealed
+early. Keep the original study ID and time. Mark an affected card
+`assisted` if the participant used the solution, or `unverified` if you
+cannot establish whether it helped. Never replace the participant.
+Keep times for following the manual separate from the primary score.
+For the board, distinguish building from an empty file, running a copied
+listing and making an independent change after reading the tutorial.
+
+The separate [transfer exercise](transfer.md) tests whether someone who
+read the manual can apply the same ideas to a different utility. Run it
+after any independent tasks and keep it outside the primary cohort.
+
 ## Before the session
 
 - Plan five Python developers who have never used Hug as the primary

@@ -1,6 +1,8 @@
 # Participant cards
 
-Use only your quickstart, local help and ordinary editor completion.
+Use your quickstart, local command and Python help, and ordinary editor
+completion. Save the full manual and worked tutorials for later. If you
+see a solution by accident, tell the facilitator and keep going.
 Use fictional data. Keep work local. Show each result when ready.
 You may stop at any time.
 
