@@ -17,6 +17,8 @@ pub use section::{insert_section, insert_section_with_args, set_section_argument
 pub use site::{existing_site, inspect_site, set_site, site_for_repair, site_routes, SiteRoute};
 pub mod stubs;
 pub mod suggest;
+mod table_options;
+pub use table_options::set_table_options;
 
 /// The first generator accepts a portable subset of public Python names.
 fn identifier(name: &str) -> bool {
@@ -101,3 +103,6 @@ pub use remove::remove_component;
 
 mod actors;
 pub use actors::actor_candidates;
+
+mod form_success;
+pub use form_success::set_form_success;
