@@ -98,6 +98,12 @@ class DocumentationTests(unittest.TestCase):
             len([e for e in entries if e["title"] == "calculate_shipping"]), 2
         )
         self.assertTrue(any("Local tips" in e["text"] for e in entries))
+        for module in ("file", "other"):
+            reference = next(
+                e for e in entries if e["group"] == f"Reference / {module}"
+            )
+            self.assertIn(f"{module}.calculate_shipping", reference["text"])
+            self.assertIn(f"{module}.py:calculate_shipping", reference["text"])
         self.assertIn(b"--international", site["_hug/index.js"])
         self.assertIn("_hug/search.js", site)
         self.assertIn("_hug/theme.css", site)

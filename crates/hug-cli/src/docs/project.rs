@@ -207,6 +207,14 @@ fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
     )
     .unwrap();
     let mut target = format!("{path}:{}", s.name);
+    // Both names identify the same public reference in CLI help and search.
+    write!(
+        keywords,
+        " {}.{} {target}",
+        module.replace('/', "."),
+        s.name
+    )
+    .unwrap();
     if target.contains(' ') {
         target = format!("\"{target}\"");
     }
