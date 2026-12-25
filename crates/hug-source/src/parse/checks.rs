@@ -38,6 +38,7 @@ struct Checks<'a> {
     source: &'a str,
     lines: Vec<usize>,
     findings: Vec<Diagnostic>,
+    editor: Option<EditorIndex>,
     functions: BTreeMap<&'a str, &'a StmtFunctionDef>,
     imported: siblings::Fields<'a>,
     routes: BTreeMap<(&'static str, &'a str), TextRange>,
@@ -276,6 +277,17 @@ impl<'a> Checks<'a> {
                     continue;
                 };
                 let name = literal.value.to_str();
+                if let Some(editor) = &mut self.editor {
+                    if let Some(function) = self.functions.get(target) {
+                        editor.link(
+                            self.source,
+                            function,
+                            keyword.start().to_usize(),
+                            field,
+                            name,
+                        );
+                    }
+                }
                 if public.iter().any(|p| p == name) {
                     continue;
                 }
@@ -351,17 +363,69 @@ pub struct EditorAnalysis<'a> {
     pub text: Cow<'a, str>,
     pub diagnostics: Vec<Diagnostic>,
     pub fields: Vec<hover::FieldHover>,
+    pub reset_targets: Vec<crate::ResetTarget>,
+}
+
+#[derive(Default)]
+struct EditorIndex {
+    fields: Vec<hover::FieldHover>,
+    resets: Vec<crate::ResetTarget>,
+}
+
+impl EditorIndex {
+    fn link(
+        &mut self,
+        source: &str,
+        function: &StmtFunctionDef,
+        group: usize,
+        field: &Expr,
+        name: &str,
+    ) {
+        if !function.decorator_list.is_empty() || name.starts_with('_') {
+            return;
+        }
+        // Only plain, single-line quoted identifiers can be replaced safely.
+        let raw = &source[field.start().to_usize()..field.end().to_usize()];
+        if !matches!(raw.as_bytes().first(), Some(b'\'' | b'"'))
+            || raw.len() != name.len() + 2
+            || !name.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+        {
+            return;
+        }
+        let params = &function.parameters;
+        let start = self
+            .fields
+            .partition_point(|f| f.span.start < params.start().to_usize());
+        let end = self
+            .fields
+            .partition_point(|f| f.span.start < params.end().to_usize());
+        if start == end
+            || self.fields[start..end]
+                .iter()
+                .any(|f| matches!(f.binding, "var_positional" | "var_keyword"))
+        {
+            return;
+        }
+        self.resets.push(crate::ResetTarget {
+            span: field.start().to_usize() + 1..field.end().to_usize() - 1,
+            fields: start..end,
+            selected: (start..end).find(|&index| self.fields[index].name == name),
+            group,
+        });
+    }
 }
 
 /// Check the document and capture public field explanations from the same AST.
 pub fn analyze_editor(text: &str) -> EditorAnalysis<'_> {
     let text = normalize(text);
-    let mut fields = Vec::new();
-    let diagnostics = analyze(Path::new("buffer.py"), &text, Some(&mut fields), false);
+    let mut editor = EditorIndex::default();
+    let diagnostics = analyze(Path::new("buffer.py"), &text, Some(&mut editor), false);
+    editor.resets.sort_by_key(|r| r.span.start);
     EditorAnalysis {
         text,
         diagnostics,
-        fields,
+        fields: editor.fields,
+        reset_targets: editor.resets,
     }
 }
 
@@ -377,7 +441,7 @@ fn normalize(text: &str) -> Cow<'_, str> {
 fn analyze(
     path: &Path,
     text: &str,
-    fields: Option<&mut Vec<hover::FieldHover>>,
+    editor: Option<&mut EditorIndex>,
     saved: bool,
 ) -> Vec<Diagnostic> {
     let parsed = ruff_python_parser::parse_module(text);
@@ -388,6 +452,7 @@ fn analyze(
             .chain(text.match_indices('\n').map(|(i, _)| i + 1))
             .collect(),
         findings: vec![],
+        editor: editor.as_ref().map(|_| EditorIndex::default()),
         functions: BTreeMap::new(),
         imported: BTreeMap::new(),
         routes: BTreeMap::new(),
@@ -434,8 +499,8 @@ fn analyze(
             "List each declared export once in a literal __all__.",
         );
     }
-    if let (Some(fields), Ok(exports), Ok(_)) = (fields, exports, script) {
-        *fields = hover::collect(body, &exports);
+    if let (Some(index), Ok(exports), Ok(_)) = (&mut checks.editor, exports, script) {
+        index.fields = hover::collect(body, &exports);
     }
     for stmt in body {
         if let Stmt::FunctionDef(function) = stmt {
@@ -495,6 +560,9 @@ fn analyze(
         checks.visit_stmt(stmt);
     }
     tables::check(&mut checks, body);
+    if let (Some(output), Some(index)) = (editor, checks.editor) {
+        *output = index;
+    }
     checks
         .findings
         .sort_by_key(|d| (d.span.line, d.span.column));

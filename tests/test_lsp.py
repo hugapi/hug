@@ -211,10 +211,10 @@ class EditorTests(unittest.TestCase):
                         }
                     )
             else:
-                line, column = op
+                line, column, *action = op
                 requests.append(
                     {
-                        "method": "textDocument/hover",
+                        "method": "textDocument/" + (action[0] if action else "hover"),
                         "id": index,
                         "params": {
                             "textDocument": {"uri": uri},
@@ -228,6 +228,48 @@ class EditorTests(unittest.TestCase):
         )
         self.assertTrue(responses[0]["result"]["capabilities"]["hoverProvider"])
         return [reply for reply in responses if isinstance(reply.get("id"), int)]
+
+    @unittest.skipUnless(
+        os.environ.get("HUG_TEST_LSP") == "1", "requires experimental-lsp feature"
+    )
+    def test_form_target_navigation_and_reviewed_suggestions(self):
+        line = 'label = "📦"; hug.form(save, clear_on_success=["email", "te"], focus_on_success="text")'
+        source = (
+            "import hug\r\ndef save(email: str, text: str, _actor=None): pass\r\n"
+            + line
+        )
+        partial = line.index('"te"') + 3
+        focus = line.index('"text"') + 2
+        completion = (2, partial, "completion")
+        definition = (2, focus, "definition")
+        proposed, linked, renamed, stale, broken, hidden, closed = self.hovers(
+            (1, source),
+            completion,
+            definition,
+            (2, source.replace("text: str", "message: str")),
+            completion,
+            (1, source),
+            definition,
+            (3, "def save("),
+            completion,
+            (4, "__all__ = []\n" + source),
+            (3, partial, "completion"),
+            None,
+            definition,
+        )
+        (item,) = proposed["result"]
+        self.assertEqual(item["label"], "text")
+        self.assertEqual(
+            item["textEdit"]["range"]["start"], {"line": 2, "character": partial - 1}
+        )
+        self.assertEqual(item["textEdit"]["range"]["end"]["character"], partial + 1)
+        self.assertEqual(linked["result"]["uri"], "untitled:unsaved.py")
+        self.assertEqual(
+            linked["result"]["range"]["start"], {"line": 1, "character": 21}
+        )
+        self.assertEqual([item["label"] for item in renamed["result"]], ["message"])
+        for reply in (stale, broken, hidden, closed):
+            self.assertIsNone(reply["result"])
 
     @unittest.skipUnless(
         os.environ.get("HUG_TEST_LSP") == "1", "requires experimental-lsp feature"

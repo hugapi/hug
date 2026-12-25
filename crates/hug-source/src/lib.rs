@@ -6,9 +6,9 @@
 mod parse;
 mod source;
 pub use parse::{
-    analyze_editor, check, check_text, local_imports, pages, pages_from_text, script_metadata,
-    ByteSpan, Diagnostic, EditorAnalysis, FieldHover, LayoutNode, LayoutProperty, PageLayout,
-    ScriptMetadata, Span,
+    analyze_editor, check, check_text, local_imports, pages, pages_from_text, pages_in_workspace,
+    script_metadata, symbols_from_text, ByteSpan, Diagnostic, EditorAnalysis, FieldHover,
+    LayoutNode, LayoutProperty, PageLayout, ScriptMetadata, Span,
 };
 
 use serde::Serialize;
@@ -321,4 +321,13 @@ pub fn resolve(root: &Path, target: &str) -> Result<Symbol, String> {
 /// For local run and inspect only. Explicit file:symbol may select private helpers.
 pub fn resolve_local(root: &Path, target: &str) -> Result<Symbol, String> {
     unique(root, target, true)
+}
+
+/// A literal form reset or focus target in one normalized editor buffer.
+/// Indices refer to public declarations in the same EditorAnalysis.
+pub struct ResetTarget {
+    pub span: std::ops::Range<usize>,
+    pub fields: std::ops::Range<usize>,
+    pub selected: Option<usize>,
+    pub group: usize,
 }

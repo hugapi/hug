@@ -23,7 +23,7 @@ pub use protocol::run;
 #[cfg(feature = "experimental-lsp")]
 mod protocol {
     use super::MAX_BYTES;
-    use hug_source::{analyze_editor, Diagnostic, FieldHover, Span};
+    use hug_source::{analyze_editor, Diagnostic, FieldHover, ResetTarget, Span};
     use serde_json::{json, Value};
     use std::collections::BTreeMap;
     use std::io::{self, BufRead, Read, Write};
@@ -104,50 +104,114 @@ mod protocol {
             .collect()
     }
 
-    struct Hover {
+    struct Site {
         line: usize,
         start: usize,
         end: usize,
+    }
+
+    impl Site {
+        fn range(&self) -> Value {
+            json!({"start":{"line":self.line,"character":self.start},"end":{"line":self.line,"character":self.end}})
+        }
+    }
+
+    struct Hover {
+        site: Site,
+        name: String,
         description: String,
     }
 
     struct Document {
         version: i64,
         fields: Vec<Hover>,
+        resets: Vec<(Site, ResetTarget)>,
     }
 
-    // Advance through the buffer once. Recounting from the beginning of a
-    // long signature for every parameter would be quadratic.
-    fn fields(text: &str, declarations: Vec<FieldHover>) -> Vec<Hover> {
-        let mut line = 0;
-        let mut column = 0;
-        let mut offset = 0;
-        declarations
-            .into_iter()
-            .map(|field| {
-                for c in text[offset..field.span.start].chars() {
-                    if c == '\n' {
-                        line += 1;
-                        column = 0;
-                    } else {
-                        column += c.len_utf16();
-                    }
+    // Convert each sorted set of disjoint, single-line names in one pass.
+    fn positions(text: &str) -> impl FnMut(std::ops::Range<usize>) -> Site + '_ {
+        let (mut line, mut column, mut offset) = (0, 0, 0);
+        move |span| {
+            for c in text[offset..span.start].chars() {
+                if c == '\n' {
+                    line += 1;
+                    column = 0;
+                } else {
+                    column += c.len_utf16();
                 }
-                let start = column;
-                column += text[field.span.clone()].encode_utf16().count();
-                offset = field.span.end;
-                let control = field.control.unwrap_or("unresolved");
-                let required = if field.required { "required" } else { "optional" };
-                let description = format!(
-                    "{} — {control} ({required}, {})\n{}\nInferred from source. Runtime behavior unverified.",
-                    field.name, field.binding, field.reason
-                );
-                Hover { line, start, end: column, description }
-            })
-            .collect()
+            }
+            let start = column;
+            column += text[span.clone()].encode_utf16().count();
+            offset = span.end;
+            Site {
+                line,
+                start,
+                end: column,
+            }
+        }
     }
 
-    fn hover(documents: &BTreeMap<String, Document>, id: &Value, params: &Value) -> Value {
+    fn fields(text: &str, declarations: Vec<FieldHover>) -> Vec<Hover> {
+        let mut locate = positions(text);
+        declarations.into_iter().map(|field| {
+            let control = field.control.unwrap_or("unresolved");
+            let required = if field.required { "required" } else { "optional" };
+            let description = format!(
+                "{} — {control} ({required}, {})\n{}\nInferred from source. Runtime behavior unverified.",
+                field.name, field.binding, field.reason
+            );
+            Hover { site: locate(field.span), name: field.name, description }
+        }).collect()
+    }
+
+    impl Document {
+        fn query(&self, method: &str, uri: &str, line: usize, character: usize) -> Option<Value> {
+            let at = (line, character);
+            if method == "textDocument/hover" {
+                let i = self
+                    .fields
+                    .partition_point(|f| (f.site.line, f.site.end) <= at);
+                let field = self.fields.get(i)?;
+                if field.site.line != line || character < field.site.start {
+                    return None;
+                }
+                return Some(json!({
+                    "contents":{"kind":"plaintext","value":field.description},
+                    "range":field.site.range()
+                }));
+            }
+            // The cursor may be at the end of a name, including inside "".
+            let i = self
+                .resets
+                .partition_point(|(site, _)| (site.line, site.end) < at);
+            let (site, target) = self.resets.get(i)?;
+            if site.line != line || character < site.start {
+                return None;
+            }
+            if method == "textDocument/definition" {
+                let declaration = &self.fields[target.selected?];
+                return Some(json!({"uri":uri, "range":declaration.site.range()}));
+            }
+            let taken: std::collections::BTreeSet<_> = self
+                .resets
+                .iter()
+                .filter(|(_, r)| r.group == target.group)
+                .filter_map(|(_, r)| r.selected)
+                .collect();
+            Some(Value::Array(target.fields.clone().filter(|n| !taken.contains(n)).map(|n| {
+                let name = &self.fields[n].name;
+                json!({"label":name,"kind":5,"detail":"Public parameter inferred from source",
+                    "textEdit":{"range":site.range(),"newText":name}})
+            }).collect()))
+        }
+    }
+
+    fn query(
+        documents: &BTreeMap<String, Document>,
+        method: &str,
+        id: &Value,
+        params: &Value,
+    ) -> Value {
         let position = &params["position"];
         let coordinate = |key: &str| {
             position[key]
@@ -166,17 +230,9 @@ mod protocol {
                 "Expected a document URI and a nonnegative UTF-16 position",
             );
         };
-        let result = documents.get(uri).and_then(|doc| {
-            let i = doc.fields.partition_point(|f| (f.line, f.end) <= (line, character));
-            let field = doc.fields.get(i)?;
-            if field.line != line || character < field.start {
-                return None;
-            }
-            Some(json!({
-                "contents":{"kind":"plaintext", "value":field.description},
-                "range":{"start":{"line":line,"character":field.start},"end":{"line":line,"character":field.end}}
-            }))
-        });
+        let result = documents
+            .get(uri)
+            .and_then(|doc| doc.query(method, uri, line, character));
         json!({"jsonrpc":"2.0","id":id,"result":result})
     }
 
@@ -217,12 +273,18 @@ mod protocol {
             _ => return None,
         };
         let analysis = analyze_editor(text);
+        let mut locate = positions(&analysis.text);
         let findings = diagnostics(uri, &analysis.text, analysis.diagnostics);
         documents.insert(
             uri.into(),
             Document {
                 version,
                 fields: fields(&analysis.text, analysis.fields),
+                resets: analysis
+                    .reset_targets
+                    .into_iter()
+                    .map(|target| (locate(target.span.clone()), target))
+                    .collect(),
             },
         );
         publish(json!({"uri":uri,"version":version,"diagnostics":findings}))
@@ -257,12 +319,14 @@ mod protocol {
                 "initialize" if !initialized => {
                     initialized = true;
                     json!({"jsonrpc":"2.0","id":id,"result":{"capabilities":{
-                        "positionEncoding":"utf-16","hoverProvider":true,"textDocumentSync":{"openClose":true,"change":1}
+                        "positionEncoding":"utf-16","hoverProvider":true,"completionProvider":{},"definitionProvider":true,"textDocumentSync":{"openClose":true,"change":1}
                     }}})
                 }
                 _ if !initialized => error(id, -32002, "Server not initialized"),
                 _ if shutdown || method == "initialize" => error(id, -32600, "Invalid request"),
-                "textDocument/hover" => hover(&documents, id, &msg["params"]),
+                "textDocument/hover" | "textDocument/definition" | "textDocument/completion" => {
+                    query(&documents, method, id, &msg["params"])
+                }
                 "shutdown" => {
                     shutdown = true;
                     json!({"jsonrpc":"2.0","id":id,"result":null})
@@ -280,7 +344,7 @@ mod protocol {
                 serve(io::stdin().lock(), io::stdout().lock()).map_err(|e| e.to_string())
             }
             (Some("-h" | "--help"), None) => {
-                println!("Usage: hug lsp\nExperimental source diagnostics and parameter hover over stdin/stdout. Use full Python documents.");
+                println!("Usage: hug lsp\nExperimental diagnostics, parameter hover and form target navigation over stdin/stdout. Use full Python documents.");
                 Ok(0)
             }
             _ => Err("Usage: hug lsp".into()),
