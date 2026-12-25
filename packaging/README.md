@@ -26,7 +26,15 @@ function using SQLite, repeats the checks after a forced reinstall and
 verifies removal. Run the full installed test suite separately.
 
 The checker prints the wheel SHA-256 and verifies both native files against
-the filename and internal WHEEL tag before installation. On Linux and
+the filename and internal WHEEL tag before installation. Hug builds use
+one explicit platform tag. The checker rejects `any` and combined claims
+such as `any.linux_x86_64` even when pip accepts the local architecture.
+When checking a directory containing the matching source archive, it also
+compares the documentation and proxy helpers, authoring presets and
+usability scoring script with the checkout. These files support tests and
+exercises that a successful wheel installation alone cannot verify.
+
+On Linux and
 Windows it reads the [ELF machine field](https://man7.org/linux/man-pages/man5/elf.5.html)
 or [PE machine field](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#machine-types).
 These checks distinguish 64-bit x86 and Arm. They cannot establish library

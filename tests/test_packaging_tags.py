@@ -37,6 +37,17 @@ def verify(platform, native, command, *, metadata=None):
 
 
 class NativeWheelTags(unittest.TestCase):
+    def test_reject_unknown_and_multiple_platform_claims(self):
+        for tag in (
+            "any",
+            "any.linux_x86_64",
+            "linux_aarch64.linux_x86_64",
+            "manylinux_invalid_x86_64",
+            "win32",
+        ):
+            with self.subTest(tag=tag), self.assertRaisesRegex(ValueError, "platform"):
+                verify(tag, elf(62), elf(62))
+
     def test_match_architecture_in_both_files(self):
         for tag, expected, other in [
             ("linux_x86_64", elf(62), elf(183)),
