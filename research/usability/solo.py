@@ -8,6 +8,24 @@ from zipfile import ZipFile, ZipInfo
 HERE = Path(__file__).resolve().parent
 
 
+# Only the browser is in play for B. A select prevents an unsupported speed,
+# so exercise that rejection once the owner reaches the command line in C.
+SOLO_TASKS = {
+    "B": """Add a delivery speed. Standard keeps the old price. Express adds a flat 8.
+Only these two choices are valid. Show both choices in the browser.
+Choose international and express, leave the weight blank and submit.
+Check what the form kept. Correct the weight to 10 and show the quote.
+Show that the original domestic request still works.""",
+    "C": """Use the command line to run the same calculation. Try an unsupported
+speed and check that you get a correction without a quote. Then request
+international express delivery for weight 10.
+
+Create a local home page with a working link to the calculator form.
+Follow it and compare the quote with your command line result. Keep
+one calculation to maintain.""",
+}
+
+
 def bundle(wheel, destination):
     import sys
 
@@ -52,15 +70,10 @@ Wheel SHA-256 for this build
             for part in cards[1:]:
                 title = part.strip().split()[1]
                 if title in ("A", "B", "C", "D", "F"):
-                    # The archived study assigned interfaces at random. The
-                    # solo walkthrough always starts with the browser.
-                    text = (
-                        part.strip()
-                        .replace("interface assigned to you", "browser form")
-                        .replace(
-                            "Add your second assigned interface", "Add a command line"
-                        )
-                    )
+                    heading, body = part.strip().split("\n\n", 1)
+                    if title == "A":
+                        body = body.replace("interface assigned to you", "browser form")
+                    text = heading + "\n\n" + SOLO_TASKS.get(title, body)
                     output.writestr(ZipInfo(title + ".md"), text + "\n")
 
 
