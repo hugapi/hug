@@ -169,6 +169,12 @@ class Utilities(unittest.TestCase):
             page.goto(url.geturl())
             frame = page.frame_locator("#preview")
             field_selector = f'[name="{field}"]'
+            if "title" in expected:
+                expect(frame.locator("h1")).to_have_text(expected["title"])
+                page.locator('#tree [data-key="@form"]').press("Enter")
+                expect(page.get_by_label("Form title", exact=True)).to_have_value(
+                    expected["title"]
+                )
             for key, label in labels.items():
                 page.locator(f'#tree [data-key="{key}"]').click()
                 page.locator("#prop-label").fill(label)
@@ -188,6 +194,13 @@ class Utilities(unittest.TestCase):
             expected["button"] = caption
             expect(frame.get_by_role("button", name=caption)).to_be_disabled()
             page.locator('#tree [data-key="@result"]').click()
+            if "result_label" in expected:
+                expect(page.locator("#prop-result_label")).to_have_value(
+                    expected["result_label"]
+                )
+                expect(frame.locator(".result h2")).to_have_text(
+                    expected["result_label"]
+                )
             result = frame.locator("#hug-result")
             if wrap is not None:
                 wrapping = page.get_by_role("combobox", name="Line wrapping")
@@ -251,12 +264,14 @@ class Utilities(unittest.TestCase):
         (self.root / "private.csv").write_text(hidden)
         with self.live("convert_csv") as page:
             page.set_viewport_size({"width": 320, "height": 800})
+            expect(page.locator("h1")).to_have_text("CSV converter")
             cells = page.get_by_label("Delimited rows")
             expect(cells).to_have_attribute("rows", "12")
             expect(page.locator('input[type="file"]')).to_have_count(0)
             cells.fill("private.csv")
             self.submit(page, caption)
             expect(page.locator("#hug-result")).to_have_text("private.csv")
+            expect(page.locator(".result h2")).to_have_text("Converted rows")
             self.assertFalse(hidden in page.content())
             cells.fill('"unclosed')
             self.submit(page, caption, 500)
@@ -306,8 +321,19 @@ class Utilities(unittest.TestCase):
         with self.live("spreadsheet_to_csv") as page:
             cells = page.get_by_label("Spreadsheet cells")
             expect(cells).to_have_attribute("rows", "8")
+            cells.fill('"Oak')
+            self.submit(page, "Make CSV", 400)
+            expect(cells).to_have_value('"Oak')
+            expect(cells).to_have_attribute("aria-invalid", "true")
+            expect(cells).to_have_attribute("data-code", "input_error")
+            error_id = cells.get_attribute("aria-describedby")
+            expect(page.locator(f"#{error_id}")).to_contain_text(
+                "Check the quotation marks and cell lengths"
+            )
+            expect(page.locator("#hug-result")).to_have_count(0)
             cells.fill("code\tcompany\n001\tOak, Inc.")
             self.submit(page, "Make CSV")
+            expect(cells).not_to_have_attribute("aria-invalid", "true")
             expect(page.locator("#hug-result")).to_have_css("white-space", "pre-wrap")
             self.assertEqual(
                 page.locator("#hug-result").text_content().splitlines(),
@@ -333,6 +359,7 @@ class Utilities(unittest.TestCase):
         with self.live("png_to_text") as page:
             expect(page.locator('input[type="file"]')).to_have_count(0)
             page.set_viewport_size({"width": 320, "height": 800})
+            expect(page.locator("h1")).to_have_text("PNG to text")
             field = page.get_by_label("Base64 PNG")
             expect(page.locator('input[name="png"]')).to_have_count(1)
             field.fill(icon.name)
@@ -345,6 +372,7 @@ class Utilities(unittest.TestCase):
             expect(field).to_have_value(PNG)
             page.get_by_label("Maximum pixels").fill("5")
             self.submit(page, "Show thumbnail")
+            expect(page.locator(".result h2")).to_have_text("Text thumbnail")
             result = page.locator("#hug-result")
             expect(result).to_have_css("white-space", "pre")
             expect(result).to_have_attribute("tabindex", "0")

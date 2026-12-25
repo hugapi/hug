@@ -47,7 +47,8 @@ guide](../../docs/text.md) in another directory.
 002;Meadow Press and the Pacific Northwest Natural History Society; new
 ```
 
-The first result line should be `001,"Oak, Inc.",paid`. Narrow the
+Check for **CSV converter** and **Converted rows**. The first result
+line should be `001,"Oak, Inc.",paid`. Narrow the
 window until the second line overflows. Tab to the result and press
 Right Arrow. The result should scroll horizontally within the page.
 Enter `private.csv` and confirm the result is the literal name. This
@@ -57,8 +58,11 @@ For a different input, open `hug design spreadsheet_to_csv`. Its
 eight-row input comes from `hug.TextArea(rows=8)` in
 [app.py](../../../examples/csv_tool/app.py). The inspector leaves the
 height to Python. Rename it **Spreadsheet cells**, choose **Always
-wrap** for the result and save. Use `hug ui spreadsheet_to_csv` to
-paste the tab-separated spreadsheet from the CSV guide. Check that
+wrap** for the result and save. In `hug ui spreadsheet_to_csv` enter
+`"Oak` with an opening quote only. The spreadsheet field should keep
+your input and point to a correction about quotation marks and cell
+lengths. Paste the tab-separated spreadsheet from the CSV guide and
+submit again. Check that the error clears and CSV appears. Verify that
 `app.hug.toml` has `wrap_result = true` and `file.hug.toml` still has
 the first form's settings.
 
@@ -74,7 +78,8 @@ together** and save. Leading spaces align the columns.
 
 Use `hug ui png_to_text` with Pillow and packaging installed. Paste the
 [plus-sign sample](../../../examples/image_tool/README.md), choose size
-`5` and compare the five text rows with the example. Invert the image.
+`5` and compare the five text rows with the example. Check the **PNG
+to text** heading and **Text thumbnail** result label. Invert the image.
 The first row now reads `@@@@  @@@@`. Try `icon.png` and an excessive
 size of `81` separately. Both fail. A local file and a URL are outside
 the callable's input contract.
@@ -83,9 +88,11 @@ The sample output stays in the editor tab. The Python function returns
 the text shown at runtime. On this build the editor rejects invented
 `control = "file"` and `result = "image"` properties. This workflow has
 no upload control or pixel preview.
-Malformed CSV quotes, bad PNG text and the oversize setting reach Python
-and return HTTP 500. These need clearer field-level recovery. The CSV
-CLI rejects an unknown delimiter before calling the function.
+The spreadsheet wrapper translates a known CSV error into [field
+feedback](../../../docs/input-errors.md) with HTTP 400. The plain
+`convert_csv` form still returns HTTP 500 for malformed quotes.
+Likewise, invalid PNG data and an excessive size return HTTP 500.
+The CSV CLI rejects an unknown delimiter before calling the function.
 
 ## File and summarize personal expenses
 
@@ -153,5 +160,5 @@ scripted results. Unaided user time remains unmeasured.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug 3.0.0a2 at `ebbfefe2` | `165aa9c19796c5dc0573aa0113091e0a8d2e21ac946b7efa6eb82146fef524b9` |
-| hug-designer 0.1.0a1 | `f6630cb0aaa6714b8896d43981ca54f18f7a0c43e758d414a0e73786e468d367` |
+| Hug 3.0.0a2 at `7e9ca7d8` | `bfc8e90cfcabdaedfade5b50f4103127acfb9288e2a2ec190633c2d6da900462` |
+| hug-designer 0.1.0a1 | `ae7d127eba97ae5cabdb1d9ee05952dc5a483d7770c2608c23fef78a6e9bd8da` |
