@@ -50,7 +50,7 @@ adapter. Build from the repository root in a POSIX shell.
 ```sh
 cargo build --locked --release -p hug-cli --features experimental-lsp
 HUG_TEST_LSP=1 HUG_BIN="$PWD/target/release/hug" \
-  python -I -m unittest discover -s tests -p test_lsp.py
+  python -I -m unittest discover -s tests -p 'test_lsp*.py'
 ```
 
 Configure the editor to launch that binary with the single argument
@@ -137,8 +137,7 @@ Hover applies to public parameter names on discoverable top-level functions.
 A position outside those names returns `null`. A broken declaration,
 ambiguous target or unresolved export list clears previous hover facts.
 Hug parses each update once and builds diagnostics and field explanations
-from that same syntax tree. Documents remain independent. Project-wide invalidation and navigation across files remain open. No editor demand
-study has been conducted.
+from that same syntax tree. By default each buffer stands alone. No editor demand study has been conducted.
 
 ## Follow a reset back to its parameter
 
@@ -163,6 +162,64 @@ same clear list are excluded. The editor must apply the selected edit.
 Hug never writes the document. This first implementation handles plain
 quoted names on unambiguous local functions. Decorated functions,
 private names, computed strings and unresolved imports stay unlinked.
+
+## Follow an unsaved change across two files
+
+The experimental language server can check a form against a function
+in another open buffer. Configure the editor to send the project's
+local directory as `rootUri` and include this in the initialize request.
+
+```json
+{"initializationOptions": {"hug": {"openSiblings": true}}}
+```
+
+Open `actions.py` at the project root.
+
+```python
+def post(email: str, message: str):
+    pass
+```
+
+Open `board.py` beside it.
+
+```python
+import hug
+from actions import post as save
+
+
+@hug.page("/")
+def board():
+    return hug.form(save, clear_on_success=["message"])
+```
+
+Go to Definition on the quoted `message` reaches the parameter in
+`actions.py`. Rename the parameter to `text` without saving. The board
+now reports `HUG-FORM-001`. Request completions inside the old name
+and choose `text` to repair the form. No file changes until you accept
+and save the edit in your editor.
+
+Close `actions.py` or break its syntax. The reference becomes unresolved
+even if the saved file still has a valid declaration. Reopening a valid
+buffer restores the link. Updates retain each dependent's own version.
+The server ignores older versions and never reads a saved copy to fill
+in missing evidence.
+
+### Scope and memory
+
+Only opt in for buffers you want analyzed together. Hug holds their full
+text in memory until replaced, closed or disconnected. Keep the same
+`file:///` root spelling for each URI. Use direct imports between Python
+files at the root with simple ASCII module names. Nested packages and
+ambiguous spellings are outside this experiment. An open root
+`__init__.py` disables sibling resolution. A competing open package
+such as `actions/__init__.py` blocks that module. Unopened files and the
+actual Python import environment remain unknown.
+
+The shared snapshot allows up to 64 buffers and 16 MiB of UTF-8 source
+in total. Exceeding either limit discards shared source and links for
+the session, reports a warning and continues single-document analysis.
+Restart the server with fewer documents to opt in again. No project
+imports, automatic edits or dependency installation occur.
 
 ## Local timing sample before hover support
 

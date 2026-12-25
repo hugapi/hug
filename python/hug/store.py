@@ -20,9 +20,17 @@ _T = TypeVar("_T")
 _SCHEMA_ERROR = (
     "Collection schema changed. Migrate the data or choose a new collection."
 )
+_INCOMPLETE = "Collection storage is incomplete. Stop writes and check the database against a backup."
 _BAD_CURSOR = (
     "Invalid cursor. Start with cursor=None or use this collection's next_cursor."
 )
+
+
+def _unique_fields(pairs):
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise ValueError
+    return data
 
 
 def _validate(kind, value):
@@ -69,7 +77,7 @@ class _Collection(Generic[_T]):
 
     def _decode(self, payload):
         try:
-            data = json.loads(payload)
+            data = json.loads(payload, object_pairs_hook=_unique_fields)
             if type(data) is not dict or data.keys() != self._fields.keys():
                 raise ValueError
             for key, kind in self._fields.items():
@@ -149,12 +157,31 @@ class _SQLite(_Database):
             print(f"hug: SQLite database {self._path}", file=sys.stderr)
 
     @staticmethod
+    def _initialized(connection):
+        # Check both tables in the caller's transaction. Recreating a missing
+        # table could hide surviving records or silently reset their IDs.
+        tables = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name COLLATE NOCASE IN ('hug_collections', 'hug_records')"
+        ).fetchall()
+        if len(tables) == 1:
+            raise ValueError(_INCOMPLETE)
+        return bool(tables)
+
+    @staticmethod
     def _schema(connection, name, schema):
         row = connection.execute(
             "SELECT definition FROM hug_collections WHERE name=?", (name,)
         ).fetchone()
         if row and row[0] != schema:
             raise ValueError(_SCHEMA_ERROR)
+        if (
+            not row
+            and connection.execute(
+                "SELECT 1 FROM hug_records WHERE collection=? LIMIT 1", (name,)
+            ).fetchone()
+        ):
+            raise ValueError(_INCOMPLETE)
         return row
 
     def _add(self, name, schema, payload):
@@ -163,21 +190,29 @@ class _SQLite(_Database):
         with closing(sqlite3.connect(self._path)) as db, db:
             # Serialize first writers before comparing schemas or adding a row.
             db.execute("BEGIN IMMEDIATE")
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS hug_collections (name TEXT PRIMARY KEY, definition TEXT NOT NULL)"
-            )
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS hug_records (id INTEGER PRIMARY KEY, collection TEXT NOT NULL, payload TEXT NOT NULL)"
-            )
+            if not self._initialized(db):
+                db.execute(
+                    "CREATE TABLE hug_collections (name TEXT PRIMARY KEY, definition TEXT NOT NULL)"
+                )
+                db.execute(
+                    "CREATE TABLE hug_records (id INTEGER PRIMARY KEY, collection TEXT NOT NULL, payload TEXT NOT NULL)"
+                )
             db.execute(
                 "CREATE INDEX IF NOT EXISTS hug_recent ON hug_records(collection, id)"
             )
             if not self._schema(db, name, schema):
-                db.execute("INSERT INTO hug_collections VALUES (?, ?)", (name, schema))
+                definition = db.execute(
+                    "INSERT INTO hug_collections VALUES (?, ?)", (name, schema)
+                )
+                if definition.rowcount != 1:
+                    raise ValueError("SQLite did not insert the collection definition.")
             row = db.execute(
                 "INSERT INTO hug_records (collection, payload) VALUES (?, ?)",
                 (name, payload),
             )
+            # SQLite triggers can silently ignore an insert and leave a stale ID.
+            if row.rowcount != 1 or not row.lastrowid:
+                raise ValueError("SQLite did not insert the record.")
         return row.lastrowid
 
     def _recent(self, name, schema, before, count):
@@ -195,10 +230,7 @@ class _SQLite(_Database):
         uri = self._path.as_uri() + "?mode=ro"
         with closing(sqlite3.connect(uri, uri=True)) as db, db:
             db.execute("BEGIN")
-            initialized = db.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hug_collections'"
-            ).fetchone()
-            if not initialized or not self._schema(db, name, schema):
+            if not self._initialized(db) or not self._schema(db, name, schema):
                 return empty()
             ceiling = 2**63 - 1
             if before is not None:

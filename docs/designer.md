@@ -50,6 +50,20 @@ hug inspect calculate_shipping --presentation
 hug ui --preview calculate_shipping
 ```
 
+## If the installed versions disagree
+
+Two builds can have the same development version and use different
+protocols. Run `hug --protocol` to see the exact tag required by your
+command. Check `HUG_PYTHON` and reinstall matching wheels together in
+the selected environment. Use the filenames from your own wheelhouse.
+
+```sh
+python -m pip install --no-index --only-binary=:all: --find-links=wheelhouse --force-reinstall hug hug-designer
+```
+
+A matching tag checks interface compatibility. It cannot authenticate a
+wheel or prove two builds used identical source. Install trusted wheels.
+
 ## Save several files together
 
 Stop the running app before saving or recovering a group of files.
@@ -73,15 +87,22 @@ first closes those gaps. Other tools and commands can still import code.
 
 ## Launcher contract for editor developers
 
-Hug starts the selected interpreter in isolated mode. It hands off the
+Hug starts the selected interpreter in isolated mode. It checks the
+installed Python adapter and native extension against the CLI tag before
+importing the editor. The editor package must advertise
+`PROTOCOL_HANDOFF = 1` to accept the tag. Its native executable must
+match the supplied tag against `hug_core::PROTOCOL_TAG` before opening
+a project. A missing editor still leaves the base wheel usable.
+
+Hug hands off the
 absolute path to this Hug executable so the editor can use the same
 inspection and preview commands. The current working directory stays
 unchanged. The three launch modes use these argument lists.
 
 ```text
-python -I -m hug_designer --source /project/file.py --hug /env/bin/hug
-python -I -m hug_designer --source /project/file.py --function calculate_shipping --hug /env/bin/hug
-python -I -m hug_designer --project /project --hug /env/bin/hug
+--source /project/file.py --hug /env/bin/hug --hug-protocol TAG
+--source /project/file.py --function calculate_shipping --hug /env/bin/hug --hug-protocol TAG
+--project /project --hug /env/bin/hug --hug-protocol TAG
 ```
 
 With `--source` alone, discover public functions only in that file. Recheck

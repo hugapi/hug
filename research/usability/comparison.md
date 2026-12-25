@@ -16,7 +16,8 @@ python -m pip download --only-binary=:all: --dest WHEELS fastapi==0.168.4 uvicor
 Keep exactly one version per distribution, record all wheel digests and
 reuse the same directories throughout. Disconnect before testing installs.
 Give only the assigned [Hug](quickstart.md) or [conventional](conventional.md)
-sheet. Allow local help in both arms. The sheets are part of the comparison.
+sheet. Allow command and Python help in both arms. Reserve worked tutorials
+for a separate session. The sheets are part of the comparison.
 
 Record prior scripting, API and FastAPI experience separately, including
 none. Within each script-first and API-first experience group, rotate CLI,

@@ -103,33 +103,10 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
     let python = interpreter()?;
     let cannot_run = |e| format!("Cannot run {}: {e}. Check HUG_PYTHON.", python.display());
 
-    // Probe a top-level module without importing it. Never mistake a failure
-    // inside hug designer (or one of its dependencies) for a missing editor.
-    let probe = Command::new(&python)
-        .args([
-            "-I",
-            "-c",
-            "from importlib.util import find_spec; raise SystemExit(0 if find_spec('hug_designer') else 2)",
-        ])
-        .status()
-        .map_err(cannot_run)?;
-    if probe.code() == Some(2) {
-        return Err(format!(
-            "hug designer is optional. Install it separately in the environment for {} \
-             or set HUG_PYTHON to an interpreter with the hug_designer module. \
-             For a read-only preview, try hug ui --preview TARGET.",
-            python.display()
-        ));
-    }
-    if !probe.success() {
-        return Err(format!(
-            "Could not check for hug designer with {}. Check HUG_PYTHON.",
-            python.display()
-        ));
-    }
-
+    // Run the handshake and editor in the same isolated interpreter.
+    // Never import the project or pass a source expression to Python.
     let mut command = Command::new(&python);
-    command.args(["-I", "-m", "hug_designer"]);
+    command.args(["-I", "-B", "-c", LAUNCH, crate::PROTOCOL_TAG]);
     match selection {
         Target::Project => command.arg("--project").arg(root),
         Target::File(file) => command.arg("--source").arg(file),
@@ -139,7 +116,10 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
             .arg("--function")
             .arg(name),
     };
-    command.arg("--hug").arg(hug);
+    command
+        .arg("--hug")
+        .arg(hug)
+        .args(["--hug-protocol", crate::PROTOCOL_TAG]);
     if no_open {
         command.arg("--no-open");
     }
@@ -151,3 +131,31 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
     #[cfg(not(unix))]
     Ok(command.status().map_err(cannot_run)?.code().unwrap_or(1) as u8)
 }
+
+const LAUNCH: &str = r#"
+import runpy
+import sys
+from importlib.util import find_spec
+
+def fail(message):
+    print(f"hug: {message} Interpreter: {sys.executable}. Check HUG_PYTHON.", file=sys.stderr)
+    sys.exit(2)
+
+if find_spec("hug_designer") is None:
+    fail("hug designer is optional. Install hug-designer separately for the hug_designer module. For a read-only preview, try hug ui --preview TARGET.")
+try:
+    from hug import _worker
+except ImportError:
+    fail("Reinstall the matching hug and hug-designer wheels together.")
+expected = sys.argv.pop(1)
+if not hasattr(_worker, "_handshake"):
+    fail("This Python adapter cannot check compatibility. Reinstall matching hug and hug-designer wheels.")
+try:
+    _worker._handshake(expected)
+except SystemExit as error:
+    fail(str(error))
+import hug_designer
+if getattr(hug_designer, "PROTOCOL_HANDOFF", None) != 1:
+    fail("This hug designer lacks the protocol check. Reinstall matching hug and hug-designer wheels.")
+runpy.run_module("hug_designer", run_name="__main__", alter_sys=True)
+"#;

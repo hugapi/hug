@@ -1,19 +1,83 @@
 //! Local and adjacent reader and form evidence. No Python module search.
 use super::{exports, source, Checks};
-use crate::parse::{aliases, bindings::Names, signature_with_aliases};
-use ruff_python_ast::{visitor::source_order::SourceOrderVisitor, Stmt, StmtFunctionDef};
+use crate::parse::{aliases, bindings::Names, layouts::BindingChanges, signature_with_aliases};
+use ruff_python_ast::{Stmt, StmtFunctionDef};
 use ruff_text_size::{Ranged, TextRange};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
+    rc::Rc,
+    sync::Arc,
 };
 
-pub(super) type Fields<'a> = BTreeMap<&'a str, Imported>;
+pub(super) type Fields<'a> = BTreeMap<&'a str, (TextRange, Rc<Form>)>;
 
-pub(super) struct Imported {
-    pub(super) import: TextRange,
-    pub(super) fields: Vec<String>,
+pub(super) enum Inputs<'a> {
+    Disk,
+    Isolated,
+    Buffers(&'a BTreeMap<&'a str, &'a str>),
+}
+
+// One parameter index per declaration, shared across aliases and placements.
+// Bound the correction text independently of the number of stale reset names.
+pub(super) struct Form {
+    pub(super) location: Option<(Option<Arc<str>>, usize)>,
+    pub(super) fields: BTreeMap<String, usize>,
     pub(super) origin: String,
+    pub(super) examples: Option<String>,
+}
+
+impl Form {
+    fn new(
+        f: &StmtFunctionDef,
+        sibling: Option<(&Arc<str>, usize)>,
+        hover: &[super::hover::FieldHover],
+    ) -> Self {
+        let params = &f.parameters;
+        let mut fields = BTreeMap::new();
+        let mut examples = String::new();
+        for p in params
+            .iter_non_variadic_params()
+            .filter(|p| !p.name().starts_with('_'))
+        {
+            let name = p.name().as_str();
+            if examples.len() + name.len() <= 192 && !examples.ends_with('…') {
+                if !examples.is_empty() {
+                    examples.push_str(", ");
+                }
+                examples.push_str(name);
+            } else if !examples.ends_with('…') {
+                examples.push('…');
+            }
+            fields.insert(name.to_owned(), fields.len());
+        }
+        let start = hover.partition_point(|h| h.span.start < params.start().to_usize());
+        let end = hover.partition_point(|h| h.span.start < params.end().to_usize());
+        let location = (start < end
+            && end - start == fields.len()
+            && f.decorator_list.is_empty()
+            && params.vararg.is_none()
+            && params.kwarg.is_none()
+            && hover[start..end]
+                .iter()
+                .enumerate()
+                .all(|(i, h)| fields.get(&h.name) == Some(&i)))
+        .then(|| (sibling.map(|(file, _)| file.clone()), start));
+        let name = f.name.as_str();
+        let origin = match sibling {
+            Some((file, line)) if name.len() + file.len() <= 192 => {
+                format!("{name} in {file}:{line}")
+            }
+            None if name.len() <= 192 => name.to_owned(),
+            _ => "the target function".to_owned(),
+        };
+        Self {
+            location,
+            fields,
+            origin,
+            examples: Some(examples),
+        }
+    }
 }
 
 // Retain field names only. An unverifiable default or annotation cannot
@@ -46,39 +110,69 @@ fn reader(f: &StmtFunctionDef, hints: &aliases::Aliases<'_>) -> Reader {
     result
 }
 
-pub(super) fn resolve<'a>(checks: &mut Checks<'a>, body: &'a [Stmt], saved: bool) -> Fields<'a> {
+pub(super) fn resolve<'a>(
+    checks: &mut Checks<'a>,
+    body: &'a [Stmt],
+    inputs: Inputs<'_>,
+) -> Fields<'a> {
     let mut result = Fields::new();
-    let mut names = Names::default();
-    names.visit_body(body);
+    let names = Names::collect(body);
     // A module-local function can itself be hidden by an import or a local
     // parameter. Apply the same rule to unsaved buffers before any file I/O.
     checks.functions.retain(|name, _| names.unique(name));
-    if checks.source.contains("filters") && !names.dynamic {
-        if let Ok(public) = exports::read(body) {
-            let hints = aliases::collect(body, &public, &mut None);
-            for &name in &names.targets {
-                if let Some(f) = checks.functions.get(name) {
-                    if public.includes(name)
-                        && public.remains_function(name)
-                        && f.decorator_list.is_empty()
-                        && f.parameters.vararg.is_none()
-                        && f.parameters.kwarg.is_none()
-                    {
-                        checks.readers.insert(name, reader(f, &hints));
-                    }
-                }
+    if names.dynamic
+        || names.targets.is_empty()
+        || !BindingChanges::stable(body, names.targets.iter().copied())
+    {
+        return result;
+    }
+    let filters = checks.source.contains("filters");
+    // A computed __all__ does not change a direct call in this file. Its
+    // literal arguments can still be checked without advertising a signature.
+    let public = exports::read(body);
+    let hints = public
+        .as_ref()
+        .ok()
+        .filter(|_| filters)
+        .map(|exports| aliases::collect(body, exports, &mut None));
+    let hover = checks
+        .editor
+        .as_ref()
+        .map_or(&[][..], |editor| &editor.fields);
+    for &name in &names.targets {
+        let Some(f) = checks.functions.get(name) else {
+            continue;
+        };
+        match &public {
+            Ok(exports) if exports.includes(name) && exports.remains_function(name) => {
+                result.insert(name, (f.name.range(), Rc::new(Form::new(f, None, hover))));
+            }
+            Err(issue) if issue.unresolved && !name.starts_with('_') => {
+                let mut form = Form::new(f, None, &[]);
+                form.examples = None;
+                result.insert(name, (f.name.range(), Rc::new(form)));
+            }
+            _ => continue,
+        }
+        if let Some(hints) = &hints {
+            if f.decorator_list.is_empty()
+                && f.parameters.vararg.is_none()
+                && f.parameters.kwarg.is_none()
+            {
+                checks.readers.insert(name, Rc::new(reader(f, hints)));
             }
         }
     }
     let app = checks.path;
-    if !saved || names.targets.is_empty() || app.is_symlink() {
-        return result;
-    }
     let Some(root) = app.parent() else {
         return result;
     };
-    // An absolute import inside a package starts above its parent directory.
-    if !missing(&root.join("__init__.py")) {
+    // Absolute imports inside a package start above its parent directory.
+    if match inputs {
+        Inputs::Isolated => true,
+        Inputs::Disk => app.is_symlink() || !missing(&root.join("__init__.py")),
+        Inputs::Buffers(files) => files.contains_key("__init__.py"),
+    } {
         return result;
     }
     let mut wanted = BTreeMap::<_, Vec<_>>::new();
@@ -97,7 +191,11 @@ pub(super) fn resolve<'a>(checks: &mut Checks<'a>, body: &'a [Stmt], saved: bool
         }
         for alias in &import.names {
             let name = alias.asname.as_ref().unwrap_or(&alias.name).as_str();
-            if names.targets.contains(name) && names.unique(name) && !name.starts_with('_') {
+            if names.targets.contains(name)
+                && names.unique(name)
+                && !name.starts_with('_')
+                && !alias.name.starts_with('_')
+            {
                 wanted
                     .entry(module.as_str())
                     .or_default()
@@ -106,19 +204,42 @@ pub(super) fn resolve<'a>(checks: &mut Checks<'a>, body: &'a [Stmt], saved: bool
         }
     }
 
+    if let Some(editor) = &mut checks.editor {
+        editor
+            .dependencies
+            .extend(wanted.keys().map(|name| format!("{name}.py")));
+    }
+
     // Parse each relevant sibling at most once within a fixed aggregate budget.
     let mut remaining = 16 * 1024 * 1024;
     for (module, aliases) in wanted.into_iter().take(64) {
+        let filename: Arc<str> = format!("{module}.py").into();
         let path = root.join(module).with_extension("py");
-        let Ok(info) = path.symlink_metadata() else {
-            continue;
-        };
-        if !info.is_file() || info.len() > remaining || !missing(&root.join(module)) {
-            continue;
-        }
-        remaining -= info.len();
-        let Ok(text) = source::read(&path) else {
-            continue;
+        let text = match inputs {
+            Inputs::Isolated => unreachable!(),
+            Inputs::Disk => {
+                let Ok(info) = path.symlink_metadata() else {
+                    continue;
+                };
+                if !info.is_file() || info.len() > remaining || !missing(&root.join(module)) {
+                    continue;
+                }
+                remaining -= info.len();
+                let Ok(text) = source::read(&path) else {
+                    continue;
+                };
+                std::borrow::Cow::Owned(text)
+            }
+            Inputs::Buffers(files) => {
+                let Some(text) = files.get(filename.as_ref()) else {
+                    continue;
+                };
+                if text.len() as u64 > remaining {
+                    continue;
+                }
+                remaining -= text.len() as u64;
+                super::normalize(text)
+            }
         };
         let Ok((parsed, _)) = super::super::parse_source(&path, &text) else {
             continue;
@@ -127,9 +248,21 @@ pub(super) fn resolve<'a>(checks: &mut Checks<'a>, body: &'a [Stmt], saved: bool
         let Ok(exports) = exports::read(sibling) else {
             continue;
         };
-        let mut bound = Names::default();
-        bound.visit_body(sibling);
-        let hints = aliases::collect(sibling, &exports, &mut None);
+        let bound = Names::collect(sibling);
+        if bound.dynamic
+            || !BindingChanges::stable(
+                sibling,
+                aliases.iter().map(|(alias, _)| alias.name.as_str()),
+            )
+        {
+            continue;
+        }
+        let hover = if matches!(inputs, Inputs::Buffers(_)) {
+            super::hover::collect(sibling, &exports, |_, _, _| {})
+        } else {
+            vec![]
+        };
+        let hints = filters.then(|| aliases::collect(sibling, &exports, &mut None));
         let (mut offset, mut line) = (0, 1);
         let functions: BTreeMap<_, _> = sibling
             .iter()
@@ -147,26 +280,28 @@ pub(super) fn resolve<'a>(checks: &mut Checks<'a>, body: &'a [Stmt], saved: bool
                 _ => None,
             })
             .collect();
+        let mut resolved = BTreeMap::new();
         for (alias, name) in aliases {
             let original = alias.name.as_str();
-            if exports.includes(original)
-                && exports.remains_function(original)
-                && bound.unique(original)
+            if !exports.includes(original)
+                || !exports.remains_function(original)
+                || !bound.unique(original)
             {
-                if let Some((f, line)) = functions.get(original) {
-                    if checks.source.contains("filters") && !names.dynamic && !bound.dynamic {
-                        checks.readers.insert(name, reader(f, &hints));
-                    }
-                    result.insert(
-                        name,
-                        Imported {
-                            import: alias.range(),
-                            fields: super::public_fields(f),
-                            origin: format!("{original} in {module}.py:{line}"),
-                        },
-                    );
-                }
+                continue;
             }
+            let Some(&(f, line)) = functions.get(original) else {
+                continue;
+            };
+            let (form, filter) = resolved.entry(original).or_insert_with(|| {
+                (
+                    Rc::new(Form::new(f, Some((&filename, line)), &hover)),
+                    hints.as_ref().map(|hints| Rc::new(reader(f, hints))),
+                )
+            });
+            if let Some(filter) = filter {
+                checks.readers.insert(name, filter.clone());
+            }
+            result.insert(name, (alias.range(), form.clone()));
         }
     }
     result
