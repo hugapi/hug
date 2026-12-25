@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | M5 integration | Coordinate GuiBuilder contract, static layout spans, packaging and CI |
-| Source | M5 source ownership | Refuse ambiguous bindings, preserve original bytes and verify edit spans |
-| Forms | M5 page preview | Render a synthetic, inert layout with opaque blocks and no live data |
-| Packaging | M7 release builds | Check hosted targets, cold installation and stale artifacts |
+| Lead | M5 / M7 integration | Unbranded app and preview layouts, browser review, release checks and CI |
+| Source | M6 HTTP | Verify stalled connection shutdown and build the board comparison |
+| Forms | M7 manual and M4 review | Validate archived guides, template diagnostics and example data flow |
+| Packaging | M7 release builds | Check hosted targets, cold installation and native build paths |
 | GuiBuilder team | Separate designer branch | Visual tools, guarded edits, diff, explicit save and integration exercises |
 
 ## Ready to assign
