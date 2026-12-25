@@ -179,3 +179,55 @@ def report(path, args, load, handler):
                 )
         print(SCOPE, file=sys.stderr)
     return int(any(d["severity"] == "error" or "--strict" in args for d in diagnostics))
+
+
+def explain_inputs(source, signature, fields):
+    """Compare only public shapes. Never echo defaults, choices or names."""
+    unknown = {name for name, _, kind, _ in source if kind is None}
+    actual = {}
+    for name, kind, choices, _, _, nullable, required in fields:
+        root, _, leaf = name.partition(".")
+        param = signature.parameters[root]
+        binding = param.kind.name.lower()
+        if leaf:
+            if root in unknown:
+                # The source parser may not know an imported record.
+                actual[root] = (binding, None, param.default is param.empty)
+                continue
+            binding = "keyword_only"
+        if kind == "str" and choices:
+            kind = "choices"
+        elif kind in ("email", "nonempty", "textarea", "nonempty_textarea"):
+            kind = "str"
+        elif kind == "strings":
+            kind = "list[str]"
+        elif kind == "file":
+            kind = "bytes"
+        actual[name] = (binding, kind + (" | None" if nullable else ""), required)
+
+    changes = []
+    if len(actual) != len(source):
+        changes.append(f"public input count {len(source)} -> {len(actual)}")
+    for index, (before, after) in enumerate(zip(source, actual.items()), 1):
+        name, binding, kind, required = before
+        new_name, (new_binding, new_kind, new_required) = after
+        details = []
+        if name != new_name:
+            details.append("name changed")
+        if kind is not None and kind != new_kind:
+            details.append(f"{kind} -> {new_kind}")
+        if binding != new_binding:
+            details.append(f"{binding} -> {new_binding}")
+        if required != new_required:
+            details.append(
+                "required -> optional" if required else "optional -> required"
+            )
+        if details:
+            changes.append(f"input {index}: " + ", ".join(details))
+    if changes:
+        print(
+            "Runtime signature differs from source. "
+            + ". ".join(changes)
+            + ". Use functools.wraps to preserve the original signature or declare a typed wrapper.",
+            file=sys.stderr,
+        )

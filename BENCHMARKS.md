@@ -298,6 +298,15 @@ recorded all 3,840 accepted writes once, including 1,920 without a client
 reply. RSS still increased with bounded history. No long-term bound follows. [Local profiling](benchmarks/profile.md) includes a
 24-block comparison with optional export and separate CPU sets.
 
+[Sustained saturation](benchmarks/sustained.md) reconciled 72,000 explicit
+refusals, 36,000 correct assets and 192 completed writes with the local
+profile export. Six one-minute windows per worker left idle RSS 292 KiB
+higher with bounded history and 328 KiB higher with growing history.
+The [supervisor control](benchmarks/sustained.md#development-supervisor-control)
+checks child processes through cooldown. The [SQLite control](benchmarks/sustained.md#file-backed-control)
+verified all 96 stored writes after shutdown. Draining 16 writes and
+checking the next quote took 1.063–1.266 seconds on local Btrfs.
+
 ## Existing applications and editor feedback
 
 The [SQLite board experiment](benchmarks/board.md) includes the corrected

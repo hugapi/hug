@@ -12,7 +12,7 @@ Save both snapshots with hug inspect TARGET --json (source) or
 hug inspect --runtime app.py --json (trusted application registrations).
 --strict exits 1 for expanded public exposure or incomplete comparisons.";
 const INVALID: &str = "Invalid function snapshot. Export it with hug inspect TARGET --json.";
-const SCOPE: &str = "Source only. Runtime registrations, access rules, output fields and business behavior are unverified.";
+const SCOPE: &str = "Source only. Runtime registrations, access rules, actual output fields and business behavior are unverified.";
 
 pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
     let (mut strict, mut json) = (false, false);
@@ -55,6 +55,37 @@ fn surfaces(snapshot: &Value) -> Result<BTreeSet<&str>, String> {
         }
     }
     Ok(result)
+}
+
+fn outputs(snapshot: &Value) -> Result<Option<Fields<'_>>, String> {
+    let Some(fields) = snapshot.get("output_fields") else {
+        return Ok(None);
+    };
+    let ty = snapshot["return_type"].as_str().ok_or(INVALID)?;
+    let record = ty
+        .strip_prefix("hug.Page[")
+        .or_else(|| ty.strip_prefix("list["))
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(ty);
+    if !hug_render::public_identifier(record)
+        || matches!(record, "None" | "str" | "bool" | "int" | "float")
+    {
+        return Err(INVALID.into());
+    }
+    let mut result = Fields::new();
+    for field in fields.as_array().ok_or(INVALID)? {
+        let name = field["name"].as_str().ok_or(INVALID)?;
+        if !hug_render::public_identifier(name)
+            || !matches!(
+                field["type"].as_str(),
+                Some("str" | "bool" | "int" | "float" | "datetime")
+            )
+            || result.insert(name, &field["type"]).is_some()
+        {
+            return Err(INVALID.into());
+        }
+    }
+    Ok(Some(result))
 }
 
 fn fields(snapshot: &Value) -> Result<Fields<'_>, String> {
@@ -244,6 +275,39 @@ pub fn against(before: &Path, after: &Value, strict: bool, json: bool) -> Result
             exposed,
         );
     }
+    match (outputs(&before)?, outputs(after)?) {
+        (Some(previous), Some(current)) => {
+            for name in previous.keys().filter(|n| !current.contains_key(**n)) {
+                report.add(
+                    "output_removed",
+                    Some(name),
+                    "public output field removed",
+                    false,
+                );
+            }
+            for (name, kind) in current {
+                match previous.get(name) {
+                    None => report.add(
+                        "output_added",
+                        Some(name),
+                        "public output field added, check bindings and column selections",
+                        true,
+                    ),
+                    Some(old) if *old != kind => {
+                        report.add("output_type", Some(name), "output field type changed", true)
+                    }
+                    _ => (),
+                }
+            }
+        }
+        (None, Some(_)) | (Some(_), None) => report.add(
+            "unknown",
+            None,
+            "declared output fields available in only one snapshot",
+            true,
+        ),
+        _ => (),
+    }
     if before["return_type"] != after["return_type"] {
         report.add(
             "return_type",
@@ -256,9 +320,11 @@ pub fn against(before: &Path, after: &Value, strict: bool, json: bool) -> Result
         report.add("async", None, "async declaration changed", false);
     }
     if [&before, after].iter().any(|s| {
-        let unresolved = s["return_type"].as_str().is_some_and(|ty| {
-            !matches!(ty, "bool" | "float" | "int" | "str" | "None") && !ty.starts_with("Literal[")
-        });
+        let unresolved = s.get("output_fields").is_none()
+            && s["return_type"].as_str().is_some_and(|ty| {
+                !matches!(ty, "bool" | "float" | "int" | "str" | "None")
+                    && !ty.starts_with("Literal[")
+            });
         unresolved || !s["warnings"].as_array().unwrap().is_empty()
     }) {
         report.add(

@@ -111,7 +111,8 @@ def check_audit(port, worker, number, keep, *, after_quiet=False):
     return record
 
 
-def cycle(pool, port, worker, listener, args, number, keep):
+def cycle(pool, port, worker, listener, args, number, keep, *, duration=1, sample=None):
+    capture = sample or (lambda: snapshot(worker))
     held = []
     with ExitStack() as stack:
         for ticket in range((number - 1) * CAPACITY, number * CAPACITY):
@@ -127,10 +128,13 @@ def cycle(pool, port, worker, listener, args, number, keep):
         # its running slot nor cause that write to be retried.
         for _, conn, _ in held[: args.disconnect]:
             conn.close()
-        load = LOAD["phase"](pool, port, worker, args, 1, number=number - 1)
-        if load["errors"]:
+        load = LOAD["phase"](
+            pool, port, worker, args, duration, number=number - 1, sample=sample
+        )
+        if load["errors"] and sample is None:
             raise RuntimeError(load["routes"])
-        full = snapshot(worker)
+        full = capture()
+        release = time.perf_counter_ns()
         for _, _, gate in held:
             gate.sendall(b"+")
         for ticket, conn, _ in held[args.disconnect :]:
@@ -143,8 +147,9 @@ def cycle(pool, port, worker, listener, args, number, keep):
                     raise RuntimeError("Incorrect held write")
     if LOAD["probe"](port, "quote", 0, time.perf_counter_ns())[1] != "ok":
         raise RuntimeError("Quote unavailable after drain")
+    recovery = time.perf_counter_ns() - release
     record = check_audit(port, worker, number, keep)
-    drained = snapshot(worker)
+    drained = capture()
     time.sleep(args.idle)
     return {
         "round": number,
@@ -158,7 +163,17 @@ def cycle(pool, port, worker, listener, args, number, keep):
         "audit": record,
         "full": full,
         "drained": drained,
-        "idle": snapshot(worker),
+        "idle": capture(),
+        **(
+            {
+                "errors": load["errors"],
+                "samples": load["samples"],
+                "during": load["worker_kib"],
+                "recovery_ns": recovery,
+            }
+            if sample
+            else {}
+        ),
     }
 
 

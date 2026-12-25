@@ -78,7 +78,10 @@ fn paginated(symbol: &Symbol) -> bool {
             .as_deref()
             .and_then(|s| s.parse::<usize>().ok())
             .is_some_and(|n| (1..=100).contains(&n))
-        && matches!(symbol.return_type.as_deref(), None | Some("?" | "Page"))
+        && symbol
+            .return_type
+            .as_deref()
+            .is_none_or(|ty| matches!(ty, "?" | "Page") || ty.starts_with("hug.Page["))
         && matches!(symbol.name.split_once('_'), Some(("recent" | "list", _)))
 }
 

@@ -113,7 +113,10 @@ def _fields(signature, overrides, converters=None, records=None):
             param.POSITIONAL_OR_KEYWORD,
             param.KEYWORD_ONLY,
         ):
-            raise ValueError(f"{name}: unsupported parameter kind {param.kind}")
+            raise ValueError(
+                f"Unsupported parameter kind {param.kind}. "
+                "Use functools.wraps on a forwarding decorator or declare a typed wrapper."
+            )
         if name.startswith("_"):
             if param.default is empty:
                 raise ValueError(f"{name}: private inputs need a default or provider")
@@ -357,6 +360,7 @@ def main():
                     file=sys.stderr,
                 )
 
+    source = os.environ.pop("HUG_INTERNAL_SIGNATURE", None)
     script = os.environ.pop("HUG_INTERNAL_SCRIPT", None)
     if script:
         import json
@@ -398,10 +402,10 @@ def main():
                 file=sys.stderr,
             )
             return 1
-    return _application(filename, name, action, args, profile, proxy)
+    return _application(filename, name, action, args, profile, proxy, source)
 
 
-def _application(filename, name, action, args, profile, proxy):
+def _application(filename, name, action, args, profile, proxy, source=None):
     if profile:
         from time import perf_counter_ns
     try:
@@ -442,6 +446,14 @@ def _application(filename, name, action, args, profile, proxy):
                         registration,
                         await_result,
                     )
+                    if source:
+                        import json
+
+                        from ._checks import explain_inputs
+
+                        explain_inputs(
+                            json.loads(source), signatures[id(function)], plan[3]
+                        )
                     plans.append((registration, plan))
                     if (
                         action == "serve"
@@ -457,7 +469,8 @@ def _application(filename, name, action, args, profile, proxy):
         except (TypeError, ValueError, NameError) as exc:
             if proxy is not None:
                 raise
-            print(f"{function.__name__}: {exc}", file=sys.stderr)
+            label = name if source else function.__name__
+            print(f"{label}: {exc}", file=sys.stderr)
             if action == "ui":
                 print("Try hug ui --help for a typed wrapper example.", file=sys.stderr)
             return 2

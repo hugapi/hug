@@ -16,9 +16,12 @@ pub use layouts::{
     pages_with_actor_in_workspace, stable_binding, ActorControl, ActorPageLayout, ActorReference,
     ByteSpan, LayoutNode, LayoutProperty, PageLayout,
 };
+pub use layouts::{
+    control_section_catalog, table_section_catalog, FormSection, TableSection, TableSectionCatalog,
+};
 pub use layouts::{section_catalog, sections_in_workspace, Section, SectionCatalog, SectionUse};
-pub use layouts::{table_section_catalog, TableSection, TableSectionCatalog};
 mod imports;
+mod outputs;
 mod records;
 mod script;
 mod surfaces;
@@ -122,6 +125,7 @@ fn select_text(
             warnings.push("Decorators may change the signature at runtime.".into());
         }
         let docstring = documentation(&function.body);
+        let output = hints.outputs.get(&function.start());
         result.push(Symbol {
             path: path.to_owned(),
             line,
@@ -131,10 +135,8 @@ fn select_text(
             signature,
             evidence: "source",
             public: exports.includes(name),
-            return_type: function
-                .returns
-                .as_deref()
-                .map(|r| annotation(r).unwrap_or_else(|| "?".into())),
+            return_type: return_annotation(function, hints),
+            output_fields: output.map(|(_, fields)| fields.to_vec()),
             is_async: function.is_async,
             fields,
             authored_surfaces,
@@ -159,6 +161,17 @@ fn documentation(body: &[Stmt]) -> &str {
         }
     }
     ""
+}
+
+fn return_annotation(function: &StmtFunctionDef, aliases: &aliases::Aliases<'_>) -> Option<String> {
+    function.returns.as_deref().map(|r| {
+        aliases
+            .outputs
+            .get(&function.start())
+            .map(|(ty, _)| ty.clone())
+            .or_else(|| annotation(r))
+            .unwrap_or_else(|| "?".into())
+    })
 }
 
 // Render only supported facts. Copying an entire signature from source would
@@ -240,9 +253,9 @@ fn signature_with_aliases(
         );
     }
     let mut signature = format!("({})", parts.join(", "));
-    if let Some(result) = &function.returns {
+    if let Some(result) = return_annotation(function, aliases) {
         signature.push_str(" -> ");
-        signature.push_str(&annotation(result).unwrap_or_else(|| "?".into()));
+        signature.push_str(&result);
     }
     if !function.decorator_list.is_empty()
         || parameters.vararg.is_some()

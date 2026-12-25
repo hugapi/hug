@@ -1,21 +1,78 @@
 //! Literal table options and form events in literal layouts. Never execute a reader.
 use super::{member, Checks};
+use crate::parse::{aliases::Aliases, bindings::Names, exports::Exports, layouts::BindingChanges};
 use ruff_python_ast::{
     visitor::{self, Visitor},
     Expr, ExprCall, Number, Stmt, UnaryOp,
 };
-use ruff_text_size::{Ranged, TextSize};
+use ruff_text_size::{Ranged, TextRange, TextSize};
 use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) type Columns<'a> = BTreeMap<&'a str, (TextRange, BTreeSet<String>)>;
+
+// The return annotation describes the original function only. Do not guess
+// through a wrapper, a shadowed reference or an import from another module.
+pub(super) fn declared<'a>(
+    body: &'a [Stmt],
+    exports: &Exports<'_>,
+    hints: &Aliases<'_>,
+    names: Option<&Names<'_>>,
+) -> Columns<'a> {
+    let mut columns = Columns::new();
+    let Some(names) = names else { return columns };
+    if hints.outputs.is_empty() || !names.unique("hug") {
+        return columns;
+    }
+    let imports_hug = body.iter().any(|stmt| {
+        let Stmt::Import(import) = stmt else {
+            return false;
+        };
+        import
+            .names
+            .iter()
+            .any(|a| a.name.as_str() == "hug" && a.asname.is_none())
+    });
+    if !imports_hug {
+        return columns;
+    }
+    for stmt in body {
+        let Stmt::FunctionDef(f) = stmt else { continue };
+        let Some((ty, fields)) = hints.outputs.get(&f.start()) else {
+            continue;
+        };
+        let name = f.name.as_str();
+        if (ty.starts_with("hug.Page[") || ty.starts_with("list["))
+            && f.decorator_list.is_empty()
+            && names.unique(name)
+            && exports.includes(name)
+            && exports.remains_function(name)
+        {
+            columns.insert(
+                name,
+                (
+                    f.name.range(),
+                    fields.iter().map(|field| field.name.clone()).collect(),
+                ),
+            );
+        }
+    }
+    if !columns.is_empty() && !BindingChanges::stable(body, columns.keys().copied()) {
+        columns.clear();
+    }
+    columns
+}
 
 pub(super) fn check<'a>(
     checks: &mut Checks<'a>,
     body: &'a [Stmt],
     assigned_events: BTreeSet<TextSize>,
+    columns: Columns<'a>,
 ) {
     Tables {
         checks,
         forms: BTreeSet::new(),
         assigned_events,
+        columns,
         layout: None,
     }
     .visit_body(body);
@@ -26,6 +83,7 @@ struct Tables<'c, 'a> {
     forms: BTreeSet<&'a str>,
     assigned_events: BTreeSet<TextSize>,
     layout: Option<Layout<'a>>,
+    columns: Columns<'a>,
 }
 
 // Index each literal layout once, even when many readers share one form.
@@ -108,6 +166,13 @@ impl<'a> Visitor<'a> for Tables<'_, 'a> {
     }
 }
 
+fn reader_name(call: &ExprCall) -> Option<&str> {
+    match call.arguments.find_argument_value("reader", 0) {
+        Some(Expr::Name(n)) => Some(n.id.as_str()),
+        _ => None,
+    }
+}
+
 pub(super) fn literal(value: &Expr) -> bool {
     value.is_literal_expr()
         || matches!(
@@ -143,7 +208,7 @@ impl Tables<'_, '_> {
         for keyword in &call.arguments.keywords {
             let value = &keyword.value;
             match keyword.arg.as_deref() {
-                Some("columns") => self.columns(value),
+                Some("columns") => self.columns(call, value),
                 Some("filters") => self.filters(call, value),
                 Some(name @ ("page_size" | "refresh_every")) => self.limit(value, name),
                 Some(name @ ("refresh_on" | "invalidate_on"))
@@ -207,10 +272,7 @@ impl Tables<'_, '_> {
             Expr::Tuple(tuple) => &tuple.elts,
             _ => return self.invalid_filter(value, CORRECTION),
         };
-        let reader = match call.arguments.find_argument_value("reader", 0) {
-            Some(Expr::Name(n)) => Some(n.id.as_str()),
-            _ => None,
-        };
+        let reader = reader_name(call);
         let mut seen = BTreeSet::new();
         for item in items {
             let Expr::StringLiteral(text) = item else {
@@ -253,13 +315,14 @@ impl Tables<'_, '_> {
         }
     }
 
-    fn columns(&mut self, value: &Expr) {
+    fn columns(&mut self, call: &ExprCall, value: &Expr) {
         let columns = match value {
             Expr::NoneLiteral(_) => return,
             Expr::List(list) => &list.elts,
             Expr::Tuple(tuple) => &tuple.elts,
             _ => return self.invalid_column(value),
         };
+        let reader = reader_name(call);
         let mut seen = BTreeMap::new();
         for column in columns {
             let Expr::StringLiteral(text) = column else {
@@ -280,6 +343,19 @@ impl Tables<'_, '_> {
                 );
             } else {
                 seen.insert(name, column.range());
+                if let Some((origin, _)) = reader
+                    .and_then(|r| self.columns.get(r))
+                    .filter(|(_, fields)| !fields.contains(name))
+                {
+                    self.checks.report(
+                        "HUG-TABLE-001",
+                        "error",
+                        column.range(),
+                        Some(*origin),
+                        "This column is absent from the reader's declared row.",
+                        "Choose a public field of the reader's declared row type.",
+                    );
+                }
             }
         }
     }

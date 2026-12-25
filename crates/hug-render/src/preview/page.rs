@@ -218,7 +218,7 @@ pub fn page_from_catalog(
     page_with_sections(layout, site, &catalog.sections)
 }
 
-/// Expand a verified reader as an inert table sketch. No handler, live
+/// Expand verified readers and forms as inert sketches. No handler, live
 /// rows, action URLs or controls from the helper are included.
 pub fn page_from_table_catalog(
     catalog: &hug_source::TableSectionCatalog,
@@ -231,7 +231,8 @@ pub fn page_from_table_catalog(
         .sections
         .iter()
         .map(|s| ("section", s))
-        .chain(catalog.tables.iter().map(|t| ("table_section", &t.section)));
+        .chain(catalog.tables.iter().map(|t| ("table_section", &t.section)))
+        .chain(catalog.forms.iter().map(|f| ("form_section", &f.section)));
     expand(layout, site, sections)
 }
 

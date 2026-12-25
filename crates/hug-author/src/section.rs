@@ -9,7 +9,7 @@ use crate::{
     remove::{check_lines, placement, same},
     Proposal, Target, Workspace,
 };
-use hug_source::{table_section_catalog, ActorControl, PageLayout, Section};
+use hug_source::{control_section_catalog, ActorControl, PageLayout, Section};
 use std::{collections::BTreeMap, path::Path};
 
 const GAP: &str = "Choose a gap in a nonempty literal row or column.";
@@ -89,6 +89,7 @@ pub fn set_section_argument(
 enum Kind {
     Display,
     Table,
+    Form,
 }
 
 impl Kind {
@@ -96,6 +97,7 @@ impl Kind {
         match self {
             Self::Display => "section",
             Self::Table => "table_section",
+            Self::Form => "form_section",
         }
     }
 }
@@ -144,19 +146,63 @@ pub fn set_table_section_argument(
     .map_err(|error| vec![error])
 }
 
+/// Add a reviewed, keyed submission to one page. The helper owns the writer and success behavior.
+#[allow(clippy::too_many_arguments)]
+pub fn insert_form_section(
+    files: &Workspace,
+    path: &str,
+    page: &str,
+    parent: &[usize],
+    index: usize,
+    section: &str,
+    arguments: &BTreeMap<String, String>,
+    actor: Option<&Target>,
+) -> Result<Proposal, Vec<String>> {
+    Edit {
+        kind: Kind::Form,
+        files,
+        path,
+        page,
+        actor,
+    }
+    .propose((parent, index), section, arguments)
+    .map_err(|error| vec![error])
+}
+
+/// Change only a title argument at a single verified form placement.
+pub fn set_form_section_argument(
+    files: &Workspace,
+    path: &str,
+    page: &str,
+    child_path: &[usize],
+    parameter: &str,
+    value: &str,
+    actor: Option<&Target>,
+) -> Result<Proposal, Vec<String>> {
+    Edit {
+        kind: Kind::Form,
+        files,
+        path,
+        page,
+        actor,
+    }
+    .replace(child_path, parameter, value)
+    .map_err(|error| vec![error])
+}
+
 struct Inspection {
     pages: Vec<PageLayout>,
     index: usize,
     helper: Section,
-    reader: Option<ActorControl>,
+    control: Option<ActorControl>,
 }
 
 impl Inspection {
     fn review(&self, actor: Option<&Target>, location: &[usize]) -> Result<String, String> {
-        let Some(reader) = &self.reader else {
+        let Some(control) = &self.control else {
             return Ok("The page calls the helper on each render. Check that everyone admitted to this page may see its contents. The helper gets no account or submitted data.".into());
         };
-        let table = reader
+        let node = control
             .node
             .iter()
             .try_fold(&self.helper.root, |node, &index| node.children.get(index))
@@ -169,8 +215,28 @@ impl Inspection {
             }
             parent = parent.children.get(index).ok_or(VERIFY)?;
         }
-        keys.push(table.properties.get("key").ok_or(VERIFY)?.value.as_str());
+        keys.push(node.properties.get("key").ok_or(VERIFY)?.value.as_str());
         let key = keys.join(".");
+        if control.kind == "form" {
+            let access = match actor {
+                Some(provider) => format!(
+                    "Keep {} in {}. The writer {} _actor.",
+                    provider.name,
+                    provider.path,
+                    if control.receives_actor {
+                        "receives"
+                    } else {
+                        "does not receive"
+                    }
+                ),
+                None => "Everyone who can open this page can submit this form.".into(),
+            };
+            let fields = serde_json::to_string(&node.fields).map_err(|_| VERIFY)?;
+            let property = |k: &str| node.properties.get(k).map_or("none", |p| p.value.as_str());
+            return Ok(format!("Submit {fields} to {} in {} at key {key}. {access} Check permission and side effects in the writer. On success clear {} and focus {}.",control.target,control.path,property("clear_on_success"),property("focus_on_success")));
+        }
+        let table = node;
+        let reader = control;
         let columns = serde_json::to_string(&table.fields).map_err(|_| VERIFY)?;
         let access = match (actor, reader.receives_actor) {
             (Some(provider), true) => format!("The page calls {} in {} and passes _actor to the reader.", provider.name, provider.path),
@@ -272,34 +338,56 @@ impl Edit<'_> {
             actor,
             ..
         } = self;
-        let (mut pages, guarded, helper, reader) = match kind {
-            Kind::Display => {
-                let catalog = table_section_catalog(Path::new(path), source, files)?;
-                let helper = catalog
+        let catalog = control_section_catalog(Path::new(path), source, files)?;
+        let mut pages = catalog.pages;
+        let guarded = catalog.guarded;
+        let (helper, control) = match kind {
+            Kind::Display => (
+                catalog
                     .sections
                     .into_iter()
                     .find(|s| s.name == section)
-                    .ok_or(HELPER)?;
-                (catalog.pages, catalog.guarded, helper, None)
-            }
+                    .ok_or(HELPER)?,
+                None,
+            ),
             Kind::Table => {
-                let catalog = table_section_catalog(Path::new(path), source, files)?;
                 let table = catalog
                     .tables
                     .into_iter()
                     .find(|s| s.section.name == section)
                     .ok_or("Choose a verified helper with one keyed table and explicit columns.")?;
-                if table.reader.receives_actor && actor.is_none() {
-                    return Err("This reader needs a page with a verified account provider.".into());
+                (table.section, Some(table.reader))
+            }
+            Kind::Form => {
+                let form = catalog
+                    .forms
+                    .into_iter()
+                    .find(|s| s.section.name == section)
+                    .ok_or("Choose a verified helper with one keyed form.")?;
+                let writer = &form.writer;
+                let module = if writer.path == path {
+                    source
+                } else {
+                    files.get(&writer.path).ok_or(VERIFY)?.as_str()
+                };
+                let symbol = hug_source::symbols_from_text(Path::new(&writer.path), module)?
+                    .into_iter()
+                    .find(|s| s.name == writer.target)
+                    .ok_or(VERIFY)?;
+                if crate::target::Index::read(module)?.validate(
+                    module,
+                    &symbol,
+                    crate::target::Role::Form(actor.is_some()),
+                )? != writer.receives_actor
+                {
+                    return Err(VERIFY.into());
                 }
-                (
-                    catalog.pages,
-                    catalog.guarded,
-                    table.section,
-                    Some(table.reader),
-                )
+                (form.section, Some(form.writer))
             }
         };
+        if control.as_ref().is_some_and(|c| c.receives_actor) && actor.is_none() {
+            return Err("This control needs a page with a verified account provider.".into());
+        }
         // An invalid heading makes the whole call opaque. Use the definition
         // to identify the offending field before checking the revised layout.
         if let Some((name, value)) = edit {
@@ -312,7 +400,7 @@ impl Edit<'_> {
             pages,
             index,
             helper,
-            reader,
+            control,
         })
     }
 
@@ -434,7 +522,7 @@ impl Edit<'_> {
         }
         let literal = literal(value)?;
         let selected = selected_page(files, path, page, actor)?;
-        let mut catalog = table_section_catalog(Path::new(path), selected.source, files)?;
+        let mut catalog = control_section_catalog(Path::new(path), selected.source, files)?;
         let index = self.resolve(&mut catalog.pages, catalog.guarded)?;
         let mut expected = catalog.pages.swap_remove(index).root;
         check_controls(&expected)?;
@@ -464,7 +552,7 @@ impl Edit<'_> {
         argument.value = value.into();
         let checked = self.inspect(&updated, &section, Some((parameter, value)))?;
         let effect = checked
-            .reader
+            .control
             .as_ref()
             .map(|_| checked.review(actor, child_path))
             .transpose()?;

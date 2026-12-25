@@ -22,11 +22,11 @@ class BoardTests(DevServerTests):
         )
         if fail_read:
             source = source.replace("refresh_every=1,", "").replace(
-                "    page = posts.recent",
+                "    return posts.recent",
                 "    from pathlib import Path\n"
                 '    if Path("fail-read").exists():\n'
                 '        raise RuntimeError("reader unavailable")\n'
-                "    page = posts.recent",
+                "    return posts.recent",
             )
         self.start_dev(source)
 

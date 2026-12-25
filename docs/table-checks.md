@@ -5,6 +5,17 @@ The checker reads Python source without importing the app, calling a
 reader or opening the board database. Add `--json` to see the location
 and suggested correction for each finding.
 
+In a copy of the [message board](2.-message-board.md), try changing the
+second column from `"text"` to `"txet"`. Run `hug check --strict board.py`.
+`HUG-TABLE-001` points to the misspelling and back to `recent_posts`.
+Its `hug.Page[Post]` annotation lets Hug check the columns even before
+you save the first message. Restore `"text"` and check again.
+
+This check needs a direct reference to a public, undecorated local reader
+returning `hug.Page[T]` or `list[T]` and a simple local dataclass `T` with
+known fields. For an imported or wrapped reader, a dictionary or a dynamic
+result, verify the columns with a real read.
+
 To check the table wiring in isolation, save this as `view.py` and run
 `hug check --strict view.py`. The caller supplies the writer and reader.
 

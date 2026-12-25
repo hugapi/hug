@@ -53,6 +53,54 @@ class DiffTests(unittest.TestCase):
             self.cli("diff", "a.json", "b.json", "--json", *options, status=status)
         )
 
+    def test_source_output_fields_are_complete_or_unknown(self):
+        code = """import hug
+from dataclasses import dataclass
+@dataclass
+class Post:
+    _secret: str
+    title: str
+def quote() -> hug.Page[Post]: pass
+"""
+        for annotation in ("Post", "list[Post]", "hug.Page[Post]"):
+            snap = self.save("a.json", code.replace("hug.Page[Post]", annotation))
+            self.assertEqual(snap["output_fields"], [{"name": "title", "type": "str"}])
+            self.assertTrue(snap["signature"].endswith(" -> " + annotation))
+            self.assertNotIn("_secret", json.dumps(snap))
+        for unknown in (
+            code + "hug = object()",
+            code + "Post = object()",
+            code + "str = object()",
+            code.replace("import hug", "import other as hug"),
+            code.replace("title: str", "title: str = make_title()"),
+            code.replace("title: str", "title: str\n    extra: Mystery"),
+            code.replace("class Post:", "class Post(Base):"),
+        ):
+            with self.subTest(source=unknown):
+                self.assertNotIn("output_fields", self.save("b.json", unknown))
+                self.assertIn(
+                    "unknown",
+                    [c["kind"] for c in self.compare("--strict", status=1)["changes"]],
+                )
+        self.save("b.json", code.replace("title: str", "title: int"))
+        self.assertEqual(
+            self.compare("--strict", status=1)["changes"][0]["kind"], "output_type"
+        )
+        self.save("b.json", code.replace("title: str", "_title: str"))
+        self.assertEqual(
+            self.compare("--strict")["changes"][0]["kind"], "output_removed"
+        )
+        for value in (
+            None,
+            [{"name": "_private", "type": "str"}],
+            snap["output_fields"] * 2,
+            [{"name": "title", "type": "?"}],
+        ):
+            (self.root / "b.json").write_text(
+                json.dumps({**snap, "output_fields": value})
+            )
+            self.cli("diff", "a.json", "b.json", status=2)
+
     def test_ignore_layout_and_report_choice_default_without_source(self):
         code = 'def quote(speed: Literal["standard", "express"]="standard"): pass'
         self.save("a.json", code)

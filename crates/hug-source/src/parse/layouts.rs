@@ -27,7 +27,9 @@ pub use actor::{
 };
 pub use origin::ambiguous_module;
 pub use sections::{section_catalog, sections_in_workspace, Section, SectionCatalog, SectionUse};
-pub use tables::{table_section_catalog, TableSection, TableSectionCatalog};
+pub use tables::{
+    control_section_catalog, table_section_catalog, FormSection, TableSection, TableSectionCatalog,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct ByteSpan {
@@ -155,7 +157,7 @@ fn project(
     text: &str,
     files: &BTreeMap<String, String>,
     mut catalog: Option<&mut actor::Catalog>,
-    sections: Option<(&mut BTreeMap<String, Section>, bool)>,
+    sections: Option<(&mut BTreeMap<String, Section>, sections::ScopeKind)>,
 ) -> Result<Vec<PageLayout>, String> {
     if catalog.is_some() {
         let Some(name) = path.to_str() else {
@@ -211,14 +213,17 @@ fn project(
         locals: BTreeMap::new(),
         sections: None,
     };
-    if let Some((index, tables)) = sections {
+    if let Some((index, kind)) = sections {
         if import.is_some() && names.unique("hug") {
             sections::collect(
                 index,
                 text,
                 body,
                 &base,
-                catalog.as_deref().filter(|_| tables),
+                catalog
+                    .as_deref()
+                    .filter(|_| kind != sections::ScopeKind::Display),
+                kind,
             );
         }
         base.sections = Some(index);

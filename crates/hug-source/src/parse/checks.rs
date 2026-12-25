@@ -716,9 +716,15 @@ fn analyze(
             "List each declared export once in a literal __all__.",
         );
     }
+    let mut columns = BTreeMap::new();
     if let (Ok(exports), Ok(_)) = (exports, script) {
-        if text.contains('{') {
-            checks.hints = aliases::collect(body, &exports, &mut None);
+        let check_columns = text.contains("columns") && text.contains("dataclass");
+        if text.contains('{') || check_columns {
+            let mut bindings = None;
+            checks.hints = aliases::collect(body, &exports, &mut bindings);
+            if check_columns {
+                columns = tables::declared(body, &exports, &checks.hints, bindings.as_ref());
+            }
         }
         if checks.editor.is_some() || text.contains("File") {
             let fields = hover::collect(body, &exports, |name, range, field| {
@@ -810,7 +816,7 @@ fn analyze(
         checks.visit_stmt(stmt);
     }
     let assigned_events = keys::check(&mut checks, body);
-    tables::check(&mut checks, body, assigned_events);
+    tables::check(&mut checks, body, assigned_events, columns);
     if let (Some(output), Some(index)) = (editor, checks.editor) {
         *output = index;
     }
