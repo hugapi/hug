@@ -170,6 +170,18 @@ class Choice(QComboBox):
             self.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         self.currentTextChanged.connect(self._fit)
+        self.view().selectionModel().selectionChanged.connect(self._align_cursor)
+
+    def _align_cursor(self):
+        # Accessible selection can leave Return targeting the old popup row.
+        # Move only the cursor. Qt still owns activation and cancellation.
+        view = self.view()
+        if not view.isVisible():
+            return
+        model = view.selectionModel()
+        rows = model.selectedIndexes()
+        if len(rows) == 1 and rows[0] != model.currentIndex():
+            model.setCurrentIndex(rows[0], model.SelectionFlag.NoUpdate)
 
     def initStyleOption(self, option):
         super().initStyleOption(option)
