@@ -42,6 +42,37 @@ worker. Pass `--growing-first` to reverse the order. Change `--rounds`,
   audit. `idle` follows one second without traffic. The final `quiet` array
   samples once per second for ten more seconds. No forced garbage
   collection or allocator trimming occurs.
+- After the last quiet snapshot, `after_quiet` checks the same worker
+  again. A new start or commit fails the run, even if all earlier
+  responses were correct. This request is outside the memory samples.
+
+## Disconnect during a write
+
+Use `--disconnect N` to close 0 through 15 of the 16 held HTTP connections
+after all callbacks have started, before offering any excess work. At least
+one client stays connected to check delivery after release. The default
+keeps all 16 connected.
+
+```sh
+python -IB benchmarks/retention.py --rounds 2 --tail 1 --rate 3 --disconnect 8 --growing-first
+HUG_TEST_RETENTION=1 python -IB -m unittest discover -s tests -p test_retention_benchmark.py
+```
+
+Each round reports `held` separately from the overload probes. Count all
+16 writes in the denominator. A disconnected client has an unknown outcome
+and never retries. Only the remaining clients can confirm success by HTTP.
+The application audit waits up to two seconds for detached callbacks to
+finish and checks the exact started and committed ticket lists. Every
+ticket must appear once in each list. A write refused during saturation
+has a negative ticket and must never appear. Both lists stay in the report.
+
+The two-round Linux check on Hug 3.0.0a2, protocol 16, verified 32 writes
+in each arm, with 16 replies per arm and 16 outcomes confirmed only by
+the application audit. Both arms served all asset probes, refused all
+excess Python calls and returned a correct quote after each drain. Both
+final audits found no late work. This low-rate check exercises recovery.
+It does not measure capacity, prove a memory bound or tell us exactly
+when the server observed a closed connection.
 
 ## Interpreting memory
 
@@ -63,6 +94,7 @@ a production memory bound.
 
 The [recorded pair](results/linux-retention.json.gz) used the defaults,
 bounded first, on a shared Ryzen AI Max+ 395 host with CPython 3.12.16.
+It predates the disconnect option and the final quiet-period audit.
 The installed Hug 3.0.0a2 wheel had SHA-256
 `b3ec3e28c249ff6bfeac2557461e00e06ad81fcd51f11605f8a69563567358eb`.
 The report includes the executable, extension, package, fixture and driver

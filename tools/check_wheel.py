@@ -281,6 +281,9 @@ def sdist_sources(checkout: Path) -> set[Path]:
         if driver == "board":
             for helper in ("compare.py", "http.py", "profile.py"):
                 expected.add(checkout / "benchmarks" / helper)
+        if driver == "retention":
+            for helper in ("compare.py", "profile.py", "reload.py", "overload.py"):
+                expected.add(checkout / "benchmarks" / helper)
     # The HTML preflight also stages a template and imports the JSON board
     # fixture. Keep the optional environment recipe out of wheel metadata.
     if (checkout / "tests/test_html_oracle.py").is_file():
