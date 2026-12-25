@@ -34,9 +34,17 @@ def execute(
     visible_defaults: list[str],
 ) -> int: ...
 def profiler(path: Path | None) -> object: ...
+def prepare_site(
+    pages: list[str],
+    navigation: tuple[tuple[str, str], ...],
+    accent: str | None,
+    font: str | None,
+    spacing: str | None,
+) -> object: ...
 def dev(
     routes: list[tuple[str, str, _Handler, int | None, str | None, str | None]],
     assets: list[tuple[str, str]],
     profile: object | None,
     proxy: object | None,
+    site: object | None,
 ) -> None: ...
