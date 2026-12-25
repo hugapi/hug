@@ -333,6 +333,19 @@ impl Runner {
         Ok(response)
     }
 
+    // A refreshed catalog is shared by all tabs. Keep a pending approval
+    // only while its exact target is continuously available. A running
+    // process has its own id and remains stoppable after scope changes.
+    pub fn retain_review(&mut self, visible: impl FnOnce(usize) -> bool) {
+        if self
+            .review
+            .as_ref()
+            .is_some_and(|review| !visible(review.target))
+        {
+            self.review = None;
+        }
+    }
+
     pub fn start(
         &mut self,
         target: usize,
@@ -417,8 +430,7 @@ mod tests {
         assert!(safe_route("/quotes/box-size"));
     }
 
-    #[test]
-    fn old_review_cannot_reach_a_command() {
+    fn pending() -> Runner {
         let mut runner = Runner::new(Path::new("unavailable"));
         runner.review = Some(Review {
             target: 0,
@@ -429,8 +441,29 @@ mod tests {
             page: false,
             route: None,
             approval: "approval".to_owned(),
-            issued: Instant::now() - TTL,
+            issued: Instant::now(),
         });
+        runner
+    }
+
+    #[test]
+    fn retiring_a_selection_expires_only_its_own_pending_approval() {
+        let mut runner = pending();
+        runner.retain_review(|id| id != 1);
+        assert!(runner.review.is_some());
+        runner.retain_review(|id| id != 0);
+        runner.retain_review(|_| true);
+        assert!(runner.review.is_none());
+        assert_eq!(
+            runner.start(0, "revision", "approval", true).unwrap_err(),
+            STALE
+        );
+    }
+
+    #[test]
+    fn old_review_cannot_reach_a_command() {
+        let mut runner = pending();
+        runner.review.as_mut().unwrap().issued = Instant::now() - TTL;
         assert_eq!(
             runner.start(0, "revision", "approval", true).unwrap_err(),
             STALE

@@ -173,7 +173,29 @@ class RescanRuntime(unittest.TestCase):
             mask.unlink()
             self.assertEqual(api(url, "rescan")["added"], [0])
             self.assertEqual(api(url, "open", target=0)["revision"], revision)
+
+            # A second tab can hide and restore the same file before the
+            # approving tab even attempts a start. No request used the token.
             review = api(url, "runreview", **selected)
+            mask.write_bytes(b"home = unused\n")
+            self.assertEqual(api(url, "rescan")["removed"], [0])
+            mask.unlink()
+            self.assertEqual(api(url, "rescan")["added"], [0])
+            self.assertEqual(api(url, "open", target=0)["revision"], revision)
+            api(
+                url,
+                "run",
+                **selected,
+                approval=review["approval"],
+                trust=True,
+                status=409,
+            )
+            self.assertFalse(api(url, "runstatus")["running"])
+            review = api(url, "runreview", **selected)
+            self.other.write_bytes(b"def unrelated(): pass\n")
+            self.assertEqual(api(url, "rescan")["added"], [1])
+            self.other.unlink()
+            self.assertEqual(api(url, "rescan")["removed"], [1])
             self.assertEqual(module.read_bytes(), PAGE)
             running = api(
                 url, "run", **selected, approval=review["approval"], trust=True

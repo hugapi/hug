@@ -57,7 +57,10 @@ The [runner](../src/run.rs) checks that the launcher's Hug executable
 is the installed sibling of the editor. It never searches the project or
 `PATH` for an executable. The authenticated review uses a server-selected
 target and a one-time approval that expires after 60 seconds. A new review
-replaces the previous one, including across tabs. An explicit start requires
+replaces the previous one, including across tabs. If [Refresh list](rescan.md)
+removes that target, its approval expires even when the same file and
+name later return. Changes to unrelated entries leave that approval in
+place. Use **Stop app** to end an existing run. An explicit start requires
 the matching target, revision, approval and trust decision. It rechecks the
 source and companion, including the inspected direct sibling dependencies of
 pages. The check does not freeze the filesystem or inspect every dependency.

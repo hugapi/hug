@@ -389,8 +389,10 @@ impl Project {
             Action::Project => return self.catalog(false),
             Action::Rescan {} => {
                 // Keep discovery separate from the editor's grouped saves.
-                let _guard = control()?;
-                return self.catalog(true);
+                let mut runner = control()?;
+                let catalog = self.catalog(true)?;
+                runner.retain_review(|id| self.target(id).is_ok());
+                return Ok(catalog);
             }
             Action::Layout {
                 target,
