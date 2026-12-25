@@ -1,0 +1,237 @@
+"""Exercise the installed optional editor. All Python projects are disposable."""
+
+import os
+import sys
+import tomllib
+import unittest
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_runtime import HUG, NAME, TRIPWIRE, Project, server
+
+
+class Editor(Project):
+    @classmethod
+    def setUpClass(cls):
+        cls.playwright = sync_playwright().start()
+        cls.addClassCleanup(cls.playwright.stop)
+        cls.browser = getattr(
+            cls.playwright, os.getenv("GUIBUILDER_BROWSER", "chromium")
+        ).launch()
+        cls.addClassCleanup(cls.browser.close)
+        expect.set_options(timeout=5000)
+
+    def start(self, name=NAME):
+        self.url = self.enterContext(
+            server(
+                self.project, HUG, "design", name, "--no-open", python=sys.executable
+            )
+        )
+        self.page = self.tab()
+        self.preview = self.page.frame_locator("#preview")
+        if name == NAME:
+            expect(self.page.locator("#prop-label")).to_have_value("Weight")
+
+    def tab(self):
+        page = self.browser.new_page(viewport={"width": 1440, "height": 940})
+        self.addCleanup(page.close)
+        page.set_default_timeout(5000)
+        errors = []
+        self.addCleanup(self.assertEqual, errors, [])
+        page.on("pageerror", lambda err: errors.append(str(err)))
+        page.on(
+            "request",
+            lambda req: (
+                errors.append("Unexpected network request")
+                if not req.url.startswith(f"http://{self.url.netloc}/")
+                else None
+            ),
+        )
+        page.goto(self.url.geturl())
+        self.assertNotIn(self.url.fragment, page.url)
+        return page
+
+    def review(self):
+        self.page.keyboard.press("Control+s")
+        expect(self.page.get_by_role("dialog")).to_be_visible()
+        expect(self.page.locator("#body pre")).to_be_visible()
+
+    def save(self):
+        self.page.get_by_role("button", name="Save changes").click()
+        expect(self.page.get_by_role("dialog")).not_to_be_visible()
+        expect(self.page.locator("#status")).to_have_text("Saved")
+
+    def test_keyboard_review_and_restore(self):
+        self.start()
+        p = self.page
+        # Begin with the skip link and reach the label using only the keyboard.
+        p.keyboard.press("Tab")
+        expect(p.locator(".skip")).to_be_focused()
+        p.keyboard.press("Enter")
+        p.keyboard.press("Tab")
+        label = p.locator("#prop-label")
+        expect(label).to_be_focused()
+        p.keyboard.press("End")
+        p.keyboard.type(" (kg)")
+        p.keyboard.press("Control+z")
+        expect(label).to_have_value("Weight")
+        p.keyboard.press("Control+Shift+z")
+        expect(label).to_have_value("Weight (kg)")
+        p.keyboard.press("Tab")
+        expect(p.locator("#prop-hint")).to_be_focused()
+        p.keyboard.type("With packaging")
+        p.keyboard.press("Tab")
+        p.keyboard.press("Enter")
+        current = p.locator("#tree [aria-current=true]")
+        expect(current).to_have_text("Weight (kg)")
+        expect(current).to_be_focused()
+        p.keyboard.press("Alt+ArrowUp")
+        p.keyboard.press("Control+z")
+        p.keyboard.press("ArrowDown")
+        p.keyboard.press("Enter")
+        # All fields still exist and the active selection moved to submit.
+        expect(p.locator("#prop-button")).to_be_visible()
+        expect(p.locator("#prop-button")).to_be_focused()
+        p.keyboard.press("Control+a")
+        p.keyboard.type("Get quote")
+        self.review()
+        self.assertFalse(self.settings.exists())
+        expect(p.locator("#body pre")).to_contain_text('button = "Get quote"')
+        p.keyboard.press("Tab")
+        p.keyboard.press("Enter")
+        expect(p.locator("#status")).to_have_text("Saved")
+        values = tomllib.loads(self.settings.read_text())[NAME]
+        self.assertEqual(values["order"], ["international", "weight"])
+        self.assertEqual(values["fields"]["weight"]["hint"], "With packaging")
+        self.assertEqual(self.source.read_bytes(), self.original)
+        p.reload()
+        expect(p.locator("#prop-label")).to_have_value("Weight (kg)")
+        p.locator('[data-key="@form"]').click()
+        p.locator("#reset").click()
+        self.review()
+        self.save()
+        self.assertEqual(tomllib.loads(self.settings.read_text()), {})
+        self.assertEqual(self.source.read_bytes(), self.original)
+
+    def test_canvas_drag_and_synthetic_examples_stay_local(self):
+        self.source.write_bytes(TRIPWIRE)
+        self.start()
+        p, frame = self.page, self.preview
+        frame.locator('[data-key="international"]').click()
+        expect(p.locator("#properties")).to_contain_text("Checkbox")
+        frame.locator('[data-key="@button"]').click(force=True)
+        expect(p.locator("#prop-button")).to_be_visible()
+        p.locator('[data-key="weight"]').drag_to(
+            p.locator('[data-key="international"]')
+        )
+        expect(frame.locator(".preview-fields > div").first).to_have_attribute(
+            "data-key", "international"
+        )
+        p.locator("#try").click()
+        box = frame.get_by_role("spinbutton")
+        box.fill("7.25")
+        box.press("Enter")
+        frame.get_by_role("checkbox").check()
+        frame.get_by_role("checkbox").press("Escape")
+        expect(p.locator("#design")).to_be_focused()
+        p.locator('[data-key="@result"]').click()
+        p.locator("#sample").fill("<b>example only</b>")
+        expect(frame.locator("#hug-result")).to_have_text("<b>example only</b>")
+        p.locator('[data-key="weight"]').click()
+        p.locator("#prop-label").fill("<img src=/leak>")
+        expect(frame.locator(".preview-fields")).to_contain_text("<img src=/leak>")
+        expect(box).to_have_value("7.25")
+        expect(frame.get_by_role("checkbox")).to_be_checked()
+        self.review()
+        expect(p.locator("#body pre")).not_to_contain_text("example only")
+        self.save()
+        self.assertNotIn("7.25", self.settings.read_text())
+        self.assertEqual(self.source.read_bytes(), TRIPWIRE)
+        self.assertCountEqual(self.project.iterdir(), [self.source, self.settings])
+
+    def test_bad_draft_and_external_edit(self):
+        self.start()
+        p = self.page
+        label = p.locator("#prop-label")
+        label.fill("")
+        expect(p.locator("#problem")).to_contain_text("single-line")
+        expect(label).to_have_value("")
+        expect(self.preview.locator(".preview-fields")).to_contain_text("Weight")
+        label.fill("Parcel mass")
+        expect(p.locator("#notice")).to_be_hidden()
+        self.review()
+        external = '# human note\n[calculate_shipping]\nbutton = "Estimate"\n'
+        self.settings.write_text(external)
+        p.get_by_role("button", name="Save changes").click()
+        expect(p.locator(".warning")).to_contain_text("changed")
+        self.assertEqual(self.settings.read_text(), external)
+        p.keyboard.press("Escape")
+        p.locator("#compare").click()
+        p.get_by_role("button", name="Reapply and review").click()
+        expect(p.locator("#title")).to_have_text("Review changes")
+        expect(p.locator("#body pre")).to_contain_text("Parcel mass")
+        self.save()
+        self.assertTrue(self.settings.read_text().startswith(external))
+        self.assertEqual(self.source.read_bytes(), self.original)
+
+    def test_two_windows_with_divergent_edits(self):
+        self.start()
+        second = self.tab()
+        second.locator("#prop-label").fill("Changed elsewhere")
+        self.page.locator("#prop-label").fill("Weight (kg)")
+        self.review()
+        self.save()
+        second.locator("#compare").click()
+        expect(second.locator(".warning")).to_contain_text("fields.weight.label")
+        second.get_by_role("button", name="Keep editing").click()
+        expect(second.locator("#prop-label")).to_have_value("Changed elsewhere")
+        self.assertNotIn("Changed elsewhere", self.settings.read_text())
+        second.locator("#compare").click()
+        second.get_by_role("button", name="Discard draft").click()
+        expect(second.locator("#prop-label")).to_have_value("Weight (kg)")
+
+    def test_project_search_and_reload(self):
+        (self.project / "other.py").write_text("def add(n: int): return n + 2\n")
+        self.start(".")
+        p = self.page
+        p.get_by_role("searchbox", name="Search files and functions").fill("other")
+        p.locator(".target").click()
+        expect(p.locator("#prop-label")).to_have_value("N")
+        (self.project / "other.py").write_text(
+            "def add(number: int): return number + 2\n"
+        )
+        expect(p.locator("#prop-label")).to_have_value("Number")
+        self.assertFalse(self.settings.exists())
+
+    def test_responsive_preview_and_accessibility(self):
+        self.start()
+        p = self.page
+        p.get_by_role("button", name="Phone").click()
+        expect(p.locator("#size")).to_contain_text("375 ×")
+        p.locator("#zoom").select_option("1")
+        expect(p.locator("#size")).to_contain_text("100%")
+        expect(self.preview.get_by_role("button")).to_be_disabled()
+        axe = os.environ.get("HUG_AXE_JS")
+        if axe:
+            p.evaluate(Path(axe).read_text(encoding="utf-8"))
+        for width in (1440, 1024, 850, 375, 320):
+            p.set_viewport_size({"width": width, "height": 800})
+            self.assertEqual(p.evaluate("document.body.scrollWidth"), width)
+            if axe and width in (1440, 320):
+                self.assertEqual(
+                    p.evaluate(
+                        "async()=> (await axe.run()).violations.map(v=>[v.id,v.nodes.map(n=>n.target)])"
+                    ),
+                    [],
+                )
+        p.emulate_media(forced_colors="active", reduced_motion="reduce")
+        p.locator("#filter").fill("checkbox")
+        expect(p.locator("#tree button")).to_have_count(1)
+        p.locator("#tree button").click()
+        expect(p.locator("#properties")).to_contain_text("Checkbox")
+
+
+if __name__ == "__main__":
+    unittest.main()
