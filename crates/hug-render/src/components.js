@@ -166,6 +166,7 @@
     if (edit) body.append("_hug_edit", event.submitter.value);
     const controls = form.querySelectorAll("input:enabled, textarea:enabled, select:enabled, button:enabled");
     form.querySelector("[data-success]")?.remove();
+    announce("");
     form.setAttribute("aria-busy", "true");
     for (const control of controls) control.disabled = true;
     report(form, edit ? "Updating items…" : "Submitting…");
@@ -201,10 +202,16 @@
       const focus = next.querySelector("[autofocus]");
       focus?.removeAttribute("autofocus");
       const move = mayFocus();
+      // A native navigation needs the server's status. For a partial
+      // update use only the page's persistent, polite live region.
+      if (success) success.removeAttribute("role");
       form.replaceWith(next);
       if (success) {
         afterSave(doc, key);
-        announce(success.textContent);
+        // Keep arbitrary output (including long tables) out of the status.
+        announce(success.querySelector("pre")
+          ? "Result ready for " + next.getAttribute("aria-label") + "."
+          : success.textContent);
       } else if (!move && next.querySelector(".errors")) {
         announce("Check your submission in " + next.getAttribute("aria-label") + ".");
       }

@@ -100,6 +100,8 @@ class BoardTests(DevServerTests):
         )
         page.get_by_role("button", name="Create Post").click()
         expect(page.locator("[data-success]")).to_have_text("Saved.")
+        expect(page.get_by_role("status").filter(has_text="Saved.")).to_have_count(1)
+        expect(page.locator(".announce")).to_have_text("Saved.")
         retry = page.get_by_role("link", name="Retry")
         expect(retry).to_be_visible()
         failure.unlink()

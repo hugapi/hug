@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 
-from hug._browser_fixture import launch_browser
+from hug._browser_fixture import browser_name, launch_browser
 
 PROJECT = Path(__file__).resolve().parents[1]
 EXAMPLES = PROJECT / "examples"
@@ -53,6 +53,129 @@ class AccessibilityTests(unittest.TestCase):
             }));
         }""")
         self.assertEqual(issues, [], state)
+
+    def test_shipping_site_keyboard_and_field_errors(self):
+        for source in ("file.py", "app.py"):
+            shutil.copy(EXAMPLES / "shipping" / source, self.root)
+        self.open_server("app.py")
+        url = self.page.url
+        for enhanced in (True, False):
+            with self.subTest(enhanced=enhanced):
+                if enhanced:
+                    page = self.page
+                else:
+                    page = self.browser.new_page(
+                        java_script_enabled=False,
+                        viewport={"width": 320, "height": 820},
+                    )
+                    self.addCleanup(page.close)
+                    page.goto(url)
+                self.exercise_shipping_site(page, enhanced)
+
+    def exercise_shipping_site(self, page, enhanced):
+        def check_state(state):
+            if enhanced:
+                self.assertLessEqual(
+                    page.evaluate("document.documentElement.scrollWidth"), 320
+                )
+                self.scan(state)
+            else:
+                # Disable author CSS after each native navigation.
+                page.evaluate(
+                    "Array.from(document.styleSheets, sheet => sheet.disabled = true)"
+                )
+
+        def tab_to(control):
+            page.keyboard.press("Tab")
+            expect(control).to_be_focused()
+
+        nav = page.get_by_role("navigation", name="Main")
+        quote = nav.get_by_role("link", name="Quote")
+        guide = nav.get_by_role("link", name="Packing guide")
+        pickup = page.get_by_text("Weekday pickup closes at 4 pm.", exact=True)
+        check_state("shipping site")
+        expect(quote).to_have_attribute("aria-current", "page")
+        tab_to(quote)
+        tab_to(guide)
+        page.keyboard.press("Enter")
+        page.wait_for_url("**/packing")
+        check_state("packing guide")
+        expect(guide).to_have_attribute("aria-current", "page")
+        expect(
+            page.get_by_role("heading", name="Packing guide", level=1)
+        ).to_be_visible()
+        expect(pickup).to_be_visible()
+        tab_to(quote)
+        page.keyboard.press("Enter")
+        page.wait_for_url("**/")
+        check_state("return to quote")
+        expect(pickup).to_be_visible()
+        expect(
+            page.get_by_role("heading", name="Shipping calculator", level=1)
+        ).to_be_visible()
+        expect(
+            page.get_by_text("Enter the weight in kilograms, including the box.")
+        ).to_be_visible()
+        weight = page.get_by_label("Weight")
+        international = page.get_by_role("checkbox", name="International")
+        calculate = page.get_by_role("button", name="Calculate shipping")
+        tab_to(quote)
+        tab_to(guide)
+        tab_to(weight)
+        tab_to(international)
+        page.keyboard.press("Space")
+        tab_to(calculate)
+        page.keyboard.press("Enter")
+
+        summary = page.get_by_role("region", name="Check your submission")
+        expect(summary).to_be_focused()
+        expect(international).to_be_checked()
+        expect(weight).to_have_attribute("aria-invalid", "true")
+        link = summary.get_by_role("link")
+        expect(link).to_have_attribute("href", "#" + weight.get_attribute("id"))
+        expect(link).to_have_text("Weight is required.")
+        expect(weight).to_have_accessible_description(link.inner_text())
+        check_state("quote error")
+        if enhanced:
+            page.emulate_media(forced_colors="active")
+            page.evaluate("document.documentElement.style.fontSize = '200%'")
+            self.assertLessEqual(
+                page.evaluate("document.documentElement.scrollWidth"), 320
+            )
+        tab_to(link)
+        expect(link).to_be_in_viewport()
+        page.keyboard.press("Enter")
+        expect(weight).to_be_focused()
+        if enhanced:
+            page.emulate_media(forced_colors="none")
+            page.evaluate("document.documentElement.style.removeProperty('font-size')")
+        if not enhanced and browser_name() == "webkit":
+            # Native fragment selection workaround in test_shipping.py.
+            page.keyboard.press("ControlOrMeta+a")
+        page.keyboard.type("10")
+        page.keyboard.press("Enter")
+        expect(page.locator("[data-success] pre")).to_have_text("45.0")
+        expect(summary).to_have_count(0)
+        expect(weight).not_to_have_attribute("aria-invalid", "true")
+        expect(weight).to_have_accessible_description("")
+        expect(international).to_be_checked()
+        if enhanced:
+            expect(page.locator("[data-success]")).not_to_have_attribute(
+                "role", "status"
+            )
+            expect(page.locator(".announce")).to_have_text(
+                "Result ready for Calculate shipping."
+            )
+        else:
+            expect(page.locator("[data-success]")).to_have_attribute("role", "status")
+            expect(page.locator(".announce")).to_be_empty()
+        check_state("quote result")
+        if enhanced:
+            weight.fill("")
+            weight.press("Enter")
+            expect(summary).to_be_focused()
+            expect(page.locator("[data-success]")).to_have_count(0)
+            expect(page.locator(".announce")).to_be_empty()
 
     def test_board_landmarks_after_first_post(self):
         shutil.copy(EXAMPLES / "board/board.py", self.root)
