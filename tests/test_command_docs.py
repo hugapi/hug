@@ -1,0 +1,129 @@
+"""Run the offline command reference against the installed wheel."""
+
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_runtime import HUG, api_request, request, server
+
+ROOT = Path(__file__).resolve().parents[1]
+COMMANDS = (ROOT / "docs/commands.md").read_text(encoding="utf-8")
+
+
+class CommandDocsTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix="hug command guide ")
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        shipping, timer = re.findall(r"```python\n(.*?)```", COMMANDS, re.DOTALL)
+        (self.root / "file.py").write_text(shipping, encoding="utf-8")
+        (self.root / "timer.py").write_text(timer, encoding="utf-8")
+
+    def cli(self, *args, status=0, root=None):
+        result = subprocess.run(
+            [HUG, *args],
+            cwd=root or self.root,
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            encoding="utf-8",
+            timeout=15,
+            check=False,
+        )
+        self.assertEqual(result.returncode, status, result)
+        return result.stderr if status else result.stdout
+
+    def test_reference_covers_installed_commands_and_examples(self):
+        menu = self.cli("--help").partition("Try this")[0]
+        advertised = set(re.findall(r"^  ([a-z]+) ", menu, re.MULTILINE))
+        headings = set(re.findall(r"^## hug ([a-z]+)$", COMMANDS, re.MULTILINE))
+        self.assertTrue(advertised)
+        self.assertEqual(headings, advertised)
+
+        output = {}
+        for block in re.findall(r"```sh\n(.*?)```", COMMANDS, re.DOTALL):
+            for command in block.strip().splitlines():
+                invocation, _, redirect = command.partition(" > ")
+                program, *args = shlex.split(invocation)
+                self.assertEqual(program, "hug")
+                result = self.cli(*args)
+                output[invocation] = result.strip()
+                if redirect:
+                    self.assertIn(redirect, ("before.json", "after.json"))
+                    (self.root / redirect).write_text(result, encoding="utf-8")
+
+        self.assertEqual(output["hug run calculate_shipping 10"], "12.5")
+        self.assertEqual(
+            output["hug run calculate_shipping 10 --international"], "45.0"
+        )
+        self.assertEqual(output["hug run timer.py seconds 2 --extra 5"], "125")
+        self.assertIn("0 failed", output["hug test calculate_shipping"])
+        diff = json.loads(output["hug diff --strict --json before.json after.json"])
+        self.assertEqual(diff["changes"], [])
+        evidence = json.loads(output["hug inspect --runtime timer.py seconds --json"])
+        self.assertEqual(
+            {b["name"] for b in evidence["bindings"]}, {"/timer", "/seconds", "seconds"}
+        )
+        self.assertTrue((self.root / "site/index.html").is_file())
+
+    def test_live_examples(self):
+        with server(self.root, "calculate_shipping") as host:
+            self.assertIn("international", request(host)[2])
+        with server(self.root, "calculate_shipping", api=True) as host:
+            status, body = api_request(
+                host, "/calculate-shipping", '{"weight":10,"international":true}'
+            )
+            self.assertEqual((status, json.loads(body)), (200, 45))
+            self.assertIn(
+                "/calculate-shipping",
+                json.loads(api_request(host, "/openapi.json")[1])["paths"],
+            )
+        with server(self.root, "timer.py", dev=True) as host:
+            self.assertEqual(request(host, path="/timer")[0], 200)
+            self.assertEqual(api_request(host, "/seconds?minutes=2"), (200, b"120"))
+            self.assertEqual(request(host)[0], 404)
+
+    def test_diagnostics_and_recovery(self):
+        (self.root / "copy.py").write_bytes((self.root / "file.py").read_bytes())
+        self.assertIn(
+            "Ambiguous function", self.cli("run", "calculate_shipping", "10", status=2)
+        )
+        self.assertIn(
+            "Choose a function",
+            self.cli("ui", "--no-open", "calculate_shipping", status=2),
+        )
+        self.assertEqual(
+            self.cli("run", "file.py:calculate_shipping", "10").strip(), "12.5"
+        )
+        (self.root / "copy.py").write_text("def broken(")
+        self.assertIn("Cannot establish a complete index", self.cli("list", status=2))
+        self.assertIn(
+            "calculate_shipping", self.cli("inspect", "file.py:calculate_shipping")
+        )
+        self.assertIn(
+            "no runnable examples", self.cli("test", "timer.py:seconds", status=2)
+        )
+        (self.root / "copy.py").write_text("def repaired(): pass")
+        (self.root / "site").mkdir()
+        self.assertIn(
+            "already exists", self.cli("docs", ".", "--build", "site", status=2)
+        )
+
+    def test_both_guides_and_links_work_offline(self):
+        destination = self.root / "manual"
+        self.cli("docs", ".", "--build", destination, root=ROOT)
+        for page in ("commands", "troubleshooting"):
+            index = destination / "docs" / page / "index.html"
+            html = index.read_text(encoding="utf-8")
+            links = re.findall('href="([^"]+)"', html)
+            self.assertTrue(links)
+            for link in links:
+                path = link.partition("#")[0]
+                if path and "://" not in path:
+                    self.assertTrue((index.parent / path).is_file(), link)

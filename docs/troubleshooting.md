@@ -1,0 +1,104 @@
+# Troubleshooting Hug commands
+
+Start in the directory containing your file. Use `hug --version` to identify
+the native executable and `hug --help` to see its commands. The
+[command reference](commands.md) includes a working `file.py` and `timer.py`.
+
+## Hug cannot find my function
+
+Run `hug list file.py` first. Check spelling, the leading underscore
+convention and any `__all__` list. Automatic interfaces need a public
+module-level function. A method on a class is a different target. Try a
+small public function that calls it.
+
+- **Ambiguous function** means several declarations match. Copy the
+  file-and-name form from the diagnostic, such as
+  `hug run file.py:calculate_shipping 10`.
+- **Cannot establish a complete index** means another file prevented a
+  reliable search. Run `hug check` on the reported filename. To continue
+  in the meantime, use `hug inspect file.py:calculate_shipping`.
+- **Choose a function** in a noninteractive UI launch means Hug needs
+  a specific target. Supply `hug ui --no-open file.py:calculate_shipping`.
+
+## Inspection works but execution fails
+
+Source inspection works without Python. Execution requires the matching
+Hug package in the selected interpreter. Check the interpreter in the
+error message. Hug checks `HUG_PYTHON` first, then the active virtual
+environment, then Python beside the Hug executable.
+
+From the activated environment, check the interpreter and installed version.
+
+```sh
+python -I -c "import sys, importlib.metadata as m; print(sys.executable, m.version('hug'))"
+```
+
+If `HUG_PYTHON` points elsewhere, clear it or set it to the full path
+printed above. Install the matching wheel in the chosen environment.
+The Python package version may spell a prerelease like `3.0.0a1` while
+the executable uses `3.0.0-alpha.1`.
+
+For a script with inline requirements, inspect the script metadata with
+`hug inspect file.py:calculate_shipping`. Check the selected Python version
+and install reviewed dependencies in that environment. Hug verifies the
+declarations and leaves installation to you.
+
+## I registered a function and the old command fails
+
+Use `hug inspect --runtime timer.py` to see the registered names and paths.
+This imports the module. A `@hug.cli()` registration is selected with
+`hug run timer.py seconds 2`. For a registered UI or route run
+`hug dev timer.py` and open the declared path. The printed server origin
+can return 404 when the app declares no home page.
+
+## A value was rejected
+
+Run `hug run calculate_shipping --help` to see the live parameter names.
+A defaulted boolean uses `--international` or `--no-international`.
+For an unsupported parameter, add a typed wrapper around the existing
+function. Use `hug check --runtime timer.py` to validate a trusted app.
+
+For JSON, start `hug serve calculate_shipping` and read `/openapi.json`.
+Send one JSON object to the POST path with `Content-Type: application/json`.
+
+| Symptom | Next check |
+| --- | --- |
+| 400 | Read the field, code and message in the error response when present. Send a number like `10` for weight. Put POST inputs in the body and remove duplicate query values. |
+| 403 | Use the exact printed local origin. For an expired form, reload and check whether you still have permission to act. |
+| 404 or 405 | Check the path and HTTP method. A browser address bar sends GET. The generated API expects POST at `/calculate-shipping`. |
+| 413 | Reduce the request body to at most 64 KiB. |
+| 415 | Set the JSON content type explicitly. |
+| 503 | The worker may be at capacity. Read the response and check the outcome before resubmitting any write. |
+| Connection lost or 500 | Check the terminal and the actual saved state. A missing response does not establish whether a write committed. |
+
+## The app stopped responding after a save
+
+`hug dev` watches the selected app file. On a failed reload it reports the
+error and waits for another edit. Correct and save that file. Restart the
+command for changes confined to imported modules. After a restart, open a
+fresh form so the session belongs to the new worker. For a busy worker,
+[local profiling](profile.md) can show how many responses returned 503.
+
+## My test found no examples
+
+A docstring summary alone supplies no test. Add a `>>>` call and the expected
+output in the docstring. For `hug test calculate_shipping --interfaces`,
+check that `file.calculate_shipping.hug.json` sits beside `file.py` and
+contains explicit [interface cases](fixtures.md). An ordinary doctest
+failure and a missing example have different exit statuses.
+
+## Strict review failed on an unchanged file
+
+`hug check --strict` counts unresolved findings. Inspect the correction
+in the JSON report. `hug diff --strict` also flags incomplete comparisons
+such as a hidden optional default. Compare two source descriptions for
+the same target or two runtime exports with matching scope. Review the
+unknowns in code before deciding how to proceed. See [runtime diffs](runtime-diff.md).
+
+## The docs are stale or the export already exists
+
+Use `hug docs . --explain` to check which directory and modules supply
+the site. A failed preview rebuild retains the previous completed pages.
+Read the terminal error, make the correction and refresh. For an export
+choose a fresh directory such as `hug docs . --build site-next`. Hug
+refuses to replace an existing destination.

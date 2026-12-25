@@ -30,6 +30,8 @@ importing it. The run, serve and ui commands load real project code. Use trusted
 and non-sensitive test data. The current form is for local development.
 Each submission invokes the function. Do not use it for consequential writes.
 
+[Command reference](docs/commands.md) · [Troubleshooting](docs/troubleshooting.md)
+
 ## Try the same function over HTTP
 
 Run `hug serve calculate_shipping`. Copy the printed loopback URL into a

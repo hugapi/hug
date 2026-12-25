@@ -383,3 +383,7 @@ All gates are open. No deferrals have been approved.
   static quoted hints, runtime snapshots, negative flags shadowed by
   positional names and unchecked empty dropdowns. Missing choices in
   forms cannot silently select null.
+
+- M3/307/319. [Command reference](docs/commands.md) and
+  [troubleshooting](docs/troubleshooting.md) have installed examples
+  and offline export checks in tests/test_command_docs.py.

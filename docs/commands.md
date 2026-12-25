@@ -1,0 +1,201 @@
+# Hug command reference
+
+Use this page with the Hug 3 development wheel. If you want to make your
+first form, start with [a single function](1.-first-steps.md). If a command
+failed, see [troubleshooting](troubleshooting.md).
+
+| Goal | Commands | Runs project code? |
+| --- | --- | --- |
+| Find and describe functions | `hug list`, `hug inspect`, `hug check` | Only with `--runtime` on inspect or check |
+| Review an interface change | `hug diff`, `hug inspect TARGET --against FILE` | No |
+| Read or build documentation | `hug docs` | No |
+| Execute a function or its tests | `hug run`, `hug test` | Yes |
+| Try a form or JSON endpoint | `hug ui`, `hug serve` | Yes |
+| Serve a registered application | `hug dev`, `hug profile` | Yes |
+
+## Help and version
+
+```sh
+hug --help
+hug --version
+```
+
+`hug`, `hug help` and `hug -h` also show the command list. Use `hug -V`
+for the native version. A command's own help can import code. For example,
+`hug run calculate_shipping --help` reads the live function signature.
+
+## Choose a target
+
+Save this as `file.py` in a new directory. Run the examples from that
+directory. Use trusted code for commands that import a module.
+
+```python
+def calculate_shipping(weight: float, international: bool = False):
+    """Calculate the cost of shipping a package.
+
+    >>> calculate_shipping(10)
+    12.5
+    """
+    return weight * (4.50 if international else 1.25)
+```
+
+A bare name searches the current tree. Use `file.py:calculate_shipping`
+for one file or `file.calculate_shipping` for a local module. Discovery
+skips private names and respects explicit exports. Only `run` and
+`inspect` allow a private helper through the explicit file-and-name form.
+
+## hug list
+
+`hug list [--json] [FILE.py | .]` lists public functions and source locations.
+The default is the current tree.
+
+```sh
+hug list
+hug list file.py --json
+```
+
+## hug inspect
+
+`hug inspect TARGET [--json]` explains inferred inputs and controls.
+With a directory marker `.` or filename it lists functions. For a single
+function you can also use `--against BASELINE.json [--strict]`.
+
+```sh
+hug inspect calculate_shipping
+hug inspect file.py:calculate_shipping --json > before.json
+hug inspect calculate_shipping --against before.json --strict
+```
+
+For final registrations use `hug inspect --runtime FILE.py [FUNCTION] [--json]`.
+This imports the trusted app and can evaluate annotations. It does not
+call the registered handlers. See the registered timer example below.
+
+## hug check
+
+`hug check [--strict] [--json] [--stdin | --runtime] FILE.py` checks one
+file. Source checks cover syntax, exports and recognizable declarations.
+`--stdin` reads a UTF-8 buffer up to 16 MiB and treats the filename as a
+label. `--runtime` loads saved code and checks its live bindings. Choose one
+input mode. Errors exit 1. With `--strict`, unresolved findings also exit 1.
+
+```sh
+hug check file.py
+hug check --strict --json file.py
+```
+
+For editors, see [unsaved buffers and the optional language server](editor.md).
+The standard wheel omits the experimental `hug lsp` command.
+
+## hug diff
+
+`hug diff [--strict] [--json] BEFORE.json AFTER.json` compares two saved
+snapshots offline. Save a second snapshot after a change. Use the same
+function for source comparisons or the same registration selection for
+two runtime exports.
+
+```sh
+hug inspect file.calculate_shipping --json > after.json
+hug diff --strict --json before.json after.json
+```
+
+Strict review exits 1 for expanded exposure or incomplete comparisons.
+Inspect all changes even on success. See [runtime review rules](runtime-diff.md).
+
+## hug run
+
+`hug run TARGET [ARG ...]` executes the function. Ask for help after the
+target to see its generated arguments. These calls print 12.5 and 45.0.
+
+```sh
+hug run calculate_shipping --help
+hug run calculate_shipping 10
+hug run calculate_shipping 10 --international
+```
+
+Use `--no-international` to pass false explicitly. Multiword option names
+use hyphens. See [nullable inputs](nullable.md), [string lists](string-lists.md),
+[enums](enums.md) and [dates and times](temporal.md) for more examples.
+
+## hug test
+
+`hug test TARGET` runs only the selected function's doctests. This example
+has one. A failed example exits 1. No runnable examples exits 2.
+
+```sh
+hug test calculate_shipping
+```
+
+`hug test TARGET --interfaces` additionally uses a companion case file.
+For this example the filename is `file.calculate_shipping.hug.json`.
+Follow [the interface fixture guide](fixtures.md) to supply cases. Only
+run trusted tests. A disposable copy does not isolate external effects.
+
+## hug ui
+
+`hug ui [--no-open] TARGET` starts a local form and normally opens a browser.
+Try `hug ui --no-open calculate_shipping` and visit the printed address.
+Enter 10, check International and submit to get 45.0. For an interactive
+selection, try `hug ui file.py` or `hug ui .`. A script should supply one
+unambiguous function. See [form presentation](presentation.md) for labels
+and ordering. Stop the server with Ctrl+C before trying the next command.
+
+## hug serve
+
+`hug serve TARGET` starts a local JSON API. Run `hug serve calculate_shipping`.
+At the printed origin, send `POST /calculate-shipping` with content type
+`application/json` and body `{"weight":10,"international":true}` for a JSON
+number equal to 45. View `/openapi.json` to inspect the request schema.
+The function name supplies the path, with underscores replaced by hyphens.
+
+## hug dev
+
+`hug dev FILE.py` runs the routes you register and watches that file for
+changes. Save this separate example in `timer.py`.
+
+```python
+import hug
+
+@hug.ui("/timer")
+@hug.get("/seconds")
+@hug.cli()
+def seconds(minutes: int, extra: int = 0) -> int:
+    return minutes * 60 + extra
+```
+
+Inspect the trusted app and run its registered command using
+`hug run FILE.py COMMAND [ARG ...]`. The final command prints 125.
+
+```sh
+hug check --runtime timer.py
+hug inspect --runtime timer.py
+hug inspect --runtime timer.py seconds --json
+hug run timer.py seconds 2 --extra 5
+```
+
+Run `hug dev timer.py`. Visit `/timer` at the printed origin or fetch
+`/seconds?minutes=2` for 120. The app has no route at `/`. Stop it with
+Ctrl+C. For a multi-part page see [the message board](2.-message-board.md).
+
+## hug profile
+
+`hug profile FILE.py` serves the registered routes with local timings.
+Run `hug profile timer.py`, request `/seconds?minutes=2` and read stderr.
+Restart the profiler after edits. [Reading profiles](profile.md) explains
+which observations contribute to each percentile.
+
+## hug docs
+
+`hug docs TARGET` prints Markdown for one public function. For a site,
+use `hug docs DIRECTORY [--no-open | --explain | --build OUTPUT]`.
+The preview opens a browser by default. Try `hug docs . --no-open` to
+print the preview address. Refresh the page after edits.
+
+```sh
+hug docs calculate_shipping
+hug docs . --explain
+hug docs . --build site
+```
+
+`--explain` shows the selected inputs. `--build` needs a new output path.
+Open `site/index.html` from disk to browse and search offline. Review the
+export before sharing it, especially the contents of docstrings and guides.
