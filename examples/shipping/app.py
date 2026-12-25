@@ -1,5 +1,6 @@
-import hug
 from file import calculate_shipping
+
+import hug
 
 hug.site(
     navigation=[("Quote", "/"), ("Packing guide", "/packing")],

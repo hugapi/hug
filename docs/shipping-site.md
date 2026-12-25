@@ -16,8 +16,9 @@ of 12.5 with the international quote of 45. Stop the server with Ctrl+C.
 Keep `file.py` as it is. Save this beside it as `app.py`.
 
 ```python
-import hug
 from file import calculate_shipping
+
+import hug
 
 hug.site(
     navigation=[("Quote", "/"), ("Packing guide", "/packing")],
