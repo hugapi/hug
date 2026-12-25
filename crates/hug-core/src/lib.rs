@@ -207,7 +207,16 @@ impl Plan {
                     continue;
                 }
             }
-            let parsed = match input.get(name) {
+            // A blank native number control submits an empty string. Keep
+            // defaulted and nullable controls distinct from an omitted input.
+            let raw = input.get(name).filter(|value| {
+                !(source == Source::Form
+                    && field.default.is_none()
+                    && !field.nullable
+                    && matches!(field.kind, Kind::Integer | Kind::Float)
+                    && value.as_str() == Some(""))
+            });
+            let parsed = match raw {
                 Some(raw) => field.parse(raw, source),
                 None if source == Source::Form
                     && field.kind == Kind::Boolean
@@ -394,6 +403,40 @@ mod tests {
             .unwrap_err();
         assert_eq!(errors.len(), 2);
     }
+    #[test]
+    fn only_blank_required_form_numbers_use_missing_field_feedback() {
+        for (kind, invalid) in [
+            (Kind::Integer, "invalid_integer"),
+            (Kind::Float, "invalid_float"),
+        ] {
+            let mut plan = plan();
+            plan.fields[0].kind = kind;
+            let blank = Inputs::from([("weight".into(), json!(""))]);
+            let missing = plan.bind(&Inputs::new(), Source::Form).unwrap_err();
+            assert_eq!(missing[0].code, "required");
+            assert_eq!(plan.bind(&blank, Source::Form).unwrap_err(), missing);
+            for source in [Source::Json, Source::Command, Source::Query] {
+                assert_eq!(plan.bind(&blank, source).unwrap_err()[0].code, invalid);
+            }
+            let malformed = Inputs::from([("weight".into(), json!("10x"))]);
+            assert_eq!(
+                plan.bind(&malformed, Source::Form).unwrap_err()[0].code,
+                invalid
+            );
+            plan.fields[0].default = Some(json!(5));
+            assert_eq!(
+                plan.bind(&blank, Source::Form).unwrap_err()[0].code,
+                invalid
+            );
+            plan.fields[0].default = None;
+            plan.fields[0].nullable = true;
+            assert_eq!(
+                plan.bind(&blank, Source::Form).unwrap_err()[0].code,
+                invalid
+            );
+        }
+    }
+
     #[test]
     fn duplicate_arguments_fail() {
         assert!(plan()

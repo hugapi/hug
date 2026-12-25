@@ -83,6 +83,12 @@ controls retain their rendered defaults. Hug checks accessible names, tabs
 through the controls, submits with Enter and checks the result or focused
 error summary.
 
+For a required `float` or `int` control, try `"browser": {"weight": ""}`
+with `"error": {"field": "weight", "code": "required"}`. Browsers may
+discard nonnumeric keystrokes before submission. Use CLI or HTTP to test
+specific malformed strings such as `"bad"`. For nullable inputs choose
+null explicitly. Clearing a defaulted number never restores its default.
+
 Chromium is the default. To use another engine, install it locally and set
 `HUG_BROWSER` to `firefox` or `webkit` in the environment running the test.
 For example, in a POSIX shell run the following commands.
