@@ -182,6 +182,10 @@ to choose the browser explicitly. Web remains the default and supports
 From a copy of the board example, run `hug ui --native board.py` to
 open its public root page. This imports trusted code and can write to
 the same database as `hug dev board.py`. Close the window to exit.
+On Unix, Ctrl+C with Python's default interrupt handler dismisses a sign-in
+dialog or waits for pending submissions before closing. A forced stop can
+interrupt a write. Check its outcome before submitting again.
+
 For a public page the root factory takes no arguments.
 Run `hug ui --native app.py` in the shipping example to visit a second
 page. The packing guide and Back button keep the draft weight. Public

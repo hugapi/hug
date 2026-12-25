@@ -91,6 +91,31 @@ class DesktopControls(unittest.TestCase):
         self.submit(window)
         submit.assert_called_once_with({"body": content, "author": ""})
 
+    def test_independent_preview_has_the_same_disabled_group(self):
+        field = {
+            "name": "mass",
+            "label": "Mass",
+            "control": "number",
+            "nullable": True,
+            "hint": "In kg.",
+        }
+        group = self.show(self.desktop.field_widget(field))
+        self.assertEqual(group.property("hugKey"), "mass")
+        self.assertFalse(group.isEnabled())
+        self.assertEqual(
+            group.findChild(self.widgets.QLineEdit).accessibleDescription(), "In kg."
+        )
+        self.assertTrue(group.findChild(self.widgets.QCheckBox).isChecked())
+        self.assertEqual(
+            [
+                label.text()
+                for label in group.findChildren(self.widgets.QLabel)
+                if label.isVisible()
+            ],
+            ["Mass", "In kg."],
+        )
+        self.assertIsNone(group.findChild(self.widgets.QPushButton))
+
     def test_inert_page_selects_components_without_running_them(self):
         address = "https://preview.invalid/sample"
         source = {

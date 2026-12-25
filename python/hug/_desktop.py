@@ -205,6 +205,48 @@ def _value(control):
     return control.text()
 
 
+def _field(field):
+    key = field["name"]
+    group = QWidget()
+    group.setProperty("hugKey", key)
+    row = QVBoxLayout(group)
+    row.setContentsMargins(0, 0, 0, 0)
+    control = _control(field)
+    if isinstance(control, QCheckBox):
+        control.setText(control.accessibleName().replace("&", "&&"))
+    else:
+        caption = label(
+            control.accessibleName() + (" (required)" if field.get("required") else "")
+        )
+        caption.setBuddy(control)
+        row.addWidget(caption)
+    row.addWidget(control)
+    toggle = None
+    if field.get("nullable"):
+        toggle = QCheckBox("Use null")
+        toggle.setAccessibleName("Use null for " + control.accessibleName())
+        toggle.toggled.connect(control.setDisabled)
+        toggle.setChecked(not field.get("required") and field.get("default") is None)
+        row.addWidget(toggle)
+    hint = field.get("hint")
+    if hint:
+        row.addWidget(label(hint))
+    control.setAccessibleDescription(
+        hint or ("Required." if field.get("required") else "")
+    )
+    error = label("")
+    error.hide()
+    row.addWidget(error)
+    return group, control, toggle, error
+
+
+def field_widget(field):
+    """Build a single disabled preview group for a studio property edit."""
+    group, *_ = _field(field)
+    group.setEnabled(False)
+    return group
+
+
 def form_widget(
     description,
     *,
@@ -234,40 +276,12 @@ def form_widget(
     nulls = {}
     for field in description["fields"]:
         key = field["name"]
-        group = QWidget()
-        group.setProperty("hugKey", key)
-        row = QVBoxLayout(group)
-        row.setContentsMargins(0, 0, 0, 0)
-        control = _control(field)
+        group, control, toggle, error = _field(field)
         controls[key] = control
-        if isinstance(control, QCheckBox):
-            control.setText(control.accessibleName().replace("&", "&&"))
-        else:
-            caption = label(
-                control.accessibleName()
-                + (" (required)" if field.get("required") else "")
-            )
-            caption.setBuddy(control)
-            row.addWidget(caption)
-        row.addWidget(control)
-        if field.get("nullable"):
-            toggle = QCheckBox("Use null")
-            toggle.setAccessibleName("Use null for " + control.accessibleName())
-            toggle.toggled.connect(control.setDisabled)
-            toggle.setChecked(
-                not field.get("required") and field.get("default") is None
-            )
-            nulls[key] = toggle
-            row.addWidget(toggle)
-        hint = field.get("hint")
-        if hint:
-            row.addWidget(label(hint))
-        descriptions[key] = hint or ("Required." if field.get("required") else "")
-        control.setAccessibleDescription(descriptions[key])
-        error = label("")
-        error.hide()
+        descriptions[key] = control.accessibleDescription()
         errors[key] = error
-        row.addWidget(error)
+        if toggle is not None:
+            nulls[key] = toggle
         stack.addWidget(group)
     button = QPushButton((description.get("button") or "Submit").replace("&", "&&"))
     button.setObjectName("submit")
@@ -497,9 +511,15 @@ def action_widget(
 
 def _show(build):
     app = QApplication.instance() or QApplication([])
+    from ._desktop_stop import interrupts
     from ._desktop_window import Window
 
     window = Window()
+    with interrupts(window):
+        return _run_window(app, window, build)
+
+
+def _run_window(app, window, build):
     window.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     window.setWidgetResizable(True)
     body = build()
