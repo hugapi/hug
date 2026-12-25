@@ -180,7 +180,9 @@ def export(path, name, load, select, handler, sensitive):
         with open(os.devnull, "w") as sink, redirect_stdout(sink):
             module = load(path)
             entries = select(module, "runtime", name)
-            prepare_site(module)
+            site = prepare_site(module)
+            # A function-specific export should reveal no sibling destinations.
+            navigation = module.__hug_site__[0] if site is not None and not name else ()
             lifespans = len(registered(module))
             bindings = [
                 _describe(fn, entry, handler, sensitive) for fn, entry in entries
@@ -199,6 +201,7 @@ def export(path, name, load, select, handler, sensitive):
                 "evidence": "runtime",
                 "bindings": bindings,
                 "lifespans": lifespans,
+                **({"navigation": navigation} if navigation else {}),
             },
             sort_keys=True,
         )
