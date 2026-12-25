@@ -113,6 +113,12 @@ recovery, the test backs up the work and adds only the missing page from
 a separately regenerated, checked example. The implemented function stays
 intact. A real recovery may require a different decision.
 
+The [installed interruption rehearsal](../research/acceptance/interruption.md)
+checks a real two-file save from the browser with a separate `hug dev`
+watching a protected board. An existing worker can keep serving its
+loaded version until a watched input changes. Stop reload and other
+writers before handling a real interruption.
+
 ## Guarantees and limits
 
 - The [authoring contract](https://github.com/hugapi/HOPE/blob/087fbe4c9665e737840cbda24aefd98b1ce7b3f0/all/HOPE-325--Application-Authoring.md)
