@@ -212,8 +212,64 @@ class Canvas(QScrollArea):
         self.setFocusPolicy(Qt.NoFocus)
         self.setStyleSheet(_STYLE)
         self._handles = {}
+        self._form = None
         self._place = QTimer(self, singleShot=True)
         self._place.timeout.connect(self._position)
+
+    def clear_view(self):
+        self._place.stop()
+        self._handles = {}
+        self._form = None
+        self.setWidget(QWidget())
+
+    def _update_inputs(self, form, selection):
+        """Keep unchanged disabled fields and their selection buttons in place."""
+        from hug import _desktop
+
+        previous = self._form
+        if previous is None or not hasattr(_desktop, "field_widget"):
+            return False
+        if any(previous[k] != value for k, value in form.items() if k != "fields"):
+            return False
+        fields = form["fields"]
+        old = previous["fields"]
+        if len(fields) != len(old):
+            return False
+        changed = []
+        for before, after in zip(old, fields, strict=True):
+            if before == after:
+                continue
+            key = after["name"]
+            if key != before["name"] or key not in self._handles:
+                return False
+            group, handle = self._handles[key]
+            stack = group.parentWidget().layout()
+            index = stack.indexOf(group)
+            if index < 0:
+                return False
+            changed.append((after, group, handle, stack, index))
+        # Large structural edits use the ordinary construction path.
+        if len(changed) > 16:
+            return False
+        for field, group, handle, stack, index in changed:
+            key = field["name"]
+            replacement = _desktop.field_widget(field)
+            group.removeEventFilter(self)
+            stack.removeWidget(group)
+            group.hide()
+            group.setParent(None)
+            group.deleteLater()
+            stack.insertWidget(index, replacement)
+            replacement.installEventFilter(self)
+            handle.setAccessibleName(field["label"])
+            self._handles[key] = replacement, handle
+        self._form = form
+        if changed:
+            layout = self.widget().layout()
+            self.widget().setMaximumWidth(max(900, layout.minimumSize().width()))
+            self._place.start(0)
+        self.select(selection)
+        return True
 
     def show_model(
         self, opened: dict, overrides: dict, projected: dict, selection: str
@@ -222,6 +278,7 @@ class Canvas(QScrollArea):
 
         labels = {}
         navigation = ()
+        form = None
         if opened.get("source_only") or opened.get("repair"):
             view = QLabel()
             view.setTextFormat(Qt.PlainText)
@@ -250,6 +307,8 @@ class Canvas(QScrollArea):
                 view = page_widget(tree)
         else:
             form = _form(opened, overrides)
+            if self._update_inputs(form, selection):
+                return
             labels = {
                 "@form": form["title"] + " · Form",
                 **{field["name"]: field["label"] for field in form["fields"]},
@@ -258,6 +317,7 @@ class Canvas(QScrollArea):
             }
             view = form_widget(form)
 
+        self._form = form
         had_focus = self.isAncestorOf(QApplication.focusWidget())
         sheet = QFrame(objectName="sheet")
         layout = QVBoxLayout(sheet)

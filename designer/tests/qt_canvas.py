@@ -129,6 +129,40 @@ class CanvasTest(unittest.TestCase):
         self.assertEqual(self.handles()["weight"].accessibleName(), "Weight")
         self.assertEqual(before, shipping())
 
+    def test_label_update_keeps_the_other_fields_and_focus(self):
+        opened = shipping()
+        self.render(opened, "weight")
+        handles = self.handles()
+        handles["weight"].setFocus()
+        other = self.canvas.findChild(QWidget, "international")
+        self.assertIsNotNone(other)
+        for name in ("Weight in kg", "Weight & packaging", "Weight"):
+            self.render(
+                opened,
+                "weight",
+                {"fields": {"weight": {"label": name, "hint": "Check units"}}},
+            )
+            self.assertIs(self.canvas.findChild(QWidget, "international"), other)
+            self.assertIs(self.handles()["weight"], handles["weight"])
+            self.assertTrue(handles["weight"].hasFocus())
+            self.assertEqual(handles["weight"].accessibleName(), name)
+            control = self.canvas.findChild(QLineEdit, "weight")
+            self.assertFalse(control.isEnabled())
+            self.assertTrue(control.isVisible())
+            self.assertEqual(control.accessibleName(), name)
+            self.assertEqual(control.accessibleDescription(), "Check units")
+        self.render(opened, "weight", {"order": ["international", "weight"]})
+        fresh = self.handles()
+        self.assertLess(fresh["international"].y(), fresh["weight"].y())
+        self.canvas.clear_view()
+        self.assertFalse(self.handles())
+        self.render(opened, "weight")
+        weight = self.handles()["weight"]
+        QTest.mouseClick(weight, Qt.LeftButton)
+        self.assertIs(self.canvas.focusWidget(), weight)
+        self.assertTrue(weight.isChecked())
+        self.assertEqual(self.hits, ["weight"])
+
     def test_projected_page_order_nested_focus_and_resize(self):
         root = node(
             "column",

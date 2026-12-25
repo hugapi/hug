@@ -607,7 +607,7 @@ class Studio(QMainWindow):
                     self.tree.clear()
                     self.rows.clear()
                     self.inspector.setWidget(QWidget())
-                    self.canvas.setWidget(QWidget())
+                    self.canvas.clear_view()
                     self.setWindowTitle("hug studio")
                     self.message("File removed. Use File to review restoration.")
                 else:
@@ -867,6 +867,7 @@ class Studio(QMainWindow):
             self.canvas.show_model(doc, data, self.projected, self.selection)
             self.tree.setCurrentItem(self.rows[self.selection])
         else:
+            self.canvas.clear_view()
             self.canvas.hide()
             self.properties()
         self.controls()
