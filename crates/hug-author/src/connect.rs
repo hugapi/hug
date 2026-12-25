@@ -218,33 +218,52 @@ fn edit(source: &str, event: Option<&str>) -> Result<String, String> {
         }
     } else {
         let name = event.ok_or(UNKNOWN)?;
-        let last = tokens.next_back().ok_or(UNKNOWN)?;
-        let trailing = last.kind() == TokenKind::Comma;
-        let at = if trailing { last.start() } else { last.end() }.to_usize();
-        let close = line_start(source, source.len() - 1);
-        if trailing && close > at && source[close..source.len() - 1].trim().is_empty() {
-            let line = line_start(source, at);
-            let prefix = &source[line..at];
-            let existing = &prefix[..prefix.len() - prefix.trim_start_matches([' ', '\t']).len()];
-            let closing = &source[close..source.len() - 1];
-            let indent = if existing.len() > closing.len() {
-                existing.to_owned()
-            } else if closing.ends_with('\t') {
-                format!("{closing}\t")
-            } else {
-                format!("{closing}    ")
-            };
-            let nl = if source[..close].ends_with("\r\n") {
-                "\r\n"
-            } else if source[..close].ends_with('\r') {
-                "\r"
-            } else {
-                "\n"
-            };
-            updated.insert_str(close, &format!("{indent}refresh_on={name}.success,{nl}"));
+        return append_keyword(
+            source,
+            parsed.tokens(),
+            &format!("refresh_on={name}.success"),
+        );
+    }
+    Ok(updated)
+}
+
+// Append after the last meaningful token, keeping multiline trailing commas,
+// comments and the surrounding line ending convention.
+pub(super) fn append_keyword(
+    source: &str,
+    tokens: &[ruff_python_ast::token::Token],
+    keyword: &str,
+) -> Result<String, String> {
+    let last = tokens
+        .iter()
+        .rfind(|t| !t.kind().is_trivia() && t.end().to_usize() < source.len())
+        .ok_or("Cannot locate the last component argument.")?;
+    let mut updated = source.to_owned();
+    let trailing = last.kind() == TokenKind::Comma;
+    let at = if trailing { last.start() } else { last.end() }.to_usize();
+    let close = line_start(source, source.len() - 1);
+    if trailing && close > at && source[close..source.len() - 1].trim().is_empty() {
+        let line = line_start(source, at);
+        let prefix = &source[line..at];
+        let existing = &prefix[..prefix.len() - prefix.trim_start_matches([' ', '\t']).len()];
+        let closing = &source[close..source.len() - 1];
+        let indent = if existing.len() > closing.len() {
+            existing.to_owned()
+        } else if closing.ends_with('\t') {
+            format!("{closing}\t")
         } else {
-            updated.insert_str(at, &format!(", refresh_on={name}.success"));
-        }
+            format!("{closing}    ")
+        };
+        let nl = if source[..close].ends_with("\r\n") {
+            "\r\n"
+        } else if source[..close].ends_with('\r') {
+            "\r"
+        } else {
+            "\n"
+        };
+        updated.insert_str(close, &format!("{indent}{keyword},{nl}"));
+    } else {
+        updated.insert_str(at, &format!(", {keyword}"));
     }
     Ok(updated)
 }

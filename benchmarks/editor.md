@@ -20,6 +20,10 @@ python -I benchmarks/editor.py --hug "$HUG_BIN" > editor-results.json
 ```
 
 For a quick smoke test, add `--documents 2 --helpers 5 --warmup 1 --rounds 3`.
+The Ubuntu native job runs this small case through `test_editor_benchmark.py`
+with the debug CLI built with `experimental-lsp`. It checks the responses
+and sample counts. Use a release build for timing comparisons.
+
 The default run opens eight independent boards. Each has 100 typed helper
 functions plus a writer and a page factory. Change `--helpers` to vary
 the size of the edited module and `--documents` to vary retained state.

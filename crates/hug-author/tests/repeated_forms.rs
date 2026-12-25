@@ -178,3 +178,86 @@ fn copied_rows_keep_reader_positions_and_success_links_distinct() {
     target.path = "other.py".into();
     assert!(plan(&workspace(), &intent(vec![row("first"), second])).is_err());
 }
+
+#[test]
+fn append_another_copy_without_renumbering_saved_keys() {
+    let row = |name| Component::Row {
+        children: vec![form(name), table("recent", name)],
+    };
+    let mut files = workspace();
+    files.extend(
+        plan(&files, &intent(vec![row("a"), row("b")]))
+            .unwrap()
+            .files,
+    );
+    let insert = |files: &Workspace, group: &Component| {
+        hug_author::insert_component(files, "app.py", "compose", &[], 0, group, None)
+    };
+    let result = insert(&files, &row("c")).unwrap();
+    let page = &result.pages[0].root;
+    for (position, binding, key) in [
+        (0, "c", "recent_3"),
+        (1, "a", "recent_1"),
+        (2, "b", "recent_2"),
+    ] {
+        let controls = &page.children[position].children;
+        assert_eq!(controls[0].properties["key"].value, binding);
+        assert_eq!(controls[1].properties["key"].value, key);
+        assert_eq!(
+            controls[1].properties["refresh_on"].value,
+            format!("{binding}.success")
+        );
+    }
+    let mut foreign = table("recent", "a");
+    let Component::Table { target, .. } = &mut foreign else {
+        unreachable!()
+    };
+    target.path = "other.py".into();
+    for bad in [foreign, table("submit", "a"), row("a"), row("recent_2")] {
+        assert!(insert(&files, &bad).is_err());
+    }
+    let mut single = workspace();
+    single.extend(plan(&single, &intent(vec![row("a")])).unwrap().files);
+    assert!(insert(&single, &row("b")).is_err());
+}
+
+#[test]
+fn first_copy_pins_implicit_keys_in_a_single_reviewed_change() {
+    let row = |name| Component::Row {
+        children: vec![form(name), table("recent", name)],
+    };
+    let mut files = workspace();
+    files.extend(plan(&files, &intent(vec![row("a")])).unwrap().files);
+    let before = files.clone();
+    let insert = |component: &Component| {
+        hug_author::insert_repeated_component(&files, "app.py", "compose", &[], 1, component, None)
+    };
+    let result = insert(&row("b")).unwrap();
+    assert_eq!(files, before);
+    assert_eq!(result.files.len(), 1);
+    let groups = &result.pages[0].root.children;
+    for (index, writer, reader, event) in [
+        (0, "submit", "recent", "a.success"),
+        (1, "b", "recent_1", "b.success"),
+    ] {
+        let controls = &groups[index].children;
+        assert_eq!(controls[0].properties["key"].value, writer);
+        assert_eq!(controls[1].properties["key"].value, reader);
+        assert_eq!(controls[1].properties["refresh_on"].value, event);
+    }
+    assert_eq!(
+        result
+            .review
+            .iter()
+            .filter(|r| r.contains("default key"))
+            .count(),
+        2
+    );
+    let mut foreign = table("recent", "a");
+    let Component::Table { target, .. } = &mut foreign else {
+        unreachable!()
+    };
+    target.path = "other.py".into();
+    assert!(insert(&foreign).is_err());
+    assert!(insert(&row("a")).is_err());
+}

@@ -2,11 +2,15 @@
 #![forbid(unsafe_code)]
 
 mod move_component;
+mod placement_key;
+mod repeat;
 pub mod routes;
-pub use move_component::move_component;
 mod site;
 pub use hug_render::Site;
-pub use site::{existing_site, inspect_site, set_site};
+pub use move_component::move_component;
+pub use placement_key::set_component_key;
+pub use repeat::insert_repeated_component;
+pub use site::{existing_site, inspect_site, set_site, site_routes, SiteRoute};
 pub mod stubs;
 pub mod suggest;
 

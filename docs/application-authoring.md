@@ -31,6 +31,17 @@ HUG_AUTHOR_FIXTURE="$PWD/target/debug/examples/author_fixture" \
   python -IB -m unittest discover -s tests -p test_generated_app.py -v
 ```
 
+The Ubuntu wheel job also checks copied groups against the installed
+worker. The two tables use the same reader. Each form must refresh its own
+copy, pagination must preserve the other cursor and both tables must
+recheck the current account. To reproduce this check separately, run
+
+```sh
+cargo build --locked -p hug-author --example repeated_tables
+HUG_REPEATED_TABLES_FIXTURE="$PWD/target/debug/examples/repeated_tables" \
+  python -IB -m unittest discover -s tests -p test_generated_repeated_tables.py -v
+```
+
 ## Editor contract
 
 Build a `Workspace` from exact UTF-8 text keyed by project-relative names.

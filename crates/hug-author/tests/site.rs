@@ -317,3 +317,34 @@ fn displaying_unstyled_pages_does_not_require_a_clean_import_gap() {
         Some("mono")
     );
 }
+
+#[test]
+fn navigation_candidates_preserve_source_order_without_activating_routes() {
+    let source=format!("{APP}\n@hug.get('/api')\ndef api(): return 1\n@hug.page('/blog',template='a.html')\ndef blog(): return {{}}\n");
+    let workspace = files(&source);
+    let routes = hug_author::site_routes(&workspace, "app.py").unwrap();
+    let summary = routes
+        .iter()
+        .map(|r| (r.name.as_str(), r.route.as_str(), r.guarded))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        summary,
+        [
+            ("home", "/", false),
+            ("archive", "/archive", true),
+            ("unlisted", "/unlisted", false)
+        ]
+    );
+    assert_eq!(workspace["app.py"], source);
+    let stale = files(&format!(
+        "{source}\nhug.site(navigation=[('Lost','/lost')])\n"
+    ));
+    assert_eq!(hug_author::site_routes(&stale, "app.py").unwrap(), routes);
+    assert!(inspect_site(&stale, "app.py").is_err());
+    let mut absent = workspace;
+    absent.remove("auth.py");
+    assert!(hug_author::site_routes(&absent, "app.py")
+        .unwrap()
+        .iter()
+        .all(|c| c.name != "archive"));
+}

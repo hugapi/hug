@@ -45,6 +45,13 @@ For display, call `hug_author::existing_site(&files, "app.py")`. Applications
 without a declaration can keep their existing import order. Computed site
 settings return a diagnostic. Use the stricter `inspect_site` before editing.
 
+Use `hug_author::site_routes(&files, "app.py")` for a list of eligible
+destinations in source order. Each candidate has a Python `name`, a
+`route` and a `guarded` flag. A verified provider binding does not
+establish what the provider allows. Selecting a menu link exposes its
+label and path on every composed page. A missing destination stays out
+of the list while you repair the declaration.
+
 Supply the current entry file and sibling sources in a Rust `Workspace`.
 The following example preserves the existing navigation and changes
 only the requested setting in the site description.

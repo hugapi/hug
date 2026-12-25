@@ -1,4 +1,6 @@
 //! Source-only diagnostics. Saved forms may read an adjacent Python source file.
+#[path = "keys.rs"]
+mod keys;
 mod siblings;
 #[path = "tables.rs"]
 mod tables;
@@ -580,7 +582,8 @@ fn analyze(
     for stmt in body {
         checks.visit_stmt(stmt);
     }
-    tables::check(&mut checks, body);
+    let assigned_events = keys::check(&mut checks, body);
+    tables::check(&mut checks, body, assigned_events);
     if let (Some(output), Some(index)) = (editor, checks.editor) {
         *output = index;
     }

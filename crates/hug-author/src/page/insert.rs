@@ -7,7 +7,9 @@ use crate::{
     connect::check_controls,
     remove::{check_lines, leading_comment, same},
     routes,
+    target::Role,
 };
+use hug_source::ByteSpan;
 use ruff_python_ast::Stmt;
 use ruff_text_size::Ranged;
 
@@ -25,14 +27,29 @@ pub fn insert_component(
     insert(files, path, page, parent, index, component, actor).map_err(|e| vec![e])
 }
 
-fn group<'a>(mut node: &'a LayoutNode, path: &[usize]) -> Result<&'a LayoutNode, String> {
+// Each keyed group owns a namespace. Unkeyed rows and columns are transparent.
+// The group's original span identifies the scope only within this snapshot.
+pub(crate) fn child_scope(node: &LayoutNode, parent: Option<ByteSpan>) -> Option<ByteSpan> {
+    if matches!(node.kind.as_str(), "row" | "column") && node.properties.contains_key("key") {
+        Some(node.span)
+    } else {
+        parent
+    }
+}
+
+pub(crate) fn destination<'a>(
+    mut node: &'a LayoutNode,
+    path: &[usize],
+) -> Result<(&'a LayoutNode, Option<ByteSpan>), String> {
+    let mut scope = child_scope(node, None);
     for &position in path {
         node = node
             .children
             .get(position)
             .ok_or("Choose an existing layout group.")?;
+        scope = child_scope(node, scope);
     }
-    Ok(node)
+    Ok((node, scope))
 }
 
 fn insert(
@@ -52,7 +69,7 @@ fn insert(
         None => selected.root,
     };
     let existing = check_controls(&root)?;
-    let container = group(&root, parent)?;
+    let (container, destination_scope) = destination(&root, parent)?;
     let wrap = !matches!(container.kind.as_str(), "row" | "column");
     let count = if wrap { 1 } else { container.children.len() };
     if (wrap && !parent.is_empty()) || index > count || count == 0 {
@@ -68,12 +85,34 @@ fn insert(
             index + 1
         ),
     )?;
-    let mut stack = vec![&root];
-    while let Some(node) = stack.pop() {
-        draft
-            .names
-            .extend(node.binding.iter().chain(&node.target).cloned());
-        stack.extend(&node.children);
+    let mut stack = vec![(&root, None)];
+    while let Some((node, scope)) = stack.pop() {
+        draft.names.extend(node.binding.iter().cloned());
+        let key = node.properties.get("key");
+        if scope == destination_scope {
+            if let Some(identity) = key.map(|k| &k.value).or(node.target.as_ref()) {
+                draft.keys.insert(identity.clone());
+            }
+        }
+        if let Some(name) = &node.target {
+            // Key uniqueness is local, but Python names and handler roles
+            // apply to the entire page. entry::prepare verifies the import.
+            let role = match node.kind.as_str() {
+                "form" => Role::Form(actor.is_some()),
+                "table" => Role::Table(actor.is_some()),
+                _ => return Err("Choose a literal form or table.".into()),
+            };
+            if (scope == destination_scope && key.is_none())
+                || draft
+                    .saved
+                    .insert(name.clone(), role)
+                    .is_some_and(|prior| prior != role)
+            {
+                draft.names.insert(name.clone());
+            }
+        }
+        let child = child_scope(node, scope);
+        stack.extend(node.children.iter().map(|node| (node, child)));
     }
     let value = draft.layout(component, parent.len() + 2)?;
     for event in &draft.events {
@@ -132,7 +171,7 @@ fn insert(
         .find(|p| p.name == page && p.route_span.is_some())
         .ok_or("Cannot resolve the updated page.")?;
     check_controls(&revised.root)?;
-    let changed = group(&revised.root, parent)?;
+    let (changed, _) = destination(&revised.root, parent)?;
     if changed.children.len() != count + 1 {
         return Err("Cannot verify the requested component placement.".into());
     }

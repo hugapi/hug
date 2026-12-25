@@ -114,3 +114,18 @@ same temporary app. They check account isolation, route permissions,
 form identity and refused edits. One case keeps a preview form so it
 can submit the removed writer's key with a fresh session. The worker
 rejects the old key and the previously saved task stays intact.
+
+## Copy a group with connected controls
+
+Pass the new group to `hug_author::insert_repeated_component` with the
+same arguments as `insert_component`. For example, a second copy of
+the task form might use the binding `quick_entry`. Set its table's
+`refresh_on` to `quick_entry` so that a successful submission refreshes
+only that copy. Keep the original binding to follow the original form
+instead. Review the exact subscriptions before saving.
+
+The proposal can make the original default keys explicit in the same
+diff. For example, `hug.form(save)` becomes `hug.form(save, key="save")`.
+A new placement gets a different key. Existing explicit keys remain
+unchanged, including when the copy precedes the original. Use
+[an explicit key change](placement-key.md) to rename a placement.
