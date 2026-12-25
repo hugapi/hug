@@ -1,6 +1,6 @@
 # Hug 3 delivery plan
 
-[Accepted HOPEs at 2cddfd3](https://github.com/hugapi/HOPE/tree/2cddfd3db087cd3232e805d48390c0f3b69cfc7b/all)
+[Accepted HOPEs at 486be53](https://github.com/hugapi/HOPE/tree/486be534fc70485c81eb643871a163cd6ab6e351/all)
 define the scope. [Implementation status](IMPLEMENTATION_STATUS.md) tracks evidence.
 The [engineering queue](BACKLOG.md) records parallel ownership and next work.
 The roadmap is an ordered set of gates. Advance independent work in parallel.
@@ -65,3 +65,13 @@ Prioritize the native Rust worker behind a reverse proxy. Repeat the
 [private HTTPS exercise](docs/proxy.md) with the release artifacts,
 then verify shutdown under load, access revocation and storage recovery.
 Keep provider setup, explicit publication and verification separately timed.
+
+## GuiBuilder
+
+Build GuiBuilder in parallel as a first-class optional visual development
+environment. The core owns discovery, descriptions, validation, rendering,
+diagnostics and the launch contract. The separate editor owns its interaction
+model, undo, review and conflict-checked saves. Share inert previews and
+exercise real shipping, CSV and board tasks across revisions. Gate individual
+editing capabilities on review, accessibility, safety and repeated use.
+Keep the ordinary CLI and application fully usable without an editor.

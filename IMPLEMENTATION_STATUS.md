@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at 2cddfd3](https://github.com/hugapi/HOPE/tree/2cddfd3db087cd3232e805d48390c0f3b69cfc7b/all).
+Source of truth for the specifications is [HOPE at 486be53](https://github.com/hugapi/HOPE/tree/486be534fc70485c81eb643871a163cd6ab6e351/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 All gates are open. No deferrals have been approved.
@@ -33,7 +33,7 @@ All gates are open. No deferrals have been approved.
 | 310 | M4 updates | No-script lifecycle, stale results, lost writes, separate browsers |
 | 311 | M1/M4 design | Responsive and keyboard tests, reading order, screen reader and custom controls |
 | 312 | M4 storage | Memory + SQLite adapter tests, insertion during paging, restart, serialization and failure guide |
-| 313 | M5 design | Test hand-edited overrides and preview before implementing editor. Measure repeated layout work. |
+| 313 | M5 design | Ship optional GuiBuilder with safe previews and explicit saves. Gate capabilities on evidence. |
 | 314 | M3/M7 docs | Guides plus deterministic search/export, rollback on bad edits, build Hug site |
 | 315 | M0/M6 performance | BENCHMARKS.md, per-workload traces, raw comparison samples and correctness assertions |
 | 316 | M4/M7 board | Timed local and authorized deployment exercises, follow-up changes and control comparisons |
@@ -304,7 +304,7 @@ All gates are open. No deferrals have been approved.
   tests/test_preview.py and browser_tests/test_shipping.py check synthetic
   previews without Python, recovery after edits, and keyboard interaction
   without a submission. Evidence of repeated layout work on larger pages
-  and demand for an editor remain open.
+  remains open. See the updated GuiBuilder scope below.
 
 ### Reviewable runtime changes
 
@@ -312,7 +312,7 @@ All gates are open. No deferrals have been approved.
   trusted registry exports and offline comparisons with Python unavailable.
   An additional public field changed one route's bytes while narrower
   selections stayed unchanged. Strict mode requires review for expansions,
-  fewer providers and incomplete comparisons. A provider count cannot
+  changes in provider count and incomplete comparisons. A provider count cannot
   establish what policy ran. Dynamic outputs, per-field result types,
   CLI positional binding changes and rendered pages need further work.
 - Hosted checks for [6de0b0e6](https://github.com/hugapi/hug/actions/runs/51743426615)
@@ -641,3 +641,22 @@ All gates are open. No deferrals have been approved.
   tests/test_components.py cover clearing and focusing one nested input
   after success. Source-only checks defer exact member validation to
   the page plan. Private members and record groups cannot be targeted.
+
+### Optional GuiBuilder integration
+
+- M5/313. [Launcher contract](docs/designer.md), tests/test_designer_launch.py
+  and tests/test_designer_packaging.py cover isolated launch, public target
+  selection, an absent installation and separation of distributions.
+  The launcher test uses a mock module. Real editor integration remains open.
+- The CLI and optional designer share the preview feature in hug-render.
+  Candidate validation, inferred defaults and synthetic HTML use the same
+  code as saved previews. tests/test_design_roundtrip.py and research/authoring
+  verify reversible overrides on three examples. Page layout needs separate
+  evidence. Designer development and release verification run in parallel.
+- M7/314. tools/check_docs.py and tests/test_site.py verify bundled links,
+  references and assets from an offline export. Missing local guides fail.
+- M4/317. tests/test_issues.py verifies ownership, concurrent updates and
+  in-process revocation before a held write. Restart drops all demo state.
+- M5/323. Protocol 12 adds opt-in local JSONL aggregate export. Read
+  docs/profile.md and benchmarks/profile.md. tests/test_profile_privacy.py
+  checks export privacy and final delivery. No distributed traces yet.

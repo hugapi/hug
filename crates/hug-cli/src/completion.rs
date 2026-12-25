@@ -81,7 +81,10 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         ("test", Some(_)) => add("--interfaces"),
         ("docs", Some(".")) => add("--build --explain --no-open"),
         ("ui", None | Some("--no-open" | "--preview"))
-        | ("inspect" | "run" | "docs" | "serve" | "test", None) => {
+        | ("inspect" | "run" | "docs" | "serve" | "test" | "design", None) => {
+            if command == "design" {
+                add("--no-open .");
+            }
             if command == "ui" {
                 add("--no-open --preview");
             }

@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 mod completion;
 mod design;
+mod designer;
 mod diff;
 mod docs;
 mod help;
@@ -25,6 +26,7 @@ const HELP: &str = "Hug · turn a Python function into a tool
 Usage: hug <command> [options] <name | file.py:name | module.name>
 
   completion Print Bash suggestions for commands, targets and options
+  design     Open optional GuiBuilder for a function or project
   diff       Compare two saved function descriptions offline
   dev        Run explicitly registered routes from an app file
   inspect --runtime FILE.py [FUNCTION] [--json | --openapi]   Import and list live bindings
@@ -156,6 +158,7 @@ fn dispatch() -> Result<u8, String> {
         #[cfg(feature = "experimental-lsp")]
         "lsp" => return lsp::run(args),
         "completion" => return completion::run(args),
+        "design" => return designer::run(args),
         "diff" => return diff::run(args),
         "check" | "list" => return static_tools::run(&action, args),
         "inspect" | "docs" | "run" | "ui" | "serve" | "test" | "dev" | "profile" | "start" => {}

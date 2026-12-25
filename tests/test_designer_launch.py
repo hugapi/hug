@@ -1,0 +1,126 @@
+"""Exercise the optional designer handoff without a browser or package downloads."""
+
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+import venv
+from pathlib import Path
+
+from test_runtime import HUG
+
+EDITOR = """import json, os, sys
+assert sys.flags.isolated
+assert __name__ == "__main__"
+print(json.dumps(sys.argv[1:]))
+sys.exit(int(os.environ.get("MOCK_EXIT", "0")))
+"""
+
+
+class DesignerLaunchTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="hug designer ")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "project"
+        self.root.mkdir()
+        # No pip, network, system packages or dependency on a real editor.
+        self.environment = Path(tmp.name) / "editor"
+        venv.create(self.environment, with_pip=False)
+        self.python = self.environment / (
+            "Scripts/python.exe" if os.name == "nt" else "bin/python"
+        )
+        site = subprocess.check_output(
+            [
+                self.python,
+                "-I",
+                "-c",
+                "import sysconfig; print(sysconfig.get_path('purelib'))",
+            ],
+            text=True,
+        ).strip()
+        self.editor = Path(site) / "hug_designer.py"
+        self.editor.write_text(EDITOR)
+        self.env = dict(
+            os.environ,
+            HUG_PYTHON=str(self.python),
+            VIRTUAL_ENV=str(self.root / "wrong"),
+            PYTHONPATH=str(self.root),
+            MOCK_EXIT="0",
+        )
+        self.source = self.root / "quote.py"
+        trap = 'open("imported", "w").close()\nraise RuntimeError("imported")\n'
+        self.source.write_text(
+            trap
+            + "__all__ = ['quote', '_private']\n"
+            + "def quote(weight: float): return weight\n"
+            + "def hidden(): pass\n"
+            + "def _private(): pass\n"
+        )
+        (self.root / "hug_designer.py").write_text(trap)
+
+    def launch(self, *args, code=0):
+        result = subprocess.run(
+            [HUG, "design", *args],
+            cwd=self.root,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertFalse((self.root / "imported").exists())
+        self.assertEqual(result.returncode, code, result)
+        return result
+
+    def assert_path(self, text, expected):
+        path = Path(text)
+        self.assertTrue(path.is_absolute())
+        self.assertTrue(path.samefile(expected))
+
+    def test_public_function_handoff_and_exit(self):
+        self.env["MOCK_EXIT"] = "17"
+        for target in ("quote", "quote.quote", "quote.py:quote"):
+            with self.subTest(target=target):
+                args = json.loads(self.launch(target, "--no-open", code=17).stdout)
+                self.assertEqual(args[0], "--source")
+                self.assert_path(args[1], self.source)
+                self.assertEqual(args[2:5], ["--function", "quote", "--hug"])
+                self.assert_path(args[5], HUG)
+                self.assertEqual(args[6:], ["--no-open"])
+
+    def test_project_uses_active_environment_without_a_function(self):
+        del self.env["HUG_PYTHON"]
+        self.env["VIRTUAL_ENV"] = str(self.environment)
+        self.source.unlink()
+        for options in ((), (".",), ("--no-open",)):
+            with self.subTest(options=options):
+                args = json.loads(self.launch(*options).stdout)
+                self.assertEqual(args[0], "--project")
+                self.assert_path(args[1], self.root)
+                self.assertEqual(args[2], "--hug")
+                self.assert_path(args[3], HUG)
+                self.assertEqual(
+                    args[4:], ["--no-open"] if "--no-open" in options else []
+                )
+
+    def test_missing_editor_ignores_project_shadow(self):
+        self.editor.unlink()
+        result = self.launch("quote", code=2)
+        self.assertIn("GuiBuilder", result.stderr)
+        self.assertIn("hug_designer", result.stderr)
+        self.assertIn("HUG_PYTHON", result.stderr)
+        self.assertIn("hug ui --preview", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_resolution_and_usage_errors_precede_interpreter_selection(self):
+        self.env["HUG_PYTHON"] = str(self.root / "missing")
+        (self.root / "other.py").write_text("def quote(): pass\n")
+        ambiguous = self.launch("quote", code=2)
+        for name in ("other.py:quote", "quote.py:quote"):
+            self.assertIn(name, ambiguous.stderr)
+        for target in ("quote.py:_private", "quote.py:hidden"):
+            self.assertIn("No matching function", self.launch(target, code=2).stderr)
+        self.assertIn("hug design", self.launch("--help").stdout)
+        for args in (("--unknown",), (".", "."), ("--no-open", "--no-open")):
+            self.assertIn("hug design", self.launch(*args, code=2).stderr)
