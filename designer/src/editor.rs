@@ -1,5 +1,5 @@
 //! Read through Hug, edit sparse TOML, then ask Hug to validate the exact candidate.
-use crate::{layout, pages, storage::Snapshot};
+use crate::{layout, pages, repair, storage::Snapshot};
 use hug_render::{describe_presentation, load_presentation, preview, Presentation};
 use hug_source::Symbol;
 use serde::Deserialize;
@@ -7,7 +7,9 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use similar::TextDiff;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
+const INVALID: &str = "Saved settings do not match this form. Check the sibling .hug.toml file for stale field names, unsupported properties and syntax errors.";
 const STALE: &str = "The source or settings changed. Compare with disk before saving.";
 const MISSING: &str =
     "Function unavailable. Check for a rename or a change to __all__, then reopen the project.";
@@ -21,6 +23,13 @@ pub enum Action {
         revision: String,
         edits: Vec<layout::Edit>,
         mode: pages::Mode,
+        digest: Option<String>,
+    },
+    Repair {
+        target: usize,
+        revision: String,
+        plan: repair::Plan,
+        mode: repair::Mode,
         digest: Option<String>,
     },
     Open {
@@ -56,6 +65,7 @@ struct Target {
     source: PathBuf,
     name: String,
     line: usize,
+    baseline: Mutex<Option<repair::Baseline>>,
 }
 
 impl From<Symbol> for Target {
@@ -64,6 +74,7 @@ impl From<Symbol> for Target {
             source: s.path,
             name: s.name,
             line: s.line,
+            baseline: Mutex::default(),
         }
     }
 }
@@ -138,9 +149,24 @@ impl Project {
                 let t = self.target(target)?;
                 return pages::change(&t.source, &t.name, &revision, &edits, mode, digest);
             }
+            Action::Repair {
+                target,
+                revision,
+                plan,
+                mode,
+                digest,
+            } => {
+                return self.target(target)?.repair(&revision, &plan, mode, digest);
+            }
             Action::Status { target } => {
-                let snapshot = Snapshot::read(&self.target(target)?.source)?;
-                return Ok(json!({"revision":snapshot.revision()}));
+                let t = self.target(target)?;
+                let baseline = t.baseline.lock().map_err(|_| STALE)?;
+                let snapshot = Snapshot::read(&t.source)?;
+                let revision = baseline
+                    .as_ref()
+                    .and_then(|b| b.issued_revision(&snapshot))
+                    .unwrap_or(snapshot.revision());
+                return Ok(json!({"revision":revision}));
             }
             Action::Open { target } => return self.target(target)?.open(),
             Action::Preview {
@@ -165,28 +191,9 @@ impl Project {
         };
         let target = self.target(id)?;
         let change = target.change(&revision, overrides)?;
-        let expected = format!(
-            "{:x}",
-            Sha256::new()
-                .chain_update(&revision)
-                .chain_update(target.name.as_bytes())
-                .chain_update([0])
-                .chain_update(&change.text)
-                .finalize()
-        );
-        if let Some(digest) = digest {
-            if digest != expected {
-                return Err("Draft changed. Review the latest changes before saving.".into());
-            }
-            change.snapshot.save(&change.text)?;
-            return target.open();
-        }
-        // No unchanged lines from other functions or nearby comments.
-        let diff = TextDiff::from_lines(change.snapshot.toml(), &change.text)
-            .unified_diff()
-            .context_radius(0)
-            .to_string();
-        Ok(json!({"diff":diff,"digest":expected}))
+        change
+            .finish(&target.name, &revision, digest)?
+            .map_or_else(|| target.open(), Ok)
     }
 }
 
@@ -194,6 +201,40 @@ struct Change {
     snapshot: Snapshot,
     html: String,
     text: String,
+}
+
+impl Change {
+    // A successful commit returns None so the caller can release any repair
+    // guard before reopening.
+    fn finish(
+        &self,
+        name: &str,
+        revision: &str,
+        digest: Option<String>,
+    ) -> Result<Option<Value>, String> {
+        let expected = format!(
+            "{:x}",
+            Sha256::new()
+                .chain_update(revision)
+                .chain_update(name.as_bytes())
+                .chain_update([0])
+                .chain_update(&self.text)
+                .finalize()
+        );
+        if let Some(digest) = digest {
+            if digest != expected {
+                return Err("Draft changed. Review the latest changes before saving.".into());
+            }
+            self.snapshot.save(&self.text)?;
+            return Ok(None);
+        }
+        // No unchanged lines from other functions or nearby comments.
+        let diff = TextDiff::from_lines(self.snapshot.toml(), &self.text)
+            .unified_diff()
+            .context_radius(0)
+            .to_string();
+        Ok(Some(json!({"diff":diff,"digest":expected})))
+    }
 }
 
 fn find(path: &Path, name: &str) -> Result<Symbol, String> {
@@ -212,28 +253,86 @@ fn find(path: &Path, name: &str) -> Result<Symbol, String> {
 
 impl Target {
     fn open(&self) -> Result<Value, String> {
+        let mut baseline = self.baseline.lock().map_err(|_| STALE)?;
         let before = Snapshot::read(&self.source)?;
         let symbol = find(&self.source, &self.name)?;
         if let Some(page) = pages::describe(&self.source, &self.name, &before)? {
+            *baseline = None;
             return Ok(page);
         }
+        let settings = self.source.with_extension("hug.toml");
+        let settings = settings.file_name().unwrap_or_default().to_string_lossy();
+        // No fallback parser and no rendering of an invalid companion.
+        // Only an earlier successful open can establish public provenance.
+        let Ok(saved) = preview::candidate(&symbol, before.toml()) else {
+            if Snapshot::read(&self.source)?.revision() != before.revision() {
+                return Err(STALE.into());
+            }
+            let Some(notice) = baseline.as_ref().and_then(|b| b.notice(&symbol, &before)) else {
+                *baseline = None;
+                return Err(format!("{settings} — {INVALID}"));
+            };
+            let revision = baseline.as_mut().ok_or(INVALID)?.issue(&before)?;
+            return Ok(json!({
+                "revision":revision, "name":self.name, "line":symbol.line,
+                "settings":settings, "repair":notice,
+            }));
+        };
         let fields = &symbol.fields;
         let names: Vec<_> = fields.iter().map(|f| f.name.clone()).collect();
-        let overrides = load_presentation(&self.source, &self.name, &names)?;
-        let saved = preview::candidate(&symbol, before.toml())?;
+        let overrides = load_presentation(&self.source, &self.name, &names).map_err(|_| INVALID)?;
         let html = preview::render(&symbol, &saved)?;
         let defaults =
             describe_presentation(&names, &self.name, &Presentation::default(), "inferred");
-        let settings = self.source.with_extension("hug.toml");
         if Snapshot::read(&self.source)?.revision() != before.revision() {
             return Err(STALE.into());
         }
+        *baseline = repair::Baseline::remember(&symbol, &before, &overrides);
         Ok(json!({
             "revision":before.revision(), "name":self.name,
-            "settings":settings.file_name().unwrap_or_default().to_string_lossy(),
+            "settings":settings,
             "line":symbol.line, "fields":fields, "warnings":symbol.warnings,
             "overrides":overrides, "defaults":defaults, "html":html
         }))
+    }
+
+    fn repair(
+        &self,
+        revision: &str,
+        plan: &repair::Plan,
+        mode: repair::Mode,
+        digest: Option<String>,
+    ) -> Result<Value, String> {
+        match (&mode, &digest) {
+            (repair::Mode::Review, None) | (repair::Mode::Save, Some(_)) => {}
+            _ => return Err("Review the repair before saving it.".into()),
+        }
+        let guard = self.baseline.lock().map_err(|_| STALE)?;
+        let snapshot = Snapshot::read(&self.source)?;
+        let baseline = guard.as_ref().ok_or(STALE)?;
+        if baseline.issued_revision(&snapshot) != Some(revision) {
+            return Err(STALE.into());
+        }
+        let symbol = find(&self.source, &self.name)?;
+        if pages::describe(&self.source, &self.name, &snapshot)?.is_some() {
+            return Err(STALE.into());
+        }
+        let (text, html) = baseline.apply(&symbol, &snapshot, plan)?;
+        if Snapshot::read(&self.source)?.revision() != snapshot.revision() {
+            return Err(STALE.into());
+        }
+        let change = Change {
+            snapshot,
+            text,
+            html,
+        };
+        let reply = change.finish(&self.name, revision, digest)?;
+        drop(guard);
+        if let Some(mut review) = reply {
+            review["html"] = Value::String(change.html);
+            return Ok(review);
+        }
+        self.open()
     }
 
     fn change(&self, revision: &str, overrides: Value) -> Result<Change, String> {
@@ -246,7 +345,7 @@ impl Target {
             return Err("Use the page layout inspector for this function.".into());
         }
         // Never turn a malformed or stale file into an implicit reset.
-        preview::candidate(&symbol, snapshot.toml())?;
+        preview::candidate(&symbol, snapshot.toml()).map_err(|_| INVALID)?;
         serde_json::from_value::<Presentation>(overrides.clone())
             .map_err(|_| "Use only Hug presentation properties supported by this form.")?;
         let text = snapshot.edit(&self.name, &overrides)?;

@@ -59,6 +59,26 @@ const equal = (a, b) =>
 const dirty = () => model && !equal(model.overrides, draft);
 const payload = () => ({ target, revision: model.revision, overrides: draft });
 function send(mode, data) {
+  if (model.repair) {
+    const { target, revision, overrides, digest } = data;
+    const { stale, order } = model.repair;
+    if (
+      Object.keys(stale).some(
+        (k) => !Object.hasOwn(overrides.fields ?? {}, k),
+      ) ||
+      (order && !overrides.order)
+    )
+      throw Error(
+        "Choose an action for each stale field and saved order before review.",
+      );
+    return api("repair", {
+      target,
+      revision,
+      mode,
+      digest,
+      plan: { fields: {}, ...overrides },
+    });
+  }
   if (!model.page) return api(mode, data);
   const { target, revision, overrides, digest } = data;
   return api("layout", {
@@ -85,11 +105,13 @@ function controls() {
   $("undo").disabled = !undo.length;
   $("redo").disabled = !redo.length;
   $("review").disabled = !dirty() || saving || arranging;
-  $("status").textContent = dirty()
-    ? "Unsaved changes"
-    : model
-      ? "Up to date"
-      : "";
+  $("status").textContent = model?.repair
+    ? "Repair needed"
+    : dirty()
+      ? "Unsaved changes"
+      : model
+        ? "Up to date"
+        : "";
   $("status").classList.toggle("dirty", Boolean(dirty()));
 }
 function remember() {
@@ -120,6 +142,7 @@ function travel(from, to) {
   else if (!focus) selectedRow()?.focus();
 }
 function redraw(rebuild) {
+  if (model.repair) return repairPanel();
   if (model.page) {
     controls();
     if (!draft.edits.length) {
@@ -249,7 +272,7 @@ function choose(key, reveal = true) {
 }
 const glyph = (f) => f.control?.replace(/^nullable_/, "") || "text";
 function outline() {
-  if (!model) return;
+  if (!model || model.repair) return;
   const list = $("tree"),
     query = $("filter").value.trim().toLowerCase();
   list.replaceChildren();
@@ -707,7 +730,7 @@ function display(nextHtml) {
       "pointerdown",
       (e) => {
         const picked = e.target.closest("[data-key]");
-        if (!picked || trying) return;
+        if (!picked || trying || model.repair) return;
         e.preventDefault();
         choose(picked.dataset.key, false);
         if (matchMedia("(max-width:850px)").matches)
@@ -848,7 +871,7 @@ function showDiff(diff) {
 }
 async function review() {
   if (conflict) return compare();
-  if (!dirty() || saving) return;
+  if ((!dirty() && !model?.repair) || saving) return;
   group = null;
   const data = payload();
   dialog("Review changes", el("p", "", "Checking with Hug…"));
@@ -857,6 +880,12 @@ async function review() {
     const { diff, digest } = result;
     if (!modal.open || data.overrides !== draft) return;
     if (model.page) projectPage(result);
+    if (model.repair) {
+      $("empty").hidden = true;
+      $("framebox").hidden = false;
+      sizeCanvas();
+      display(result.html);
+    }
     body.replaceChildren(
       el("h3", "", model.settings),
       showDiff(diff),
@@ -877,7 +906,7 @@ async function review() {
         cancel.disabled = true;
         try {
           const saved = await send("save", { ...data, digest });
-          apply(saved, !model.page);
+          apply(saved, !model.page && !model.repair);
           close();
           $("status").textContent = "Saved";
           selectedRow()?.focus();
@@ -906,10 +935,89 @@ modal.oncancel = (e) => {
   if (saving) e.preventDefault();
 };
 $("review").onclick = review;
+// A field rename is a developer decision. No preselected mapping and no
+// values from unvalidated settings enter the inspector.
+function repairPanel() {
+  const { stale, fields, candidates, order } = model.repair;
+  selection = null;
+  $("filter").disabled = true;
+  $("tree").replaceChildren(...fields.map((k) => el("p", "parameter", k)));
+  $("count").textContent = fields.length;
+  $("reset").hidden = true;
+  $("reset").onclick = null;
+  $("properties").replaceChildren();
+  empty(
+    "Repair saved settings",
+    "The Python signature changed. Choose what to keep in " +
+      model.settings +
+      ". Review the preview and diff before saving.",
+  );
+  const block = el("div", "block");
+  block.append(
+    el("h3", "", "Match renamed fields"),
+    el(
+      "p",
+      "note",
+      "Each choice applies to the saved properties shown below. Your Python stays unchanged.",
+    ),
+  );
+  function picker(label, options, value, update) {
+    const select = el("select");
+    select.setAttribute("aria-label", label);
+    select.add(new Option("Choose an action", ""));
+    for (const [id, title] of options) select.add(new Option(title, id));
+    select.value = value ?? "";
+    select.onchange = () => {
+      const next = structuredClone(draft);
+      update(next, select.value);
+      undo.push(remember());
+      redo = [];
+      draft = next;
+      controls();
+      if (!$("framebox").hidden)
+        empty(
+          "Review the new choices",
+          "Review changes to refresh this preview.",
+        );
+    };
+    const entry = el("div");
+    entry.append(el("span", "prop-heading", label), select);
+    block.append(entry);
+  }
+  for (const [name, properties] of Object.entries(stale)) {
+    picker(
+      name + " · " + properties.join(", "),
+      [...candidates.map((k) => [k, "Use " + k]), ["-", "Discard settings"]],
+      draft.fields?.[name] === null ? "-" : draft.fields?.[name],
+      (next, value) => {
+        next.fields ??= {};
+        if (value) next.fields[name] = value === "-" ? null : value;
+        else delete next.fields[name];
+      },
+    );
+  }
+  if (order)
+    picker(
+      "Saved order",
+      [
+        ["remap", "Keep order with new names"],
+        ["reset", "Use Python order"],
+      ],
+      draft.order,
+      (next, value) => {
+        if (value) next.order = value;
+        else delete next.order;
+      },
+    );
+  block.append(button("Review repair", () => review(), "primary", "diff"));
+  $("properties").append(block);
+  controls();
+}
+
 function apply(next, keepHistory = false) {
   clearTimeout(timer);
   epoch++;
-  model = next;
+  model = next.repair ? { ...next, overrides: {} } : next;
   tree = model.page ? layers(model.page.root) : null;
   editing = false;
   group = null;
@@ -920,7 +1028,7 @@ function apply(next, keepHistory = false) {
     redo = [];
   }
   if (model.page) selection = "0";
-  else if (!field(selection) && !selection?.startsWith("@"))
+  else if (!model.repair && !field(selection) && !selection?.startsWith("@"))
     selection = model.fields[0]?.name ?? "@button";
   $("source").disabled = false;
   $("file").textContent = targets[target].file;
@@ -931,6 +1039,12 @@ function apply(next, keepHistory = false) {
   $("filter").value = "";
   conflict = false;
   notice();
+  $("filter").disabled = false;
+  if (model.repair) {
+    frame.removeAttribute("srcdoc");
+    html = "";
+    return repairPanel();
+  }
   outline();
   inspector();
   controls();
@@ -1059,14 +1173,16 @@ async function compare() {
   try {
     const current = await api("open", { target });
     if (!modal.open) return;
-    if (model.page || current.page) {
+    if (model.page || current.page || model.repair || current.repair) {
       body.replaceChildren(
         el(
           "p",
           "warning",
-          "The layout may have moved. Reopen the current file before redoing your changes.",
+          model.repair || current.repair
+            ? "Field names changed. Review these drafts before reopening."
+            : "The layout may have moved. Reopen the current file before redoing your changes.",
         ),
-        el("h3", "", "Current layers on disk"),
+        el("h3", "", "Current source on disk"),
         el(
           "pre",
           "",
@@ -1075,7 +1191,7 @@ async function compare() {
                 layers(current.page.root).values(),
                 (entry) => entry.key + "  " + entry.title,
               ).join("\n")
-            : current.name,
+            : (current.repair?.fields.join(", ") ?? current.name),
         ),
         el("h3", "", "Your unsaved changes"),
         el("pre", "", JSON.stringify(draft, null, 2)),
@@ -1177,7 +1293,7 @@ async function watch() {
         preserved.clear();
         sample = "";
         apply(fresh);
-        $("status").textContent = "Reloaded from disk";
+        if (!fresh.repair) $("status").textContent = "Reloaded from disk";
         return;
       }
     }

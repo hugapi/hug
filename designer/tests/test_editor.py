@@ -10,6 +10,7 @@ from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_layout_runtime import BOARD, expected_board
+from test_repair_runtime import RENAMED, SAVED
 from test_runtime import HUG, NAME, TRIPWIRE, Project, server
 
 
@@ -150,6 +151,38 @@ class Editor(Project):
         self.save()
         self.assertNotIn("7.25", self.settings.read_text())
         self.assertEqual(self.source.read_bytes(), TRIPWIRE)
+        self.assertCountEqual(self.project.iterdir(), [self.source, self.settings])
+
+    def test_rename_repair_requires_explicit_choices(self):
+        self.source.write_bytes(TRIPWIRE)
+        self.settings.write_bytes(SAVED)
+        self.start("file.py:calculate_shipping")
+        p = self.page
+        expect(p.locator("#tree")).to_contain_text("Mass (kg)")
+        self.source.write_bytes(RENAMED)
+        expect(p.locator("#empty")).to_contain_text("Repair saved settings")
+        expect(p.locator("body")).not_to_contain_text("sibling-canary")
+        mapping = p.get_by_role("combobox", name="weight · label, hint, order")
+        expect(mapping).to_have_value("")
+        mapping.select_option("mass")
+        p.get_by_role("button", name="Review repair").click()
+        expect(p.locator("#body .warning")).to_contain_text("Choose an action")
+        p.keyboard.press("Escape")
+        p.get_by_role("combobox", name="Saved order").select_option("remap")
+        p.keyboard.press("Control+z")
+        expect(p.get_by_role("combobox", name="Saved order")).to_have_value("")
+        p.keyboard.press("Control+Shift+z")
+        self.review()
+        expect(p.locator("#body pre")).to_contain_text("fields.mass")
+        expect(self.preview.locator("main")).to_contain_text("Mass (kg)")
+        self.assertEqual(self.settings.read_bytes(), SAVED)
+        self.save()
+        expect(p.locator("#tree")).to_contain_text("Mass (kg)")
+        self.assertEqual(self.source.read_bytes(), RENAMED)
+        self.assertEqual(
+            tomllib.loads(self.settings.read_text())[NAME]["order"],
+            ["international", "mass"],
+        )
         self.assertCountEqual(self.project.iterdir(), [self.source, self.settings])
 
     def test_bad_draft_and_external_edit(self):

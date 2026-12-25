@@ -4,6 +4,7 @@
 mod editor;
 mod layout;
 mod pages;
+mod repair;
 mod storage;
 
 use axum::{

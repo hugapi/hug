@@ -791,3 +791,8 @@ textarea {
     outline-color: Highlight;
   }
 }
+
+.parameter {
+  padding: 10px 12px;
+  font-family: monospace;
+}

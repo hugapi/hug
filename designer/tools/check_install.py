@@ -190,7 +190,11 @@ def check(wheels, previous):
         with server(project, *command, python=both) as url:
             if api(url, "open", target=0)["overrides"] != EDIT:
                 raise RuntimeError("The new editor lost the shipping design.")
-        for suite in ("test_runtime.py", "test_layout_runtime.py"):
+        for suite in (
+            "test_runtime.py",
+            "test_layout_runtime.py",
+            "test_repair_runtime.py",
+        ):
             subprocess.run(
                 [both, "-IB", DESIGNER / "tests" / suite, "-v"],
                 cwd=root,
