@@ -12,6 +12,7 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Annotated, Literal, Union, get_args, get_origin
 
+from ._errors import Busy
 from ._lifespan import registered, resources
 from ._projection import ProjectionError, compile_result, planning
 from ._registry import prepare_site
@@ -26,7 +27,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "22"
+_PROTOCOL = "23"
 
 
 def _handshake(tag):
@@ -733,7 +734,7 @@ def _adapter(function, signature, action, binding, await_result, *, scoped=False
         if p.kind == p.POSITIONAL_ONLY
     )
 
-    def call(**kwargs):
+    def arguments(kwargs):
         if overrides:
             kwargs = {**overrides, **kwargs}
         for field, convert in converters.items():
@@ -744,9 +745,12 @@ def _adapter(function, signature, action, binding, await_result, *, scoped=False
 
             construct(records, kwargs)
         if positional:
-            values = [kwargs.pop(key, default) for key, default in positional]
-            return function(*values, **kwargs)
-        return function(**kwargs)
+            return [kwargs.pop(key, default) for key, default in positional], kwargs
+        return (), kwargs
+
+    def call(**kwargs):
+        args, named = arguments(kwargs)
+        return function(*args, **named)
 
     if binding and binding.kind == "page":
         if binding.template:
@@ -778,14 +782,32 @@ def _adapter(function, signature, action, binding, await_result, *, scoped=False
         return produce, function.__name__, inspect.getdoc(function) or "", fields
 
     project = compile_result(signature.return_annotation, include=include)
+
+    # Classify only an explicit refusal from the operation. A provider,
+    # converter, result projection or cleanup may fail after a write.
+    def refuse(error):
+        if type(error) is Busy and not error.args:
+            raise _native._BusyRefusal() from None
+        raise error
+
     if scoped:
 
         async def invoke(**kwargs):
-            return project(await call(**kwargs))
+            args, named = arguments(kwargs)
+            try:
+                value = await function(*args, **named)
+            except Busy as error:
+                refuse(error)
+            return project(value)
     else:
 
         def invoke(**kwargs):
-            return project(await_result(call(**kwargs)))
+            args, named = arguments(kwargs)
+            try:
+                value = await_result(function(*args, **named))
+            except Busy as error:
+                refuse(error)
+            return project(value)
 
     name = binding.name if binding and binding.kind == "cli" else function.__name__
     return invoke, name, inspect.getdoc(function) or "", fields

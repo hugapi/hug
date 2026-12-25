@@ -433,6 +433,14 @@ async fn submit(
             )
         }
         Some(Ok(args)) => match invoke(&site, args, actor, "POST", upload).await {
+            Ok(crate::Outcome::Busy) => {
+                codes.insert(String::new(), "busy");
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Fields::from([(String::new(), crate::BUSY_MESSAGE.to_owned())]),
+                    None,
+                )
+            }
             Ok(crate::Outcome::Rejected(error)) => {
                 codes.insert(error.field.clone(), error.code);
                 (
@@ -737,6 +745,10 @@ async fn json_response(
         Ok(args) => {
             let result =
                 match invoke(&site, args, auth, method, None).await {
+                    Ok(crate::Outcome::Busy) => return Ok((
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        axum::Json(serde_json::json!({"code":"busy", "error":crate::BUSY_MESSAGE})),
+                    ).into_response()),
                     Ok(crate::Outcome::Success(value)) => value,
                     Ok(crate::Outcome::Rejected(error)) => return Ok((
                         StatusCode::BAD_REQUEST,

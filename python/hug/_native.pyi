@@ -7,6 +7,7 @@ _Field: TypeAlias = tuple[str, str, list[str], Any, bool, bool, bool]
 _Handler: TypeAlias = tuple[Callable[..., Any], str, str, list[_Field]]
 
 class PlanError(ValueError): ...
+class _BusyRefusal(Exception): ...
 
 PROTOCOL: str
 

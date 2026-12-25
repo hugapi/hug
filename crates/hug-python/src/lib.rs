@@ -11,6 +11,8 @@ use pyo3::{
 use serde_json::Value;
 
 pyo3::create_exception!(_native, PlanError, PyValueError);
+pyo3::create_exception!(_native, _BusyRefusal, pyo3::exceptions::PyException);
+const BUSY_MESSAGE: &str = "The application is busy. Wait a moment, then submit again.";
 
 #[pyfunction]
 fn cancelled() -> bool {
@@ -105,6 +107,7 @@ struct App {
 }
 
 enum Outcome {
+    Busy,
     Success(Value),
     Rejected(FieldError),
 }
@@ -154,6 +157,9 @@ impl App {
         }
         match self.function.bind(py).call((authorization,), Some(&kwargs)) {
             Ok(result) => projected(&result).map(Outcome::Success),
+            Err(error) if error.is_instance_of::<_BusyRefusal>(py) && !web::cancelled() => {
+                Ok(Outcome::Busy)
+            }
             Err(error) => match self.rejection(py, &error) {
                 Some(field) => Ok(Outcome::Rejected(field)),
                 None => Err(error),
@@ -510,6 +516,10 @@ fn execute(
             match app.plan.command(&args) {
                 Ok(inputs) => {
                     let value = match app.call(py, inputs, None)? {
+                        Outcome::Busy => {
+                            eprintln!("{BUSY_MESSAGE}");
+                            return Ok(75);
+                        }
                         Outcome::Success(value) => value,
                         Outcome::Rejected(error) => {
                             eprintln!(
@@ -559,7 +569,8 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "22")?;
+    module.add("PROTOCOL", "23")?;
+    module.add("_BusyRefusal", module.py().get_type::<_BusyRefusal>())?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;
     module.add_function(wrap_pyfunction!(profiler, module)?)?;
     module.add_function(wrap_pyfunction!(prepare_dev, module)?)?;

@@ -96,3 +96,32 @@ converts tab-separated input to comma-separated output.
 
 Calling `convert_csv` directly still gives the original diagnostic,
 including the row number. Other exceptions keep their normal behavior.
+
+## When the input is valid but the app is busy
+
+Use `raise hug.Busy()` in a handler only if you know the operation has
+made no changes. For example, a writer can decline when it cannot acquire
+a slot **before** opening its transaction.
+
+```python
+def reserve(title: str):
+    if not writer_slot.acquire(blocking=False):
+        raise hug.Busy()
+    try:
+        return save(title)
+    finally:
+        writer_slot.release()
+```
+
+Here the application supplies a semaphore and a save function. The
+semaphore controls one process. It gives no guarantee across workers.
+
+Hug returns 503 with a form-level explanation and keeps ordinary fields.
+Select files again. A native submission returns the affected form and
+skips table reads. An enhanced form leaves existing rows in place. A
+JSON client receives code `busy`. The CLI exits with status 75. No
+automatic retry occurs.
+
+A timeout or lost response may follow a successful write. Check the
+outcome before trying again. Never convert a general storage error,
+cleanup failure or uncertain result to `Busy`.

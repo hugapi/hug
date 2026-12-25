@@ -1,6 +1,14 @@
 """Opt-in corrections for a caller. Never stringify arbitrary exceptions."""
 
 
+class Busy(Exception):
+    """Decline this call before making changes when capacity is exhausted.
+
+    Raise Busy() without a message. Never use it for an unknown outcome
+    or after a write. Hug never retries the operation.
+    """
+
+
 class InputError(ValueError):
     """Reject a public field with a message safe to show the caller.
 
