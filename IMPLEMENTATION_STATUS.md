@@ -1156,3 +1156,21 @@ check, adapter signature warnings and reusable form work.
 - [Sustained overload](benchmarks/sustained.md) includes two history
   controls, supervisor observations and a separate SQLite round trip.
   It does not establish a memory ceiling or storage throughput guarantee.
+
+### Paired development installs
+
+At `743e187a`, [hug studio](research/studio-pair.md) installs separately
+or through the `studio` extra. The [shared repair](docs/shared-repair.md)
+proposes one edit to the form helper and identifies the affected pages.
+The [worker upgrade rehearsal](research/runtime-upgrade.md) verified
+protocol 22 to 23 and rollback on four Linux interpreters. The
+[hosted matrix](https://github.com/hugapi/hug/actions/runs/51838520064)
+also exercises Linux 3.13 and native Windows and Mac installations.
+
+The later x86-64 Linux development build with SHA-256
+`43d1462658fa73b99e677cf3444012e7bcabb8e415ebd281f0e0de1a2cf4affc`
+ran 786 installed checks with 29 skips and 94 browser cases per engine.
+Chromium and Firefox each skipped the WebKit-specific test. WebKit
+retained one expected failure. The local TLS proxy and both interruption
+cases passed. This build precedes the public class inventory, updated
+dependency notices and access recovery page.
