@@ -120,6 +120,36 @@ _hug_complete
         )
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash")
+    def test_unsplit_assignment_respects_readline_boundary(self):
+        script = self.cli("completion", "bash").stdout
+        result = subprocess.run(
+            [
+                shutil.which("bash"),
+                "--noprofile",
+                "--norc",
+                "-c",
+                script
+                + """
+COMP_WORDS=(hug run quote --shipping-speed=e)
+COMP_CWORD=3
+for COMP_WORDBREAKS in '=' ':'; do
+    _hug_complete
+    echo "${COMPREPLY[@]}"
+done
+""",
+            ],
+            cwd=self.root,
+            env={"PATH": str(self.binary.parent), "HUG_PYTHON": "missing-python"},
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+        self.assertEqual(
+            result.stdout.splitlines(), ["express", "--shipping-speed=express"]
+        )
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash")
     def test_tab_in_interactive_bash(self):
         # The function captures the line Readline would run. Inside completion,
         # 'command hug' still calls the installed executable with Python absent.
