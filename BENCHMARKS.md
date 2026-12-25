@@ -323,3 +323,15 @@ p99 in four and lower p50 only in the first two pairs.
 This measures one fixed load with a local development
 worker. Browser rendering, capacity, independent table updates and writes
 are outside this result.
+
+[Table refreshes](benchmarks/board_html.md#table-refresh-results) on the
+same frozen build used a separate series of five pairs at 50 GETs/s.
+
+| Table fragment | p50 | p95 | p99 | Mean body bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Hug 3.0.0a2 | 2.187 ms | 2.622 ms | 3.359 ms | 2,902 |
+| FastAPI + Uvicorn + Jinja2 | 2.850 ms | 3.427 ms | 3.613 ms | 2,877 |
+
+Both servers completed all 15,000 measured refreshes each. Hug had
+lower p95 in all five pairs. These authorized reads predate reader
+filters. The comparison excludes browser work and uses a single host.

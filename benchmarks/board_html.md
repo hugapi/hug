@@ -230,3 +230,36 @@ same-rate comparison to investigate this distinction.
 ```sh
 python -IB benchmarks/summarize_html.py benchmarks/results/linux-html-full-530264b7.json.gz
 ```
+
+## Table refresh results
+
+[Raw report, gzip](results/linux-html-fragment-530264b7.json.gz) · [Reproduction details](#reproduce-and-audit-this-run)
+
+The same frozen build and driver served one authorized table at a time
+at 50 GETs/s. Both workers passed 2,500 warmup reads, 15,000 measured
+reads and 30,000 double-rate replay checks apiece. There were no drops,
+timeouts or incorrect responses. Each cell reports p50 / p95 / p99 in
+milliseconds from scheduled send to last byte.
+
+| Pair | First worker | Hug | Control |
+| --- | --- | ---: | ---: |
+| 1 | Hug | 2.187 / 2.664 / 3.359 | 2.841 / 3.427 / 3.613 |
+| 2 | Control | 2.193 / 2.557 / 3.193 | 2.850 / 3.439 / 3.578 |
+| 3 | Hug | 2.302 / 2.783 / 3.788 | 2.888 / 3.484 / 3.652 |
+| 4 | Control | 2.093 / 2.622 / 3.302 | 2.945 / 3.425 / 3.614 |
+| 5 | Hug | 1.689 / 2.620 / 3.366 | 1.911 / 3.153 / 3.421 |
+| Median | | 2.187 / 2.622 / 3.359 | 2.850 / 3.427 / 3.613 |
+
+Hug's p50 and p95 were lower in five pairs. Its p99 was higher in
+pair 3. Both workers had noticeably lower p50 in the last pair.
+Median CPU time per success was 1.447 ms for Hug and 2.030 ms for the
+control. Including client verification raised median p95 to 3.776 and
+4.516 ms respectively. The driver never runs browser JavaScript. The
+sample predates the addition of table filters.
+
+The uncompressed report's SHA-256 is
+`a257e9080df82a72ddaab17a2d52ee60b2fcf16bade630fe5a973cc291fcb97b`.
+
+```sh
+python -IB benchmarks/summarize_html.py benchmarks/results/linux-html-{full,fragment}-530264b7.json.gz
+```
