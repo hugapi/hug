@@ -176,6 +176,48 @@ class RuntimeTests(unittest.TestCase):
                 self.assertIn(f'<pre id="hug-result">{expected}</pre>', html)
             self.assertEqual((self.root / "calls").read_text(), "!!")
 
+    def test_secret_choice_is_absent_from_runtime_help(self):
+        self.script.write_text(
+            "from typing import Literal\n"
+            'def login(api_key: Literal["sentinel"] = "sentinel"): pass\n'
+        )
+        p = self.cli("login", "--help", code=2)
+        self.assertNotIn("sentinel", p.stdout + p.stderr)
+        self.assertIn("api_key", p.stderr)
+
+    def test_parameter_kinds(self):
+        self.script.write_text(
+            "def timer(minutes: int, /, *, priority: bool, extra_time: int = 0):\n"
+            "    return minutes * 60 + extra_time + int(priority)\n"
+        )
+        self.assertEqual(
+            self.cli("timer", "2", "--priority", "false", "--extra-time", "5").stdout,
+            "125\n",
+        )
+        self.assertIn("priority / required", self.cli("timer", "2", code=2).stderr)
+        self.assertIn(
+            "--extra-time", self.cli("timer", "2", "--extra_time", "0", code=2).stderr
+        )
+        with server(self.root, "timer", api=True) as host:
+            status, raw = api_request(host, "/timer", '{"minutes":"two","hours":1}')
+            self.assertEqual(status, 400)
+            self.assertEqual(
+                {(e["field"], e["code"]) for e in json.loads(raw)["errors"]},
+                {
+                    ("minutes", "invalid_integer"),
+                    ("hours", "unexpected"),
+                    ("priority", "required"),
+                },
+            )
+            self.assertEqual(
+                api_request(host, "/timer", '{"minutes":2,"priority":true}'),
+                (200, b"121"),
+            )
+        self.script.write_text(
+            "def flags(send: bool=True, no_send: bool=False): return 1\n"
+        )
+        self.assertIn("Conflicting flag --no-send", self.cli("flags", code=2).stderr)
+
     def test_json_denials_do_not_invoke(self):
         self.script.write_text(
             "from pathlib import Path\n"
@@ -245,7 +287,7 @@ class RuntimeTests(unittest.TestCase):
                     )
                     self.assertEqual(bad, 400)
                     self.assertIn(
-                        "standard, express", json.loads(msg)["errors"]["speed"]
+                        "standard, express", json.loads(msg)["errors"][0]["message"]
                     )
                     self.assertEqual(
                         api_request(

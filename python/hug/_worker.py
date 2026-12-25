@@ -35,7 +35,11 @@ def _load(path: Path):
 def _fields(signature):
     empty = inspect.Parameter.empty
     for name, param in signature.parameters.items():
-        if param.kind not in (param.POSITIONAL_OR_KEYWORD, param.KEYWORD_ONLY):
+        if param.kind not in (
+            param.POSITIONAL_ONLY,
+            param.POSITIONAL_OR_KEYWORD,
+            param.KEYWORD_ONLY,
+        ):
             raise ValueError(f"{name}: unsupported parameter kind {param.kind}")
         if name.startswith("_"):
             if param.default is empty:
@@ -54,20 +58,17 @@ def _fields(signature):
             raise ValueError(
                 f"{name}: choose a supported Python type such as {name}: str"
             )
-        if param.default is not empty:
-            if type(param.default) is not annotation or (
-                choices and param.default not in choices
-            ):
-                raise ValueError(f"{name}: default does not match the declared type")
-        elif param.kind == param.KEYWORD_ONLY:
-            raise ValueError(
-                f"{name}: required keyword-only parameters need named binding support"
-            )
+        if param.default is not empty and (
+            type(param.default) is not annotation
+            or (choices and param.default not in choices)
+        ):
+            raise ValueError(f"{name}: default does not match the declared type")
         yield (
             name,
             annotation.__name__,
             choices,
             None if param.default is empty else param.default,
+            param.kind == param.KEYWORD_ONLY,
         )
 
 
@@ -87,22 +88,45 @@ def main():
     try:
         signature = inspect.signature(function, eval_str=True)
         fields = list(_fields(signature))
-        if action in ("ui", "serve"):
-            for field, *_ in fields:
-                if any(
-                    word in field.lower()
-                    for word in ("password", "token", "secret", "credential", "api_key")
-                ):
-                    raise ValueError(
-                        f"{field}: secret values require a custom interface"
-                    )
+        for field, _, choices, *_ in fields:
+            lower = field.lower()
+            parts = lower.split("_")
+            sensitive = any(
+                word in lower
+                for word in (
+                    "password",
+                    "token",
+                    "secret",
+                    "credential",
+                    "api_key",
+                    "apikey",
+                    "passphrase",
+                    "passcode",
+                    "passwd",
+                )
+            ) or any(word in parts for word in ("pin", "otp", "pwd"))
+            if (sensitive and (action != "run" or choices)) or (
+                choices and "key" in parts
+            ):
+                raise ValueError(f"{field}: secret values require a custom interface")
     except (TypeError, ValueError, NameError) as exc:
         print(f"{name}: {exc}", file=sys.stderr)
         return 2
     doc = inspect.getdoc(function) or ""
+    positional = tuple(
+        (p.name, p.default)
+        for p in signature.parameters.values()
+        if p.kind == p.POSITIONAL_ONLY
+    )
+
+    def invoke(**kwargs):
+        values = [kwargs.pop(key, default) for key, default in positional]
+        return function(*values, **kwargs)
+
+    call = invoke if positional else function
     if inspect.iscoroutinefunction(function):
-        return _async_worker(action, function, name, doc, fields, args)
-    return _native.execute(action, function, name, doc, fields, args)
+        return _async_worker(action, call, name, doc, fields, args)
+    return _native.execute(action, call, name, doc, fields, args)
 
 
 def _async_worker(action, function, name, doc, fields, args):

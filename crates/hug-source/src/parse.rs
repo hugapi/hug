@@ -128,7 +128,34 @@ fn parameter(
     if name.starts_with('_') {
         return;
     }
-    let hint = arg.annotation().and_then(annotation);
+    // A Literal may repeat a secret default. Redact before deriving the
+    // signature, field description or explanation from the annotation.
+    let lower = name.to_lowercase();
+    let blocked = [
+        "password",
+        "token",
+        "secret",
+        "credential",
+        "api_key",
+        "apikey",
+        "passphrase",
+        "passcode",
+        "passwd",
+    ]
+    .iter()
+    .any(|word| lower.contains(word))
+        || lower
+            .split('_')
+            .any(|word| matches!(word, "pin" | "otp" | "pwd"));
+    // A generic key remains usable as an input, but omit its values.
+    let redact = blocked || lower.split('_').any(|word| word == "key");
+    let hint = arg.annotation().and_then(|expr| {
+        if redact && matches!(expr, Expr::Subscript(_)) {
+            None
+        } else {
+            annotation(expr)
+        }
+    });
     let mut display = format!("{prefix}{name}");
     if arg.annotation.is_some() {
         display.push_str(": ");
@@ -136,7 +163,11 @@ fn parameter(
     }
     if let Some(default) = default {
         display.push_str(" = ");
-        display.push_str(&default_display(name, default));
+        if redact {
+            display.push_str("...");
+        } else {
+            display.push_str(&default_display(default));
+        }
     }
     parts.push(display);
 
@@ -153,7 +184,7 @@ fn parameter(
     } else {
         hint
     };
-    let control = if prefix.is_empty() {
+    let control = if prefix.is_empty() && !blocked {
         match kind.as_deref() {
             Some("bool") if required => Some("select"),
             Some("bool") => Some("checkbox"),
@@ -166,6 +197,7 @@ fn parameter(
         None
     };
     let reason = match (&kind, control) {
+        _ if blocked => "Secret inputs require a custom interface".into(),
         (Some(t), Some(_)) if inferred => format!("{t} inferred from default"),
         (Some(t), Some(_)) if !required => format!("{t} with a default"),
         (Some(t), Some(_)) => format!("{t} annotation"),
@@ -207,14 +239,7 @@ fn annotation(expr: &Expr) -> Option<String> {
     }
 }
 
-fn default_display(name: &str, expr: &Expr) -> String {
-    let lower = name.to_ascii_lowercase();
-    if ["password", "token", "key", "secret", "credential"]
-        .iter()
-        .any(|word| lower.contains(word))
-    {
-        return "...".into();
-    }
+fn default_display(expr: &Expr) -> String {
     match expr {
         Expr::BooleanLiteral(b) => if b.value { "True" } else { "False" }.into(),
         Expr::NoneLiteral(_) => "None".into(),

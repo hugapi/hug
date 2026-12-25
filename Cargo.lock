@@ -367,6 +367,7 @@ dependencies = [
 name = "hug-core"
 version = "3.0.0-alpha.1"
 dependencies = [
+ "serde",
  "serde_json",
 ]
 

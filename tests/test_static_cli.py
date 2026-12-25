@@ -141,6 +141,50 @@ class StaticCliTests(unittest.TestCase):
             for private in ("_hidden", "sentinel", "987654"):
                 self.assertNotIn(private, output)
 
+    def test_secret_literal_choices_do_not_repeat_redacted_defaults(self):
+        self.file.write_text(
+            '''from typing import Literal
+def ship(API_KEY: Literal["sensitive-choice", "other-key"] = "sensitive-choice",
+         account_pin=947203, otp=782493, passcode=782113, key=937183, hockey=42,
+         shipping_days=5, speed: Literal["standard", "express"]="standard"):
+    """Choose a delivery speed."""
+''',
+            encoding="utf-8",
+        )
+        for args in (
+            ("inspect", "ship"),
+            ("inspect", "ship", "--json"),
+            ("inspect", "file.py", "--json"),
+            ("list",),
+            ("list", "--json"),
+            ("docs", "ship"),
+        ):
+            with self.subTest(args=args):
+                result = self.cli(*args)
+                for private in (
+                    "sensitive-choice",
+                    "other-key",
+                    "947203",
+                    "782493",
+                    "782113",
+                    "937183",
+                ):
+                    self.assertNotIn(private, result.stdout + result.stderr)
+                for visible in (
+                    "shipping_days = 5",
+                    "hockey = 42",
+                    "express",
+                    "Choose a delivery speed.",
+                ):
+                    self.assertIn(visible, result.stdout)
+        fields = json.loads(self.cli("inspect", "ship", "--json").stdout)["fields"]
+        for field in fields[:4]:
+            self.assertIsNone(field["control"])
+        self.assertEqual(fields[4]["control"], "number")
+        self.assertIsNone(fields[0]["type"])
+        self.assertIn("custom interface", fields[0]["reason"])
+        self.assertEqual(fields[-1]["control"], "select")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,6 +20,7 @@ use std::{
 use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 
+const BODY_LIMIT: usize = 64 * 1024;
 type Fields = BTreeMap<String, String>;
 type Shared = Arc<Site>;
 struct Site {
@@ -46,10 +47,19 @@ async fn protect(
     next: Next,
 ) -> Response {
     let headers = request.headers();
-    if header_value(headers, "host") != Some(&site.host)
+    if headers.get_all(header::HOST).iter().count() != 1
+        || headers.get_all(header::ORIGIN).iter().count() > 1
+        || header_value(headers, "host") != Some(&site.host)
         || (headers.contains_key("origin")
             && header_value(headers, "origin") != Some(&format!("http://{}", site.host)))
     {
+        // Closing a socket with unread data can reset the connection on Windows.
+        // Drain small denied requests without parsing them or waiting indefinitely.
+        let _ = tokio::time::timeout(
+            Duration::from_millis(500),
+            axum::body::to_bytes(request.into_body(), BODY_LIMIT),
+        )
+        .await;
         return StatusCode::FORBIDDEN.into_response();
     }
     let mut response = next.run(request).await;
@@ -146,7 +156,11 @@ async fn submit(
         .collect();
     let bound = site.app.plan.bind(&inputs, Source::Form);
     let (status, errors, result) = match bound {
-        Err(errors) => (StatusCode::BAD_REQUEST, errors, None),
+        Err(errors) => (
+            StatusCode::BAD_REQUEST,
+            errors.into_iter().map(|e| (e.field, e.message)).collect(),
+            None,
+        ),
         Ok(args) => {
             let output = super::display(invoke(&site, args).await?);
             (StatusCode::OK, Fields::new(), Some(output))
@@ -209,7 +223,7 @@ pub fn serve(app: App, api: bool, open: bool) -> io::Result<()> {
             } else {
                 Router::new().route("/", get(show).post(submit))
             }
-            .layer(DefaultBodyLimit::max(64 * 1024))
+            .layer(DefaultBodyLimit::max(BODY_LIMIT))
             .layer(middleware::from_fn_with_state(site.clone(), protect))
             .with_state(site);
             println!("{url}");

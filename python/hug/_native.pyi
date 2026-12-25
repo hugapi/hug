@@ -7,6 +7,6 @@ def execute(
     function: Callable[..., Any],
     name: str,
     doc: str,
-    fields: list[tuple[str, str, list[str], Any]],
+    fields: list[tuple[str, str, list[str], Any, bool]],
     args: list[str],
 ) -> int: ...

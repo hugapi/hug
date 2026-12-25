@@ -15,7 +15,7 @@ fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
-type Description = (String, String, Vec<String>, Option<Py<PyAny>>);
+type Description = (String, String, Vec<String>, Option<Py<PyAny>>, bool);
 
 fn scalar(value: &Bound<'_, PyAny>) -> PyResult<Value> {
     if value.is_none() {
@@ -76,7 +76,7 @@ fn execute(
 ) -> PyResult<u8> {
     let fields = fields
         .into_iter()
-        .map(|(name, ty, choices, default)| {
+        .map(|(name, ty, choices, default, keyword_only)| {
             let kind = match ty.as_str() {
                 "int" => Kind::Integer,
                 "float" => Kind::Float,
@@ -93,6 +93,7 @@ fn execute(
             Ok(Field {
                 name,
                 kind,
+                keyword_only,
                 default,
             })
         })
@@ -103,16 +104,23 @@ fn execute(
     };
     match action {
         "run" => {
+            if let Err(error) = app.plan.check_flags() {
+                eprintln!("{error}");
+                return Ok(2);
+            }
             if args == ["--help"] {
                 println!("{}\n{}", app.plan.name, app.plan.doc);
                 for field in &app.plan.fields {
-                    let flag = if field.default.is_some() {
+                    let flag = if field.named() {
                         format!("--{}", field.name.replace('_', "-"))
                     } else {
                         field.name.clone()
                     };
                     match &field.kind {
                         Kind::Choices(values) => println!("  {flag} {{{}}}", values.join(",")),
+                        Kind::Boolean if field.default.is_some() => {
+                            println!("  {flag} / --no-{}", field.name.replace('_', "-"))
+                        }
                         kind => println!("  {flag}  {kind:?}"),
                     }
                 }

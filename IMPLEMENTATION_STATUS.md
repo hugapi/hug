@@ -101,3 +101,16 @@ All gates are open. No deferrals have been approved.
   rustfmt, Ruff and both browser tests passed locally on Linux.
 - M6/315. benchmarks/README.md records 1,500 successful timed CLI launches
   across Hug, Typer and a script. A dedicated reference run remains open.
+
+### Python parameter kinds and hosted builds
+
+- M2/304/305. Required keyword-only and positional-only arguments now
+  bind on the live plan. Field failures carry stable codes and JSON sends
+  field, code and message entries under errors. Added CLI collision checks
+  and tests for credential-like Literal values leaking through help.
+  Name filtering cannot identify arbitrary sensitive text.
+- M0/321. [First hosted HTTP build](https://github.com/hugapi/hug/actions/runs/51737116838)
+  passed native, Linux 3.11/3.12/3.14 and macOS 3.12. Windows installed
+  the wheel and passed packaging tests but reset a rejected POST. Drain
+  small denied bodies with a size and time limit before returning 403.
+  Windows verification pending. Include shipping examples in the sdist.
