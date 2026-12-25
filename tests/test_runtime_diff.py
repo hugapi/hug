@@ -125,6 +125,25 @@ class RuntimeDiffTests(unittest.TestCase):
             ["binding_removed", "binding_added"],
         )
 
+    def test_resource_provider_is_opaque_even_when_unchanged(self):
+        snapshot = self.export("""
+import hug
+
+def _connection(request):
+    return "private-marker"
+
+@hug.get("/count", provide={"_database": _connection})
+def count(*, _database) -> int:
+    return 0
+""")
+        report = self.compare(snapshot, snapshot, status=1)
+        self.assertEqual(report, self.compare(snapshot, snapshot, strict=False))
+        (change,) = report["changes"]
+        self.assertEqual(change["kind"], "providers_unknown")
+        self.assertTrue(change["review"])
+        for name in ("_database", "_connection", "private-marker"):
+            self.assertNotIn(name, json.dumps([snapshot, report]))
+
     def test_providers_and_unknowns(self):
         source = """
 import hug
@@ -134,7 +153,8 @@ def report(*, _actor) -> str:
     return "ok"
 """
         before = self.export(source)
-        output = self.compare(before, before, text=True)
+        output = self.compare(before, before, text=True, status=1)
+        self.assertIn("Review provider behavior", output)
         self.assertIn("do not establish equivalent protection", output)
         after = self.export(
             source.replace(

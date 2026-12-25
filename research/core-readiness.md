@@ -23,9 +23,10 @@ cannot establish that files within a mount stayed unchanged.
    The [expense regression](../tests/test_review_diff.py) replaces one
    provider and observes 403 become 200 with identical snapshots.
    [Counts](../docs/runtime-diff.md#review-an-approval-change) cannot
-   distinguish an identity check from a database dependency. Record a
-   reviewable declaration of required access where available and flag
-   incomplete comparisons. Preserve direct denial tests for both the
+   distinguish an identity check from a database dependency. Strict review
+   now flags matching nonzero counts as `providers_unknown`. This leaves
+   the actual decision to reviewers. Record a reviewable declaration of
+   required access where available. Preserve direct denial tests for both the
    original and edited actions. The [UI registration](../python/hug/_registry.py)
    accepts presentation settings only. Demonstrate protected GET and POST
    with a revoked session before promising that capability for standalone

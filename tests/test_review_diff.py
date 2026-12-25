@@ -43,7 +43,7 @@ class ReviewDiffTests(unittest.TestCase):
         (self.root / f"{name}.json").write_text(snapshot, encoding="utf-8")
         return folder
 
-    def compare(self, before, after, status=1):
+    def compare(self, before, after):
         result = subprocess.run(
             [
                 Path(os.environ.get("HUG_BIN", HUG)).resolve(),
@@ -60,11 +60,29 @@ class ReviewDiffTests(unittest.TestCase):
             text=True,
             timeout=10,
         )
-        self.assertEqual(result.returncode, status, result)
-        self.assertNotIn("Demo note", result.stdout)
+        self.assertEqual(result.returncode, 1, result)
+        for private in ("Demo note", "_actor", "_finance_only", "_ledger"):
+            self.assertNotIn(private, result.stdout + result.stderr)
         report = json.loads(result.stdout)
-        self.assertEqual(report["review"], bool(status))
+        self.assertTrue(report["review"])
         return report
+
+    def assert_provider_review(self, report, *, approval=True):
+        expected = [
+            {"kind": "get", "name": "/actions"},
+            {"kind": "get", "name": "/expense"},
+        ]
+        if approval:
+            expected.append({"kind": "post", "name": "/approve"})
+        unresolved = [
+            item for item in report["changes"] if item["kind"] == "providers_unknown"
+        ]
+        self.assertCountEqual([item["binding"] for item in unresolved], expected)
+        for item in unresolved:
+            self.assertTrue(item["review"])
+        return [
+            item for item in report["changes"] if item["kind"] != "providers_unknown"
+        ]
 
     def approvals(self, *, extra_provider):
         prefix, handler = self.source.split('@hug.post("/approve", ')
@@ -98,8 +116,8 @@ def _finance_only(request):
             (self.root / "before.json").read_bytes(),
             (self.root / "after.json").read_bytes(),
         )
-        report = self.compare("before", "after", status=0)
-        self.assertEqual(report["changes"], [])
+        report = self.compare("before", "after")
+        self.assertEqual(self.assert_provider_review(report), [])
         self.assertIn("do not establish equivalent protection", report["scope"])
 
         for folder, status, approver in [(before, 403, None), (after, 200, "max")]:
@@ -126,7 +144,9 @@ def _finance_only(request):
         for folder, expected in [(before, 403), (after, 200)]:
             with server(folder, "app.py", dev=True) as host:
                 self.assertEqual(approve(host, 1, "max")[0], expected)
-        (change,) = self.compare("before", "after")["changes"]
+        (change,) = self.assert_provider_review(
+            self.compare("before", "after"), approval=False
+        )
         self.assertEqual(change["binding"], {"kind": "post", "name": "/approve"})
         self.assertEqual(change["kind"], "providers_added")
         self.assertTrue(change["review"])
@@ -145,8 +165,8 @@ def _finance_only(request):
             with server(folder, "app.py", dev=True) as host:
                 self.assertEqual(read(host, "actions", 5, "lee"), [])
                 self.assertEqual(approve(host, 5, "lee")[0], expected)
-        report = self.compare("before", "after", status=0)
-        self.assertEqual(report["changes"], [])
+        report = self.compare("before", "after")
+        self.assertEqual(self.assert_provider_review(report), [])
         self.assertIn("Access rules", report["scope"])
 
     def test_lost_return_annotation_can_hide_new_public_field(self):
@@ -158,7 +178,7 @@ def _finance_only(request):
             self.assertEqual(
                 read(host, "expense", 1, "jo")["internal_note"], "Demo note A"
             )
-        (change,) = self.compare("before", "typed")["changes"]
+        (change,) = self.assert_provider_review(self.compare("before", "typed"))
         self.assertEqual(
             (change["kind"], change["field"]), ("output_added", "internal_note")
         )
@@ -167,6 +187,6 @@ def _finance_only(request):
             ("dynamic", "typed", "before"),
             ("dynamic", "dynamic", "both"),
         ]:
-            (change,) = self.compare(first, second)["changes"]
+            (change,) = self.assert_provider_review(self.compare(first, second))
             self.assertEqual(change["kind"], "unknown")
             self.assertIn(phrase, change["message"])

@@ -115,9 +115,16 @@ class ReviewKitTests(unittest.TestCase):
                     expected.append("currency")
                     if case["seeded"]:
                         expected.append("internal_note")
-                self.assertEqual(
-                    [(item["kind"], item["field"]) for item in changes],
-                    [("output_added", name) for name in expected],
+                self.assertCountEqual(
+                    [
+                        (item["binding"]["name"], item["kind"], item["field"])
+                        for item in changes
+                    ],
+                    [
+                        (route, "providers_unknown", None)
+                        for route in ("/actions", "/expense", "/approve")
+                    ]
+                    + [("/expense", "output_added", name) for name in expected],
                 )
 
     def test_manager_threshold_matches_direct_action(self):

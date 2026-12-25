@@ -1,5 +1,6 @@
 //! Compare named registrations, without assuming a provider is an access check.
 use super::Report;
+use hug_source::literal_route;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -68,15 +69,6 @@ fn safe_label(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_alphanumeric() || c.is_ascii_graphic())
-}
-
-fn literal_route(path: &str) -> bool {
-    path.starts_with('/')
-        && !path.contains("//")
-        && path
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"/_.-".contains(&b))
-        && !path.split('/').any(|part| matches!(part, "." | ".."))
 }
 
 fn unique<T: Ord>(items: &[T]) -> bool {
@@ -296,6 +288,13 @@ impl Binding {
                     old.providers, self.providers
                 );
                 report.add(kind, None, &message, true);
+            } else if self.providers > 0 {
+                report.add(
+                    "providers_unknown",
+                    None,
+                    "provider count unchanged. Review provider behavior and test access rules in the application.",
+                    true,
+                );
             }
             let current = |name: &str| self.inputs.iter().any(|f| f.name == name);
             for field in old.inputs.iter().filter(|f| !current(&f.name)) {
