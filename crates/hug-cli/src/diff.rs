@@ -57,7 +57,44 @@ fn surfaces(snapshot: &Value) -> Result<BTreeSet<&str>, String> {
     Ok(result)
 }
 
-fn outputs(snapshot: &Value) -> Result<Option<Fields<'_>>, String> {
+type OutputPaths<'a> = BTreeMap<String, &'a str>;
+
+fn collect_output<'a>(
+    fields: &'a Value,
+    prefix: &str,
+    depth: usize,
+    paths: &mut OutputPaths<'a>,
+    budget: &mut usize,
+) -> Result<(), String> {
+    if depth > 8 {
+        return Err(INVALID.into());
+    }
+    for field in fields.as_array().ok_or(INVALID)? {
+        let name = field["name"].as_str().ok_or(INVALID)?;
+        let kind = field["type"].as_str().ok_or(INVALID)?;
+        if !hug_render::public_identifier(name) || paths.len() >= 512 {
+            return Err(INVALID.into());
+        }
+        // Bound the aggregate expanded path size as well as the node count.
+        *budget = budget
+            .checked_sub(prefix.len() + name.len())
+            .ok_or(INVALID)?;
+        let path = format!("{prefix}{name}");
+        if paths.insert(path.clone(), kind).is_some() {
+            return Err(INVALID.into());
+        }
+        match (kind, field.get("fields")) {
+            ("record", Some(children)) => {
+                collect_output(children, &format!("{path}."), depth + 1, paths, budget)?
+            }
+            ("str" | "bool" | "int" | "float" | "datetime", None) => (),
+            _ => return Err(INVALID.into()),
+        }
+    }
+    Ok(())
+}
+
+fn outputs(snapshot: &Value) -> Result<Option<OutputPaths<'_>>, String> {
     let Some(fields) = snapshot.get("output_fields") else {
         return Ok(None);
     };
@@ -72,19 +109,9 @@ fn outputs(snapshot: &Value) -> Result<Option<Fields<'_>>, String> {
     {
         return Err(INVALID.into());
     }
-    let mut result = Fields::new();
-    for field in fields.as_array().ok_or(INVALID)? {
-        let name = field["name"].as_str().ok_or(INVALID)?;
-        if !hug_render::public_identifier(name)
-            || !matches!(
-                field["type"].as_str(),
-                Some("str" | "bool" | "int" | "float" | "datetime")
-            )
-            || result.insert(name, &field["type"]).is_some()
-        {
-            return Err(INVALID.into());
-        }
-    }
+    let mut result = OutputPaths::new();
+    let mut budget = 4 * 1024 * 1024;
+    collect_output(fields, "", 1, &mut result, &mut budget)?;
     Ok(Some(result))
 }
 
@@ -277,7 +304,7 @@ pub fn against(before: &Path, after: &Value, strict: bool, json: bool) -> Result
     }
     match (outputs(&before)?, outputs(after)?) {
         (Some(previous), Some(current)) => {
-            for name in previous.keys().filter(|n| !current.contains_key(**n)) {
+            for name in previous.keys().filter(|n| !current.contains_key(*n)) {
                 report.add(
                     "output_removed",
                     Some(name),
@@ -286,16 +313,19 @@ pub fn against(before: &Path, after: &Value, strict: bool, json: bool) -> Result
                 );
             }
             for (name, kind) in current {
-                match previous.get(name) {
+                match previous.get(&name) {
                     None => report.add(
                         "output_added",
-                        Some(name),
+                        Some(&name),
                         "public output field added, check bindings and column selections",
                         true,
                     ),
-                    Some(old) if *old != kind => {
-                        report.add("output_type", Some(name), "output field type changed", true)
-                    }
+                    Some(old) if *old != kind => report.add(
+                        "output_type",
+                        Some(&name),
+                        "output field type changed",
+                        true,
+                    ),
                     _ => (),
                 }
             }

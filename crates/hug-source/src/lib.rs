@@ -57,6 +57,9 @@ pub struct OutputField {
     pub name: String,
     #[serde(rename = "type")]
     pub kind: String,
+    /// Present only for a public record. An empty array means no public fields.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fields: Option<Vec<OutputField>>,
 }
 
 /// A source fact, not permission to publish or import a callable.

@@ -205,9 +205,17 @@ before approving the change. A storage rename also needs its own migration.
 
 Source snapshots include `output_fields` for an earlier plain local
 dataclass returned directly, in `list[Record]` or in `hug.Page[Record]`.
-This initial subset requires direct imports and simple fields without
-defaults typed as str, bool, int, float or datetime. Private field names
-are omitted. A missing list means the shape was not established. Inspect
+Use direct imports and fields without defaults. Each field can be a
+str, bool, int, float, datetime or another earlier plain local dataclass.
+A nested record has type `record` and a `fields` list. Names beginning
+with `_` are omitted at every level. For example, renaming `_email` to
+`email` on a returned person's contact adds `contact.email` to the
+strict diff. Review who receives that value. Selecting a page's table
+columns and granting access remain separate decisions.
+
+An empty list means no public fields were found. A missing list means
+the shape was not established. This includes forward references, cycles
+and expansions beyond eight levels, 512 fields or the module size budget. Inspect
 trusted registrations separately for narrowed outputs and use response
 tests for dynamic results. An unannotated function can change its output
 without changing its signature.

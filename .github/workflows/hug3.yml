@@ -105,10 +105,14 @@ jobs:
           sudo apt-get install --no-install-recommends -y libegl1 libgl1 libxkbcommon0 libdbus-1-3
       - name: Exercise Qt Widgets without a browser or window server
         if: matrix.python == '3.12'
+        shell: bash
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          python -m pip install --only-binary=:all: --find-links dist "hug[native]==3.0.0a2"
+          # Bind the extra to the one wheel verified by check_wheel.py.
+          wheels=(dist/hug-*.whl)
+          python -m pip install --only-binary=:all: "${wheels[0]}[native]"
+          python -m pip check
           python -IB -c "from PySide6 import QtTest, QtWidgets"
           python -IB -m unittest discover -s tests -p "test_desktop*.py" -v
       - name: Type check SDK consumers against the installed wheel
@@ -137,6 +141,8 @@ jobs:
           cargo +1.100.0 build --locked -p hug-author --examples
           python -IB -m unittest discover -s tests -p 'test_generated_*.py' -v
           python -IB -m unittest discover -s tests -p test_page_management.py -v
+          # The generated board needs both PySide6 and the author fixture.
+          python -IB -m unittest discover -s tests -p test_desktop_page.py -v
       - name: Check installed wheel in Chromium, including offline docs
         env:
           HUG_OPTIONS_FIXTURE: ${{ github.workspace }}/target/debug/examples/options_fixture
@@ -146,3 +152,10 @@ jobs:
           python -m pip install --only-binary=":all:" playwright==1.66.1
           python -m playwright install --with-deps --only-shell chromium
           python -I -m unittest discover -s browser_tests -v
+      - name: Exercise the same board in Qt and Chromium
+        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
+        env:
+          HUG_COEXISTENCE: "1"
+        run: |
+          test -f tests/test_desktop_coexistence.py
+          python -IB -m unittest discover -s tests -p test_desktop_coexistence.py -v

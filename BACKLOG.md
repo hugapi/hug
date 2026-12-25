@@ -11,13 +11,13 @@ Keep isolated build directories and environments for parallel verification.
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
 | Lead | HOPE 326 native CLI and forms | Install protocol 24, run native and web interfaces, verify missing dependencies and handoff |
-| Access | Native page navigation | Visit public pages, preserve drafts, pause hidden tables, keep unselected routes closed |
-| Binding | Input parity | Exercise defaults, choices and nulls across native and web |
-| Performance | Qt packaging | Measure optional extra installation and verify a clean environment |
+| Access | Nested output review | Check record exposure changes in snapshots against runtime and reject malformed evidence |
+| Parity | Shared board | Overlap desktop and browser writes and verify polling, draft retention and public rows |
+| Packaging | Qt CI | Install exact local wheel, exercise optional dependencies and both UIs |
 | hug studio team | Native workspace and browser editor | Share inert widgets, review, save, rollback, run and verify both interfaces |
 
-Next native gates include navigation, site styling, accessible
-desktop navigation, platform packaging, and paired edit-to-run tests. Require
+Next native gates include desktop accessibility on each platform,
+platform packaging, and paired edit-to-run tests. Require
 explicit support before enabling a composition. Keep unsupported pages closed.
 
 [Offline studio pairing](research/studio-pair.md) and

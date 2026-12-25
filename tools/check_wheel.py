@@ -444,6 +444,11 @@ def check(wheel: Path, *, forms: bool = False):
         print(f"Offline install: {(time.perf_counter() - start) * 1000:.1f} ms")
         run(*pip, "check")
         run(python, "-I", ROOT / "tests/test_packaging.py", "-v")
+        # Require both optional interfaces to be absent even if the build
+        # interpreter has them installed. Older upgrade baselines lack this test.
+        extras = ROOT / "tests/test_native_distribution.py"
+        if extras.is_file():
+            run(python, "-I", extras, "--base-only", "-v")
         # The macOS upgrade job also copies this checker into the pinned a1
         # checkout. verify_payload already required an exact version match.
         if not wheel.name.startswith("hug-3.0.0a1-"):

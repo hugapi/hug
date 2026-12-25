@@ -19,6 +19,12 @@ const BASH: &str = r#"_hug_complete() {
         previous=${COMP_WORDS[COMP_CWORD-1]}
         if [[ $current == --*=* ]]; then
             request=${current%%=*}=
+            # macOS Bash 3.2 can keep the assignment in COMP_WORDS
+            # while Readline replaces only the part after '='.
+            if [[ $COMP_WORDBREAKS == *"="* ]]; then
+                strip=$request
+                current=${current#*=}
+            fi
         elif [[ $previous == = && ${COMP_WORDS[COMP_CWORD-2]} == --* && ${COMP_WORDS[COMP_CWORD-2]} != *=* ]]; then
             strip=${COMP_WORDS[COMP_CWORD-2]}=
         elif [[ $previous == --* && $previous != *=* && $current != -* ]]; then
