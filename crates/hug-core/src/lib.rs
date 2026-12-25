@@ -3,6 +3,7 @@
 pub const PROTOCOL_TAG: &str = concat!(env!("CARGO_PKG_VERSION"), "+protocol.17");
 
 mod records;
+pub mod route;
 mod temporal;
 pub const MAX_ITEMS: usize = 128;
 

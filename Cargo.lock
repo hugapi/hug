@@ -428,6 +428,7 @@ dependencies = [
  "hug-launch",
  "hug-reload",
  "hug-render",
+ "percent-encoding",
  "pyo3",
  "rustix",
  "serde",
@@ -463,6 +464,7 @@ name = "hug-source"
 version = "3.0.0-alpha.2"
 dependencies = [
  "encoding_rs",
+ "hug-core",
  "icu_properties",
  "pep440_rs",
  "pep508_rs",
