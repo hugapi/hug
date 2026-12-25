@@ -52,6 +52,25 @@ actions and the write use this decision. Approval starts a SQLite write
 transaction before reading the current expense. If two people race, the
 second reviewer sees the committed decision and cannot overwrite it.
 
+## How much can one account submit?
+
+An account's pending and approved expenses together can total at most
+**9,223,372,036,854,775,807 cents** in this ledger. This keeps both totals
+within the signed 64-bit integer range even if every pending expense is
+approved. Approval moves money between the two totals and frees no space.
+Each submitter has a separate limit, including teammates.
+
+`submit` takes a SQLite write lock before checking the combined amount
+and holds it through the insert. If two commands try to use the last cent,
+only one succeeds. The example reads the account's expenses each time and
+adds them as Python integers. This keeps the arithmetic exact even when
+reading older ledgers, at the cost of a scan for each submission.
+
+If an older ledger already exceeds the limit, `totals` and `submit` for
+that account report the problem and leave the file unchanged. Review the
+records with `recent` and `recent --before ID`. Preserve a copy of the
+original ledger before starting a fresh demo in a separate directory.
+
 ## Demo boundaries
 
 - The operator controls the process environment. Anyone who can set it

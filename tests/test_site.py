@@ -3,6 +3,7 @@
 import html
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -63,28 +64,51 @@ class SiteTests(unittest.TestCase):
             "hug start examples/timer/timer.py --origin https://localhost:8443", article
         )
 
-    def test_first_steps_from_rendered_code(self):
-        guide = self.site / "docs/1.-first-steps/index.html"
-        source = re.search(
-            r'<code class="language-python">(.*?)</code>',
-            guide.read_text(encoding="utf-8"),
+    def code(self, guide, language="python"):
+        page = self.site / "docs" / guide / "index.html"
+        blocks = re.findall(
+            rf'<code class="language-{language}">(.*?)</code>',
+            page.read_text(encoding="utf-8"),
             re.DOTALL,
         )
-        self.assertIsNotNone(source)
+        return [html.unescape(block) for block in blocks]
+
+    def run_example(self, source, arguments):
         project = self.root / "empty project"
-        project.mkdir()
-        (project / "file.py").write_text(html.unescape(source[1]), encoding="utf-8")
-        for args, expected in [([], "12.5"), (["--international"], "45.0")]:
-            result = subprocess.run(
-                [HUG, "run", "calculate_shipping", "10", *args],
-                cwd=project,
-                env=dict(os.environ, HUG_PYTHON=sys.executable),
-                text=True,
-                capture_output=True,
-                timeout=15,
-                check=True,
-            )
-            self.assertEqual(result.stdout.strip(), expected)
+        project.mkdir(exist_ok=True)
+        (project / "file.py").write_text(source, encoding="utf-8")
+        return subprocess.check_output(
+            [HUG, "run", *shlex.split(arguments)],
+            cwd=project,
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
+            text=True,
+            timeout=15,
+        ).strip()
+
+    def test_first_steps_from_rendered_code(self):
+        first, express = self.code("1.-first-steps")
+        quote = "calculate_shipping 10"
+        self.assertEqual(self.run_example(first, quote), "12.5")
+        international = quote + " --international"
+        self.assertEqual(self.run_example(first, international), "45.0")
+        self.assertEqual(self.run_example(express, international), "45.0")
+        self.assertEqual(
+            self.run_example(express, international + " --speed express"), "53.0"
+        )
+
+    def test_typed_guide_defaults_from_rendered_code(self):
+        for name, arguments, expected in [
+            ("enums", "quote", "350"),
+            ("enums", "quote --speed next-day", "950"),
+            ("nullable", "quote --discount 0", "950"),
+            ("nullable", "quote --discount 0 --null-gift-wrap", "Check gift wrap"),
+            ("temporal", "pickup 2028-02-29", "2028-02-29T09:30:00.000"),
+            ("temporal", "pickup 2028-02-29 --at 14:15", "2028-02-29T14:15:00.000"),
+        ]:
+            with self.subTest(name=name, arguments=arguments):
+                self.assertEqual(
+                    self.run_example(self.code(name)[0], arguments), expected
+                )
 
     def test_diagnoses_damaged_exports(self):
         home = self.site / "index.html"

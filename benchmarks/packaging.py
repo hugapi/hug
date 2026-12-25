@@ -29,7 +29,7 @@ def size(root):
     )
 
 
-def trial(folder, release, cache, work):
+def trial(folder, release, cache, work, *, run_first):
     """One new venv and a single pip request, even for the two-wheel case."""
     directory = work / "clean venv"
     venv.EnvBuilder(with_pip=False).create(directory)
@@ -63,7 +63,9 @@ def trial(folder, release, cache, work):
         "--cache-dir",
         cache,
     )
+    (work / "file.py").write_bytes((ROOT / "examples/shipping/file.py").read_bytes())
     initial = size(directory)
+    cache_before = size(cache)
     install, _ = run(
         *pip,
         "install",
@@ -73,12 +75,33 @@ def trial(folder, release, cache, work):
         folder,
         f"hug=={release}",
     )
+    cache_after = size(cache)
     installed = size(directory) - initial
-    help_time, help_text = run(hug, "--help")
-    (work / "file.py").write_bytes((ROOT / "examples/shipping/file.py").read_bytes())
-    launch, result = run(hug, "run", "calculate_shipping", "10")
+    commands = {"help": ("--help",), "run": ("run", "calculate_shipping", "10")}
+    order = ("run", "help") if run_first else ("help", "run")
+    measurements = {key: run(hug, *commands[key]) for key in order}
+    help_time, help_text = measurements["help"]
+    launch, result = measurements["run"]
     if "usage" not in help_text.lower() or result.strip() != "12.5":
         raise RuntimeError("Installed Hug failed its launch checks.")
+
+    # Keep all verification processes outside the launch measurements.
+    _, cli = run(hug, "--version")
+    _, identity = run(
+        python,
+        "-I",
+        "-c",
+        "import json; from hug import _native, _worker; "
+        "print(json.dumps([_worker._VERSION, _native.version(), "
+        "_worker._PROTOCOL, _native.PROTOCOL]))",
+    )
+    adapter, native, protocol, extension_protocol = json.loads(identity)
+    if (
+        cli.strip() != f"hug {adapter}"
+        or adapter != native
+        or protocol != extension_protocol
+    ):
+        raise RuntimeError("The installed CLI, adapter and extension disagree.")
 
     run(*pip, "check")
     split = folder.name == "split"
@@ -111,9 +134,13 @@ def trial(folder, release, cache, work):
     return {
         "installed_bytes": installed,
         "install_ms": install,
+        "first_command": order[0],
         "help_ms": help_time,
         "run_ms": launch,
-        "pip_cache_bytes": size(cache),
+        "pip_cache_bytes_before": cache_before,
+        "pip_cache_bytes": cache_after,
+        "native_version": native,
+        "protocol": protocol,
         "cli_after_uninstall_hug": retained,
     }
 
@@ -137,13 +164,22 @@ def benchmark(work, rounds):
         layout["trials"] = {"empty": [], "reused": []}
 
     for index in range(rounds):
+        # Each block of four rounds balances layout order and first command.
         order = ("combined", "split") if index % 2 == 0 else ("split", "combined")
         for name in order:
             cache = work / f"cache-{index}-{name}"
             cache.mkdir()
             for samples in layouts[name]["trials"].values():
                 with tempfile.TemporaryDirectory(prefix="hug trial ", dir=work) as tmp:
-                    samples.append(trial(work / name, release, cache, Path(tmp)))
+                    samples.append(
+                        trial(
+                            work / name,
+                            release,
+                            cache,
+                            Path(tmp),
+                            run_first=index % 4 in (1, 2),
+                        )
+                    )
     for layout in layouts.values():
         layout["medians"] = {
             state: {
@@ -167,7 +203,7 @@ def benchmark(work, rounds):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--rounds", type=int, default=4)
     args = parser.parse_args()
     if args.rounds < 1:
         parser.error("Use at least one round.")

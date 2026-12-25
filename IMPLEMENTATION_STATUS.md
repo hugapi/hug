@@ -680,3 +680,15 @@ All gates are open. No deferrals have been approved.
 - M3/318. tests/test_table_checks.py and tests/test_checks.py cover
   table options and adjacent imports. See docs/table-checks.md for
   evidence limits. Editor buffers never search disk for sibling modules.
+- M5/313. Layout inspection now includes read-only reset and focus
+  targets. Board tests retain original spans and reject invalid or
+  private fields. [Editor integration](docs/designer.md) records
+  the inspection contract. The optional editor is developed separately.
+- M6/316. [HTTP shutdown](docs/drain.md) bounds connection drain after
+  a stop signal. tests/test_drain.py covers partial uploads, stalled
+  readers, admitted writes and nested cleanup. This does not bound
+  arbitrary Python work or guarantee completion on forced termination.
+- M7/314. [Offline installation](docs/installation.md) covers the base
+  wheel and optional dependencies. Runtime checks identify missing
+  template support without repeating application exceptions. Site
+  tests execute the rendered shipping change and typed examples.

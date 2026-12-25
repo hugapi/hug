@@ -4,6 +4,7 @@ mod assets;
 mod cancel;
 #[cfg(unix)]
 mod control;
+mod drain;
 mod fields;
 pub(crate) use cancel::cancelled;
 #[cfg(unix)]
@@ -483,13 +484,16 @@ pub fn listen(
                         request
                     })
                     .service(router);
-                axum::serve(listener, measured.into_make_service())
-                    .with_graceful_shutdown(stop)
-                    .await
+                drain::serve(stop, |closed| {
+                    axum::serve(listener, measured.into_make_service())
+                        .with_graceful_shutdown(closed)
+                })
+                .await
             } else {
-                axum::serve(listener, router)
-                    .with_graceful_shutdown(stop)
-                    .await
+                drain::serve(stop, |closed| {
+                    axum::serve(listener, router).with_graceful_shutdown(closed)
+                })
+                .await
             }
         })
 }

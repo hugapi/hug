@@ -78,9 +78,9 @@ permissions. Review form defaults for sensitive values.
 - Use one worker. Sessions are held in memory. Reload a form after a
   restart. Persist important writes independently and verify them before
   retrying after a lost response. Restrict log access, including proxy
-  logs and Python output. A blocked callback, incomplete request or
-  stalled response reader may delay graceful shutdown. Set proxy
-  timeouts in both directions. Wait for process exit before
+  logs and Python output. Set proxy timeouts in both directions. During
+  [shutdown](drain.md), HTTP connections have one second to finish.
+  Python cleanup can take longer. Wait for process exit before
   starting a replacement. Socket disappearance alone is insufficient.
 
 This exercise has no provider account, public service or deployment timing.

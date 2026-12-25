@@ -66,9 +66,10 @@ fails configuration.
 
 ## Add a keyboard check
 
-Install the browser extra from the checkout with
-`python -m pip install '.[browser]'` and install Chromium with
-`python -m playwright install chromium`. Add this case to the array.
+Install the [browser extra](installation.md) in the same environment
+as the Hug wheel. Make sure Chromium is installed for Playwright.
+Back in `examples/shipping`, append this case to the fixture's
+`cases` array, with a comma after the preceding case.
 
 ```json
 {

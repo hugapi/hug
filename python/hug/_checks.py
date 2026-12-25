@@ -9,6 +9,7 @@ from . import _native
 from ._projection import planning
 from ._registry import bindings
 from ._signatures import signature as resolved_signature
+from ._templates import _TemplateDependencyError
 
 SCOPE = (
     "Runtime check of registered bindings. Import can execute code. "
@@ -82,7 +83,11 @@ def _validate(path, load, handler):
                 )
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - isolate application failures
             # User exceptions and annotation evaluation can contain secrets.
-            if entry.provide and isinstance(exc, TypeError):
+            reason = f"Cannot compile {entry.kind} registration ({type(exc).__name__})."
+            if entry.template and isinstance(exc, _TemplateDependencyError):
+                reason = "The template renderer could not import Jinja2."
+                advice = "Install the hug[templates] extra in the selected Python environment and check the Jinja2 installation."
+            elif entry.provide and isinstance(exc, TypeError):
                 advice = "Bind each provider to a private parameter and accept one request. Use async providers last on async JSON routes."
             else:
                 advice = "Check parameter types, private bindings, defaults and generated flags."
@@ -90,7 +95,7 @@ def _validate(path, load, handler):
                 path,
                 entry.line,
                 "HUG-PLAN-001",
-                f"Cannot compile {entry.kind} registration ({type(exc).__name__}).",
+                reason,
                 advice,
             )
 

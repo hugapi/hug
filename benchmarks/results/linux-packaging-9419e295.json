@@ -1,0 +1,281 @@
+{
+  "python": "3.12.16 (main, Oct 29 2026, 00:00:00) [GCC 16.2.1 20260819 (Red Hat 16.2.1-2)]",
+  "platform": "Linux-7.3.8-300.fc45.x86_64-x86_64-with-glibc2.44",
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09) (Fedora 1.100.0-1.fc45)",
+  "tools": {
+    "pip": "26.3.1",
+    "build": "1.6.1",
+    "setuptools": "84.2.1",
+    "setuptools-rust": "1.14.0"
+  },
+  "rounds": 4,
+  "layouts": {
+    "combined": {
+      "hug-3.0.0a2-cp311-abi3-linux_x86_64.whl": {
+        "bytes": 5181198,
+        "unpacked_bytes": 13446949,
+        "native_payload": {
+          "hug/_native.abi3.so": 4360608,
+          "hug-3.0.0a2.data/scripts/hug": 8940600
+        },
+        "sha256": "3ac9fd8e35fae3ad40a640ba14975007b07d1c220461bd556e384529c7a22699"
+      },
+      "offline_install_seconds": 0.40366581999114715,
+      "estimated_shared_text_bytes": 459729,
+      "staging_and_build_seconds": 35.82726500800345,
+      "trials": {
+        "empty": [
+          {
+            "installed_bytes": 13633415,
+            "install_ms": 411.161894,
+            "first_command": "help",
+            "help_ms": 1.354841,
+            "run_ms": 40.024389,
+            "pip_cache_bytes_before": 0,
+            "pip_cache_bytes": 0,
+            "native_version": "3.0.0-alpha.2",
+            "protocol": "12",
+            "cli_after_uninstall_hug": false
+          },
+          {
+            "installed_bytes": 13633415,
+            "install_ms": 554.482158,
+            "first_command": "run",
+            "help_ms": 1.599796,
+            "run_ms": 47.2413,
+            "pip_cache_bytes_before": 0,
+            "pip_cache_bytes": 0,
+            "native_version": "3.0.0-alpha.2",
+            "protocol": "12",
+            "cli_after_uninstall_hug": false
+          },
+          {
+            "installed_bytes": 13633415,
+            "install_ms": 487.550528,
+            "first_command": "run",
+            "help_ms": 1.532298,
+            "run_ms": 39.735395,
+            "pip_cache_bytes_before": 0,
+            "pip_cache_bytes": 0,
+            "native_version": "3.0.0-alpha.2",
+            "protocol": "12",
+            "cli_after_uninstall_hug": false
+          },
+          {
+            "installed_bytes": 13633415,
+            "install_ms": 385.477467,
+            "first_command": "help",
+            "help_ms": 1.401001,
+            "run_ms": 40.596627,
+            "pip_cache_bytes_before": 0,
+            "pip_cache_bytes": 0,
+            "native_version": "3.0.0-alpha.2",
+            "protocol": "12",
+            "cli_after_uninstall_hug": false
+          }
+        ],
+        "reused": [
+          {
+            "installed_bytes": 13633415,
+            "install_ms": 378.645609,
+            "first_command": "help",
+            "help_ms": 1.280163,
+            "run_ms": 36.186399,
+            "pip_cache_bytes_before": 0,
+            "pip_cache_bytes": 0,
+            "native_version": "3.0.0-alpha.2",
+            "protocol": "12",
+            "cli_after_uninstall_hug": false
+          },
+          {
+            "installed_bytes": 13633415,
+            "install_ms": 458.654178,
+            "first_command": "run",
+            "help_ms": 1.214905,
+            "run_ms": 37.296216,
+            "pip_cache_bytes_before": 0,
+            "pip_cache_bytes": 0,
+            "native_version": "3.0.0-alpha.2",
+            "protocol": "12",
+            "cli_after_uninstall_hug": false
+          },
+          {
+            "installed_bytes": 13633415,
+            "install_ms": 419.219617,
+            "first_command": "run",
+            "help_ms": 0.98681,
+            "run_ms": 33.513104,
+            "pip_cache_bytes_before": 0,
+            "pip_cache_bytes": 0,
+            "native_version": "3.0.0-alpha.2",
+            "protocol": "12",
+            "cli_after_uninstall_hug": false
+          },
+          {
+            "installed_bytes": 13633415,
+            "install_ms": 379.343425,
+            "first_command": "help",
+            "help_ms": 1.272354,
+            "run_ms": 36.074661,
+            "pip_cache_bytes_before": 0,
+            "pip_cache_bytes": 0,
+            "native_version": "3.0.0-alpha.2",
+            "protocol": "12",
+            "cli_after_uninstall_hug": false
+          }
+        ]
+      },
+      "medians": {
+        "empty": {
+          "installed_bytes": 13633415.0,
+          "install_ms": 449.35621100000003,
+          "help_ms": 1.4666495,
+          "run_ms": 40.310508
+        },
+        "reused": {
+          "installed_bytes": 13633415.0,
+          "install_ms": 399.281521,
+          "help_ms": 1.2436295,
+          "run_ms": 36.13053
+        }
+      }
+    },
+    "split": {
+      "hug-3.0.0a2-cp311-abi3-linux_x86_64.whl": {
+        "bytes": 1675424,
+        "unpacked_bytes": 4506300,
+        "native_payload": {
+          "hug/_native.abi3.so": 4360608
+        },
+        "sha256": "d134eb46069131869b25807b549b1d07aa802b77bb153663f5dd1002183da029"
+      },
+      "hug_native_cli-3.0.0a2-cp312-cp312-linux_x86_64.whl": {
+        "bytes": 3507730,
+        "unpacked_bytes": 8942419,
+        "native_payload": {
+          "hug_native_cli-3.0.0a2.data/scripts/hug": 8940600
+        },
+        "sha256": "0bcdfec9613d06a5c7e60631a8a2c4fe868296e55c5fcd0e65ad5d54b6795ceb"
+      },
+      "offline_install_seconds": 0.41369432100327685,
+      "estimated_shared_text_bytes": 459729,
+      "staging_and_build_seconds": 35.90211569398525,
+      "trials": {
+        "empty": [
+          {
+            "installed_bytes": 13635280,
+            "install_ms": 346.892528,
+            "first_command": "help",
+            "help_ms": 1.662256,
+            "run_ms": 31.261521,
+            "pip_cache_bytes_before": 0,
+            "pip_cache_bytes": 0,
+            "native_version": "3.0.0-alpha.2",
+            "protocol": "12",
+            "cli_after_uninstall_hug": true
+          },
+          {
+            "installed_bytes": 13635280,
+            "install_ms": 356.981409,
+            "first_command": "run",
+            "help_ms": 1.42342,
+            "run_ms": 37.548661,
+            "pip_cache_bytes_before": 0,
+            "pip_cache_bytes": 0,
+            "native_version": "3.0.0-alpha.2",
+            "protocol": "12",
+            "cli_after_uninstall_hug": true
+          },
+          {
+            "installed_bytes": 13635280,
+            "install_ms": 513.613498,
+            "first_command": "run",
+            "help_ms": 1.312052,
+            "run_ms": 39.337074,
+            "pip_cache_bytes_before": 0,
+            "pip_cache_bytes": 0,
+            "native_version": "3.0.0-alpha.2",
+            "protocol": "12",
+            "cli_after_uninstall_hug": true
+          },
+          {
+            "installed_bytes": 13635280,
+            "install_ms": 408.865611,
+            "first_command": "help",
+            "help_ms": 2.185034,
+            "run_ms": 34.750349,
+            "pip_cache_bytes_before": 0,
+            "pip_cache_bytes": 0,
+            "native_version": "3.0.0-alpha.2",
+            "protocol": "12",
+            "cli_after_uninstall_hug": true
+          }
+        ],
+        "reused": [
+          {
+            "installed_bytes": 13635280,
+            "install_ms": 380.852504,
+            "first_command": "help",
+            "help_ms": 2.062537,
+            "run_ms": 31.936737,
+            "pip_cache_bytes_before": 0,
+            "pip_cache_bytes": 0,
+            "native_version": "3.0.0-alpha.2",
+            "protocol": "12",
+            "cli_after_uninstall_hug": true
+          },
+          {
+            "installed_bytes": 13635280,
+            "install_ms": 454.349168,
+            "first_command": "run",
+            "help_ms": 1.729964,
+            "run_ms": 39.881442,
+            "pip_cache_bytes_before": 0,
+            "pip_cache_bytes": 0,
+            "native_version": "3.0.0-alpha.2",
+            "protocol": "12",
+            "cli_after_uninstall_hug": true
+          },
+          {
+            "installed_bytes": 13635280,
+            "install_ms": 377.181689,
+            "first_command": "run",
+            "help_ms": 1.261724,
+            "run_ms": 39.315423,
+            "pip_cache_bytes_before": 0,
+            "pip_cache_bytes": 0,
+            "native_version": "3.0.0-alpha.2",
+            "protocol": "12",
+            "cli_after_uninstall_hug": true
+          },
+          {
+            "installed_bytes": 13635280,
+            "install_ms": 401.581613,
+            "first_command": "help",
+            "help_ms": 1.591237,
+            "run_ms": 37.358885,
+            "pip_cache_bytes_before": 0,
+            "pip_cache_bytes": 0,
+            "native_version": "3.0.0-alpha.2",
+            "protocol": "12",
+            "cli_after_uninstall_hug": true
+          }
+        ]
+      },
+      "medians": {
+        "empty": {
+          "installed_bytes": 13635280.0,
+          "install_ms": 382.92350999999996,
+          "help_ms": 1.542838,
+          "run_ms": 36.149505000000005
+        },
+        "reused": {
+          "installed_bytes": 13635280.0,
+          "install_ms": 391.2170585,
+          "help_ms": 1.6606005000000001,
+          "run_ms": 38.337154
+        }
+      }
+    }
+  }
+}

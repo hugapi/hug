@@ -35,6 +35,8 @@ class BoardTests(DevServerTests):
             java_script_enabled=scripts, viewport={"width": width, "height": 840}
         )
         page.goto(self.url)
+        expect(page.locator("main > header, main svg")).to_have_count(0)
+        self.assertNotIn(" · hug", page.title())
         expect(page.get_by_role("heading", name="Post board")).to_be_visible()
         return page
 

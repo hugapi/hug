@@ -15,14 +15,13 @@ pub fn page(title: &str, action: &str, _token: &str, body: &str, nonce: &str) ->
     let forms = include_str!("form.css");
     let layout = include_str!("components.css");
     let enhance = include_str!("components.js");
-    let illustration = include_str!("masthead.svg");
     format!(
         r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title} · hug</title>
+<title>{title}</title>
 <style nonce="{nonce}">{forms}{layout}</style></head>
-<body class="hug composed"><main><header>{illustration}</header>
+<body class="hug composed"><main>
 <p class="announce" role="status"></p>{body}</main>
 <script nonce="{nonce}">{enhance}</script></body></html>"#
     )

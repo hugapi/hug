@@ -6,6 +6,8 @@ local rate table once and clears the in-memory data when the worker stops.
 
 ```python
 import json
+from pathlib import Path
+
 import hug
 
 
@@ -14,7 +16,7 @@ rates = {}
 
 @hug.lifespan
 def load_rates():
-    with open("rates.json", encoding="utf-8") as source:
+    with Path(__file__).with_name("rates.json").open(encoding="utf-8") as source:
         rates.update(json.load(source))
     try:
         yield
@@ -57,6 +59,7 @@ tracks local Python imports and ignores JSON data. Treat shared data as read-onl
   enter application lifespans. Keep ordinary Python calls independent
   of the server, passing explicit arguments when needed.
 
-A crash or a forced stop can interrupt cleanup. The development supervisor
-waits up to two seconds for an old worker to drain on reload. Use durable
+A crash or a forced stop can interrupt cleanup. On reload, the development
+supervisor gives the old worker two seconds in total, including the
+[one-second window for HTTP connections to finish](drain.md). Use durable
 storage for changes that must survive an interruption.

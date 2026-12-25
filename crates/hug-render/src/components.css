@@ -1,9 +1,6 @@
-.hug.composed { align-items: start; }
+.hug.composed { align-content: start; }
 .composed main { width: min(100%, 48rem); padding: var(--hug-space); }
 .composed main:has(.row) { width: min(100%, 70rem); }
-.composed header { padding: 0; margin-top: calc(-1 * var(--hug-space)); }
-.composed header svg { max-height: 9rem; background: #d9f1e7; }
-.composed h1 { margin-block: 1.25rem 0; }
 .composed :is(h2, h3, h4, h5, h6) { margin: 0; line-height: 1.25; }
 .composed h2 { font-size: 1.45rem; letter-spacing: -.025em; }
 .composed h3 { font-size: 1.25rem; }
@@ -25,13 +22,13 @@
   .composed .destructive button { border: 3px double ButtonText; filter: none; }
   .composed .destructive button:focus-visible { outline-color: Highlight; }
 }
-.composed .reader { display: grid; gap: .85rem; padding-top: 1.4rem; border-top: 1px solid #ccded6; }
+.composed .reader { display: grid; gap: .85rem; padding-top: 1.4rem; border-top: 1px solid #d2e1ef; }
 .composed .reader h2 { font-size: 1.3rem; letter-spacing: -.025em; }
-.composed .scroll { overflow-x: auto; border-radius: .75rem; border: 1px solid #d3e2dc; }
+.composed .scroll { overflow-x: auto; border-radius: .75rem; border: 1px solid #d2e1ef; }
 .composed table { border-collapse: collapse; width: 100%; text-align: left; }
 .composed :is(th, td) { padding: .9rem 1rem; min-width: 8rem; vertical-align: top; white-space: pre-wrap; }
-.composed th { background: #eef6f2; color: var(--hug-muted); font-size: .9rem; }
-.composed tr + tr td { border-top: 1px solid #d3e2dc; }
+.composed th { background: #eff6fd; color: var(--hug-muted); font-size: .9rem; }
+.composed tr + tr td { border-top: 1px solid #d2e1ef; }
 .composed nav { display: flex; gap: 1.25rem; flex-wrap: wrap; }
 .composed nav a { padding-block: .65rem; color: var(--hug-accent); font-weight: 625; }
 .composed nav a:first-child { margin-right: auto; }

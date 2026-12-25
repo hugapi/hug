@@ -5,11 +5,15 @@ from pathlib import Path
 from ._projection import compile_result
 
 
+class _TemplateDependencyError(ValueError):
+    """The optional template engine could not be imported."""
+
+
 def renderer(module, name, function, annotation, await_result):
     try:
         from jinja2 import BaseLoader, Environment, StrictUndefined, TemplateNotFound
     except ImportError:
-        raise ValueError(
+        raise _TemplateDependencyError(
             "Install the hug[templates] extra to render templates."
         ) from None
     import inspect

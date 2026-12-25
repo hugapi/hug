@@ -27,6 +27,8 @@ hug ui --preview calculate_shipping
 Inspection shows whether each setting comes from the source filename's
 TOML companion or Hug's defaults. Add `--json` for structured output.
 Preview fills the controls with example values. You can edit these locally.
+For example, the sample for a checkbox is unchecked even when the Python
+default is `True`. Use a live form on trusted code to check real defaults.
 The button is disabled and pressing Enter never submits. The result is
 illustrative. Hug reads the source and TOML without importing the module
 or evaluating Python defaults. If a control needs runtime information,
@@ -69,8 +71,10 @@ Python calls, command options and the HTTP schema keep their own definitions.
 For working examples, see `research/authoring` in the checkout. The
 fixtures cover delivery options, spreadsheet text and the board's
 standalone composer. They change labels, hints and order. The spreadsheet
-editor height stays in its Python annotation. A visual editor is still
-under development as an optional GuiBuilder integration.
+editor height stays in its Python annotation. The optional
+[GuiBuilder launcher](designer.md) can open a separately installed editor.
+An authored [page layout](page-preview.md) has a different preview that
+shows labels without editable inputs.
 
 ## Give a registered form its own title and button
 
