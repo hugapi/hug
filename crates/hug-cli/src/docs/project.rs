@@ -1,0 +1,283 @@
+//! Collect only approved guides, references and configuration.
+use super::{escape, Page};
+use hug_source::{discover, discover_file, Symbol};
+use serde::Deserialize;
+use std::{fmt::Write, fs, path::Path};
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct Config {
+    pub title: Option<String>,
+    pub guides: Option<String>,
+    pub modules: Option<Vec<String>>,
+}
+
+pub(super) fn safe_path(path: &str) -> bool {
+    path.split('/').all(|part| {
+        !part.is_empty()
+            && !part.starts_with('.')
+            && !part.ends_with([' ', '.'])
+            && part
+                .chars()
+                .all(|c| c.is_alphanumeric() || " ._-".contains(c))
+    })
+}
+
+// Never follow symlinks, including an intermediate directory in a configured path.
+pub(super) fn present(root: &Path, relative: &str) -> Result<bool, String> {
+    if !safe_path(relative) {
+        return Err(format!("Invalid project path {relative:?}"));
+    }
+    let mut path = root.to_owned();
+    for part in relative.split('/') {
+        path.push(part);
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(format!("{relative}: {e}")),
+            Ok(m) if m.is_symlink() => return Ok(false),
+            Ok(_) => {}
+        }
+    }
+    Ok(true)
+}
+
+fn read(root: &Path, file: &str) -> Result<String, String> {
+    fs::read_to_string(root.join(file)).map_err(|e| format!("{file}: {e}"))
+}
+
+pub(super) fn config(root: &Path) -> Result<Config, String> {
+    if !present(root, "pyproject.toml")? {
+        return Ok(Config::default());
+    }
+    let table: toml::Table = toml::from_str(&read(root, "pyproject.toml")?)
+        .map_err(|_| "Invalid TOML in pyproject.toml")?;
+    let settings = table
+        .get("tool")
+        .and_then(|v| v.get("hug"))
+        .and_then(|v| v.get("docs"));
+    match settings {
+        None => Ok(Config::default()),
+        Some(v) => v.clone().try_into().map_err(|_| {
+            "Invalid [tool.hug.docs]. Use title and guides strings and a modules array of dotted names.".into()
+        }),
+    }
+}
+
+fn numbered(name: &str) -> (u64, &str) {
+    let suffix = name.trim_start_matches(|c: char| c.is_ascii_digit());
+    if suffix.starts_with(['.', '-', '_', ' ']) {
+        if let Ok(n) = name[..name.len() - suffix.len()].parse() {
+            return (n, suffix.trim_start_matches(['.', '-', '_', ' ']));
+        }
+    }
+    (u64::MAX, name)
+}
+fn label(name: &str) -> String {
+    let clean = numbered(name).1.replace(['-', '_'], " ");
+    let mut chars = clean.chars();
+    chars.next().map_or_else(
+        || name.to_owned(),
+        |first| format!("{}{}", first.to_uppercase(), chars.as_str()),
+    )
+}
+
+fn guides(
+    root: &Path,
+    dir: &str,
+    groups: &mut Vec<String>,
+    pages: &mut Vec<Page>,
+) -> Result<(), String> {
+    let mut names = fs::read_dir(root.join(dir))
+        .and_then(|entries| {
+            entries
+                .map(|e| e.map(|e| e.file_name()))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .map_err(|e| format!("{dir}: {e}"))?;
+    names.sort_by_cached_key(|n| (numbered(&n.to_string_lossy()).0, n.clone()));
+    for entry in names {
+        let name = entry.to_str().ok_or("Guide path must be UTF-8")?;
+        if name.starts_with('.')
+            || matches!(
+                name,
+                "dist" | "build" | "node_modules" | "__pycache__" | "_hug"
+            )
+        {
+            continue;
+        }
+        let path = format!("{dir}/{name}");
+        let metadata = root
+            .join(&path)
+            .symlink_metadata()
+            .map_err(|e| format!("{path}: {e}"))?;
+        if metadata.is_dir() {
+            if root.join(&path).join("pyvenv.cfg").exists() {
+                continue;
+            }
+            groups.push(label(name));
+            guides(root, &path, groups, pages)?;
+            groups.pop();
+        } else if metadata.is_file() && name.ends_with(".md") {
+            if !safe_path(&path) {
+                return Err(format!("Unsupported guide name {path:?}"));
+            }
+            pages.push(Page {
+                title: label(&name[..name.len() - 3]),
+                output: format!("{}/index.html", &path[..path.len() - 3]),
+                markdown: read(root, &path)?,
+                source: path,
+                groups: groups.clone(),
+                reference: String::new(),
+                keywords: String::new(),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn symbols(root: &Path, config: &Config) -> Result<Vec<Symbol>, String> {
+    let Some(modules) = &config.modules else {
+        return discover(root);
+    };
+    let mut result = vec![];
+    for module in modules {
+        if module.contains('/') {
+            return Err(format!("Use a dotted module name instead of {module:?}"));
+        }
+        let base = module.replace('.', "/");
+        if !safe_path(&base) {
+            return Err(format!("Invalid local module {module:?}"));
+        }
+        let mut found = false;
+        for file in [format!("{base}.py"), format!("{base}/__init__.py")] {
+            if present(root, &file)? {
+                result.extend(discover_file(root, Path::new(&file))?);
+                found = true;
+            }
+        }
+        if !found {
+            return Err(format!(
+                "pyproject.toml: cannot find local module {module:?}"
+            ));
+        }
+    }
+    Ok(result)
+}
+
+// Dedent Python's conventional docstring indentation, preserving code blocks.
+fn docstring(raw: &str) -> String {
+    let mut lines = raw.lines();
+    let first = lines.next().unwrap_or("").trim();
+    let margin = lines
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.len() - s.trim_start_matches([' ', '\t']).len())
+        .min()
+        .unwrap_or(0);
+    let mut text = first.to_owned();
+    for line in lines {
+        text.push('\n');
+        text.push_str(line.get(margin..).unwrap_or(""));
+    }
+    text
+}
+
+fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
+    let path = s
+        .path
+        .strip_prefix(root)
+        .map_err(|_| "Function outside project")?
+        .to_str()
+        .ok_or("Reference paths must be UTF-8")?
+        .replace(std::path::MAIN_SEPARATOR, "/");
+    if !safe_path(&path) {
+        return Err(format!("Unsupported module path {path:?}"));
+    }
+    let module = path
+        .strip_suffix("/__init__.py")
+        .or_else(|| path.strip_suffix(".py"))
+        .unwrap();
+    let output = format!("reference/{module}/{}/index.html", s.name);
+    let mut html = String::new();
+    let mut keywords = format!("{}{}", s.name, s.signature);
+    write!(
+        html,
+        "<h2>Source signature</h2><pre><code>{}</code></pre>",
+        escape(&keywords)
+    )
+    .unwrap();
+    let mut target = format!("{path}:{}", s.name);
+    if target.contains(' ') {
+        target = format!("\"{target}\"");
+    }
+    write!(
+        html,
+        "<h2>Inferred usage</h2><p>Based on source only. Runtime bindings are unverified.</p>\
+         <pre><code>hug run {} --help</code></pre>",
+        escape(&target)
+    )
+    .unwrap();
+    if !s.fields.is_empty() {
+        html.push_str(r#"<div class="parameters" role="region" aria-label="Parameters" tabindex="0"><table><thead><tr><th>Parameter</th><th>Type</th><th>Required or default</th><th>CLI</th></tr></thead><tbody>"#);
+        for f in &s.fields {
+            let default = if f.required {
+                "Required"
+            } else {
+                f.default.as_deref().unwrap_or("Unknown or hidden")
+            };
+            let cli = if f.required && f.binding != "keyword_only" {
+                f.name.clone()
+            } else {
+                format!("--{}", f.name.replace('_', "-"))
+            };
+            write!(keywords, " {cli}").unwrap();
+            write!(
+                html,
+                r#"<tr><th scope="row"><code>{}</code></th><td>{}</td><td>{}</td><td><code>{}</code></td></tr>"#,
+                escape(&f.name),
+                escape(f.annotation.as_deref().unwrap_or("Unknown")),
+                escape(default),
+                escape(&cli)
+            ).unwrap();
+        }
+        html.push_str("</tbody></table></div>");
+    }
+    Ok(Page {
+        source: output.clone(),
+        output,
+        title: s.name,
+        groups: vec!["Reference".into(), module.replace('/', ".")],
+        markdown: docstring(&s.docstring),
+        reference: html,
+        keywords,
+    })
+}
+
+pub(super) fn pages(root: &Path, config: &Config) -> Result<Vec<Page>, String> {
+    let markdown = if present(root, "README.md")? {
+        read(root, "README.md")?
+    } else {
+        String::new()
+    };
+    let mut pages = vec![Page {
+        source: "README.md".into(),
+        output: "index.html".into(),
+        title: "Home".into(),
+        groups: vec![],
+        markdown,
+        reference: String::new(),
+        keywords: String::new(),
+    }];
+    let dir = config.guides.as_deref().unwrap_or("docs");
+    if present(root, dir)? {
+        guides(root, dir, &mut vec!["Guides".into()], &mut pages)?;
+    } else if config.guides.is_some() {
+        return Err(format!(
+            "pyproject.toml: missing or unsupported guides directory {dir:?}"
+        ));
+    }
+    for symbol in symbols(root, config)? {
+        pages.push(reference(root, symbol)?);
+    }
+    Ok(pages)
+}

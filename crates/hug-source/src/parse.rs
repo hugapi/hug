@@ -65,11 +65,13 @@ pub(super) fn module(path: &Path, local: bool) -> Result<Vec<Symbol>, String> {
         if !function.decorator_list.is_empty() {
             warnings.push("Decorators may change the signature at runtime.".into());
         }
+        let docstring = documentation(&function.body);
         result.push(Symbol {
             path: path.to_owned(),
             line,
             name: name.to_owned(),
-            doc: summary(&function.body).to_owned(),
+            doc: docstring.trim().lines().next().unwrap_or("").to_owned(),
+            docstring: docstring.to_owned(),
             signature,
             evidence: "source",
             public: exports.includes(name),
@@ -93,10 +95,10 @@ fn newlines(text: &str) -> usize {
         .count()
 }
 
-fn summary(body: &[Stmt]) -> &str {
+fn documentation(body: &[Stmt]) -> &str {
     if let Some(Stmt::Expr(statement)) = body.first() {
         if let Expr::StringLiteral(doc) = statement.value.as_ref() {
-            return doc.value.to_str().trim().lines().next().unwrap_or("");
+            return doc.value.to_str();
         }
     }
     ""

@@ -179,3 +179,22 @@ All gates are open. No deferrals have been approved.
   registered apps, nested output shapes or changes in permissions yet.
 - Rebuilt Linux wheel passed 69 installed tests and both Chromium tests.
   Rust passed 26 tests, formatting and clippy. Ruff passed locally.
+
+### Native documentation and reload
+
+- All six [hosted jobs for 73077fcf](https://github.com/hugapi/hug/actions/runs/51738930861)
+  passed. That revision predates reload and the documentation site.
+- M3/302/306. tests/test_reload.py passed five Linux tests using a
+  supervised worker, including same-size edits, syntax recovery, refusing
+  symlink replacement, graceful completion of a write and forced shutdown
+  without replay. Polls selected file content every 40 ms. Imported files,
+  independent readiness channel and a reserved socket across reloads remain
+  open. Stdin carries the supervisor disconnect signal in dev.
+- M3/257/314. Hug built its own README, guides and selected examples into
+  an 11-file site. tests/test_docs.py, tests/test_preview.py and
+  browser_tests/test_docs.py cover offline export, search, broken links,
+  symlink exclusions, keyboard, narrow screens, Python API and recovery.
+  Preview rebuilds on HTML requests. Automatic notifications and incremental
+  rebuilds remain open. Exports refuse existing destinations.
+- 82 installed-wheel tests, 26 Rust tests and three Chromium tests passed on
+  Linux. New server behavior requires cross-platform CI.

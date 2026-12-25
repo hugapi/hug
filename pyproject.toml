@@ -40,3 +40,7 @@ cargo-manifest-args = ["--locked"]
 target = "hug"
 path = "crates/hug-cli/Cargo.toml"
 cargo-manifest-args = ["--locked"]
+
+[tool.hug.docs]
+title = "Hug 3"
+modules = ["examples.shipping.file", "examples.express.file", "examples.timer.timer", "python.hug.docs"]

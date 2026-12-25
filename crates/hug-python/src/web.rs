@@ -234,7 +234,12 @@ pub fn listen(routes: Vec<(String, String, App)>, api: bool, open: bool) -> io::
         .enable_all()
         .build()?
         .block_on(async move {
-            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+            let port = std::env::var("HUG_INTERNAL_PORT")
+                .ok()
+                .map(|v| v.parse::<u16>())
+                .transpose()
+                .map_err(io::Error::other)?;
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", port.unwrap_or(0))).await?;
             let host = listener.local_addr()?.to_string();
             let url = format!("http://{host}/");
             let mut router = Router::new();
@@ -290,8 +295,16 @@ pub fn listen(routes: Vec<(String, String, App)>, api: bool, open: bool) -> io::
                 });
             }
             axum::serve(listener, router)
-                .with_graceful_shutdown(async {
-                    let _ = tokio::signal::ctrl_c().await;
+                .with_graceful_shutdown(async move {
+                    if port.is_some() {
+                        // EOF on the supervisor pipe also covers unexpected parent exit.
+                        let _ = tokio::task::spawn_blocking(|| {
+                            std::io::Read::read(&mut std::io::stdin(), &mut [0u8])
+                        })
+                        .await;
+                    } else {
+                        let _ = tokio::signal::ctrl_c().await;
+                    }
                 })
                 .await
         })

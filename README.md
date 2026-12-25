@@ -1,7 +1,7 @@
 # Hug 3 · ordinary Python, native tools
 
 Early development branch. Build from this checkout using the
-[contributor instructions](CONTRIBUTING.md). Published Hug 2 packages
+[contributor instructions](https://github.com/hugapi/hug/blob/codex/hug-3/CONTRIBUTING.md). Published Hug 2 packages
 do not include these commands.
 
 Save this as `file.py` in an empty directory.
@@ -44,13 +44,13 @@ curl "$url/calculate-shipping" --json '{"weight":10,"international":true}'
 Only the selected function gets a POST endpoint. Any process on this
 machine can call it. Stop the server before editing.
 
-Replace the function with [the express version](examples/express/file.py).
+Replace the function with [the express version](https://github.com/hugapi/hug/blob/codex/hug-3/examples/express/file.py).
 Restart the server to see the new enum in OpenAPI. Try adding
 `"speed":"express"` to the request. Expect `53.0`. The same edit adds a
 dropdown in `hug ui` and a flag in `hug run calculate_shipping --help`.
 
-[Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) ·
-[Evidence and gaps](IMPLEMENTATION_STATUS.md) · [Measurements](BENCHMARKS.md)
+[Architecture](https://github.com/hugapi/hug/blob/codex/hug-3/ARCHITECTURE.md) · [Roadmap](https://github.com/hugapi/hug/blob/codex/hug-3/ROADMAP.md) ·
+[Evidence and gaps](https://github.com/hugapi/hug/blob/codex/hug-3/IMPLEMENTATION_STATUS.md) · [Measurements](https://github.com/hugapi/hug/blob/codex/hug-3/BENCHMARKS.md)
 
 ## Check a file offline
 
@@ -133,7 +133,7 @@ an unclosed script block as an error to avoid launching with missing requirement
 
 ## Bind more than one interface
 
-In [examples/timer](examples/timer/timer.py) one function has three explicit
+In [examples/timer](https://github.com/hugapi/hug/blob/codex/hug-3/examples/timer/timer.py) one function has three explicit
 registrations. From that directory try the following.
 
 ```sh
@@ -161,3 +161,23 @@ hug diff --strict before.json after.json
 
 Strict mode exits 1 for new exposure or uncertainty in the compared source
 facts. It cannot establish access rules, nested output changes or business effects.
+
+## Preview a project
+
+```sh
+hug docs . --explain
+hug docs . --no-open
+# Stop the preview with Ctrl+C before exporting.
+hug docs . --build site
+```
+
+Open the printed address. Edit a guide and refresh the page. A bad edit
+keeps the previous page visible with a warning. Open the exported
+`site/index.html` from disk to browse the same guides and search the
+reference. Choose a new output directory each time. The Python equivalent
+is `hug.docs.build(".", output="site")`.
+
+`hug dev timer.py` watches the selected file for saves. On an error it
+stops serving the old application until a successful edit. Restart after
+editing imported modules. In-flight work gets two seconds to finish before
+the supervisor stops the old worker. Check the outcome of interrupted writes.

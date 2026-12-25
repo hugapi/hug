@@ -20,6 +20,10 @@ pub struct Symbol {
     pub name: String,
     pub line: usize,
     pub doc: String,
+    /// Full authored documentation for guide rendering. Inspection and
+    /// comparison snapshots intentionally retain only the summary line.
+    #[serde(skip)]
+    pub docstring: String,
     pub signature: String,
     pub evidence: &'static str,
     pub public: bool,

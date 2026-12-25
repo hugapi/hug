@@ -6,6 +6,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+axum = "0.8"
+percent-encoding = "2"
+tokio = { version="1", features=["rt","signal","time","macros","net"] }
+pulldown-cmark = { version="0.13", default-features=false, features=["html"] }
+serde.workspace = true
+toml = { version="1", default-features=false, features=["parse","serde","std"] }
+tempfile = "3"
 hug-source = { path = "../hug-source" }
 serde_json.workspace = true
 [[bin]]

@@ -1,5 +1,8 @@
 #![forbid(unsafe_code)]
 mod diff;
+mod docs;
+mod preview;
+mod reload;
 mod static_tools;
 use hug_source::{self as source, Symbol};
 use std::{
@@ -21,7 +24,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   list       Find public functions without importing the project
   check      Check a Python file for interface mistakes (--strict, --json)
   inspect    Read a signature without importing the project (--json)
-  docs       Print a function reference as Markdown
+  docs       Print Markdown for a function, preview . or export . --build DIR
   test       Run only examples written in the selected function's docstring
   run        Run a command with positional arguments and named options
   ui         Open a local form (--no-open to print the URL only)
@@ -157,6 +160,9 @@ fn dispatch() -> Result<u8, String> {
         }
         return Ok(0);
     }
+    if action == "docs" && Path::new(&target).is_dir() {
+        return preview::run(Path::new(&target), args);
+    }
     if action == "ui" && !no_open {
         no_open = args.next_if(|a| a == "--no-open").is_some();
     }
@@ -167,9 +173,18 @@ fn dispatch() -> Result<u8, String> {
         let path = Path::new(&target)
             .canonicalize()
             .map_err(|e| format!("{target}: {e}"))?;
+        if action == "dev" {
+            if args.peek().is_some() {
+                return Err("Usage: hug dev FILE.py".into());
+            }
+            let python = interpreter()?;
+            return reload::supervise(&path, || {
+                let metadata = source::script_metadata(&path)?;
+                command(&python, "dev", &path, "", metadata.as_ref())
+            });
+        }
         let metadata = source::script_metadata(&path)?;
         let selector = match action.as_str() {
-            "dev" => String::new(),
             "run" => args
                 .next()
                 .ok_or("Select a command. Try hug inspect --runtime FILE.py")?,
@@ -179,13 +194,7 @@ fn dispatch() -> Result<u8, String> {
             return Err("Unexpected argument. Try hug --help.".into());
         }
         return worker(
-            if runtime {
-                "runtime"
-            } else if action == "run" {
-                "command"
-            } else {
-                "dev"
-            },
+            if runtime { "runtime" } else { "command" },
             &path,
             &selector,
             metadata.as_ref(),
@@ -274,15 +283,15 @@ fn dispatch() -> Result<u8, String> {
     )
 }
 
-fn worker(
+fn command(
+    python: &Path,
     action: &str,
     path: &Path,
     name: &str,
     metadata: Option<&source::ScriptMetadata>,
-    args: impl Iterator<Item = String>,
-) -> Result<u8, String> {
-    let python = interpreter()?;
-    let mut cmd = Command::new(&python);
+) -> Result<Command, String> {
+    let mut cmd = Command::new(python);
+    cmd.env_remove("HUG_INTERNAL_PORT");
     cmd.args(["-I", "-B", "-m", "hug._worker", VERSION, action])
         .arg(path)
         .arg(name);
@@ -294,6 +303,18 @@ fn worker(
     } else {
         cmd.env_remove("HUG_INTERNAL_SCRIPT");
     }
+    Ok(cmd)
+}
+
+fn worker(
+    action: &str,
+    path: &Path,
+    name: &str,
+    metadata: Option<&source::ScriptMetadata>,
+    args: impl Iterator<Item = String>,
+) -> Result<u8, String> {
+    let python = interpreter()?;
+    let mut cmd = command(&python, action, path, name, metadata)?;
     cmd.args(args);
     #[cfg(unix)]
     {

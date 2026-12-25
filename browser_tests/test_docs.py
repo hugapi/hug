@@ -1,0 +1,134 @@
+"""Exercise the installed static docs export, including direct file:// usage."""
+
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+
+class DocumentationTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix="hug docs ")
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        examples = Path(__file__).resolve().parents[1] / "examples"
+        shutil.copy(examples / "shipping/file.py", root)
+        (root / "pyproject.toml").write_text(
+            '[tool.hug.docs]\ntitle = "Parcel & Post"\n', encoding="utf-8"
+        )
+        (root / "README.md").write_text(
+            "# Parcel & Post\n\nEstimate delivery costs for your customers.\n",
+            encoding="utf-8",
+        )
+        (root / "docs").mkdir()
+        (root / "docs/1.-shipping.md").write_text(
+            "# Shipping guide\n\n"
+            "Use the full weight of the packed parcel, including the box.\n\n"
+            "## Get a quote\n\n"
+            "Run the calculator with the packed weight and destination.\n\n"
+            "```sh\nhug run calculate_shipping 10 --international\n```\n\n"
+            "See [the calculator](../reference/file/calculate_shipping/) for details.\n",
+            encoding="utf-8",
+        )
+        binary = shutil.which("hug")
+        self.assertIsNotNone(binary, "Install Hug and activate its environment")
+        subprocess.run(
+            [binary, "docs", ".", "--build", "site"], cwd=root, check=True, timeout=15
+        )
+        self.home = (root / "site/index.html").as_uri()
+
+    def test_offline_reading_and_search(self):
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                for scripts, width in ((True, 1160), (True, 320), (False, 320)):
+                    with self.subTest(scripts=scripts, width=width):
+                        page = browser.new_page(
+                            viewport={"width": width, "height": 820},
+                            java_script_enabled=scripts,
+                            offline=True,
+                        )
+                        errors = []
+                        page.on(
+                            "pageerror",
+                            lambda exc, errors=errors: errors.append(str(exc)),
+                        )
+                        page.on(
+                            "requestfailed",
+                            lambda req, errors=errors: errors.append(req.url),
+                        )
+                        try:
+                            self.read_site(page, scripts, width)
+                            self.assertEqual(errors, [])
+                        finally:
+                            page.close()
+            finally:
+                browser.close()
+
+    def read_site(self, page, scripts, width):
+        def check_layout(name):
+            self.assertLessEqual(
+                page.evaluate("document.documentElement.scrollWidth"), width
+            )
+            if directory := os.environ.get("HUG_SCREENSHOTS"):
+                mode = "" if scripts else "-nojs"
+                page.screenshot(
+                    path=Path(directory) / f"docs-{width}-{name}{mode}.png",
+                    full_page=True,
+                )
+
+        page.goto(self.home)
+        expect(page.get_by_role("link", name="Parcel & Post")).to_be_visible()
+        nav = page.get_by_role("navigation", name="Documentation")
+        query = page.get_by_role("searchbox", name="Search docs")
+        if scripts:
+            page.keyboard.press("/")
+            expect(query).to_be_focused()
+            query.fill("shipping")
+            results = page.locator("#hug-matches").get_by_role("link")
+            expect(results).to_have_count(2)
+            check_layout("search")
+            page.keyboard.press("ArrowDown")
+            expect(results.first).to_be_focused()
+            page.keyboard.press("Escape")
+            expect(query).to_be_focused()
+            expect(results.first).to_be_hidden()
+            query.fill("nonexistent")
+            expect(page.get_by_role("status")).to_contain_text("No matches")
+            query.fill("packed parcel")
+            expect(results).to_have_count(1)
+            page.keyboard.press("Enter")
+        else:
+            expect(query).not_to_be_visible()
+            page.keyboard.press("Tab")
+            expect(page.get_by_role("link", name="Skip to content")).to_be_focused()
+            page.keyboard.press("Enter")
+            expect(page.get_by_role("main")).to_be_focused()
+            nav.get_by_role("link", name=re.compile("^shipping", re.IGNORECASE)).click()
+
+        main = page.get_by_role("main")
+        expect(main.get_by_role("heading", name="Shipping guide")).to_be_visible()
+        check_layout("guide")
+        main.get_by_role("link", name="the calculator").click()
+        expect(main).to_contain_text("international")
+        expect(main).to_contain_text("weight")
+        check_layout("function")
+        if width == 320:
+            table = main.get_by_role("region", name="Parameters")
+            table.press("ArrowRight")
+            expect(table).to_be_focused()
+            expect(table).not_to_have_js_property("scrollLeft", 0)
+        if scripts:
+            # A nested page needs a different relative path back to its peers.
+            query.fill("packed parcel")
+            page.keyboard.press("Enter")
+            expect(main.get_by_role("heading", name="Shipping guide")).to_be_visible()
+
+
+if __name__ == "__main__":
+    unittest.main()
