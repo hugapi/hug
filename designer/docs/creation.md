@@ -88,6 +88,9 @@ edit. Ctrl+Shift+Z redoes it. Use Command on macOS.
 
 ## Reuse a group in a draft
 
+To move an existing layer with its connections intact, use
+[Cut and paste](cut.md). The layer stays in place until the move succeeds.
+
 Select the form in **Layers** and choose **Wrap in row**. Select the
 table, choose the new row under **Move into**, then **Move to end**.
 You can also drag a layer onto a different row or column in **Layers**

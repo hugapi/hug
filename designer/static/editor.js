@@ -278,6 +278,10 @@ async function changeLayout(
     redo = [];
     draft = next;
     selection = nextSelection;
+    if (clipboard?.cut) {
+      clipboard = null;
+      $("filter").value = "";
+    }
     projectPage(result);
     notice();
     outline();
@@ -554,13 +558,17 @@ function outline() {
           return;
         }
       }
-      if (model.create && !e.altKey && !e.isComposing) {
+      if (model.create && !trying && !e.altKey && !e.isComposing) {
         const op =
           e.ctrlKey || e.metaKey
-            ? { c: "copy", v: "paste", d: "duplicate" }[e.key.toLowerCase()]
-            : e.key === "Delete"
-              ? "remove"
-              : null;
+            ? { x: "cut", c: "copy", v: "paste", d: "duplicate" }[
+                e.key.toLowerCase()
+              ]
+            : e.key === "Escape" && clipboard?.cut
+              ? "cancel-cut"
+              : e.key === "Delete"
+                ? "remove"
+                : null;
         if (op) {
           e.preventDefault();
           if (!e.repeat) arrange(op, null, key);
@@ -1691,6 +1699,7 @@ function keys() {
       ["Parent or first child on a page", "← / →"],
       ["Move focused layer", "Alt + ↑ / ↓"],
       ["Copy or paste in page Layers", "Ctrl + C / V"],
+      ["Cut a draft layer or cancel the cut", "Ctrl + X / Esc"],
       ["Duplicate page layer", "Ctrl + D"],
       ["Remove draft layer", "Delete"],
       ["Undo", "Ctrl + Z"],
@@ -2489,15 +2498,32 @@ function insert({ kind, fn }, atKey = null) {
   columns.focus();
 }
 function arrange(op, value, key = selection) {
-  if (!model?.create || arranging || conflict) return;
+  if (!model?.create || trying || arranging || saving || conflict) return;
   const entry = tree.get(key);
   if (!entry) return;
-  if (op === "copy") {
-    if (!entry.parent) return;
-    clipboard = compose.copyLayer(draft, key);
+  if (op === "copy" || op === "cut" || op === "cancel-cut") {
+    if (clipboard?.cut && clipboard.problem === $("problem").textContent)
+      notice();
+    if (op === "cancel-cut") clipboard = null;
+    else {
+      if (!entry.parent) return notice("Choose a child layer first.");
+      if (op === "cut" && tree.get(entry.parent).node.children.length === 1)
+        return notice(
+          "A group needs at least one component. Add another item first.",
+        );
+      // Keep the layer and its event links in place until hug accepts the move.
+      clipboard =
+        op === "cut"
+          ? { cut: key, root: draft.root, node: entry.node }
+          : compose.copyLayer(draft, key);
+    }
     choose(key, false);
     selectedRow()?.focus();
-    $("status").textContent = "Copied " + clipboard.node.kind;
+    $("status").textContent = !clipboard
+      ? "Cut canceled"
+      : clipboard.cut
+        ? "Cut " + clipboard.node.kind
+        : "Copied " + clipboard.node.kind;
     return;
   }
   const next = structuredClone(draft);
@@ -2505,6 +2531,10 @@ function arrange(op, value, key = selection) {
     if (op === "duplicate" && !entry.parent) return;
     const clip = op === "paste" ? clipboard : compose.copyLayer(draft, key);
     if (!clip) return;
+    if (clip.cut && clip.root !== draft.root) {
+      clip.problem = "The draft changed. Cut the layer again before pasting.";
+      return notice(clip.problem);
+    }
     const group =
       op === "paste" && compose.locate(next, key).children ? key : entry.parent;
     const items = compose.locate(next, group).children;
@@ -2514,6 +2544,14 @@ function arrange(op, value, key = selection) {
         : group === key
           ? items.length
           : entry.index + 1;
+    if (clip.cut) {
+      const moved = compose.transfer(next, tree, clip.cut, group, at);
+      if (!moved) {
+        clip.problem = "Choose a different position outside the cut layer.";
+        return notice(clip.problem);
+      }
+      return changeLayout(null, moved, null, next);
+    }
     try {
       items.splice(at, 0, compose.pasteLayer(next, clip));
     } catch (error) {

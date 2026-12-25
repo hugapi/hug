@@ -160,12 +160,18 @@ export function canTransfer(tree, from, to) {
     ["column", "row"].includes(tree.get(to)?.node.kind)
   );
 }
-export function transfer(intent, tree, key, to) {
-  if (!canTransfer(tree, key, to)) return;
+// The insertion position is a gap in the layout before removing the source.
+export function transfer(intent, tree, key, to, position) {
   const { parent, index } = tree.get(key);
+  if (parent !== to && !canTransfer(tree, key, to)) return;
   const target = locate(intent, to);
+  let at = position ?? target.children.length;
+  if (parent === to) {
+    if (at > index) at--;
+    if (at === index) return;
+  }
   const [node] = locate(intent, parent).children.splice(index, 1);
-  const at = target.children.push(node) - 1;
+  target.children.splice(at, 0, node);
   // Removing a preceding sibling may have moved the destination.
   const path = address(to);
   const depth = address(parent).length;
@@ -521,8 +527,14 @@ export function properties({
   );
   where.title = "Choose a component from the Insert panel";
   const clip = el("div", "row");
-  if (entry.parent)
-    clip.append(button("Copy", () => arrange("copy"), "secondary"));
+  if (entry.parent) {
+    const cut = button("Cut", () => arrange("cut"), "secondary");
+    cut.disabled = locate(intent, entry.parent).children.length === 1;
+    clip.append(
+      cut,
+      button("Copy", () => arrange("copy"), "secondary"),
+    );
+  }
   if (clipboard)
     clip.append(
       button(
@@ -531,6 +543,18 @@ export function properties({
         "secondary",
       ),
     );
+  if (clipboard?.cut) {
+    location.append(
+      el(
+        "p",
+        "note",
+        "Paste to move the " +
+          clipboard.node.kind +
+          ". Press Esc in Layers to cancel.",
+      ),
+    );
+    clip.append(button("Cancel cut", () => arrange("cancel-cut"), "secondary"));
+  }
   if (clip.childElementCount) location.append(clip);
   if (entry.parent) {
     const order = block();

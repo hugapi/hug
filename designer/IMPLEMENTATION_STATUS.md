@@ -432,3 +432,17 @@ and image library. Repeating in a fresh hug-only worker with packaging
 26.4 and Pillow 13.0.0 passed all 23 checks across the eight applications
 and five more [utility checks](research/acceptance/test_utilities.py).
 These were automated runs on disposable local projects.
+
+## Parameterized paths and moving draft layers
+
+The Linux pair built against hug `0898ef1b` (protocol 19) passed 142
+installed checks each in clean CPython 3.12 and 3.15 environments.
+125 native tests passed. [Parameterized route checks](tests/test_manage_runtime.py)
+refused nine matching addresses across move, duplicate and attach. The
+non-overlapping parent path passed review. Chromium, Firefox and WebKit
+showed a read-only route with no preview or launch, saved nested input
+order and exercised [draft moves](docs/cut.md) including rejected paste,
+retry and undo. These were automated runs.
+
+- hug wheel SHA-256 `ef14ea6f1b58ffbf4db4944a9ac1740be115bc41fa503e2454482e770c974b64`
+- hug designer wheel SHA-256 `860d9eafe06128b9e72580b8731b9c77407607ad8a0bd5430e6f8f8c8d620ed8`
