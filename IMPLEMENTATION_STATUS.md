@@ -1156,3 +1156,48 @@ check, adapter signature warnings and reusable form work.
 - [Sustained overload](benchmarks/sustained.md) includes two history
   controls, supervisor observations and a separate SQLite round trip.
   It does not establish a memory ceiling or storage throughput guarantee.
+
+### Paired development installs
+
+At `743e187a`, [hug studio](research/studio-pair.md) installs separately
+or through the `studio` extra. The [shared repair](docs/shared-repair.md)
+proposes one edit to the form helper and identifies the affected pages.
+The [worker upgrade rehearsal](research/runtime-upgrade.md) verified
+protocol 22 to 23 and rollback on four Linux interpreters. The
+[hosted matrix](https://github.com/hugapi/hug/actions/runs/51838520064)
+also exercises Linux 3.13 and native Windows and Mac installations.
+
+The later x86-64 Linux development build with SHA-256
+`43d1462658fa73b99e677cf3444012e7bcabb8e415ebd281f0e0de1a2cf4affc`
+ran 786 installed checks with 29 skips and 94 browser cases per engine.
+Chromium and Firefox each skipped the WebKit-specific test. WebKit
+retained one expected failure. The local TLS proxy and both interruption
+cases passed. This build precedes the public class inventory, updated
+dependency notices and access recovery page.
+
+### Development checks after 121702ab
+
+The Linux x86-64 CPython 3.12 archive with SHA-256
+`d6de2795769d00141249e727af9a432f4448429d141a7dff5bf91d89e5a26ec3`
+produced a wheel with SHA-256
+`0599590a69f5b6c82b717e5a0bc4f22c1d2bbe96991749b5ad1a192ca442a800`.
+It includes the class inventory (303), [access recovery](research/unstyled.md)
+(309, 311) and [dependency notices](packaging/notices.md) (321). The
+archive's own checker passed after the checkout gained a research note.
+796 installed cases ran with 29 skips. 98 browser cases ran per engine,
+with one WebKit-only skip each on Chromium and Firefox and one expected
+failure on WebKit. The Caddy trial and both interruption outcomes passed.
+The [typing check](packaging/sdk-typing.md) and experimental editor checks
+ran separately. No human or production deployment results are implied.
+
+- 301, 317, 319. [Legacy review](research/legacy-review.md) distinguishes
+  a new output field from an unchanged declaration with changed behavior.
+- 312, 320. [Issue recovery](research/issue-recovery.md) passed four
+  installed checks plus a two-worker restart. The expense example now
+  rejects ignored writes. These later examples were tested separately.
+- 321. [Reproduction](packaging/reproducibility.md) and
+  [platform upgrade records](research/runtime-upgrade.md) distinguish
+  rebuilding a wheel from verifying a specific installer.
+- 323. [Protected form accounting](research/profile-outcomes.md) was
+  retested on a later development wheel after four completed POSTs were
+  incorrectly reported as abandoned.

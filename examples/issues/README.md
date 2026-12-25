@@ -6,6 +6,10 @@ All issues and revocations disappear when the worker reloads or stops.
 A new worker will accept the configured tokens again. Rotate both tokens
 before another trial.
 
+For a separate SQLite variant with the same API, a private page and
+durable revocations, follow the [offline recovery exercise](../../research/issue-recovery.md).
+Its database survives restarts. The steps below still use the disposable app.
+
 From the checkout root with Hug installed, use a Bash shell to start the
 server in the background. Keep this shell open for the requests below.
 

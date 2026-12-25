@@ -82,3 +82,7 @@ original ledger before starting a fresh demo in a separate directory.
   file permissions. Anyone who can edit the database can bypass the example.
 - Every submission creates a new entry. An approval records the reviewer.
   The demo sends no payments, email or other external notifications.
+
+A submission or approval must affect one row before the command can
+report success. If SQLite ignores the change, the command exits with an
+error. After an interrupted command, check `recent` before trying again.

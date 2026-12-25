@@ -6,23 +6,23 @@ image=quay.io/pypa/manylinux_2_28_x86_64@sha256:bebc4d849e2a03ded5255f6ab2bc20ac
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work"/{source,output,upgrade}
-if (( $# > 2 )); then
-    echo "Usage: bash packaging/portable.sh [new-directory [trusted-previous.whl]]" >&2
+if (( $# > 3 )) || { (( $# == 3 )) && [[ $3 != --protocol-upgrade ]]; }; then
+    echo "Usage: bash packaging/portable.sh [new-directory [trusted-previous.whl [--protocol-upgrade]]]" >&2
     exit 2
 fi
-if (( $# == 2 )); then
+if (( $# >= 2 )); then
     # Keep the upgrade driver and old wheel out of the online build.
     [[ -f "$2" && "$2" == *.whl ]] || { echo 'Expected a previous wheel.' >&2; exit 2; }
     cp -- "$2" tools/check_upgrade.py tools/check_wheel.py "$work/upgrade/"
     cp -R "$(python -I -c 'import packaging; print(packaging.__path__[0])')" "$work/upgrade/packaging"
 fi
 # Stage only build inputs. Never relabel the checkout or mount credentials.
-cp -R --parents Cargo.toml Cargo.lock MANIFEST.in LICENSE README.md pyproject.toml setup.cfg setup.py \
+cp -R --parents Cargo.toml Cargo.lock MANIFEST.in LICENSE THIRD_PARTY_NOTICES.txt README.md pyproject.toml setup.cfg setup.py \
     crates python/hug docs examples research tests/test_*.py benchmarks/*.py \
     benchmarks/html_control.html benchmarks/html-requirements.txt \
-    tools/check_wheel.py tools/check_docs.py tools/check_proxy.py tools/check_interruption.py tools/compare_wheels.py \
-    packaging/build-manylinux.sh "$work/source"
-"$engine" run --rm -v "$work/source:/source:ro,Z" -v "$work/output:/output:Z" \
+    tools/check_wheel.py tools/check_upgrade.py tools/check_docs.py tools/check_proxy.py tools/check_interruption.py tools/compare_wheels.py \
+    tools/check_notices.py tools/check_reproducibility.py packaging/notices/ruff-LICENSE packaging/build-manylinux.sh "$work/source"
+"$engine" run --rm -e SOURCE_DATE_EPOCH -v "$work/source:/source:ro,Z" -v "$work/output:/output:Z" \
     "$image" bash /source/packaging/build-manylinux.sh
 "$engine" run --rm --network none -v "$work/source:/source:ro,Z" -v "$work/upgrade:/upgrade:ro,Z" \
     -v "$work/output:/output:ro,Z" "$image" bash -ec '
@@ -32,9 +32,9 @@ cp -R --parents Cargo.toml Cargo.lock MANIFEST.in LICENSE README.md pyproject.to
             "$python" -I -B /source/tools/check_wheel.py --forms /output
             if [[ -f /upgrade/check_upgrade.py ]]; then
                 "$python" -I -m pip --version
-                "$python" -B /upgrade/check_upgrade.py /upgrade/*.whl /output/*.whl
+                "$python" -B /upgrade/check_upgrade.py "$@" /upgrade/*.whl /output/*.whl
             fi
-        done'
+        done' verify "${@:3}"
 if (( $# >= 1 )); then
     mkdir -- "$1"
     cp "$work"/output/* "$1/"

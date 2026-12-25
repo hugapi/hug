@@ -10,9 +10,12 @@ from io import BytesIO
 
 from PIL import Image
 
+# Only the text interface can be called directly from the shell.
+__all__ = ["png_to_text"]
+
 
 class InvalidPNG(ValueError):
-    """The supplied text cannot be used as a small still PNG."""
+    """The supplied image cannot be used as a small still PNG."""
 
 
 class InvalidSize(ValueError):
@@ -27,12 +30,22 @@ def png_to_text(png: str, size: int = 40, invert: bool = False) -> str:
     @@
     @@
     """
-    if not 1 <= size <= 80:
-        raise InvalidSize("Choose a thumbnail size from 1 to 80.")
     if len(png) > 32_000:
         raise InvalidPNG("Choose a smaller PNG (up to 32,000 base64 characters).")
     try:
         contents = b64decode(png, validate=True)
+    except ValueError:
+        raise InvalidPNG("Paste one base64-encoded still PNG.") from None
+    return render_png(contents, size, invert)
+
+
+def render_png(contents: bytes, size: int = 40, invert: bool = False) -> str:
+    """Render a small still PNG from its original bytes."""
+    if not 1 <= size <= 80:
+        raise InvalidSize("Choose a thumbnail size from 1 to 80.")
+    if len(contents) > 24_000:
+        raise InvalidPNG("Choose a PNG of at most 24,000 bytes.")
+    try:
         # Pillow's checksum pass stops at the start of the final IEND chunk.
         if not contents.endswith(bytes.fromhex("00000000 49454e44 ae426082")):
             raise ValueError
@@ -44,9 +57,7 @@ def png_to_text(png: str, size: int = 40, invert: bool = False) -> str:
         with Image.open(BytesIO(contents), formats=["PNG"]) as image:
             pixels = image.convert("RGBA")
     except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
-        raise InvalidPNG(
-            "Paste one base64-encoded still PNG of at most one megapixel."
-        ) from None
+        raise InvalidPNG("Choose a still PNG of at most one megapixel.") from None
 
     # Flatten transparency onto white before turning brightness into text.
     paper = Image.new("RGBA", pixels.size, "white")

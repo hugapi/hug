@@ -18,7 +18,9 @@ def convert_csv(
     target: Literal["comma", "semicolon", "tab"] = "tab",
     trim: bool = False,
 ) -> str:
-    """Change delimiters in pasted CSV, preserving quoted fields and leading zeros.
+    """Convert comma-separated rows to tab-separated text by default.
+
+    Preserve leading zeros. Choose source and target to change delimiters.
 
     >>> convert_csv('001;"Oak, Inc."', source="semicolon", target="comma")
     '001,"Oak, Inc."'

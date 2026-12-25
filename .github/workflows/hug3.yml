@@ -28,6 +28,12 @@ jobs:
           ruff check setup.py python tests browser_tests tools benchmarks examples research
           ruff format --check setup.py python tests browser_tests tools benchmarks examples research
       - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+      - name: Verify native dependency notices across release targets
+        env:
+          RUSTUP_TOOLCHAIN: "1.100.0"
+        run: |
+          cargo fetch --locked
+          python -IB tools/check_notices.py
       - run: cargo +1.100.0 fmt --all --check
       - run: cargo +1.100.0 clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo +1.100.0 test --workspace --locked
@@ -70,7 +76,11 @@ jobs:
       - run: rustup toolchain install 1.100.0 --profile minimal
       - run: python -m pip install build
       # Build from the sdist to catch missing Rust files or templates.
-      - run: python -m build
+      - name: Build with the source revision timestamp
+        shell: bash
+        run: |
+          export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
+          python -m build
         env:
           RUSTUP_TOOLCHAIN: "1.100.0"
       - run: python tools/check_wheel.py dist
@@ -88,6 +98,13 @@ jobs:
           python -IB -c "import jinja2, packaging; from PIL import Image"
       - run: python -m pip install --no-index --only-binary=":all:" --find-links dist --pre hug
       - run: python -I -m unittest discover -s tests -v
+      - name: Type check SDK consumers against the installed wheel
+        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
+        run: |
+          python -m pip install --only-binary=:all: mypy==2.5.0
+          python -IB -m unittest discover -s tests -p test_sdk_typing.py -v
+          python -IB -m mypy --check-untyped-defs --disallow-untyped-decorators --warn-return-any \
+            examples/board/board.py examples/expenses/expenses.py examples/issues/issues.py examples/issues/tracker.py
       - name: Run generated applications against the installed wheel
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
         env:

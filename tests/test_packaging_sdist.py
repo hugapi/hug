@@ -41,6 +41,10 @@ class SourceExercises(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.archive = self.root / "hug-3.0.0a2.tar.gz"
         self.files = [
+            "THIRD_PARTY_NOTICES.txt",
+            "tools/check_notices.py",
+            "tools/check_reproducibility.py",
+            "packaging/notices/ruff-LICENSE",
             "Cargo.lock",
             "Cargo.toml",
             "setup.cfg",
@@ -66,6 +70,8 @@ class SourceExercises(unittest.TestCase):
             "tests/test_cpu_benchmark.py",
             "tests/test_html_oracle.py",
             "tests/test_interruption.py",
+            "tests/test_upgrade.py",
+            "tools/check_upgrade.py",
             "tests/test_packaging_sdist.py",
             "tests/test_generated_insert.py",
             "benchmarks/board.py",

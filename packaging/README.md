@@ -8,6 +8,12 @@ The CLI can print help without launching Python. The extension targets CPython's
 
 ## Repeat the checks
 
+For [repeatable wheel builds](reproducibility.md), set
+`SOURCE_DATE_EPOCH` to the revision timestamp before building. Both
+the ordinary wheel workflow and the Linux container workflow now pass
+that timestamp to the build. Only the ordinary Linux build has been
+checked for byte equality across two independent target directories.
+
 Run in a clean CPython 3.12 build environment with Rust, from the repository
 root. Use an empty wheelhouse. The default build makes an sdist first, then
 builds the wheel from that archive so missing source files surface early.
@@ -264,6 +270,8 @@ byte-for-byte reproducibility or detect every path a linker might embed.
 
 Run the wheel suite independently on Apple silicon and Intel. The Apple
 silicon job for run 51832921914 ended before a runner was allocated.
+[Run 51835752801](https://github.com/hugapi/hug/actions/runs/51835752801)
+subsequently passed on both architectures at `33103e71`.
 Intel coverage gives a second native Mach-O build and a separate check of
 macOS application behavior. Each architecture requires its own passing
 artifact and evidence. See [GitHub's standard hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).

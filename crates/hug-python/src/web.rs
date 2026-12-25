@@ -265,25 +265,22 @@ async fn form_actor(
         return Ok(None);
     }
     let auth = authorization(headers)?;
-    let slot = site.admit(method).await?;
-    let worker = site.clone();
-    cancel::blocking(site.shutdown.clone(), move || {
-        let _slot = slot;
-        let provider = worker
-            .app
-            .form_identity
-            .as_ref()
-            .ok_or(StatusCode::FORBIDDEN)?;
-        Python::attach(|py| {
-            provider
-                .call1(py, (auth,))
-                .and_then(|actor| actor.extract::<String>(py))
-                .map(Some)
-                .map_err(|error| application_error(py, error, true))
+    site.clone()
+        .blocking(method, "identity", move |worker| {
+            let provider = worker
+                .app
+                .form_identity
+                .as_ref()
+                .ok_or(StatusCode::FORBIDDEN)?;
+            Python::attach(|py| {
+                provider
+                    .call1(py, (auth,))
+                    .and_then(|actor| actor.extract::<String>(py))
+                    .map(Some)
+                    .map_err(|error| application_error(py, error, true))
+            })
         })
-    })
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .await
 }
 
 fn access_required(site: &Site) -> Response {

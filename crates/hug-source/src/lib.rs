@@ -168,6 +168,35 @@ impl StaticField {
     }
 }
 
+/// A public class declaration is a source reference, never a runnable target.
+pub struct ClassDeclaration {
+    pub path: PathBuf,
+    pub line: usize,
+    pub name: String,
+}
+
+#[derive(Default)]
+pub struct Inventory {
+    pub classes: Vec<ClassDeclaration>,
+    pub functions: Vec<Symbol>,
+}
+
+/// Inspect a file or tree in one parse per module. Function resolution and
+/// application registration never consult the class inventory.
+pub fn inventory(root: &Path, file: Option<&Path>) -> Result<Inventory, String> {
+    let mut result = Inventory::default();
+    if let Some(file) = file {
+        result.functions = parse::index(&python_file(root, file)?, &mut result.classes)?;
+    } else {
+        for path in files(root)? {
+            result
+                .functions
+                .extend(parse::index(&path, &mut result.classes).map_err(incomplete)?);
+        }
+    }
+    Ok(result)
+}
+
 /// List every public function in path and source order. Fail a partial scan:
 /// a malformed file could hide another candidate with the requested name.
 pub fn discover(root: &Path) -> Result<Vec<Symbol>, String> {
@@ -294,11 +323,15 @@ pub fn discover_file(root: &Path, file: &Path) -> Result<Vec<Symbol>, String> {
 }
 
 fn selected_file(root: &Path, file: &Path, allow_private: bool) -> Result<Vec<Symbol>, String> {
+    parse::module(&python_file(root, file)?, allow_private)
+}
+
+fn python_file(root: &Path, file: &Path) -> Result<PathBuf, String> {
     let path = absolute(&root.join(file))?;
     if !path.is_file() || !path.extension().is_some_and(|ext| ext == "py") {
         return Err(format!("Expected a Python file, got {}", path.display()));
     }
-    parse::module(&path, allow_private)
+    Ok(path)
 }
 
 fn dotted_module(root: &Path, module: &str) -> Result<Vec<Symbol>, String> {

@@ -261,6 +261,18 @@ fn recovery(action: &str, heading: &str, message: &str) -> String {
     html
 }
 
+/// A page may deny access before an action or while reading after a write.
+/// Keep the outcome unknown and never include the protected page's URL or data.
+pub fn page_access_required() -> String {
+    let mut html = page_start("Access required", "");
+    html.push_str(
+        r#"<p>Check that you’re signed in to the right account or ask the site owner for access.</p>
+<p>If you submitted a change, check the outcome before submitting again.</p></header>
+<a class="recover" href="">Open this page again</a></main></body></html>"#,
+    );
+    html
+}
+
 /// A same-document GET keeps the page query without reflecting any
 /// untrusted inputs into the response or replaying the rejected POST.
 pub fn form_too_large(limit: usize) -> String {
@@ -653,7 +665,10 @@ fn control(
     } else {
         write!(html, r#"<label for="{id}">{}"#, Escape(&label)).unwrap();
         if field.default.is_none() {
-            attrs.push_str(" required");
+            // Forms use novalidate and report field errors explicitly. Native
+            // required marks blank controls invalid in Firefox's accessibility
+            // tree even before editing and immediately after a successful reset.
+            attrs.push_str(r#" aria-required="true""#);
             html.push_str(r#" <small aria-hidden="true">(required)</small>"#);
         }
         html.push_str("</label>");

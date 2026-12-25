@@ -1,0 +1,68 @@
+name: Upgrade from worker protocol 22 and roll back
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/hug-3]
+    paths: [.github/workflows/protocol-upgrade.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  protocol-upgrade:
+    name: Protocol 22 round trip on ${{ matrix.os }} with Python ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, macos-15-intel, windows-latest]
+        python: ["3.12"]
+        include:
+          - os: ubuntu-24.04
+            python: "3.13"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.0"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: 50bbe65e5f4890df7b7853c3ade0d2fb9547ee54
+          path: previous
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Record the pair and prepare the external build and test driver
+        run: |
+          git -C previous rev-parse HEAD
+          git -C candidate rev-parse HEAD
+          python -VV
+          python -I -c 'import platform; print(platform.system(), platform.machine())'
+          case "${{ matrix.os }}" in
+            macos-latest) python -I -c 'import platform; assert platform.machine() == "arm64"' ;;
+            macos-15-intel) python -I -c 'import platform; assert platform.machine() == "x86_64"' ;;
+          esac
+          python -m pip --version
+          rustup toolchain install 1.100.0 --profile minimal
+          rustc -Vv
+          python -m pip install --only-binary=:all: packaging==26.4 build==1.6.1 setuptools==84.2.1 setuptools-rust==1.14.0 wheel==0.48.0
+      - name: Build and verify each host wheel through its own source archive
+        run: |
+          for source in previous candidate; do
+            (
+              cd "$source"
+              python -I -m build --no-isolation
+              python -IB tools/check_wheel.py dist
+            )
+          done
+      - name: Check both crossed interpreters, SQLite continuity and rollback
+        working-directory: candidate
+        run: python -IB tools/check_upgrade.py --protocol-upgrade ../previous/dist/*.whl dist/*.whl

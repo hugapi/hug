@@ -12,7 +12,7 @@ Saved files can check form fields against a directly imported sibling function.
 --runtime imports trusted code to check final registrations without invoking handlers.
 Exit 1 for errors, or for unresolved findings with --strict. Exit 2 for usage errors.";
 const LIST: &str = "Usage: hug list [--json] [FILE.py | .]
-List public functions without importing them. Defaults to the current tree.";
+List public functions and class declarations without importing them. Defaults to the current tree.";
 
 pub fn run(action: &str, args: impl Iterator<Item = String>) -> Result<u8, String> {
     let checking = action == "check";
@@ -64,10 +64,16 @@ pub fn run(action: &str, args: impl Iterator<Item = String>) -> Result<u8, Strin
 }
 
 pub fn list(root: &Path, target: &str, json: bool) -> Result<u8, String> {
-    let symbols = if target == "." {
-        source::discover(root)?
-    } else {
-        source::discover_file(root, Path::new(target))?
+    let source::Inventory {
+        functions: symbols,
+        classes,
+    } = source::inventory(root, (target != ".").then(|| Path::new(target)))?;
+    let file = |c: &source::ClassDeclaration| {
+        c.path
+            .strip_prefix(root)
+            .unwrap_or(&c.path)
+            .display()
+            .to_string()
     };
     if json {
         let functions: Vec<_> = symbols
@@ -78,10 +84,27 @@ pub fn list(root: &Path, target: &str, json: bool) -> Result<u8, String> {
                 value
             })
             .collect();
-        println!("{}", json!({"version": 1, "functions": functions}));
-    } else if symbols.is_empty() {
-        println!("No public functions found. Check __all__ and names beginning with _.");
+        let declarations = classes
+            .iter()
+            .map(|c| json!({"name":c.name,"line":c.line,"file":file(c),"evidence":"source"}))
+            .collect::<Vec<_>>();
+        println!(
+            "{}",
+            json!({"version": 1, "functions": functions,"classes":declarations})
+        );
     } else {
+        if symbols.is_empty() {
+            println!("No public functions found. Check __all__ and names beginning with _.");
+        }
+        if !classes.is_empty() {
+            println!("Classes (source references only)");
+            for c in &classes {
+                println!("  {}  class {} (line {})", file(c), c.name, c.line);
+            }
+            if !symbols.is_empty() {
+                println!("Functions");
+            }
+        }
         for s in &symbols {
             println!(
                 "{}{} (line {})  {}",

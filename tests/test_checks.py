@@ -318,6 +318,65 @@ class CheckTests(unittest.TestCase):
             self.assertEqual(json.loads(report)["functions"], functions[1:])
         self.assertIn("board.py:create_post(", self.cli("list").stdout)
 
+    def test_classes_are_source_references_only(self):
+        code = """from pathlib import Path
+Path("imported").touch()
+from missing import Imported
+class _Hidden: pass
+class Replaced: pass
+Replaced = 3
+class Removed: pass
+del Removed
+class Post:
+    "never-render"
+    def method(self): pass
+def read(): pass
+class Draft: pass
+class Draft: pass
+"""
+        self.write(code)
+        info = json.loads(self.cli("list", "--json").stdout)
+        self.assertEqual([f["name"] for f in info["functions"]], ["read"])
+        self.assertEqual(
+            info["classes"],
+            [
+                {"name": "Post", "file": "board.py", "line": 9, "evidence": "source"},
+                {"name": "Draft", "file": "board.py", "line": 14, "evidence": "source"},
+            ],
+        )
+        self.assertIn("class Post (line 9)", self.cli("list", "board.py").stdout)
+        self.assertEqual(self.cli("run", "Post", status=2).stdout, "")
+        for exports, names in [
+            ('["Post", "Imported", "_Hidden"]', ["Post"]),
+            ("[]", []),
+        ]:
+            self.write(code + "__all__ = " + exports)
+            for command in ("list", "inspect"):
+                report = json.loads(self.cli(command, "board.py", "--json").stdout)
+                self.assertEqual([c["name"] for c in report["classes"]], names)
+                self.assertFalse(report["functions"])
+        self.write(code + "__all__ = names()")
+        self.cli("list", "--json", status=2)
+
+    def test_terminal_shows_eligible_output_fields_without_values(self):
+        code = """from dataclasses import dataclass
+@dataclass
+class Post:
+    _email: str
+    text: str
+def read() -> list[Post]: raise RuntimeError("never-render")
+"""
+        self.write(code)
+        for command in ("inspect", "docs"):
+            output = self.cli(command, "read").stdout
+            self.assertIn("text   str", output)
+            self.assertNotIn("_email", output)
+            self.assertIn("before interface selection", output)
+        self.write(code.replace("text: str", "_text: str"))
+        self.assertIn("(none)", self.cli("inspect", "read").stdout)
+        self.write(code.replace("text: str", "text: Unknown"))
+        self.assertNotIn("Public record fields", self.cli("inspect", "read").stdout)
+
     def test_help_and_invalid_invocations(self):
         for command in ["check", "list"]:
             self.assertIn("Usage:", self.cli(command, "--help").stdout)

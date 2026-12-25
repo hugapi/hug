@@ -324,6 +324,20 @@ def table(
 ) -> Table:
     """Describe a public projection and optional read-only updates.
 
+    Connect a saved form to a reader without calling either function.
+
+        composer = hug.form(create_post)
+        messages = hug.table(recent_posts, columns=["text", "created"],
+                             refresh_on=composer.success)
+        return hug.column(composer, messages)
+
+    For paged data, accept cursor and limit as keyword arguments and
+    return a hug.Page. The first read starts at cursor=None. The table
+    supplies page_size as limit, independently of the reader's default.
+
+        def recent_posts(cursor: str | None = None, limit: int = 20):
+            return posts.recent(cursor=cursor, limit=limit)
+
     Choose 1 to 100 rows per page. For periodic reads, set refresh_every
     to an integer from 1 to 4_294_967_295 seconds. None disables polling.
 

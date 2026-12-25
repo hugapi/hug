@@ -23,6 +23,18 @@ The optional browser task in `app.py` uses Hug's `TextArea` hint. It calls
 the standard-library converter in `file.py`. You can copy that file alone
 to use the converter without Hug.
 
+## Pick the direction
+
+The defaults belong to each function and stay the same in the CLI and browser.
+
+| Function | Input | Output |
+| --- | --- | --- |
+| `spreadsheet_to_csv` | Tab-separated cells | Comma-separated CSV |
+| `convert_csv` | Comma-separated CSV | Tab-separated cells |
+
+Try the reverse trip with `hug ui convert_csv`. Paste the CSV result above
+and press **Convert CSV**. Copy the tab-separated output back into a sheet.
+
 For other delimiters, try the general command with a semicolon export.
 
 ```sh
@@ -30,8 +42,7 @@ hug run convert_csv '001;"Oak, Inc.";  paid ' --source semicolon --target comma 
 ```
 
 Expected output is `001,"Oak, Inc.",paid`. Without `--trim`, spaces are
-part of the data. The source defaults to commas and the output to tabs.
-Both options accept `comma`, `semicolon` and `tab`.
+part of the data. Both options accept `comma`, `semicolon` and `tab`.
 
 Try `hug inspect convert_csv` and `hug test convert_csv`. You can also
 call the converter directly in Python.
@@ -52,11 +63,11 @@ non-sensitive sample data in shell commands and local forms.
 In `hug ui spreadsheet_to_csv`, choose semicolon input and tab output.
 Paste `001;"Oak` and submit. The form points to the text and keeps the
 two delimiter choices. Add the missing quote and submit again. The
-result contains `001`, a tab and `Oak`. [app.hug.toml](app.hug.toml)
+result contains `001`, a tab and `Oak`. `app.hug.toml`
 sets the labels, hint and horizontally scrollable result.
 
 The wrapper translates only the converter's `InvalidCSV` exception into
 public guidance. You can also try `hug ui convert_csv` with the general
 converter's comma input and tab output defaults. Its eight-row editor
-comes from [file.hug.toml](file.hug.toml). Use the wrapper when you want
+comes from `file.hug.toml`. Use the wrapper when you want
 field corrections for malformed rows.

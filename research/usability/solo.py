@@ -33,7 +33,7 @@ python -m pip install --no-index --find-links ../wheelhouse --only-binary=:all: 
 hug --version
 ```
 
-Read quickstart.md. Open A.md first and try the browser. Try B when you
+Read quickstart.md starting at the clock example. Open A.md first. Try B when you
 have a quote. For C, use the command line as your second interface.
 D is a separate board project and F is a list of later changes to it.
 Stop whenever you like. Use local help, the manual or your editor whenever
@@ -52,7 +52,16 @@ Wheel SHA-256 for this build
             for part in cards[1:]:
                 title = part.strip().split()[1]
                 if title in ("A", "B", "C", "D", "F"):
-                    output.writestr(ZipInfo(title + ".md"), part.strip() + "\n")
+                    # The archived study assigned interfaces at random. The
+                    # solo walkthrough always starts with the browser.
+                    text = (
+                        part.strip()
+                        .replace("interface assigned to you", "browser form")
+                        .replace(
+                            "Add your second assigned interface", "Add a command line"
+                        )
+                    )
+                    output.writestr(ZipInfo(title + ".md"), text + "\n")
 
 
 if __name__ == "__main__":

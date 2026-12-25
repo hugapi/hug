@@ -1,4 +1,9 @@
-"""Hug 3 • native interfaces for ordinary Python functions."""
+"""Hug 3 • native interfaces for ordinary Python functions.
+
+Try help(hug.form) for actions, help(hug.table) for paged views and
+help(hug.store) for local dataclass collections. Use hug docs --manual
+at the terminal for the offline guide.
+"""
 
 from typing import TYPE_CHECKING
 
@@ -52,11 +57,16 @@ __all__ = [
 
 if TYPE_CHECKING:
     from . import docs as docs
+    from . import store as store
 else:
 
     def __getattr__(name: str):
-        if name == "docs":
+        if name in ("docs", "store"):
             from importlib import import_module
 
-            return import_module(".docs", __name__)
+            return import_module("." + name, __name__)
         raise AttributeError(name)
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | {"docs", "store"})

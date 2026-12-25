@@ -27,6 +27,10 @@ International and submit again. Expect 12.5 and 45.0. Use
 `hug ui --no-open calculate_shipping` to print the local URL without opening
 a browser. Stop it with Ctrl+C. Name a specific file with `file.py:calculate_shipping`.
 
+With [hug studio](docs/designer.md) installed, try
+`hug design calculate_shipping` to edit the form and review the changes.
+The resulting application runs with the core package alone.
+
 Try `hug ui --preview calculate_shipping` to explore the form with sample
 values and submission disabled. Preview, static inspection and `hug docs
 calculate_shipping` read source without importing it. Live forms, run and
@@ -221,7 +225,7 @@ Use these directories in a development checkout with the wheel installed.
 | Example | Command from the example directory | Extra packages |
 | --- | --- | --- |
 | [Spreadsheet paste](https://github.com/hugapi/hug/tree/codex/hug-3/examples/csv_tool) | `hug ui spreadsheet_to_csv` | None |
-| [PNG thumbnails](https://github.com/hugapi/hug/tree/codex/hug-3/examples/image_tool) | `hug test png_to_text` | packaging and Pillow |
+| [PNG thumbnails](https://github.com/hugapi/hug/tree/codex/hug-3/examples/image_tool) | `hug ui upload_thumbnail` | packaging and Pillow |
 | [Low Tide journal](https://github.com/hugapi/hug/tree/codex/hug-3/examples/blog) | `hug dev blog.py` | Jinja2 |
 
 For all three, install from the repository root with

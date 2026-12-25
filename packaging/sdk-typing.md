@@ -41,3 +41,19 @@ hint does not establish the contents of a file.
 This is a consumer test of selected public interfaces. It does not check
 every internal implementation with strict mypy or exercise other type
 checkers.
+
+## Check complete example modules
+
+The Linux 3.12 job also checks the board, expenses and issue tracker against
+the installed package. Run this from the checkout after installing mypy
+2.5.0 alongside the wheel.
+
+```sh
+python -IB -m mypy --check-untyped-defs --disallow-untyped-decorators --warn-return-any \
+  examples/board/board.py examples/expenses/expenses.py examples/issues/issues.py examples/issues/tracker.py
+```
+
+The return type check highlighted the expense ledger's unchecked insert
+result. The [expense tests](../tests/test_expenses.py) now simulate
+SQLite ignoring both an insert and an approval. Type checking alone
+cannot tell whether a database applied a change.

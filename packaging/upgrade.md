@@ -89,7 +89,11 @@ The jobs neither upload artifacts nor publish packages.
 - **Linux x86-64** builds both wheels in the pinned PyPA image. A separate
   container with networking disabled exercises the candidate and the
   upgrade on each standard CPython from 3.11 through 3.15.
-- **macOS and Windows** build and check native wheels on CPython 3.12.
+  A second Linux job substitutes the [protocol 22 checkout](https://github.com/hugapi/hug/commit/50bbe65e5f4890df7b7853c3ade0d2fb9547ee54)
+  at the same alpha version. It checks both crossed worker selections
+  and rollback. To repeat locally, append `--protocol-upgrade` after
+  that previous wheel path. Never pass this flag for a version change.
+- **Apple silicon, Intel macOS and Windows** build and check native wheels on CPython 3.12.
   The historical macOS checkout receives the candidate's `setup.py`
   and `tools/check_wheel.py` before building. This applies the same
   [Mach-O checks](README.md#macos-architecture-checks) to both releases.
