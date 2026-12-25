@@ -377,7 +377,7 @@ def clean_environment(directory: Path, scripts: Path) -> dict[str, str]:
     }
 
 
-def check(wheel: Path):
+def check(wheel: Path, *, forms: bool = False):
     installed_size = verify_payload(wheel)
     with wheel.open("rb") as file:
         print(f"Wheel SHA-256: {hashlib.file_digest(file, 'sha256').hexdigest()}")
@@ -419,6 +419,21 @@ def check(wheel: Path):
         print(f"Offline install: {(time.perf_counter() - start) * 1000:.1f} ms")
         run(*pip, "check")
         run(python, "-I", ROOT / "tests/test_packaging.py", "-v")
+        if forms:
+            # Load Hug from the fresh environment before exposing the test
+            # helpers. Explicit names make missing tests fail the check.
+            run(
+                python,
+                "-IB",
+                "-c",
+                "import hug, sys, unittest; sys.path.append(sys.argv.pop(1)); "
+                "unittest.main(module=None, verbosity=2)",
+                ROOT / "tests",
+                "test_file_input.FileInput.test_binary_and_empty_file_reach_python_without_filename",
+                "test_file_input.FileInput.test_missing_and_oversized_files_explain_how_to_retry",
+                "test_reader_filters.ReaderFilters.test_two_independent_readers_and_retained_choices_after_write",
+                "test_reader_filters.ReaderFilters.test_bad_choices_prevent_partial_reads_and_writes",
+            )
         project = Path(work) / "plain project"
         project.mkdir()
         script = project / "file.py"
@@ -453,12 +468,18 @@ def check(wheel: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--forms", action="store_true", help="Exercise installed HTTP forms on loopback"
+    )
+    parser.add_argument(
         "wheel",
         type=Path,
         help="Hug wheel, source archive, or directory containing one wheel",
     )
-    path = parser.parse_args().wheel.resolve()
+    options = parser.parse_args()
+    path = options.wheel.resolve()
     if path.is_file() and path.name.endswith(".tar.gz"):
+        if options.forms:
+            parser.error("--forms requires an installable wheel.")
         verify_sdist(path)
         print(f"Verified source archive against checkout: {path.name}")
         raise SystemExit(0)
@@ -472,4 +493,4 @@ if __name__ == "__main__":
         source = path.with_name(path.name.split("-cp311-", 1)[0] + ".tar.gz")
         if source.exists():
             verify_sdist(source)
-    check(path)
+    check(path, forms=options.forms)

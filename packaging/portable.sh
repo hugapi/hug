@@ -29,7 +29,7 @@ cp -R --parents Cargo.toml Cargo.lock MANIFEST.in LICENSE README.md pyproject.to
         for version in 311 312 313 314 315; do
             python=/opt/python/cp$version-cp$version/bin/python
             "$python" --version
-            "$python" -I -B /source/tools/check_wheel.py /output
+            "$python" -I -B /source/tools/check_wheel.py --forms /output
             if [[ -f /upgrade/check_upgrade.py ]]; then
                 "$python" -I -m pip --version
                 "$python" -B /upgrade/check_upgrade.py /upgrade/*.whl /output/*.whl
