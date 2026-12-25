@@ -1,0 +1,228 @@
+//! One explicit refresh event on an existing literal table. No source is executed.
+use crate::{change_route::select, identifier, Proposal, Workspace};
+use hug_source::{pages_in_workspace, LayoutNode};
+use ruff_python_ast::{token::TokenKind, Expr};
+use ruff_text_size::Ranged;
+use std::{collections::BTreeSet, path::Path};
+
+/// Return a draft for review. The table path uses zero-based child indices
+/// from the selected page root. None removes an existing refresh event.
+pub fn connect(
+    files: &Workspace,
+    path: &str,
+    page: &str,
+    table: &[usize],
+    event: Option<&str>,
+) -> Result<Proposal, Vec<String>> {
+    propose(files, path, page, table, event).map_err(|message| vec![message])
+}
+
+fn propose(
+    files: &Workspace,
+    path: &str,
+    page: &str,
+    table: &[usize],
+    event: Option<&str>,
+) -> Result<Proposal, String> {
+    let selected = select(files, path, page)?;
+    let source = selected.source;
+    let node = locate(&selected.root, table, event)?;
+    let current = node.properties.get("refresh_on").map(|p| p.value.as_str());
+    let wanted = event.map(|value| format!("{value}.success"));
+    if current == wanted.as_deref() {
+        return Err("Choose a different refresh event. This edit would change nothing.".into());
+    }
+    let selection = node.span.start..node.span.end;
+    let replacement = edit(&source[selection.clone()], event)?;
+    let mut updated = source.to_owned();
+    updated.replace_range(selection, &replacement);
+
+    let pages = pages_in_workspace(Path::new(path), &updated, files)?;
+    let after = pages
+        .iter()
+        .find(|p| p.name == page && p.route_span.is_some())
+        .ok_or("Cannot verify the page after editing.")?;
+    let edited = locate(&after.root, table, event)?;
+    if after.route.as_ref() != Some(&selected.route.path)
+        || edited.target != node.target
+        || edited.binding != node.binding
+        || edited
+            .properties
+            .get("refresh_on")
+            .map(|p| p.value.as_str())
+            != wanted.as_deref()
+    {
+        return Err("Cannot verify the requested success event against the new layout.".into());
+    }
+    Ok(Proposal {
+        files: Workspace::from([(path.into(), updated)]),
+        pages,
+        review: vec![
+            format!("Change refresh_on for {} at {page}{table:?} from {} to {}.", node.target.as_deref().unwrap_or("table"), current.unwrap_or("none"), wanted.as_deref().unwrap_or("none")),
+            "Review reader authorization and side effects. Polling, columns and access settings remain unchanged.".into(),
+        ],
+    })
+}
+
+fn locate<'a>(
+    root: &'a LayoutNode,
+    table: &[usize],
+    event: Option<&str>,
+) -> Result<&'a LayoutNode, String> {
+    let mut targets = BTreeSet::new();
+    let mut forms = BTreeSet::new();
+    let mut identities = BTreeSet::new();
+    let mut nodes = vec![(root, Vec::new())];
+    while let Some((node, mut scope)) = nodes.pop() {
+        if node.kind == "opaque" {
+            return Err("Use a literal page without opaque components.".into());
+        }
+        // Keyed layouts introduce a namespace. Unkeyed groups are transparent.
+        if let Some(key) = node
+            .properties
+            .get("key")
+            .map(|p| p.value.as_str())
+            .or(node.target.as_deref())
+        {
+            scope.push(key);
+            if key.is_empty()
+                || !key
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
+                || !identities.insert(scope.clone())
+            {
+                return Err(
+                    "Use valid, distinct component keys before editing connections.".into(),
+                );
+            }
+        }
+        if let Some(target) = &node.target {
+            if !targets.insert(target) {
+                return Err(
+                    "Resolve repeated component targets before editing connections.".into(),
+                );
+            }
+        }
+        if node.kind == "form" {
+            if let Some(binding) = &node.binding {
+                forms.insert(binding.as_str());
+            }
+        }
+        nodes.extend(node.children.iter().map(|child| (child, scope.clone())));
+    }
+    if event.is_some_and(|name| !identifier(name) || !forms.contains(name)) {
+        return Err("Choose a named form on this page.".into());
+    }
+    let mut node = root;
+    for &index in table {
+        node = node
+            .children
+            .get(index)
+            .ok_or("Choose an existing table path.")?;
+    }
+    if node.kind != "table" || node.properties.contains_key("invalidate_on") {
+        return Err("Choose a literal table without invalidate_on.".into());
+    }
+    Ok(node)
+}
+
+// Reparse just the table expression. Keyword and separator tokens avoid
+// matching comments, quoted commas or nested column lists as arguments.
+fn edit(source: &str, event: Option<&str>) -> Result<String, String> {
+    const UNKNOWN: &str = "Cannot identify a single literal refresh argument.";
+    let parsed = ruff_python_parser::parse_expression(source).map_err(|_| UNKNOWN)?;
+    let Expr::Call(call) = parsed.syntax().body.as_ref() else {
+        return Err(UNKNOWN.into());
+    };
+    let mut updated = source.to_owned();
+    let mut tokens = parsed
+        .tokens()
+        .iter()
+        .filter(|t| !t.kind().is_trivia() && t.end().to_usize() < source.len());
+    if let Some(keyword) = call.arguments.find_keyword("refresh_on") {
+        let Expr::Attribute(attr) = &keyword.value else {
+            return Err(UNKNOWN.into());
+        };
+        if let Some(name) = event {
+            // Only replace the identifier. Even comments inside the event
+            // expression and spaces around the dot survive a reassignment.
+            updated.replace_range(
+                attr.value.start().to_usize()..attr.value.end().to_usize(),
+                name,
+            );
+        } else {
+            let start = keyword.start().to_usize();
+            let end = keyword.end().to_usize();
+            if source[start..end].contains('#') {
+                return Err("Move comments inside the event expression above the argument before disconnecting it.".into());
+            }
+            let previous = tokens
+                .clone()
+                .rfind(|t| t.end().to_usize() <= start && t.kind() == TokenKind::Comma)
+                .ok_or(UNKNOWN)?;
+            let before = previous.start().to_usize();
+            let next = tokens.find(|t| t.start().to_usize() >= end);
+            if let Some(comma) = next {
+                if comma.kind() != TokenKind::Comma
+                    || !source[end..comma.start().to_usize()].trim().is_empty()
+                {
+                    return Err(UNKNOWN.into());
+                }
+                let until = comma.end().to_usize();
+                let line = line_start(source, start);
+                let rest = &source[until..];
+                let tail = rest.trim_start_matches([' ', '\t']);
+                if source[line..start].trim().is_empty() && tail.starts_with(['\n', '\r']) {
+                    let newline = if tail.starts_with("\r\n") { 2 } else { 1 };
+                    updated.replace_range(line..source.len() - tail.len() + newline, "");
+                } else if source[before + 1..start]
+                    .chars()
+                    .all(|c| c == ' ' || c == '\t')
+                {
+                    updated.replace_range(before..end, "");
+                } else {
+                    updated.replace_range(start..until, "");
+                }
+            } else if source[before + 1..start].trim().is_empty() {
+                updated.replace_range(before..end, "");
+            } else {
+                // The preceding separator becomes a legal trailing comma.
+                updated.replace_range(start..end, "");
+            }
+        }
+    } else {
+        let name = event.ok_or(UNKNOWN)?;
+        let last = tokens.next_back().ok_or(UNKNOWN)?;
+        let trailing = last.kind() == TokenKind::Comma;
+        let at = if trailing { last.start() } else { last.end() }.to_usize();
+        let close = line_start(source, source.len() - 1);
+        if trailing && close > at && source[close..source.len() - 1].trim().is_empty() {
+            let line = line_start(source, at);
+            let prefix = &source[line..at];
+            let existing = &prefix[..prefix.len() - prefix.trim_start_matches([' ', '\t']).len()];
+            let closing = &source[close..source.len() - 1];
+            let indent = if existing.len() > closing.len() {
+                existing.to_owned()
+            } else if closing.ends_with('\t') {
+                format!("{closing}\t")
+            } else {
+                format!("{closing}    ")
+            };
+            let nl = if source[..close].ends_with("\r\n") {
+                "\r\n"
+            } else if source[..close].ends_with('\r') {
+                "\r"
+            } else {
+                "\n"
+            };
+            updated.insert_str(close, &format!("{indent}refresh_on={name}.success,{nl}"));
+        } else {
+            updated.insert_str(at, &format!(", refresh_on={name}.success"));
+        }
+    }
+    Ok(updated)
+}
+
+fn line_start(source: &str, at: usize) -> usize {
+    source[..at].rfind(['\n', '\r']).map_or(0, |i| i + 1)
+}

@@ -152,6 +152,7 @@ pub fn pages_in_workspace(
                 .map(span);
             let mut scope = Scope {
                 functions: &functions,
+                names: &names,
                 imported: &imported,
                 locals: BTreeMap::new(),
             };
@@ -444,6 +445,7 @@ fn literal(expr: &Expr) -> Option<String> {
 }
 
 struct Scope<'a> {
+    names: &'a Names<'a>,
     functions: &'a BTreeMap<&'a str, &'a StmtFunctionDef>,
     imported: &'a BTreeMap<&'a str, Vec<String>>,
     locals: BTreeMap<String, LayoutNode>,
@@ -541,6 +543,10 @@ impl Scope<'_> {
                 let [Expr::Name(target)] = args else {
                     return None;
                 };
+                // A later definition may mask an otherwise valid import.
+                if !self.names.unique(target.id.as_str()) {
+                    return None;
+                }
                 node.target = Some(target.id.to_string());
                 if let Some(function) = self.functions.get(target.id.as_str()) {
                     if !function.decorator_list.is_empty() {

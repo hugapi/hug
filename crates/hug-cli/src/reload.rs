@@ -102,7 +102,14 @@ pub fn supervise(
                 {
                     continue;
                 }
-                let current = watch::snapshot(path, previous.as_ref());
+                // Scan for a grouped save only before launch or handoff,
+                // keeping ordinary idle polls independent of directory size.
+                let current = if worker.is_none() || ready {
+                    watch::check_recovery(path)
+                        .and_then(|()| watch::snapshot(path, previous.as_ref()))
+                } else {
+                    watch::snapshot(path, previous.as_ref())
+                };
                 verified = Instant::now();
                 if current.is_err() {
                     next_poll = tokio::time::Instant::now() + Duration::from_millis(500);
@@ -138,7 +145,10 @@ pub fn supervise(
                     .as_ref()
                     .map_err(Clone::clone)
                     .and_then(|_| launch());
-                if current.is_ok() && watch::snapshot(path, Some(&current)) != current {
+                if current.is_ok()
+                    && (watch::snapshot(path, Some(&current)) != current
+                        || watch::check_recovery(path).is_err())
+                {
                     previous = None;
                     next_poll = tokio::time::Instant::now();
                     continue;

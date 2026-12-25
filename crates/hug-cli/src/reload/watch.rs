@@ -80,6 +80,41 @@ impl Graph {
 
 pub(super) type Snapshot = Result<Arc<Graph>, String>;
 
+/// GuiBuilder stages a grouped save beside the entry file. Inspect names
+/// only, never open a manifest or attempt recovery on the user's behalf.
+pub(super) fn check_recovery(entry: &Path) -> Result<(), String> {
+    let directory = entry.parent().ok_or("Expected an application file")?;
+    let entries = fs::read_dir(directory).map_err(|e| {
+        format!(
+            "Cannot check {} for pending saves: {e}",
+            directory.display()
+        )
+    })?;
+    for item in entries {
+        let item = item.map_err(|e| format!("Cannot check directory for pending saves: {e}"))?;
+        let name = item.file_name();
+        let Some(id) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(".guibuilder-")?.strip_suffix(".recovery"))
+        else {
+            continue;
+        };
+        if id.len() == 32
+            && id.bytes().all(|b| b.is_ascii_hexdigit())
+            && item
+                .file_type()
+                .map_err(|e| format!("Cannot check pending save: {e}"))?
+                .is_dir()
+        {
+            return Err(format!(
+                "Pending GuiBuilder save in {}. Wait for completion or review recovery before restarting.",
+                item.path().display()
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn read(
     root: &Path,
     relative: &Path,
