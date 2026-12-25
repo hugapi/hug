@@ -5,6 +5,10 @@ wheel for your operating system, architecture and Python interpreter. The
 wheel contains a native command and its matching Python package. A Hug 2
 installation cannot run these examples.
 
+Use standard CPython for Hug's `cp311-abi3` wheels. Free-threaded CPython
+needs a separately compiled extension. The free-threaded Linux build is
+experimental and outside the supported installation path.
+
 ## Use a fresh environment
 
 Put the wheel in an otherwise empty directory named `wheelhouse`. Run
