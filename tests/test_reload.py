@@ -194,9 +194,23 @@ class ReloadTests(ReloadSession):
             self.events.read_text().splitlines(), ["start 1", "stop 1", "start 3"]
         )
 
-    def test_only_exact_recovery_directories_hold_reload(self):
+    def test_interrupted_single_file_save_waits_for_manual_recovery(self):
+        marker = self.root / (".guibuilder-" + "F0" * 16 + ".tmp")
+        marker.write_bytes(b"private unfinished data")
+        self.save(APP.replace("N", "2"))
+        self.wait_for(lambda: "Pending GuiBuilder save" in self.err.read_text())
+        self.assertTrue(self.unavailable(write=True))
+        self.assertEqual(marker.read_bytes(), b"private unfinished data")
+        self.assertNotIn("private unfinished data", self.err.read_text())
+        self.assertNotIn("start 2", self.events.read_text())
+        marker.rename(self.root / "reviewed.tmp")
+        self.wait_for(lambda: self.request() == (200, b"2"))
+
+    def test_only_exact_recovery_markers_hold_reload(self):
         for name in ("a" * 31, "g" * 32, "a" * 33):
             (self.root / f".guibuilder-{name}.recovery").mkdir()
+            (self.root / f".guibuilder-{name}.tmp").touch()
+        (self.root / (".guibuilder-" + "b" * 32 + ".tmp")).mkdir()
         (self.root / (".guibuilder-" + "a" * 32 + ".recovery")).touch()
         self.save(APP.replace("N", "2"))
         self.wait_for(lambda: self.request() == (200, b"2"))

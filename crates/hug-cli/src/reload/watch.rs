@@ -80,7 +80,7 @@ impl Graph {
 
 pub(super) type Snapshot = Result<Arc<Graph>, String>;
 
-/// GuiBuilder stages a grouped save beside the entry file. Inspect names
+/// GuiBuilder stages a single or grouped save beside the entry file. Inspect names
 /// only, never open a manifest or attempt recovery on the user's behalf.
 pub(super) fn check_recovery(entry: &Path) -> Result<(), String> {
     let directory = entry.parent().ok_or("Expected an application file")?;
@@ -93,19 +93,25 @@ pub(super) fn check_recovery(entry: &Path) -> Result<(), String> {
     for item in entries {
         let item = item.map_err(|e| format!("Cannot check directory for pending saves: {e}"))?;
         let name = item.file_name();
-        let Some(id) = name
+        let Some((id, suffix)) = name
             .to_str()
-            .and_then(|name| name.strip_prefix(".guibuilder-")?.strip_suffix(".recovery"))
+            .and_then(|name| name.strip_prefix(".guibuilder-")?.split_once('.'))
         else {
             continue;
         };
-        if id.len() == 32
-            && id.bytes().all(|b| b.is_ascii_hexdigit())
-            && item
-                .file_type()
-                .map_err(|e| format!("Cannot check pending save: {e}"))?
-                .is_dir()
+        if id.len() != 32
+            || !id.bytes().all(|b| b.is_ascii_hexdigit())
+            || !matches!(suffix, "tmp" | "recovery")
         {
+            continue;
+        }
+        let kind = match item.file_type() {
+            Ok(kind) => kind,
+            // An atomic single-file save may have just finished.
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("Cannot check pending save: {error}")),
+        };
+        if (suffix == "recovery" && kind.is_dir()) || (suffix == "tmp" && kind.is_file()) {
             return Err(format!(
                 "Pending GuiBuilder save in {}. Wait for completion or review recovery before restarting.",
                 item.path().display()
