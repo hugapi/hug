@@ -72,7 +72,7 @@ even on a noisy machine. Periodic disk status checks depend on elapsed
 time and are excluded. If an optimization changes expected work, verify
 the changed request sequence before revising these counts.
 
-Use [HOPE 315](https://github.com/hugapi/HOPE/blob/12a90f755eeb979f22dc08f6e6345125364540d2/all/HOPE-315--Performance.md)
+Use [HOPE 315](https://github.com/hugapi/HOPE/blob/c4e2656c4eead57498eeb45c6279a0d5a858b627/all/HOPE-315--Performance.md)
 for controlled comparisons. Keep identical harness, browser, viewport,
 machine, CPU allocation and filesystem. Alternate baseline and candidate
 for at least five batches each. Record build revisions, release wheel
@@ -95,3 +95,48 @@ and Chromium 161.0.8219.4 passed all three sizes and all twelve intervals.
 Hug 3.0.0a2 and hug-designer 0.1.0a1 were installed. Their executable
 SHA-256 digests were `09d7557870e39649d40104c604fb39b36d712d0a909a2f4715669c4997091dcf`
 and `9aaa5ce092df42669ab183434752ea165f84f6f37d4005a6972db5a8cb07b1ab`.
+
+## 300-trial installed batch on 25 December 2026
+
+All 100 trials at each size completed, including a second launch to
+reopen each saved form. One warmup per size and an earlier three-size
+smoke check were excluded. The timed batch ran from 17:23:00 to
+17:29:46 UTC on the same shared machine and optimized installation as
+the [Layers comparison](scale.md#reusing-layers-buttons). This run
+restricted the browser and editor to logical CPUs 2 and 18, two threads
+of one physical core. The one-minute load average started at 10.00 and
+ended at 7.48. Another compiler used CPU 2 until about 17:23:03 during
+startup and warmup. Other work continued on separate CPUs.
+
+```sh
+taskset -c 2,18 python -IB designer/benchmarks/browser.py --samples 100 --fields 2 200 1000 > browser.json
+```
+
+The driver came from `407e6044` with SHA-256
+`6963219ee7242871936e8c2c7b47fd6ab663f3fb28d735a63b3e303de277cadc`.
+Hug `8fea26e4` and editor `f5d80027` had executable SHA-256 values
+`e6d73eb365892c5b627c8de55198dc8fcf05c6efc8dbb86eb35408aab3789702` and
+`e1edc78d4ba52dd9860def3c286d85c204cbd66c34ce2e13da1ccd7451be2643`.
+Values below are nearest-rank p50 / p95 / p99 in milliseconds.
+
+| Measured action | 2 fields | 200 fields | 1,000 fields |
+| --- | ---: | ---: | ---: |
+| `launch` | 144.1 / 167.2 / 177.8 | 167.2 / 200.8 / 208.2 | 252.2 / 301.2 / 448.9 |
+| `first_tab` | 6.0 / 11.1 / 12.3 | 13.0 / 19.8 / 20.9 | 38.5 / 44.9 / 56.2 |
+| `select_last` | 49.9 / 59.4 / 62.3 | 49.1 / 64.6 / 83.8 | 56.8 / 84.4 / 112.4 |
+| `select_first` | 31.1 / 32.3 / 33.2 | 36.1 / 47.4 / 50.9 | 56.7 / 84.2 / 120.8 |
+| `drag` | 111.7 / 128.5 / 145.5 | 148.4 / 173.0 / 203.7 | 269.5 / 337.2 / 478.8 |
+| `undo_drag` | 32.0 / 47.3 / 48.7 | 52.9 / 63.7 / 65.2 | 156.7 / 196.6 / 281.6 |
+| `edit_preview` | 116.8 / 118.9 / 120.2 | 119.4 / 132.2 / 146.1 | 179.3 / 201.1 / 272.9 |
+| `undo` | 33.8 / 50.1 / 63.9 | 48.3 / 54.7 / 76.0 | 108.0 / 145.0 / 150.2 |
+| `redo` | 34.2 / 49.5 / 64.4 | 45.9 / 58.7 / 71.0 | 102.8 / 134.3 / 175.6 |
+| `review` | 33.1 / 36.2 / 37.0 | 28.3 / 35.7 / 39.1 | 57.5 / 74.9 / 98.9 |
+| `save` | 66.2 / 69.6 / 77.7 | 84.2 / 103.1 / 109.1 | 255.6 / 286.3 / 419.2 |
+| `reopen` | 140.4 / 169.4 / 190.1 | 167.6 / 198.0 / 210.1 | 252.2 / 300.7 / 425.4 |
+
+Drag and its undo change field order and still rebuild Layers. At 1,000
+fields the slowest measured phases by p95 were drag, launch, reopen and
+save. Investigate those paths separately from typing. With 100 samples,
+only two observations determine the upper end from p99 to maximum. Use
+this single batch to identify follow-up work. CPU allocation and editor
+version differ from the ten-sample smoke check in the overview.
