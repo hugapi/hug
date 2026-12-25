@@ -18,7 +18,11 @@ pub struct FieldHover {
 
 /// Return declarations in source order. Never guess a target if discovery
 /// would refuse to select one from the same source.
-pub(super) fn collect(body: &[Stmt], exports: &Exports<'_>) -> Vec<FieldHover> {
+pub(super) fn collect<'a>(
+    body: &'a [Stmt],
+    exports: &Exports<'a>,
+    mut check_file: impl FnMut(&'a str, ruff_text_size::TextRange, &crate::StaticField),
+) -> Vec<FieldHover> {
     let mut bindings = None;
     let hints = aliases::collect(body, exports, &mut bindings);
     let mut registrations = None;
@@ -50,6 +54,9 @@ pub(super) fn collect(body: &[Stmt], exports: &Exports<'_>) -> Vec<FieldHover> {
         }
         for (id, field) in names.zip(fields) {
             debug_assert_eq!(id.as_str(), field.name);
+            if field.has_file_hint() {
+                check_file(name, id.range(), &field);
+            }
             result.push(FieldHover {
                 span: id.start().to_usize()..id.end().to_usize(),
                 name: field.name,
@@ -57,7 +64,7 @@ pub(super) fn collect(body: &[Stmt], exports: &Exports<'_>) -> Vec<FieldHover> {
                 binding: field.binding,
                 control: field.control,
                 reason: if field.control == Some("file") {
-                    "Bounded file input in a standalone UI".into()
+                    "Use hug ui on this unregistered function. Submit sends the selected file as bytes.".into()
                 } else if field.choices.is_empty() {
                     field.reason
                 } else {

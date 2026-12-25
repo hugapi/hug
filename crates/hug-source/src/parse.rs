@@ -295,6 +295,7 @@ fn parameter(
             }
             text
         });
+    let file_hint = base.is_some_and(files::hinted);
     let file = arg
         .annotation()
         .filter(|_| !redact)
@@ -385,7 +386,7 @@ fn parameter(
     } else {
         resolved.or(hint)
     };
-    let control = if prefix.is_empty() && !blocked {
+    let control = if prefix.is_empty() && !blocked && (!file_hint || file.is_some()) {
         match kind.as_deref() {
             Some("bytes") if file.is_some() && required => Some("file"),
             Some("list[str]") => Some("repeatable_text"),
@@ -422,6 +423,7 @@ fn parameter(
         .or(kind.as_ref());
     let reason = match (description, control) {
         _ if blocked => "Secret inputs require a custom interface".into(),
+        _ if file_hint && file.is_none() => "Unresolved hug.File hint. Use Annotated[bytes, hug.File(max_bytes=24_000)] with a limit from 1 to 49,152 and an optional MIME hint such as image/png.".into(),
         _ if file.is_some() && !required => {
             "Use a required hug.File input without a default.".into()
         }
@@ -445,6 +447,7 @@ fn parameter(
         reason,
         rows: text.and_then(|metadata| metadata.rows),
         file,
+        file_hint,
         control,
     });
 }

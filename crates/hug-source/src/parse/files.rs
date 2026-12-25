@@ -3,6 +3,16 @@ use super::{aliases::Aliases, checks::member, typing_name};
 use crate::FileMetadata;
 use ruff_python_ast::{Expr, Number};
 
+pub(super) fn hinted(expr: &Expr) -> bool {
+    let Expr::Subscript(sub) = expr else {
+        return false;
+    };
+    if typing_name(&sub.value) != Some("Annotated") {
+        return false;
+    }
+    matches!(sub.slice.as_ref(), Expr::Tuple(tuple) if tuple.elts.iter().skip(1).any(|e| matches!(e, Expr::Call(c) if member(c) == Some("File"))))
+}
+
 pub(super) fn metadata(expr: &Expr, aliases: &Aliases<'_>) -> Option<FileMetadata> {
     let Expr::Subscript(sub) = expr else {
         return None;

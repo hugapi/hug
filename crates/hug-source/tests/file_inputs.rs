@@ -132,3 +132,40 @@ fn saved_pages_do_not_offer_standalone_file_controls() {
         "opaque"
     );
 }
+
+#[test]
+fn report_file_intent_before_launch_without_echoing_options() {
+    let check = |code: &str| hug_source::check_text(Path::new("sample.py"), code);
+    let source = format!("{IMPORTS}\ndef convert(data: {FILE}): pass");
+    assert!(check(&source).is_empty());
+    for invalid in [
+        source.replace("24_000", "49_153"),
+        source.replace("24_000", "secret_factory()"),
+        source.replace("bytes,", "str,"),
+    ] {
+        let diagnostics = check(&invalid);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code, "HUG-FILE-001");
+        assert_eq!(diagnostics[0].severity, "unresolved");
+        assert!(!serde_json::to_string(&diagnostics)
+            .unwrap()
+            .contains("secret_factory"));
+    }
+    for invalid in [
+        source.replace("def convert", "@hug.ui('/')\ndef convert"),
+        source.replace("): pass", ", tags: list[str]): pass"),
+        source.replace("): pass", " = b''): pass"),
+    ] {
+        let diagnostics = check(&invalid);
+        assert_eq!(diagnostics[0].severity, "error");
+        assert_eq!(diagnostics[0].code, "HUG-FILE-001");
+    }
+    let composed = format!("{source}\n@hug.page('/')\ndef home(): return hug.form(convert)");
+    let diagnostic = check(&composed).remove(0);
+    assert_eq!(diagnostic.code, "HUG-FILE-002");
+    assert_eq!(diagnostic.related.unwrap().line, 4);
+    assert_eq!(
+        hug_source::analyze_editor(&composed).diagnostics[0].code,
+        diagnostic.code
+    );
+}

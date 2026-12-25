@@ -64,3 +64,12 @@ raw data and exception messages out of them.
 For an image example, run `hug ui upload_thumbnail` from
 `examples/image_tool` with Pillow and the Hug scripts extra installed.
 The adapter accepts a still PNG up to 24,000 bytes and one megapixel.
+
+## Check the declaration before opening the form
+
+Run `hug check --strict file.py`. A `HUG-FILE-001` finding points to
+a file parameter with an unsupported or unresolved declaration. Use
+a direct annotation with a literal limit. Put the input on an unregistered
+function and remove list siblings. `HUG-FILE-002` points to a composed
+form using a local file handler. Use `hug ui count_lines` instead.
+Source checks cannot prove what a computed declaration will do at runtime.

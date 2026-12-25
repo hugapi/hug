@@ -42,6 +42,7 @@ struct Checks<'a> {
     findings: Vec<Diagnostic>,
     editor: Option<EditorIndex>,
     functions: BTreeMap<&'a str, &'a StmtFunctionDef>,
+    file_targets: BTreeMap<&'a str, TextRange>,
     imported: siblings::Fields<'a>,
     readers: BTreeMap<&'a str, siblings::Reader>,
     routes: BTreeMap<(&'static str, &'a str), TextRange>,
@@ -239,6 +240,16 @@ impl<'a> Checks<'a> {
     }
 
     fn form(&mut self, call: &ExprCall) {
+        if let Some(&declaration) = form_target(call).and_then(|name| self.file_targets.get(name)) {
+            self.report(
+                "HUG-FILE-002",
+                "error",
+                call.range(),
+                Some(declaration),
+                "A composed form cannot receive a file.",
+                "Open the unregistered function directly with hug ui.",
+            );
+        }
         for option in ["clear_on_success", "focus_on_success"] {
             let Some(keyword) = call.arguments.find_keyword(option) else {
                 continue;
@@ -478,6 +489,7 @@ fn analyze(
         findings: vec![],
         editor: editor.as_ref().map(|_| EditorIndex::default()),
         functions: BTreeMap::new(),
+        file_targets: BTreeMap::new(),
         imported: BTreeMap::new(),
         readers: BTreeMap::new(),
         routes: BTreeMap::new(),
@@ -524,8 +536,30 @@ fn analyze(
             "List each declared export once in a literal __all__.",
         );
     }
-    if let (Some(index), Ok(exports), Ok(_)) = (&mut checks.editor, exports, script) {
-        index.fields = hover::collect(body, &exports);
+    if let (Ok(exports), Ok(_)) = (exports, script) {
+        if checks.editor.is_some() || text.contains("File") {
+            let fields = hover::collect(body, &exports, |name, range, field| {
+                if field.control.is_some() {
+                    checks.file_targets.insert(name, range);
+                } else {
+                    checks.report(
+                        "HUG-FILE-001",
+                        if field.file.is_none() {
+                            "unresolved"
+                        } else {
+                            "error"
+                        },
+                        range,
+                        None,
+                        "Cannot offer a file chooser for this input.",
+                        field.reason.as_str(),
+                    );
+                }
+            });
+            if let Some(index) = &mut checks.editor {
+                index.fields = fields;
+            }
+        }
     }
     for stmt in body {
         if let Stmt::FunctionDef(function) = stmt {
