@@ -63,6 +63,22 @@ class Fixtures(unittest.TestCase):
             before, {path: path.read_bytes() for path in self.root.iterdir()}
         )
 
+    def test_cli_error_requires_exact_field(self):
+        self.file.write_text("def quote(account: int, age: int): return account\n")
+        self.configure(
+            *(
+                {
+                    "cli": ["bad", "bad"],
+                    "error": {"field": field, "code": "invalid_integer"},
+                }
+                for field in ("count", "account", "age")
+            )
+        )
+        result = self.invoke("quote", "--interfaces", status=1)
+        self.assertIn("case 1 cli: FAIL", result.stderr)
+        self.assertIn("case 2 cli: PASS", result.stdout)
+        self.assertIn("case 3 cli: PASS", result.stdout)
+
     def test_invalid_configuration_never_imports_the_module(self):
         marker = self.root / "imported"
         self.file.write_text(

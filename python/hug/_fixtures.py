@@ -157,14 +157,20 @@ def _exercise(adapter, name, case):
     )
 
 
-def _cli_matches(proc, case):
+def _cli_matches(proc, case, name):
     if "error" in case:
         error = case["error"]
-        return (
-            proc.returncode == 2
-            and not proc.stdout
-            and f"{error['field']} / {error['code']} " in proc.stderr
-        )
+        if proc.returncode != 2 or proc.stdout:
+            return False
+        # The first diagnostic carries the target, subsequent fields do not.
+        prefix = f"{error['field']} / {error['code']} · "
+        header = f"{name}: "
+        if not proc.stderr.startswith(header):
+            return False
+        diagnostics = proc.stderr[len(header) :]
+        if error["code"] == "input_error":
+            return diagnostics.startswith(f"{error['field']} (input_error): ")
+        return any(line.startswith(prefix) for line in diagnostics.splitlines())
     if proc.returncode or not proc.stdout.endswith("\n"):
         return False
     expected = case["expect"]
@@ -228,7 +234,7 @@ def _check(cli, source, name, adapter, case):
     if adapter == "docs":
         return proc.returncode == 0 and case["docs"] in proc.stdout.splitlines()
     if adapter == "cli":
-        return _cli_matches(proc, case)
+        return _cli_matches(proc, case, name)
     return proc.returncode == 0 and proc.stdout.splitlines()[-1:] == ["fixture passed"]
 
 

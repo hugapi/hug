@@ -51,6 +51,32 @@ This imports the module. A `@hug.cli()` registration is selected with
 `hug dev timer.py` and open the declared path. The printed server origin
 can return 404 when the app declares no home page.
 
+## Can a float parameter default to an integer?
+
+Yes. With `def quote(weight: float = 2)`, omitting the argument in Python,
+the CLI or JSON keeps Python's integer `2`. Typing `--weight 2`, sending
+`{"weight": 2}` or submitting the prefilled numeric form passes the float
+`2.0`. Use `2.0` as the default if the function needs a float in every case.
+
+Integer defaults must fit a signed 64-bit integer and convert exactly to
+a float. For example, `9007199254740993` would lose one when submitted
+as a float. Use an integer parameter when exact whole numbers matter.
+Booleans are rejected as numeric defaults.
+
+## Two registrations conflict
+
+For literal routes, `hug check app.py` points to both declarations without
+importing the application. When the route comes from a function or setting,
+run `hug check --runtime app.py` on trusted code. This imports the app.
+The first conflicting registration stops the import.
+
+`HUG-ROUTE-001` identifies a duplicate method and path or overlapping
+route patterns. A page or registered form uses both GET and POST.
+`HUG-CLI-001` identifies a repeated command name. The runtime check
+points to both lines in the selected file without printing computed
+names or paths. With `--json`, the earlier location is in `related`.
+If an imported module fails, check that file separately.
+
 ## My home page works but the form link gives 404
 
 Run `hug check app.py` before starting the site. If you see
