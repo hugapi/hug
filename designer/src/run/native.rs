@@ -4,26 +4,30 @@ use super::{pages, Snapshot, STALE};
 use std::{env, path::Path, process::Command};
 
 pub(super) const FAILED: &str = "The native application exited with an error. Check hug[native], the local display and the saved application's imports and components. Review any effects before running it again.";
-const ROOT: &str = "Native page runs require a single verified component page at /. Choose that page or run the other route from hug design --web.";
+const PAGE: &str = "Native Run needs one verified component page at a fixed address. Check its route and provider in Python.";
 
-// hug ui --native FILE.py selects the root page, never an arbitrary route.
-// A request for any other selection must not silently run that root instead.
-pub(super) fn sign_in(source: &Path, name: &str, snapshot: &Snapshot) -> Result<bool, String> {
+pub(super) fn sign_in(
+    source: &Path,
+    name: &str,
+    path: &str,
+    snapshot: &Snapshot,
+) -> Result<bool, String> {
     let bytes = snapshot.source_bytes()?;
     let text = std::str::from_utf8(&bytes).map_err(|_| STALE)?;
-    let claims = hug_author::routes::inspect("application", text).map_err(|_| ROOT)?;
-    let mut roots = claims.iter().filter(|r| r.path == "/");
-    let root = roots.next().filter(|r| r.name == name).ok_or(ROOT)?;
-    if roots.next().is_some() {
-        return Err(ROOT.into());
-    }
-    let opened = pages::describe(source, name, snapshot)?.ok_or(ROOT)?;
+    let mut claims = hug_author::routes::inspect("application", text).map_err(|_| PAGE)?;
+    let index = claims
+        .iter()
+        .position(|r| r.path == path && r.name == name)
+        .ok_or(PAGE)?;
+    let selected = claims.remove(index);
+    hug_author::routes::check_page(path, &claims).map_err(|_| PAGE)?;
+    let opened = pages::describe(source, name, snapshot)?.ok_or(PAGE)?;
     let guarded = opened.get("actor").is_some();
-    if root.provider_declared != Some(guarded)
+    if selected.provider_declared != Some(guarded)
         || opened["page"]["root"]["kind"] == "opaque"
-        || opened["page"]["route"] != "/"
+        || opened["page"]["route"] != path
     {
-        return Err(ROOT.into());
+        return Err(PAGE.into());
     }
     Ok(guarded)
 }

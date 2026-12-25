@@ -268,10 +268,12 @@ class NativeRun(QObject):
             dialog.setMinimumWidth(460)
             box = QVBoxLayout(dialog)
             box.addWidget(label(f"{data['file']} · {data['name']}", True))
+            if data.get("route"):
+                box.addWidget(label(f"Page address  {data['route']}"))
             if data.get("sign_in"):
                 box.addWidget(
                     label(
-                        "The root page requests sign-in. The Python provider checks access."
+                        "This page requests sign-in. The Python provider checks access."
                     )
                 )
             box.addWidget(

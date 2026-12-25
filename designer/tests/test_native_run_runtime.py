@@ -53,9 +53,9 @@ app.aboutToQuit.connect(lambda: Path("closed").touch())
 def _check():
     if any(w.isVisible() for w in app.topLevelWidgets()):
         login = app.activeModalWidget()
-        if login is not None and login.windowTitle() == "Sign in":
+        if login is not None and login.windowTitle() in ("Sign in", "Sign in to /review"):
             login.rejected.connect(lambda: Path("rejected").touch())
-            Path("sign-in").touch()
+            Path("sign-in").write_text(login.windowTitle())
             if Path("cancel").exists():
                 login.reject()
         Path("ready").write_text(str(os.getpid()))
@@ -158,11 +158,11 @@ class NativeRun(Project):
 
             yield ask
 
-    def review(self, ask, *, page=False, sign_in=False):
+    def review(self, ask, *, page=False, sign_in=False, route="/"):
         selection = {"target": 0, "revision": ask("open", target=0)["revision"]}
         review = ask("runreview", **selection)
         self.assertEqual(review["kind"], "native")
-        self.assertEqual(review["route"], "/" if page else None)
+        self.assertEqual(review["route"], route if page else None)
         self.assertIs(review["sign_in"], sign_in)
         file = Path(review["file"])
         self.assertEqual(file.name, self.source.name)
@@ -204,13 +204,45 @@ class NativeRun(Project):
         rates.write_bytes(self.original)
         self.source.write_bytes(MARKER + PAGE)
         with self.editor("notes") as ask:
-            rev = ask("open", target=0)["revision"]
-            self.assertIn("at /", ask("runreview", ok=False, target=0, revision=rev))
+            proposal = self.review(ask, page=True, route="/notes")
+            ask("run", ok=False, **proposal, route="/")
+            self.source.write_bytes(MARKER + PAGE.replace(b"/notes", b"/other"))
+            ask("run", ok=False, **proposal)
+        self.source.write_bytes(MARKER + PAGE)
         with self.editor("home") as ask:
             proposal = self.review(ask, page=True)
             rates.write_bytes(self.original + b"# external change\n")
             ask("run", ok=False, **proposal)
         self.assertCountEqual(self.project.iterdir(), [self.source, rates])
+
+    @unittest.skipUnless(QT, "Requires PySide6 with an offscreen platform")
+    def test_selected_page_opens_without_substituting_the_public_root(self):
+        (self.project / "observer.py").write_bytes(OBSERVE)
+        for guarded in (False, True):
+            with self.subTest(guarded=guarded):
+                source = b'import observer\nfrom pathlib import Path\nimport hug\n@hug.page("/")\ndef root():\n    Path("wrong").touch()\n    return hug.heading("Wrong")\n'
+                if guarded:
+                    source += GUARDED.replace(b"import hug", b"").replace(
+                        b'"/"', b'"/review"'
+                    )
+                else:
+                    source += b'@hug.page("/review")\ndef home():\n    return hug.heading("Selected")\n'
+                self.source.write_bytes(source)
+                with self.editor("home") as ask:
+                    run = self.start(
+                        ask,
+                        self.review(ask, page=True, sign_in=guarded, route="/review"),
+                    )
+                    self.ready(ask, run)
+                    self.assertEqual((self.project / "sign-in").exists(), guarded)
+                    self.assertFalse((self.project / "identity").exists())
+                    if guarded:
+                        self.assertEqual(
+                            (self.project / "sign-in").read_text(), "Sign in to /review"
+                        )
+                    self.assertFalse((self.project / "wrong").exists())
+                    ask("stop", id=run["id"])
+                (self.project / "ready").unlink()
 
     def test_guarded_root_approval_is_explicit_and_does_not_sign_in(self):
         self.source.write_bytes(MARKER + GUARDED)

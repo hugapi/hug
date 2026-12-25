@@ -111,9 +111,9 @@ again before removing or restoring them.
 
 ## Run a saved application
 
-Select a saved standalone function or the verified root page at `/`.
-Use Run app (Ctrl+Return). Review the file and target before granting
-trust. A guarded root opens a sign-in prompt. Canceling that prompt
+Select a saved standalone function or a verified page with a fixed address.
+Use Run app (Ctrl+Return). Review the file, target and page address
+before granting trust. A guarded page opens a sign-in prompt. Canceling that prompt
 does not call the identity provider. A started process does not mean
 the window is ready. Look for the application window and check for a
 startup error if it closes. The editor does not relay private console
@@ -126,8 +126,11 @@ Use the application's own close command after pending work finishes.
 Stop app can force termination, interrupt writes and leave external
 effects in place. The editor does not automatically restart a running
 desktop application after changes. Stop it before grouped writes.
-Use the web editor for registered standalone web forms or a specific
-non-root page.
+To open another page with a different provider, stop the running app,
+select the second page and review Run again. This starts a new application
+with its own sign-in. For addresses other than `/`, install a matching
+hug build supporting `hug ui --native --page /review app.py`.
+Use the web editor for registered standalone web forms.
 
 If opening the project reveals an interrupted save, follow the recovery
 guide. Back up the project first. The guide shows relative marker names

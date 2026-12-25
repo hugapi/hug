@@ -101,6 +101,10 @@ impl Review {
             native::display(&mut cmd)?;
             cmd.stdout(Stdio::null()).args(["ui", "--native"]);
             if self.page {
+                let route = self.route.as_deref().ok_or(STALE)?;
+                if route != "/" {
+                    cmd.args(["--page", route]);
+                }
                 cmd.arg(format!("./{file}"));
                 if self.sign_in {
                     cmd.arg("--sign-in");
@@ -341,9 +345,7 @@ impl Runner {
         if version(source, &snapshot, page)? != revision {
             return Err(STALE.into());
         }
-        let mut sign_in = false;
         let kind = if self.native && page {
-            sign_in = native::sign_in(source, name, &snapshot)?;
             "native"
         } else if self.native && surfaces.contains(&"ui") {
             return Err("This function has a registered web form. Use hug design --web to run its verified route.".into());
@@ -380,6 +382,9 @@ impl Runner {
         if version(source, &Snapshot::read(source)?, page)? != revision {
             return Err(STALE.into());
         }
+        let sign_in = self.native
+            && page
+            && native::sign_in(source, name, route.as_deref().ok_or(STALE)?, &snapshot)?;
         let review = Review {
             target,
             source: source.into(),
