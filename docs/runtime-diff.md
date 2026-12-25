@@ -128,6 +128,13 @@ number of [worker lifespans](lifespan.md) also requires review. Older
 snapshots without this count are treated as zero. Equal counts cannot
 establish that setup and cleanup perform the same actions.
 
+For a result declared as `hug.Page[Book]`, runtime inspection describes
+the JSON fields `items` and `next_cursor`. Each public book field appears
+under `items`. Renaming `title` to `label` reports the removal of
+`items.title` and the addition of `items.label`. The last page includes
+`next_cursor` with a null value. A page with an unresolved item type
+still needs a response check.
+
 ## Review what visitors can discover
 
 Whole-application snapshots include the ordered labels and paths from

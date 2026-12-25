@@ -11,6 +11,7 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Annotated, Union, get_args, get_origin
 
+from ._components import Page
 from ._lifespan import registered
 from ._projection import _public_hints, _selection, planning
 from ._registry import prepare_site
@@ -56,10 +57,15 @@ def _shape(annotation, include):
             hint = NoneType
         if isinstance(hint, type) and hint in _SCALARS:
             return hint.__name__, _SCALARS[hint]
-        if not isinstance(hint, type) or not is_dataclass(hint) or hint in parents:
+        if origin is Page and len(args) == 1:
+            # The wire representation always includes both keys, even on the last page.
+            fields = (("items", list[args[0]]), ("next_cursor", str | None))
+        elif isinstance(hint, type) and is_dataclass(hint) and hint not in parents:
+            fields = _public_hints(hint, "result", selected)
+        else:
             return None, {}
         properties = {}
-        for field, child in _public_hints(hint, "result", selected):
+        for field, child in fields:
             path = prefix + field
             types[path], properties[field] = visit(
                 child, None, (*parents, hint), path + "."
