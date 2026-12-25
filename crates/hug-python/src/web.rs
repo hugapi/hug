@@ -23,7 +23,7 @@ mod stream;
 use super::App;
 use admission::Capacity;
 use axum::{
-    extract::{DefaultBodyLimit, State},
+    extract::{DefaultBodyLimit, FromRequest, Request, State},
     http::{header, HeaderMap, StatusCode},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
@@ -280,10 +280,28 @@ fn submission(
     Ok((id.to_owned(), token, values))
 }
 
+// Keep Axum's bounded extraction. Only form routes add browser recovery
+// to a size rejection, before decoding values or calling Python.
+struct FormBody(String);
+
+impl FromRequest<Shared> for FormBody {
+    type Rejection = Response;
+
+    async fn from_request(request: Request, site: &Shared) -> Result<Self, Self::Rejection> {
+        match String::from_request(request, site).await {
+            Ok(body) => Ok(Self(body)),
+            Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                Err((error.status(), Html(hug_render::form_too_large(BODY_LIMIT))).into_response())
+            }
+            Err(error) => Err(error.into_response()),
+        }
+    }
+}
+
 async fn submit(
     State(site): State<Shared>,
     headers: HeaderMap,
-    body: String,
+    FormBody(body): FormBody,
 ) -> Result<Response, StatusCode> {
     let (_, token, mut values) = match submission(&site, &headers, &body) {
         Ok(valid) => valid,

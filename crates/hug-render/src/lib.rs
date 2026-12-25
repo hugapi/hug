@@ -248,6 +248,20 @@ pub fn expired(action: &str) -> String {
     html
 }
 
+/// A same-document GET keeps the page query without reflecting any
+/// untrusted inputs into the response or replaying the rejected POST.
+pub fn form_too_large(limit: usize) -> String {
+    let mut html = page_start("Form too large", "");
+    write!(
+        html,
+        r#"<p>The encoded form exceeds {limit} bytes. The action did not run.</p>
+<p>Shorten the text or use a smaller image, then try again.</p></header>
+<a class="recover" href="">Open a fresh form</a></main></body></html>"#
+    )
+    .unwrap();
+    html
+}
+
 /// Render a standalone UI served at the root.
 pub fn form(plan: &Plan, state: &FormState<'_>) -> String {
     form_at(plan, state, "/")

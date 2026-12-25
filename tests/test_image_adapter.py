@@ -135,6 +135,12 @@ class ImageAdapter(unittest.TestCase):
             self.assertEqual(len(b64decode(value)), 24000)
             self.assertEqual(self.domain["png_to_text"](value), "@@")
             self.assertEqual(self.submit(value), expected)
+        self.assertIn("<h1>Form too large</h1>", self.page)
+        self.assertIn("65536 bytes", self.page)
+        self.assertIn("smaller image", self.page)
+        self.assertIn("Open a fresh form", self.page)
+        self.assertNotIn(value[:40], self.page)
+        self.assertNotIn("_hug_csrf", self.page)
 
     def test_unexpected_exception_stays_private(self):
         (self.root / "file.py").write_text(
