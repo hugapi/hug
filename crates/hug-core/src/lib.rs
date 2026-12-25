@@ -1,3 +1,5 @@
+mod temporal;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
     pub name: String,
@@ -17,6 +19,9 @@ pub struct Field {
 pub enum Kind {
     Text,
     Email,
+    Date,
+    Time,
+    DateTime,
     NonEmpty,
     NonEmptyTextArea(u16),
     NullableText,
@@ -88,6 +93,23 @@ impl Field {
             message: format!("{} must be {expected}.", self.name),
         };
         match &self.kind {
+            Kind::Date => text
+                .filter(|s| temporal::date(s))
+                .map(|_| raw.clone())
+                .ok_or_else(|| error("invalid_date", "a date such as 2026-12-31")),
+            Kind::Time => text
+                .filter(|s| temporal::time(s))
+                .map(|_| raw.clone())
+                .ok_or_else(|| error("invalid_time", "a local time such as 14:30")),
+            Kind::DateTime => text
+                .filter(|s| temporal::datetime(s))
+                .map(|_| raw.clone())
+                .ok_or_else(|| {
+                    error(
+                        "invalid_datetime",
+                        "a local date and time such as 2026-12-31T14:30",
+                    )
+                }),
             Kind::Email => text
                 .filter(|s| email(s))
                 .map(|_| raw.clone())

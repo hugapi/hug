@@ -95,6 +95,9 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
         .into_iter()
         .map(|(name, ty, choices, default, keyword_only)| {
             let kind = match ty.as_str() {
+                "date" => Kind::Date,
+                "time" => Kind::Time,
+                "datetime" => Kind::DateTime,
                 "email" => Kind::Email,
                 "nonempty" => Kind::NonEmpty,
                 "nullable_text" | "default_null_text" => Kind::NullableText,

@@ -37,6 +37,13 @@ pub fn schema(plan: &Plan, path: &str) -> Value {
         let mut schema = match &field.kind {
             Kind::Integer => json!({"type":"integer","format":"int64"}),
             Kind::Float => json!({"type":"number","format":"double"}),
+            Kind::Date => json!({"type":"string","format":"date"}),
+            Kind::Time => {
+                json!({"type":"string","pattern":r"^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\.[0-9]{1,3})?)?$"})
+            }
+            Kind::DateTime => {
+                json!({"type":"string","pattern":r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\.[0-9]{1,3})?)?$"})
+            }
             Kind::Email => json!({"type":"string","format":"email"}),
             Kind::NullableText => json!({"type":["string","null"]}),
             Kind::NonEmpty | Kind::NonEmptyTextArea(_) => json!({"type":"string","pattern":r"\S"}),

@@ -264,3 +264,8 @@ A [string-valued Enum](https://github.com/hugapi/hug/blob/codex/hug-3/docs/enums
 gives the same choices to the CLI, dropdown and HTTP endpoint.
 [Adjust the shipping form](https://github.com/hugapi/hug/blob/codex/hug-3/docs/presentation.md)
 with a sibling `file.hug.toml` to change a caption, field order or hint.
+
+See [local date and time inputs](https://github.com/hugapi/hug/blob/codex/hug-3/docs/temporal.md)
+for a pickup scheduler. To review changes to public record fields,
+[compare saved registrations](https://github.com/hugapi/hug/blob/codex/hug-3/docs/runtime-diff.md)
+with `hug diff --strict before.json after.json`.

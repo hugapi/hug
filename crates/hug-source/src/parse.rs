@@ -255,6 +255,9 @@ fn parameter(
     };
     let control = if prefix.is_empty() && !blocked {
         match kind.as_deref() {
+            Some("date") => Some("date"),
+            Some("time") => Some("time"),
+            Some("datetime") => Some("datetime-local"),
             Some("bool") if required => Some("select"),
             Some("bool") => Some("checkbox"),
             Some("float" | "int") => Some("number"),
@@ -305,7 +308,10 @@ fn annotation(expr: &Expr) -> Option<String> {
             Some("str | None".into())
         }
         Expr::StringLiteral(lit)
-            if matches!(lit.value.to_str(), "str" | "float" | "int" | "bool") =>
+            if matches!(
+                lit.value.to_str(),
+                "str" | "float" | "int" | "bool" | "date" | "time" | "datetime"
+            ) =>
         {
             Some(lit.value.to_string())
         }

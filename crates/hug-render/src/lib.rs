@@ -363,6 +363,9 @@ fn control(
                 // A number input silently erases malformed values. Use text
                 // during correction to preserve exactly what was entered.
                 let input = match (kind, error) {
+                    (Kind::Date, None) => r#"type="date""#,
+                    (Kind::Time, None) => r#"type="time" step="0.001""#,
+                    (Kind::DateTime, None) => r#"type="datetime-local" step="0.001""#,
                     (Kind::Email, _) => r#"type="email" autocomplete="email" data-check="email""#,
                     (Kind::NonEmpty, _) => r#"type="text" data-check="nonempty""#,
                     (Kind::Integer, None) => r#"type="number" step="1""#,

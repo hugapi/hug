@@ -316,3 +316,14 @@ All gates are open. No deferrals have been approved.
 - Hosted checks for [6de0b0e6](https://github.com/hugapi/hug/actions/runs/51743426615)
   passed on Linux, macOS and Windows. This predates runtime snapshots,
   Enum input and sibling presentation settings.
+
+### Temporal inputs and CI expansion
+
+- M2/305. tests/test_temporal.py and docs/temporal.md exercise date,
+  local time and local datetime inputs, including defaults, fractional
+  seconds, leap years, typed Python arguments and correction after errors.
+  No time zone is inferred. The HTML boundary uses up to milliseconds.
+  Native browser date picker behavior remains to be checked.
+- The Linux release-mode wheel passed 194 installed tests with two
+  experimental skips, ten Chromium tests and 32 Rust tests. The workflow
+  adds Python style, recorder, experimental protocol and Chromium checks.

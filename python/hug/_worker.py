@@ -5,6 +5,7 @@ import importlib.util
 import inspect
 import os
 import sys
+from datetime import date, datetime, time
 from enum import EnumType
 from pathlib import Path
 from typing import Annotated, Literal, get_args, get_origin
@@ -35,7 +36,7 @@ def _load(path: Path):
     return module
 
 
-def _fields(signature, overrides, enum_fields=None):
+def _fields(signature, overrides, converters=None):
     empty = inspect.Parameter.empty
     for name, param in signature.parameters.items():
         if param.kind not in (
@@ -77,12 +78,36 @@ def _fields(signature, overrides, enum_fields=None):
         if annotation == (str | None):
             annotation = str
             kind = "default_null_text" if param.default is None else "nullable_text"
-        if enum_fields is not None and isinstance(annotation, EnumType):
+        if converters is not None and isinstance(annotation, EnumType):
             from ._enums import options
 
-            choices, param, enum_fields[name] = options(
-                annotation, param, name in overrides
-            )
+            choices, param, members = options(annotation, param, name in overrides)
+            converters[name] = members.__getitem__
+            annotation = str
+        if converters is not None and annotation in (date, time, datetime):
+            if name in overrides:
+                raise ValueError(f"{name}: declare temporal defaults in Python")
+            kind = annotation.__name__
+            converters[name] = annotation.fromisoformat
+            if param.default is not empty:
+                value = param.default
+                if type(value) is not annotation:
+                    raise ValueError(f"{name}: expected a {kind} default")
+                if annotation is date:
+                    text = value.isoformat()
+                else:
+                    if (
+                        value.tzinfo is not None
+                        or value.microsecond % 1000
+                        or value.fold
+                    ):
+                        raise ValueError(
+                            f"{name}: use a local {kind} with millisecond precision"
+                        )
+                    text = value.isoformat(
+                        timespec="milliseconds" if value.microsecond else "seconds"
+                    )
+                param = param.replace(default=text)
             annotation = str
         if get_origin(annotation) is Literal:
             choices = list(get_args(annotation))
@@ -440,8 +465,8 @@ def _adapter(function, signature, action, binding, await_result):
     }
     if unknown:
         raise ValueError(f"Unknown default for {min(unknown)}")
-    enum_fields = {}
-    fields = list(_fields(signature, overrides, enum_fields))
+    converters = {}
+    fields = list(_fields(signature, overrides, converters))
     project = compile_result(signature.return_annotation, include=include)
     for field, _, choices, *_ in fields:
         if (_sensitive(field) and (action not in ("run", "command") or choices)) or (
@@ -458,10 +483,9 @@ def _adapter(function, signature, action, binding, await_result):
     def invoke(**kwargs):
         if overrides:
             kwargs = {**overrides, **kwargs}
-        if enum_fields:
-            from ._enums import restore
-
-            restore(enum_fields, kwargs)
+        for field, convert in converters.items():
+            if field in kwargs:
+                kwargs[field] = convert(kwargs[field])
         if positional:
             values = [kwargs.pop(key, default) for key, default in positional]
             result = function(*values, **kwargs)

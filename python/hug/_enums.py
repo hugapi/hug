@@ -25,10 +25,3 @@ def options(
             )
         param = param.replace(default=param.default.value)
     return list(members), param, members
-
-
-def restore(enum_fields: dict[str, dict[str, Enum]], kwargs: dict) -> None:
-    """Restore already validated values, leaving omitted defaults to Python."""
-    for name, members in enum_fields.items():
-        if name in kwargs:
-            kwargs[name] = members[kwargs[name]]
