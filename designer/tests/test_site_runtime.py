@@ -174,7 +174,7 @@ class SiteRuntime(unittest.TestCase):
             self.assertNotIn(absent, json.dumps(review))
         notes = "\n".join(review["review"])
         if operation == INSERT:
-            self.assertIn("colophon()", notes)
+            self.assertIn("Display colophon at studio[2]", notes)
             self.assertIn("no account", notes)
         elif operation == WORDING:
             extras = {item["name"]: item["html"] for item in review["affected"]}
@@ -487,6 +487,110 @@ def home():
             self.assertEqual(fresh["actor"], page["actor"])
             self.assertEqual(fresh["controls"], page["controls"])
             self.assertIn(OLD, fresh["html"])
+
+    def test_guarded_section_arguments_are_local_and_literal(self):
+        original = (
+            APP
+            + b'''
+def pickup(*, desk: str, day: str):
+    """private-note-canary"""
+    return hug.column(hug.heading(desk, level=2), hug.text(day))
+
+
+@hug.page("/collection")
+def collection():
+    return hug.column(hug.heading("Collection"), pickup(desk="Lobby", day="Monday"))
+'''
+        )
+        self.app.write_bytes(original)
+        with self.editor() as url:
+            page, current = self.select(url, "studio")
+            [helper] = [s for s in page["sections"] if s["name"] == "pickup"]
+            self.assertEqual(
+                helper["parameters"],
+                [{"name": "desk", "heading": True}, {"name": "day", "heading": False}],
+            )
+            self.assertNotIn("private-note-canary", json.dumps(page))
+            operation = dict(INSERT, section="pickup")
+            for args in (
+                {},
+                {"desk": "Desk"},
+                {"desk": " ", "day": "Tuesday"},
+                {"desk": "Desk", "day": "Tuesday", "extra": "ignore"},
+            ):
+                api(
+                    url,
+                    "manage",
+                    mode="review",
+                    operation=dict(operation, arguments=args),
+                    status=409,
+                    **current,
+                )
+                self.check(original)
+            operation["arguments"] = {"day": "Friday", "desk": "Café"}
+            review = api(url, "manage", mode="review", operation=operation, **current)
+            self.assertNotIn("Friday", " ".join(review["review"]))
+            self.assertIn("Friday", review["html"])
+            api(
+                url,
+                "manage",
+                mode="save",
+                operation=operation,
+                digest=review["digest"],
+                acknowledged=True,
+                **current,
+            )
+            inserted = self.app.read_bytes()
+            self.assertIn('pickup(desk="Café", day="Friday")'.encode(), inserted)
+            opened, current = self.select(url, "studio")
+            self.assertEqual(opened["actor"], page["actor"])
+            self.assertEqual(opened["controls"], page["controls"])
+            edit = {
+                "kind": "set_section_argument",
+                "path": [2],
+                "parameter": "day",
+                "value": "Sunday",
+            }
+            for invalid in (
+                dict(edit, path=[1]),
+                dict(edit, parameter="missing"),
+                dict(edit, parameter="desk", value="  "),
+                dict(WORDING, section="pickup"),
+            ):
+                api(
+                    url,
+                    "manage",
+                    mode="review",
+                    operation=invalid,
+                    status=409,
+                    **current,
+                )
+                self.check(inserted)
+            proposed = api(url, "manage", mode="review", operation=edit, **current)
+            api(
+                url,
+                "manage",
+                mode="save",
+                operation=edit,
+                digest=proposed["digest"],
+                acknowledged=True,
+                **current,
+            )
+            self.check(inserted.replace(b"Friday", b"Sunday"))
+            other, _ = self.select(url, "collection")
+            self.assertIn("Monday", other["html"])
+            self.assertNotIn("Sunday", other["html"])
+        with self.editor("app.py:collection") as url:
+            _, current = self.select(url, "collection")
+            api(
+                url,
+                "manage",
+                mode="review",
+                operation=dict(edit, path=[1]),
+                status=409,
+                **current,
+            )
+            self.check(inserted.replace(b"Friday", b"Sunday"))
 
     def test_one_caption_on_two_public_prints_and_a_guarded_studio(self):
         self.app.write_bytes(STYLED)

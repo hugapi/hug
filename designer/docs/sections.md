@@ -81,8 +81,8 @@ provider changes on disk, reopen the page and review access again.
 
 ## What can be shared
 
-Use a public function in the same module with no arguments, annotations
-or decorators. Keep its body to a literal return of headings, text, rows
+Use a public, undecorated function in the same module. It can take no
+arguments or [named text inputs](components.md). Keep its body to a literal return of headings, text, rows
 or columns. The [Hug section guide](../../docs/sections.md) describes
 the recognized calls. Restrict insertion and shared edits to simple ASCII
 function names. Computed content and actions stay in Python.

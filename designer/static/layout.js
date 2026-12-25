@@ -43,6 +43,10 @@ export function layers(root) {
   return list;
 }
 
+function hasSharedText(node) {
+  return Boolean(node.properties.text) || node.children.some(hasSharedText);
+}
+
 export function inspectPage({
   model,
   tree,
@@ -106,11 +110,32 @@ export function inspectPage({
       el(
         "p",
         "note",
-        "This page uses a shared Python function. Changes to its contents affect every page that uses it.",
+        definition?.parameters.length
+          ? "Each use has its own inputs. Text in the Python definition is shared."
+          : "This page uses a shared Python function. Changes to its contents affect every page that uses it.",
       ),
     );
     if (definition) {
       info.append(row("Definition", model.settings + ":" + definition.line));
+      if (definition.parameters.length) {
+        const local = block();
+        local.append(el("h3", "", "This use"));
+        for (const { name } of definition.parameters) {
+          const value = get(node, "arg." + name);
+          local.append(
+            row(name, value.length > 120 ? value.slice(0, 120) + "…" : value),
+          );
+        }
+        if (!pending && !model.site_error)
+          local.append(
+            button(
+              "Edit this use",
+              () => editSection(definition, tree.get(selection)),
+              "primary",
+              "text",
+            ),
+          );
+      }
       if (pending)
         info.append(
           el(
@@ -119,16 +144,20 @@ export function inspectPage({
             "Save or undo local edits before changing shared text.",
           ),
         );
-      else if (!definition.partial && !model.site_repair)
+      else if (
+        hasSharedText(definition.root) &&
+        !definition.partial &&
+        !model.site_repair
+      )
         info.append(
           button(
             "Edit shared text",
             () => editSection(definition),
-            "primary",
+            definition.parameters.length ? "secondary" : "primary",
             "text",
           ),
         );
-      else
+      else if (hasSharedText(definition.root))
         info.append(
           el(
             "p",

@@ -195,7 +195,7 @@ export function makeComponent(kind, intent, fn, columns) {
   return { kind, children: [{ kind: "text", text: "New text" }] };
 }
 
-export function palette(catalog, insert) {
+export function palette(catalog, insert, sections = null) {
   const list = $("palette-list");
   const search = $("palette-filter");
   search.value = "";
@@ -214,13 +214,31 @@ export function palette(catalog, insert) {
       b.append(description, icon("plus", 14));
       b.setAttribute(
         "aria-label",
-        "Add " + kind + (fn ? " · " + fn.name + " in " + fn.file : ""),
+        "Add " +
+          kind +
+          (fn ? " · " + fn.name + (fn.file ? " in " + fn.file : "") : ""),
       );
       pointerDrag(b, { kind, fn });
       list.append(b);
     }
-    for (const [name, detail] of Object.entries(descriptions))
-      add(name, title(name), detail);
+    if (sections) {
+      for (const s of sections) {
+        if (list.childElementCount >= 80) {
+          list.append(
+            el("p", "note", "Narrow the search to see more sections."),
+          );
+          break;
+        }
+        add(
+          "section",
+          s.name,
+          s.parameters.map((p) => p.name).join(", ") || "Shared text",
+          s,
+        );
+      }
+    } else
+      for (const [name, detail] of Object.entries(descriptions))
+        add(name, title(name), detail);
     const available = catalog.filter(
       (f) => !f.surfaces.length && !/[\\/]/.test(f.file),
     );

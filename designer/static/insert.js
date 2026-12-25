@@ -135,6 +135,7 @@ export function componentKey({
   input.select();
 }
 export function insertComponent({
+  sectionName,
   model,
   catalog,
   tree,
@@ -227,13 +228,16 @@ export function insertComponent({
         };
         reviewOperation(
           kind.value === "section"
-            ? { kind: "insert_section", ...position, section: read() }
+            ? { kind: "insert_section", ...position, ...read() }
             : {
                 kind: "insert",
                 ...position,
                 repeat: Boolean(repeat?.checked),
                 component: read(),
               },
+          undefined,
+          kind.value === "section" ? show : undefined,
+          "Back to section",
         );
       } catch (e) {
         warning.hidden = false;
@@ -266,6 +270,10 @@ export function insertComponent({
       ]);
       const detail = el("div", "insert-details");
       details.append(detail);
+      if (sectionName) {
+        helper.value = sectionName;
+        sectionName = null;
+      }
       helper.onchange = () => {
         detail.replaceChildren();
         const chosen = sections.find((s) => s.name === helper.value);
@@ -283,9 +291,35 @@ export function insertComponent({
             "This adds a call to the same Python function. Review its content on every page that uses it.",
           ),
         );
+        const inputs = chosen.parameters.map(({ name, heading }) => {
+          const label = el(
+            "label",
+            "prop-heading",
+            name + (heading ? " · Heading (required)" : " · Text"),
+          );
+          const input = el("textarea");
+          input.rows = heading ? 2 : 3;
+          input.autocomplete = "off";
+          input.required = heading;
+          input.oninput = validate;
+          label.append(input);
+          detail.append(label);
+          return [name, input];
+        });
+        function validate() {
+          submit.disabled = inputs.some(
+            ([, input]) => input.required && !input.value.trim(),
+          );
+        }
+        validate();
+        read = () => ({
+          section: helper.value,
+          arguments: Object.fromEntries(
+            inputs.map(([name, input]) => [name, input.value]),
+          ),
+        });
       };
       helper.onchange();
-      read = () => helper.value;
     } else if (type === "row" || type === "column") {
       const text = field(details, "First text", null, "New text");
       read = () => ({
@@ -411,16 +445,20 @@ export function insertComponent({
       action();
     }
   }
-  if (!model.shared && !local.length) kind.value = "text";
+  if (sectionName) kind.value = "section";
+  else if (!model.shared && !local.length) kind.value = "text";
   kind.onchange = configure;
   configure();
-  dialog(
-    "Insert component",
-    row("Page", model.name + " · " + model.settings),
-    panel,
-  );
-  buttons.append(button("Cancel", close, "secondary"), submit);
-  kind.focus();
+  function show() {
+    dialog(
+      "Insert component",
+      row("Page", model.name + " · " + model.settings),
+      panel,
+    );
+    buttons.append(button("Cancel", close, "secondary"), submit);
+    kind.focus();
+  }
+  show();
 }
 
 export function repairField({

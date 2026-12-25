@@ -4,6 +4,7 @@ import { appearance } from "./site.js";
 // definition are separate and can only be reviewed as a shared edit.
 export function editSection({
   section,
+  placement,
   model,
   dialog,
   buttons,
@@ -12,18 +13,36 @@ export function editSection({
 }) {
   const entries = [];
   function collect(node, path) {
-    if (node.kind === "heading" || node.kind === "text")
+    if (
+      (node.kind === "heading" || node.kind === "text") &&
+      node.properties.text
+    )
       entries.push({ kind: node.kind, path, text: node.properties.text.value });
     node.children.forEach((child, i) => collect(child, [...path, i]));
   }
-  collect(section.root, []);
+  if (placement) {
+    for (const { name, heading } of section.parameters)
+      entries.push({
+        name,
+        kind: heading ? "heading" : "text",
+        text: placement.node.properties["arg." + name].value,
+      });
+  } else collect(section.root, []);
   const panel = el("div", "manage");
   const choice = el("select");
   const field = el("textarea");
   field.rows = 5;
   field.autocomplete = "off";
-  const property = el("label", "prop-heading", "Text to change");
-  const label = el("label", "prop-heading", "Shared text");
+  const property = el(
+    "label",
+    "prop-heading",
+    placement ? "Input to change" : "Text to change",
+  );
+  const label = el(
+    "label",
+    "prop-heading",
+    placement ? "Text for this use" : "Shared text",
+  );
   property.htmlFor = choice.id = "section-part";
   label.htmlFor = field.id = "section-text";
   for (const [i, entry] of entries.entries())
@@ -32,26 +51,33 @@ export function editSection({
         i +
           1 +
           " · " +
-          (entry.kind === "heading" ? "Heading" : "Text") +
+          (entry.name ?? (entry.kind === "heading" ? "Heading" : "Text")) +
           " · " +
           entry.text.slice(0, 65),
         String(i),
       ),
     );
   const review = button(
-    "Review shared change",
+    placement ? "Review this use" : "Review shared change",
     () => {
       const entry = entries[choice.selectedIndex];
       reviewOperation(
-        {
-          kind: "set_section_text",
-          section: section.name,
-          path: entry.path,
-          value: field.value,
-        },
+        placement
+          ? {
+              kind: "set_section_argument",
+              path: placement.path,
+              parameter: entry.name,
+              value: field.value,
+            }
+          : {
+              kind: "set_section_text",
+              section: section.name,
+              path: entry.path,
+              value: field.value,
+            },
         undefined,
         show,
-        "Back to shared text",
+        placement ? "Back to this use" : "Back to shared text",
       );
     },
     "primary",
@@ -78,14 +104,26 @@ export function editSection({
   panel.append(
     row(
       "Definition",
-      model.settings + ":" + section.line + " · " + section.name + "()",
+      model.settings +
+        ":" +
+        section.line +
+        " · " +
+        section.name +
+        (section.parameters.length ? "(…)" : "()"),
     ),
     el(
       "p",
       "note",
-      "This changes every use of the function. Review the affected pages and who can read this text. Check for callers outside the project.",
+      placement
+        ? "Only this call changes. Anyone who can view this page can read the text."
+        : "This changes every use of the function. Review the affected pages and who can read this text. Check for callers outside the project.",
     ),
-    row("Used on", [...new Set(section.uses.map((u) => u.page))].join(", ")),
+    placement
+      ? row("Page and layer", model.name + " · " + placement.key)
+      : row(
+          "Used on",
+          [...new Set(section.uses.map((u) => u.page))].join(", "),
+        ),
     property,
     choice,
     label,
@@ -93,7 +131,7 @@ export function editSection({
     reset,
   );
   function show() {
-    dialog("Edit shared text", panel);
+    dialog(placement ? "Edit this use" : "Edit shared text", panel);
     buttons.append(button("Cancel", close, "secondary"), review);
     if (entries.length > 1 && !choice.disabled) choice.focus();
     else field.focus();

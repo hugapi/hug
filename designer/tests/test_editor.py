@@ -1384,6 +1384,84 @@ def home():
         self.assertFalse((self.project / "board.sqlite3").exists())
         self.assertEqual(self.source.read_bytes(), source)
 
+    def test_reuse_notice_with_different_inputs(self):
+        source = b'''import hug
+
+hug.site(accent="#245c90", font="serif-headings")
+
+
+def desk_notice(*, location: str, hours: str):
+    """Developer-only instructions."""
+    return hug.column(
+        hug.heading(location, level=2),
+        hug.text(hours),
+        hug.text("Bring your library card."),
+    )
+
+
+@hug.page("/")
+def loans():
+    return hug.column(
+        hug.heading("Library loans"),
+        desk_notice(location="Main desk", hours="Monday to Friday"),
+    )
+
+
+@hug.page("/returns")
+def returns():
+    return hug.column(
+        hug.heading("Book returns"),
+        hug.text("Use the drop box when the desk is closed."),
+    )
+'''
+        self.source.write_bytes(source)
+        self.start(".")
+        p, frame = self.page, self.preview
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_role("button", name="returns").click()
+        p.get_by_label("Search components").fill("hours")
+        p.get_by_role("button", name="Add section · desk_notice").press("Enter")
+        expect(dialog.get_by_label("Section function")).to_have_value("desk_notice")
+        review = dialog.get_by_role("button", name="Review insertion")
+        expect(review).to_be_disabled()
+        dialog.get_by_label("location · Heading").fill("East entrance")
+        hours = dialog.get_by_label("hours · Text")
+        hours.fill("Saturday, 9 am to noon")
+        review.press("Enter")
+        expect(dialog.locator("pre")).to_contain_text("East entrance")
+        dialog.get_by_role("button", name="Back to section").click()
+        expect(hours).to_have_value("Saturday, 9 am to noon")
+        review.click()
+        self.approve()
+        inserted = self.source.read_bytes()
+        use = frame.locator("[data-hug-section=desk_notice]")
+        expect(use).to_contain_text("Saturday, 9 am to noon")
+        use.get_by_text("East entrance").click()
+        p.get_by_role("button", name="Edit this use").click()
+        dialog.get_by_label("Input to change").select_option(index=1)
+        text = dialog.get_by_label("Text for this use")
+        text.fill("Saturday, 8 am to noon")
+        dialog.get_by_role("button", name="Review this use").click()
+        expect(dialog.locator("pre")).to_contain_text("Saturday, 8 am")
+        dialog.get_by_role("button", name="Back to this use").click()
+        expect(text).to_have_value("Saturday, 8 am to noon")
+        dialog.get_by_role("button", name="Review this use").press("Enter")
+        self.approve()
+        expect(use).to_contain_text("Saturday, 8 am")
+        self.assertEqual(
+            self.source.read_bytes(), inserted.replace(b"Saturday, 9", b"Saturday, 8")
+        )
+        use.get_by_text("East entrance").click()
+        p.get_by_role("button", name="Edit shared text").click()
+        expect(dialog.locator("select option")).to_have_count(1)
+        expect(dialog.get_by_label("Shared text", exact=True)).to_have_value(
+            "Bring your library card."
+        )
+        dialog.get_by_role("button", name="Cancel").click()
+        p.locator("#reverse").click()
+        self.approve("Undo page change")
+        self.assertEqual(self.source.read_bytes(), inserted)
+
     def test_shared_section_insert_edit_follow_and_reverse(self):
         source = b"""import hug
 

@@ -41,6 +41,13 @@ pub enum Operation {
         parent: Vec<usize>,
         index: usize,
         section: String,
+        #[serde(default)]
+        arguments: std::collections::BTreeMap<String, String>,
+    },
+    SetSectionArgument {
+        path: Vec<usize>,
+        parameter: String,
+        value: String,
     },
     SetSectionText {
         section: String,
@@ -504,7 +511,7 @@ impl Project {
                 focus = None;
                 hug_author::remove_page(&files, path, page)
             }
-            Operation::InsertSection { parent, index, section } => {
+            Operation::InsertSection { parent, index, section, arguments } => {
                 if !self.visible_sections(&selected)?.contains(section)
                     || !catalog.sections.iter().any(|s| s.name == *section)
                 {
@@ -516,7 +523,24 @@ impl Project {
                     path: p.actor.path.clone(),
                     name: p.actor.name.clone(),
                 });
-                hug_author::insert_section(&files, path, page, parent, *index, section, actor.as_ref())
+                hug_author::insert_section_with_args(
+                    &files, path, page, parent, *index, section, arguments, actor.as_ref()
+                )
+            }
+            Operation::SetSectionArgument { path: placement, parameter, value } => {
+                // Resolve a use from this page only. The client cannot choose a
+                // different definition by supplying a helper name or a span.
+                let visible = self.visible_sections(&selected)?;
+                if !catalog.sections.iter().any(|s| visible.contains(&s.name)
+                    && s.uses.iter().any(|u| u.page == *page && u.path == *placement && u.arguments.contains_key(parameter))) {
+                    return Err("Open the module and choose a visible section input on this page.".into());
+                }
+                let actor = guarded.map(|p| hug_author::Target {
+                    path: p.actor.path.clone(), name: p.actor.name.clone(),
+                });
+                hug_author::set_section_argument(
+                    &files, path, page, placement, parameter, value, actor.as_ref()
+                )
             }
             Operation::SetSectionText {section, path: indices, value} => {
                 let visible = self.visible_pages(&selected)?;

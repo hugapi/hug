@@ -712,8 +712,8 @@ function inspector() {
       relocate: () => moveComponent(pageActions()),
       changeKey: () => componentKey(pageActions()),
       followSection,
-      editSection: (section) =>
-        management.editSection({ ...pageActions(), section }),
+      editSection: (section, placement) =>
+        management.editSection({ ...pageActions(), section, placement }),
       reviewOperation,
       tree,
       selection,
@@ -1015,7 +1015,7 @@ function display(nextHtml) {
     `;
     d.head.append(css);
     if (model.page) {
-      if (model.create)
+      if (!$("palette").hidden)
         compose.dropTarget(d, (choice, key) => {
           if (!trying) insert(choice, key);
         });
@@ -1061,7 +1061,7 @@ function display(nextHtml) {
 function mode(value) {
   if (!model || model.repair) return;
   trying = value;
-  if (model.create) $("palette").inert = trying;
+  $("palette").inert = trying;
   inspector();
   $("inspector").scrollTop = 0;
   $("try").setAttribute("aria-pressed", String(value));
@@ -1633,10 +1633,22 @@ function apply(next, keepHistory = false) {
     $("design").setAttribute("aria-pressed", "true");
   }
   editing = Boolean(model.create);
-  $("palette").hidden = !model.create;
+  const sections =
+    model.page &&
+    !model.create &&
+    !model.site_error &&
+    (!model.readonly || model.shared || model.actor) &&
+    tree.get("0").node.children.length
+      ? model.sections
+      : null;
+  $("palette").hidden = !model.create && !sections?.length;
+  $("palette").querySelector("h2").textContent = sections?.length
+    ? "Reusable sections"
+    : "Insert";
   $("manage").hidden = !model.page || model.create === true;
   $("discard").hidden = !model.create;
   if (model.create) compose.palette(catalog(), insert);
+  else if (sections?.length) compose.palette([], insert, sections);
   group = null;
   frame.title = model.page ? "Page layout preview" : "Synthetic form preview";
   draft = structuredClone(model.overrides);
@@ -1998,6 +2010,16 @@ function newPage(attach = false) {
 }
 $("new").onclick = newPage;
 function insert({ kind, fn }, atKey = null) {
+  if (!model.create && kind === "section") {
+    if (trying || arranging || saving || conflict) return;
+    if (dirty())
+      return notice("Save or undo local edits before inserting a section.");
+    return insertComponent({
+      ...pageActions(),
+      selection: atKey ?? selection,
+      sectionName: fn.name,
+    });
+  }
   if (!model.create || arranging) return;
   const key = atKey ?? selection;
   const entry = tree.get(key);

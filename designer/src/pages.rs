@@ -290,7 +290,10 @@ fn include_site(
                         .iter()
                         .map(|u| json!({"page":u.page,"path":u.path}))
                         .collect();
-                    json!({"name":s.name,"line":s.line,"root":s.root,"uses":uses})
+                    let parameters: Vec<_> = s.parameters.iter().map(|name| {
+                        json!({"name":name,"heading":s.is_heading_parameter(name)})
+                    }).collect();
+                    json!({"name":s.name,"line":s.line,"root":s.root,"uses":uses,"parameters":parameters})
                 })
                 .collect(),
         );

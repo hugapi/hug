@@ -1,6 +1,6 @@
 # GuiBuilder and Hug
 
-[Hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/c8e768aa8f215e0c4cc73b2f2a62a37c0038aada/all) · [Evidence](IMPLEMENTATION_STATUS.md)
+[Hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/3607942c901bcebba9a34cf9982f876a60d33852/all) · [Evidence](IMPLEMENTATION_STATUS.md)
 
 ## Agreed on 25 December 2026
 
@@ -120,3 +120,7 @@ candidate bytes and observed dependency set. Check the updated proposal pin with
   handler can reject a known public input explicitly. The designer
   continues to use fictional data and never invokes validation to
   discover such a rule. Check the [runtime contract](../docs/input-errors.md).
+- `8fea26e4` projects required keyword-only text inputs for same-file
+  [display helpers](docs/components.md). Static discovery never calls a
+  helper or displays its docstring as a property. Review each placement
+  separately from changes to literals in the definition.

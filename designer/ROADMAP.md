@@ -1,7 +1,7 @@
 # Delivery gates
 
 Follow [Hug's pinned proposals](../ROADMAP.md), especially
-[HOPE 313](https://github.com/hugapi/HOPE/blob/c8e768aa8f215e0c4cc73b2f2a62a37c0038aada/all/HOPE-313--Visual-Interface-Authoring.md).
+[HOPE 313](https://github.com/hugapi/HOPE/blob/3607942c901bcebba9a34cf9982f876a60d33852/all/HOPE-313--Visual-Interface-Authoring.md).
 These gates belong to GuiBuilder. Hug tracks its own gates. Work can
 overlap. A gate needs evidence for the whole outcome, including failure
 cases. [Status](IMPLEMENTATION_STATUS.md) lists verified slices.
