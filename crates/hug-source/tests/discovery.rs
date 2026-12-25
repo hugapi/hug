@@ -283,3 +283,69 @@ fn named_scan_preserves_order_suggestions_and_failures() {
         assert!(err.contains("m05.py defines repeated"), "{err}");
     }
 }
+
+#[test]
+fn nullable_choices_text_metadata_and_typed_options_share_control_facts() {
+    let project = tempdir().unwrap();
+    write(
+        project.path(),
+        "shipping.py",
+        r#"
+def quote(
+    speed: typing.Optional[typing.Literal["air", "ground", "air"]],
+    notice: None | Annotated[str, hug.Email()],
+    notes: typing.Union[typing.Annotated[str, hug.TextArea(6)], None] = None,
+    pickup: Optional[datetime.date] = None,
+    tags: Union[None, list[str]] = None,
+    size: Literal["large", "small"] | None = "small",
+) -> typing.Optional[float]: pass
+"#,
+    );
+    let symbol = resolve(project.path(), "quote").unwrap();
+    let fields = &symbol.fields;
+    assert_eq!(symbol.return_type.as_deref(), Some("float | None"));
+    assert_eq!(fields.len(), 6);
+    assert!(fields.iter().all(|f| f.named() && f.nullable()));
+    assert!(fields[0].required);
+    assert_eq!(fields[0].control, Some("nullable_select"));
+    assert_eq!(fields[0].choices, ["air", "ground"]);
+    assert_eq!(fields[1].control, Some("nullable_email"));
+    assert_eq!(fields[2].control, Some("nullable_textarea"));
+    assert_eq!(fields[2].annotation.as_deref(), Some("str | None"));
+    assert_eq!(fields[2].rows, Some(6));
+    assert!(fields[2].reason.contains("TextArea(rows=6)"));
+    assert_eq!(fields[3].control, Some("nullable_date"));
+    assert_eq!(fields[4].control, Some("nullable_repeatable_text"));
+    assert_eq!(fields[5].control, Some("nullable_select"));
+    assert_eq!(fields[5].default.as_deref(), Some("\"small\""));
+    assert!(!fields[5].required);
+}
+
+#[test]
+fn nullable_wrappers_do_not_unhide_choices_or_guess_dynamic_types() {
+    let project = tempdir().unwrap();
+    write(
+        project.path(),
+        "shipping.py",
+        r#"
+def quote(
+    key: Literal["sentinel"] | None = "sentinel",
+    token: None | typing.Literal["sentinel"] = "sentinel",
+    password: Optional[Literal["sentinel"]] = "sentinel",
+    amount: typing.Union[float, int, None] = None,
+    mode: other.Optional[int] = None,
+    notes: Optional[Annotated[str, hug.TextArea(read("sentinel"))]] = None,
+    unsupported: Annotated[str | None, hug.Email()] = None,
+    empty: Optional[Literal[()]] = None,
+    dynamic: Optional[other.Literal["sentinel"]] = None,
+    alias: Optional["price"] = None,
+): pass
+"#,
+    );
+    let symbol = resolve(project.path(), "quote").unwrap();
+    assert!(!serde_json::to_string(&symbol).unwrap().contains("sentinel"));
+    for field in &symbol.fields {
+        assert_eq!(field.control, None, "{}", field.name);
+        assert!(field.choices.is_empty());
+    }
+}

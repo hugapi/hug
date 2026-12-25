@@ -71,6 +71,39 @@ Hover over `international` to see why it becomes an optional checkbox.
 Remove `= False` and the next full-text update infers a required select.
 After saving as `file.py`, compare with `hug inspect file.py:calculate_shipping --json`.
 
+### Check a nullable field
+
+Try a shipping quote where the caller must choose a speed or explicitly
+decline it. Notes and a discount can be omitted.
+
+```python
+from typing import Annotated, Literal, Optional
+import hug
+
+def quote(
+    speed: Literal["ground", "air"] | None,
+    notes: Optional[Annotated[str, hug.TextArea(rows=5)]] = None,
+    discount: Optional[float] = None,
+):
+    return speed, notes, discount
+```
+
+Hover over `speed` to see `nullable_select` and `required`. Add `= None`
+to that parameter and hover again. The field now allows omission.
+The notes field keeps its five-row text area. The discount keeps a
+numeric control. After saving, `hug inspect quote --json` and
+`hug docs quote` show the same controls. Completion can suggest
+`--null-speed`, `--null-notes` and `--null-discount`.
+
+Hug recognizes one outer `T | None`, `None | T`, `Optional[T]` or
+two-member `Union[T, None]` around supported input types. It also
+recognizes direct `typing.` spellings for these wrappers, `Literal` and
+`Annotated`. Inspection normalizes equivalent spellings to `T | None`.
+These are source hints. Hug cannot verify the bindings of imported names.
+Aliases, computed metadata and more complex unions can stay unresolved.
+
+### Protocol details
+
 The server advertises `hoverProvider` and answers `textDocument/hover` with
 plain text and the exact parameter name range. The explanation uses
 the same source evidence as inspection. A decorator or runtime annotation

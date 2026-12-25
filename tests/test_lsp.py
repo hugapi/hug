@@ -366,3 +366,84 @@ class EditorTests(unittest.TestCase):
         self.assertIn("unresolved", key["result"]["contents"]["value"])
         self.assertIsNone(private["result"])
         self.assertIsNone(invalid["result"])
+
+    @unittest.skipUnless(
+        os.environ.get("HUG_TEST_LSP") == "1", "requires experimental-lsp feature"
+    )
+    def test_nullable_controls_follow_unsaved_typing_edits(self):
+        text = (
+            'from pathlib import Path\nPath("imported").touch()\n'
+            "import missing_dependency\n"
+            "def quote(\n"
+            '    speed: typing.Literal["ground", "air"] | None,\n'
+            "    notes: Optional[Annotated[str, hug.TextArea(rows=5)]] = None,\n"
+            "    discount: typing.Optional[float] = None,\n"
+            '    key: typing.Union[None, Literal["hidden-value"]] = "hidden-value",\n'
+            "): pass\n"
+        )
+        edited = text.replace('typing.Literal["ground", "air"] | None', "float | None")
+        responses = self.hovers(
+            (1, text),
+            (4, 4),
+            (5, 4),
+            (6, 4),
+            (7, 4),
+            (3, edited),
+            (2, text),
+            (4, 4),
+        )
+        speed, notes, discount, key, revised = [
+            reply["result"]["contents"]["value"] for reply in responses
+        ]
+        self.assertIn("nullable_select (required", speed)
+        self.assertIn("choices omitted", speed)
+        self.assertNotIn("ground", speed)
+        self.assertIn("nullable_textarea (optional", notes)
+        self.assertIn("TextArea(rows=5)", notes)
+        self.assertIn("nullable_number (optional", discount)
+        self.assertIn("unresolved", key)
+        self.assertIn("nullable_number (required", revised)
+        self.assertEqual(list(self.root.iterdir()), [])
+        (self.root / "shipping.py").write_text(text)
+        summary = json.loads(self.cli("inspect", "quote", "--json").stdout)
+        for item, explanation in zip(
+            summary["fields"], (speed, notes, discount, key), strict=True
+        ):
+            self.assertIn(item["control"] or "unresolved", explanation)
+
+    def test_nullable_inspection_docs_and_flag_completion(self):
+        text = (
+            'from pathlib import Path\nPath("imported").touch()\n'
+            "import typing, datetime, hug\n"
+            "from typing import Literal, Optional, Annotated\n"
+            "def quote(\n"
+            '    speed: Literal["ground", "air"] | None,\n'
+            "    notes: Optional[Annotated[str, hug.TextArea(rows=5)]] = None,\n"
+            "    discount: typing.Optional[float] = None,\n"
+            "    pickup: typing.Union[None, datetime.date] = None,\n"
+            '    secret: None | typing.Literal["hidden-value"] = "hidden-value",\n'
+            "): pass\n"
+        )
+        (self.root / "shipping.py").write_text(text)
+        fields = json.loads(self.cli("inspect", "quote", "--json").stdout)["fields"]
+        self.assertEqual(
+            [f["control"] for f in fields],
+            [
+                "nullable_select",
+                "nullable_textarea",
+                "nullable_number",
+                "nullable_date",
+                None,
+            ],
+        )
+        self.assertEqual(fields[0]["choices"], ["ground", "air"])
+        self.assertEqual(fields[-1]["choices"], [])
+        for command in ("inspect", "docs"):
+            output = self.cli(command, "quote").stdout.decode()
+            for field in fields[:-1]:
+                self.assertIn(field["control"], output)
+                self.assertIn(field["reason"], output)
+        self.assertEqual(
+            self.cli("completion", "--", "run", "quote", "--null-").stdout.splitlines(),
+            [b"--null-discount", b"--null-notes", b"--null-pickup", b"--null-speed"],
+        )

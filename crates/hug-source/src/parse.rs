@@ -216,23 +216,35 @@ fn parameter(
             .any(|word| matches!(word, "pin" | "otp" | "pwd"));
     // A generic key remains usable as an input, but omit its values.
     let redact = blocked || lower.split('_').any(|word| word == "key");
-    let text = arg.annotation().filter(|_| !redact).and_then(text_metadata);
+    let nullable = arg.annotation().and_then(nullable_member);
+    let base = nullable.or_else(|| arg.annotation());
+    let text = base
+        .filter(|_| !redact)
+        .and_then(text_metadata)
+        .map(|mut text| {
+            if nullable.is_some() {
+                text.display.push_str(" | None");
+            }
+            text
+        });
     let hint = arg.annotation().and_then(|expr| {
         if text.is_some() {
-            Some("str".into())
-        } else if redact && matches!(expr, Expr::Subscript(_)) {
+            let name = if nullable.is_some() {
+                "str | None"
+            } else {
+                "str"
+            };
+            Some(name.into())
+        } else if redact && matches!(base, Some(Expr::Subscript(_))) {
             None
         } else {
             annotation(expr)
         }
     });
-    let choices = if redact {
-        vec![]
-    } else {
-        arg.annotation()
-            .and_then(literal_choices)
-            .unwrap_or_default()
-    };
+    let choices = base
+        .filter(|_| !redact)
+        .and_then(literal_choices)
+        .unwrap_or_default();
     let prefix = match binding {
         "var_positional" => "*",
         "var_keyword" => "**",
@@ -280,7 +292,11 @@ fn parameter(
             Some("bool") => Some("checkbox"),
             Some("float" | "int") => Some("number"),
             Some("str") => Some(text.as_ref().map_or("text", |t| t.control)),
-            Some("str | None") => Some("nullable_text"),
+            Some("str | None") => Some(match text.as_ref().map(|t| t.control) {
+                Some("email") => "nullable_email",
+                Some("textarea") => "nullable_textarea",
+                _ => "nullable_text",
+            }),
             Some("list[str] | None") => Some("nullable_repeatable_text"),
             Some("int | None" | "float | None") => Some("nullable_number"),
             Some("bool | None") if required => Some("nullable_select"),
@@ -288,7 +304,8 @@ fn parameter(
             Some("date | None") => Some("nullable_date"),
             Some("time | None") => Some("nullable_time"),
             Some("datetime | None") => Some("nullable_datetime-local"),
-            Some(value) if value.starts_with("Literal[") => Some("select"),
+            Some(_) if !choices.is_empty() && nullable.is_some() => Some("nullable_select"),
+            Some(_) if !choices.is_empty() => Some("select"),
             _ => None,
         }
     } else {
@@ -323,9 +340,68 @@ fn simple_type(name: &str) -> Option<&str> {
     .then_some(name)
 }
 
+// Accept only the standard bare spelling or an explicit typing.<name>.
+// An arbitrary module's Optional or Literal may mean something else.
+fn typing_name(expr: &Expr) -> Option<&str> {
+    match expr {
+        Expr::Name(name) => Some(name.id.as_str()),
+        Expr::Attribute(attr) if matches!(attr.value.as_ref(), Expr::Name(n) if n.id == "typing") => {
+            Some(attr.attr.as_str())
+        }
+        _ => None,
+    }
+}
+
+// Match the runtime adapter's one nullable layer outside the input type.
+// In particular, Annotated[Optional[str], ...] is not a nullable text rule.
+fn nullable_member(expr: &Expr) -> Option<&Expr> {
+    let pair = match expr {
+        Expr::BinOp(union) if union.op == Operator::BitOr => {
+            (union.left.as_ref(), union.right.as_ref())
+        }
+        Expr::Subscript(sub) => match typing_name(&sub.value)? {
+            "Optional" => return Some(&sub.slice),
+            "Union" => {
+                let Expr::Tuple(tuple) = sub.slice.as_ref() else {
+                    return None;
+                };
+                let [left, right] = tuple.elts.as_slice() else {
+                    return None;
+                };
+                (left, right)
+            }
+            _ => return None,
+        },
+        _ => return None,
+    };
+    match pair {
+        (member, Expr::NoneLiteral(_)) | (Expr::NoneLiteral(_), member) => Some(member),
+        _ => None,
+    }
+}
+
 fn annotation(expr: &Expr) -> Option<String> {
+    if let Some(member) = nullable_member(expr) {
+        // A string inside Optional[...] may be a forward reference.
+        if matches!(member, Expr::StringLiteral(_)) {
+            return None;
+        }
+        let name = base_annotation(member)?;
+        return (simple_type(&name).is_some() || name.starts_with("Literal["))
+            .then(|| format!("{name} | None"));
+    }
+    base_annotation(expr)
+}
+
+fn base_annotation(expr: &Expr) -> Option<String> {
     match expr {
         Expr::Name(name) => Some(name.id.to_string()),
+        Expr::Attribute(attr)
+            if matches!(attr.value.as_ref(), Expr::Name(n) if n.id == "datetime")
+                && matches!(attr.attr.as_str(), "date" | "time" | "datetime") =>
+        {
+            Some(attr.attr.to_string())
+        }
         Expr::Subscript(sub)
             if matches!(sub.value.as_ref(),Expr::Name(n) if n.id=="list")
                 && matches!(sub.slice.as_ref(),Expr::Name(n) if n.id=="str") =>
@@ -333,17 +409,6 @@ fn annotation(expr: &Expr) -> Option<String> {
             Some("list[str]".into())
         }
         Expr::NoneLiteral(_) => Some("None".into()),
-        Expr::BinOp(union) if union.op == Operator::BitOr => {
-            let member = match (union.left.as_ref(), union.right.as_ref()) {
-                (other, Expr::NoneLiteral(_)) | (Expr::NoneLiteral(_), other)
-                    if matches!(other, Expr::Name(_) | Expr::Subscript(_)) =>
-                {
-                    other
-                }
-                _ => return None,
-            };
-            simple_type(&annotation(member)?).map(|name| format!("{name} | None"))
-        }
         Expr::StringLiteral(lit) => {
             let value = lit.value.to_str();
             match value.split_once('|').map(|(a, b)| (a.trim(), b.trim())) {
@@ -370,12 +435,8 @@ fn text_metadata(expr: &Expr) -> Option<TextMetadata> {
     let Expr::Subscript(sub) = expr else {
         return None;
     };
-    match sub.value.as_ref() {
-        Expr::Name(name) if name.id == "Annotated" => {}
-        Expr::Attribute(attr)
-            if attr.attr.as_str() == "Annotated"
-                && matches!(attr.value.as_ref(), Expr::Name(name) if name.id == "typing") => {}
-        _ => return None,
+    if typing_name(&sub.value)? != "Annotated" {
+        return None;
     }
     let Expr::Tuple(tuple) = sub.slice.as_ref() else {
         return None;
@@ -439,19 +500,25 @@ fn literal_choices(expr: &Expr) -> Option<Vec<String>> {
     let Expr::Subscript(sub) = expr else {
         return None;
     };
-    if !matches!(sub.value.as_ref(), Expr::Name(n) if n.id == "Literal") {
+    if typing_name(&sub.value)? != "Literal" {
         return None;
     }
     let elts = match sub.slice.as_ref() {
         Expr::Tuple(tuple) => tuple.elts.as_slice(),
         single => std::slice::from_ref(single),
     };
-    elts.iter()
-        .map(|e| match e {
-            Expr::StringLiteral(lit) => Some(lit.value.to_string()),
-            _ => None,
-        })
-        .collect()
+    let mut choices = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for element in elts {
+        let Expr::StringLiteral(lit) = element else {
+            return None;
+        };
+        let value = lit.value.to_str();
+        if seen.insert(value) {
+            choices.push(value.to_string());
+        }
+    }
+    (!choices.is_empty()).then_some(choices)
 }
 
 fn default_display(expr: &Expr, choices: &[String]) -> Option<String> {
