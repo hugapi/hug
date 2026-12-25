@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import gc
+import tempfile
 import unittest
 import weakref
+from pathlib import Path
 from typing import Literal
 from urllib.parse import parse_qs
 
 import hug
 from hug._pages import describe
+from test_runtime import request, server
 
 
 def plan(table):
@@ -35,6 +38,27 @@ def library(*, _actor, category: categories() = "all"):
 
 
 class TableFilters(unittest.TestCase):
+    def test_guide_uses_a_public_choice_without_displaying_extra_columns(self):
+        guide = Path(__file__).resolve().parents[1] / "docs/table-filters.md"
+        source = (
+            guide.read_text(encoding="utf-8")
+            .split("```python\n", 1)[1]
+            .split("```", 1)[0]
+        )
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "app.py").write_text(source, encoding="utf-8")
+        host = self.enterContext(server(root, "app.py", dev=True))
+        status, _, page = request(host)
+        self.assertEqual(status, 200)
+        self.assertIn('name="filter.mybooks.category"', page)
+        self.assertIn("Frankenstein", page)
+        self.assertIn("The Histories", page)
+        status, _, page = request(host, path="/?filter.mybooks.category=fiction")
+        self.assertEqual(status, 200)
+        self.assertIn("Frankenstein", page)
+        self.assertNotIn("The Histories", page)
+        self.assertNotIn(">fiction</td>", page)
+
     def test_repeated_reader_resolves_once_and_does_not_cache_the_actor(self):
         class Account:
             title = "Book"

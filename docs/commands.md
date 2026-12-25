@@ -256,7 +256,7 @@ least one tag. An invalid or missing argument returns 400 before the
 page or its identity provider runs. Keep secrets out of URLs.
 
 When a page includes forms and tables, pagination and submissions
-preserve explicit filters. Hug reserves `cursor.*` for tables. Form
+preserve explicit filters. Hug reserves `cursor.*` and `filter.*` for [tables](table-filters.md). Form
 actions receive their own submitted fields and declared dependencies.
 A filter never grants permission to edit a record. Recheck access in
 the action. Opening a different filter in another tab can expire an
