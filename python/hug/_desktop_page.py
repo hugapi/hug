@@ -2,7 +2,7 @@
 
 from functools import partial
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
+    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -23,6 +24,28 @@ from ._signatures import shape
 from ._worker import _handler
 
 _DENIED = object()
+
+
+def _confirm(action, form, decide):
+    """Only the action button counts. Enter, Escape and dismissal all cancel."""
+    dialog = QMessageBox(form.window())
+    dialog.setWindowTitle("Destructive action")
+    dialog.setIcon(QMessageBox.Icon.Warning)
+    dialog.setTextFormat(Qt.TextFormat.PlainText)
+    dialog.setText(f"Confirm “{action}”?")
+    accept = dialog.addButton(
+        action.replace("&", "&&"), QMessageBox.ButtonRole.DestructiveRole
+    )
+    accept.setAutoDefault(False)
+    cancel = dialog.addButton(QMessageBox.StandardButton.Cancel)
+    dialog.setEscapeButton(cancel)
+    dialog.setDefaultButton(cancel)
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    dialog.finished.connect(
+        lambda _: decide(dialog.clickedButton() is accept),
+        Qt.ConnectionType.SingleShotConnection,
+    )
+    dialog.open()
 
 
 class _Table(QGroupBox):
@@ -240,14 +263,13 @@ def build_page(factory, await_result):
             return table
         if kind == "form":
             _, key, plan, button, clear, focus, _, destructive, _ = node
-            if destructive:
-                raise ValueError("Desktop pages do not support destructive forms.")
             return _desktop.action_widget(
                 *plan,
                 button=button,
                 clear_on_success=clear,
                 focus_on_success=focus,
                 on_success=partial(saved, key),
+                confirm=partial(_confirm, button) if destructive else None,
             )
         raise ValueError(f"Desktop pages do not support {kind} components.")
 

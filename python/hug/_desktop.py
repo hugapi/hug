@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ._desktop_file import FilePicker
 from ._desktop_list import StringList
 
 
@@ -50,6 +51,8 @@ class _Task(QObject):
             value = self.work()
         except BaseException:  # noqa: BLE001 - application failures stay private
             value = None
+        finally:
+            self.work = None
         try:
             self.completed.emit(value)
         except RuntimeError:
@@ -83,7 +86,12 @@ def _describe(name, doc, fields, settings):
         if kind in ("textarea", "nonempty_textarea"):
             rows = int(choices[0])
             choices = []
-        if kind == "bool":
+        upload = {}
+        if kind == "file":
+            control = "file"
+            upload = {"max_bytes": int(choices[0]), "accept": choices[1] or None}
+            choices = []
+        elif kind == "bool":
             control = "select" if required else "checkbox"
             choices = ["true", "false"] if required else []
         elif choices:
@@ -100,6 +108,7 @@ def _describe(name, doc, fields, settings):
             }.get(kind, kind)
         controls.append(
             {
+                **upload,
                 "name": key,
                 "label": options.get("label", _title(key)),
                 "control": control,
@@ -144,7 +153,11 @@ def _control(field):
             (field.get("rows") or 4) * widget.fontMetrics().lineSpacing() + 18
         )
     elif kind == "file":
-        widget = QPushButton("Choose file…")
+        widget = FilePicker(
+            field.get("label") or _title(field["name"]),
+            field.get("max_bytes"),
+            field.get("accept"),
+        )
     else:
         widget = QLineEdit()
         widget.setMaxLength(2**31 - 1)
@@ -169,6 +182,8 @@ def control_widget(field):
 
 
 def _value(control):
+    if isinstance(control, FilePicker):
+        return control.take()
     if isinstance(control, StringList):
         return control.values()
     if isinstance(control, QCheckBox):
@@ -184,6 +199,8 @@ def form_widget(
     description,
     *,
     submit=None,
+    confirm=None,
+    validate=None,
     clear_on_success=(),
     focus_on_success=None,
     on_success=None,
@@ -236,6 +253,10 @@ def form_widget(
     button = QPushButton((description.get("button") or "Submit").replace("&", "&&"))
     button.setObjectName("submit")
     button.setProperty("hugKey", "@button")
+    if confirm:
+        warning = "Destructive action"
+        stack.addWidget(label(warning))
+        button.setAccessibleDescription(warning)
     stack.addWidget(button)
     status = label("")
     status.setObjectName("status")
@@ -334,7 +355,45 @@ def form_widget(
         result.clear()
         output.hide()
         status.setText("Working…")
-        run_task(form, lambda: submit(values), finish)
+
+        files = [
+            key for key, control in controls.items() if isinstance(control, FilePicker)
+        ]
+
+        def submit_once():
+            try:
+                return submit(values)
+            finally:
+                for key in files:
+                    values.pop(key, None)
+
+        if not confirm:
+            run_task(form, submit_once, finish)
+            return
+
+        decided = False
+
+        def decide(accepted):
+            nonlocal decided
+            if decided:
+                return
+            decided = True
+            if accepted:
+                status.setText("Working…")
+                run_task(form, submit_once, finish)
+            else:
+                form.setEnabled(True)
+                status.setText("Cancelled.")
+                button.setFocus()
+
+        def checked(reply):
+            if not reply or reply["status"] != "ok":
+                finish(reply)
+                return
+            status.setText("Awaiting confirmation.")
+            confirm(form, decide)
+
+        run_task(form, lambda: validate(values), checked)
 
     button.clicked.connect(send)
     for control in controls.values():
@@ -375,13 +434,22 @@ def page_widget(root):
 
 
 def action_widget(
-    plan, name, doc, fields, *, button, clear_on_success, focus_on_success, on_success
+    plan,
+    name,
+    doc,
+    fields,
+    *,
+    button,
+    clear_on_success,
+    focus_on_success,
+    on_success,
+    confirm=None,
 ):
-    from . import _native
-
     return form_widget(
         _describe(name, doc, fields, {"button": button or _title(name)}),
-        submit=lambda values: _native.desktop_submit(plan, values),
+        submit=plan.submit,
+        confirm=confirm,
+        validate=lambda values: plan.submit(values, validate_only=True),
         clear_on_success=clear_on_success,
         focus_on_success=focus_on_success,
         on_success=on_success,

@@ -16,6 +16,11 @@ Submission sends the entire file, embedded metadata and filename to the
 local worker. Hug ignores the filename and passes the bytes to the
 adapter in `app.py`. The example saves nothing to disk.
 
+For a desktop window install the native extra and run
+`hug ui --native upload_thumbnail`. The picker reads a bounded snapshot
+of the chosen file. Only its bytes reach the function when you submit.
+Clear removes a selection. After each attempt, choose a file again.
+
 The picker suggests PNG images. The converter checks the actual data
 and accepts a single still PNG up to 24,000 bytes and one megapixel.
 If you get a correction, choose the file again before submitting.

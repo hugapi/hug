@@ -265,8 +265,8 @@ def form(
     In a hug.page, give repeated forms distinct keys. After success,
     clear_on_success=["text"] resets just that input and
     focus_on_success="text" returns focus to it. Use the parameter names.
-    For a destructive action, supply a clear button label. The warning
-    style does not ask for confirmation.
+    For a destructive action, supply a clear button label. Both interfaces
+    show a warning. Native forms also ask for confirmation after validation.
 
     For a server-selected record use a module-level function with a
     required private keyword-only parameter, for example

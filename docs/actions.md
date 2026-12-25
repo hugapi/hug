@@ -43,7 +43,9 @@ with JavaScript disabled.
   on the element with class `hug` in the browser's style inspector.
 
 The flag changes presentation only. Enter can submit a native form,
-including from a text field. Hug adds no confirmation dialog. Before
+including from a text field. The web interface adds no confirmation dialog. Native forms
+check field values and then ask for confirmation. Escape cancels and keeps
+the draft. Neither interface can grant permission to delete data. Before
 offering real deletion, decide whether to ask for confirmation or provide
 undo, verify the current user's access to that specific draft on the
 server at submission, and handle duplicate requests explicitly.

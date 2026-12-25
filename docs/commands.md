@@ -183,8 +183,14 @@ From a copy of the board example, run `hug ui --native board.py` to
 open its public root page. This imports trusted code and can write to
 the same database as `hug dev board.py`. Close the window to exit.
 In this development build, native pages require a parameterless,
-unguarded root. Use the web interface for guarded routes, file uploads,
-externally invalidated tables, templates, links and destructive confirmations.
+unguarded root. Use the web interface for guarded routes,
+externally invalidated tables, templates and links.
+
+An unregistered function with one explicitly annotated `hug.File` byte
+input can use the native file picker. Choosing a file reads at most one
+byte beyond the declared limit to detect excess data. The handler gets
+only the bytes on submit. Choose again after each attempt. A string input
+never opens a file.
 
 ## hug serve
 
