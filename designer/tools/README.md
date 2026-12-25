@@ -3,8 +3,9 @@
 Use a clean checkout and a disposable CPython 3.12 build environment. The
 editor wheel contains an isolated Python launcher and the native editor
 with embedded browser assets. Hug is a separate wheel. Build from the
-entire checkout so Cargo can find the shared framework crates. A standalone
-editor source distribution still needs those sources staged.
+entire checkout so Cargo can find the shared framework crates. For a
+standalone source archive, use [the source distribution helper](source.md)
+to stage the required crates from a single Git revision.
 
 With a stable Rust toolchain installed, run from the checkout root.
 

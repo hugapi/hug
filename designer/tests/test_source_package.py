@@ -1,0 +1,91 @@
+"""Exercise the actual setuptools manifest, without building or importing an app."""
+
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import source
+
+
+class SourcePackage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.root = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
+        cls.files = source.inputs(source.git("rev-parse", "HEAD").decode().strip())
+        folder = cls.root / "stage"
+        source.stage(cls.files, folder)
+        subprocess.run(
+            [
+                sys.executable,
+                "-IB",
+                "-c",
+                "from setuptools.build_meta import build_sdist; build_sdist('dist')",
+            ],
+            cwd=folder,
+            check=True,
+            stdout=subprocess.DEVNULL,
+            timeout=60,
+        )
+        (archive,) = (folder / "dist").glob("*.tar.gz")
+        cls.members = source.inspect_archive(archive, cls.files, raw=True)
+        cls.name = archive.name
+
+    def write(self, members):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / self.name
+        source.write_archive(path, members)
+        return path
+
+    def test_source_and_metadata_repeat_without_extra_packages(self):
+        first = self.write(self.members)
+        second = self.write(dict(reversed(self.members.items())))
+        self.assertEqual(first.read_bytes(), second.read_bytes())
+        members = source.inspect_archive(first, self.files)
+        self.assertIn("designer/Cargo.lock", members)
+        self.assertIn("designer/static/index.html", members)
+        self.assertIn("examples/board/board.py", members)
+        self.assertEqual(
+            {name.split("/")[1] for name in members if name.startswith("crates/")},
+            {"hug-source", "hug-core", "hug-author", "hug-render"},
+        )
+        self.assertEqual(
+            {name for name in members if name.startswith("hug_designer/")},
+            {"hug_designer/__main__.py", "hug_designer/__init__.py"},
+        )
+        self.assertFalse(any(name.startswith("python/") for name in members))
+
+    def test_changes_missing_files_and_extra_payloads_fail(self):
+        incomplete = self.members.copy()
+        incomplete.pop("designer/Cargo.lock")
+        for label, members in (
+            ("omission", incomplete),
+            ("edit", self.members | {"designer/static/editor.js": b"changed"}),
+            ("extra", self.members | {"designer/local.env": b"test"}),
+            (
+                "absolute",
+                self.members | {"hug_designer.egg-info/SOURCES.txt": b"/local/file"},
+            ),
+            (
+                "package",
+                self.members | {"hug_designer.egg-info/top_level.txt": b"wrong"},
+            ),
+        ):
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                source.inspect_archive(self.write(members), self.files)
+
+    def test_reject_a_link_before_extraction(self):
+        path = self.root / self.name
+        with tarfile.open(path, "w:gz") as dest:
+            link = tarfile.TarInfo(self.name.removesuffix(".tar.gz") + "/setup.py")
+            link.type = tarfile.SYMTYPE
+            link.linkname = "../other.py"
+            dest.addfile(link)
+        with self.assertRaisesRegex(ValueError, "Unexpected editor archive member"):
+            source.inspect_archive(path, self.files)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -63,6 +63,8 @@ jobs:
         run: cargo test --locked --manifest-path designer/Cargo.toml
       - name: Check backend suite discovery and native build flags
         run: python -IB designer/tests/test_installer.py -v
+      - name: Check source package contents and reproducibility
+        run: python -IB -m unittest discover -s designer/tests -p test_source_package.py -v
       - name: Check trial scoring on synthetic records
         run: python -IB -m unittest discover -s designer/tests -p test_trials.py -v
       - name: Build both wheels, verify separate offline installs, reinstall and remove the editor

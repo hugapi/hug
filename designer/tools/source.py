@@ -1,0 +1,276 @@
+"""Stage only the tracked GuiBuilder source and its local Rust dependencies."""
+
+import argparse
+import gzip
+import hashlib
+import io
+import subprocess
+import sys
+import tarfile
+import tempfile
+import tomllib
+from email.parser import BytesHeaderParser
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+CRATES = ("hug-author", "hug-core", "hug-render", "hug-source")
+FILES = {
+    "Cargo.toml",
+    "LICENSE",
+    "pyproject.toml",
+    "tools/check_wheel.py",
+    "examples/board/board.py",
+    "designer/Cargo.toml",
+    "designer/Cargo.lock",
+    "designer/setup.py",
+    "designer/LICENSE",
+    "designer/pyproject.toml",
+    "designer/hug_designer/__init__.py",
+    "designer/hug_designer/__main__.py",
+    *(f"crates/{crate}/Cargo.toml" for crate in CRATES),
+}
+TREES = {
+    "designer/src": (".rs",),
+    "designer/static": (".html", ".js", ".css"),
+    **{f"crates/{crate}/src": (".rs", ".css", ".js") for crate in CRATES},
+}
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT)
+
+
+def inputs(commit):
+    """Select Git objects directly. Ignore untracked, ignored and local changes."""
+    paths = {}
+    blob = git("archive", "--format=tar", commit, "--", *sorted(FILES), *TREES)
+    with tarfile.open(fileobj=io.BytesIO(blob)) as tree:
+        for item in tree:
+            if item.isdir():
+                continue
+            name = item.name
+            if (
+                not item.isfile()
+                or not all(c.isascii() and (c.isalnum() or c in "./_-") for c in name)
+                or ".." in name.split("/")
+            ):
+                raise ValueError("Unexpected source member.")
+            if name not in FILES and not any(
+                name.startswith(base + "/") and name.endswith(suffixes)
+                for base, suffixes in TREES.items()
+            ):
+                raise ValueError(f"Review new source input {name}.")
+            paths[name] = tree.extractfile(item).read()
+    if missing := FILES - paths.keys():
+        raise ValueError(f"Missing required inputs {sorted(missing)}")
+
+    def metadata(name):
+        return tomllib.loads(paths[name].decode())
+
+    hug = metadata("pyproject.toml")["project"]
+    editor = metadata("designer/pyproject.toml")["project"]
+    if editor["dependencies"] != ["hug==" + hug["version"]]:
+        raise ValueError("Review the exact Hug version required by this editor.")
+    if (
+        paths["LICENSE"] != paths["designer/LICENSE"]
+        or hug["license"] != editor["license"]
+        or editor["license"] != "MIT"
+        or metadata("Cargo.toml")["workspace"]["package"]["license"] != "MIT"
+        or metadata("designer/Cargo.toml")["package"]["license"] != "MIT"
+        or any(
+            metadata(f"crates/{crate}/Cargo.toml")["package"]["license"]
+            != {"workspace": True}
+            for crate in CRATES
+        )
+    ):
+        raise ValueError("Review the shared Hug and designer licenses.")
+    for name in (
+        "LICENSE",
+        "pyproject.toml",
+        "hug_designer/__init__.py",
+        "hug_designer/__main__.py",
+    ):
+        paths[name] = paths.pop("designer/" + name)
+    config = paths["pyproject.toml"]
+    if config.count(b'path = "Cargo.toml"') != 1:
+        raise ValueError("Review the Cargo manifest location.")
+    paths["pyproject.toml"] = config.replace(
+        b'path = "Cargo.toml"', b'path = "designer/Cargo.toml"'
+    )
+    paths["setup.py"] = b"""from pathlib import Path
+from runpy import run_path
+
+run_path(str(Path(__file__).parent / "designer/setup.py"), run_name="__main__")
+"""
+    paths["README.md"] = f"""# GuiBuilder for Hug 3
+
+This source package contains the editor and its local Rust dependencies.
+Build from this folder using Python 3.11 or later and a stable Rust toolchain.
+Use cargo test --locked --manifest-path designer/Cargo.toml for native tests.
+Install the matching Hug wheel and run hug design from your application.
+
+Source revision {commit}
+""".encode()
+    paths["MANIFEST.in"] = "".join(
+        f"include {name}\n" for name in sorted(paths)
+    ).encode()
+    return paths
+
+
+def stage(files, folder):
+    folder.mkdir()
+    for name, data in files.items():
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+
+def inspect_archive(archive, files, *, raw=False):
+    """Compare tracked bytes and generated metadata without extraction."""
+    project = tomllib.loads(files["pyproject.toml"].decode())["project"]
+    base = "hug_designer-" + project["version"]
+    egg = "hug_designer.egg-info/"
+    extras = {
+        "PKG-INFO",
+        "setup.cfg",
+        egg + "PKG-INFO",
+        egg + "SOURCES.txt",
+        egg + "dependency_links.txt",
+        egg + "requires.txt",
+        egg + "top_level.txt",
+    }
+    expected = set(files) | extras
+    if archive.name != base + ".tar.gz":
+        raise ValueError("Unexpected editor source filename.")
+    members = {}
+    with tarfile.open(archive, "r:gz") as src:
+        for item in src:
+            if not raw and (
+                item.uid
+                or item.gid
+                or item.uname
+                or item.gname
+                or item.mtime
+                or item.mode != 0o644
+                or item.pax_headers
+            ):
+                raise ValueError("Unexpected ownership, timestamp or file metadata.")
+            if (
+                raw
+                and item.isdir()
+                and (
+                    item.name == base
+                    or any(
+                        (base + "/" + path).startswith(item.name + "/")
+                        for path in expected
+                    )
+                )
+            ):
+                continue
+            name = item.name.removeprefix(base + "/")
+            if (
+                not item.isfile()
+                or name not in expected
+                or name == item.name
+                or name in members
+            ):
+                raise ValueError("Unexpected editor archive member.")
+            data = src.extractfile(item).read()
+            if name in files and data != files[name]:
+                raise ValueError(f"Changed source input {name}.")
+            members[name] = data
+    if members.keys() != expected:
+        raise ValueError("Missing editor archive member.")
+    names = members[egg + "SOURCES.txt"].decode().splitlines()
+    if len(set(names)) != len(names) or set(names) != expected - {
+        "PKG-INFO",
+        "setup.cfg",
+    }:
+        raise ValueError("Unexpected source manifest.")
+    info = BytesHeaderParser().parsebytes(members["PKG-INFO"])
+    if (
+        info["Name"] != project["name"]
+        or info["Version"] != project["version"]
+        or info["Requires-Python"] != project["requires-python"]
+        or info.get_all("Requires-Dist") != project["dependencies"]
+        or info["License-Expression"] != project["license"]
+        or info.get_all("License-File") != ["LICENSE"]
+        or members[egg + "PKG-INFO"] != members["PKG-INFO"]
+        or members[egg + "top_level.txt"].strip() != b"hug_designer"
+        or members[egg + "requires.txt"].decode().splitlines()
+        != project["dependencies"]
+        or members[egg + "dependency_links.txt"].strip()
+        or members["setup.cfg"].split()
+        != b"[egg_info] tag_build = tag_date = 0".split()
+        or any(
+            b"/" in members[path] or b"\\" in members[path]
+            for path in extras - {egg + "SOURCES.txt"}
+        )
+    ):
+        raise ValueError("Unexpected editor metadata.")
+    return members
+
+
+def write_archive(path, members):
+    """Avoid carrying local ownership, file modes and wall time into the sdist."""
+    base = path.name.removesuffix(".tar.gz")
+    with (
+        path.open("xb") as stream,
+        gzip.GzipFile(filename="", fileobj=stream, mode="wb", mtime=0) as gz,
+        tarfile.open(fileobj=gz, mode="w") as dest,
+    ):
+        for name, data in sorted(members.items()):
+            info = tarfile.TarInfo(base + "/" + name)
+            info.size = len(data)
+            dest.addfile(info, io.BytesIO(data))
+
+
+def build(files, destination):
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        stage(files, folder / "src")
+        subprocess.run(
+            [
+                sys.executable,
+                "-IB",
+                "-m",
+                "build",
+                "--sdist",
+                "--no-isolation",
+                "--outdir",
+                folder / "dist",
+                folder / "src",
+            ],
+            check=True,
+        )
+        (archive,) = (folder / "dist").glob("*.tar.gz")
+        members = inspect_archive(archive, files, raw=True)
+        destination.mkdir(exist_ok=True, parents=True)
+        final = destination / archive.name
+        write_archive(final, members)
+        return final
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("revision", help="Trusted commit to package or compare.")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--outdir", type=Path, help="Build a new editor source archive.")
+    mode.add_argument(
+        "--check", type=Path, help="Compare an existing editor source archive."
+    )
+    args = parser.parse_args()
+    commit = (
+        git("rev-parse", "--verify", "--end-of-options", args.revision + "^{commit}")
+        .decode()
+        .strip()
+    )
+    files = inputs(commit)
+    archive = args.check or build(files, args.outdir)
+    members = inspect_archive(archive, files)
+    print(f"{commit}, {len(members)} files")
+    print(archive.name, hashlib.sha256(archive.read_bytes()).hexdigest())
+
+
+if __name__ == "__main__":
+    main()
