@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from file import convert_csv
+from file import InvalidCSV, convert_csv
 
 import hug
 
@@ -11,4 +11,9 @@ def spreadsheet_to_csv(
     text: Annotated[str, hug.TextArea(rows=8)], trim: bool = False
 ) -> str:
     """Paste tab-separated cells from a spreadsheet to get comma-separated text."""
-    return convert_csv(text, source="tab", target="comma", trim=trim)
+    try:
+        return convert_csv(text, source="tab", target="comma", trim=trim)
+    except InvalidCSV:
+        raise hug.InputError(
+            "text", "Check the quotation marks and cell lengths in the pasted rows."
+        ) from None

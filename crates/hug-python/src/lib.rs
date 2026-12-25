@@ -2,7 +2,7 @@
 mod api;
 mod web;
 
-use hug_core::{Field, Inputs, Kind, Plan};
+use hug_core::{Field, FieldError, Inputs, Kind, Plan};
 use pyo3::{
     exceptions::PyValueError,
     prelude::*,
@@ -77,6 +77,11 @@ struct App {
     function: Py<PyAny>,
 }
 
+enum Outcome {
+    Success(Value),
+    Rejected(FieldError),
+}
+
 impl App {
     fn kwargs<'py>(py: Python<'py>, args: Inputs) -> PyResult<Bound<'py, PyDict>> {
         let kwargs = PyDict::new(py);
@@ -103,13 +108,38 @@ impl App {
         Ok(kwargs)
     }
 
-    fn call(&self, py: Python<'_>, args: Inputs, authorization: Option<&str>) -> PyResult<Value> {
+    // Only an explicit rejection from the callback may cross the public
+    // boundary. Conversion failures and unrelated exceptions stay private.
+    fn call(&self, py: Python<'_>, args: Inputs, authorization: Option<&str>) -> PyResult<Outcome> {
         let kwargs = Self::kwargs(py, args)?;
-        let result = self
-            .function
-            .bind(py)
-            .call((authorization,), Some(&kwargs))?;
-        projected(&result)
+        match self.function.bind(py).call((authorization,), Some(&kwargs)) {
+            Ok(result) => projected(&result).map(Outcome::Success),
+            Err(error) => match self.rejection(py, &error) {
+                Some(field) => Ok(Outcome::Rejected(field)),
+                None => Err(error),
+            },
+        }
+    }
+
+    fn rejection(&self, py: Python<'_>, error: &PyErr) -> Option<FieldError> {
+        if !error.is_instance_of::<PyValueError>(py) || web::cancelled() {
+            return None;
+        }
+        let (field, message): (String, String) = py
+            .import("hug._errors")
+            .ok()?
+            .call_method1("public_correction", (error.value(py),))
+            .ok()?
+            .extract()
+            .ok()?;
+        if !self.plan.fields.iter().any(|input| input.name == field) {
+            return None;
+        }
+        Some(FieldError {
+            field,
+            code: "input_error",
+            message,
+        })
     }
 }
 
@@ -411,7 +441,16 @@ fn execute(
             }
             match app.plan.command(&args) {
                 Ok(inputs) => {
-                    let value = app.call(py, inputs, None)?;
+                    let value = match app.call(py, inputs, None)? {
+                        Outcome::Success(value) => value,
+                        Outcome::Rejected(error) => {
+                            eprintln!(
+                                "{}: {} ({}): {}",
+                                app.plan.name, error.field, error.code, error.message
+                            );
+                            return Ok(2);
+                        }
+                    };
                     println!(
                         "{}",
                         if json {
@@ -452,7 +491,7 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "13")?;
+    module.add("PROTOCOL", "14")?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;
     module.add_function(wrap_pyfunction!(profiler, module)?)?;
     #[cfg(unix)]
