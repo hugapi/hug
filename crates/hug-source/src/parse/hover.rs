@@ -39,11 +39,12 @@ pub(super) fn collect<'a>(
         if !functions.insert(name) {
             return Vec::new();
         }
-        let names = function
+        let mut names = function
             .parameters
             .iter()
             .map(|p| p.name())
-            .filter(|id| !id.starts_with('_'));
+            .filter(|id| !id.starts_with('_'))
+            .peekable();
         let mut fields = signature_with_aliases(function, &hints).1;
         if fields.iter().any(|f| f.file.is_some()) {
             let registered = registrations
@@ -52,8 +53,12 @@ pub(super) fn collect<'a>(
                 .is_some_and(|items| !items.is_empty());
             files::restrict(&mut fields, registered);
         }
-        for (id, field) in names.zip(fields) {
-            debug_assert_eq!(id.as_str(), field.name);
+        for field in fields {
+            let root = field.name.split('.').next().unwrap();
+            while names.peek().is_some_and(|id| id.as_str() != root) {
+                names.next();
+            }
+            let Some(id) = names.peek() else { break };
             if field.has_file_hint() {
                 check_file(name, id.range(), &field);
             }

@@ -10,13 +10,19 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | Section authoring, preview and release checks | Check protected callers, preview headings, keyboard upload and CI |
-| Evidence | Disconnected writes | Reconcile both orders and detect corrupted trial reports |
-| Performance | CPU scaling | Verify assignment, scheduler headroom and per-worker results |
-| Onboarding | Offline tutorials | Rehearse shipping and a second board change with an installed wheel |
+| Lead | Integration and production evidence | Test packaged editor handoff, browser revocation, route diagnostics, platform jobs and participant kits |
+| Runtime parity | Multi-interface regression | Link invalid schema inputs to zero handler calls and exact output after a rename |
+| Discovery | Nested records in source | Compare public dotted field paths with live binding and invalidate stale editor links |
+| Deployment | Worker interruption | Prove rollback and uncertain commit through Caddy, with redacted failure logs |
 | hug designer team | Separate designer branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
 
 ## Ready to assign
+
+See [core](research/core-readiness.md) and [application](research/application-readiness.md)
+reviews for reproductions. Next independent checks include Windows listener
+handoff, protected standalone forms, stable path binding, and prolonged
+overload with bounded application history. Never infer access from a provider count.
+
 
 1. Verify both directions of authoring on shipping, board and tool library.
    Confirm identical behavior with the editor removed. Reject stale input,

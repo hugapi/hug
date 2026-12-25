@@ -97,6 +97,8 @@ pub(super) fn restrict(fields: &mut [crate::StaticField], registered: bool) {
         })
     {
         "Use one required file without list inputs in a standalone UI."
+    } else if fields.iter().any(|f| f.name.contains('.')) {
+        "Use one required file without record inputs in a standalone UI."
     } else {
         return;
     };

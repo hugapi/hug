@@ -98,3 +98,71 @@ to check whether the client and HTTP path can keep up with little Python
 work. Repeat with more client capacity if needed. Neither client drops nor
 a saturated client establish the server's capacity. This experiment cannot
 attribute time to the interpreter lock or isolate framework cost by itself.
+
+## One Linux run at 400 requests per second
+
+[Raw CPU samples, gzip](results/linux-cpu-400.json.gz) · [Short-work control, gzip](results/linux-cpu-control-400.json.gz)
+
+The [driver at 6365b91f](https://github.com/hugapi/hug/tree/6365b91f/benchmarks)
+ran against the [659740ae development snapshot](https://github.com/hugapi/hug/tree/659740ae)
+of Hug 3.0.0a2, protocol 16. The release-mode wheel's SHA-256 was
+`1f3b1ea5f067d43e34283d8f285351737ed2213ac30ac54c4bb16e1e04d317b4`.
+Both runs used CPython 3.12.16 on a shared Linux 7.3.8 x86-64 Ryzen AI
+Max+ 395 machine. Client CPUs 8–11 and server CPUs 12–15 were disjoint.
+The driver could not read CPU or memory quota values. No exclusive cores
+or fixed performance budget were assigned.
+
+```sh
+taskset -c 8-11 python -IB benchmarks/cpu.py --measure \
+    --server-cpus 12 13 14 15 --workers 1 2 4 --connections 16 \
+    --terms 50000 --rate 400 --warmup 10 --seconds 60 --repeat 5 > cpu-400.json
+taskset -c 8-11 python -IB benchmarks/cpu.py --measure \
+    --server-cpus 12 13 14 15 --workers 1 2 4 --connections 16 \
+    --terms 1 --rate 400 --warmup 10 --seconds 60 --repeat 1 > control-400.json
+```
+
+Each worker count completed 20,000 warmup and 120,000 measured requests
+without drops, refusals or errors. All 35 recovery checks passed. Cells
+show p50 / p95 / p99 in milliseconds from scheduled send through validation.
+
+| Round | Order | One worker | Two workers | Four workers |
+| --- | --- | ---: | ---: | ---: |
+| 1 | 1, 2, 4 | 2.546 / 3.635 / 4.436 | 2.319 / 3.211 / 3.730 | 2.658 / 3.265 / 3.780 |
+| 2 | 2, 4, 1 | 2.516 / 3.604 / 4.380 | 2.369 / 3.204 / 3.707 | 2.240 / 3.203 / 3.698 |
+| 3 | 4, 1, 2 | 2.599 / 3.653 / 4.376 | 2.536 / 3.259 / 3.774 | 2.178 / 3.174 / 3.656 |
+| 4 | 1, 2, 4 | 2.740 / 3.897 / 5.586 | 2.519 / 3.274 / 3.813 | 2.656 / 3.310 / 3.821 |
+| 5 | 2, 4, 1 | 2.876 / 3.639 / 4.331 | 2.665 / 3.319 / 3.807 | 2.703 / 3.274 / 3.828 |
+| Median | | 2.599 / 3.639 / 4.380 | 2.519 / 3.259 / 3.774 | 2.656 / 3.265 / 3.780 |
+
+Two workers reduced p99 relative to one in all five rounds. Four workers
+had lower p99 than two in two rounds. Median throughput stayed within
+0.004 requests/s of 400 at every width. The table below uses medians
+across the five measurements. RSS sums the workers at the end of each
+phase and can count shared pages multiple times.
+
+| Workers | CPU ms per success | Ending RSS (KiB) | Dispatch p99 (ms) | Dispatch to verification p99 (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 2.077 | 18,088 | 0.324 | 4.236 |
+| 2 | 2.108 | 35,312 | 0.328 | 3.585 |
+| 4 | 2.163 | 69,964 | 0.325 | 3.571 |
+
+Across the 360,000 measured tickets, 148 began more than one 2.5 ms
+interval late. The largest delay was 21.106 ms. The slowest request
+overall took 73.182 ms with one worker and only 0.092 ms of dispatch
+delay. These timings cannot identify the cause of that long request.
+
+The short-work control followed the five rounds and used 1–17 iterations
+per call. Across all workers it verified 12,000 warmup requests, 72,000
+measured requests and seven recovery probes. The one-, two- and four-worker
+p99 values were 1.873, 1.891 and 1.904 ms. Dispatch p99 was higher in this
+control at 0.837, 0.812 and 0.820 ms respectively. The client sustained the
+offered rate in both runs. The difference in scheduling delay and the
+single control round limit how precisely we can attribute elapsed time
+to Python. No higher rates were tested.
+
+SHA-256 digests of the uncompressed reports follow.
+
+| Report | SHA-256 |
+| --- | --- |
+| `cpu-400.json` | `aa7c38415c5e3b2b741495e05b58073434b9d573e0be9c8cdcc66f76404b40e1` |
+| `control-400.json` | `d88c12bbf0bccd363db76acc62717c9099ce92a92ede97973f21084a7844997f` |

@@ -75,16 +75,19 @@ raw defaults, choice values and private provider names.
 
 Strict review covers new registrations, changed handler names, new public
 inputs or outputs, relaxed requiredness, input or result type changes,
-expanded choices, changes in provider count and unresolved comparisons. An optional
+expanded choices, provider registrations and unresolved comparisons. An optional
 input with a hidden default requires review even when both snapshots hide
 it. Re-exporting identical opaque evidence cannot establish equivalence.
 A changed known default, reordered arguments, removals or narrower choices
 can still affect clients even if strict review passes.
 
 Provider counts cannot establish who has access. A provider might acquire
-a database connection, check a permission or do both. Review authorization
-and side effects in application code and test actual responses. Hug never
-updates a baseline automatically.
+a database connection, check a permission or do both. For each matching
+registration with the same nonzero count, Hug reports `providers_unknown`
+and strict mode exits 1, even for identical snapshots. A new baseline cannot
+resolve this warning. Review the provider and handler code and test real
+requests, including refusals. Without providers, changes inside a handler
+can still alter access without a difference in the report.
 
 ## Review an approval change
 
@@ -97,14 +100,14 @@ revision. These are three useful checks for a reviewer.
   is replaced by an account lookup and a ledger provider. A manager can now
   approve a $500 expense that previously returned 403. The report says
   `provider count changed from 1 to 2` and strict mode exits 1. Read the
-  provider and handler code to determine which checks still run.
+  provider and handler code to determine which checks still run. Replacing
+  the finance check with the account lookup alone leaves both snapshots
+  byte-for-byte identical. Hug flags the unresolved provider comparison.
+  The POST test confirms that a manager's approval goes from 403 to 200.
 * **Test the write directly.** If the handler drops the self-approval check
   while the action list keeps it, the submitter still sees no Approve action.
-  A direct POST now succeeds. The registrations are identical and strict
-  mode exits 0. Changing a limit inside the handler or replacing a provider
-  one-for-one can also leave no trace in the report. In the latter test,
-  both exports are byte-for-byte identical. A manager's $500 approval goes
-  from 403 to 200 and the next read confirms the change in the ledger.
+  A direct POST now succeeds. The same provider warning appears on both
+  revisions. Only testing the action reveals the missing check.
 * **Check the response.** Making `_internal_note` public as `internal_note`
   adds a field on `GET /expense`. Removing the return annotation in the
   same edit leaves the field visible in the response. Hug can only report
@@ -124,6 +127,13 @@ Both adding and removing null support require review. A change to the
 number of [worker lifespans](lifespan.md) also requires review. Older
 snapshots without this count are treated as zero. Equal counts cannot
 establish that setup and cleanup perform the same actions.
+
+For a result declared as `hug.Page[Book]`, runtime inspection describes
+the JSON fields `items` and `next_cursor`. Each public book field appears
+under `items`. Renaming `title` to `label` reports the removal of
+`items.title` and the addition of `items.label`. The last page includes
+`next_cursor` with a null value. A page with an unresolved item type
+still needs a response check.
 
 ## Review what visitors can discover
 
@@ -152,3 +162,25 @@ snapshots can also lack this evidence. Re-export both sides with the
 same Hug version and compare trusted runtime registrations for route
 details. A decorator still triggers the separate warning about possible
 changes to the Python signature.
+
+## Review public assets
+
+Add `hug.assets("/static", directory="public/css")` to a registered app
+with that folder beside the Python file. Export the whole application
+before and after the edit. The runtime snapshot now contains
+`"assets": [["/static", "public/css"]]`. Mounts are ordered by URL prefix.
+Strict mode requests review for a new prefix, a removed prefix or a
+different directory behind an existing prefix. The report names the
+public URL. Check the saved snapshots for the relative directory.
+
+An empty list means there were no mounts. Older snapshots with no mount
+information leave the comparison unknown. An unrepresentable directory
+also requires review and appears as `null`. Hug records only relative paths
+under the declaring module with letters, numbers, spaces, hyphens, dots and
+underscores. Keep directory names free of sensitive information.
+
+Comparing two snapshots selected by the same function name excludes
+application assets. Export both whole apps to check publication.
+The comparison reads no asset directories or file contents. Adding
+`report.png` or changing `site.css` in an existing folder does not change
+the mount. Review the files and verify the served URLs separately.

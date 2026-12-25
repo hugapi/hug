@@ -106,6 +106,7 @@ mod protocol {
             .collect()
     }
 
+    #[derive(Clone, Copy)]
     struct Site {
         line: usize,
         start: usize,
@@ -131,10 +132,16 @@ mod protocol {
         resets: Vec<(Site, ResetTarget)>,
     }
 
-    // Convert each sorted set of disjoint, single-line names in one pass.
+    // Record leaves share their owning parameter's site.
     fn positions(text: &str) -> impl FnMut(std::ops::Range<usize>) -> Site + '_ {
         let (mut line, mut column, mut offset) = (0, 0, 0);
+        let mut previous = None;
         move |span| {
+            if let Some((ref last, site)) = previous {
+                if *last == span {
+                    return site;
+                }
+            }
             for c in text[offset..span.start].chars() {
                 if c == '\n' {
                     line += 1;
@@ -146,17 +153,23 @@ mod protocol {
             let start = column;
             column += text[span.clone()].encode_utf16().count();
             offset = span.end;
-            Site {
+            let site = Site {
                 line,
                 start,
                 end: column,
-            }
+            };
+            previous = Some((span, site));
+            site
         }
     }
 
     fn fields(text: &str, declarations: Vec<FieldHover>) -> Vec<Hover> {
         let mut locate = positions(text);
         declarations.into_iter().map(|field| {
+            if let Some((root, _)) = field.name.split_once('.') {
+                let description = format!("{root} — required record. Use dotted fields for individual controls.\nInferred from source. Runtime behavior unverified.");
+                return Hover { site: locate(field.span), name: field.name, description };
+            }
             let control = field.control.unwrap_or("unresolved");
             let required = if field.required { "required" } else { "optional" };
             let description = format!(

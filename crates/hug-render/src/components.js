@@ -41,7 +41,7 @@
   // replacement invalidates its predecessor, even for the same table key.
   const reads = new WeakMap();
   const timers = new WeakMap();
-  function retire(table, notify = false) {
+  function retire(table) {
     const focused = table.contains(document.activeElement);
     clearTimeout(timers.get(table));
     reads.get(table)?.request.abort();
@@ -56,8 +56,18 @@
     if (focused) {
       message.tabIndex = -1;
       message.focus();
-    } else if (notify) {
-      announce("Cannot display " + table.getAttribute("aria-label") + ".");
+    }
+    return focused;
+  }
+  function retireTables(affected, notify = false) {
+    let moved = false;
+    for (const table of affected) {
+      if (retire(table)) moved = true;
+    }
+    if (notify && !moved) {
+      announce(affected.length === 1
+        ? "Cannot display " + affected[0].getAttribute("aria-label") + "."
+        : "Tables are no longer available.");
     }
   }
   function schedule(table, failures = 0) {
@@ -125,7 +135,9 @@
       });
       if (!current()) return;
       if ([401, 403, 404].includes(response.status)) {
-        retire(table, true);
+        // A missing placement is local. A denial can revoke the page
+        // itself, including any sibling read already in flight.
+        retireTables(response.status === 404 ? [table] : tables(), true);
         return;
       }
       const next = match(await html(response), "table", key);
@@ -250,7 +262,7 @@
       if ([401, 403, 409].includes(response.status) || (response.redirected && response.status === 404)) {
         // A denial can be for the page after a committed POST. Discard
         // stale rows, including readers unrelated to this form's success.
-        for (const table of tables()) retire(table);
+        retireTables(tables());
         failure(edit ? "Form unavailable. Reload the page to start again."
           : "Form unavailable. Check the outcome before submitting again.");
         return;

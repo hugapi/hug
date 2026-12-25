@@ -21,13 +21,7 @@ pub struct Route {
 
 /// Match the literal application path accepted by the Python worker.
 pub fn validate_path(path: &str) -> Result<(), String> {
-    if !path.starts_with('/')
-        || !path
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"_./-".contains(&c))
-        || path.contains("//")
-        || path.split('/').any(|part| matches!(part, "." | ".."))
-    {
+    if !hug_source::literal_route(path) {
         return Err("Use a literal local route such as /timer.".into());
     }
     Ok(())
@@ -294,6 +288,25 @@ def home(): pass
         }
         assert!(check_page("/tasks/", &routes).is_ok());
         assert!(check_page("/Tasks", &routes).is_ok());
+    }
+
+    #[test]
+    fn standalone_form_identity_requires_explicit_evidence() {
+        let text = r#"import hug
+hug.ui("/public")(quote)
+hug.ui("/private", provide={"_actor": identify})(quote)
+hug.ui("/dynamic", provide=settings)(quote)
+hug.ui("/spread", provide={**settings})(quote)
+"#;
+        let claims = inspect("app.py", text).unwrap();
+        assert_eq!(
+            claims
+                .iter()
+                .map(|r| r.provider_declared)
+                .collect::<Vec<_>>(),
+            [Some(false), Some(true), None, None]
+        );
+        assert!(inspect("app.py", "import hug\nhug.ui('/unknown', **options)(quote)").is_err());
     }
 
     #[test]

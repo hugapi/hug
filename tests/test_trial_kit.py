@@ -53,6 +53,10 @@ class TrialKit(unittest.TestCase):
                 ["project/", "quickstart.md", "wheelhouse/" + wheel.name],
             )
             self.assertEqual(archive.read("project/"), b"")
+            project = archive.getinfo("project/")
+            self.assertEqual(project.create_system, 3)
+            self.assertEqual(project.external_attr >> 16, 0o40700)
+            self.assertTrue(project.external_attr & 0x10)
             self.assertEqual(
                 archive.read("wheelhouse/" + wheel.name), wheel.read_bytes()
             )

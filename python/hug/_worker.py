@@ -26,7 +26,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "16"
+_PROTOCOL = "17"
 
 
 def _handshake(tag):
@@ -311,7 +311,7 @@ def _proxy(origin, filename):
 def main():
     tag, action, filename, name, *args = sys.argv[1:]
     _handshake(tag)
-    if action == "dev" and os.name == "posix":
+    if action == "dev":
         _native.prepare_dev(int(os.environ["HUG_INTERNAL_PORT"]))
     proxy = None
     if action == "start":
@@ -459,6 +459,10 @@ def _application(filename, name, action, args, profile, proxy):
                     f"hug profile startup python_planning={elapsed // 1000}us",
                     file=sys.stderr,
                 )
+            from functools import partial
+
+            from ._providers import identify
+
             with resources(registered(target), await_result):
                 _native.dev(
                     [
@@ -469,6 +473,9 @@ def _application(filename, name, action, args, profile, proxy):
                             binding.timeout_ms,
                             binding.title,
                             binding.button,
+                            partial(identify, binding.provide["_actor"])
+                            if binding.kind == "ui" and binding.provide
+                            else None,
                         )
                         for binding, plan in plans
                     ],
@@ -669,6 +676,10 @@ def _handler(function, signature, action, binding, await_result):
     handler, name, doc, fields = _adapter(
         function, signature, action, binding, await_result, scoped=bool(asynchronous)
     )
+    if providers and binding.kind == "ui":
+        from ._providers import protected_form
+
+        return protected_form(handler), name, doc, fields
     page = binding and binding.kind == "page" and not binding.template
     bound = bind(
         handler, blocking, page=page, asynchronous=asynchronous, bridge=await_result

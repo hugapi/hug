@@ -163,6 +163,13 @@ Hug never writes the document. This first implementation handles plain
 quoted names on unambiguous local functions. Decorated functions,
 private names, computed strings and unresolved imports stay unlinked.
 
+For a [local dataclass](records.md#what-source-inspection-can-infer),
+complete a path such as `"parcel.address.zip"` to
+`"parcel.address.zip_code"`. Go to Definition on the complete path jumps
+to the owning `parcel` parameter. A group such as `parcel.address` cannot
+receive keyboard focus. If a field type becomes unresolved, dotted links
+for that record disappear until the editor can verify the shape again.
+
 ## Follow an unsaved change across two files
 
 The experimental language server can check a form against a function

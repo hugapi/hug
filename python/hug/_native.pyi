@@ -14,8 +14,8 @@ def version() -> str: ...
 
 if sys.platform != "win32":
     def reserve(authority: str, path: Path) -> object: ...
-    def prepare_dev(port: int) -> None: ...
 
+def prepare_dev(port: int) -> None: ...
 def cancelled() -> bool: ...
 def prepare_form(handler: _Handler) -> object: ...
 def check_plan(handler: _Handler, cli: bool) -> str | None: ...
@@ -42,7 +42,17 @@ def prepare_site(
     spacing: str | None,
 ) -> object: ...
 def dev(
-    routes: list[tuple[str, str, _Handler, int | None, str | None, str | None]],
+    routes: list[
+        tuple[
+            str,
+            str,
+            _Handler,
+            int | None,
+            str | None,
+            str | None,
+            Callable[[str | None], str] | None,
+        ]
+    ],
     assets: list[tuple[str, str]],
     profile: object | None,
     proxy: object | None,

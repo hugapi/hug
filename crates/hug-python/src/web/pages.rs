@@ -412,7 +412,7 @@ impl Request {
             .map_err(|e| super::application_error(py, e, site.quiet_errors()))?;
         root.bind_tables(&table_state)?;
         if self.values.is_none() && self.table.is_none() {
-            (self.id, self.token) = session(site, &self.headers)?;
+            (self.id, self.token) = session(site, &self.headers, None)?;
         }
         let location = url(&site.path, &filters, &table_state);
         let update = |f: &mut dyn FnMut(&mut State, &mut String)| {

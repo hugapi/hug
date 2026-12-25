@@ -387,6 +387,7 @@ name = "hug-cli"
 version = "3.0.0-alpha.2"
 dependencies = [
  "axum",
+ "getrandom 0.3.4",
  "hug-core",
  "hug-launch",
  "hug-reload",

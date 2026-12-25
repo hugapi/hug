@@ -35,6 +35,44 @@ class RecordDocsTests(unittest.TestCase):
         parcel = api["Parcel"](2, api["Address"]("02139"))
         self.assertEqual(api["quote"](parcel), "650 cents to 02139")
 
+    def test_source_and_runtime_agree_on_public_inputs(self):
+        source = example("python").replace(
+            "def quote", 'import hug\n@hug.post("/quote")\ndef quote'
+        )
+        path = self.root / "file.py"
+        path.write_text('from pathlib import Path\nPath("imported").touch()\n' + source)
+
+        def cli(*args):
+            result = subprocess.check_output(
+                [HUG, *args],
+                cwd=self.root,
+                env=dict(os.environ, HUG_PYTHON=sys.executable),
+                text=True,
+                timeout=10,
+            )
+            self.assertNotIn("_rate", result)
+            return result
+
+        static = json.loads(cli("inspect", "quote", "--json"))
+        self.assertEqual(static["signature"], "(parcel: Parcel) -> str")
+        self.assertIn("parcel.address.zip_code", cli("docs", "quote"))
+        cli("docs", ".", "--build", "site")
+        reference = self.root / "site/reference/file/quote/index.html"
+        self.assertIn(
+            "--parcel.address.zip-code", reference.read_text(encoding="utf-8")
+        )
+        self.assertFalse((self.root / "imported").exists())
+        runtime = json.loads(cli("inspect", "--runtime", "file.py", "--json"))
+        self.assertTrue((self.root / "imported").exists())
+        inputs = runtime["bindings"][0]["inputs"]
+        self.assertEqual(len(inputs), 4)
+        for field, live in zip(static["fields"], inputs, strict=True):
+            for key in ("name", "default", "required"):
+                self.assertEqual(field[key], live[key])
+            self.assertEqual(
+                field["type"], live["type"].replace("optional[int]", "int | None")
+            )
+
     def test_printed_commands_and_private_rate(self):
         commands = example("sh").splitlines()
         outputs = []
@@ -138,10 +176,7 @@ class RecordDocsTests(unittest.TestCase):
             [HUG, "check", "file.py", "--json"], cwd=self.root, text=True, timeout=10
         )
         diagnostics = json.loads(report)["diagnostics"]
-        self.assertEqual(
-            [d["severity"] for d in diagnostics if d["code"] == "HUG-FORM-002"],
-            ["unresolved"] * 2,
-        )
+        self.assertEqual(diagnostics, [])
         with server(self.root, "file.py", dev=True) as host:
             status, cookie, page = request(host)
             self.assertEqual(status, 200)

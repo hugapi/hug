@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(super) struct Aliases<'a> {
+    pub(super) records: super::records::Records<'a>,
     pub(super) values: BTreeMap<&'a str, &'a Expr>,
     literal: Option<TextSize>,
     typing: Option<TextSize>,
@@ -149,5 +150,6 @@ pub(super) fn collect<'a>(
             }
         }
     }
+    aliases.records = super::records::collect(body, exports, bindings);
     aliases
 }

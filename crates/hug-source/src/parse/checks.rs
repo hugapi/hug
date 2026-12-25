@@ -149,6 +149,17 @@ impl<'a> Checks<'a> {
             );
             return;
         };
+        if !crate::literal_route(path.value.to_str()) {
+            self.report(
+                "HUG-ROUTE-003",
+                "error",
+                path.range(),
+                None,
+                "The route must be a literal local path.",
+                "Start with / and use ASCII letters, digits, underscores, periods, hyphens and single slashes. Avoid . and .. segments.",
+            );
+            return;
+        }
         for method in methods {
             let key = (*method, path.value.to_str());
             if let Some(first) = self.routes.get(&key) {
@@ -285,14 +296,23 @@ impl<'a> Checks<'a> {
                 let name = literal.value.to_str();
                 let selected = form.fields.get(name).copied();
                 if let (Some(editor), Some((sibling, start))) = (&mut self.editor, &form.location) {
-                    editor.link(
-                        self.source,
-                        keyword.start().to_usize(),
-                        field,
-                        name,
-                        (sibling.clone(), *start..*start + form.fields.len()),
-                        selected,
-                    );
+                    // A dotted edit needs a verified record with public leaves.
+                    if name.split_once('.').is_none_or(|(root, _)| {
+                        let prefix = format!("{root}.");
+                        form.fields
+                            .range(prefix.clone()..)
+                            .next()
+                            .is_some_and(|(name, _)| name.starts_with(&prefix))
+                    }) {
+                        editor.link(
+                            self.source,
+                            keyword.start().to_usize(),
+                            field,
+                            name,
+                            (sibling.clone(), *start..*start + form.fields.len()),
+                            selected,
+                        );
+                    }
                 }
                 if selected.is_some() {
                     continue;
@@ -411,14 +431,16 @@ impl EditorIndex {
         (sibling, fields): (Option<Arc<str>>, std::ops::Range<usize>),
         selected: Option<usize>,
     ) {
-        if name.starts_with('_') {
+        if name.split('.').any(|part| part.starts_with('_')) {
             return;
         }
         // Only plain, single-line quoted identifiers can be replaced safely.
         let raw = &source[field.start().to_usize()..field.end().to_usize()];
         if !matches!(raw.as_bytes().first(), Some(b'\'' | b'"'))
             || raw.len() != name.len() + 2
-            || !name.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+            || !name
+                .chars()
+                .all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '.'))
         {
             return;
         }

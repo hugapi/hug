@@ -62,3 +62,30 @@ database connection from a pool here. Avoid blocking the event loop.
 
 Run `hug check --runtime app.py` on trusted code to check the bindings.
 It imports the module without calling these providers or starting the app.
+
+## Protect a standalone form
+
+Reuse the same synchronous identity function as a component page.
+Here the application supplies `identify(request)` and `can_quote`.
+
+```python
+@hug.ui("/quote", provide={"_actor": identify})
+def quote(weight: float, *, _actor):
+    if not can_quote(_actor, weight):
+        raise PermissionError
+    return weight * 1.25
+```
+
+Return a stable, nonempty account name from `identify` after verifying
+access to the form. Raise `PermissionError` to deny access. Never return
+a credential. The form accepts one provider named `_actor`. The caller
+cannot fill that argument. The handler still owns any checks that depend
+on the submitted values.
+
+A GET checks identity before showing any fields. After verifying the form
+token, a POST checks identity again, including on validation failures.
+A different account cannot submit the earlier form. Opening the form as
+that account rotates the token. A denial returns 403 without a draft or
+result. An already rendered page can remain visible until the next request.
+Run the registered application with `hug dev app.py`. The form session
+prevents cross-site submission and does not authenticate the visitor.

@@ -133,7 +133,9 @@ def publish():
                 "-> Iterator", "-> AsyncIterator"
             )
         )
-        self.assertEqual(self.diff(old, new, 0), [])
+        (unknown,) = self.diff(old, new, 1)
+        self.assertEqual(unknown["kind"], "providers_unknown")
+        self.assertTrue(unknown["review"])
 
     def test_strict_review_for_provider_removal_and_new_item_field(self):
         old = self.inspect(APP)
@@ -161,8 +163,11 @@ def publish():
         )
         self.diff(snapshot, snapshot | {"bindings": [get, item]}, 2)
         post = item | {"kind": "post"}
-        (change,) = self.diff(snapshot, snapshot | {"bindings": [post, item]}, 1)
-        self.assertEqual(change["binding"]["kind"], "post")
+        changes = self.diff(snapshot, snapshot | {"bindings": [post, item]}, 1)
+        self.assertCountEqual(
+            [(item["binding"]["kind"], item["kind"]) for item in changes],
+            [("post", "binding_added"), ("stream", "providers_unknown")],
+        )
 
     def test_empty_selection_and_scalar_item_are_distinct(self):
         empty = self.inspect(APP.replace('["title"]', "[]"))
@@ -175,5 +180,7 @@ def publish():
             (item,) = snapshot["bindings"]
             self.assertEqual(item["output_kind"], expected)
             self.assertEqual(item["output"], [])
-        (change,) = self.diff(empty, scalar, 1)
-        self.assertEqual(change["kind"], "output_kind")
+        self.assertCountEqual(
+            [change["kind"] for change in self.diff(empty, scalar, 1)],
+            ["output_kind", "providers_unknown"],
+        )

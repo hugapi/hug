@@ -17,6 +17,12 @@ The GET handler already claims `/tasks`. Adding a page there would
 conflict with it. The asset mount reserves `/assets` and everything
 below it, including `/assets/tasks`. Neither claim covers `/tasks/new`.
 
+Run `hug check app.py` before launching the application. For example,
+`@hug.page("/hello/{person}")` produces `HUG-ROUTE-003` at the path.
+Choose a fixed address such as `/hello`. For a GET handler, accept
+`person: str` as a query parameter and visit `/hello?person=Ada`.
+Computed addresses remain unresolved until runtime.
+
 ## Review in an editor
 
 Use these functions from the Rust module `hug_author::routes`.
