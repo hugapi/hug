@@ -14,6 +14,7 @@ from typing import Annotated, Literal, Union, get_args, get_origin
 
 from ._lifespan import registered, resources
 from ._projection import ProjectionError, compile_result, planning
+from ._registry import prepare_site
 from ._signatures import shape
 from ._signatures import signature as resolved_signature
 
@@ -25,7 +26,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "12"
+_PROTOCOL = "13"
 
 
 def _handshake(tag):
@@ -375,6 +376,7 @@ def _application(filename, name, action, args, profile, proxy):
             elapsed = perf_counter_ns() - before_import
             print(f"hug profile startup import={elapsed // 1000}us", file=sys.stderr)
         selected = _select(target, action, name)
+        site = prepare_site(target) if action in ("runtime", "dev") else None
         if action == "test":
             return _examples(target, selected[0][0], name)
         if action == "runtime":
@@ -446,6 +448,7 @@ def _application(filename, name, action, args, profile, proxy):
                     vars(target).get("__hug_assets__", []),
                     profile,
                     proxy,
+                    site,
                 )
             return 0
         binding, plan = plans[0]

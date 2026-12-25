@@ -5,7 +5,9 @@ pub mod components;
 #[cfg(feature = "preview")]
 pub mod preview;
 mod settings;
+mod site;
 pub use settings::load_presentation;
+pub use site::{PreparedSite, Site};
 
 use hug_core::{Field, Kind, Plan};
 use serde_json::Value;
@@ -17,6 +19,8 @@ use std::fmt::{self, Display, Write};
 #[derive(Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Presentation {
+    #[serde(skip)]
+    pub site: Option<std::sync::Arc<PreparedSite>>,
     #[serde(skip)]
     title: Option<String>,
     button: Option<String>,

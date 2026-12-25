@@ -2,6 +2,9 @@
 #![forbid(unsafe_code)]
 
 pub mod routes;
+mod site;
+pub use hug_render::Site;
+pub use site::{inspect_site, set_site};
 pub mod stubs;
 pub mod suggest;
 

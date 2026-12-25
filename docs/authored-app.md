@@ -39,6 +39,10 @@ Open the printed address, submit a message, then visit `/archive`. The
 two pages share the SQLite database. The archive shows the timestamp
 and message. It has no editor and omits the private email.
 
+To link the two pages, add `hug.site(navigation=[("Compose", "/"), ("Archive", "/archive")])`
+after the imports. See [site settings](site-authoring.md) to change colors,
+type or spacing independently.
+
 ## Review the boundaries
 
 * Python imports execute module-level code, including during runtime

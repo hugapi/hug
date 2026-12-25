@@ -7,7 +7,7 @@ from contextlib import redirect_stdout
 
 from . import _native
 from ._projection import planning
-from ._registry import bindings
+from ._registry import bindings, prepare_site
 from ._signatures import signature as resolved_signature
 from ._templates import _TemplateDependencyError
 
@@ -53,6 +53,16 @@ def _validate(path, load, handler):
             "Check imports, registration conflicts and the selected Python environment.",
         )
         return
+    try:
+        prepare_site(module)
+    except (Exception, SystemExit):  # noqa: BLE001 - never echo private settings
+        yield _diagnostic(
+            path,
+            1,
+            "HUG-SITE-001",
+            "Cannot prepare site navigation or theme.",
+            "Link only to composed pages. Check hug.site settings with hug inspect --runtime.",
+        )
     entries = bindings(module)
     if not entries:
         yield _diagnostic(

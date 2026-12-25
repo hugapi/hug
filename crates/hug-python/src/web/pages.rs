@@ -529,7 +529,13 @@ impl Request {
             .unwrap_or(&plan.name);
         let content = site.measure(method, "render", || root.render(py, &view))?;
         let html = site.measure(method, "document", || {
-            ui::page(title, &location, &self.token, &content, &nonce)
+            ui::page_with_site(
+                title,
+                &location,
+                &content,
+                &nonce,
+                site.app.presentation.site.as_deref(),
+            )
         });
         let cookie = site.session_cookie(&self.id);
         Ok((

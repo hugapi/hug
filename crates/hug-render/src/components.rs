@@ -7,9 +7,25 @@ use serde_json::Value;
 use std::fmt::Write;
 
 pub fn page(title: &str, action: &str, _token: &str, body: &str, nonce: &str) -> String {
+    page_with_site(title, action, body, nonce, None)
+}
+
+pub fn page_with_site(
+    title: &str,
+    action: &str,
+    body: &str,
+    nonce: &str,
+    site: Option<&super::PreparedSite>,
+) -> String {
     if !local_path(action) {
         return super::expired(action);
     }
+    let (theme, links) = site
+        .map(|prepared| {
+            let path = action.split('?').next().unwrap_or_default();
+            (prepared.css.as_str(), prepared.site.links(path, false))
+        })
+        .unwrap_or_default();
     let title = Escape(title);
     let nonce = Escape(nonce);
     let forms = include_str!("form.css");
@@ -20,8 +36,8 @@ pub fn page(title: &str, action: &str, _token: &str, body: &str, nonce: &str) ->
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
-<style nonce="{nonce}">{forms}{layout}</style></head>
-<body class="hug composed"><main>
+<style nonce="{nonce}">{forms}{layout}{theme}</style></head>
+<body class="hug composed"><main>{links}
 <p class="announce" role="status"></p>{body}</main>
 <script nonce="{nonce}">{enhance}</script></body></html>"#
     )

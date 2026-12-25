@@ -754,3 +754,19 @@ whole groups, root replacement and ambiguous comments for direct editing.
 The planner indexes each selected module once per draft. A regression
 fixture selects 17 forms from a single 1 MiB source without counting
 the source against the budget 17 times.
+
+### Site navigation and theme (HOPEs 311, 313, 325)
+
+[Site settings](docs/site-authoring.md) apply to registered composed
+pages. Live pages and inert previews share validated theme tokens.
+Navigation is opt-in and every link is visible to visitors. Moving or
+deleting a linked route requires resolving the link first. Runtime
+checks validate destinations. Static authoring accepts a narrower set
+of literal declarations and stops on unresolved code.
+
+The Linux protocol 13 wheel ran 480 installed tests with 34 skips.
+Eight site integration checks passed, including rejection of invalid
+settings in runtime checks and JSON inspection. The tutorial served
+both pages with the expected active link. Chromium exercised keyboard
+navigation at 320 pixels with and without scripting. Manual assistive
+technology testing and the integrated designer workflow remain open.
