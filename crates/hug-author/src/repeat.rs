@@ -68,6 +68,17 @@ fn pin(
             _ => {}
         }
     }
+    pin_targets(files, path, page, parent, &wanted, actor)
+}
+
+pub(crate) fn pin_targets(
+    files: &Workspace,
+    path: &str,
+    page: &str,
+    parent: &[usize],
+    wanted: &BTreeSet<(&str, &str)>,
+    actor: Option<&Target>,
+) -> Result<Option<(String, Vec<String>)>, String> {
     let selected = select(files, path, page)?;
     let source = selected.source;
     check_lines(source)?;

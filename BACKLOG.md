@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | Interface review and measurements | Compare direct source registrations and verify paired HTML workloads |
-| Source | Image utility | Exercise size, decoding and animation errors in the ordinary function and local form |
-| Browser | Authenticated tracker | Check recovery from invalid input and keyboard use with a signed-in actor |
-| Packaging | Reverse proxy | Revoke access in an open browser and recover a board from backup |
+| Lead | Component copy and board comparison | Retain reviewed links, verify paired HTML samples |
+| Source | Section extraction | Public literal groups become one helper without expanding guarded content |
+| Browser | Generated board | Keyboard, focus, paging and feedback with enhancement on and off |
+| Packaging | Copy verification | Run copied groups against a wheel and verify independent writes and reads |
 | GuiBuilder team | Separate designer branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
 
 ## Ready to assign
@@ -25,8 +25,8 @@ Keep isolated build directories and environments for parallel verification.
    failed multi-file save. Ensure reload sees one complete revision.
 3. Check user-selected provider wiring on a protected page with two
    readers. A callable's existing route does not confer access on a new one.
-4. Extend the paired SQLite read benchmark to writes. Validate
-   the proposed HTML workload with equivalent access, sessions and writes.
+4. Complete paired fragment and write measurements, including independent
+   commit counts. Review client dispatch cost and retention before claiming capacity.
 5. Check current Windows and macOS builds, free-threaded feasibility and
    wheel verification. Keep release matrix claims tied to specific builds.
 6. Verify editor navigation and repairs on stale and unsaved buffers.

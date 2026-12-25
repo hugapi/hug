@@ -90,6 +90,81 @@ class Fixtures(unittest.TestCase):
         )
         self.assertFalse(marker.exists())
 
+    def test_http_records_match_the_documented_public_projection(self):
+        guide = (SHIPPING.parents[1] / "docs/fixtures.md").read_text(encoding="utf-8")
+        example = guide.split("## Check a JSON record")[1]
+        source = example.split("```python\n")[1].split("```")[0]
+        fixture = example.split("```json\n")[1].split("```")[0]
+        self.file.write_text(source, encoding="utf-8")
+        self.sidecar.write_text(fixture, encoding="utf-8")
+        report = self.invoke("quote", "--interfaces")
+        self.assertIn("case 1 http: PASS", report.stdout)
+        self.assertIn("case 2 http: PASS", report.stdout)
+
+        self.file.write_text(source.replace("_note", "note"), encoding="utf-8")
+        report = self.invoke("quote", "--interfaces", status=1)
+        self.assertIn("case 1 http: FAIL", report.stderr)
+        self.assertIn("case 2 http: PASS", report.stdout)
+        self.assertNotIn("internal rate", report.stdout + report.stderr)
+
+    def test_http_arrays_preserve_order_shape_and_scalar_types(self):
+        self.file.write_text(
+            "def quote(tag: list[str]):\n"
+            '    return [{"tags": tag, "flags": [True, None, 2]}, {}]\n',
+            encoding="utf-8",
+        )
+        tags = ["private-input", "two"]
+        item = {"flags": [True, None, 2.0], "tags": tags}
+        self.configure(
+            *[
+                {"http": {"tag": tags}, "expect": expected}
+                for expected in (
+                    [item, {}],
+                    [item | {"flags": [1, None, 2]}, {}],
+                    [item | {"tags": tags[::-1]}, {}],
+                    [item],
+                    [item, {"extra": "private-expected"}],
+                    [{"tags": tags}, {}],
+                )
+            ]
+        )
+        report = self.invoke("quote", "--interfaces", status=1)
+        self.assertIn("case 1 http: PASS", report.stdout)
+        for number in range(2, 7):
+            self.assertIn(f"case {number} http: FAIL", report.stderr)
+        self.assertNotIn("private-", report.stdout + report.stderr)
+
+    def test_invalid_nested_json_stops_before_the_first_import(self):
+        marker = self.root / "imported"
+        self.file.write_text(
+            f"from pathlib import Path\nPath({str(marker)!r}).touch()\ndef quote(): return 1\n",
+            encoding="utf-8",
+        )
+        for invalid in (
+            '{"http":{"outer":{"private":1,"private":2}},"expect":0}',
+            '{"http":{},"expect":[{"private":1,"private":2}]}',
+            '{"http":{"private":[1e400]},"expect":0}',
+            '{"http":{},"expect":{"private":[NaN]}}',
+            '{"http":{},"expect":[Infinity]}',
+            r'{"http":{},"expect":["private\ud800"]}',
+            '{"http":{},"expect":[{"private":}]}',
+            '{"http":[],"expect":[]}',
+            '{"http":{},"error":{"field":"a..b","code":"invalid"}}',
+            '{"http":{},"cli":[],"expect":[]}',
+            '{"http":{},"browser":{},"expect":{}}',
+            '{"http":{},"python":{},"expect":{}}',
+            '{"python":{"parcel":{"weight":2}},"expect":1}',
+        ):
+            with self.subTest(invalid=invalid):
+                self.sidecar.write_text(
+                    '{"version":1,"cases":[{"python":{},"expect":1},' + invalid + "]}",
+                    encoding="utf-8",
+                )
+                result = self.invoke("quote", "--interfaces", status=2)
+                self.assertIn(self.sidecar.name, result.stderr)
+                self.assertNotIn("private", result.stdout + result.stderr)
+                self.assertFalse(marker.exists())
+
     def test_fresh_resources_per_adapter_and_case(self):
         self.file.write_text(
             '''import os

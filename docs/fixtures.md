@@ -54,7 +54,7 @@ explicitly selected adapters.
   and response, and never selects a running server or opens a listener.
 - Optional top-level `docs` matches one exact line of `hug docs` output.
 
-Use a scalar `expect` value for a successful case. Numbers such as 45
+Use a scalar `expect` value for cases shared across adapters. Numbers such as 45
 and 45.0 compare equally. A boolean does not equal a number. For invalid
 external input, use `error` with a field and code instead. A matching CLI
 diagnostic must exit 2 and a matching HTTP correction must return 400.
@@ -63,6 +63,70 @@ Python calls bypass adapter validation, so leave `python` out of error cases.
 Every case needs at least one adapter. Omitted adapters and absent doctests
 are reported as skipped. A fixture that requires an unavailable adapter
 fails configuration.
+
+## Check a JSON record
+
+For a case that selects only `http`, `expect` can also be a JSON object
+or array. Save this as `file.py` in an empty directory.
+
+```python
+from dataclasses import dataclass
+
+
+@dataclass
+class Parcel:
+    weight: int
+
+
+@dataclass
+class Rate:
+    cents: int
+    express: bool
+    _note: str = "internal rate"
+
+
+@dataclass
+class Quote:
+    rates: list[Rate]
+
+
+def quote(parcel: Parcel) -> Quote:
+    base = parcel.weight * 125
+    return Quote([Rate(base, False), Rate(base + 500, True)])
+```
+
+Save these cases as `file.quote.hug.json` beside it.
+
+```json
+{
+  "version": 1,
+  "cases": [
+    {
+      "http": {"parcel": {"weight": 2}},
+      "expect": {"rates": [
+        {"express": false, "cents": 250},
+        {"express": true, "cents": 750}
+      ]}
+    },
+    {
+      "http": {"parcel": {"weight": "heavy"}},
+      "error": {"field": "parcel.weight", "code": "invalid_integer"}
+    }
+  ]
+}
+```
+
+Run `hug test quote --interfaces`. Both HTTP cases should pass. Rename
+`_note` to `note` and run again. The first check fails because the response
+now includes another public field. Review that disclosure before changing
+the expectation.
+
+The HTTP request body must be an object. Its values can include nested
+objects and arrays. The response must match every key at every level.
+Object key order is irrelevant. Array order and length matter. Numbers
+compare by value, and booleans stay distinct even inside arrays. Duplicate
+keys and nonfinite numbers invalidate the fixture before any example runs.
+Use dots for nested field paths in HTTP-only error checks.
 
 ## Add a keyboard check
 

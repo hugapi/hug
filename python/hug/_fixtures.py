@@ -2,7 +2,6 @@
 
 import inspect
 import json
-import math
 import os
 import subprocess
 import sys
@@ -19,16 +18,23 @@ def _unique(pairs):
     return data
 
 
+def _json(text):
+    value = json.loads(text, object_pairs_hook=_unique)
+    # The decoder accepts non-finite numbers (including 1e400) and lone
+    # surrogates. Check the whole document before starting any adapter.
+    try:
+        json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except ValueError:
+        raise ValueError("Use finite JSON numbers and valid Unicode text.") from None
+    return value
+
+
 def _scalar(value):
-    return (
-        value is None
-        or type(value) in (str, bool, int)
-        or (type(value) is float and math.isfinite(value))
-    )
+    return value is None or type(value) in (str, bool, int, float)
 
 
 def _read(sidecar):
-    fixture = json.loads(sidecar.read_text(encoding="utf-8"), object_pairs_hook=_unique)
+    fixture = _json(sidecar.read_text(encoding="utf-8"))
     if not isinstance(fixture, dict) or set(fixture) - {"version", "cases", "docs"}:
         raise ValueError("Use only version, cases and optional docs.")
     if type(fixture.get("version")) is not int or fixture["version"] != 1:
@@ -55,13 +61,14 @@ def _validate(case):
         or set(case) - {*_ADAPTERS, "expect", "error"}
     ):
         raise ValueError("Choose explicit python, cli, http or browser inputs.")
-    for key in ("python", "http"):
-        if key in case:
-            values = case[key]
-            if not isinstance(values, dict) or not all(
-                _scalar(v) for v in values.values()
-            ):
-                raise ValueError(f"Give {key} an object of scalar inputs.")
+    http_only = set(case).intersection(_ADAPTERS) == {"http"}
+    if "http" in case and not isinstance(case["http"], dict):
+        raise ValueError("Give http a JSON object of inputs.")
+    if "python" in case and (
+        not isinstance(case["python"], dict)
+        or not all(_scalar(v) for v in case["python"].values())
+    ):
+        raise ValueError("Give python an object of scalar inputs.")
     if "browser" in case:
         values = case["browser"]
         if not isinstance(values, dict) or not all(
@@ -84,14 +91,32 @@ def _validate(case):
             or "python" in case
             or not isinstance(error, dict)
             or set(error) != {"field", "code"}
-            or not all(isinstance(s, str) and s.isidentifier() for s in error.values())
+            or not isinstance(error["code"], str)
+            or not error["code"].isidentifier()
+            or not isinstance(error["field"], str)
+            or not all(part.isidentifier() for part in error["field"].split("."))
+            or ("." in error["field"] and not http_only)
         ):
             raise ValueError("Use error with field and code for external inputs only.")
-    elif "expect" not in case or not _scalar(case["expect"]):
-        raise ValueError("Provide an independent scalar expect value.")
+    elif "expect" not in case:
+        raise ValueError("Provide an independent expect value.")
+    elif not http_only and not _scalar(case["expect"]):
+        raise ValueError("Use a separate HTTP-only case to expect an object or array.")
 
 
 def _equal(actual, expected):
+    if type(expected) is dict:
+        return (
+            type(actual) is dict
+            and actual.keys() == expected.keys()
+            and all(_equal(actual[k], v) for k, v in expected.items())
+        )
+    if type(expected) is list:
+        return (
+            type(actual) is list
+            and len(actual) == len(expected)
+            and all(_equal(a, b) for a, b in zip(actual, expected))
+        )
     # JSON numbers may have different spellings. True must never pass for 1.
     numbers = (int, float)
     return actual == expected and (
@@ -120,7 +145,7 @@ def _exercise(adapter, name, case):
     status, media, text = _worker.fixture_http(function, json.dumps(case["http"]))
     if media.split(";")[0] != "application/json":
         return False
-    result = json.loads(text)
+    result = _json(text)
     if "error" not in case:
         return status == 200 and _equal(result, case["expect"])
     expected = case["error"]

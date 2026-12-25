@@ -107,3 +107,87 @@ Treat dropped tickets, failed verification or an incomplete replay as a
 failed comparison. Writes have no equivalent replay calibration. Reports
 record resident memory at phase endpoints. These samples do not measure
 peak memory. Even valid fixed-rate trials cannot establish maximum capacity.
+
+## Full-page results
+
+[Raw report, gzip](results/linux-html-full-530264b7.json.gz) · [Summary tool](summarize_html.py)
+
+The full-page run used the `full` command above with 8 client slots and
+50 GETs/s. Each fresh worker had 10 seconds of warmup followed by 60
+seconds of measurement. Both candidates completed all 15,000 measured
+requests and 2,500 warmup requests each. No errors, timeouts or drops
+occurred. All 30,000 replay responses per candidate passed the HTML
+checks at 100/s. Replay uses inert tokens and skips live session checks.
+
+Each cell gives p50 / p95 / p99 in milliseconds from scheduled send to
+the last body byte. The final row takes the median of each column's
+five percentiles separately. The control runs FastAPI on Uvicorn.
+
+| Pair | First worker | Hug | Control |
+| --- | --- | ---: | ---: |
+| 1 | Hug | 1.747 / 2.423 / 2.934 | 2.489 / 3.252 / 3.732 |
+| 2 | Control | 2.182 / 2.839 / 3.069 | 2.900 / 3.468 / 3.708 |
+| 3 | Hug | 2.425 / 3.061 / 4.136 | 2.020 / 3.346 / 3.630 |
+| 4 | Control | 2.340 / 2.899 / 3.102 | 2.169 / 3.339 / 3.596 |
+| 5 | Hug | 2.372 / 2.901 / 3.070 | 2.282 / 3.337 / 3.642 |
+| Median | | 2.340 / 2.899 / 3.070 | 2.282 / 3.339 / 3.642 |
+
+Hug's p95 was lower in every pair. Its p50 was lower only in the first
+two pairs and its p99 was higher in pair 3. Both served 50 correct reads/s
+rounded to the nearest whole request. Including the client verifier,
+median p50 / p95 / p99 rose to 3.696 / 4.261 / 4.610 ms for Hug and
+3.642 / 4.834 / 5.082 ms for the control. Median process-tree CPU time
+per success was 1.510 and 1.950 ms respectively. The largest fixed-phase
+RSS endpoints were 28.0 and 57.8 MB. Neither captures peak usage.
+
+### How much was scheduling?
+
+For each successful ticket, subtract `samples[i][0]` (dispatch delay)
+from `body_samples[i][0]` (scheduled time through body completion)
+**before** calculating percentiles. Median dispatch-to-body p50 was
+2.251 ms for Hug and 2.250 ms for the control. Median dispatch-to-body
+p95 was 2.526 and 3.217 ms. The p95 difference persisted in all five
+pairs. Dispatch delay accounted for 5.7% and 1.8% of summed scheduled
+body latency respectively, with median per-run dispatch p99 of 1.059
+and 0.555 ms. Most elapsed time came after dispatch. That interval still
+includes client and transport work as well as the application.
+
+For a follow-up, alternate live reads with replay **at the same 50/s**
+on the same CPU sets. Give replay a distinct synthetic token per client
+so both paths run identical session checks in the verifier. Keep the
+double-rate calibration as a separate check. Compare dispatch delay
+and dispatch-to-body latency within each pair. If only live reads vary,
+measure the reader, storage and rendering stages individually before
+attributing the difference to one of them.
+
+### Reproduce and audit this run
+
+- The shared host used Linux 7.3.8 on an AMD Ryzen AI Max+ 395,
+  CPython 3.12.16, SQLite 3.54.1 and the [pinned stack](html-requirements.txt).
+  The driver used logical CPUs 8–11 and each server used 12–15 on
+  separate physical cores. Affinity did not reserve cores. The report
+  has no CPU or memory quota readings.
+- Use one worker over loopback HTTP/1.1 with keep-alive, identity encoding
+  and a three-second client timeout. `provenance.commands` records the
+  actual command templates for `hug dev app.py` and Uvicorn with httptools,
+  asyncio and access logging disabled. The nested environment commands
+  and runtime fixture hash come from the shared shipping profiler.
+  No profiling server or reverse proxy participated.
+- Use [530264b7](https://github.com/hugapi/hug/tree/530264b7) as the
+  application and asset baseline and the benchmark sources from
+  [004742ee](https://github.com/hugapi/hug/tree/004742ee/benchmarks).
+  Keep the older `components.js` for both candidates. Its bytes matched
+  the script embedded in the installed native extension. The report
+  identifies the installation by binary, native extension and package
+  manifest hashes. The original wheel archive was unavailable for verification.
+- The frozen driver used `p.name` instead of project-relative paths in
+  `provenance.files`. This was the only driver change. The example's
+  `board.py` digest overwrote the equally named benchmark helper's digest.
+  The frozen `benchmarks/board.py` matched 004742ee with SHA-256
+  `057d97efb7eb8411e4c0eb8ed8ced025f50537c30893ec56297dbc83a43fa47a`.
+  The original JSON is unchanged. Its uncompressed SHA-256 is
+  `a2b4e11d2e84804075deef0548ce43f9e5d407d8b122d583aaad940f682b6023`.
+
+```sh
+python -IB benchmarks/summarize_html.py benchmarks/results/linux-html-full-530264b7.json.gz
+```

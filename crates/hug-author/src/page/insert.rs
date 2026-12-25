@@ -249,7 +249,7 @@ pub(crate) fn placement(
     })
 }
 
-fn return_line(source: &str, page: &str) -> Result<usize, String> {
+pub(crate) fn return_line(source: &str, page: &str) -> Result<usize, String> {
     let message = "Place the page return on its own line with four spaces of indentation.";
     let parsed = ruff_python_parser::parse_module(source).map_err(|_| message)?;
     let stmt = parsed

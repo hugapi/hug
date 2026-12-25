@@ -38,25 +38,42 @@
   // replacement invalidates its predecessor, even for the same table key.
   const reads = new WeakMap();
   const timers = new WeakMap();
-  function retire(table) {
+  function retire(table, notify = false) {
+    const focused = table.contains(document.activeElement);
     clearTimeout(timers.get(table));
     reads.get(table)?.abort();
     reads.delete(table);
     table.removeAttribute("aria-busy");
     table.removeAttribute("data-hug-table");
-    table.replaceChildren("This table is no longer available.");
+    const message = document.createElement("p");
+    message.textContent = "This table is no longer available.";
+    table.replaceChildren(message);
+    // A refresh can remove the active link. Keep the keyboard position
+    // there, or announce the loss without interrupting a different task.
+    if (focused) {
+      message.tabIndex = -1;
+      message.focus();
+    } else if (notify) {
+      announce("Cannot display " + table.getAttribute("aria-label") + ".");
+    }
   }
   function schedule(table, failures = 0) {
     clearTimeout(timers.get(table));
     const seconds = Number(table.dataset.seconds);
     const link = table.querySelector('[data-page="refresh"]');
     if (!seconds || !link || !table.isConnected) return;
-    const delay = Math.min(seconds * 1000 * 2 ** Math.min(5, failures), 2147483647);
-    timers.set(table, setTimeout(() => {
-      if (!table.isConnected) return;
-      if (document.hidden) schedule(table, failures);
-      else read(table, link, true, failures);
-    }, delay));
+    // A browser timer accepts at most a signed 32-bit number of milliseconds.
+    // Keep the remaining interval, including backoff, on the same table.
+    function wait(remaining) {
+      const delay = Math.min(remaining, 2147483647);
+      timers.set(table, setTimeout(() => {
+        if (!table.isConnected) return;
+        if (remaining > delay) wait(remaining - delay);
+        else if (document.hidden) schedule(table, failures);
+        else read(table, link, true, failures);
+      }, delay));
+    }
+    wait(seconds * 1000 * 2 ** Math.min(5, failures));
   }
   function install(table, next, failures) {
     clearTimeout(timers.get(table));
@@ -91,7 +108,7 @@
       });
       if (!current()) return;
       if ([401, 403, 404].includes(response.status)) {
-        retire(table);
+        retire(table, true);
         return;
       }
       const next = match(await html(response), "table", key);
