@@ -1,8 +1,11 @@
-//! Draft a single module-level function. No imports, file access or dispatch.
+//! Draft a single module-level function without file access or dispatch.
 use crate::{identifier, quoted};
 use hug_source::ByteSpan;
 use serde_json::Value;
-use std::fmt::Write;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -70,7 +73,7 @@ fn default_literal(kind: Kind, value: &Value) -> Result<String, String> {
 
 /// Leave the return annotation to the developer.
 pub fn generate(name: &str, fields: &[Field]) -> Result<Stub, String> {
-    draft(name, fields, None)
+    generate_with_choices(name, fields, None, &BTreeMap::new())
 }
 
 /// Include a return annotation selected by the developer.
@@ -86,10 +89,17 @@ pub fn generate(name: &str, fields: &[Field]) -> Result<Stub, String> {
 /// assert_eq!(&draft.source[draft.body.start..draft.body.end], "raise NotImplementedError");
 /// ```
 pub fn generate_typed(name: &str, fields: &[Field], result: Kind) -> Result<Stub, String> {
-    draft(name, fields, Some(result))
+    generate_with_choices(name, fields, Some(result), &BTreeMap::new())
 }
 
-fn draft(name: &str, fields: &[Field], result: Option<Kind>) -> Result<Stub, String> {
+/// Narrow selected text inputs to ordered, public string literals. Supplying
+/// a choice set emits a single typing import. The caller still owns the body.
+pub fn generate_with_choices(
+    name: &str,
+    fields: &[Field],
+    result: Option<Kind>,
+    choices: &BTreeMap<String, Vec<String>>,
+) -> Result<Stub, String> {
     if !identifier(name)
         || matches!(
             name,
@@ -104,12 +114,26 @@ fn draft(name: &str, fields: &[Field], result: Option<Kind>) -> Result<Stub, Str
     if fields.len() > 512 {
         return Err("Use at most 512 inputs.".into());
     }
+    if !choices.is_empty() && name == "Literal" {
+        return Err("Choose a function name distinct from the Literal import.".into());
+    }
+    if choices.keys().any(|key| {
+        !fields
+            .iter()
+            .any(|f| &f.name == key && f.kind == Kind::Text)
+    }) {
+        return Err("Assign choices only to existing text inputs.".into());
+    }
     let mut plan = hug_core::Plan {
         name: name.into(),
         doc: String::new(),
         fields: vec![],
     };
-    let mut source = format!("def {name}(");
+    let mut source = String::new();
+    if !choices.is_empty() {
+        source.push_str("from typing import Literal\n\n\n");
+    }
+    write!(source, "def {name}(").unwrap();
     if !fields.is_empty() {
         source.push_str("\n    *,\n");
     }
@@ -120,16 +144,65 @@ fn draft(name: &str, fields: &[Field], result: Option<Kind>) -> Result<Stub, Str
                 index + 1
             ));
         }
+        let options = choices.get(&field.name);
+        if hug_source::hide_default(&field.name)
+            && (options.is_some() || field.default.as_ref().is_some_and(|v| !v.is_null()))
+        {
+            return Err(format!(
+                "Input {} needs a custom interface for protected values.",
+                index + 1
+            ));
+        }
+        let kind = if let Some(values) = options {
+            let mut seen = BTreeSet::new();
+            if values.is_empty()
+                || values.iter().any(|v| {
+                    v.trim().is_empty()
+                        || v.chars().any(|c| c.is_control() || matches!(c,
+                            '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+                        || !seen.insert(v)
+                })
+            {
+                return Err(format!(
+                    "Input {} needs distinct nonempty single-line choices.",
+                    index + 1
+                ));
+            }
+            hug_core::Kind::Choices(values.clone())
+        } else {
+            field.kind.input()
+        };
         let input = hug_core::Field {
             name: field.name.clone(),
-            kind: field.kind.input(),
+            kind,
             keyword_only: true,
             nullable: field.nullable,
             default: field.default.clone(),
         };
-        input.validate_default()?;
+        // The ordinary choice error enumerates the options. Draft diagnostics
+        // should never copy application data.
+        input.validate_default().map_err(|error| {
+            if options.is_some() {
+                format!(
+                    "Input {} needs a default from its declared choices or an allowed null.",
+                    index + 1
+                )
+            } else {
+                error
+            }
+        })?;
         plan.fields.push(input);
-        write!(source, "    {}: {}", field.name, field.kind.python()).unwrap();
+        write!(source, "    {}: ", field.name).unwrap();
+        if let Some(values) = options {
+            let values = values
+                .iter()
+                .map(|value| quoted(value))
+                .collect::<Vec<_>>()
+                .join(", ");
+            write!(source, "Literal[{values}]").unwrap();
+        } else {
+            source.push_str(field.kind.python());
+        }
         if field.nullable {
             source.push_str(" | None");
         }

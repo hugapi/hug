@@ -151,3 +151,71 @@ fn conflicts_invalid_targets_and_ambiguous_authority_are_refused() {
         );
     }
 }
+
+#[test]
+fn repeated_actions_reconnect_by_binding_with_stable_keys() {
+    let original = source("hug.table(rows)")
+        .replace("form(add)", "form(add, key='top')")
+        .replace("form(edit)", "form(add, key='bottom')");
+    let first = change(&original, Some("first"));
+    let second = change(&first, Some("second"));
+    assert_eq!(second, first.replace("first.success", "second.success"));
+    assert_eq!(change(&second, None), original);
+    for invalid in [
+        original.replace(", key='top'", ""),
+        original.replace(", key='bottom'", ""),
+        original.replace("key='top'", "key='bottom'"),
+    ] {
+        assert!(connect(&app(&invalid), "app.py", "home", &[1, 1], Some("first")).is_err());
+    }
+    let nested = source("hug.table(rows), key='nested'").replace("form(edit)", "form(add)");
+    assert_eq!(change(&change(&nested, Some("second")), None), nested);
+}
+
+#[test]
+fn guarded_link_requires_the_expected_provider_and_preserves_its_source() {
+    use hug_author::{connect_with_actor, Target};
+    let provider = Target {
+        path: "auth.py".into(),
+        name: "member".into(),
+    };
+    let original = source("hug.table(rows)")
+        .replace("import hug", "import hug\nfrom auth import member")
+        .replace(
+            "@hug.page(\"/\")\ndef home():",
+            "@hug.page(\"/\", provide={'_actor': member})\ndef home(*, _actor):",
+        );
+    let mut files = app(&original);
+    files.insert(
+        "auth.py".into(),
+        "def member(request) -> str: return account(request)\n".into(),
+    );
+    assert!(connect(&files, "app.py", "home", &[1, 1], Some("first")).is_err());
+    let change = |files: &Workspace, actor: &Target, event: Option<&str>| {
+        connect_with_actor(files, "app.py", "home", &[1, 1], event, actor)
+    };
+    let linked = change(&files, &provider, Some("first")).unwrap();
+    assert_eq!(
+        linked.files["app.py"],
+        original.replace("table(rows)", "table(rows, refresh_on=first.success)")
+    );
+    files.extend(linked.files);
+    assert_eq!(
+        change(&files, &provider, None).unwrap().files["app.py"],
+        original
+    );
+    for other in [
+        Target {
+            path: "other.py".into(),
+            ..provider.clone()
+        },
+        Target {
+            name: "other".into(),
+            ..provider.clone()
+        },
+    ] {
+        assert!(change(&files, &other, None).is_err());
+    }
+    files.remove("auth.py");
+    assert!(change(&files, &provider, None).is_err());
+}

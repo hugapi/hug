@@ -1,9 +1,14 @@
 //! One explicit refresh event on an existing literal table. No source is executed.
-use crate::{change_route::select, identifier, Proposal, Workspace};
-use hug_source::{pages_in_workspace, LayoutNode};
+use crate::{
+    change_route::select,
+    identifier,
+    page::{guarded, project},
+    Proposal, Target, Workspace,
+};
+use hug_source::LayoutNode;
 use ruff_python_ast::{token::TokenKind, Expr};
 use ruff_text_size::Ranged;
-use std::{collections::BTreeSet, path::Path};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Return a draft for review. The table path uses zero-based child indices
 /// from the selected page root. None removes an existing refresh event.
@@ -14,7 +19,19 @@ pub fn connect(
     table: &[usize],
     event: Option<&str>,
 ) -> Result<Proposal, Vec<String>> {
-    propose(files, path, page, table, event).map_err(|message| vec![message])
+    propose(files, path, page, table, event, None).map_err(|message| vec![message])
+}
+
+/// Rewire a literal guarded page only if the reviewed provider still matches.
+pub fn connect_with_actor(
+    files: &Workspace,
+    path: &str,
+    page: &str,
+    table: &[usize],
+    event: Option<&str>,
+    actor: &Target,
+) -> Result<Proposal, Vec<String>> {
+    propose(files, path, page, table, event, Some(actor)).map_err(|message| vec![message])
 }
 
 fn propose(
@@ -23,10 +40,15 @@ fn propose(
     page: &str,
     table: &[usize],
     event: Option<&str>,
+    actor: Option<&Target>,
 ) -> Result<Proposal, String> {
     let selected = select(files, path, page)?;
     let source = selected.source;
-    let node = locate(&selected.root, table, event)?;
+    let root = match actor {
+        Some(target) => guarded(files, path, source, page, target)?.root,
+        None => selected.root,
+    };
+    let node = locate(&root, table, event)?;
     let current = node.properties.get("refresh_on").map(|p| p.value.as_str());
     let wanted = event.map(|value| format!("{value}.success"));
     if current == wanted.as_deref() {
@@ -37,7 +59,7 @@ fn propose(
     let mut updated = source.to_owned();
     updated.replace_range(selection, &replacement);
 
-    let pages = pages_in_workspace(Path::new(path), &updated, files)?;
+    let pages = project(files, path, &updated, page, actor)?;
     let after = pages
         .iter()
         .find(|p| p.name == page && p.route_span.is_some())
@@ -69,7 +91,7 @@ fn locate<'a>(
     table: &[usize],
     event: Option<&str>,
 ) -> Result<&'a LayoutNode, String> {
-    let mut targets = BTreeSet::new();
+    let mut handlers = BTreeMap::new();
     let mut forms = BTreeSet::new();
     let mut identities = BTreeSet::new();
     let mut nodes = vec![(root, Vec::new())];
@@ -78,12 +100,18 @@ fn locate<'a>(
             return Err("Use a literal page without opaque components.".into());
         }
         // Keyed layouts introduce a namespace. Unkeyed groups are transparent.
-        if let Some(key) = node
-            .properties
-            .get("key")
-            .map(|p| p.value.as_str())
-            .or(node.target.as_deref())
-        {
+        let explicit = node.properties.get("key").map(|p| p.value.as_str());
+        // Match Python flatten(): repeated handlers within the same parent
+        // need an explicit key on every placement, including the first.
+        if let Some(target) = node.target.as_deref() {
+            let keyed = explicit.is_some();
+            if let Some(previous) = handlers.insert((scope.clone(), target), keyed) {
+                if !(previous && keyed) {
+                    return Err("Give every repeated component a distinct explicit key.".into());
+                }
+            }
+        }
+        if let Some(key) = explicit.or(node.target.as_deref()) {
             scope.push(key);
             if key.is_empty()
                 || !key
@@ -93,13 +121,6 @@ fn locate<'a>(
             {
                 return Err(
                     "Use valid, distinct component keys before editing connections.".into(),
-                );
-            }
-        }
-        if let Some(target) = &node.target {
-            if !targets.insert(target) {
-                return Err(
-                    "Resolve repeated component targets before editing connections.".into(),
                 );
             }
         }

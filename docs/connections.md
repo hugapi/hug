@@ -47,9 +47,22 @@ columns, permissions and polling settings stay unchanged. The operation
 never runs Python, calls a reader, saves a file or connects one write to
 another.
 
-Use Python directly for dynamic or protected layouts, repeated targets,
+When [two forms call the same function](repeated-forms.md), select the
+specific local form name. Give both forms distinct keys if they share a
+parent namespace. A keyed row or column creates a new namespace.
+
+Use Python directly for dynamic layouts,
 conflicting keys and tables using `invalidate_on`. A form must already
 appear on the same page and be defined before the table call uses it.
 The operation rejects missing or ambiguous bindings and no-op changes.
 Run `cargo test -p hug-author --test connect` for the board example,
 imported controls and exact-source round trips.
+
+## Keep a provider attached
+
+For a saved guarded page, inspect `hug_source::pages_with_actor_in_workspace`
+and review the referenced provider and its source. Pass that provider as
+an additional final `&Target` argument to `hug_author::connect_with_actor`.
+It checks the selected name and source path before and after the edit.
+If either differs or the layout becomes opaque, stop and reload the
+sources. The ordinary `connect` operation rejects guarded layouts.

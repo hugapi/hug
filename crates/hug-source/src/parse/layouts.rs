@@ -13,6 +13,11 @@ use std::{
     path::Path,
 };
 
+mod actor;
+mod origin;
+pub use actor::{actor_provider, pages_with_actor_in_workspace, ActorPageLayout, ActorReference};
+pub use origin::ambiguous_module;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct ByteSpan {
     pub start: usize,
@@ -101,6 +106,15 @@ pub fn pages_in_workspace(
     text: &str,
     files: &BTreeMap<String, String>,
 ) -> Result<Vec<PageLayout>, String> {
+    project(path, text, files, None)
+}
+
+fn project(
+    path: &Path,
+    text: &str,
+    files: &BTreeMap<String, String>,
+    mut guarded: Option<&mut Vec<ActorPageLayout>>,
+) -> Result<Vec<PageLayout>, String> {
     if !utf8(text) {
         return Err("Layout inspection needs UTF-8 source without a byte-order mark.".into());
     }
@@ -121,10 +135,19 @@ pub fn pages_in_workspace(
             }
         }
     }
-    let imported = sibling_fields(path, body, files);
+    let mut catalog = guarded.as_ref().map(|_| actor::Catalog::default());
+    let imported = sibling_fields(path, body, files, catalog.as_mut());
     let import = direct_import(body)
         .filter(|_| BindingChanges::stable(body, functions.keys().chain(imported.keys()).copied()));
     let names = Names::collect(body);
+    if let Some(catalog) = &mut catalog {
+        if names.dynamic {
+            return Ok(Vec::new());
+        }
+        for function in functions.values() {
+            catalog.record(&path.to_string_lossy(), function);
+        }
+    }
     let mut pages = Vec::new();
     for (&name, &function) in &functions {
         for decorator in &function.decorator_list {
@@ -163,7 +186,8 @@ pub fn pages_in_workspace(
                 imported: &imported,
                 locals: BTreeMap::new(),
             };
-            let root = if trusted_spelling
+            let root = if guarded.is_none()
+                && trusted_spelling
                 && function.decorator_list.len() == 1
                 && args.args.len() + args.keywords.len() == 1 + usize::from(title.is_some())
                 && route.is_some()
@@ -174,7 +198,7 @@ pub fn pages_in_workspace(
                 None
             }
             .unwrap_or_else(|| LayoutNode::opaque(function));
-            pages.push(PageLayout {
+            let page = PageLayout {
                 name: name.into(),
                 line: 1 + text[..function.name.start().to_usize()]
                     .replace("\r\n", "\n")
@@ -184,7 +208,14 @@ pub fn pages_in_workspace(
                 title,
                 route_span,
                 root,
-            });
+            };
+            if let (Some(out), Some(catalog)) = (&mut guarded, &catalog) {
+                if let Some(page) = catalog.guarded(page, &mut scope, function, call, body) {
+                    out.push(page);
+                }
+            } else {
+                pages.push(page);
+            }
             break;
         }
     }
@@ -192,12 +223,13 @@ pub fn pages_in_workspace(
     Ok(pages)
 }
 
-// Only copy public parameter names. A span or page from another source
-// revision must never leak into edits of this file.
+// Copy public field names. The optional actor catalog keeps provider
+// identifiers separately, qualified by their own source path.
 fn sibling_fields<'a>(
     path: &Path,
     body: &'a [Stmt],
     files: &BTreeMap<String, String>,
+    mut catalog: Option<&mut actor::Catalog>,
 ) -> BTreeMap<&'a str, Vec<String>> {
     let mut fields = BTreeMap::new();
     let Some(name) = path.to_str() else {
@@ -245,6 +277,7 @@ fn sibling_fields<'a>(
             continue;
         };
         if sibling == name
+            || (catalog.is_some() && origin::ambiguous_in(files, &dir, module))
             || source.len() > remaining
             || files.contains_key(&format!("{dir}{module}/__init__.py"))
         {
@@ -262,7 +295,13 @@ fn sibling_fields<'a>(
             continue;
         };
         let names = Names::collect(body);
-        if names.dynamic || !BindingChanges::stable(body, targets.iter().copied()) {
+        if names.dynamic
+            || (catalog.is_some()
+                && body
+                    .iter()
+                    .any(|s| matches!(s, Stmt::ImportFrom(i) if i.level != 0)))
+            || !BindingChanges::stable(body, targets.iter().copied())
+        {
             continue;
         }
         for stmt in body {
@@ -277,6 +316,9 @@ fn sibling_fields<'a>(
                 && f.parameters.vararg.is_none()
                 && f.parameters.kwarg.is_none()
             {
+                if let Some(catalog) = &mut catalog {
+                    catalog.record(&sibling, f);
+                }
                 let names = f
                     .parameters
                     .iter()

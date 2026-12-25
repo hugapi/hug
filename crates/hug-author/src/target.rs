@@ -64,24 +64,17 @@ pub(super) fn validate(text: &str, symbol: &Symbol, role: Role) -> Result<(), St
             return Err("Use a required _actor parameter accepting text.".into());
         }
     }
+    if role == Role::Provider {
+        if hug_source::actor_provider(f) && hug_source::stable_binding(text, name) {
+            return Ok(());
+        }
+        return Err(
+            "Choose a uniquely defined synchronous provider with signature (request) -> str."
+                .into(),
+        );
+    }
     // Source fields deliberately omit private dependencies. A default can
     // change authorization behavior just as much as a required argument.
-    if role == Role::Provider {
-        let params = &f.parameters;
-        if f.is_async
-            || params.len() != 1
-            || params.args.len() != 1
-            || params.args[0].name().as_str() != "request"
-            || params.args[0].default.is_some()
-            || !matches!(f.returns.as_deref(),Some(Expr::Name(n)) if n.id=="str")
-            || !hug_source::stable_binding(text, name)
-        {
-            return Err(
-                "Choose a uniquely defined synchronous provider with signature (request) -> str."
-                    .into(),
-            );
-        }
-    }
     if f.parameters.iter().any(|p| {
         p.name().starts_with('_')
             && !(role == Role::Form(true)
@@ -106,9 +99,7 @@ pub(super) fn validate(text: &str, symbol: &Symbol, role: Role) -> Result<(), St
             "Choose a function with fixed inputs and a regular return value for {name}."
         ));
     }
-    if role == Role::Provider {
-        Ok(())
-    } else if role == Role::Table {
+    if role == Role::Table {
         validate_reader(f, symbol)
     } else {
         for field in &symbol.fields {

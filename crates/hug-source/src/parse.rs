@@ -13,8 +13,9 @@ mod exports;
 mod hover;
 mod layouts;
 pub use layouts::{
-    pages, pages_from_text, pages_in_workspace, stable_binding, ByteSpan, LayoutNode,
-    LayoutProperty, PageLayout,
+    actor_provider, ambiguous_module, pages, pages_from_text, pages_in_workspace,
+    pages_with_actor_in_workspace, stable_binding, ActorPageLayout, ActorReference, ByteSpan,
+    LayoutNode, LayoutProperty, PageLayout,
 };
 mod imports;
 mod script;
@@ -230,6 +231,11 @@ fn signature_with_aliases(
         signature.push_str(&annotation(result).unwrap_or_else(|| "?".into()));
     }
     (signature, fields)
+}
+
+/// Whether source tooling should omit a field's default from display.
+pub fn hide_default(name: &str) -> bool {
+    redaction(name).1
 }
 
 fn redaction(name: &str) -> (bool, bool) {

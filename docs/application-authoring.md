@@ -114,3 +114,8 @@ Inspect [import conflicts](origins.md) and the separate events for
 [repeated forms](repeated-forms.md). After changing a signature,
 [compare both revisions](reconcile.md) to find stale reset and focus
 rules before saving.
+
+[Inspect a guarded layout](guarded-layouts.md) with the opt-in projection
+before proposing a [connection change](connections.md). Check the
+[protected two-table example](guarded-readers.md) for separate write
+authorization, reader scope and revocation between requests.
