@@ -5,7 +5,13 @@ use ruff_python_ast::{visitor::source_order::SourceOrderVisitor, Stmt};
 use ruff_text_size::{Ranged, TextRange};
 use std::{collections::BTreeMap, path::Path};
 
-pub(super) type Fields<'a> = BTreeMap<&'a str, (TextRange, Vec<String>)>;
+pub(super) type Fields<'a> = BTreeMap<&'a str, Imported>;
+
+pub(super) struct Imported {
+    pub(super) import: TextRange,
+    pub(super) fields: Vec<String>,
+    pub(super) origin: String,
+}
 
 pub(super) fn resolve<'a>(checks: &mut Checks<'a>, body: &'a [Stmt], saved: bool) -> Fields<'a> {
     let mut result = Fields::new();
@@ -73,6 +79,7 @@ pub(super) fn resolve<'a>(checks: &mut Checks<'a>, body: &'a [Stmt], saved: bool
         };
         let mut bound = Names::default();
         bound.visit_body(sibling);
+        let (mut offset, mut line) = (0, 1);
         let functions: BTreeMap<_, _> = sibling
             .iter()
             .filter_map(|stmt| match stmt {
@@ -81,7 +88,10 @@ pub(super) fn resolve<'a>(checks: &mut Checks<'a>, body: &'a [Stmt], saved: bool
                         && f.parameters.vararg.is_none()
                         && f.parameters.kwarg.is_none() =>
                 {
-                    Some((f.name.as_str(), f))
+                    let start = f.name.start().to_usize();
+                    line += super::super::newlines(&text[offset..start]);
+                    offset = start;
+                    Some((f.name.as_str(), (f, line)))
                 }
                 _ => None,
             })
@@ -92,8 +102,15 @@ pub(super) fn resolve<'a>(checks: &mut Checks<'a>, body: &'a [Stmt], saved: bool
                 && exports.remains_function(original)
                 && bound.unique(original)
             {
-                if let Some(f) = functions.get(original) {
-                    result.insert(name, (alias.range(), super::public_fields(f)));
+                if let Some((f, line)) = functions.get(original) {
+                    result.insert(
+                        name,
+                        Imported {
+                            import: alias.range(),
+                            fields: super::public_fields(f),
+                            origin: format!("{original} in {module}.py:{line}"),
+                        },
+                    );
                 }
             }
         }

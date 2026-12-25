@@ -245,7 +245,11 @@ impl<'a> Checks<'a> {
                     .functions
                     .get(name)
                     .map(|f| (f.name.range(), public_fields(f)))
-                    .or_else(|| self.imported.get(name).cloned())?;
+                    .or_else(|| {
+                        self.imported
+                            .get(name)
+                            .map(|f| (f.import, f.fields.clone()))
+                    })?;
                 Some((name, fields))
             }) else {
                 self.report(
@@ -253,7 +257,7 @@ impl<'a> Checks<'a> {
                     "unresolved",
                     keyword.range(),
                     None,
-                    "The form target is unknown in this module.",
+                    format!("Cannot verify the form target for {option}."),
                     "Check the fields against the target's public parameters.",
                 );
                 continue;
@@ -308,17 +312,34 @@ impl<'a> Checks<'a> {
                         continue;
                     }
                 }
+                let origin = self
+                    .imported
+                    .get(target)
+                    .map_or(target, |f| f.origin.as_str());
                 let correction = if public.is_empty() {
-                    format!("Remove {option}. The function has no public parameters.")
+                    format!("Remove {option}. {origin} has no public parameters.")
                 } else {
-                    format!("Choose a field from {}: {}.", target, public.join(", "))
+                    format!(
+                        "Choose a public field from {origin} ({}).",
+                        public.join(", ")
+                    )
+                };
+                // Literal arguments can contain arbitrary text. Quote only short,
+                // public-looking names. The span identifies the exact edit either way.
+                let reason = if name.len() <= 128
+                    && name.starts_with(char::is_alphabetic)
+                    && name.chars().all(|c| c == '_' || c.is_alphanumeric())
+                {
+                    format!("{option} refers to {name:?}, which is not a public parameter.")
+                } else {
+                    format!("{option} requires a public field name.")
                 };
                 self.report(
                     "HUG-FORM-001",
                     "error",
                     field.range(),
                     related,
-                    format!("{option} refers to {name:?}, which is not a public parameter."),
+                    reason,
                     correction,
                 );
             }
