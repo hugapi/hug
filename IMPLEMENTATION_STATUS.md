@@ -303,3 +303,16 @@ All gates are open. No deferrals have been approved.
   on GET and invalid input. A valid submission still executes Python.
   Inspection of effective settings, a synthetic preview, evidence of
   repetitive layout work and editor demand remain open.
+
+### Reviewable runtime changes
+
+- M5/319. tests/test_snapshot.py and tests/test_runtime_diff.py exercise
+  trusted registry exports and offline comparisons with Python unavailable.
+  An additional public field changed one route's bytes while narrower
+  selections stayed unchanged. Strict mode requires review for expansions,
+  fewer providers and incomplete comparisons. A provider count cannot
+  establish what policy ran. Dynamic outputs, per-field result types,
+  CLI positional binding changes and rendered pages need further work.
+- Hosted checks for [6de0b0e6](https://github.com/hugapi/hug/actions/runs/51743426615)
+  passed on Linux, macOS and Windows. This predates runtime snapshots,
+  Enum input and sibling presentation settings.

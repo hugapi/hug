@@ -20,7 +20,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
 
   diff       Compare two saved function descriptions offline
   dev        Run explicitly registered routes from an app file
-  inspect --runtime FILE.py [FUNCTION]   Import and list live bindings
+  inspect --runtime FILE.py [FUNCTION] [--json]   Import and list live bindings
   profile    Measure a trusted registered app locally (FILE.py)
   serve      Serve a local JSON POST endpoint and /openapi.json
   list       Find public functions without importing the project
@@ -203,22 +203,32 @@ fn dispatch() -> Result<u8, String> {
             );
             return worker("profile", &path, "", metadata.as_ref(), args);
         }
-        let selector = match action.as_str() {
-            "run" => args
-                .next()
-                .ok_or("Select a command. Try hug inspect --runtime FILE.py")?,
-            _ => args.next().unwrap_or_default(),
-        };
-        if action != "run" && args.peek().is_some() {
-            return Err("Unexpected argument. Try hug --help.".into());
+        if runtime {
+            let mut selector = None;
+            let mut json = false;
+            for arg in args {
+                match arg.as_str() {
+                    "--json" if !json => json = true,
+                    name if !name.starts_with('-') && selector.is_none() => selector = Some(arg),
+                    _ => {
+                        return Err(
+                            "Usage: hug inspect --runtime FILE.py [FUNCTION] [--json]".into()
+                        )
+                    }
+                }
+            }
+            return worker(
+                if json { "snapshot" } else { "runtime" },
+                &path,
+                selector.as_deref().unwrap_or(""),
+                metadata.as_ref(),
+                std::iter::empty(),
+            );
         }
-        return worker(
-            if runtime { "runtime" } else { "command" },
-            &path,
-            &selector,
-            metadata.as_ref(),
-            args,
-        );
+        let selector = args
+            .next()
+            .ok_or("Select a command. Try hug inspect --runtime FILE.py")?;
+        return worker("command", &path, &selector, metadata.as_ref(), args);
     }
     let mut json = false;
     let mut against = None;

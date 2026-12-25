@@ -178,6 +178,10 @@ def main():
         from ._fixtures import run
 
         return run(Path(filename), name, Path(os.environ.pop("HUG_INTERNAL_CLI")))
+    if action == "snapshot":
+        from ._snapshot import export
+
+        return export(Path(filename), name, _load, _select, _handler, _sensitive)
     if action == "check":
         from ._checks import report
 
