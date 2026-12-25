@@ -1,6 +1,6 @@
 # Hug 3 delivery plan
 
-[Accepted HOPEs at cc083ea](https://github.com/hugapi/HOPE/tree/cc083ea9261392509ebd44629d0233ca5b509c37/all)
+[Accepted HOPEs at 512c236](https://github.com/hugapi/HOPE/tree/512c236d3fc5c45482f8424669c691a4aa123d4f/all)
 define the scope. [Implementation status](IMPLEMENTATION_STATUS.md) tracks evidence.
 The roadmap is an ordered set of gates. Advance independent work in parallel.
 Never infer a passing gate from an API name, a build or an accepted design.

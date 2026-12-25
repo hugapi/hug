@@ -85,3 +85,10 @@ updates a baseline automatically.
 For a single source function, save both snapshots with
 `hug inspect FUNCTION --json` instead. Source inference and runtime
 registration evidence cannot be mixed.
+
+Nested record inputs appear as dotted public field paths. A change in
+whether a caller may supply null is reported independently of omission.
+Both adding and removing null support require review. A change to the
+number of [worker lifespans](lifespan.md) also requires review. Older
+snapshots without this count are treated as zero. Equal counts cannot
+establish that setup and cleanup perform the same actions.

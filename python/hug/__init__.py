@@ -12,6 +12,7 @@ from ._components import (
     table,
     text,
 )
+from ._lifespan import lifespan
 from ._pages import HTML as html
 from ._registry import assets, cli, get, page, post, ui
 
@@ -27,6 +28,7 @@ __all__ = [
     "get",
     "heading",
     "html",
+    "lifespan",
     "page",
     "post",
     "row",

@@ -36,8 +36,29 @@ struct Binding {
     providers: u64,
 }
 
-fn public(name: &str) -> bool {
-    name.starts_with(char::is_alphabetic) && name.chars().all(|c| c == '_' || c.is_alphanumeric())
+fn public_path(path: &str) -> bool {
+    path.split('.').all(|part| {
+        part.starts_with(char::is_alphabetic)
+            && part.chars().all(|c| c == '_' || c.is_alphanumeric())
+    })
+}
+
+// Reject control characters and invisible direction overrides before a
+// snapshot label can become part of a diagnostic or terminal report.
+fn safe_label(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || c.is_ascii_graphic())
+}
+
+fn literal_route(path: &str) -> bool {
+    path.starts_with('/')
+        && !path.contains("//")
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/_.-".contains(&b))
+        && !path.split('/').any(|part| matches!(part, "." | ".."))
 }
 
 fn unique<T: Ord>(items: &[T]) -> bool {
@@ -46,7 +67,7 @@ fn unique<T: Ord>(items: &[T]) -> bool {
 
 type Bindings = BTreeMap<(String, String), Binding>;
 
-fn parse(snapshot: &Value) -> Result<Bindings, String> {
+fn parse(snapshot: &Value) -> Result<(Bindings, u64), String> {
     if snapshot["version"] != 1 {
         return Err(
             "Unsupported snapshot version. Export both snapshots with the same Hug version.".into(),
@@ -57,29 +78,14 @@ fn parse(snapshot: &Value) -> Result<Bindings, String> {
             "Evidence mismatch. Compare two runtime snapshots or two source snapshots.".into(),
         );
     }
+    let lifespans = match snapshot.get("lifespans") {
+        None => 0,
+        Some(value) => value.as_u64().ok_or(INVALID)?,
+    };
     let mut bindings = Bindings::new();
     for item in snapshot["bindings"].as_array().ok_or(INVALID)? {
         let b: Binding = serde_json::from_value(item.clone()).map_err(|_| INVALID)?;
-        let mut names = BTreeSet::new();
-        if !matches!(b.kind.as_str(), "get" | "post" | "page" | "ui" | "cli")
-            || b.name.is_empty()
-            || (b.kind != "cli" && !b.name.starts_with('/'))
-            || !b
-                .name
-                .chars()
-                .all(|c| c.is_alphanumeric() || c.is_ascii_graphic())
-            || b.line == 0
-            || b.function.is_empty()
-            || b.inputs.iter().any(|f| {
-                !public(&f.name)
-                    || !names.insert(&f.name)
-                    || f.kind.is_empty()
-                    || f.choices.as_ref().is_some_and(|v| !unique(v))
-            })
-            || b.output
-                .as_ref()
-                .is_some_and(|v| !unique(v) || v.iter().any(|p| !p.split('.').all(public)))
-        {
+        if !b.valid() {
             return Err(INVALID.into());
         }
         if bindings
@@ -89,20 +95,46 @@ fn parse(snapshot: &Value) -> Result<Bindings, String> {
             return Err(INVALID.into());
         }
     }
-    Ok(bindings)
+    Ok((bindings, lifespans))
 }
 
 impl Input {
+    // optional[T] allows null. Omission is a separate decision in required.
+    fn shape(&self) -> (&str, bool) {
+        match self
+            .kind
+            .strip_prefix("optional[")
+            .and_then(|s| s.strip_suffix(']'))
+        {
+            Some(inner) => (inner, true),
+            None => (&self.kind, false),
+        }
+    }
+
     fn unknown(&self) -> bool {
         (!self.required && self.default.is_none())
             || self.choices.is_none()
-            || matches!(self.kind.as_str(), "unknown" | "unresolved")
+            || matches!(self.shape().0, "unknown" | "unresolved")
     }
 
     fn compare(&self, old: &Self, report: &mut Report) {
         let name = Some(self.name.as_str());
-        if old.kind != self.kind {
+        let (old_type, old_nullable) = old.shape();
+        let (new_type, new_nullable) = self.shape();
+        if old_type != new_type {
             report.add("type", name, "accepted input type changed", true);
+        }
+        if old_nullable != new_nullable {
+            report.add(
+                "nullability",
+                name,
+                if new_nullable {
+                    "now accepts null"
+                } else {
+                    "no longer accepts null"
+                },
+                true,
+            );
         }
         if old.required != self.required {
             report.add(
@@ -146,6 +178,37 @@ impl Input {
 }
 
 impl Binding {
+    fn valid(&self) -> bool {
+        let target = match self.kind.as_str() {
+            "get" | "post" | "page" | "ui" => literal_route(&self.name),
+            "cli" => safe_label(&self.name),
+            _ => false,
+        };
+        if !target || self.line == 0 || !safe_label(&self.function) {
+            return false;
+        }
+        let mut names = BTreeSet::new();
+        for field in &self.inputs {
+            if !public_path(&field.name)
+                || !names.insert(field.name.as_str())
+                || !public_path(field.shape().0)
+                || field.choices.as_ref().is_some_and(|v| !unique(v))
+            {
+                return false;
+            }
+        }
+        // An input cannot be both a scalar and the parent of another input.
+        if names.iter().any(|path| {
+            path.match_indices('.')
+                .any(|(i, _)| names.contains(&path[..i]))
+        }) {
+            return false;
+        }
+        self.output
+            .as_ref()
+            .is_none_or(|v| unique(v) && v.iter().all(|path| public_path(path)))
+    }
+
     fn compare(&self, old: Option<&Self>, report: &mut Report) {
         if let Some(old) = old {
             if self.function != old.function {
@@ -255,9 +318,15 @@ pub(super) fn compare(
     strict: bool,
     json: bool,
 ) -> Result<u8, String> {
-    let old = parse(before)?;
-    let new = parse(after)?;
+    let (old, old_lifespans) = parse(before)?;
+    let (new, new_lifespans) = parse(after)?;
     let mut report = Report::default();
+    if old_lifespans != new_lifespans {
+        let message = format!(
+            "lifespan count changed from {old_lifespans} to {new_lifespans}, review startup and cleanup"
+        );
+        report.add("lifespans", None, &message, true);
+    }
     let keys: BTreeSet<_> = old.keys().chain(new.keys()).collect();
     for key in keys {
         report.binding = Some(json!({"kind":key.0,"name":key.1}));
@@ -278,7 +347,10 @@ pub(super) fn compare(
             println!("No changes detected in compared runtime registrations.");
         }
         for item in report.changes {
-            let binding = &item["binding"];
+            let Some(binding) = item.get("binding") else {
+                println!("Application: {}", item["message"].as_str().unwrap());
+                continue;
+            };
             let kind = binding["kind"].as_str().unwrap().to_ascii_uppercase();
             let name = binding["name"].as_str().unwrap();
             let field = item["field"]

@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at cc083ea](https://github.com/hugapi/HOPE/tree/cc083ea9261392509ebd44629d0233ca5b509c37/all).
+Source of truth for the specifications is [HOPE at 512c236](https://github.com/hugapi/HOPE/tree/512c236d3fc5c45482f8424669c691a4aa123d4f/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 All gates are open. No deferrals have been approved.
@@ -429,3 +429,11 @@ All gates are open. No deferrals have been approved.
   100 keyboard trials and 400,000 successful local form submissions.
 - M7. The Windows job in run 51747648708 passed after the 404 drain fix.
   Platform checks on the new handoff remain pending.
+
+- M3/302/306. [Worker lifespans](docs/lifespan.md) and tests/test_lifespan.py
+  exercise generator scopes, reverse-order cleanup, partial startup,
+  same-task async resource ownership and isolation from non-server commands.
+  Runtime snapshot comparisons cover lifespan counts, nullability and
+  grouped input paths. A count does not reveal actual side effects.
+- M7. Run 51748302278 found a missing Windows-only Stdio qualification in
+  the supervisor deadline branch. Fixed with an explicit std::process path.

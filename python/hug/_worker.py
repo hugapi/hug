@@ -11,6 +11,7 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Annotated, Literal, Union, get_args, get_origin
 
+from ._lifespan import registered, resources
 from ._projection import ProjectionError, compile_result, planning
 from ._signatures import shape
 from ._signatures import signature as resolved_signature
@@ -270,6 +271,7 @@ def main():
         if action == "test":
             return _examples(target, selected[0][0], name)
         if action == "runtime":
+            print(f"Worker lifespans: {len(registered(target))}")
             return _inspect(selected)
     except (ValueError, TypeError, AttributeError, NameError) as exc:
         print(f"{filename}: {exc}", file=sys.stderr)
@@ -305,18 +307,19 @@ def main():
                     f"hug profile startup python_planning={elapsed // 1000}us",
                     file=sys.stderr,
                 )
-            _native.dev(
-                [
-                    (
-                        "template" if binding.template else binding.kind,
-                        binding.name,
-                        plan,
-                    )
-                    for binding, plan in plans
-                ],
-                vars(target).get("__hug_assets__", []),
-                profile,
-            )
+            with resources(registered(target), await_result):
+                _native.dev(
+                    [
+                        (
+                            "template" if binding.template else binding.kind,
+                            binding.name,
+                            plan,
+                        )
+                        for binding, plan in plans
+                    ],
+                    vars(target).get("__hug_assets__", []),
+                    profile,
+                )
             return 0
         binding, plan = plans[0]
         presentation = None

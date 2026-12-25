@@ -44,6 +44,18 @@ class AsyncBridge:
         self._thread.start()
         return ready.result()
 
+    def submit(self, coroutine):
+        import asyncio
+
+        try:
+            with self._lock:
+                if self._loop is None:
+                    self._loop = self._start()
+            return asyncio.run_coroutine_threadsafe(coroutine, self._loop)
+        except BaseException:
+            coroutine.close()
+            raise
+
     def __call__(self, value):
         # A synchronous decorator can return an awaitable even when its
         # signature looks ordinary. Avoid starting asyncio for plain results.
@@ -60,11 +72,7 @@ class AsyncBridge:
             return await value
 
         try:
-            with self._lock:
-                if self._loop is None:
-                    self._loop = self._start()
-            loop = self._loop
-            future = asyncio.run_coroutine_threadsafe(invoke(), loop)
+            future = self.submit(invoke())
         except BaseException:
             if iscoroutine(value):
                 value.close()
@@ -81,5 +89,5 @@ class AsyncBridge:
                     # Cancelling the proxy future would let the caller release
                     # its providers before the coroutine's finally blocks ran.
                     # Request cancellation once and wait for actual completion.
-                    loop.call_soon_threadsafe(task.cancel)
+                    self._loop.call_soon_threadsafe(task.cancel)
                     return future.result()

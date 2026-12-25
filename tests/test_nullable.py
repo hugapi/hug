@@ -367,7 +367,8 @@ class NullableTests(unittest.TestCase):
         changes = json.loads(self.report("diff", "before.json", "after.json", "--json"))
         self.assertTrue(changes["review"])
         self.assertIn(
-            ("count", "type"), [(c["field"], c["kind"]) for c in changes["changes"]]
+            ("count", "nullability"),
+            [(c["field"], c["kind"]) for c in changes["changes"]],
         )
 
     def test_static_inspection_of_builtin_types_never_imports(self):

@@ -251,3 +251,122 @@ def calculate(amount: int, count: int, legacy: bool) -> int:
         ]:
             with self.subTest(update=update):
                 self.compare(snapshot, snapshot | update, status=2)
+
+    def test_nested_fields_distinguish_nullable_required_and_type(self):
+        source = """
+from dataclasses import dataclass
+import hug
+
+@dataclass
+class Address:
+    zip_code: str
+
+@dataclass
+class Parcel:
+    address: Address
+    discount: int
+
+@hug.post("/quote")
+def quote(parcel: Parcel) -> int:
+    raise AssertionError
+"""
+        before = self.export(source)
+        nullable = source.replace("discount: int", "discount: int | None")
+        after = self.export(nullable)
+        for old, new, message in [
+            (before, after, "now accepts null"),
+            (after, before, "no longer accepts null"),
+        ]:
+            (change,) = self.compare(old, new, status=1)["changes"]
+            self.assertEqual(change["field"], "parcel.discount")
+            self.assertEqual(change["kind"], "nullability")
+            self.assertIn(message, self.compare(old, new, text=True, status=1))
+        revised = self.export(
+            nullable.replace("zip_code: str", "zip_code: int").replace(
+                "int | None", "int | None = None"
+            )
+        )
+        self.assertEqual(
+            [
+                (c["kind"], c["field"])
+                for c in self.compare(after, revised, status=1)["changes"]
+            ],
+            [("type", "parcel.address.zip_code"), ("required", "parcel.discount")],
+        )
+
+    def test_nested_sensitive_selection_never_displays_values(self):
+        snapshot = self.export(APP)
+        item = snapshot["bindings"][0]
+        field = {
+            "name": "parcel.key",
+            "type": "optional[choices]",
+            "required": False,
+            "choices": ["private-marker"],
+            "default": "private-marker",
+        }
+        before = snapshot | {"bindings": [item | {"inputs": [field]}]}
+        hidden = field | {"choices": None, "default": None}
+        after = snapshot | {"bindings": [item | {"inputs": [hidden]}]}
+        for old, new in [(before, after), (after, before), (after, after)]:
+            (change,) = self.compare(old, new, status=1)["changes"]
+            self.assertEqual(
+                (change["kind"], change["field"]), ("unknown", "parcel.key")
+            )
+            self.assertIn("redacted", self.compare(old, new, status=1, text=True))
+
+    def test_lifespans_apply_to_application_and_default_to_zero(self):
+        before = self.export(APP)
+        after = self.export(
+            APP
+            + """
+@hug.lifespan
+def database():
+    Path("called").touch()
+    yield
+"""
+        )
+        self.assertEqual(after["lifespans"], 1)
+        legacy = before.copy()
+        legacy.pop("lifespans", None)
+        self.assertEqual(self.compare(legacy, before)["changes"], [])
+        for old, new in [
+            (legacy, after),
+            (after, legacy),
+            (after, after | {"lifespans": 2}),
+        ]:
+            (change,) = self.compare(old, new, status=1)["changes"]
+            self.assertEqual(change["kind"], "lifespans")
+            self.assertNotIn("binding", change)
+            self.assertIn(
+                "Application: lifespan count changed",
+                self.compare(old, new, status=1, text=True),
+            )
+        for bad in [False, -1, None, "private-marker"]:
+            self.compare(before, before | {"lifespans": bad}, status=2)
+
+    def test_reject_ambiguous_or_unsafe_labels_without_printing_them(self):
+        snapshot = self.export(APP)
+        item = snapshot["bindings"][0]
+        field = {"type": "str", "required": True, "choices": [], "default": None}
+        for paths in [
+            ["parcel", "parcel.weight"],
+            ["parcel.weight", "parcel"],
+            ["parcel..weight"],
+            ["parcel."],
+            [".weight"],
+            ["parcel._weight"],
+            ["_parcel.weight"],
+            ["parcel.weight\nprivate-marker"],
+            ["parcel.\u202eweight"],
+        ]:
+            with self.subTest(paths=paths):
+                bad = item | {"inputs": [field | {"name": p} for p in paths]}
+                self.compare(snapshot, snapshot | {"bindings": [bad]}, status=2)
+        for delta in [
+            {"name": "/users?token=private-marker"},
+            {"name": "/../private-marker"},
+            {"name": "//private-marker"},
+            {"function": "fake\x1b[2Jprivate-marker"},
+            {"kind": "cli", "name": "ship\u202eprivate-marker"},
+        ]:
+            self.compare(snapshot, snapshot | {"bindings": [item | delta]}, status=2)

@@ -9,6 +9,7 @@ from datetime import datetime
 from types import NoneType, UnionType
 from typing import Annotated, Union, get_args, get_origin
 
+from ._lifespan import registered
 from ._projection import _public_hints, _selection, planning
 from ._signatures import signature as resolved_signature
 
@@ -57,7 +58,8 @@ def _describe(fn, entry, handler, sensitive):
     for name, kind, choices, default, _, nullable, required in fields:
         choice = kind == "str" and bool(choices)
         safe_default = None
-        if not required and not sensitive(name):
+        hidden = sensitive(name) or "key" in name.lower().replace(".", "_").split("_")
+        if not required and not hidden:
             if type(default) in (int, float, bool) or default is None:
                 safe_default = repr(default)
             elif choice:
@@ -68,7 +70,7 @@ def _describe(fn, entry, handler, sensitive):
                 "name": name,
                 "type": f"optional[{label}]" if nullable else label,
                 "required": required,
-                "choices": choices if choice else [],
+                "choices": (None if hidden else choices) if choice else [],
                 "default": safe_default,
             }
         )
@@ -93,7 +95,9 @@ def _describe(fn, entry, handler, sensitive):
 def export(path, name, load, select, handler, sensitive):
     try:
         with open(os.devnull, "w") as sink, redirect_stdout(sink):
-            entries = select(load(path), "runtime", name)
+            module = load(path)
+            entries = select(module, "runtime", name)
+            lifespans = len(registered(module))
             bindings = [
                 _describe(fn, entry, handler, sensitive) for fn, entry in entries
             ]
@@ -106,7 +110,13 @@ def export(path, name, load, select, handler, sensitive):
     bindings.sort(key=lambda item: (item["kind"], item["name"]))
     print(
         json.dumps(
-            {"version": 1, "evidence": "runtime", "bindings": bindings}, sort_keys=True
+            {
+                "version": 1,
+                "evidence": "runtime",
+                "bindings": bindings,
+                "lifespans": lifespans,
+            },
+            sort_keys=True,
         )
     )
     return 0
