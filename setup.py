@@ -78,7 +78,7 @@ with open("README.md", encoding="utf-8") as f:  # Loads in the README for PyPI
 
 setup(
     name="hug",
-    version="2.6.3",
+    version="2.7.0",
     description="A Python framework that makes developing APIs "
     "as simple as possible, but no simpler.",
     long_description=long_description,
@@ -95,10 +95,12 @@ setup(
     license="MIT",
     entry_points={"console_scripts": ["hug = hug:development_runner.hug.interface.cli"]},
     packages=["hug"],
+    package_data={"hug": ["py.typed", "*.pyi"]},
     requires=["falcon", "requests"],
     install_requires=[
-        "falcon==2.0.0",
-        "requests",
+        "falcon>=2,<5",
+        "requests>=2.33; python_version >= '3.10'",
+        "requests>=2.22; python_version < '3.10'",
         "legacy-cgi; python_version >= '3.13'",
     ],
     tests_require=["pytest", "marshmallow"],
@@ -117,6 +119,10 @@ setup(
         "Programming Language :: Python :: 3.5",
         "Programming Language :: Python :: 3.6",
         "Programming Language :: Python :: 3.7",
+        "Programming Language :: Python :: 3.11",
+        "Programming Language :: Python :: 3.12",
+        "Programming Language :: Python :: 3.13",
+        "Programming Language :: Python :: 3.14",
         "Topic :: Software Development :: Libraries",
         "Topic :: Utilities",
     ],

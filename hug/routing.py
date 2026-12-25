@@ -220,6 +220,7 @@ class HTTPRouter(InternalValidation):
         self,
         versions=any,
         parse_body=False,
+        unpack_body=True,
         parameters=None,
         defaults=None,
         status=None,
@@ -238,6 +239,8 @@ class HTTPRouter(InternalValidation):
             self.route["versions"] = tuple(
                 int(version) if version else version for version in self.route["versions"]
             )
+        if not unpack_body:
+            self.route["unpack_body"] = False
         if parse_body:
             self.route["parse_body"] = parse_body
         if parameters:
@@ -458,6 +461,7 @@ class URLRouter(HTTPRouter):
         versions=any,
         suffixes=(),
         prefixes=(),
+        include_base=True,
         response_headers=None,
         parse_body=True,
         **kwargs
@@ -477,6 +481,10 @@ class URLRouter(HTTPRouter):
             self.route["examples"] = (examples,) if isinstance(examples, str) else examples
         if suffixes:
             self.route["suffixes"] = (suffixes,) if isinstance(suffixes, str) else suffixes
+        if not include_base:
+            if not (prefixes or suffixes):
+                raise ValueError("include_base=False requires prefixes or suffixes")
+            self.route["include_base"] = False
         if prefixes:
             self.route["prefixes"] = (prefixes,) if isinstance(prefixes, str) else prefixes
 
@@ -490,7 +498,7 @@ class URLRouter(HTTPRouter):
             use_examples = (True,)
 
         for base_url in self.route.get("urls", ("/{0}".format(api_function.__name__),)):
-            expose = [base_url]
+            expose = [base_url] if self.route.get("include_base", True) else []
             for suffix in self.route.get("suffixes", ()):
                 if suffix.startswith("/"):
                     expose.append(os.path.join(base_url, suffix.lstrip("/")))

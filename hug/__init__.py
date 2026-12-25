@@ -42,6 +42,7 @@ from hug import (
     middleware,
     output_format,
     redirect,
+    store,
     route,
     test,
     transform,

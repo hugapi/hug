@@ -28,6 +28,7 @@ from io import BytesIO
 from unittest import mock
 from urllib.parse import urlencode
 
+import falcon
 from falcon import HTTP_METHODS
 from falcon.testing import DEFAULT_HOST, StartResponseMock, create_environ
 
@@ -52,6 +53,24 @@ def _internal_result(raw_response):
         return raw_response[0]
 
 
+class Client:
+    """Build a test application once. Create a new client after changing routes."""
+
+    def __init__(self, api_or_module):
+        self.app = API(api_or_module).http.server()
+        if hasattr(falcon, "App"):
+            # Let tests see the original error instead of a generic 500.
+            def propagate(req, resp, ex, params):
+                raise ex
+
+            self.app.add_error_handler(Exception, propagate)
+
+    def __getattr__(self, name):
+        if name.upper() not in HTTP_METHODS:
+            raise AttributeError(name)
+        return partial(call, name.upper(), self)
+
+
 def call(
     method,
     api_or_module,
@@ -65,10 +84,10 @@ def call(
     **kwargs
 ):
     """Simulates a round-trip call against the given API / URL"""
-    api = API(api_or_module).http.server()
+    api = (api_or_module if isinstance(api_or_module, Client) else Client(api_or_module)).app
     response = StartResponseMock()
-    headers = {} if headers is None else headers
-    if not isinstance(body, str) and "json" in headers.get("content-type", "application/json"):
+    headers = {name.lower(): value for name, value in (headers or {}).items()}
+    if not isinstance(body, (str, bytes)) and "json" in headers.get("content-type", "application/json"):
         body = output_format.json(body)
         headers.setdefault("content-type", "application/json")
 

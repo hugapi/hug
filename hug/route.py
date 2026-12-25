@@ -22,6 +22,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 from __future__ import absolute_import
 
 from functools import partial
+from inspect import getattr_static
 from types import FunctionType, MethodType
 
 from falcon import HTTP_METHODS
@@ -57,6 +58,8 @@ class Object(http):
             instance = method_or_class()
 
         for argument in dir(instance):
+            if isinstance(getattr_static(instance, argument, None), property):
+                continue
             argument = getattr(instance, argument, None)
 
             http_routes = getattr(argument, "_hug_http_routes", ())

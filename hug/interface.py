@@ -23,6 +23,8 @@ from __future__ import absolute_import
 
 import argparse
 import asyncio
+import inspect
+import typing
 import os
 import sys
 from collections import OrderedDict
@@ -56,13 +58,42 @@ def _doc(kind):
 
 
 def asyncio_call(function, *args, **kwargs):
-    loop = asyncio.get_event_loop()
+    loop = introspect.event_loop()
     if loop.is_running():
         return function(*args, **kwargs)
 
     function = asyncio.ensure_future(function(*args, **kwargs), loop=loop)
     loop.run_until_complete(function)
     return function.result()
+
+
+def _type_hint(value):
+    """Generic type hints describe values and should not be called as converters."""
+    return (value is typing.Any or getattr(value, "__origin__", None) is not None
+            or getattr(value, "__module__", None) == "typing"
+            or type(value).__name__ == "UnionType")
+
+
+def _directive_value(directive, *args, **kwargs):
+    def resolve(current, arguments, parents):
+        if current in parents:
+            raise ValueError("Circular directive dependency")
+        supplied = kwargs.copy()
+        for name, nested in getattr(current, "__annotations__", {}).items():
+            if name != "return" and getattr(nested, "directive", False):
+                supplied[name] = resolve(nested, (), parents + (current,))
+        return current(*arguments, **supplied)
+
+    return resolve(directive, args, ())
+
+
+def _cli_type(converter):
+    def convert(value):
+        try:
+            return converter(value)
+        except (ValueError, InvalidTypeData) as error:
+            raise argparse.ArgumentTypeError(str(error)) from error
+    return convert
 
 
 class Interfaces(object):
@@ -105,10 +136,12 @@ class Interfaces(object):
             transformers = self.spec.__annotations__
 
         self.transform = transformers.get("return", None)
+        if _type_hint(self.transform):
+            self.transform = None
         self.directives = {}
         self.input_transformations = {}
         for name, transformer in transformers.items():
-            if isinstance(transformer, str):
+            if name == "return" or isinstance(transformer, str) or _type_hint(transformer):
                 continue
             elif hasattr(transformer, "directive"):
                 self.directives[name] = transformer
@@ -357,10 +390,17 @@ class Interface(object):
 
     @staticmethod
     def initialize_handler(handler, value, context):
-        try:  # It's easier to ask for forgiveness than for permission
-            return handler(value, context=context)
-        except TypeError:
+        if isinstance(value, BaseException) and isinstance(handler, type) and isinstance(value, handler):
+            return value
+        if isinstance(handler, type) and handler in (dict, str, int, float, bool, list, tuple, set, bytes):
             return handler(value)
+        try:
+            context_param = inspect.signature(handler).parameters.get("context")
+        except (TypeError, ValueError):
+            context_param = None
+        if context_param and context_param.kind != inspect.Parameter.POSITIONAL_ONLY:
+            return handler(value, context=context)
+        return handler(value)
 
 
 class Local(Interface):
@@ -408,7 +448,8 @@ class Local(Interface):
                 if parameter in kwargs:
                     continue
                 arguments = (self.defaults[parameter],) if parameter in self.defaults else ()
-                kwargs[parameter] = directive(
+                kwargs[parameter] = _directive_value(
+                    directive,
                     *arguments,
                     api=self.api,
                     api_version=self.version,
@@ -544,6 +585,8 @@ class CLI(Interface):
                 kwargs.pop("action", "")
                 nargs_set = True
 
+            if isinstance(kwargs.get("type"), types.Type):
+                kwargs["type"] = _cli_type(kwargs["type"])
             self.parser.add_argument(*args, **kwargs)
 
         self.api.cli.commands[route.get("name", self.interface.spec.__name__)] = self
@@ -590,7 +633,8 @@ class CLI(Interface):
         pass_to_function = vars(known)
         for option, directive in self.directives.items():
             arguments = (self.defaults[option],) if option in self.defaults else ()
-            pass_to_function[option] = directive(
+            pass_to_function[option] = _directive_value(
+                directive,
                 *arguments, api=self.api, argparse=self.parser, context=context, interface=self
             )
 
@@ -667,6 +711,7 @@ class HTTP(Interface):
         "wrapped",
         "catch_exceptions",
         "parse_body",
+        "unpack_body",
         "private",
         "on_invalid",
         "inputs",
@@ -676,7 +721,8 @@ class HTTP(Interface):
     def __init__(self, route, function, catch_exceptions=True):
         super().__init__(route, function)
         self.catch_exceptions = catch_exceptions
-        self.parse_body = "parse_body" in route
+        self.parse_body = route.get("parse_body", False)
+        self.unpack_body = route.get("unpack_body", True)
         self.set_status = route.get("status", False)
         self.response_headers = tuple(route.get("response_headers", {}).items())
         self.private = "private" in route
@@ -719,6 +765,8 @@ class HTTP(Interface):
 
     def gather_parameters(self, request, response, context, api_version=None, **input_parameters):
         """Gathers and returns all parameters that will be used for this endpoint"""
+        # Route parameters and injected exceptions must not be overwritten by user input.
+        routed = input_parameters.copy()
         input_parameters.update(request.params)
 
         if self.parse_body and request.content_length:
@@ -727,14 +775,25 @@ class HTTP(Interface):
             body_formatter = body and self.inputs.get(
                 content_type, self.api.http.input_format(content_type)
             )
-            if body_formatter:
-                body = body_formatter(body, content_length=request.content_length, **content_params)
+            if self.parse_body == "raw":
+                body = body.read()
+            elif body_formatter:
+                try:
+                    body = body_formatter(body, content_length=request.content_length, **content_params)
+                except (ValueError, LookupError) as error:
+                    if content_type != "application/json":
+                        raise
+                    raise falcon.HTTPBadRequest(
+                        title="Invalid JSON", description="Could not decode the JSON request body."
+                    ) from error
+            request.env["hug.parsed_body"] = body
+            if self.unpack_body and isinstance(body, dict):
+                input_parameters.update(body)
             if "body" in self.all_parameters:
                 input_parameters["body"] = body
-            if isinstance(body, dict):
-                input_parameters.update(body)
         elif "body" in self.all_parameters:
-            input_parameters["body"] = None
+            input_parameters["body"] = request.env.get("hug.parsed_body")
+        input_parameters.update(routed)
 
         if "request" in self.all_parameters:
             input_parameters["request"] = request
@@ -744,7 +803,8 @@ class HTTP(Interface):
             input_parameters["api_version"] = api_version
         for parameter, directive in self.directives.items():
             arguments = (self.defaults[parameter],) if parameter in self.defaults else ()
-            input_parameters[parameter] = directive(
+            input_parameters[parameter] = _directive_value(
+                directive,
                 *arguments,
                 response=response,
                 request=request,
@@ -835,7 +895,10 @@ class HTTP(Interface):
             }
         self._rewrite_params(parameters)
 
-        return self.interface(**parameters)
+        try:
+            return self.interface(**parameters)
+        except StopIteration as error:
+            raise RuntimeError("HTTP handler raised StopIteration") from error
 
     def render_content(self, content, context, request, response, **kwargs):
         if hasattr(content, "interface") and (
@@ -872,7 +935,7 @@ class HTTP(Interface):
                 else:
                     response.stream = content  # pragma: no cover
         else:
-            response.data = content
+            response.data = content.encode("utf-8") if isinstance(content, str) else content
 
     def __call__(self, request, response, api_version=None, **kwargs):
         context = self.api.context_factory(
@@ -883,7 +946,7 @@ class HTTP(Interface):
             interface=self,
         )
         """Call the wrapped function over HTTP pulling information as needed"""
-        if isinstance(api_version, str) and api_version.isdigit():
+        if isinstance(api_version, int) or (isinstance(api_version, str) and api_version.isdecimal()):
             api_version = int(api_version)
         else:
             api_version = None
@@ -918,7 +981,9 @@ class HTTP(Interface):
         except falcon.HTTPNotFound as exception:
             self.cleanup_parameters(input_parameters, exception=exception)
             self.api.delete_context(context, exception=exception)
-            return self.api.http.not_found(request, response, **kwargs)
+            if self is self.api.http.not_found or "exception" in kwargs:
+                raise
+            return self.api.http.not_found(request, response, exception=exception, **kwargs)
         except exception_types as exception:
             self.cleanup_parameters(input_parameters, exception=exception)
             self.api.delete_context(context, exception=exception)
@@ -935,7 +1000,7 @@ class HTTP(Interface):
             if not handler:
                 raise exception
 
-            handler(request=request, response=response, exception=exception, **kwargs)
+            return handler(request=request, response=response, exception=exception, **kwargs)
         except Exception as exception:
             self.cleanup_parameters(input_parameters, exception=exception)
             self.api.delete_context(context, exception=exception)

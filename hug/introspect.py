@@ -21,6 +21,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 """
 from __future__ import absolute_import
 
+import asyncio
 import inspect
 from types import MethodType
 
@@ -87,3 +88,15 @@ def generate_accepted_kwargs(function, *named_arguments):
         return {}
 
     return accepted_kwargs
+
+
+def event_loop():
+    """Get a usable event loop, including in WSGI threads without a default loop."""
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = None
+    if loop is None or loop.is_closed():
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+    return loop

@@ -99,6 +99,7 @@ class HTTPInterfaceAPI(InterfaceAPI):
         "routes",
         "versions",
         "base_url",
+        "auto_parse_qs_csv",
         "falcon",
         "_output_format",
         "_input_format",
@@ -117,6 +118,7 @@ class HTTPInterfaceAPI(InterfaceAPI):
         self.sinks = OrderedDict()
         self.versioned = OrderedDict()
         self.base_url = base_url
+        self.auto_parse_qs_csv = not api.future
 
     @property
     def output_format(self):
@@ -202,7 +204,8 @@ class HTTPInterfaceAPI(InterfaceAPI):
                 for _method, versions in handler.items():
                     for _version, function in versions.items():
                         function.interface.api = self.api
-                self.routes[base_url].setdefault(route + item_route, {}).update(handler)
+                    methods = self.routes[base_url].setdefault(route + item_route, {})
+                    methods.setdefault(_method, {}).update(versions)
 
         for _sink_base_url, sinks in http_api.sinks.items():
             for url, sink in sinks.items():
@@ -236,6 +239,12 @@ class HTTPInterfaceAPI(InterfaceAPI):
             self._not_found_handlers = {}
 
         self.not_found_handlers[version] = handler
+
+    def openapi(self, title=None, version="1.0.0"):
+        """Return an OpenAPI 3 document for public routes."""
+        from hug.openapi import generate
+
+        return generate(self, title, version)
 
     def documentation(self, base_url=None, api_version=None, prefix=""):
         """Generates and returns documentation for this API endpoint"""
@@ -285,7 +294,7 @@ class HTTPInterfaceAPI(InterfaceAPI):
         documentation["handlers"] = version_dict
         return documentation
 
-    def serve(self, host="", port=8000, no_documentation=False, display_intro=True):
+    def serve(self, host="", port=8000, no_documentation=False, display_intro=True, should_reload=None):
         """Runs the basic hug development server against this API"""
         if no_documentation:
             api = self.server(None)
@@ -297,7 +306,15 @@ class HTTPInterfaceAPI(InterfaceAPI):
 
         httpd = make_server(host, port, api)
         print("Serving on {0}:{1}...".format(host, port))
-        httpd.serve_forever()
+        try:
+            if should_reload is None:
+                httpd.serve_forever()
+            else:
+                httpd.timeout = 0.5
+                while not should_reload():
+                    httpd.handle_request()
+        finally:
+            httpd.server_close()
 
     @staticmethod
     def base_404(request, response, *args, **kwargs):
@@ -308,14 +325,18 @@ class HTTPInterfaceAPI(InterfaceAPI):
         """Determines the appropriate version given the set api_version, the request header, and URL query params"""
         if api_version is False:
             api_version = None
+            path = request.path
+            if self.base_url and path.startswith(self.base_url + "/"):
+                path = path[len(self.base_url):]
+            segment = path.lstrip("/").partition("/")[0]
             for version in self.versions:
-                if version and "v{0}".format(version) in request.path:
+                if version and "v{0}".format(version) == segment:
                     api_version = version
                     break
 
         request_version = set()
         if api_version is not None:
-            request_version.add(api_version)
+            request_version.add(str(api_version))
 
         version_header = request.get_header("X-API-VERSION")
         if version_header:
@@ -323,12 +344,15 @@ class HTTPInterfaceAPI(InterfaceAPI):
 
         version_param = request.get_param("api_version")
         if version_param is not None:
-            request_version.add(version_param)
+            request_version.add(str(version_param))
 
         if len(request_version) > 1:
             raise ValueError("You are requesting conflicting versions")
 
-        return next(iter(request_version or (None,)))
+        selected = next(iter(request_version), None)
+        if selected and selected.isdecimal() and len(selected) <= 16:
+            return int(selected)
+        return selected
 
     def documentation_404(self, base_url=None):
         """Returns a smart 404 page that contains documentation for the written API"""
@@ -369,18 +393,24 @@ class HTTPInterfaceAPI(InterfaceAPI):
         """Intelligently routes a request to the correct handler based on the version being requested"""
         versions = {} if versions is None else versions
         request_version = self.determine_version(request, api_version)
+        if kwargs and "{api_version}" not in (request.uri_template or "") and request.path.strip("/") in {
+            "v{}".format(v) for v in self.versions if v
+        }:
+            return (not_found or self.base_404)(request, response, **kwargs)
         if request_version:
+            if not str(request_version).isdecimal() or len(str(request_version)) > 16:
+                return (not_found or self.base_404)(request, response, **kwargs)
             request_version = int(request_version)
-        versions.get(request_version or False, versions.get(None, not_found))(
-            request, response, api_version=api_version, **kwargs
+        versions.get(request_version or False, versions.get(None, not_found or self.base_404))(
+            request, response, api_version=request_version, **kwargs
         )
 
     def server(self, default_not_found=True, base_url=None):
         """Returns a WSGI compatible API server for the given Hug API module"""
-        falcon_api = self.falcon = falcon.API(middleware=self.middleware)
+        falcon_api = self.falcon = (falcon.App if hasattr(falcon, "App") else falcon.API)(middleware=self.middleware)
+        falcon_api.req_options.auto_parse_qs_csv = self.auto_parse_qs_csv
         if not self.api.future:
             falcon_api.req_options.keep_blank_qs_values = False
-            falcon_api.req_options.auto_parse_qs_csv = True
             falcon_api.req_options.strip_url_path_trailing_slash = True
 
         default_not_found = self.documentation_404() if default_not_found is True else None
@@ -402,7 +432,7 @@ class HTTPInterfaceAPI(InterfaceAPI):
 
         if not_found_handler:
             falcon_api.add_sink(not_found_handler)
-            self._not_found = not_found_handler
+        self._not_found = not_found_handler or self.base_404
 
         for sink_base_url, sinks in self.sinks.items():
             for url, extra_sink in sinks.items():
@@ -421,13 +451,15 @@ class HTTPInterfaceAPI(InterfaceAPI):
                         )
 
                 router = namedtuple("Router", router.keys())(**router)
+                if not self.api.future:
+                    url = url.rstrip("/") or "/"
                 falcon_api.add_route(router_base_url + url, router)
                 if self.versions and self.versions != (None,):
                     falcon_api.add_route(router_base_url + "/v{api_version}" + url, router)
 
         def error_serializer(request, response, error):
             response.content_type = self.output_format.content_type
-            response.body = self.output_format(
+            response.data = self.output_format(
                 {"errors": {error.title: error.description}}, request, response
             )
 
@@ -649,13 +681,15 @@ class API(object, metaclass=ModuleSingleton):
                 if introspect.is_coroutine(startup_handler)
             ]
             if async_handlers:
-                loop = asyncio.get_event_loop()
-                loop.run_until_complete(
-                    asyncio.gather(*[handler(self) for handler in async_handlers])
-                )
+                loop = introspect.event_loop()
+                async def start():
+                    await asyncio.gather(*(handler(self) for handler in async_handlers))
+
+                loop.run_until_complete(start())
             for startup_handler in self.startup_handlers:
                 if not startup_handler in async_handlers:
                     startup_handler(self)
+            self.started = True
 
     @property
     def startup_handlers(self):

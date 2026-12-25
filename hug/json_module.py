@@ -1,30 +1,35 @@
+"""Select a JSON backend without modifying the process-wide ujson module."""
+
+import json
+from json import dumps as _stdlib_dumps
 import os
 
 HUG_USE_UJSON = os.environ.get("HUG_USE_UJSON", "1").strip().lower() not in (
-    "", "0", "false", "no", "off"
+    "",
+    "0",
+    "false",
+    "no",
+    "off",
 )
-try:  # pragma: no cover
-    if HUG_USE_UJSON:
-        import ujson as json
-
-        class dumps_proxy:  # noqa: N801
-            """Proxies the call so non supported kwargs are skipped
-            and it enables escape_forward_slashes to simulate built-in json
-            """
-
-            _dumps = json.dumps
-
-            def __call__(self, *args, **kwargs):
-                kwargs.pop("default", None)
-                kwargs.pop("separators", None)
-                kwargs.update(escape_forward_slashes=False)
-                try:
-                    return self._dumps(*args, **kwargs)
-                except Exception as exc:
-                    raise TypeError("Type[ujson] is not Serializable", exc)
-
-        json.dumps = dumps_proxy()
+if HUG_USE_UJSON:
+    try:
+        import ujson
+    except ImportError:
+        pass
     else:
-        import json
-except ImportError:  # pragma: no cover
-    import json
+
+        class _JSON:
+            loads = staticmethod(ujson.loads)
+            load = staticmethod(ujson.load)
+            dump = staticmethod(ujson.dump)
+
+            @staticmethod
+            def dumps(value, **kwargs):
+                # ujson encodes Decimal as a float before calling a custom converter.
+                if "default" in kwargs:
+                    return _stdlib_dumps(value, **kwargs)
+                kwargs.setdefault("escape_forward_slashes", False)
+                return ujson.dumps(value, **kwargs)
+
+        if int(ujson.__version__.split(".")[0]) >= 5:
+            json = _JSON

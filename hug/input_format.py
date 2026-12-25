@@ -65,7 +65,7 @@ def json_underscore(body, charset="utf-8", **kwargs):
 @content_type("application/x-www-form-urlencoded")
 def urlencoded(body, charset="ascii", **kwargs):
     """Converts query strings into native Python objects"""
-    return parse_query_string(text(body, charset=charset), False)
+    return parse_query_string(text(body, charset=charset), False, True)
 
 
 @content_type("multipart/form-data")

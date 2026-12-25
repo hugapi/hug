@@ -24,7 +24,7 @@ import asyncio
 
 import hug
 
-loop = asyncio.get_event_loop()
+loop = hug.introspect.event_loop()
 api = hug.API(__name__)
 
 

@@ -267,16 +267,22 @@ class Multiple(Type, metaclass=SubTyped):
 class DelimitedList(Type, metaclass=SubTyped):
     """Defines a list type that is formed by delimiting a list with a certain character or set of characters"""
 
-    def __init__(self, using=","):
+    def __init__(self, using=",", split_repeated=False):
         super().__init__()
         self.using = using
+        self.split_repeated = split_repeated
 
     @property
     def __doc__(self):
         return '''Multiple values, separated by "{0}"'''.format(self.using)
 
     def __call__(self, value):
-        value_list = value if type(value) in (list, tuple) else value.split(self.using)
+        if isinstance(value, (list, tuple)):
+            value_list = value
+            if self.split_repeated:
+                value_list = [part for item in value for part in item.split(self.using)]
+        else:
+            value_list = value.split(self.using)
         if self._sub_type:
             value_list = [self._sub_type(val) for val in value_list]
         return value_list

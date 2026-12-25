@@ -18,28 +18,59 @@ THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABI
 CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 """
+
 from __future__ import absolute_import
 
 import importlib
+import importlib.util
 import os
-import subprocess
 import sys
-import tempfile
 import time
-from multiprocessing import Process
-from os.path import exists
 
-import _thread as thread
 from hug._version import current
 from hug.api import API
 from hug.route import cli
 from hug.types import boolean, number
 
-INIT_MODULES = list(sys.modules.keys())
+
+def _load_file(path):
+    name = os.path.splitext(os.path.abspath(path))[0]
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
-def _start_api(api_module, host, port, no_404_documentation, show_intro=True):
-    API(api_module).http.serve(host, port, no_404_documentation, show_intro)
+def _watch_files(interval):
+    """Check imported source files between requests without interrupting the main thread."""
+    files = {}
+    last_check = None
+
+    def changed():
+        nonlocal last_check
+        now = time.monotonic()
+        if last_check is not None and now - last_check < interval:
+            return False
+        last_check = now
+        for module in list(sys.modules.values()):
+            path = getattr(module, "__file__", None)
+            if path and path.endswith(".py") and path not in files:
+                try:
+                    files[path] = os.stat(path).st_mtime_ns
+                except OSError:
+                    continue
+        for path, modified in files.items():
+            try:
+                if os.stat(path).st_mtime_ns == modified:
+                    continue
+            except OSError:
+                pass
+            print("Reloading due to file change: {}".format(path))
+            return True
+        return False
+
+    return changed
 
 
 @cli(version=current)
@@ -55,6 +86,7 @@ def hug(
     silent: boolean = False,
 ):
     """Hug API Development Server"""
+    initial_modules = set(sys.modules)
     api_module = None
     if file and module:
         print("Error: can not define both a file and module source for Hug API.")
@@ -62,7 +94,7 @@ def hug(
     if file:
         sys.path.append(os.path.dirname(os.path.abspath(file)))
         sys.path.append(os.getcwd())
-        api_module = importlib.machinery.SourceFileLoader(file.split(".")[0], file).load_module()
+        api_module = _load_file(file)
     elif module:
         sys.path.append(os.getcwd())
         api_module = importlib.import_module(module)
@@ -81,59 +113,19 @@ def hug(
         api.cli.commands[command]()
         return
 
-    ran = False
-    if not manual_reload:
-        thread.start_new_thread(reload_checker, (interval,))
-        while True:
-            reload_checker.reloading = False
-            time.sleep(1)
-            try:
-                _start_api(
-                    api_module, host, port, no_404_documentation, False if silent else not ran
-                )
-            except KeyboardInterrupt:
-                if not reload_checker.reloading:
-                    sys.exit(1)
-                reload_checker.reloading = False
-                ran = True
-                for name in list(sys.modules.keys()):
-                    if name not in INIT_MODULES:
-                        del sys.modules[name]
-                if file:
-                    api_module = importlib.machinery.SourceFileLoader(
-                        file.split(".")[0], file
-                    ).load_module()
-                elif module:
-                    api_module = importlib.import_module(module)
-    else:
-        _start_api(api_module, host, port, no_404_documentation, not ran)
-
-
-def reload_checker(interval):
+    show_intro = not silent
     while True:
-        changed = False
-        files = {}
-        for module in list(sys.modules.values()):
-            path = getattr(module, "__file__", "")
-            if not path:
-                continue
-            if path[-4:] in (".pyo", ".pyc"):
-                path = path[:-1]
-            if path and exists(path):
-                files[path] = os.stat(path).st_mtime
-
-        while not changed:
-            for path, last_modified in files.items():
-                if not exists(path):
-                    print("\n> Reloading due to file removal: {}".format(path))
-                    changed = True
-                elif os.stat(path).st_mtime > last_modified:
-                    print("\n> Reloading due to file change: {}".format(path))
-                    changed = True
-
-                if changed:
-                    reload_checker.reloading = True
-                    thread.interrupt_main()
-                    time.sleep(5)
-                    break
-            time.sleep(interval)
+        changed = None if manual_reload else _watch_files(interval)
+        try:
+            api.http.serve(host, port, no_404_documentation, show_intro, should_reload=changed)
+        except KeyboardInterrupt:
+            return
+        if manual_reload:
+            return
+        show_intro = False
+        importlib.invalidate_caches()
+        for name in set(sys.modules) - initial_modules:
+            if (getattr(sys.modules.get(name), "__file__", "") or "").endswith(".py"):
+                sys.modules.pop(name, None)
+        api_module = _load_file(file) if file else importlib.import_module(module)
+        api = API(api_module)

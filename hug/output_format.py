@@ -112,7 +112,7 @@ def _json_converter(item):
         try:
             return item.decode("utf8")
         except UnicodeDecodeError:
-            return base64.b64encode(item)
+            return base64.b64encode(item).decode("ascii")
     elif hasattr(item, "__iter__"):
         return list(item)
     elif isinstance(item, (Decimal, UUID)):
@@ -341,7 +341,7 @@ def on_content_type(
     def output_type(data, request, response):
         handler = handlers.get(request.content_type.split(";")[0], default)
         if not handler:
-            raise falcon.HTTPNotAcceptable(error)
+            raise falcon.HTTPNotAcceptable(description=error)
 
         response.content_type = handler.content_type
         return handler(data, request=request, response=response)
@@ -390,7 +390,7 @@ def accept(
                     break
 
         if not handler:
-            raise falcon.HTTPNotAcceptable(error)
+            raise falcon.HTTPNotAcceptable(description=error)
 
         response.content_type = handler.content_type
         return handler(data, request=request, response=response)
@@ -422,7 +422,7 @@ def suffix(
                 break
 
         if not handler:
-            raise falcon.HTTPNotAcceptable(error)
+            raise falcon.HTTPNotAcceptable(description=error)
 
         response.content_type = handler.content_type
         return handler(data, request=request, response=response)
@@ -454,7 +454,7 @@ def prefix(
                 break
 
         if not handler:
-            raise falcon.HTTPNotAcceptable(error)
+            raise falcon.HTTPNotAcceptable(description=error)
 
         response.content_type = handler.content_type
         return handler(data, request=request, response=response)

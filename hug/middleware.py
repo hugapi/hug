@@ -22,7 +22,9 @@ from __future__ import absolute_import
 import logging
 import re
 import uuid
-from datetime import datetime
+from copy import deepcopy
+from hug.exceptions import StoreKeyNotFound
+from datetime import datetime, timezone
 
 
 class SessionMiddleware(object):
@@ -84,18 +86,32 @@ class SessionMiddleware(object):
         """
         sid = request.cookies.get(self.cookie_name, None)
         data = {}
-        if sid is not None:
-            if self.store.exists(sid):
+        if sid and self.store.exists(sid):
+            try:
                 data = self.store.get(sid)
-        request.context.update({self.context_name: data})
+            except StoreKeyNotFound:
+                pass
+            else:
+                request.env["hug.session.{}".format(id(self))] = (sid, deepcopy(data))
+        request.context[self.context_name] = data
 
     def process_response(self, request, response, resource, req_succeeded):
-        """Save request context in coupled store object. Set cookie containing a session ID."""
-        sid = request.cookies.get(self.cookie_name, None)
-        if sid is None or not self.store.exists(sid):
+        """Persist before sending a cookie. Never reuse a missing or invalidated session."""
+        sid, original = request.env.pop("hug.session.{}".format(id(self)), (None, None))
+        data = request.context.get(self.context_name, {})
+        if sid is not None and hasattr(self.store, "commit_session"):
+            try:
+                self.store.commit_session(sid, original, data)
+            except StoreKeyNotFound:
+                sid, data = None, {}
+        elif sid is not None:
+            if self.store.exists(sid):
+                self.store.set(sid, data)
+            else:
+                sid, data = None, {}
+        if sid is None:
             sid = self.generate_sid()
-
-        self.store.set(sid, request.context.get(self.context_name, {}))
+            self.store.set(sid, data)
         response.set_cookie(
             self.cookie_name,
             sid,
@@ -111,14 +127,15 @@ class SessionMiddleware(object):
 class LogMiddleware(object):
     """A middleware that logs all incoming requests and outgoing responses that make their way through the API"""
 
-    __slots__ = ("logger",)
+    __slots__ = ("logger", "exclude_methods")
 
-    def __init__(self, logger=None):
+    def __init__(self, logger=None, exclude_methods=()):
+        self.exclude_methods = {method.upper() for method in exclude_methods}
         self.logger = logger if logger is not None else logging.getLogger("hug")
 
     def _generate_combined_log(self, request, response):
         """Given a request/response pair, generate a logging format similar to the NGINX combined style."""
-        current_time = datetime.utcnow()
+        current_time = datetime.now(timezone.utc)
         data_len = "-" if response.data is None else len(response.data)
         return "{0} - - [{1}] {2} {3} {4} {5} {6}".format(
             request.remote_addr,
@@ -132,6 +149,8 @@ class LogMiddleware(object):
 
     def process_request(self, request, response):
         """Logs the basic endpoint requested"""
+        if request.method in self.exclude_methods:
+            return
         self.logger.info(
             "Requested: {0} {1} {2}".format(
                 request.method, request.relative_uri, request.content_type
@@ -140,6 +159,8 @@ class LogMiddleware(object):
 
     def process_response(self, request, response, resource, req_succeeded):
         """Logs the basic data returned by the API"""
+        if request.method in self.exclude_methods:
+            return
         self.logger.info(self._generate_combined_log(request, response))
 
 
