@@ -9,6 +9,8 @@ This exercise uses fictional data and **one demo account per local
 process**. Anyone who can reach its local address shares that account.
 Use a trusted machine and keep the process local. Changing the operator's
 environment selects another identity. This setup provides no sign-in.
+The [concurrent filing exercise](expense-sessions.md) uses separate
+authenticated test accounts on one worker and checks failure recovery.
 
 ## Prepare a disposable project
 
@@ -86,9 +88,11 @@ reported loopback address. All workers share `expenses.sqlite3`.
    and leave the table empty. Correct it to `50000`. Add **Lunch** for
    `850` and **Hotel** for `50001`. Each save clears both inputs,
    focuses purpose and refreshes the personal table.
-2. On a fresh ledger, file expense 1 under **Supplies**, then replace
-   that choice with **Travel**. File expense 2 under **Meals** and leave
-   3 unfiled. Choose **Show report** after changes. All expenses total
+2. On a fresh ledger, file expense 1 under **Supplies** with **Previous
+   Category** set to **Unfiled**. To change it to **Travel**, enter 1
+   again and select **Supplies** as the previous category. Use **Unfiled**
+   for expense 2 and file it under **Meals**. Leave 3 unfiled.
+   Choose **Show report** after changes. All expenses total
    100,851 cents. Filter on **Pending** and **Travel** to see only the
    50,000-cent train. Alex should receive HTTP 403 at `/review`.
 3. Run `EXPENSES_ACTOR=max hug dev app.py` and open `/review`. Max can
@@ -105,9 +109,10 @@ reported loopback address. All workers share `expenses.sqlite3`.
 
 - The shared [ledger rules](../../../examples/expenses/README.md) control
   team boundaries, self-approval, completed reviews and the manager limit.
-  Only the owner can replace a category. The statement that writes it
-  checks team and submitter. Filing is separate from recording. A new
-  expense remains **Unfiled** until the owner files it.
+  Only the owner can replace a category. The write transaction checks
+  the team, submitter and previous value. A new expense remains **Unfiled**
+  until the owner files it. If a category changed, request a new report
+  and review the current value before trying again.
 - **Show report** recalculates totals across every matching expense
   before displaying the twenty newest matches. The personal table shows
   the twenty newest entries. Refresh it after an external decision.
@@ -135,7 +140,9 @@ decision from a stale form. Two further cases use the checked entry
 source. They verify self-approval, forged identity, cross-team and
 cross-account denials and a 21-row report whose oldest item still counts.
 
-All three cases passed on 25 December 2026 on Linux x86-64, CPython
+The [newer run](expense-sessions.md#evidence) includes the previous
+category check and the account-limit field error. In the original run
+all three cases passed on 25 December 2026 on Linux x86-64, CPython
 3.12.16, Playwright 1.66.1 and Chromium 161.0.8219.4. This is scripted
 evidence for a disposable project and local roles.
 

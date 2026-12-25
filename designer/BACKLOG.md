@@ -43,11 +43,11 @@ through the [hug integration agreement](INTEGRATION.md).
 | Shipping | Repeat cold install and round trip on each supported platform. |
 | CSV | Test how the owner interprets transformation choices, invalid content and result presentation after the [scripted conversion](research/acceptance/converters.md). |
 | Images | Check the [file picker](research/acceptance/png-picker.md) and synthetic result guidance with the owner. |
-| Expenses | Repeat the [local role exercise](research/acceptance/expenses.md) with separate signed-in test accounts. Check concurrent filings and failure recovery. |
+| Expenses | Extend [concurrent filing checks](research/acceptance/expense-sessions.md) to changes away and back to the original category, duplicate submissions and owner review. |
 | Blog | Repeat the [journal redesign](research/acceptance/blog.md) with the owner and assistive technology. |
 | Board | Repeat the [two-engine board](research/acceptance/board-watch.md) with the owner and assess maintenance changes. |
 | Issue tracker | Extend the [two-role rehearsal](research/acceptance/triage.md) to an owner walkthrough. |
-| Tool library | Assess the [manual helper adaptation](research/acceptance/lending.md) and test nested dependencies beyond the scripted stale return. |
+| Tool library | Assess the [nested handover and live shelf](research/acceptance/lending_handover.md) with the owner. Check snapshot freshness and multi-host behavior. |
 
 Reserve machine time for [benchmarks](BENCHMARKS.md). Evaluate cold and
 warm launch, memory, hundreds and thousands of controls, sustained edits,

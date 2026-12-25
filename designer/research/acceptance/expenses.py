@@ -43,7 +43,18 @@ def record(
             "amount_cents",
             "Enter a nonnegative amount in whole USD cents within the account limit.",
         )
-    number = ledger.submit(purpose, amount_cents)
+    try:
+        number = ledger.submit(purpose, amount_cents)
+    except ValueError as error:
+        # The CLI uses ValueError for both a new charge over the limit and
+        # an already inconsistent ledger. Only the first is a field error.
+        limit = f"This expense would exceed the account limit of {ledger.ACCOUNT_LIMIT_CENTS} cents."
+        if error.args != (limit,):
+            raise
+        raise hug.InputError(
+            "amount_cents",
+            "This expense would exceed your account limit. Check your totals before filing.",
+        ) from error
     return f"Recorded expense {number}. Choose a category below."
 
 
@@ -75,21 +86,33 @@ def _filing_table(db):
 def categorize(
     expense_id: int,
     category: Literal["Meals", "Supplies", "Travel"],
+    previous_category: Literal["Unfiled", "Meals", "Supplies", "Travel"] = "Unfiled",
     *,
     _actor: str,
 ) -> str:
-    """Set or replace a private category on one of your expenses."""
+    """Choose Unfiled for new entries. For changes, check the prior category in a report."""
     owner = _owner(_actor)
     with ledger._ledger() as db:
         _filing_table(db)
-        changed = db.execute(
-            """INSERT INTO filing (expense_id, category)
-               SELECT id, ? FROM expenses WHERE id = ? AND team = ? AND submitted_by = ?
-               ON CONFLICT(expense_id) DO UPDATE SET category = excluded.category""",
-            (category, expense_id, owner.team, owner.id),
-        )
-        if not changed.rowcount:
+        db.execute("BEGIN IMMEDIATE")
+        current = db.execute(
+            """SELECT coalesce(f.category, 'Unfiled')
+               FROM expenses e LEFT JOIN filing f ON e.id = f.expense_id
+               WHERE e.id = ? AND e.team = ? AND e.submitted_by = ?""",
+            (expense_id, owner.team, owner.id),
+        ).fetchone()
+        if current is None:
             raise PermissionError
+        if previous_category != current[0]:
+            raise hug.InputError(
+                "previous_category",
+                "Category changed. Request a new report and choose the current category.",
+            )
+        db.execute(
+            """INSERT INTO filing (expense_id, category) VALUES (?, ?)
+               ON CONFLICT(expense_id) DO UPDATE SET category = excluded.category""",
+            (expense_id, category),
+        )
     return f"Filed expense {expense_id} under {category}. Request a new report."
 
 

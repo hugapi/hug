@@ -1,0 +1,411 @@
+"""Synthetic accounts sharing one disposable studio ledger. No external sign-in."""
+
+import os
+import re
+import secrets
+import sqlite3
+import sys
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, closing, contextmanager
+from http.client import HTTPConnection
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import urlencode
+
+from playwright.sync_api import expect, sync_playwright
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parents[1] / "tests"))
+from test_expenses import ACTIONS, ENTRY, LEDGER
+from test_runtime import HUG, RUNTIME, SUFFIX, request, server
+
+EDITED = ENTRY.replace(b"My expenses", b"My studio expenses")
+TRIAL = b"""import os
+import secrets
+from pathlib import Path
+from threading import Barrier
+
+Path("imported").touch()
+_pair = Barrier(2, timeout=3)
+
+def _together():
+    # During paired submissions both writers must arrive before either can proceed.
+    if Path("pair").exists():
+        _pair.wait()
+
+def account(request) -> str:
+    scheme, _, supplied = (request.authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not supplied.isascii():
+        raise PermissionError
+    matches = [
+        name for name in ledger.ACCOUNTS
+        if (token := os.environ.get("STUDIO_TEST_" + name.upper()))
+        and secrets.compare_digest(token, supplied)
+    ]
+    if len(matches) != 1:
+        raise PermissionError
+    return matches[0]
+
+
+"""
+
+
+def signed_project():
+    # Keep the example's transactions and policy. Pass an explicit Actor to both
+    # writes in this test copy instead of selecting one employee for the process.
+    ledger = LEDGER
+    for signature in (
+        b"submit(purpose: str, amount_cents: int)",
+        b"approve(expense_id: int)",
+    ):
+        before, after = ledger.split(b"@hug.cli()\ndef " + signature)
+        ledger = (
+            before
+            + b"def "
+            + signature[:-1]
+            + b", *, actor: Actor)"
+            + after.replace(b"    actor = _actor()\n", b"", 1)
+        )
+    start, rest = ACTIONS.split(b"def account(request)")
+    _, tail = rest.split(b"def reviewer")
+    actions = start + TRIAL + b"def reviewer" + tail
+    for old, new in (
+        (
+            b"actor = ledger._actor()\n    if actor.id != name:",
+            b"actor = ledger.ACCOUNTS.get(name)\n    if actor is None:",
+        ),
+        (
+            b"    _owner(_actor)\n    if not purpose",
+            b"    owner = _owner(_actor)\n    if not purpose",
+        ),
+        (
+            b"number = ledger.submit(purpose, amount_cents)",
+            b"_together()\n        number = ledger.submit(purpose, amount_cents, actor=owner)",
+        ),
+        (
+            b'db.execute("BEGIN IMMEDIATE")',
+            b'_together()\n        db.execute("BEGIN IMMEDIATE")',
+        ),
+        (
+            b"_reviewer(_actor)\n    return ledger.approve(expense_id)",
+            b"actor = _reviewer(_actor)\n    _together()\n    return ledger.approve(expense_id, actor=actor)",
+        ),
+    ):
+        before, after = actions.split(old)
+        actions = before + new + after
+    return {"app.py": ENTRY, "expenses.py": actions, "ledger.py": ledger}
+
+
+class Sessions(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.worker = Path(RUNTIME).with_name("hug" + SUFFIX)
+        if cls.worker == HUG or cls.worker.read_bytes() != HUG.read_bytes():
+            raise RuntimeError(
+                "Set GUIBUILDER_HUG_ONLY_PYTHON to a matching separate Hug environment."
+            )
+        driver = sync_playwright().start()
+        cls.addClassCleanup(driver.stop)
+        cls.browser = getattr(
+            driver, os.environ.get("GUIBUILDER_BROWSER", "chromium")
+        ).launch()
+        cls.addClassCleanup(cls.browser.close)
+
+    def setUp(self):
+        self.root = Path(
+            self.enterContext(
+                tempfile.TemporaryDirectory(prefix="Concurrent expenses ")
+            )
+        )
+        self.db = self.root / "expenses.sqlite3"
+        self.project = signed_project()
+        for path, source in self.project.items():
+            (self.root / path).write_bytes(source)
+
+    def edit(self):
+        with (
+            server(
+                self.root,
+                HUG,
+                "design",
+                "app.py:personal",
+                "--no-open",
+                python=sys.executable,
+            ) as url,
+            self.browser.new_page() as page,
+        ):
+            page.set_default_timeout(5000)
+            page.goto(url.geturl())
+            preview = page.frame_locator("#preview")
+            preview.get_by_role("heading", name="My expenses").click()
+            page.get_by_role("button", name="Edit display text").press("Enter")
+            page.locator("#prop-text").fill("My studio expenses")
+            expect(preview.locator("h1")).to_have_text("My studio expenses")
+            page.keyboard.press("Control+s")
+            expect(page.get_by_role("dialog").locator("pre")).to_contain_text(
+                "My studio expenses"
+            )
+            page.get_by_role("button", name="Save changes").press("Enter")
+            expect(page.locator("#status")).to_have_text("Saved")
+        self.project["app.py"] = EDITED
+        self.assertEqual(
+            {p.name: p.read_bytes() for p in self.root.iterdir()}, self.project
+        )
+
+    @contextmanager
+    def run_app(self):
+        for name, expected in self.project.items():
+            self.assertEqual((self.root / name).read_bytes(), expected)
+        self.tokens = {
+            name: secrets.token_hex(32) for name in ("alex", "jo", "max", "lee", "pat")
+        }
+        values = {"STUDIO_TEST_" + k.upper(): v for k, v in self.tokens.items()}
+        with ExitStack() as stack:
+            with patch.dict(os.environ, values, EXPENSES_ACTOR=""):
+                self.host = stack.enter_context(
+                    server(self.root, self.worker, "dev", "app.py", python=RUNTIME)
+                )
+            yield
+
+    def headers(self, name):
+        return {"Authorization": "Bearer " + self.tokens[name]}
+
+    def sql(self, query):
+        with closing(sqlite3.connect(self.db)) as conn:
+            return conn.execute(query).fetchall()
+
+    def send(self, user, form, **values):
+        path = "/review" if form == "authorize" else "/"
+        headers = self.headers(user)
+        page, cookie = request(self.host, path, headers=headers)
+        token = re.search(r'name="_hug_csrf" value="([^"]+)"', page)[1]
+        body = urlencode(dict(_hug_csrf=token, _hug_form=form, **values))
+        headers.update(
+            {
+                "Cookie": cookie.split(";")[0],
+                "Content-Type": "application/x-www-form-urlencoded",
+            }
+        )
+        with closing(
+            HTTPConnection(self.host.hostname, self.host.port, timeout=8)
+        ) as client:
+            client.request("POST", path, body, headers)
+            response = client.getresponse()
+            response.read()
+            return response.status
+
+    def paired(self, form, first, second, expected=(303, 303)):
+        gate = self.root / "pair"
+        gate.touch()
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                attempts = [
+                    pool.submit(self.send, user, form, **values)
+                    for user, values in (first, second)
+                ]
+                statuses = [r.result() for r in attempts]
+        finally:
+            gate.unlink()
+        self.assertCountEqual(statuses, expected)
+        return statuses
+
+    def test_concurrent_filing_and_approval(self):
+        with self.run_app():
+            request(self.host, "/", status=403)
+            request(self.host, "/review", headers=self.headers("alex"), status=403)
+            self.paired(
+                "record",
+                ("alex", {"purpose": "Rail", "amount_cents": 3100}),
+                ("jo", {"purpose": "Paper", "amount_cents": 890}),
+            )
+            ids = dict(self.sql("SELECT submitted_by,id FROM expenses"))
+            first, second = ids["alex"], ids["jo"]
+            self.paired(
+                "categorize",
+                ("alex", {"expense_id": first, "category": "Travel"}),
+                ("jo", {"expense_id": second, "category": "Supplies"}),
+            )
+            self.assertEqual(
+                self.send("jo", "categorize", expense_id=first, category="Meals"), 403
+            )
+            self.assertEqual(self.send("pat", "authorize", expense_id=first), 403)
+            self.assertEqual(
+                self.send("max", "authorize", expense_id=first, _actor="lee"), 400
+            )
+            statuses = self.paired(
+                "authorize",
+                ("max", {"expense_id": first}),
+                ("lee", {"expense_id": first}),
+                (303, 403),
+            )
+            approved = ("max", "lee")[statuses.index(303)]
+            self.assertEqual(
+                self.sql("""SELECT submitted_by,purpose,amount_cents,category,approved_by FROM expenses
+                    JOIN filing ON expenses.id=filing.expense_id ORDER BY submitted_by"""),
+                [
+                    ("alex", "Rail", 3100, "Travel", approved),
+                    ("jo", "Paper", 890, "Supplies", None),
+                ],
+            )
+            self.assertEqual(self.sql("PRAGMA integrity_check"), [("ok",)])
+            for user, visible, hidden in (
+                ("alex", "Rail", "Paper"),
+                ("jo", "Paper", "Rail"),
+            ):
+                page = self.page(user)
+                expect(page.locator("tbody")).to_contain_text(visible)
+                expect(page.locator("tbody")).not_to_contain_text(hidden)
+
+    def test_refuse_concurrent_reclassification_then_review_current_value(self):
+        with self.run_app():
+            self.assertEqual(
+                self.send("alex", "record", purpose="Materials", amount_cents=935), 303
+            )
+            self.paired(
+                "categorize",
+                ("alex", {"expense_id": 1, "category": "Meals"}),
+                ("alex", {"expense_id": 1, "category": "Supplies"}),
+                (303, 400),
+            )
+            [(number, current)] = self.sql("SELECT * FROM filing")
+            self.assertIn(current, ("Meals", "Supplies"))
+            page = self.page("alex")
+            filing = page.locator('[data-hug-form="categorize"]')
+            filing.locator('[name="expense_id"]').fill(str(number))
+            filing.locator('[name="category"]').select_option("Travel")
+            change = filing.get_by_role("button", name="Set category")
+            change.press("Enter")
+            previous = filing.locator('[name="previous_category"]')
+            expect(previous).to_have_attribute("aria-invalid", "true")
+            expect(filing).to_contain_text("Category changed")
+            page.get_by_role("button", name="Show report").press("Enter")
+            expect(page.locator('[data-hug-form="report"] pre')).to_contain_text(
+                current
+            )
+            previous.select_option(current)
+            change.press("Enter")
+            expect(filing).to_contain_text("Filed expense 1 under Travel.")
+            self.assertEqual(self.sql("SELECT * FROM filing"), [(1, "Travel")])
+
+    def test_race_for_the_last_cent_and_detect_an_inconsistent_ledger(self):
+        with self.run_app():
+            self.assertEqual(
+                self.send(
+                    "alex", "record", purpose="Materials", amount_cents=2**63 - 2
+                ),
+                303,
+            )
+            page = self.page("alex")
+            self.paired(
+                "record",
+                ("alex", {"purpose": "Coffee", "amount_cents": 1}),
+                ("alex", {"purpose": "Tea", "amount_cents": 1}),
+                (303, 400),
+            )
+            self.record(page, "Taxi", 1)
+            expect(page.locator('[name="amount_cents"]')).to_have_attribute(
+                "aria-invalid", "true"
+            )
+            expect(page.locator('[data-hug-form="record"]')).to_contain_text(
+                "exceed your account limit"
+            )
+            self.assertEqual(
+                self.sql("SELECT COUNT(*), SUM(amount_cents) FROM expenses"),
+                [(2, 2**63 - 1)],
+            )
+            # An already inconsistent ledger is not bad form input.
+            with closing(sqlite3.connect(self.db)) as db, db:
+                db.execute(
+                    "INSERT INTO expenses (team,submitted_by,purpose,amount_cents) VALUES ('studio','alex','Older data',1)"
+                )
+            self.assertEqual(
+                self.send("alex", "record", purpose="Unknown", amount_cents=1), 500
+            )
+            self.assertEqual(self.sql("SELECT COUNT(*) FROM expenses"), [(3,)])
+
+    def page(self, user, *, lost=None):
+        context = self.enterContext(self.browser.new_context(service_workers="block"))
+        base = "http://" + self.host.netloc + "/"
+        auth = self.headers(user)
+
+        def local(route):
+            req = route.request
+            if not req.url.startswith(base):
+                return route.abort()
+            headers = req.headers | auth
+            if lost is not None and req.method == "POST" and not lost:
+                result = route.fetch(headers=headers, max_redirects=0)
+                lost.append(result.status)
+                result.dispose()
+                return route.abort()
+            return route.continue_(headers=headers)
+
+        context.route("**/*", local)
+        page = context.new_page()
+        page.set_default_timeout(6000)
+        self.assertEqual(page.goto(base).status, 200)
+        body = page.content()
+        self.assertNotIn('name="_actor"', body)
+        self.assertFalse(any(token in body for token in self.tokens.values()))
+        return page
+
+    def record(self, page, purpose, amount):
+        page.locator('[name="purpose"]').fill(purpose)
+        page.locator('[name="amount_cents"]').fill(str(amount))
+        page.get_by_role("button", name="Record expense").press("Enter")
+
+    def test_rollback_check_before_retry_and_lost_confirmation(self):
+        self.edit()
+        query = "SELECT submitted_by,purpose,amount_cents FROM expenses ORDER BY id"
+        with self.run_app():
+            lost = []
+            alex = self.page("alex", lost=lost)
+            jo = self.page("jo")
+            expect(alex.locator("h1")).to_have_text("My studio expenses")
+            self.sql("""CREATE TRIGGER outage AFTER INSERT ON expenses
+                     BEGIN SELECT RAISE(ABORT,'private database error'); END""")
+            with jo.expect_response(lambda r: r.request.method == "POST") as failed:
+                self.record(jo, "Paper", 890)
+            self.assertEqual(failed.value.status, 500)
+            error = jo.get_by_role("region", name="Check your submission")
+            expect(error).to_contain_text("Check the outcome before submitting again.")
+            expect(error).to_be_focused()
+            self.assertNotIn("private database error", jo.content())
+            self.assertEqual(self.sql(query), [])
+            with jo.expect_response(lambda r: r.request.method == "GET") as refresh:
+                jo.get_by_role("link", name="Refresh").press("Enter")
+            self.assertEqual(refresh.value.status, 200)
+            expect(jo.get_by_text("No entries yet.")).to_be_visible()
+            expect(jo.locator('[name="purpose"]')).to_have_value("Paper")
+            expect(jo.locator('[name="amount_cents"]')).to_have_value("890")
+            self.sql("DROP TRIGGER outage")
+            jo.get_by_role("button", name="Record expense").press("Enter")
+            expect(jo.locator("tbody")).to_contain_text("Paper")
+            expect(jo.locator('[name="purpose"]')).to_have_value("")
+
+            self.record(alex, "Rail", 3100)
+            expect(alex.get_by_text("Could not confirm submission.")).to_be_focused()
+            self.assertEqual(lost, [303])
+            alex.get_by_role("link", name="Refresh").press("Enter")
+            expect(alex.locator("tbody")).to_contain_text("Rail")
+            expect(alex.locator("tbody")).not_to_contain_text("Paper")
+            expect(alex.locator('[name="purpose"]')).to_have_value("Rail")
+            expected = [("jo", "Paper", 890), ("alex", "Rail", 3100)]
+            self.assertEqual(self.sql(query), expected)
+            old = self.headers("alex")
+        with self.run_app():
+            request(self.host, "/", headers=old, status=403)
+            fresh = self.page("alex")
+            fresh.get_by_role("button", name="Show report").press("Enter")
+            report = fresh.locator('[data-hug-form="report"] pre')
+            expect(report).to_contain_text("3,100 cents")
+            expect(report).to_contain_text("Showing 1 of 1")
+            expect(report).not_to_contain_text("Paper")
+            self.assertEqual(self.sql(query), expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

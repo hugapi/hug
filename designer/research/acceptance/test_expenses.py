@@ -234,8 +234,13 @@ class Expenses(unittest.TestCase):
                 expect(purpose).to_be_focused()
                 expect(amount).not_to_have_attribute("aria-invalid", "true")
             filing = page.locator('[data-hug-form="categorize"]')
-            for number, value in ((1, "Supplies"), (1, "Travel"), (2, "Meals")):
+            for number, previous, value in (
+                (1, "Unfiled", "Supplies"),
+                (1, "Supplies", "Travel"),
+                (2, "Unfiled", "Meals"),
+            ):
                 filing.locator('[name="expense_id"]').fill(str(number))
+                filing.locator('[name="previous_category"]').select_option(previous)
                 filing.locator('[name="category"]').select_option(value)
                 self.click(page, "Set category")
                 expect(filing).to_contain_text(f"Filed expense {number} under {value}.")

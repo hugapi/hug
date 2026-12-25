@@ -155,7 +155,8 @@ class Converters(unittest.TestCase):
             for key, effect in [
                 ("invalid", "Check"),
                 ("loading", "Waiting"),
-                ("failed", "Try again"),
+                ("busy", "Wait a moment"),
+                ("failed", "Check what happened"),
                 ("denied", "access"),
                 ("empty", "No results"),
                 ("long", "ExampleReference"),
