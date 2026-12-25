@@ -11,15 +11,21 @@ Keep isolated build directories and environments for parallel verification.
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
 | Lead | Release verification | Rebuild the archive with dependency notices, verify installation, browser and platform results |
-| Applications | Durable issue tracker | Rehearse restoring an offline snapshot, preserving history and reconciling access |
-| Review | Exposure changes across versions | Compare real applications against older snapshots with changed access policies |
-| Packaging | Reproducibility | Compare two native wheels from the same source archive in fresh directories |
+| Accessibility | Native control states | Confirm untouched, submitted and reset states on real accessibility trees |
+| Review | Native/Python lifecycle | Independently check resource cleanup, callback lifetime and shutdown |
+| Packaging | Installation cost | Compare clean and repeat offline installs with shipped dependency notices |
 | hug studio team | Separate studio branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
 
 [Offline studio pairing](research/studio-pair.md) and
 [worker migration](research/runtime-upgrade.md) have local evidence.
 The [SQLite trial](benchmarks/storage_http.md) found a read latency
 regression with serialized admission. Retain direct writes.
+
+[Recovery](research/issue-recovery.md), [snapshot comparison](research/legacy-review.md)
+and [wheel reproduction](packaging/reproducibility.md) now have local
+results. The [board rehearsal](research/usability/board-walkthrough.md)
+records how the second, fifth, ninth and tenth changes affect page and
+command output.
 
 ## Ready to assign
 

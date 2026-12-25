@@ -254,5 +254,15 @@ def memory() -> _Database:
 
 
 def sqlite(path: str | Path) -> _Database:
-    """Bind a SQLite file relative to the current working directory, opened lazily."""
+    """Use a local SQLite file, opened lazily relative to the working directory.
+
+    Bind a dataclass to a collection, add snapshots and read newest first.
+
+        posts = hug.store.sqlite("board.sqlite3").collection("posts", Post)
+        posts.add(Post(...))
+        page = posts.recent(cursor=None, limit=20)
+
+    Private fields are stored too. Choose public columns explicitly in
+    hug.table and check permissions in the application's reader and writer.
+    """
     return _SQLite(path)

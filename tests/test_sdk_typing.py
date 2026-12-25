@@ -51,6 +51,16 @@ assert_type(view.filters, tuple[str, ...])
 assert_type(hug.table(recent, filters=["category"]).columns, tuple[str, ...] | None)
 assert_type(hug.docs.build(output="site"), Path)
 
+from dataclasses import dataclass
+
+@dataclass
+class Note:
+    text: str
+
+notes = hug.store.memory().collection("notes", Note)
+assert_type(notes.recent(), hug.Page[Note])
+notes.add("typo")  # type: ignore[arg-type]
+
 hug.File(20)  # type: ignore[call-arg]
 hug.File(max_bytes="20")  # type: ignore[arg-type]
 hug.File(max_bytes=20, accept=5)  # type: ignore[arg-type]
