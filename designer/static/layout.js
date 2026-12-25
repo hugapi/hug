@@ -40,6 +40,25 @@ export function layers(root) {
     node.children.forEach((child, i) => visit(child, key + "." + i, key));
   }
   visit(root, "0", null);
+  // Relationships use the local event binding. Repeated controls can
+  // reference the same Python function without sharing events.
+  const owners = new Map();
+  for (const entry of list.values()) {
+    const { node } = entry;
+    if (node.kind !== "form" || !node.binding) continue;
+    const event = node.binding + ".success";
+    owners.set(event, owners.has(event) ? null : entry);
+  }
+  if (owners.size)
+    for (const reader of list.values()) {
+      if (reader.node.kind !== "table") continue;
+      for (const effect of ["refresh_on", "invalidate_on"]) {
+        const writer = owners.get(get(reader.node, effect));
+        if (!writer) continue;
+        (writer.links ??= new Map()).set(reader.key, effect);
+        (reader.links ??= new Map()).set(writer.key, effect);
+      }
+    }
   return list;
 }
 
@@ -537,33 +556,34 @@ export function inspectPage({
       }
       details.append(button("Component key", changeKey, "secondary", "code"));
     }
-    for (const [key, other] of tree) {
-      const bound = form ? node : other.node;
-      const table = form ? other.node : node;
-      const stale =
-        bound.binding &&
-        get(table, "invalidate_on") === bound.binding + ".success";
-      if (
-        bound.kind === "form" &&
-        bound.binding &&
-        table.kind === "table" &&
-        (stale || get(table, "refresh_on") === bound.binding + ".success")
-      ) {
-        details.append(
-          button(
-            (stale
-              ? form
-                ? "On success, mark stale "
-                : "Marked stale by "
-              : form
-                ? "On success, refresh "
-                : "After success of ") + other.node.target,
-            () => choose(key),
-            "secondary",
-            "right",
-          ),
-        );
-      }
+    const links = tree.get(selection).links;
+    if (links)
+      details.append(
+        el(
+          "p",
+          "note",
+          "A dashed outline means refresh on success. A dotted outline means mark stale.",
+        ),
+      );
+    for (const [key, effect] of links ?? []) {
+      const other = tree.get(key).node;
+      const placement = get(other, "key");
+      const action =
+        effect === "invalidate_on"
+          ? form
+            ? "On success, mark stale "
+            : "Marked stale by "
+          : form
+            ? "On success, refresh "
+            : "After success of ";
+      details.append(
+        button(
+          action + other.target + (placement ? " · " + placement : ""),
+          () => choose(key),
+          "secondary",
+          "right",
+        ),
+      );
     }
     details.append(
       el(

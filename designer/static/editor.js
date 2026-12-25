@@ -1095,17 +1095,23 @@ $("zoom").onchange = (e) => {
 function highlight(reveal) {
   const d = frame.contentDocument;
   if (!d?.body) return;
-  d.querySelectorAll("[data-selected]").forEach((node) =>
-    node.removeAttribute("data-selected"),
-  );
+  for (const node of d.querySelectorAll("[data-selected], [data-effect]")) {
+    node.removeAttribute("data-selected");
+    node.removeAttribute("data-effect");
+  }
   frame.tabIndex = trying ? 0 : -1;
   d.body.classList.toggle("editing", !trying);
   for (const input of d.querySelectorAll("input,textarea,select"))
     input.tabIndex = trying && !input.disabled ? 0 : -1;
   if (trying) return;
-  const node = Array.from(d.querySelectorAll("[data-key]")).find(
-    (n) => n.dataset.key === selection,
-  );
+  const layers = Array.from(d.querySelectorAll("[data-key]"));
+  const node = layers.find((n) => n.dataset.key === selection);
+  const links = tree?.get(selection)?.links;
+  if (links)
+    for (const layer of layers) {
+      const effect = links.get(layer.dataset.key);
+      if (effect) layer.dataset.effect = effect;
+    }
   if (node) {
     node.dataset.selected = "";
     if (reveal) {
@@ -1279,7 +1285,10 @@ function display(nextHtml) {
       .example-scroll :is(th,td) {padding:.45rem .75rem; border-bottom:1px solid #d2e1ef; min-width:8rem;}
       .editing [data-key] { cursor:pointer; border-radius:10px; }
       .editing [data-key]:not([data-hug-node]) * { pointer-events:none }
-      .editing [data-key]:hover:not(:has([data-key]:hover)) { outline:1px dashed #3578ba; outline-offset:5px }
+      .editing [data-key]:hover:not([data-selected],[data-effect],:has([data-key]:hover)) { outline:1px dashed #3578ba; outline-offset:5px }
+      .editing [data-key][data-effect] { outline:2px dashed #176965; outline-offset:4px }
+      .editing [data-key][data-effect=invalidate_on] { outline:3px dotted #935318 }
+      @media(forced-colors:active){ .editing [data-key][data-effect] {outline-color:CanvasText} }
       .editing [data-key][data-selected] { outline:2px solid #146fc2; outline-offset:6px; box-shadow:0 0 0 6px #e2effd }
       .editing .preview-fields>button { pointer-events:auto }
       .editing [data-drop], .editing [data-key].drop {background:#e2effd; --edge: #146fc2}

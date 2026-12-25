@@ -105,3 +105,26 @@ development reload, one real process interruption per run and a simulated
 temporary file. Power loss, concurrent writers outside the editor,
 markers in other directories, deployment servers, other platforms and
 human recovery decisions remain untested here.
+
+## Protocol 19 recovery guide rerun
+
+On 25 December 2026 the disk-backed Linux project reached the grouped
+interruption boundary again. A private development attempt on tmpfs
+missed the window because both files had already landed. That attempt
+does not count as an interrupted transaction.
+
+| Worker | Original 200 | Unavailable 503 | Updated 200 | Mixed |
+| --- | ---: | ---: | ---: | ---: |
+| Board | 45 | 99 | 1 | 0 |
+| Shipping | 14 | 98 | 1 | 0 |
+
+The combined [recovery guide](../../docs/transaction.md) build passed
+246 installed checks in the main Linux run. A separate installation
+passed 142 checks plus 21 guide and picker browser runs across Chromium,
+Firefox and WebKit. The [guide tests](../../tests/test_recovery_guide.py)
+include arbitrary directory names, a draft after a blocked save, refresh
+and retry, keyboard navigation and narrow layouts. Manual recovery still
+requires a trusted comparison.
+
+- hug wheel SHA-256 `ef14ea6f1b58ffbf4db4944a9ac1740be115bc41fa503e2454482e770c974b64`
+- hug designer wheel SHA-256 `3f2161d2947c67fad1dc2a937e477bed15fe32c07aea1b4cc4d10bde8117441a`

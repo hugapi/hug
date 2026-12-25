@@ -1270,6 +1270,49 @@ def shelf(section: str):
         expect(self.preview.locator("form, script, [href]")).to_have_count(0)
         return self.page
 
+    def test_trace_only_the_selected_placement_in_design_mode(self):
+        source = (
+            BOARD[: BOARD.index(b"@hug.page")]
+            + b"""
+@hug.page("/")
+def home():
+    left = hug.form(create_post, key="left")
+    right = hug.form(create_post, key="right")
+    return hug.column(
+        hug.heading("Desks"),
+        hug.row(left, right),
+        hug.table(recent_posts, columns=["text"], key="today", refresh_on=left.success),
+        hug.table(recent_posts, columns=["text"], key="archive", invalidate_on=left.success),
+        hug.table(recent_posts, columns=["text"], key="other", refresh_on=right.success),
+    )
+"""
+        )
+        p = self.open_board(source)
+        linked = self.preview.locator("[data-effect]")
+        p.locator('#tree [data-key="0.1.0"]').click()
+        expect(linked).to_have_count(2)
+        expect(linked.first).to_have_attribute("data-effect", "refresh_on")
+        linked.first.hover()
+        expect(linked.first).to_have_css("outline-color", "rgb(23, 105, 101)")
+        expect(linked.last).to_have_attribute("data-effect", "invalidate_on")
+        self.assertEqual(
+            linked.first.evaluate("e=>getComputedStyle(e).outlineStyle"), "dashed"
+        )
+        self.assertEqual(
+            linked.last.evaluate("e=>getComputedStyle(e).outlineStyle"), "dotted"
+        )
+        p.get_by_role(
+            "button", name="On success, mark stale recent_posts · archive"
+        ).press("Enter")
+        expect(linked).to_have_count(1)
+        expect(linked).to_have_attribute("data-key", "0.1.0")
+        p.locator('#tree [data-key="0.1.1"]').click()
+        expect(linked).to_have_attribute("data-key", "0.4")
+        p.locator("#try").click()
+        expect(linked).to_have_count(0)
+        self.assertEqual(self.source.read_bytes(), source)
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
     def test_invalidation_is_distinct_from_refresh_in_review_and_layers(self):
         source = BOARD.replace(b"refresh_on=", b"invalidate_on=")
         p = self.open_board(source)

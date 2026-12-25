@@ -4,6 +4,20 @@ Choose **Accessibility and behavior** below Layers. It uses the current
 preview, including unsaved changes. If the preview is updating or an edit
 failed, resolve the edit or undo it before opening the review.
 
+## Follow a form submission
+
+In **Design**, select a form in Layers. A solid blue outline marks
+the selection. A dashed outline marks a table that refreshes after a
+successful submission. A dotted outline marks a table that becomes
+stale. Select a table to see its writer. In the inspector, use the
+named connection buttons to travel in either direction. Repeated
+placements show their keys. Two placements of the same Python function
+can have different connections.
+
+**Preview** hides the outlines. No reader runs. Follow the links in
+Python to check access and side effects, and test failed submissions
+in the running application.
+
 ## Find a skipped heading
 
 1. In a copy of [the board](../../examples/board/board.py), add
