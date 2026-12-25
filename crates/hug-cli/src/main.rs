@@ -18,6 +18,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   check      Check a Python file for interface mistakes (--strict, --json)
   inspect    Read a signature without importing the project (--json)
   docs       Print a function reference as Markdown
+  test       Run only examples written in the selected function's docstring
   run        Run a command with positional arguments and named options
   ui         Open a local form (--no-open to print the URL only)
 
@@ -124,7 +125,7 @@ fn dispatch() -> Result<u8, String> {
             return Ok(0);
         }
         "check" | "list" => return static_tools::run(&action, args),
-        "inspect" | "docs" | "run" | "ui" | "serve" => {}
+        "inspect" | "docs" | "run" | "ui" | "serve" | "test" => {}
         _ => return Err(format!("Unknown command {action:?}. Try hug --help.")),
     }
     let no_open = action == "ui" && args.next_if(|a| a == "--no-open").is_some();
@@ -147,7 +148,7 @@ fn dispatch() -> Result<u8, String> {
     }
     let s = match action.as_str() {
         "ui" => pick(&root, &target)?,
-        "docs" | "serve" => source::resolve(&root, &target)?,
+        "docs" | "serve" | "test" => source::resolve(&root, &target)?,
         _ => source::resolve_local(&root, &target)?,
     };
     let label = location(&root, &s);

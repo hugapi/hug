@@ -73,6 +73,35 @@ def _fields(signature):
         )
 
 
+def _examples(target, function, name):
+    # Only explicit examples are permission to execute tests. A finder that
+    # walks the module would also execute unrelated docstrings.
+    import doctest
+
+    runner = doctest.DocTestRunner()
+    try:
+        test = doctest.DocTestParser().get_doctest(
+            inspect.getdoc(function) or "",
+            vars(target),
+            name,
+            target.__file__,
+            None,
+        )
+    except ValueError as exc:
+        print(f"{name}: {exc}", file=sys.stderr)
+        return 2
+    results = runner.run(test, out=sys.stderr.write)
+    if not results.attempted:
+        print(
+            f"{name}: no runnable examples. Add a >>> call and its expected "
+            "output to the function docstring.",
+            file=sys.stderr,
+        )
+        return 2
+    print(f"{name}: {results.attempted} examples, {results.failed} failed")
+    return int(bool(results.failed))
+
+
 def main():
     version, action, filename, name, *args = sys.argv[1:]
     if _native.version() != version:
@@ -84,8 +113,12 @@ def main():
     function = getattr(target, name)
     if getattr(inspect.unwrap(function), "__module__", None) != target.__name__:
         sys.exit(f"{name} no longer matches its declaration in {filename}")
-    if action in ("ui", "serve") and name not in getattr(target, "__all__", [name]):
+    if action in ("ui", "serve", "test") and name not in getattr(
+        target, "__all__", [name]
+    ):
         sys.exit(f"{name} is not exported by {filename}")
+    if action == "test":
+        return _examples(target, function, name)
     try:
         signature = inspect.signature(function, eval_str=True)
         fields = list(_fields(signature))

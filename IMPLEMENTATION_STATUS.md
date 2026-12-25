@@ -128,3 +128,12 @@ All gates are open. No deferrals have been approved.
 - Remaining work includes output schemas, per-registration selection,
   aliases, authorized rows and tests for authored apps. Re-measure cold
   start after integration. Earlier timings predate result compilation.
+
+### Explicit examples
+
+- M3/7/306. tests/test_examples.py passed against the installed Linux wheel.
+  The selected docstring runs both shipping examples, reports a deliberate
+  failure and avoids invoking siblings or a function with all defaults.
+  Authorized interface fixtures are separate work under HOPE 320.
+- Windows passed the [bounded-drain rerun](https://github.com/hugapi/hug/actions/runs/51737587856)
+  alongside native and Linux. macOS was still queued at this check.

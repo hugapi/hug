@@ -88,3 +88,18 @@ of generated results, including nested dictionary keys. Declaring a base
 dataclass also keeps additional subclass fields out. Public names such
 as `salary` on the declared class **are included**. Choose the return
 shape carefully. Filtering fields does not decide who can see a record.
+
+## Put a test in the docstring
+
+Add these lines after a blank line inside the original shipping docstring.
+
+```pycon
+>>> calculate_shipping(10)
+12.5
+>>> calculate_shipping(10, international=True)
+45.0
+```
+
+Run `hug test calculate_shipping` on trusted files. It imports the module
+and executes only examples in the selected function's docstring. Exit codes
+are 0 for passing examples, 1 for failures and 2 for no runnable examples.
