@@ -145,3 +145,42 @@ Uvicorn and three for Hug. Every recovery check passed. This short check
 on a shared machine diagnoses the driver issue. Use fresh full runs for
 performance comparisons. The separate [shipping benchmark](http.md)
 already launched Uvicorn with an explicit TCP host and port.
+
+## Paired TCP run on 25 December 2026
+
+The [complete report](results/linux-board-16b6b45a.json.gz) uses the
+corrected driver from `19a8c99f` and the same Linux protocol 12 wheel
+from `16b6b45a` as the discarded run. The decompressed JSON SHA-256 is
+`197afa394d27699da0340e4325254ab48eb7fbcb01c8eeb260eb9bc1799686e8`.
+The report includes source, distribution, adapter and database digests.
+
+The shared Ryzen AI Max+ 395 workstation ran CPython 3.12.16 with
+SQLite 3.54.1. The client used CPUs 6 and 7, both server trees used
+CPU 4 in turn and development work continued on other cores. We offered
+200 requests per second over eight connections. Each server had a
+10-second warmup and a 60-second measurement per pair. The first of five
+pairs started with Hug. Server order alternated thereafter.
+
+| Fixed phases | Hug | FastAPI on Uvicorn |
+| --- | ---: | ---: |
+| Verified responses out of 60,000 | 59,999 | 60,000 |
+| Client tickets dropped before dispatch | 1 | 0 |
+| Median body latency, ms | 0.871 | 1.217 |
+| p95 body latency, ms | 8.092 | 9.077 |
+| p99 body latency, ms | 12.498 | 13.788 |
+| p99 client dispatch delay, ms | 10.815 | 11.252 |
+| Server CPU ms per success | 0.635 | 0.906 |
+| Peak sampled server tree RSS, MiB | 26.20 | 49.59 |
+
+Counts are sums. The other entries are medians of the five run-level
+statistics. Individual p50 values ranged from 0.815 to 0.937 ms for Hug
+and 1.113 to 1.233 ms for Uvicorn. All dispatched requests verified,
+including warmups. One additional Hug ticket was missed in warmup.
+All recovery probes passed. The first page took 2,031 body bytes for
+Hug and 1,931 for Uvicorn due to timestamp spelling.
+
+Client dispatch delay is substantial in the tail. Percentiles cannot
+be subtracted to infer server time. Both stacks delivered about 200
+successful reads per second. This offered rate does not measure capacity.
+Repeat with isolated client resources and current release artifacts
+before making broader latency or throughput claims.

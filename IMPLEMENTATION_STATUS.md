@@ -793,3 +793,12 @@ Linux local wheel upgrades from protocol 6 to 13 passed on CPython
 3.11.15, 3.12.16, 3.13.18, 3.14.10 and 3.15.2. Hosted Windows on
 c94d690d reported a denied test file replacement. The fixture now
 retries transient Windows denials for up to 300 ms of added delay.
+
+### SQLite comparison correction (HOPE 315)
+
+The inherited descriptor in the original board driver changed asyncio
+socket behavior. Discard that comparison. The [replacement and raw
+samples](benchmarks/board.md) cover five alternating pairs on the
+protocol 12 development build. All dispatched pages verified. One
+scheduled Hug ticket in measurement and one in warmup never dispatched.
+This evidence is limited to paginated reads at the offered rate.
