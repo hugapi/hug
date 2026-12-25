@@ -95,21 +95,26 @@ The Python diff and preview show the actual text, so keep secrets out of
 these inputs. See [hug's input rules](../../docs/section-arguments.md)
 and the [installed tests](../tests/test_site_runtime.py).
 
-## Reuse an inventory table
+## Reuse a workshop schedule
 
-Open the full [library module](../../research/table-sections.md) or its project.
-In **Reusable sections**, choose `inventory`. Check the reader's location,
-the visible columns, the table key and any filter names. A reader that
-requires `_actor` appears only on a page with a verified provider. A reader
-that receives no account could show the same rows to everyone on that page.
-Review the Python that chooses the rows before running the app.
+Copy [the print studio](../examples/studio/app.py) to its own directory
+and run `hug design app.py`. Open **welcome**. Select **This week at the
+press**. Check the reader's location, visible columns, table key and
+process filter in Properties. Choose **Edit this use**, enter a new title
+and review the Python diff. Check that only one call changes. Save and
+open **studio**. Its schedule should still say **When the presses are in use**.
 
-Choose a row or column, enter a title and review the Python diff.
-The preview shows the structure without calling the reader. Save, reopen
-the page and select the shared table in Layers. **Edit this use** changes
-only the title at that call. A fixed heading has no title input.
-Change the reader and columns in Python. Check the allowed, denied and
-empty results in a trusted app.
+To try inserting the helper, start with another copy and remove just
+the `schedule(title="When the presses are in use"),` line in Python.
+Open **studio** again and select its outer column. Under **Reusable
+sections**, choose **schedule**, give this placement a title and review
+the call before saving. Use **Run locally** in a trusted copy to check
+the filter. Screen printing should return only Botanical posters.
+
+For a [protected inventory](../../research/table-sections.md), a reader
+requiring `_actor` appears only on a page with a verified provider.
+A reader that receives no account could show the same rows to everyone
+on that page. Review the Python that chooses the rows before running.
 
 Each helper can appear once per page. Its definition must return a column
 with one heading followed by one explicitly keyed table. Use a distinct
@@ -186,8 +191,9 @@ or Command+D) places the copy after the original. These commands
 use the layer address in this tab. They leave the system clipboard
 alone. Changing pages or reloading the source clears the address.
 
-Review every paste. A copy of a section shares its definition but
-keeps its own arguments. Copy a connected table together with its
+Review every paste. A copy of a display-only section shares its definition
+and keeps its own arguments. For a shared table or form, insert the helper
+once on each page through **Reusable sections**. Copy a connected table together with its
 writer. In the [two-desk example](../../docs/copy-component.md) the
 second table refreshes after `editor_copy.success`. It can read the
 same data and perform additional work. Placement keys separate

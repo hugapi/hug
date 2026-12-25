@@ -283,11 +283,12 @@ installed `hug-designer` and the Python module `hug_designer`. Package
 installers treat these as separate distributions. Stop old processes,
 keep your project files and install the matching hug and hug-studio
 wheels together. For an in-place replacement on the same development
-version, remove the old editor first, then explicitly replace hug too.
+version, run these commands from the checkout root to remove the old
+editor and explicitly replace hug.
 
 ```sh
 python -m pip uninstall hug-designer
-python -m pip install --no-index --find-links wheelhouse --pre --force-reinstall "hug[studio]"
+python -m pip install --no-index --find-links designer/wheelhouse --pre --force-reinstall "hug[studio]"
 python -m pip check
 hug design --no-open
 ```
@@ -304,11 +305,12 @@ directory and a new ZIP path outside the checkout. The following command
 runs both native programs in a disposable environment.
 
 ```sh
-python -IB designer/tools/walkthrough.py "$WHEELS" "$RUN/try-designer.zip"
+python -IB designer/tools/walkthrough.py "$WHEELS" "$RUN/try-studio.zip"
 ```
 
-The [builder](walkthrough.py) verifies the copied wheel bytes against the
-checkout, installs offline and asks the editor to inspect shipping,
+The [builder](walkthrough.py) checks wheel records, metadata, native
+platforms and selected files including the launcher and license. It cannot
+establish binary provenance. It installs offline and asks the editor to inspect shipping,
 the post board and both [studio pages](../examples/studio/app.py)
 without importing the examples. It checks that project
 files stay unchanged. It writes only the wheels, their SHA-256 sums,

@@ -14,6 +14,48 @@ from test_runtime import HUG, RUNTIME, SUFFIX, server
 
 
 class Studio(unittest.TestCase):
+    def test_restore_schedule_from_the_palette(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        source = (
+            Path(__file__).resolve().parents[1] / "examples/studio/app.py"
+        ).read_bytes()
+        line = b'        schedule(title="When the presses are in use"),\n'
+        app = root / "app.py"
+        before = source.replace(line, b"")
+        self.assertNotEqual(before, source)
+        app.write_bytes(before)
+        pw = self.enterContext(sync_playwright())
+        browser = getattr(pw, os.getenv("GUIBUILDER_BROWSER", "chromium")).launch()
+        self.addCleanup(browser.close)
+        with (
+            server(
+                root, HUG, "design", "app.py", "--no-open", python=sys.executable
+            ) as url,
+            browser.new_page() as p,
+        ):
+            p.set_default_timeout(5000)
+            p.goto(url.geturl())
+            panel = p.get_by_role("dialog")
+            panel.get_by_role("button", name=re.compile(r"^studio\b")).press("Enter")
+            p.locator('#tree [data-key="0"]').press("Enter")
+            p.get_by_role("button", name="Add section · schedule").press("Enter")
+            panel.get_by_label("title · Heading").fill("Press hours")
+            panel.get_by_role("button", name="Review insertion").press("Enter")
+            expect(panel.locator("pre")).to_contain_text(
+                'schedule(title="Press hours")'
+            )
+            self.assertEqual(app.read_bytes(), before)
+            panel.get_by_role("checkbox").check()
+            panel.get_by_role("button", name="Save page change").press("Enter")
+            expect(panel).to_be_hidden()
+            expect(
+                p.frame_locator("#preview").get_by_text("Press hours", exact=True)
+            ).to_be_visible()
+            self.assertEqual(
+                app.read_bytes().count(b'schedule(title="Press hours")'), 1
+            )
+            self.assertIn(b'schedule(title="This week at the press")', app.read_bytes())
+
     def test_each_page_keeps_its_own_words(self):
         kit = os.getenv("HUG_DESIGNER_WALKTHROUGH")
         if kit:

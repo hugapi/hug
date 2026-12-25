@@ -47,10 +47,9 @@ def create_post(
     posts.add(Post(email, text, datetime.now(UTC)))
 
 
-def recent_posts(cursor: str | None = None, limit: int = 20):
+def recent_posts(cursor: str | None = None, limit: int = 20) -> hug.Page[Post]:
     """Read public messages, newest first."""
-    page = posts.recent(cursor=cursor, limit=limit)
-    return hug.Page(page.items, next_cursor=page.next_cursor)
+    return posts.recent(cursor=cursor, limit=limit)
 ```
 
 `create_post` validates its inputs through hug and writes a row.
@@ -75,8 +74,11 @@ The insert buttons work from the keyboard. The preview uses no live rows.
    **Share a post**. Under **Clear on success**, check only `text`. Set
    **Focus on success** to `text`. This lets a sender reuse the address.
 3. Replace the component search with `recent_posts`. Choose its **Table**
-   entry. Enter `created, text` under **Public columns** and choose
-   **Add table**. Keep **Rows per page** at 20.
+   entry. Under **Declared field**, choose `created` and press **Add column**.
+   Repeat with `text`. Check **Public columns** reads `created, text`.
+   Choose **Add table**. Keep **Rows per page** at 20. The choices come
+   from the annotated row type. The editor never calls the reader to
+   discover columns. You can also type public column names directly.
 4. Set **Refresh after** to `create_post_form.success`. The form's local
    name is `create_post_form`. A successful write should refresh the reader.
    For posts by other people, set **Refresh interval in seconds** to `30`.

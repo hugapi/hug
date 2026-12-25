@@ -6,10 +6,16 @@ relationships between a form and its readers. hug studio is an optional
 local editor under development. See [what works](IMPLEMENTATION_STATUS.md)
 and [known limitations](BACKLOG.md) before using it on a project.
 
-With a trusted local wheelhouse containing both matching development
-wheels, use `python -m pip install --no-index --find-links wheelhouse --pre "hug[studio]"`.
-Run `hug design` from the project directory. The [installation guide](tools/README.md)
-covers isolated environments, removal and earlier development names.
+From the checkout root, use a fresh virtual environment and a trusted
+`designer/wheelhouse` containing both matching development wheels.
+
+```sh
+python -m pip install --no-index --find-links designer/wheelhouse --pre "hug[studio]"
+```
+
+Run `hug design` from the project directory. Already have a development
+build? Follow the [replacement instructions](tools/README.md#moving-from-the-earlier-editor-name).
+Some older wheels have the same version number and lack the studio extra.
 
 For help while editing, open **Using hug studio** under Layers.
 The guide works offline. Open **Keyboard shortcuts** beside it to find
@@ -76,7 +82,7 @@ label = "Package weight (kg)"
 
 Stop the editor. In this **trusted copy** run `hug ui calculate_shipping`.
 This imports Python. Enter 10 and leave International unchecked. **Get
-quote** should return 12.5. Stop it and reopen the designer. Select the
+quote** should return 12.5. Stop it and reopen hug studio. Select the
 first layer, restore inferred properties, and review the diff. Saving
 removes these settings. A companion can hold other functions, so review
 the scope before deleting any file by hand.
@@ -121,8 +127,9 @@ hug design board.py:home
 Select the form. Use [Success settings](docs/layout.md#reset-a-shared-kiosk-after-each-post)
 to choose which fields clear and where focus returns. Follow the link
 to the table. [Table options](docs/table.md) lets you reorder columns,
-change the page size and adjust automatic refresh. Use [Table filters](docs/filters.md) to
-let visitors choose a category. In **Preview**, choose **Sample rows** to
+change the page size and adjust automatic refresh. To let visitors choose a category,
+switch to the [two-book filter example](docs/filters.md). The board reader
+has no category input. On the board, choose **Preview** and **Sample rows** to
 check the column headings with fictional data. For two independent tables,
 try the [notebook exercise](docs/repeat.md). The layout is a sketch. It has no live rows,
 session or working submission. Choose **Edit layout** to change the
