@@ -2,13 +2,17 @@
 
 use rustix::{
     fs::{open, statat, unlinkat, AtFlags, FileType, Mode, OFlags, Stat},
+    net::{self, AddressFamily, SocketAddrUnix, SocketType},
     process::geteuid,
 };
 use std::{
     ffi::OsString,
     fs::File,
     io,
-    os::unix::{fs::MetadataExt, net::UnixListener as Listener},
+    os::{
+        fd::OwnedFd,
+        unix::{fs::MetadataExt, net::UnixListener as Listener},
+    },
     path::Path,
 };
 
@@ -36,7 +40,42 @@ impl Drop for Guard {
     }
 }
 
-pub(crate) fn bind(path: &Path) -> io::Result<(Listener, Guard)> {
+// A bound path excludes other workers without accepting writes while Python
+// imports modules or enters lifespans. Only startup can promote it to a listener.
+pub(crate) struct Reserved(OwnedFd);
+
+impl Reserved {
+    pub(super) fn listen(self) -> io::Result<tokio::net::UnixListener> {
+        net::listen(&self.0, 128)?;
+        let listener = Listener::from(self.0);
+        listener.set_nonblocking(true)?;
+        tokio::net::UnixListener::from_std(listener)
+    }
+}
+
+fn reserve(path: &Path) -> io::Result<Reserved> {
+    // Require space for the terminator expected by ordinary Unix clients.
+    std::os::unix::net::SocketAddr::from_pathname(path)?;
+    let address = SocketAddrUnix::new(path)?;
+    #[cfg(not(any(target_vendor = "apple", target_os = "aix", target_os = "haiku")))]
+    let fd = net::socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        net::SocketFlags::CLOEXEC,
+        None,
+    )?;
+    // Reserve before importing application code or starting worker threads.
+    #[cfg(any(target_vendor = "apple", target_os = "aix", target_os = "haiku"))]
+    let fd = {
+        let fd = net::socket(AddressFamily::UNIX, SocketType::STREAM, None)?;
+        rustix::io::fcntl_setfd(&fd, rustix::io::FdFlags::CLOEXEC)?;
+        fd
+    };
+    net::bind(&fd, &address)?;
+    Ok(Reserved(fd))
+}
+
+pub(crate) fn bind(path: &Path) -> io::Result<(Reserved, Guard)> {
     let invalid = || {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -65,7 +104,7 @@ pub(crate) fn bind(path: &Path) -> io::Result<(Listener, Guard)> {
     }
     // bind itself refuses occupied names, including stale sockets and dangling
     // symlinks. Do not implement a separate existence check or pre-bind unlink.
-    let listener = Listener::bind(path)?;
+    let socket = reserve(path)?;
     #[cfg(target_os = "linux")]
     let pin = File::from(rustix::fs::openat(
         &directory,
@@ -87,8 +126,7 @@ pub(crate) fn bind(path: &Path) -> io::Result<(Listener, Guard)> {
         #[cfg(target_os = "linux")]
         _pin: pin,
     };
-    listener.set_nonblocking(true)?;
-    Ok((listener, guard))
+    Ok((socket, guard))
 }
 
 #[cfg(test)]
@@ -123,8 +161,13 @@ mod tests {
     async fn accepts_connections_and_cleans_up_on_drop() {
         let dir = Private::new();
         let path = dir.0.join("app.sock");
-        let (listener, guard) = bind(&path).unwrap();
-        let listener = tokio::net::UnixListener::from_std(listener).unwrap();
+        let (reserved, guard) = bind(&path).unwrap();
+        assert!(rustix::io::fcntl_getfd(&reserved.0)
+            .unwrap()
+            .contains(rustix::io::FdFlags::CLOEXEC));
+        assert!(bind(&path).is_err());
+        assert!(tokio::net::UnixStream::connect(&path).await.is_err());
+        let listener = reserved.listen().unwrap();
         let _client = tokio::net::UnixStream::connect(&path).await.unwrap();
         listener.accept().await.unwrap();
         drop(listener);

@@ -7,7 +7,7 @@ pub(crate) fn start(
     routes: Vec<(String, String, App)>,
     assets: Vec<(String, PathBuf)>,
     authority: String,
-    listener: std::os::unix::net::UnixListener,
+    reserved: super::socket::Reserved,
 ) -> io::Result<()> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -18,7 +18,7 @@ pub(crate) fn start(
             let shutdown = cancel::Flag::default();
             let origin = Origin::https(authority.clone());
             let router = build_router(routes, false, assets, origin, 0, false, shutdown.clone())?;
-            let listener = tokio::net::UnixListener::from_std(listener)?;
+            let listener = reserved.listen()?;
             println!("Ready for https://{authority}");
             io::stdout().flush()?;
             axum::serve(listener, router)

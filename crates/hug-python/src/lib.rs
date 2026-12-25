@@ -201,7 +201,7 @@ type Route = (
 #[pyclass]
 struct Upstream {
     #[cfg(unix)]
-    endpoint: Option<(String, std::os::unix::net::UnixListener)>,
+    endpoint: Option<(String, web::socket::Reserved)>,
     #[cfg(unix)]
     _guard: web::socket::Guard,
 }
@@ -209,9 +209,9 @@ struct Upstream {
 #[cfg(unix)]
 #[pyfunction]
 fn reserve(authority: String, path: std::path::PathBuf) -> PyResult<Upstream> {
-    let (listener, guard) = web::socket::bind(&path)?;
+    let (reserved, guard) = web::socket::bind(&path)?;
     Ok(Upstream {
-        endpoint: Some((authority, listener)),
+        endpoint: Some((authority, reserved)),
         _guard: guard,
     })
 }
@@ -243,12 +243,12 @@ fn dev(
     if let Some(mut upstream) = proxy {
         #[cfg(unix)]
         {
-            let (authority, listener) = upstream
+            let (authority, reserved) = upstream
                 .endpoint
                 .take()
                 .ok_or_else(|| PyValueError::new_err("Worker socket already consumed."))?;
             drop(upstream);
-            return Ok(py.detach(move || web::start(routes, assets, authority, listener))?);
+            return Ok(py.detach(move || web::start(routes, assets, authority, reserved))?);
         }
         #[cfg(not(unix))]
         {

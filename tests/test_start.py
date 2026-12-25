@@ -162,6 +162,43 @@ class Start(unittest.TestCase):
         self.assertEqual(self.fetch("/timer", form, Cookie=session)[0], 403)
         self.assertEqual(self.events.read_text().splitlines()[-1], "start")
 
+    def test_reservation_refuses_requests_until_lifespans_are_ready(self):
+        # A proxy may already be running during a restart. A completed connect
+        # would let it enqueue a write, even after its caller has disconnected.
+        (self.root / "app.py").write_text(
+            APP
+            + """
+import socket
+
+def check_reservation():
+    if not Path("a.sock").is_socket():
+        record("missing")
+        return
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(2)
+        try:
+            client.connect("a.sock")
+        except ConnectionRefusedError:
+            record("reserved")
+        else:
+            record("listening")
+
+check_reservation()
+
+@hug.lifespan
+def startup():
+    check_reservation()
+    yield
+"""
+        )
+        child = self.start()
+        self.assertEqual(
+            self.events.read_text().splitlines(), ["reserved", "start", "reserved"]
+        )
+        self.assertEqual(self.fetch("/seconds?minutes=2"), (200, None, "120"))
+        self.stop(child)
+        self.assertEqual(self.events.read_text().splitlines()[-2:], ["called", "stop"])
+
     def test_occupied_path_prevents_startup_and_preserves_file(self):
         self.sock.write_text("keep")
         p = subprocess.run(
@@ -182,6 +219,11 @@ class Start(unittest.TestCase):
     def test_private_worker_hides_failures_and_releases_reservation(self):
         for source in (
             'raise ValueError("private-detail")',
+            'import asyncio; raise asyncio.CancelledError("private-detail")',
+            "import asyncio\n"
+            + APP.replace(
+                'record("start")', 'raise asyncio.CancelledError("private-detail")'
+            ),
             APP.replace('record("start")', 'raise RuntimeError("private-detail")'),
         ):
             (self.root / "app.py").write_text(source)
@@ -202,6 +244,21 @@ class Start(unittest.TestCase):
             APP.replace('record("stop")', 'raise RuntimeError("private-detail")')
         )
         self.stop(self.start(expected=1), expected=1)
+
+    def test_interrupted_import_releases_the_socket_without_logging_details(self):
+        (self.root / "app.py").write_text('raise KeyboardInterrupt("private-detail")')
+        result = subprocess.run(
+            self.command(),
+            cwd=self.root,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 130, result)
+        self.assertNotIn("private-detail", result.stderr)
+        self.assertFalse(self.sock.exists())
 
     def test_disconnected_write_drains_before_resource_cleanup(self):
         (self.root / "app.py").write_text(

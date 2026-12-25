@@ -43,9 +43,17 @@ run_dir=$(cd "$run_dir" && pwd -P)
 hug start examples/timer/timer.py --origin https://localhost:8443 --socket "$run_dir/app.sock"
 ```
 
-The command starts the worker only. It reserves the socket before
-importing the app or entering [lifespans](lifespan.md). Always release resources in
-`finally`. Wait for the ready message. The worker serves every registered
+The command starts the worker only. It reserves the socket path before
+importing the app or entering [lifespans](lifespan.md). The socket refuses
+connections until setup succeeds and the router is built. This prevents a
+running proxy from queuing a write during startup. Wait for the ready
+message before routing traffic. Always release resources in `finally`.
+
+A SIGTERM during import or lifespan setup can interrupt startup before
+the worker installs its graceful shutdown handlers. Treat this like a
+crash. Cleanup may be incomplete and the reserved path may remain.
+
+The worker serves every registered
 web route and asset mount with reload disabled. Cover *all* paths with the proxy
 access policy. A separate UI registration does not inherit a JSON route's
 permissions. Review form defaults for sensitive values.
@@ -70,8 +78,9 @@ permissions. Review form defaults for sensitive values.
 - Use one worker. Sessions are held in memory. Reload a form after a
   restart. Persist important writes independently and verify them before
   retrying after a lost response. Restrict log access, including proxy
-  logs and Python output. A blocked callback or slow
-  request body may delay graceful shutdown. Wait for process exit before
+  logs and Python output. A blocked callback, incomplete request or
+  stalled response reader may delay graceful shutdown. Set proxy
+  timeouts in both directions. Wait for process exit before
   starting a replacement. Socket disappearance alone is insufficient.
 
 This exercise has no provider account, public service or deployment timing.

@@ -344,7 +344,10 @@ def main():
     if proxy is not None:
         try:
             return _application(filename, name, action, args, profile, proxy)
-        except (Exception, SystemExit):  # noqa: BLE001 - hide application details at the process boundary
+        except KeyboardInterrupt:
+            # Ctrl+C before the server takes over is an operator interruption.
+            return 130
+        except BaseException:  # noqa: BLE001 - also hide CancelledError and SystemExit at this process boundary
             print(
                 "Private worker failed. Check imports, registrations and lifespan hooks locally with hug dev.",
                 file=sys.stderr,

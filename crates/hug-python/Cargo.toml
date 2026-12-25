@@ -26,7 +26,7 @@ test = false
 doctest = false
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["fs", "process"] }
+rustix = { version = "1", features = ["fs", "net", "process"] }
 hug-reload = { path = "../hug-reload" }
 
 [dev-dependencies]
