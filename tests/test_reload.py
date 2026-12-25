@@ -43,7 +43,7 @@ def write():
 """
 
 
-class ReloadTests(unittest.TestCase):
+class ReloadSession(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(prefix="hug dev ")
         self.addCleanup(folder.cleanup)
@@ -53,6 +53,8 @@ class ReloadTests(unittest.TestCase):
         self.err = self.root / "err"
         self.events = self.root / "events"
         self.save(APP.replace("N", "1"))
+
+    def launch(self):
         with self.out.open("wb") as out, self.err.open("wb") as err:
             self.child = subprocess.Popen(
                 [HUG, "dev", "app.py"],
@@ -65,6 +67,8 @@ class ReloadTests(unittest.TestCase):
                 else 0,
             )
         self.addCleanup(self.stop)
+
+    def connect(self):
         self.wait_for(lambda: self.out.read_text().startswith("http://127.0.0.1:"))
         self.host = urlsplit(self.out.read_text().splitlines()[0]).netloc
         self.assertEqual(self.request(), (200, b"1"))
@@ -142,6 +146,68 @@ class ReloadTests(unittest.TestCase):
         if os.name == "nt":
             return result is None
         return result is not None and result[0] == 503 and b"did not run" in result[1]
+
+
+class PendingSaveTests(ReloadSession):
+    def test_pending_save_blocks_first_import_until_recovery(self):
+        marker = self.root / (".guibuilder-" + "a" * 32 + ".recovery")
+        marker.mkdir()
+        self.launch()
+        self.wait_for(lambda: "Pending GuiBuilder save" in self.err.read_text())
+        self.assertIn(marker.name, self.err.read_text())
+        self.assertFalse(self.events.exists())
+        self.assertFalse(self.out.read_bytes())
+        marker.rmdir()
+        self.connect()
+        self.assertEqual(self.events.read_text().splitlines(), ["start 1"])
+
+
+class ReloadTests(ReloadSession):
+    def setUp(self):
+        super().setUp()
+        self.launch()
+        self.connect()
+
+    def test_grouped_save_defers_reload_without_importing_partial_changes(self):
+        marker = self.root / (".guibuilder-" + "ab34" * 8 + ".recovery")
+        marker.mkdir()
+        self.save(APP.replace("N", "2"))
+        self.wait_for(lambda: "Pending GuiBuilder save" in self.err.read_text())
+        self.assertTrue(self.unavailable(write=True))
+        self.save(APP.replace("N", "3"))
+        # A staged edit cannot wake a worker while recovery is pending.
+        time.sleep(0.65)
+        self.assertTrue(self.unavailable())
+        self.assertEqual(self.err.read_text().count("Pending GuiBuilder save"), 1)
+        marker.rmdir()
+        self.wait_for(lambda: self.request() == (200, b"3"))
+        self.assertEqual(
+            self.events.read_text().splitlines(), ["start 1", "stop 1", "start 3"]
+        )
+
+    def test_only_exact_recovery_directories_hold_reload(self):
+        for name in ("a" * 31, "g" * 32, "a" * 33):
+            (self.root / f".guibuilder-{name}.recovery").mkdir()
+        (self.root / (".guibuilder-" + "a" * 32 + ".recovery")).touch()
+        self.save(APP.replace("N", "2"))
+        self.wait_for(lambda: self.request() == (200, b"2"))
+
+    @unittest.skipIf(os.name == "nt", "Unix listener handoff")
+    def test_save_started_during_import_prevents_handoff(self):
+        self.save(
+            APP.replace("N", "2")
+            + '\nwhile not Path("continue").exists(): time.sleep(0.01)\n'
+        )
+        self.wait_for(lambda: "start 2" in self.events.read_text())
+        marker = self.root / (".guibuilder-" + "F" * 32 + ".recovery")
+        marker.mkdir()
+        (self.root / "continue").touch()
+        self.wait_for(lambda: "Pending GuiBuilder save" in self.err.read_text())
+        self.assertEqual(len(self.out.read_text().splitlines()), 1)
+        self.assertTrue(self.unavailable())
+        self.save(APP.replace("N", "3"))
+        marker.rmdir()
+        self.wait_for(lambda: self.request() == (200, b"3"))
 
     @unittest.skipIf(os.name == "nt", "Unix listener handoff")
     def test_no_replay_during_import_or_failed_startup(self):

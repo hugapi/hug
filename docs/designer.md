@@ -41,6 +41,26 @@ hug inspect calculate_shipping --presentation
 hug ui --preview calculate_shipping
 ```
 
+## Save several files together
+
+Stop the running app before saving or recovering a group of files.
+Wait for shutdown, review the completed changes, then start the trusted
+app again. Editors that manage a worker must also follow this sequence
+for grouped undo and redo. If shutdown fails, resolve it before writing.
+
+As an extra precaution, `hug dev app.py` checks beside `app.py` for a
+directory named `.guibuilder-<32 hexadecimal digits>.recovery` before
+starting a worker, including on reload. On Unix it checks again before
+the worker accepts requests. While a save is pending, wait for it to
+finish. If the save was interrupted, stop Hug and review the affected
+files with GuiBuilder's recovery instructions. Keep the recovery data
+until you have verified your changes. Hug never reads its contents or
+replays a save.
+
+The check takes no lock. A save can begin during Python import, and an
+already running handler can still read files directly. Stopping the app
+first closes those gaps. Other tools and commands can still import code.
+
 ## Launcher contract for editor developers
 
 Hug starts the selected interpreter in isolated mode. It hands off the
@@ -109,7 +129,11 @@ is unknown or private.
 
 The spans describe UTF-8 byte ranges in that exact source revision.
 A named control has separate spans for its definition and reference.
-Treat opaque code as a boundary. Keep behavior, bindings and access
+Treat opaque code as a boundary. For presentation changes keep behavior, bindings and access
 rules read-only. For an explicitly selected layout, show the exact
 Python diff, require an explicit save and reject concurrent changes.
 Reparse after every change. Ordinary function settings belong in TOML.
+
+[Application authoring](application-authoring.md) uses separate, explicit
+operations to create pages and change behavior. Keep a preview inert even
+when the editor can propose changes to the underlying Python.
