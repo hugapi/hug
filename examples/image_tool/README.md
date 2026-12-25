@@ -30,6 +30,24 @@ their original dimensions. The [display settings](file.hug.toml)
 keep the thumbnail aligned on narrow screens. Tab to the result to scroll
 horizontally.
 
+## Choose a PNG in the browser
+
+Run `hug ui upload_thumbnail`. Choose a small, non-sensitive PNG, then
+press **Send PNG and convert**. Selecting a file alone does not send it.
+Submission sends the entire file, embedded metadata and filename to the
+local worker. Hug ignores the filename and passes the bytes to the
+[adapter](app.py). The example saves nothing to disk.
+
+The picker suggests PNG images. The converter checks the actual data
+and accepts a single still PNG up to 24,000 bytes and one megapixel.
+If you get a correction, choose the file again before submitting.
+
+The browser sends the original bytes in a multipart form. The adapter
+encodes them for the existing Python converter. Both 24,000-byte sample
+images in the installed tests fit within the 65,536-byte request limit.
+For a command-line tool, keep using `png_to_text`. The file picker is
+available only on a standalone `hug ui` function.
+
 ## Correct a pasted image in the browser
 
 Run `hug ui thumbnail` and paste the sample string above into **PNG data**.

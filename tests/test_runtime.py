@@ -22,7 +22,7 @@ FIXTURE = Path(__file__).resolve().parents[1] / "examples/shipping/file.py"
 
 
 @contextmanager
-def server(root, target, *, api=False, dev=False):
+def server(root, target, *, api=False, dev=False, stderr_path=None):
     command = (
         [HUG, "dev", target]
         if dev
@@ -33,7 +33,7 @@ def server(root, target, *, api=False, dev=False):
     # outside the watched application and read via independent file handles.
     with tempfile.TemporaryDirectory() as logs:
         output = Path(logs) / "stdout"
-        errors = Path(logs) / "stderr"
+        errors = stderr_path or Path(logs) / "stderr"
         with output.open("wb") as out, errors.open("wb") as err:
             child = subprocess.Popen(
                 command,
