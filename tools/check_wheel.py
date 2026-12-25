@@ -42,6 +42,56 @@ def macos_platform(platform: str, extension: Path, executable: Path) -> str:
     return f"{tag[1]}_{arch}"
 
 
+def verify_native_tags(archive, info, platform, extension, script):
+    """Check both native files against the wheel's advertised CPU and OS."""
+    actual = platform
+    if platform.startswith("macosx_"):
+        with tempfile.TemporaryDirectory() as tmp:
+            native = Path(archive.extract(extension, tmp))
+            binary = Path(archive.extract(script, tmp))
+            actual = macos_platform(platform, native, binary)
+    elif platform.startswith(("linux_", "manylinux", "musllinux", "win_")):
+        windows = platform.startswith("win_")
+        machines = (
+            {0x8664: "amd64", 0xAA64: "arm64"}
+            if windows
+            else {62: "x86_64", 183: "aarch64"}
+        )
+        for name in (extension, script):
+            # Read only the header. The installer and smoke tests separately
+            # check that these binaries actually load on this system.
+            with archive.open(name) as file:
+                header = file.read(64)
+                if windows:
+                    offset = int.from_bytes(header[60:64], "little")
+                    if (
+                        header[:2] != b"MZ"
+                        or offset < 64
+                        or offset + 26 > archive.getinfo(name).file_size
+                    ):
+                        raise ValueError(f"Invalid DOS header in {name}")
+                    file.seek(offset)
+                    pe = file.read(26)
+                    if pe[:4] != b"PE\0\0" or pe[24:26] != b"\x0b\x02":
+                        raise ValueError(f"Expected a PE32+ binary in {name}")
+                    machine = int.from_bytes(pe[4:6], "little")
+                else:
+                    if len(header) != 64 or header[:7] != b"\x7fELF\x02\x01\x01":
+                        raise ValueError(
+                            f"Expected a little-endian ELF64 binary in {name}"
+                        )
+                    machine = int.from_bytes(header[18:20], "little")
+            arch = machines.get(machine)
+            if arch is None or not platform.endswith("_" + arch):
+                raise ValueError(f"Architecture of {name} does not match {platform}")
+    else:
+        return
+
+    tags = BytesHeaderParser().parsebytes(archive.read(f"{info}/WHEEL"))
+    if actual != platform or tags.get_all("Tag") != [f"cp311-abi3-{actual}"]:
+        raise ValueError(f"Expected wheel filename and WHEEL tag for {actual}")
+
+
 def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
     """Catch stale builds and unexpected files before executing any wheel code."""
     with (checkout / "pyproject.toml").open("rb") as project:
@@ -99,16 +149,7 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
 
         verify_record(archive, record, sources)
         platform = wheel.stem.rsplit("-", 1)[1]
-        if platform.startswith("macosx_"):
-            with tempfile.TemporaryDirectory() as tmp:
-                native = Path(archive.extract(next(iter(extensions)), tmp))
-                binary = Path(archive.extract(script, tmp))
-                actual = macos_platform(platform, native, binary)
-            tags = BytesHeaderParser().parsebytes(archive.read(f"{info}/WHEEL"))
-            if actual != platform or tags.get_all("Tag") != [f"cp311-abi3-{actual}"]:
-                raise ValueError(
-                    f"Expected macOS wheel filename and WHEEL tag for {actual}"
-                )
+        verify_native_tags(archive, info, platform, extensions.pop(), script)
         return sum(item.file_size for item in archive.infolist())
 
 
@@ -162,6 +203,8 @@ def clean_environment(directory: Path, scripts: Path) -> dict[str, str]:
 
 def check(wheel: Path):
     installed_size = verify_payload(wheel)
+    with wheel.open("rb") as file:
+        print(f"Wheel SHA-256: {hashlib.file_digest(file, 'sha256').hexdigest()}")
     print(f"{wheel.name}: {wheel.stat().st_size:,} bytes, {installed_size:,} unpacked")
 
     with tempfile.TemporaryDirectory(prefix="hug wheel ") as work:

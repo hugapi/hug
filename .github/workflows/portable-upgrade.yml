@@ -1,0 +1,66 @@
+name: Verify an upgrade from Hug 3 alpha 1
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/hug-3]
+    paths: [.github/workflows/portable-upgrade.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.0"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ab11130492b02ae6a91fd92b38dfab3dcdbc343a
+          path: previous
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - name: Prepare the driver outside both target environments
+        run: |
+          python -VV
+          python -m pip --version
+          python -m pip install --only-binary=:all: packaging==26.4
+      - name: Build both portable Linux wheels and smoke-test without a network
+        if: runner.os == 'Linux'
+        run: |
+          (cd previous && bash packaging/portable.sh dist)
+          (cd candidate && bash packaging/portable.sh dist ../previous/dist/*.whl)
+      - name: Give the historical macOS build the current architecture check
+        if: runner.os == 'macOS'
+        run: |
+          cp candidate/setup.py previous/setup.py
+          cp candidate/tools/check_wheel.py previous/tools/check_wheel.py
+      - name: Build both native wheels through their source archives
+        if: runner.os != 'Linux'
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          python -m pip install --only-binary=:all: build==1.6.1 setuptools==84.2.1 setuptools-rust==1.14.0 wheel==0.48.0
+          (cd previous && python -I -m build --no-isolation)
+          (cd candidate && python -I -m build --no-isolation)
+      - name: Check native wheels and exercise the exact pair offline
+        if: runner.os != 'Linux'
+        working-directory: candidate
+        run: |
+          (cd ../previous && python -IB tools/check_wheel.py dist)
+          python -IB tools/check_wheel.py dist
+          python -IB tools/check_upgrade.py ../previous/dist/*.whl dist/*.whl

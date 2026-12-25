@@ -25,6 +25,15 @@ PATH. It checks native help, version agreement, typing files and a Python
 function using SQLite, repeats the checks after a forced reinstall and
 verifies removal. Run the full installed test suite separately.
 
+The checker prints the wheel SHA-256 and verifies both native files against
+the filename and internal WHEEL tag before installation. On Linux and
+Windows it reads the [ELF machine field](https://man7.org/linux/man-pages/man5/elf.5.html)
+or [PE machine field](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#machine-types).
+These checks distinguish 64-bit x86 and Arm. They cannot establish library
+compatibility or prove a binary works on another operating system. Keep
+the digest and the output of the [two-version check](upgrade.md) with
+the candidate.
+
 ## macOS architecture checks
 
 An installed test on Apple Silicon can succeed even when the wheel

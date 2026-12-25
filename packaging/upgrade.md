@@ -75,3 +75,63 @@ protocol 6 to 11 with local alpha 2 wheel SHA-256
 `2f6a470898ef9685f542d15de2ec280bc350ae99dcd93925e8d4e97d2431a4c7`.
 All five rejected the stale launcher, inspected the function, read the
 stored quote of 45.0 and uninstalled cleanly.
+
+## Rebuild a pair across platforms
+
+The [upgrade workflow](../.github/workflows/portable-upgrade.yml) runs
+when its own file changes on `codex/hug-3` or by manual dispatch where
+available. It checks out the candidate and
+[alpha 1](https://github.com/hugapi/hug/commit/ab11130492b02ae6a91fd92b38dfab3dcdbc343a)
+in separate directories. It builds both wheels through their source
+archives with read-only repository permissions. Results stay in the logs.
+The jobs neither upload artifacts nor publish packages.
+
+- **Linux x86-64** builds both wheels in the pinned PyPA image. A separate
+  container with networking disabled exercises the candidate and the
+  upgrade on each standard CPython from 3.11 through 3.15.
+- **macOS and Windows** build and check native wheels on CPython 3.12.
+  The historical macOS checkout receives the candidate's `setup.py`
+  and `tools/check_wheel.py` before building. This applies the same
+  [Mach-O checks](README.md#macos-architecture-checks) to both releases.
+  The rebuilt baseline retains its original application, CLI and protocol.
+  Windows builds the pinned checkout directly.
+
+For a local portable check, run from the candidate root with a trusted
+older manylinux wheel. Choose a destination that does not exist. The
+script copies the driver's pure Python `packaging` module and the old
+wheel only into the offline verification stage. It saves the new wheel
+and source archive after all five interpreters pass.
+
+```sh
+python -m pip install packaging==26.4
+bash packaging/portable.sh ./verified ../previous/dist/hug-3.0.0a1-cp311-abi3-manylinux_2_28_x86_64.whl
+```
+
+Set `CONTAINER_ENGINE=podman` for rootless Podman. For an already built
+pair use the command at the top of this page on every target system.
+Match hashes to the planned distribution. A rebuild from the same source
+can produce a different artifact.
+
+### Offline manylinux evidence
+
+On 2026-12-25 UTC, a local rootless Podman run used two clean source
+archives, Rust 1.100.0, pip 26.3.1 and packaging 26.4. Both wheels carried
+`cp311-abi3-manylinux_2_28_x86_64`. Fresh installation, forced reinstall
+and removal passed for the candidate. Upgrades from protocol 6 to 11
+passed on CPython 3.11.18, 3.12.16, 3.13.18, 3.14.11 and 3.15.3 with
+networking disabled. The previous CLI stopped before importing the
+application, the new one returned 45.0 using the persisted rate, and
+removal restored the original file inventory.
+
+| Version | Source | Wheel SHA-256 |
+| --- | --- | --- |
+| 3.0.0a1 | `ab111304` | `c5a4e2c74d56ff775341e50f7f681166388789a6ad72b8aba7e8d6a3a3f8a192` |
+| 3.0.0a2 | `19b927b3` | `b067681fc562ce8129557dc5970666bd3c21b7683765ea0882214adbf7771728` |
+
+The extended `portable.sh` driver repeated all five upgrades with the
+same baseline and a second candidate build using the new verification
+tools. The candidate archive SHA-256 changed to
+`097da1a679a68537faf6d19a3ea2c019c1ab1e682e7ba45e6f70aed1a97c3cce`.
+All 31 file names and uncompressed file hashes were unchanged. Both
+runs cover Linux only. Track hosted macOS and Windows upgrade results
+independently for each candidate.
