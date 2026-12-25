@@ -52,6 +52,31 @@ have been recorded. Code review and automated verification continue.
 
 ## Evidence log
 
+### Desktop and web · 25 December 2026
+
+- M4–7/326. The [shipping](research/native-shipping.md) and
+  [board](research/native-board.md) exercises use optional PySide6 Widgets,
+  a shared Rust form plan and the existing page descriptions. Protocol 24
+  forwards an explicit native choice to hug studio. Qt offscreen tests
+  exercise actual widget events. Screen reader speech and physical desktop
+  behavior remain open. The web interface stays the default.
+- Rebuilt Linux x86-64 revision `4fcfcd49` through its source archive.
+  Wheel SHA-256 `197692dadc4492ad76299b8639364cd78e790de6566ce890530e24bf6b09d427`.
+  CPython 3.12 base and web tests ran 855 cases with 48 skips and no
+  failures, including the local proxy interruption exercise. Native tests
+  run separately on 3.15 with system Qt. Browser runs each discovered
+  101 tests. Chromium skipped one, Firefox four and WebKit three,
+  with one [expected WebKit failure](research/webkit-fragments.md). Later native file selection and
+  confirmation work needs its own distribution checks.
+- M4–7/326. The [native accessibility review](research/native-accessibility.md)
+  and [fresh launch timings](benchmarks/native_startup.md) cover shipping
+  and keyboard use. See `tests/test_desktop_signin.py` for a session changing
+  account during use. The tests exercise a masked prompt and the application
+  provider. A Qt offscreen event is insufficient evidence of spoken feedback.
+- M6/315. See [the fixed-rate trial](benchmarks/release-review.md) for
+  shipping and [the reload review](research/reload-availability.md) for
+  availability gaps. These results predate the desktop work.
+
 - Foundation began from Hug 2 develop at f7a119f3 on a dedicated branch.
   Development history and release maintenance remain on develop.
 

@@ -109,7 +109,7 @@ def _read_columns(read, declared, columns, cursor, limit, filters):
     return page
 
 
-def describe(factory, await_result, handler, *, desktop=False):
+def describe(factory, await_result, handler, *, desktop=False, session=None):
     def call(function, /, **kwargs):
         value = function(**kwargs)
         return await_result(value) if inspect.isawaitable(value) else value
@@ -153,11 +153,17 @@ def describe(factory, await_result, handler, *, desktop=False):
         )
 
         def dispatch(actor, /, **inputs):
+            if session is not None:
+                actor = session.check()
             if inject:
                 if actor is None:
                     raise PermissionError
                 inputs["_actor"] = actor
-            return invoke(None, **inputs)
+            try:
+                return invoke(None, **inputs)
+            finally:
+                if session is not None:
+                    session.check(layout=False)
 
         prepare = _native.desktop_form if desktop else _native.prepare_form
         plan = prepare((dispatch, name, doc, fields))
@@ -219,7 +225,7 @@ def describe(factory, await_result, handler, *, desktop=False):
     cached_reader = lru_cache(maxsize=256)(reader)
 
     def build(**kwargs):
-        tree = call(factory, **kwargs)
+        tree = session.tree if session is not None else call(factory, **kwargs)
         if isinstance(tree, HTML):
             return ("html", str(tree))
         if isinstance(tree, str):
@@ -283,6 +289,8 @@ def describe(factory, await_result, handler, *, desktop=False):
                 read = partial(read, _actor=kwargs["_actor"])
             if resources:
                 read = partial(_read_bound, read, dict(component._bound))
+            if session is not None:
+                read = partial(session.read, read)
             if component.columns:
                 read = partial(_read_columns, read, declared, component.columns)
             return (

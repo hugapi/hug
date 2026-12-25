@@ -50,6 +50,11 @@ Run the install command again with the corresponding package selection.
 | Authored Jinja templates | `hug[templates]==3.0.0a2` | The extra supplies Jinja2. The journal example also needs its templates and assets. |
 | [Keyboard fixtures](fixtures.md) | `hug[browser]==3.0.0a2` | The extra supplies Playwright. Prepare its matching browser and system libraries separately. |
 
+On minimal Linux systems Qt needs system libraries even for offscreen
+tests. If the import reports a missing libEGL.so.1 on Ubuntu, install
+`libegl1`. Check `python -I -c "from PySide6 import QtWidgets"` in the
+selected environment. The browser interface works without Qt.
+
 For example, run the following from the parent of `wheelhouse` to add
 template support.
 

@@ -439,19 +439,33 @@ def _application(filename, name, action, args, profile, proxy, source=None):
                 for item in bindings(target)
                 if item.kind == "page" and item.name == "/"
             ]
-            if (
-                len(roots) != 1
-                or roots[0].provide
-                or roots[0].template
-                or shape(roots[0].function).parameters
-            ):
+            if len(roots) != 1 or roots[0].template:
+                raise ValueError("Native mode requires one component page at '/'.")
+            root = roots[0]
+            params = shape(root.function).parameters
+            provider = None
+            if args == ["--sign-in"]:
+                from ._pages import _accepts_actor
+
+                if (
+                    set(root.provide) != {"_actor"}
+                    or set(params) != {"_actor"}
+                    or not _accepts_actor(shape(root.function), "page")
+                ):
+                    raise ValueError(
+                        "Sign-in requires a root page with an explicit _actor provider."
+                    )
+                provider = root.provide["_actor"]
+            elif root.provide or params:
                 raise ValueError(
-                    "Native mode requires a public @hug.page('/') without parameters. Use hug dev for other pages."
+                    "Use a public parameterless root page or --sign-in for a page with an _actor provider."
                 )
 
             def show_page(await_result):
                 with resources(registered(target), await_result):
-                    return _desktop.launch_page(roots[0].function, await_result)
+                    return _desktop.launch_page(
+                        root.function, await_result, provider=provider, title=root.title
+                    )
 
             try:
                 return _async_worker(show_page)

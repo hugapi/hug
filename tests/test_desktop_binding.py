@@ -203,15 +203,61 @@ class DesktopBinding(unittest.TestCase):
             self.assertEqual(_native.desktop_submit(prepared, {"code": code}), expected)
         self.assertEqual(calls, list(cases))
 
-    def test_files_and_private_inputs_cannot_be_bound(self):
-        def upload(data: Annotated[bytes, hug.File(max_bytes=24_000)]):
-            raise AssertionError
+    def test_exact_file_bytes_and_shared_binding_without_metadata(self):
+        calls = []
 
+        def upload(data: Annotated[bytes, hug.File(max_bytes=4)], /, copies: int = 1):
+            calls.append((data, copies))
+            return len(data) * copies
+
+        form = _native.desktop_form(self.handler(upload))
+        for fields in (
+            {},
+            {"data": "private/path.png"},
+            {"data": bytearray(b"data")},
+            {"data": b"data", "filename": "private/path.png"},
+            {"data": b"data", "copies": b"2"},
+            {"data": b"data", "copies": "invalid"},
+        ):
+            outcome = form.submit(fields)
+            self.assertEqual(outcome["status"], "invalid")
+            self.assertNotIn("private/path", str(outcome))
+        self.assertEqual(
+            form.submit({"data": b"excess"}),
+            {
+                "status": "invalid",
+                "errors": {"data": "Choose a file of at most 4 bytes."},
+            },
+        )
+        fields = {"data": b"\xff\x00\nZ", "copies": "2"}
+        self.assertEqual(
+            form.submit(fields, validate_only=True), {"status": "ok", "value": None}
+        )
+        self.assertEqual(calls, [])
+        self.assertEqual(form.submit(fields), {"status": "ok", "value": 8})
+        self.assertEqual(form.submit({"data": b""}), {"status": "ok", "value": 0})
+        self.assertEqual(form.submit({})["status"], "invalid")
+        self.assertEqual(calls, [(fields["data"], 2), (b"", 1)])
+
+    def test_multiple_uploads_and_private_inputs_cannot_be_bound(self):
         def unexpected(*args, **kwargs):
             raise AssertionError
 
+        upload = ("first", "file", ["8", ""], None, False, False, True)
         for plan in (
-            self.handler(upload),
+            (unexpected, "files", "", [upload, ("second", *upload[1:])]),
+            (
+                unexpected,
+                "files",
+                "",
+                [upload, ("tags", "strings", [], None, False, False, True)],
+            ),
+            (
+                unexpected,
+                "files",
+                "",
+                [upload, ("book.id", "int", [], None, False, False, True)],
+            ),
             (
                 unexpected,
                 "unsafe",

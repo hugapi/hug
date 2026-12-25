@@ -2,7 +2,7 @@
 
 from functools import partial
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
+    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -23,6 +24,28 @@ from ._signatures import shape
 from ._worker import _handler
 
 _DENIED = object()
+
+
+def _confirm(action, form, decide):
+    """Only the action button counts. Enter, Escape and dismissal all cancel."""
+    dialog = QMessageBox(form.window())
+    dialog.setWindowTitle("Destructive action")
+    dialog.setIcon(QMessageBox.Icon.Warning)
+    dialog.setTextFormat(Qt.TextFormat.PlainText)
+    dialog.setText(f"Confirm “{action}”?")
+    accept = dialog.addButton(
+        action.replace("&", "&&"), QMessageBox.ButtonRole.DestructiveRole
+    )
+    accept.setAutoDefault(False)
+    cancel = dialog.addButton(QMessageBox.StandardButton.Cancel)
+    dialog.setEscapeButton(cancel)
+    dialog.setDefaultButton(cancel)
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    dialog.finished.connect(
+        lambda _: decide(dialog.clickedButton() is accept),
+        Qt.ConnectionType.SingleShotConnection,
+    )
+    dialog.open()
 
 
 class _Table(QGroupBox):
@@ -48,6 +71,7 @@ class _Table(QGroupBox):
             self.add_filters(layout, filters, key)
         self.rows = QTableWidget(0, len(columns))
         self.rows.setObjectName(key)
+        self.rows.setTabKeyNavigation(False)
         self.rows.setAccessibleName(title)
         self.rows.setHorizontalHeaderLabels(
             [c.replace("_", " ").title() for c in columns]
@@ -205,11 +229,12 @@ class _Table(QGroupBox):
             self.timer.start()
 
 
-def build_page(factory, await_result):
-    """Build one selected public page. Registration is checked by the launcher."""
-    if isinstance(factory, partial) or shape(factory).parameters:
+def build_page(factory, await_result, *, session=None):
+    """Build one selected page. Registration is checked by the launcher."""
+    if isinstance(factory, partial) or (session is None and shape(factory).parameters):
         raise ValueError("Use a public page without parameters on desktop.")
-    root = describe(factory, await_result, _handler, desktop=True)()
+    build = describe(factory, await_result, _handler, desktop=True, session=session)
+    root = build() if session is None else build(_actor=session.actor)
     listeners = {}
     title = None
 
@@ -240,14 +265,13 @@ def build_page(factory, await_result):
             return table
         if kind == "form":
             _, key, plan, button, clear, focus, _, destructive, _ = node
-            if destructive:
-                raise ValueError("Desktop pages do not support destructive forms.")
             return _desktop.action_widget(
                 *plan,
                 button=button,
                 clear_on_success=clear,
                 focus_on_success=focus,
                 on_success=partial(saved, key),
+                confirm=partial(_confirm, button) if destructive else None,
             )
         raise ValueError(f"Desktop pages do not support {kind} components.")
 

@@ -182,9 +182,28 @@ to choose the browser explicitly. Web remains the default and supports
 From a copy of the board example, run `hug ui --native board.py` to
 open its public root page. This imports trusted code and can write to
 the same database as `hug dev board.py`. Close the window to exit.
-In this development build, native pages require a parameterless,
-unguarded root. Use the web interface for guarded routes, file uploads,
-externally invalidated tables, templates, links and destructive confirmations.
+For a public page the root factory takes no arguments.
+Use the web interface for externally invalidated tables, templates and links.
+
+For a protected root page, use `hug ui --native --sign-in tracker.py`
+with the [issue tracker](https://github.com/hugapi/hug/tree/codex/hug-3/examples/issues).
+The page must declare a provider for its required `_actor` argument.
+Only enter an Authorization value in the masked prompt for an application
+you trust. This example expects the word Bearer, a space and a disposable
+token. Hug retains the value in memory for this window. No local account
+or earlier window grants access.
+
+The provider runs before reads and writes and again before returning their
+results. A changed account, revoked access or changed page bindings retire
+the session at the next check. Check whether an in-flight change took effect
+before submitting again. Closing a window during a submission keeps it open
+until a result arrives. Close it again after reviewing the outcome.
+
+An unregistered function with one explicitly annotated `hug.File` byte
+input can use the native file picker. Choosing a file reads at most one
+byte beyond the declared limit to detect excess data. The handler gets
+only the bytes on submit. Choose again after each attempt. A string input
+never opens a file.
 
 ## hug serve
 

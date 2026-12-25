@@ -3,6 +3,7 @@
 import json
 
 from PySide6.QtCore import QObject, Qt, QThreadPool, Signal, Slot
+from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -12,12 +13,12 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
-    QScrollArea,
     QTableWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from ._desktop_file import FilePicker
 from ._desktop_list import StringList
 
 
@@ -50,6 +51,8 @@ class _Task(QObject):
             value = self.work()
         except BaseException:  # noqa: BLE001 - application failures stay private
             value = None
+        finally:
+            self.work = None
         try:
             self.completed.emit(value)
         except RuntimeError:
@@ -83,7 +86,12 @@ def _describe(name, doc, fields, settings):
         if kind in ("textarea", "nonempty_textarea"):
             rows = int(choices[0])
             choices = []
-        if kind == "bool":
+        upload = {}
+        if kind == "file":
+            control = "file"
+            upload = {"max_bytes": int(choices[0]), "accept": choices[1] or None}
+            choices = []
+        elif kind == "bool":
             control = "select" if required else "checkbox"
             choices = ["true", "false"] if required else []
         elif choices:
@@ -100,6 +108,7 @@ def _describe(name, doc, fields, settings):
             }.get(kind, kind)
         controls.append(
             {
+                **upload,
                 "name": key,
                 "label": options.get("label", _title(key)),
                 "control": control,
@@ -144,7 +153,11 @@ def _control(field):
             (field.get("rows") or 4) * widget.fontMetrics().lineSpacing() + 18
         )
     elif kind == "file":
-        widget = QPushButton("Choose file…")
+        widget = FilePicker(
+            field.get("label") or _title(field["name"]),
+            field.get("max_bytes"),
+            field.get("accept"),
+        )
     else:
         widget = QLineEdit()
         widget.setMaxLength(2**31 - 1)
@@ -169,6 +182,8 @@ def control_widget(field):
 
 
 def _value(control):
+    if isinstance(control, FilePicker):
+        return control.take()
     if isinstance(control, StringList):
         return control.values()
     if isinstance(control, QCheckBox):
@@ -184,6 +199,8 @@ def form_widget(
     description,
     *,
     submit=None,
+    confirm=None,
+    validate=None,
     clear_on_success=(),
     focus_on_success=None,
     on_success=None,
@@ -200,6 +217,7 @@ def form_widget(
     if description.get("description"):
         stack.addWidget(label(description["description"]))
     controls = {}
+    descriptions = {}
     errors = {}
     nulls = {}
     for field in description["fields"]:
@@ -213,6 +231,7 @@ def form_widget(
         caption = label(
             control.accessibleName() + (" (required)" if field.get("required") else "")
         )
+        caption.setBuddy(control)
         row.addWidget(caption)
         row.addWidget(control)
         if field.get("nullable"):
@@ -227,7 +246,8 @@ def form_widget(
         hint = field.get("hint")
         if hint:
             row.addWidget(label(hint))
-            control.setAccessibleDescription(hint)
+        descriptions[key] = hint or ("Required." if field.get("required") else "")
+        control.setAccessibleDescription(descriptions[key])
         error = label("")
         error.hide()
         errors[key] = error
@@ -236,6 +256,10 @@ def form_widget(
     button = QPushButton((description.get("button") or "Submit").replace("&", "&&"))
     button.setObjectName("submit")
     button.setProperty("hugKey", "@button")
+    if confirm:
+        warning = "Destructive action"
+        stack.addWidget(label(warning))
+        button.setAccessibleDescription(warning)
     stack.addWidget(button)
     status = label("")
     status.setObjectName("status")
@@ -268,6 +292,7 @@ def form_widget(
         return controls[key]
 
     def finish(reply):
+        form.setProperty("hugPending", False)
         form.setEnabled(True)
         if not reply or reply["status"] != "ok":
             messages = (reply or {}).get("errors", {})
@@ -279,8 +304,7 @@ def form_widget(
                     focus_target(key).setAccessibleDescription(message)
                     if first is None:
                         first = focus_target(key)
-            if first is not None:
-                first.setFocus()
+            (first if first is not None else button).setFocus()
             status.setText(
                 {
                     "invalid": "Check your submission.",
@@ -290,6 +314,9 @@ def form_widget(
                     (reply or {}).get("status"),
                     "Check the outcome before submitting again.",
                 )
+            )
+            QAccessible.updateAccessibility(
+                QAccessibleAnnouncementEvent(form, status.text())
             )
             return
         value = reply["value"]
@@ -311,6 +338,13 @@ def form_widget(
                 control.clear()
         if focus_on_success:
             focus_target(focus_on_success).setFocus()
+        elif value is not None:
+            result.setFocus()
+        else:
+            button.setFocus()
+        QAccessible.updateAccessibility(
+            QAccessibleAnnouncementEvent(form, status.text())
+        )
         if on_success:
             on_success()
 
@@ -321,7 +355,7 @@ def form_widget(
         for field in description["fields"]:
             key = field["name"]
             errors[key].hide()
-            controls[key].setAccessibleDescription(field.get("hint") or "")
+            controls[key].setAccessibleDescription(descriptions[key])
             if key in nulls:
                 nulls[key].setAccessibleDescription("")
             if key in nulls and nulls[key].isChecked():
@@ -334,7 +368,47 @@ def form_widget(
         result.clear()
         output.hide()
         status.setText("Working…")
-        run_task(form, lambda: submit(values), finish)
+
+        files = [
+            key for key, control in controls.items() if isinstance(control, FilePicker)
+        ]
+
+        def submit_once():
+            try:
+                return submit(values)
+            finally:
+                for key in files:
+                    values.pop(key, None)
+
+        if not confirm:
+            form.setProperty("hugPending", True)
+            run_task(form, submit_once, finish)
+            return
+
+        decided = False
+
+        def decide(accepted):
+            nonlocal decided
+            if decided:
+                return
+            decided = True
+            if accepted:
+                status.setText("Working…")
+                form.setProperty("hugPending", True)
+                run_task(form, submit_once, finish)
+            else:
+                form.setEnabled(True)
+                status.setText("Cancelled.")
+                button.setFocus()
+
+        def checked(reply):
+            if not reply or reply["status"] != "ok":
+                finish(reply)
+                return
+            status.setText("Awaiting confirmation.")
+            confirm(form, decide)
+
+        run_task(form, lambda: validate(values), checked)
 
     button.clicked.connect(send)
     for control in controls.values():
@@ -375,13 +449,22 @@ def page_widget(root):
 
 
 def action_widget(
-    plan, name, doc, fields, *, button, clear_on_success, focus_on_success, on_success
+    plan,
+    name,
+    doc,
+    fields,
+    *,
+    button,
+    clear_on_success,
+    focus_on_success,
+    on_success,
+    confirm=None,
 ):
-    from . import _native
-
     return form_widget(
         _describe(name, doc, fields, {"button": button or _title(name)}),
-        submit=lambda values: _native.desktop_submit(plan, values),
+        submit=plan.submit,
+        confirm=confirm,
+        validate=lambda values: plan.submit(values, validate_only=True),
         clear_on_success=clear_on_success,
         focus_on_success=focus_on_success,
         on_success=on_success,
@@ -390,17 +473,25 @@ def action_widget(
 
 def _show(build):
     app = QApplication.instance() or QApplication([])
-    window = QScrollArea()
+    from ._desktop_window import Window
+
+    window = Window()
+    window.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     window.setWidgetResizable(True)
     body = build()
+    if body is None:
+        return 0
     window.setWidget(body)
     window.setWindowTitle(body.windowTitle())
+    body.windowTitleChanged.connect(window.setWindowTitle)
     window.resize(580, min(760, body.sizeHint().height() + 40))
     window.show()
     try:
         return app.exec()
     finally:
         QThreadPool.globalInstance().waitForDone()
+        if hasattr(body, "end_session"):
+            body.end_session()
 
 
 def launch(plan, settings):
@@ -411,7 +502,18 @@ def launch(plan, settings):
     return _show(lambda: form_widget(description, submit=prepared.submit))
 
 
-def launch_page(factory, await_result):
+def launch_page(factory, await_result, *, provider=None, title=None):
     from ._desktop_page import build_page
 
-    return _show(lambda: build_page(factory, await_result))
+    def build():
+        if provider is None:
+            body = build_page(factory, await_result)
+        else:
+            from ._desktop_guard import protected_page
+
+            body = protected_page(factory, await_result, provider)
+        if body is not None and title:
+            body.setWindowTitle(title)
+        return body
+
+    return _show(build)

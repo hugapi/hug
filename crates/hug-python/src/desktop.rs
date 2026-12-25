@@ -5,7 +5,7 @@ use hug_core::{Inputs, Kind, Source, MAX_ITEMS};
 use pyo3::{
     exceptions::PyPermissionError,
     prelude::*,
-    types::{PyDict, PyList},
+    types::{PyBytes, PyDict, PyList},
     IntoPyObjectExt,
 };
 use serde_json::Value;
@@ -18,12 +18,10 @@ pub(super) fn desktop_form(py: Python<'_>, handler: Handler) -> PyResult<Prepare
 }
 
 impl PreparedForm {
-    fn check_desktop(&self) -> PyResult<()> {
+    fn check_desktop(&self) -> PyResult<Option<&str>> {
+        let fields = &self.0.plan.fields;
         if self.0.form_identity.is_some()
-            || self
-                .0
-                .plan
-                .fields
+            || fields
                 .iter()
                 .any(|f| f.name.split('.').any(|part| part.starts_with('_')))
         {
@@ -31,16 +29,19 @@ impl PreparedForm {
                 "Desktop forms require public inputs and an unguarded action.",
             ));
         }
-        if self
-            .0
-            .plan
-            .fields
+        let mut files = fields
             .iter()
-            .any(|f| matches!(f.kind, Kind::File { .. }))
+            .filter(|f| matches!(f.kind, Kind::File { .. }));
+        let file = files.next().map(|f| f.name.as_str());
+        if file.is_some()
+            && (files.next().is_some()
+                || fields
+                    .iter()
+                    .any(|f| f.kind == Kind::Strings || f.name.contains('.')))
         {
-            return Err(PlanError::new_err("File inputs require a browser form."));
+            return Err(PlanError::new_err("Use one file with scalar inputs."));
         }
-        Ok(())
+        Ok(file)
     }
 }
 
@@ -102,7 +103,7 @@ impl PreparedForm {
         values: &Bound<'py, PyDict>,
         validate_only: bool,
     ) -> PyResult<Bound<'py, PyDict>> {
-        self.check_desktop()?;
+        let file = self.check_desktop()?;
         let py = values.py();
         let response = PyDict::new(py);
         let errors = PyDict::new(py);
@@ -112,8 +113,15 @@ impl PreparedForm {
             Ok(response.clone())
         };
         let mut fields = Inputs::new();
+        let mut selection = None;
         for (key, raw) in values.iter() {
             let name = key.extract::<String>()?;
+            if file == Some(name.as_str()) {
+                // No filename, path, MIME or buffer coercion. Missing and
+                // oversized selections use the browser form's field errors.
+                selection = raw.cast_into_exact::<PyBytes>().ok();
+                continue;
+            }
             let Some(value) = input(&raw) else {
                 errors.set_item(name, "Expected text or up to 128 text values.")?;
                 return invalid();
@@ -125,7 +133,12 @@ impl PreparedForm {
             errors.set_item("", "Check repeated values and list selections.")?;
             return invalid();
         }
-        let args = match app.plan.bind(&fields, Source::Form) {
+        let selected = file.zip(selection.as_ref().map(|bytes| bytes.as_bytes()));
+        let args = match app.plan.bind_with_file(
+            &fields,
+            Source::Form,
+            selected.map(|(name, data)| (name, data.len())),
+        ) {
             Ok(args) => args,
             Err(issues) => {
                 for issue in issues {
@@ -138,7 +151,20 @@ impl PreparedForm {
             response.set_item("value", py.None())?;
             "ok"
         } else {
-            match app.call(py, args, None) {
+            // Copy only a validated, bounded payload for this invocation.
+            let outcome = match selected {
+                None => app.call(py, args, None),
+                Some((name, data)) => app.call_with_file(
+                    py,
+                    args,
+                    None,
+                    Some(web::Upload {
+                        name: name.to_owned(),
+                        bytes: axum::body::Bytes::copy_from_slice(data),
+                    }),
+                ),
+            };
+            match outcome {
                 Ok(Outcome::Success(value)) => {
                     response.set_item("value", output(py, value)?)?;
                     "ok"

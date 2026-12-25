@@ -114,7 +114,7 @@ class DesktopPage(unittest.TestCase):
         self.assertEqual(email.text(), "writer@example.org")
         self.assertEqual(text.text(), "")
         self.assertTrue(text.hasFocus())
-        self.assertFalse(email.accessibleDescription())
+        self.assertEqual(email.accessibleDescription(), "Required.")
         self.assertEqual(len(board.recent_posts(limit=100).items), limit + 1)
 
         older = window.findChild(self.qt.QPushButton, "recent_posts.older")
@@ -139,6 +139,105 @@ class DesktopPage(unittest.TestCase):
     )
     def test_generated_board(self):
         self.exercise_board(generated=True)
+
+    def test_destructive_keyboard_validation_cancellation_and_one_commit(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        (self.root / "drafts.py").write_text(
+            """
+import hug
+from typing import Annotated
+removed = []
+reads = []
+
+def remove(draft: Annotated[str, hug.NonEmpty()]):
+    removed.append(draft)
+
+def history():
+    reads.append(1)
+    return [{"draft": value} for value in removed]
+
+def home():
+    delete = hug.form(remove, button="Remove <draft> & notes", destructive=True,
+                      clear_on_success=["draft"], focus_on_success="draft")
+    return hug.column(delete, hug.table(history, columns=["draft"], refresh_on=delete.success))
+""",
+            encoding="utf-8",
+        )
+        drafts = self.load("drafts")
+        widget = self.show(drafts.home)
+        entry = widget.findChild(self.qt.QLineEdit, "draft")
+        submit = widget.findChild(self.qt.QPushButton, "submit")
+        rows = widget.findChild(self.qt.QTableWidget, "history")
+        self.until(
+            lambda: (
+                widget.findChild(self.qt.QLabel, "history.status").text()
+                == "No entries yet."
+            )
+        )
+        self.assertIn("Destructive action", submit.accessibleDescription())
+        self.assertTrue(
+            any(
+                label.isVisible() and "Destructive action" in label.text()
+                for label in widget.findChildren(self.qt.QLabel)
+            )
+        )
+
+        entry.setText("   ")
+        QTest.keyClick(entry, Qt.Key.Key_Return)
+        self.until(lambda: submit.isEnabled() and entry.accessibleDescription())
+        self.assertIsNone(self.app.activeModalWidget())
+        self.assertFalse(drafts.removed)
+
+        def confirm():
+            QTest.keyClick(entry, Qt.Key.Key_Return)
+            submit.click()
+            self.until(lambda: self.app.activeModalWidget() is not None)
+            dialog = self.app.activeModalWidget()
+            self.assertIsInstance(dialog, self.qt.QMessageBox)
+            self.assertEqual(dialog.textFormat(), Qt.TextFormat.PlainText)
+            self.assertIn("Remove <draft> & notes", dialog.text())
+            self.assertNotIn("private note", dialog.text())
+            cancel = dialog.button(self.qt.QMessageBox.StandardButton.Cancel)
+            self.assertIs(dialog.defaultButton(), cancel)
+            self.assertIs(dialog.escapeButton(), cancel)
+            self.assertFalse(submit.isEnabled())
+            return dialog
+
+        entry.setText("private note")
+        for key in (Qt.Key.Key_Return, Qt.Key.Key_Escape, None):
+            dialog = confirm()
+            if key is None:
+                dialog.close()
+            else:
+                QTest.keyClick(dialog, key)
+            self.until(
+                lambda: self.app.activeModalWidget() is None and submit.isEnabled()
+            )
+            self.assertIs(widget.focusWidget(), submit)
+            self.assertEqual(entry.text(), "private note")
+            self.assertFalse(drafts.removed)
+            self.assertEqual(len(drafts.reads), 1)
+
+        dialog = confirm()
+        action = next(
+            button
+            for button in dialog.buttons()
+            if dialog.buttonRole(button)
+            == self.qt.QMessageBox.ButtonRole.DestructiveRole
+        )
+        self.until(lambda: dialog.defaultButton().hasFocus())
+        QTest.keyClick(dialog.defaultButton(), Qt.Key.Key_Tab)
+        self.assertTrue(action.hasFocus())
+        QTest.keyClick(action, Qt.Key.Key_Space)
+        self.until(lambda: rows.rowCount() == 1)
+        self.assertEqual(drafts.removed, ["private note"])
+        self.assertEqual(len(drafts.reads), 2)
+        self.assertEqual(entry.text(), "")
+        # Offscreen Qt can leave no OS window active after a modal closes.
+        # Check the actual focus target retained by the owning window.
+        self.assertIs(widget.focusWidget(), entry)
 
     def test_only_linked_table_refreshes_and_poll_does_not_move_focus(self):
         source = """
@@ -230,6 +329,9 @@ def home():
         self.assertTrue(widget.timer.isActive())
 
     def test_only_apply_commits_choices_and_resets_one_cursor(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
         calls = []
 
         def books(
@@ -262,16 +364,21 @@ def home():
         self.assertEqual(category.currentText(), "all")
         self.assertIn("Desk", category.accessibleName())
         self.assertFalse(apply.isEnabled())
-        category.setCurrentText("tools")
-        kind.setCurrentText("return")
-        self.assertTrue(apply.isEnabled())
+        category.setFocus()
+        QTest.keyClick(category, Qt.Key.Key_Up)
+        QTest.keyClick(category, Qt.Key.Key_Tab)
+        self.assertTrue(kind.hasFocus())
+        QTest.keyClick(kind, Qt.Key.Key_Down)
+        QTest.keyClick(kind, Qt.Key.Key_Tab)
+        self.assertTrue(apply.hasFocus())
         self.assertEqual(len(calls), 4)
         desk.poll()
         self.until(lambda: not desk.loading)
         self.assertEqual(calls, [("all", "loan")] * 5)
         self.assertEqual(desk.rows.item(0, 0).text(), "all loan 1")
         self.assertEqual(category.currentText(), "tools")
-        apply.click()
+        self.assertTrue(apply.hasFocus())
+        QTest.keyClick(apply, Qt.Key.Key_Space)
         self.until(lambda: not desk.loading)
         self.assertEqual(calls[5:], [("tools", "return")])
         self.assertFalse(apply.isEnabled())
