@@ -289,3 +289,9 @@ whether it levels off. This is one shared Linux host with I/O waits.
 with eight waiting places and a 5 ms deadline. They include full-burst
 latency and refusals at two callback durations, plus a separate saturation
 audit covering assets, refused writes and recovery.
+
+[Memory retention](benchmarks/retention.md) tracks 30 overload cycles
+per worker, with and without a growing application history. Both returned
+to 12 file descriptors on every drain. A single pair cannot establish a
+long-term bound. [Local profiling](benchmarks/profile.md) includes a
+24-block comparison with optional export and separate CPU sets.
