@@ -24,7 +24,7 @@ ICON = re.search(
 )[1]
 PLUS = "    @@\n    @@\n@@@@@@@@@@\n    @@\n    @@"
 SAMPLE = "synthetic-result-4291"
-CATALOG = "change_delimiters"
+CATALOG = "spreadsheet_to_csv"
 THUMB = "thumbnail"
 PNG_LABELS = {
     "png": "Paste PNG data",
@@ -40,7 +40,7 @@ CSV_LABELS = {
 PRESENT = {
     CATALOG: {
         "title": "Convert a catalog",
-        "button": "Convert rows",
+        "button": "Reformat catalog",
         "result_label": "Converted catalog",
         "result_hint": "Review formulas before importing into a spreadsheet.",
     },
@@ -75,8 +75,6 @@ class Converters(unittest.TestCase):
         source = EXAMPLES / ("csv_tool" if name == CATALOG else "image_tool")
         for path in (*source.glob("*.py"), *source.glob("*.hug.toml")):
             shutil.copyfile(path, self.root / path.name)
-        if name == CATALOG:
-            shutil.copyfile(HERE / "delimited.py", self.root / "delimited.py")
         self.labels = CSV_LABELS if name == CATALOG else PNG_LABELS
         self.props = PRESENT[name]
 
@@ -130,10 +128,12 @@ class Converters(unittest.TestCase):
                 page.locator("#prop-label").fill(label)
                 fields.setdefault(key, {})["label"] = label
                 if key == "text":
-                    page.get_by_role("combobox", name="Visible rows").select_option(
-                        "12"
+                    expect(
+                        page.get_by_role("combobox", name="Visible rows")
+                    ).to_have_count(0)
+                    expect(preview.locator('[name="text"]')).to_have_attribute(
+                        "rows", "8"
                     )
-                    fields[key]["rows"] = 12
             choose("@button")
             page.locator("#prop-button").fill(self.props["button"])
             choose("@result")
@@ -175,7 +175,10 @@ class Converters(unittest.TestCase):
             expect(page.locator("#status")).to_have_text("Saved")
             self.assertEqual(api(url, "open", target=0)["overrides"], expected)
             saved = (self.root / companion).read_bytes()
-            self.assertEqual(tomllib.loads(saved.decode()), {self.name: expected})
+            settings = tomllib.loads(before[companion].decode())
+            self.assertEqual(
+                tomllib.loads(saved.decode()), settings | {self.name: expected}
+            )
             self.assertEqual(self.files(), staged | {companion: saved})
             page.reload()
             choose("@result")
@@ -227,6 +230,19 @@ class Converters(unittest.TestCase):
             )
         return len(result.value.request.post_data_buffer)
 
+    def recover(self, page, field, rejected):
+        expect(page.get_by_role("heading", level=1)).to_have_text("Form too large")
+        expect(page.locator("body")).to_contain_text("65536 bytes")
+        expect(page.locator("body")).to_contain_text("The action did not run")
+        expect(page.locator("form,#hug-result")).to_have_count(0)
+        self.assertNotIn(rejected[:40], page.content())
+        self.assertNotIn("_hug_csrf", page.content())
+        with page.expect_response(lambda r: r.request.is_navigation_request()) as fresh:
+            page.get_by_role("link", name="Open a fresh form").press("Enter")
+        self.assertEqual((fresh.value.status, fresh.value.request.method), (200, "GET"))
+        expect(page).to_have_title(self.props["title"])
+        expect(field).to_have_value("")
+
     def correction(self, page, key, reason):
         field = page.locator(f'[name="{key}"]')
         expect(field).to_have_attribute("aria-invalid", "true")
@@ -254,19 +270,28 @@ class Converters(unittest.TestCase):
         self.design()
         page = self.live()
         data = page.get_by_label("Catalog rows")
-        expect(data).to_have_attribute("rows", "12")
+        expect(data).to_have_attribute("rows", "8")
+        expect(page.get_by_label("Read as")).to_have_value("tab")
+        expect(page.get_by_label("Write as")).to_have_value("comma")
+        large = "migrating-public-catalog-" * 3000
+        data.fill(large)
+        self.assertGreater(self.submit(page, 413), 65536)
+        self.recover(page, data, large)
         data.fill('001;"Oak')
         page.get_by_label("Read as").select_option("semicolon")
-        page.get_by_label("Write as").select_option("comma")
+        page.get_by_label("Write as").select_option("tab")
         trim = page.get_by_label("Remove surrounding spaces")
         trim.check()
         self.submit(page, 400)
-        self.correction(page, "text", "paired quotes")
+        self.correction(page, "text", "quotation marks")
         expect(data).to_have_value('001;"Oak')
         expect(trim).to_be_checked()
         expect(page.get_by_label("Read as")).to_have_value("semicolon")
-        expect(page.get_by_label("Write as")).to_have_value("comma")
+        expect(page.get_by_label("Write as")).to_have_value("tab")
         data.fill('001;"Oak, Inc.";  paid \n002;"Birds\nand Bees";   =1+2')
+        self.submit(page, 200)
+        self.result(page, '001\tOak, Inc.\tpaid\n002\t"Birds\nand Bees"\t=1+2')
+        page.get_by_label("Write as").select_option("comma")
         self.submit(page, 200)
         self.result(page, '001,"Oak, Inc.",paid\n002,"Birds\nand Bees",=1+2')
 
@@ -331,9 +356,7 @@ class Converters(unittest.TestCase):
                 if status == 413:
                     self.assertGreater(count, 65536)
                     self.assertEqual(expected, "@@")
-                    expect(page.locator("form,#hug-result")).to_have_count(0)
-                    self.assertNotIn(sample, page.content())
-                    page.goto(self.url.geturl())
+                    self.recover(page, data, sample)
                     continue
                 self.assertLessEqual(count, 65536)
                 # Current paste forms redraw all input, including the whole image.

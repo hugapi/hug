@@ -73,7 +73,7 @@ hug.site(
 )
 ```
 
-The preview shows inactive menu labels. Stop GuiBuilder and read
+The preview shows inactive menu labels. Stop hug designer and read
 the entire saved file. In the same directory use `hug dev app.py`
 with [Hug alone](../../docs/runtime.md). Follow **November**, then
 **About** by keyboard. Look for a single active menu item and a

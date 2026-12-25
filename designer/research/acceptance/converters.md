@@ -4,15 +4,15 @@ Convert a catalog from semicolon-separated rows to CSV. Then turn a
 small PNG into a text thumbnail. Both exercises start with visual edits,
 try six preview states, then run the saved forms on Hug alone.
 
-Use only public or invented samples. The live forms send everything
-you paste to the local Python application and show it again in the
-response, including any image metadata. An edited caption cannot
+Use only public or invented samples. A submission sends the pasted
+text to the local server, including image metadata. Successful forms
+and field corrections show it again. An edited caption cannot
 change what a Python function accepts.
 
 ## Prepare two trusted copies
 
 Use [matching installations](../../docs/runtime.md). Install Pillow
-and packaging in the Hug-only environment. GuiBuilder can draw the
+and packaging in the Hug-only environment. hug designer can draw the
 image form without either package. From the checkout root, use a
 POSIX shell.
 
@@ -21,25 +21,24 @@ POSIX shell.
 DEMO=$(mktemp -d)
 cp -R examples/csv_tool "$DEMO/"
 cp -R examples/image_tool "$DEMO/"
-cp designer/research/acceptance/delimited.py "$DEMO/csv_tool/"
-(cd "$DEMO/csv_tool" && "$CHECK/both/bin/hug" design change_delimiters)
+(cd "$DEMO/csv_tool" && "$CHECK/both/bin/hug" design spreadsheet_to_csv)
 ```
 
-The [existing example](../../../examples/csv_tool/app.py) converts
-tab-separated spreadsheet cells to CSV. This exercise adds a
-[short adapter](delimited.py) so users can choose **both** delimiters
-and receive a correction on the pasted rows. It calls the existing
-`convert_csv` and catches only `InvalidCSV`. Keep the choice lists
-in sync with that function. The [original utility checks](utilities.md)
-cover using the converter directly and the fixed spreadsheet workflow.
+The [spreadsheet adapter](../../../examples/csv_tool/app.py) defaults
+to reading tab-separated cells and writing CSV. You can choose both
+delimiters. It delegates conversion to `convert_csv` and translates
+only `InvalidCSV` into a field correction. The [other utility
+checks](utilities.md) also cover the plain Python converter and
+how to set the height of a plain text field in the inspector.
 
 ## Edit the catalog form
 
 1. Select the form in the outline. Set **Form title** to **Convert a
-   catalog**. Rename the fields **Catalog rows**, **Read as**, **Write
-   as** and **Remove surrounding spaces**. Set **Visible rows** on the
-   first input to **12 rows**.
-2. Change the button to **Convert rows**. Select **Result**. Set
+   catalog**. Rename the fields **Catalog rows**, **Remove surrounding
+   spaces**, **Read as** and **Write as**. Python's `hug.TextArea`
+   specifies eight visible rows, so the inspector omits the height
+   selector.
+2. Change the button to **Reformat catalog**. Select **Result**. Set
    **Result heading** to **Converted catalog**, **Result hint** to
    **Review formulas before importing into a spreadsheet.** and **Line
    wrapping** to **Keep lines together**.
@@ -48,17 +47,17 @@ cover using the converter directly and the fixed spreadsheet workflow.
    **Preview state** to inspect invalid input, loading, failure, denied
    access, no results and a long result. These messages are synthetic.
    Changing the state keeps the typed sample. No conversion runs.
-4. Return to design, review and save. Check `delimited.hug.toml`.
+4. Return to design, review and save. Check `app.hug.toml`.
    Neither sample belongs in the settings. Reopen the editor to check
    that the saved captions return and your samples are gone.
 
-Close GuiBuilder, review the trusted sources and run the form.
+Close hug designer, review the trusted sources and run the form.
 
 ```sh
-(cd "$DEMO/csv_tool" && "$CHECK/only/bin/hug" ui change_delimiters)
+(cd "$DEMO/csv_tool" && "$CHECK/only/bin/hug" ui spreadsheet_to_csv)
 ```
 
-Choose **semicolon** input, **comma** output and remove surrounding
+Choose **semicolon** input, **tab** output and remove surrounding
 spaces. Submit `001;"Oak`. The error summary links back to **Catalog
 rows**. Follow the link with Enter. Check that focus returns to the
 input and the two choices and checkbox survive. Replace the text with
@@ -70,8 +69,9 @@ these three lines.
 and Bees";   =1+2
 ```
 
-The result should contain two records and preserve the newline in the
-second name. The converter treats `=1+2` as text. Review formulas before
+The tab-separated result should have two records and preserve the
+newline in the second name. Change the output to **comma** and submit
+again without retyping the rows. The converter treats `=1+2` as text. Review formulas before
 opening someone else's data in a spreadsheet.
 
 ```csv
@@ -121,14 +121,16 @@ Invert the shading and submit again. The first line becomes
 A filename, URL, binary upload and pixel preview are outside this
 function's interface.
 
-## What still needs work
+## Limits and recovery
 
 - **Request limit.** Two PNGs of exactly 24,000 bytes produced very
   different POST sizes. Percent encoding expands characters such as
   `/`. One submission exceeded the 65,536-byte request limit and
-  returned HTTP 413 without the form. Open the original address again
-  and use a smaller image. Hug should offer a way back with a clear
-  size explanation. Preserve the server limit.
+  returned HTTP 413. **Form too large** explains that the action did
+  not run. Use **Open a fresh form** for a blank form and choose a
+  smaller image. Both exercises now check that this link performs
+  a GET without replaying the rejected submission. The rejection
+  page includes neither the pasted text nor a form token.
 - **Data handling.** A pasted PNG returns in full on success and field
   errors. The [picker study](../../../research/authoring/png-picker.md)
   proposes an explicit application-owned opt-in, delayed reading and a
@@ -187,5 +189,5 @@ pages at 320 pixels. Tokenless submissions returned HTTP 403. The five
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug 3.0.0a2 at `9716e626` | `0c32d7d4982c48dc5191ff81763791e644a53921659c2183a4f7c8a428f00d7c` |
-| hug-designer 0.1.0a1 | `870dce3406cdef5157f918a4bb3e8ecc52ddf6c05d8373eece6bef2d858712e2` |
+| Hug 3.0.0a2 at `b069a986` | `4ec6ed7ea6085e46ec0b6ac9e0caec8e239aad673143ffc5922feb8ff63890b0` |
+| hug-designer 0.1.0a1 | `11486e93c18f1ab5e40a63188857b5fdf7ebe32996e538a06be55fe0e0be796b` |

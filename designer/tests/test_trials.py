@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 KIT = Path(__file__).resolve().parents[1] / "research/trials"
-HEAD = 'id="private-id"\nstack="guibuilder"\nmode="unaided"\nstart="first"\n'
+HEAD = 'id="private-id"\nstack="designer"\nmode="unaided"\nstart="first"\n'
 BUILD = """[build]
 status="pass"
 checks=["validation","submit","restart","privacy","paging","draft","retry"]
@@ -75,7 +75,7 @@ class TrialScores(unittest.TestCase):
         rows = self.score(
             HEAD + BUILD,
             incomplete,
-            HEAD.replace("guibuilder", "hug") + BUILD,
+            HEAD.replace("designer", "hug") + BUILD,
             HEAD.replace("first", "repeat") + BUILD,
             HEAD.replace("unaided", "human_ai") + "ai_tokens=300\n" + BUILD,
             HEAD.replace("unaided", "scripted") + BUILD,

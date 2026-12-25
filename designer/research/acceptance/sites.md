@@ -54,7 +54,7 @@ credentials. No account setup is required.
 
 | Action | Expected outcome |
 | --- | --- |
-| Inspect `issues.py` or open the file or project in GuiBuilder | Zero discoverable targets, even with a live issue in the running app |
+| Inspect `issues.py` or open the file or project in hug designer | Zero discoverable targets, even with a live issue in the running app |
 | Request `create_issue` by name in the editor or synthetic form preview | Target refused |
 | Submit without a token, or try to assign an actor in a request | Denied or rejected with no issue created |
 | Create an issue as Ada and read as Lin | Lin sees only Lin's own list |

@@ -1,7 +1,7 @@
 # One private record per arm and attempt. Copy outside the repository.
 # Replace all four empty strings. Leave unobserved numbers commented out.
 id = ""       # random study ID, reused only for paired arms
-stack = ""    # hug, guibuilder, django or visual
+stack = ""    # hug, designer, django or visual
 mode = ""     # unaided, assisted, human_ai, agent or scripted
 start = ""    # first, repeat or reference
 # python_s = 0

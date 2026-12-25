@@ -3,7 +3,7 @@
 A studio employee wants to record costs, file them privately and see
 what remains pending. A second page lets a manager approve eligible
 expenses. Start with ordinary Python actions, create both pages in
-GuiBuilder, then run the saved application with Hug alone.
+hug designer, then run the saved application with Hug alone.
 
 This exercise uses fictional data and **one demo account per local
 process**. Anyone who can reach its local address shares that account.

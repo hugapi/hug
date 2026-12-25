@@ -109,7 +109,7 @@ remained editable. Keep one tool list for both desks and the shelf.
 
 On 25 December 2026 the new Hug wheel resolved both issues from step 4.
 The nested page passed `hug check --strict`. Both `hug inspect` reports
-and both standalone GuiBuilder previews displayed the same three tools
+and both standalone hug designer previews displayed the same three tools
 in order. The page inspector followed the form's success event through
 the extra column to the shelf table.
 

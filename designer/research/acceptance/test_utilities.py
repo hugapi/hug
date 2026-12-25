@@ -54,7 +54,7 @@ class Utilities(unittest.TestCase):
 
     def project(self, folder):
         temp = self.enterContext(
-            tempfile.TemporaryDirectory(prefix="GuiBuilder utilities ")
+            tempfile.TemporaryDirectory(prefix="hug designer utilities ")
         )
         self.root = Path(temp)
         source = EXAMPLES / folder
@@ -241,10 +241,9 @@ class Utilities(unittest.TestCase):
 
     def test_csv_dialect_quoting_and_recovery(self):
         self.project("csv_tool")
-        self.assertIn(
-            "GuiBuilder is optional",
-            self.command("design", "convert_csv", "--no-open", status=2),
-        )
+        missing = self.command("design", "convert_csv", "--no-open", status=2)
+        self.assertIn("Install it separately", missing)
+        self.assertIn("hug_designer", missing)
         caption = "Convert rows"
         settings = self.edit(
             "convert_csv",
@@ -314,7 +313,7 @@ class Utilities(unittest.TestCase):
             {"text": "Spreadsheet cells"},
             "Make CSV",
             "code,company",
-            ["textarea", "checkbox"],
+            ["textarea", "checkbox", "select", "select"],
             wrap=True,
         )
         self.assertEqual((self.root / "file.hug.toml").read_bytes(), original)
@@ -326,7 +325,8 @@ class Utilities(unittest.TestCase):
             expect(cells).to_have_value('"Oak')
             expect(cells).to_have_attribute("aria-invalid", "true")
             expect(cells).to_have_attribute("data-code", "input_error")
-            error_id = cells.get_attribute("aria-describedby")
+            error_id, hint_id = cells.get_attribute("aria-describedby").split()
+            expect(page.locator(f"#{hint_id}")).to_contain_text("non-sensitive")
             expect(page.locator(f"#{error_id}")).to_contain_text(
                 "Check the quotation marks and cell lengths"
             )

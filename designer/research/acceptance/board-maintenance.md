@@ -1,7 +1,7 @@
 # Ten changes to the same saved board
 
 Can you keep working on an ordinary Python application after using
-GuiBuilder? The [installed study](test_board_maintenance.py) started both
+hug designer? The [installed study](test_board_maintenance.py) started both
 paths from the same [two-module tutorial](../../docs/creation.md) and
 followed the [maintenance cards](../trials/cards.md#later-edits).
 It checked **byte-for-byte equality after every edit**. The final
@@ -12,8 +12,8 @@ presentation companion.
 
 The code-only path applied each change with a known, unique source
 replacement. On the other path Chromium kept the saved page open in
-GuiBuilder. **Seven edits used the visual inspector.** Three edited
-`posts.py` and waited for GuiBuilder to reload the changed source.
+hug designer. **Seven edits used the visual inspector.** Three edited
+`posts.py` and waited for hug designer to reload the changed source.
 The editor path reviewed each proposed diff before saving.
 
 | Step | Change | Where the editor path changed it |

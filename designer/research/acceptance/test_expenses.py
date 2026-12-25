@@ -1,4 +1,4 @@
-"""Build two protected pages in GuiBuilder, then run them with Hug alone."""
+"""Build two protected pages in hug designer, then run them with Hug alone."""
 
 import os
 import re

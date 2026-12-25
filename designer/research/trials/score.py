@@ -52,7 +52,7 @@ def at_least(actual, expected):
 def validate(record):
     require(record.keys() <= {"id", "stack", "mode", "start"} | SETUP | STAGES.keys())
     require(isinstance(record["id"], str) and record["id"].strip())
-    require(record["stack"] in {"hug", "guibuilder", "django", "visual"})
+    require(record["stack"] in {"hug", "designer", "django", "visual"})
     require(record["mode"] in {"unaided", "assisted", "human_ai", "agent", "scripted"})
     require(record["start"] in {"first", "repeat", "reference"})
     require("ai_tokens" not in record or record["mode"] in {"human_ai", "agent"})

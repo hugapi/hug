@@ -28,7 +28,7 @@ def calculate_shipping(weight: float):
 CHANGED = b"# Edited in the Python editor\n" + SOURCE.replace(b"weight", b"mass")
 
 # These commands come from this test only. The target and line come from
-# GuiBuilder. Never interpolate a source path or project text into commands.
+# hug designer. Never interpolate a source path or project text into commands.
 EDIT = """if &modeline || &exrc || &tabstop != 8
   cquit 11
 endif
@@ -123,8 +123,8 @@ class SourceWorkflow(Project):
             "HOME": str(self.home),
             "PATH": "",
             "LANG": "C",
-            "GUIBUILDER_EDITOR": str(self.launcher),
-            "GUIBUILDER_EDITOR_KIND": KIND,
+            "HUG_DESIGNER_EDITOR": str(self.launcher),
+            "HUG_DESIGNER_EDITOR_KIND": KIND,
             "GUIBUILDER_TEST_SECRET": "fixture",
         }
         with patch.dict(os.environ, env, clear=True):
@@ -230,7 +230,7 @@ class SourceWorkflow(Project):
         self.assertCountEqual(self.project.iterdir(), [self.source, self.settings])
 
     def test_missing_launcher_interpreter_keeps_copyable_location(self):
-        self.launcher.write_text("#!/no-such-guibuilder-editor-interpreter\n")
+        self.launcher.write_text("#!/no-such-hug-designer-editor-interpreter\n")
         p = self.start()
         self.jump()
         expect(p.get_by_role("dialog").get_by_role("alert")).to_contain_text(

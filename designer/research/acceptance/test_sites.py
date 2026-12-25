@@ -32,7 +32,7 @@ class Sites(unittest.TestCase):
 
     def copy(self, example):
         directory = self.enterContext(
-            tempfile.TemporaryDirectory(prefix="GuiBuilder sites ")
+            tempfile.TemporaryDirectory(prefix="hug designer sites ")
         )
         self.root = Path(directory) / example
         shutil.copytree(EXAMPLES / example, self.root)

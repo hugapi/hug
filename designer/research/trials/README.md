@@ -5,6 +5,10 @@ deployment results are included. The kit extends [Hug's offline study](../../../
 and [scripted maintenance rehearsal](../layout-edits.md). The scorer
 uses Python 3.11+ and the standard library. It never launches an app.
 
+See the separate [three-path reference rehearsal](equivalent.md) for
+installed Hug, hug designer and Django parity checks. Do not give the
+solutions to participants before a first-exposure trial.
+
 ## Prepare equivalent tasks
 
 Use the [cards](cards.md) offline. Reveal only the first task, then one
@@ -18,7 +22,7 @@ same editor, normal accessibility aids and identical fictional data.
 | Arm | Allowed tools |
 | --- | --- |
 | `hug` | Hug and the usual editor, including local CLI help. |
-| `guibuilder` | The same Hug plus the optional designer. Record where a task requires code. |
+| `designer` | The same Hug plus the optional designer. Record where a task requires code. |
 | `django` | Django, its normal template and static file tools, SQLite and a management command for the reader. |
 | `visual` | One preselected offline visual product plus its normal code extensions. Record the product and version separately. |
 
