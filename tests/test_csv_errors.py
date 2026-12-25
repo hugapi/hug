@@ -21,7 +21,7 @@ class CsvErrors(unittest.TestCase):
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        for file in ["app.py", "file.py"]:
+        for file in ["app.py", "app.hug.toml", "file.py"]:
             shutil.copy(CSV_TOOL / file, self.root)
 
     def test_only_the_wrapper_offers_a_field_correction(self):
@@ -39,16 +39,26 @@ class CsvErrors(unittest.TestCase):
             status, cookie, page = request(host)
             self.assertEqual(status, 200)
             cookie = cookie.split(";")[0]
+            self.assertIn('aria-describedby="hug-field-text-hint"', page)
+            self.assertIn("Input delimiter", page)
+            self.assertIn("Output delimiter", page)
+            rows = INVALID.replace("\t", ";")
 
             def submit(rows):
                 token = re.search(r'name="_hug_csrf" value="([^"]+)"', page)[1]
                 return request(
                     host,
-                    {"text": rows, "trim": "true", "_hug_csrf": token},
+                    {
+                        "text": rows,
+                        "trim": "true",
+                        "source": "semicolon",
+                        "target": "tab",
+                        "_hug_csrf": token,
+                    },
                     Cookie=cookie,
                 )
 
-            status, _, page = submit(INVALID)
+            status, _, page = submit(rows)
             self.assertEqual(status, 400)
             self.assertIn(MESSAGE, page)
             self.assertNotIn("near line", page)
@@ -56,18 +66,52 @@ class CsvErrors(unittest.TestCase):
             field = re.search(r"<textarea [^>]+>(.*?)</textarea>", page, re.DOTALL)
             self.assertIn('data-code="input_error"', field[0])
             self.assertIn('aria-invalid="true"', field[0])
-            self.assertEqual(html.unescape(field[1]).strip(), INVALID)
+            self.assertIn(
+                'aria-describedby="hug-field-text-error hug-field-text-hint"', field[0]
+            )
+            self.assertIn('href="#hug-field-text"', page)
+            self.assertEqual(html.unescape(field[1]).strip(), rows)
             self.assertRegex(page, r'name="trim"[^>]*checked')
-            status, _, page = submit(INVALID + '"')
+            for name, value in [("source", "semicolon"), ("target", "tab")]:
+                select = re.search(
+                    rf'<select [^>]*name="{name}"[^>]*>(.*?)</select>', page, re.DOTALL
+                )
+                self.assertIn(f'<option value="{value}" selected>', select[1])
+            status, _, page = submit(rows + '"')
             self.assertEqual(status, 200)
             self.assertNotIn(MESSAGE, page)
+            self.assertNotIn('aria-invalid="true"', page)
+            self.assertIn('class="unwrapped" tabindex="0"', page)
             answer = re.search(
                 r'<pre id="hug-result"[^>]*>(.*?)</pre>', page, re.DOTALL
             )
             self.assertEqual(
                 html.unescape(answer[1]).splitlines(),
-                ["code,company", "001,Oak & <Inc.>"],
+                ["code\tcompany", "001\tOak & <Inc.>"],
             )
+
+    def test_bad_choices_fail_before_conversion_and_unexpected_errors_stay_private(
+        self,
+    ):
+        (self.root / "file.py").write_text(
+            "class InvalidCSV(ValueError): pass\n"
+            'def convert_csv(*args, **kwargs): raise ValueError("private detail")\n',
+            encoding="utf-8",
+        )
+        with server(self.root, "spreadsheet_to_csv") as host:
+            for source, expected in [("pipe", 400), ("comma", 500)]:
+                _, cookie, page = request(host)
+                token = re.search(r'name="_hug_csrf" value="([^"]+)"', page)[1]
+                status, _, answer = request(
+                    host,
+                    {"text": "1,2", "source": source, "_hug_csrf": token},
+                    Cookie=cookie.split(";")[0],
+                )
+                self.assertEqual(status, expected)
+                self.assertNotIn("private detail", answer)
+                self.assertNotIn(MESSAGE, answer)
+                if expected == 400:
+                    self.assertIn("invalid_choice", answer)
 
     def test_route_with_providers_keeps_callback_failure_private(self):
         with (self.root / "app.py").open("a", encoding="utf-8") as app:
