@@ -1,5 +1,7 @@
-//! Propose one insertion into a saved workspace. Only the caller saves files.
-use hug_author::{insert_component, Component, Target, Workspace};
+//! Propose one change to a saved workspace. Only the caller saves files.
+use hug_author::{
+    connect_with_actor, insert_component, remove_component, Component, Proposal, Target, Workspace,
+};
 use std::io;
 
 fn target(module: &str, name: &str) -> Target {
@@ -19,10 +21,13 @@ fn form(target: Target, binding: &str) -> Component {
     }
 }
 
-fn main() -> Result<(), String> {
-    let files: Workspace = serde_json::from_reader(io::stdin()).map_err(|e| e.to_string())?;
+fn propose(files: &Workspace) -> Result<Proposal, Vec<String>> {
     let actor = target("auth", "identify");
     let (page, index, component, provider) = match std::env::args().nth(1).as_deref() {
+        Some("disconnect") => {
+            return connect_with_actor(files, "app.py", "home", &[2], None, &actor)
+        }
+        Some("remove") => return remove_component(files, "app.py", "home", &[1], Some(&actor)),
         Some("shipping") => (
             "quotes",
             1,
@@ -54,12 +59,16 @@ fn main() -> Result<(), String> {
             Some(&actor),
         ),
         _ => {
-            return Err(
-                "Select shipping, save, repeat or mine. Supply the workspace JSON on stdin.".into(),
-            )
+            return Err(vec![
+                "Select shipping, save, repeat, mine, disconnect or remove.".into(),
+            ])
         }
     };
-    let plan = insert_component(&files, "app.py", page, &[], index, &component, provider)
-        .map_err(|errors| errors.join("\n"))?;
+    insert_component(files, "app.py", page, &[], index, &component, provider)
+}
+
+fn main() -> Result<(), String> {
+    let files: Workspace = serde_json::from_reader(io::stdin()).map_err(|e| e.to_string())?;
+    let plan = propose(&files).map_err(|errors| errors.join("\n"))?;
     serde_json::to_writer(io::stdout(), &plan.files).map_err(|e| e.to_string())
 }

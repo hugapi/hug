@@ -742,3 +742,15 @@ guide. [Control inspection](docs/guarded-layouts.md) distinguishes shared
 and scoped readers. It cannot prove query or business rule correctness.
 [Refresh hints](docs/connection-hints.md) use observed calls on one
 collection and still require a decision. No handler runs during planning.
+
+### Account boundaries and component removal (HOPEs 309, 313, 325)
+
+The installed Linux authoring suite passed 17 generated application tests
+and three management tests with the removal fixture enabled. Disconnecting
+and removing a writer kept the remaining page usable. A prior session
+received 403 and a valid new session presenting the removed key received
+409. Neither changed the saved task. [Removal](docs/remove.md) leaves
+whole groups, root replacement and ambiguous comments for direct editing.
+The planner indexes each selected module once per draft. A regression
+fixture selects 17 forms from a single 1 MiB source without counting
+the source against the budget 17 times.
