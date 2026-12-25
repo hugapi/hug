@@ -8,6 +8,7 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
+import time
 import unittest
 from contextlib import contextmanager
 from html import unescape
@@ -22,37 +23,50 @@ FIXTURE = Path(__file__).resolve().parents[1] / "examples/shipping/file.py"
 
 @contextmanager
 def server(root, target, *, api=False, dev=False):
-    child = subprocess.Popen(
+    command = (
         [HUG, "dev", target]
         if dev
-        else ([HUG, "serve", target] if api else [HUG, "ui", "--no-open", target]),
-        cwd=root,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        env=dict(os.environ, HUG_PYTHON=sys.executable),
+        else ([HUG, "serve", target] if api else [HUG, "ui", "--no-open", target])
     )
-    try:
-        lines = []
-        reader = Thread(
-            target=lambda: lines.append(child.stdout.readline()), daemon=True
-        )
-        reader.start()
-        reader.join(10)
-        if not lines or not lines[0].startswith("http://127.0.0.1:"):
-            raise RuntimeError(
-                child.stderr.read() if child.poll() is not None else "No URL"
+    # Keep both streams writable for the server lifetime. Tracebacks alone
+    # can fill a Windows pipe before the next request returns. Keep logs
+    # outside the watched application and read via independent file handles.
+    with tempfile.TemporaryDirectory() as logs:
+        output = Path(logs) / "stdout"
+        errors = Path(logs) / "stderr"
+        with output.open("wb") as out, errors.open("wb") as err:
+            child = subprocess.Popen(
+                command,
+                cwd=root,
+                stdout=out,
+                stderr=err,
+                env=dict(os.environ, HUG_PYTHON=sys.executable),
             )
-        yield urlsplit(lines[0].strip()).netloc
-    finally:
-        if child.poll() is None:
-            if os.name == "nt":
-                subprocess.run(
-                    ["taskkill", "/F", "/T", "/PID", str(child.pid)], check=True
+        try:
+            deadline = time.monotonic() + 10
+            with output.open("rb") as stream:
+                while child.poll() is None and time.monotonic() < deadline:
+                    stream.seek(0)
+                    line = stream.readline()
+                    if line.endswith(b"\n"):
+                        break
+                    time.sleep(0.01)
+                else:
+                    line = b""
+            if not line.startswith(b"http://127.0.0.1:"):
+                raise RuntimeError(
+                    errors.read_text(encoding="utf-8", errors="replace") or "No URL"
                 )
-            else:
-                child.terminate()
-        child.communicate(timeout=5)
+            yield urlsplit(line.decode().strip()).netloc
+        finally:
+            if child.poll() is None:
+                if os.name == "nt":
+                    subprocess.run(
+                        ["taskkill", "/F", "/T", "/PID", str(child.pid)], check=True
+                    )
+                else:
+                    child.terminate()
+            child.wait(timeout=5)
 
 
 def request(host, values=None, *, path="/", **headers):
@@ -93,6 +107,24 @@ class RuntimeTests(unittest.TestCase):
         )
         self.assertEqual(p.returncode, code, p.stderr)
         return p
+
+    def test_server_output_cannot_block_requests(self):
+        self.script.write_text(
+            "import sys\n"
+            "def noisy():\n"
+            "    for stream in (sys.stderr, sys.stdout):\n"
+            "        print('x' * 131072, file=stream, flush=True)\n"
+            "    return 42\n"
+        )
+        with server(self.root, "noisy", api=True) as host:
+            self.assertEqual(api_request(host, "/noisy", "{}"), (200, b"42"))
+
+    def test_server_reports_startup_errors(self):
+        with (
+            self.assertRaisesRegex(RuntimeError, "missing_function"),
+            server(self.root, "missing_function", api=True),
+        ):
+            self.fail("Unexpected startup")
 
     def test_command(self):
         self.assertEqual(self.cli("calculate_shipping", "10").stdout, "12.5\n")

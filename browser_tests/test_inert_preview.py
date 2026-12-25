@@ -143,9 +143,9 @@ class InertPreview(unittest.TestCase):
         expect(page.get_by_role("button", name="Add Tags")).to_be_disabled()
 
         method = tab("combobox", "Method")
-        expect(method).to_have_value("standard")
-        page.keyboard.press("e")
         expect(method).to_have_value("express")
+        page.keyboard.press("s")
+        expect(method).to_have_value("standard")
         notify = tab("checkbox", "Notify")
         expect(notify).not_to_be_checked()
         page.keyboard.press("Space")
