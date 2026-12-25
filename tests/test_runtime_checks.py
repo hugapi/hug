@@ -1,5 +1,6 @@
 """Trusted registration diagnostics never dispatch handlers."""
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -9,6 +10,16 @@ import unittest
 from pathlib import Path
 
 from test_runtime import HUG
+
+TEMPLATE = """
+from pathlib import Path
+import hug
+
+@hug.page("/", template="sensitive.html")
+def report():
+    Path("called").touch()
+    return {}
+"""
 
 
 class RuntimeChecks(unittest.TestCase):
@@ -92,6 +103,34 @@ def absent(): pass
         (issue,) = self.check("--json")
         self.assertEqual(issue["severity"], "unresolved")
         self.check("--strict", status=1)
+
+    def test_missing_template_extra(self):
+        self.file.write_text('import sys\nsys.modules["jinja2"] = None\n' + TEMPLATE)
+        (issue,) = self.check("--strict", "--json", status=1)
+        self.assertEqual(issue["code"], "HUG-PLAN-001")
+        self.assertIn("Jinja2", issue["reason"])
+        self.assertIn("hug[templates]", issue["correction"])
+        self.assertIn(issue["correction"], self.check(status=1))
+
+    @unittest.skipUnless(importlib.util.find_spec("jinja2"), "install hug[templates]")
+    def test_installed_templates_do_not_render_or_run_the_page(self):
+        self.file.write_text(TEMPLATE)
+        self.assertEqual(self.check("--strict", "--json"), [])
+
+    def test_application_import_failure_during_planning_is_not_template_advice(self):
+        self.file.write_text(
+            """
+def problem():
+    try:
+        raise ImportError("sensitive credentials")
+    except ImportError:
+        raise ValueError("sensitive metadata") from None
+"""
+            + TEMPLATE.replace("def report():", 'def report(value: "problem()"):')
+        )
+        (issue,) = self.check("--json", status=1)
+        self.assertNotIn("templates", issue["correction"])
+        self.assertIn("ValueError", issue["reason"])
 
     def test_async_provider_planning_does_not_acquire(self):
         self.file.write_text("""

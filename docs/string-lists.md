@@ -62,6 +62,7 @@ on its local address. Each occurrence provides another item. A CLI command
 or query with zero occurrences omits the field. Use the form or JSON when
 you need an empty list.
 
-Each list accepts up to 128 strings. Keep `list[str]` parameters required.
+Each list accepts up to 128 strings. A plain `list[str]` needs a value.
+For an optional list, write [`tag: list[str] | None = None`](nullable.md).
 Mutable list defaults are unsupported.
 Repeating an option or query key for a scalar field remains an error.
