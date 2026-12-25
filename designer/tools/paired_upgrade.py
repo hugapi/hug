@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,7 @@ import tomllib
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import urlencode
 
 from packaging.utils import parse_wheel_filename
 
@@ -32,7 +34,8 @@ from test_table_runtime import FILTER, SHELVES
 SHIPPING = (ROOT / "examples/shipping/file.py").read_bytes()
 FIRST = EDIT
 SECOND = EDIT | {"button": "Estimate fee"}
-PROTOCOLS = {"14-16": (14, 16), "19-20": (19, 20), "22-23": (22, 23)}
+STUDIO = (25, 26)
+PROTOCOLS = {"14-16": (14, 16), "19-20": (19, 20), "22-23": (22, 23), "25-26": STUDIO}
 SHELF = SHELVES.replace(b', filters=["category"]', b"")
 FILTERED = SHELF.replace(
     b'columns=["title"]', b'columns=["title"], filters=["category"]', 1
@@ -69,7 +72,9 @@ def install(venv, wheels, protocol):
         *wheels,
     )
     pip("check")
-    verify_install(venv, wheels, protocol, "hug-designer")
+    verify_install(
+        venv, wheels, protocol, "hug-studio" if protocol in STUDIO else "hug-designer"
+    )
 
 
 def verify_install(venv, wheels, protocol, editor):
@@ -176,6 +181,7 @@ def runtime(venv, root, design, expected):
 
 
 def reopen(venv, root, protocol, design, heading, expected, *, studio=False):
+    studio = studio or protocol in STUDIO
     title = (
         "hug studio" if studio else ("GuiBuilder" if protocol == 14 else "hug designer")
     )
@@ -192,6 +198,115 @@ def reopen(venv, root, protocol, design, heading, expected, *, studio=False):
         if opened["readonly"] or heading not in opened["html"]:
             raise ValueError("The board did not reopen for editing.")
     runtime(venv, root, design, expected)
+    if protocol in STUDIO:
+        studio_interfaces(venv, root, protocol, design, expected)
+
+
+def studio_interfaces(venv, root, protocol, design, expected):
+    """These disposable installs deliberately omit the optional Qt packages."""
+    python, env, _ = venv
+    subprocess.run(
+        [
+            python,
+            "-IB",
+            "-c",
+            "from importlib.util import find_spec; assert find_spec('PySide6') is None",
+        ],
+        check=True,
+        env=env,
+        timeout=10,
+    )
+    tag = f"3.0.0-alpha.2+protocol.{protocol}"
+    for program in ("hug", "hug-studio"):
+        if command(venv, root, "--protocol", program=program).strip() != tag:
+            raise ValueError(f"Unexpected {program} protocol.")
+
+    for mode in native_modes(protocol):
+        for op, status, package in (("design", 1, "hug-studio"), ("ui", 2, "hug")):
+            message = command(venv, root, op, NAME, *mode, status=status)
+            if f"{package}[native]" not in message or f"hug {op} --web" not in message:
+                raise ValueError(f"Missing desktop install help for hug {op}.")
+
+    cli = python.with_name("hug" + SUFFIX)
+    with server(root, cli, "design", "--web", "--no-open", NAME, python=python) as url:
+        if api(url, "open", target=0)["overrides"] != design:
+            raise ValueError("The explicit web editor lost the shipping design.")
+    with server(root, cli, "ui", "--web", "--no-open", NAME, python=python) as url:
+        html, cookie = request(url)
+        token = re.search(r'name="_hug_csrf" value="([^"]+)"', html)
+        if not cookie or not token or f">{design['button']}</button>" not in html:
+            raise ValueError("The explicit web form did not reopen.")
+        body = urlencode(
+            {"_hug_csrf": token[1], "weight": "10", "international": "true"}
+        )
+        headers = {
+            "Cookie": cookie.split(";")[0],
+            "Content-Type": "application/x-www-form-urlencoded",
+        }
+        answer, _ = request(url, "/", body, headers)
+        if '<pre id="hug-result">45.0</pre>' not in answer:
+            raise ValueError("The explicit web form did not calculate the quote.")
+    if files(root) != expected:
+        raise ValueError("The desktop or web check changed the project.")
+
+
+def native_modes(protocol):
+    # Bare protocol 25 opens a browser. Only 26 defaults to desktop.
+    yield ("--native",)
+    if protocol == 26:
+        yield ()
+
+
+def crossed_studio(root, older, newer, before, after):
+    """Reject crossed workers and editors before UI startup or project imports."""
+    root.mkdir()
+    (root / "file.py").write_bytes(TRIPWIRE)
+
+    refusals = 0
+
+    def refuse(venv, args, status, *details, **options):
+        nonlocal refusals
+        message = command(venv, root, *args, status=status, **options)
+        if (
+            "reinstall" not in message.lower()
+            or "http://" in message
+            or not all(text in message for text in details)
+        ):
+            raise ValueError(f"Missing protocol refusal for {args[0]}.")
+        if files(root) != {"file.py": TRIPWIRE}:
+            raise ValueError("The launch touched the project.")
+
+        refusals += 1
+
+    # The intact installations must refuse the other environment's worker.
+    mismatch = ("protocol 25", "protocol 26", "HUG_PYTHON")
+    for venv, other, protocol in ((older, newer, 25), (newer, older, 26)):
+        refuse(venv, ("run", NAME, "10"), 1, *mismatch, worker=other[0])
+        for mode in (*native_modes(protocol), ("--web", "--no-open")):
+            for op, status in (("design", 2), ("ui", 1)):
+                refuse(venv, (op, NAME, *mode), status, *mismatch, worker=other[0])
+
+        # An untagged web handoff and a wrongly tagged native pipe must
+        # also fail at the installed binary, independent of the adapter.
+        args = ("--project", root, "--hug", venv[0].with_name("hug" + SUFFIX))
+        wrong = command(other, root, "--protocol").strip()
+        for launch in (
+            (*args, "--no-open"),
+            ("--studio-native-pipe", *args, "--hug-protocol", wrong),
+        ):
+            refuse(venv, launch, 1, "missing hug protocol", program="hug-studio")
+
+    # Both mixed installations satisfy pip because the versions are identical.
+    for wheels, protocol in (((after[0], before[1]), 26), ((before[0], after[1]), 25)):
+        install(older, wheels, protocol)
+        for mode in (*native_modes(protocol), ("--web", "--no-open")):
+            refuse(
+                older,
+                ("design", NAME, *mode),
+                2,
+                f"Expected hug studio for 3.0.0-alpha.2+protocol.{protocol}",
+            )
+    print(f"Checked {refusals} crossed or untagged refusals.", flush=True)
 
 
 def crossed(root, older, newer, before, after, protocols, guarded):
@@ -308,6 +423,8 @@ def filter_page(venv, root, protocol, *, add=False):
 
 def rehearse(before, after, interpreter, *, protocols=(14, 16), guarded=True):
     prior, next_protocol = protocols
+    studio = protocols == STUDIO
+    editor = "hug-studio" if studio else "hug-designer"
     with tempfile.TemporaryDirectory(prefix="paired upgrade ") as folder:
         root = Path(folder).resolve(strict=True)
         older = environment(root / "older", interpreter)
@@ -326,29 +443,48 @@ def rehearse(before, after, interpreter, *, protocols=(14, 16), guarded=True):
             first = edit(current, project, {}, FIRST, "Dispatches")
             reopen(current, project, prior, FIRST, "Dispatches", first)
             install(current, after, next_protocol)
-            crossed(
-                root / "worker guard", older, current, before, after, protocols, guarded
-            )
+            if studio:
+                crossed_studio(root / "worker guard", older, current, before, after)
+            else:
+                crossed(
+                    root / "worker guard",
+                    older,
+                    current,
+                    before,
+                    after,
+                    protocols,
+                    guarded,
+                )
             reopen(current, project, next_protocol, FIRST, "Dispatches", first)
             second = edit(current, project, FIRST, SECOND, "Notices")
             reopen(current, project, next_protocol, SECOND, "Notices", second)
             filter_page(current, library, next_protocol, add=True)
+            if studio:
+                # Force the same version and protocol back onto the working install.
+                install(current, after, next_protocol)
+                reopen(current, project, next_protocol, SECOND, "Notices", second)
+                filter_page(current, library, next_protocol)
             install(current, before, prior)
             reopen(current, project, prior, SECOND, "Notices", second)
             filter_page(current, library, prior)
             install(current, after, next_protocol)
             reopen(current, project, next_protocol, SECOND, "Notices", second)
             filter_page(current, library, next_protocol)
-            pip("uninstall", "-y", "hug-designer")
+            pip("uninstall", "-y", editor)
             pip("check")
             message = command(current, project, "design", NAME, "--no-open", status=2)
             if (
-                "hug designer is optional" not in message
-                or python.with_name("hug-designer" + SUFFIX).exists()
+                f"{editor.replace('-', ' ')} is optional" not in message
+                or python.with_name(editor + SUFFIX).exists()
             ):
                 raise ValueError("The editor was not removed cleanly.")
             runtime(current, project, SECOND, second)
-            if prior != 14:
+            if studio:
+                print(
+                    "Desktop defaults, explicit web, upgrade, reinstall, rollback, recovery and removal passed.",
+                    flush=True,
+                )
+            elif prior != 14:
                 print(
                     "Paired upgrade, six launch refusals, fallback, recovery and removal passed.",
                     flush=True,
@@ -446,8 +582,10 @@ if __name__ == "__main__":
     protocols = PROTOCOLS[args.protocols or "14-16"]
     if args.compare and args.protocols not in (None, "14-16"):
         parser.error("--compare only applies to the 14-16 rehearsal.")
-    before = pair(args.before.resolve(strict=True))
-    after = pair(args.after.resolve(strict=True), studio=args.rename)
+    before = pair(args.before.resolve(strict=True), studio=protocols == STUDIO)
+    after = pair(
+        args.after.resolve(strict=True), studio=args.rename or protocols == STUDIO
+    )
     if args.rename:
         for interpreter in args.python or [sys.executable]:
             subprocess.run([interpreter, "-I", "--version"], check=True, timeout=10)

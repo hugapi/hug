@@ -1,16 +1,94 @@
-# Replace hug and hug designer together
+# Replace hug and hug studio together
 
-These private builds share version numbers across incompatible protocols.
-Stop both processes, preserve your project and retain both matched wheels
-before replacing them. Check `HUG_PYTHON` and use the intended environment.
-For these builds, force replacement of both packages from trusted files.
+These private builds share package versions across incompatible protocols.
+Stop the application and editor, preserve your project and keep both
+trusted wheels for each installation. Check `HUG_PYTHON`. To replace an
+installed pair, explicitly supply both files in the intended environment.
 
 ```sh
 python -I -m pip install --no-index --only-binary=:all: --force-reinstall \
-    "$HUG_WHEEL" "$DESIGNER_WHEEL"
+    "$HUG_WHEEL" "$EDITOR_WHEEL"
 python -I -m pip check
 hug --protocol
+hug-studio --protocol
 ```
+
+For the current pair both commands should print
+`3.0.0-alpha.2+protocol.26`. For rollback, reinstall both earlier wheels
+and check for protocol 25. A mixed pair can pass `pip check` while the
+launcher refuses to open the editor.
+
+## Protocols 25 and 26
+
+Run the [installed rehearsal](paired_upgrade.py) from a trusted checkout
+with the [check dependencies](README.md). Set `PAIR25` and `PAIR26` to
+separate directories containing the respective hug and hug-studio wheels.
+Use the available interpreters, or omit `--python` to test just the
+driver's interpreter.
+
+```sh
+python -IB designer/tools/paired_upgrade.py "$PAIR25" "$PAIR26" --protocols 25-26 \
+    --python python3.11 --python python3.12 --python python3.13 \
+    --python python3.14 --python python3.15
+```
+
+The driver creates temporary projects and offline virtual environments
+without PySide6. It verifies wheel RECORD entries, compares installed
+executables with their wheel bytes and checks the worker protocol. No
+desktop or browser window is needed. The web checks use local listeners.
+
+| Stage | Verified behavior |
+| --- | --- |
+| Start at 25 | Save the shipping form and board heading. Refuse repeated saves using the old revisions. |
+| Replace both wheels with 26 | Reopen the same Python and TOML, edit both again and add a table filter in a separate project. |
+| Force the same pair onto the 26 installation | The latest bytes and editable filter survive reinstallation. |
+| Roll back to 25, then restore 26 | The latest form, board and filter reopen at both stages without rewriting the project. |
+| Remove hug-studio | The editor command disappears. Hug still inspects the saved button and returns `45.0` for international shipping. |
+
+Protocol 26 defaults to desktop for both `hug design` and `hug ui`. With
+Qt absent, the default and explicit `--native` commands stopped with
+install guidance and a `--web` alternative. Protocol 25 checked explicit
+`--native` only. At each matched stage `hug design --web --no-open`
+reopened the saved form and `hug ui --web --no-open` accepted a real
+submission for weight 10 with international shipping. The result was
+`45.0`. The editor's existing `--no-open` path also worked.
+
+The exercise checks both directions of each mismatch. The CLI probes
+use explicit native and web modes and the new default on protocol 26.
+Each refusal must explain reinstallation, emit no session URL and leave
+the probe's import and call markers absent.
+
+| Incompatible launch | Refusals per interpreter |
+| --- | ---: |
+| Cross `HUG_PYTHON` for `hug run` | 2 |
+| Cross `HUG_PYTHON` for `hug design` and `hug ui` | 10 |
+| Pass no protocol tag to the web binary or the opposite tag to its native pipe | 4 |
+| Replace only one package, then run `hug design` | 5 |
+
+### Recorded installation
+
+On 25 December 2026 the rehearsal passed on Linux x86-64 with CPython
+3.11.15, 3.12.16, 3.13.18, 3.14.10 and 3.15.2. All 105 incompatible
+launches were refused. The driver used CPython 3.12.16 and pip 26.1.2.
+Reversed directories, `--rename` and `--compare` were separately rejected
+for this protocol pair.
+
+| Protocol | hug 3.0.0a2 SHA-256 | hug-studio 0.1.0a1 SHA-256 |
+| --- | --- | --- |
+| 25 | `04df2dd4abf6f52b911f4b22c7c1095388c0092145f3e4e4e122e03d069b1f33` | `26c5dd03708652f62fadcef509cb9ba6e7b5d9aa8bd65f201cb99888c3929e37` |
+| 26 | `d6255f74b53e1d2331bfe5ff63a629a94848001b584e0264b9784ba0e0d4e91b` | `c3ba08150a364679aead5dbf449d2c0462abc9ef927cec535292817430ab839c` |
+
+These are same-version development replacements using common project
+features. Published-version migrations, other platforms, installed Qt
+behavior and migration of external application data or optional history
+are outside this rehearsal. See the [desktop tests](../docs/native.md)
+for the separate Qt workflows.
+
+## Historical hug designer pairs
+
+The older protocols below used the hug-designer package and command.
+For those builds use the corresponding editor wheel and `hug --protocol`
+where supported.
 
 For the two checked launchers in this exercise, expect
 `3.0.0-alpha.2+protocol.19` or `3.0.0-alpha.2+protocol.20`. Both check
