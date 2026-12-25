@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | Integrate capacity refusal, actor evidence and manual | Verify held store responds, preserved drafts, no retries and installed guides |
-| Applications | Audit HOPEs 307–312, 316, 317 and 325 | Reproduce gaps on examples. Distinguish runtime evidence from authoring and owner feedback |
-| Source | Audit HOPEs 303–306, 318 and 320 | Exercise real tools, reports and consistency across adapters |
-| Storage | Sustained overload | Bounded and growing history controls, recovery, memory and refusal counts |
+| Lead | Release verification and designer pairing | Check the clean wheel, source distribution and cross-platform matrix. Rehearse the guarded shared form |
+| Applications | Shared form field repair | Review every caller and deny opaque usage before changing the helper |
+| Source | Worker migration | Rehearse a same-version upgrade, both crossed installations and rollback |
+| Storage | Concurrent SQLite adds | Measure a bounded writer queue against unchanged durability and contention controls |
 | hug designer team | Separate designer branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
 
 ## Ready to assign
@@ -27,8 +27,8 @@ reviews for reproductions. Never infer access from a provider count.
    A matching actor declaration never establishes matching policy.
 3. Verify packaging of the latest manual, owner walkthrough and platform
    upgrade paths using artifacts whose source and binary digests match.
-4. Repeat sustained overload with bounded application history. Include
-   client misses and real file-backed commits alongside memory controls.
+4. Investigate the [sustained](benchmarks/sustained.md) SQLite drain cost.
+   Do not extend busy waits or weaken durable acknowledgment.
 5. Verify exact wheel and upgrade evidence for current Windows, Linux and
    macOS builds. Preserve the platform limits in the release checklist.
 6. Recheck the WebKit keyboard issue and screen reader behavior.

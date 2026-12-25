@@ -1129,3 +1129,30 @@ A legacy registration lacking evidence of its actor is unresolved.
 The macOS Arm job on 5efa9dfe expired before a hosted runner was allocated.
 Intel verification now runs separately. Do not infer platform results
 from another architecture's wheel.
+
+### Reviewable result fields and shared submissions
+
+The [hosted protocol 23 run](https://github.com/hugapi/hug/actions/runs/51835752801)
+at `33103e71` passed the native job, Linux wheels on CPython 3.11, 3.12
+and 3.14, and CPython 3.12 wheels on Windows and both macOS runners.
+Subsequent changes require their own verification.
+
+The Linux x86-64 development wheel with SHA-256
+`f6a556c8bea32dc4097fa23787c49f6ce05f6e81383a0391f99756be655647a9`
+ran 765 installed tests with 28 skips and 94 browser tests per engine.
+Chromium and Firefox skipped the WPE probe. WebKit retained the known
+keyboard fragment failure. This includes the declared board output
+comparison and exact CLI fixture fields. It predates the stale-column
+check, adapter signature warnings and reusable form work.
+
+- [Board field review](research/board-exposure.md) compares the declared
+  row, the stored record, the JSON binding and the table independently.
+  [Application audit](research/application-gates.md) tracks wider gaps.
+- [Interface audit](research/interface-gates.md) records duplicate
+  registration, numeric default and signature replacement cases.
+- [Shared form](docs/form-sections.md) is a runnable guide used by the
+  renderer and installed tests. The planner checks the writer and scoped
+  placement. Policy inside the writer remains the application's decision.
+- [Sustained overload](benchmarks/sustained.md) includes two history
+  controls, supervisor observations and a separate SQLite round trip.
+  It does not establish a memory ceiling or storage throughput guarantee.
