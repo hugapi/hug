@@ -41,6 +41,10 @@ Fonts are `system`, `serif`, `serif-headings` and `mono`. Spacing can be
 
 ## Propose a change from an editor
 
+For display, call `hug_author::existing_site(&files, "app.py")`. Applications
+without a declaration can keep their existing import order. Computed site
+settings return a diagnostic. Use the stricter `inspect_site` before editing.
+
 Supply the current entry file and sibling sources in a Rust `Workspace`.
 The following example preserves the existing navigation and changes
 only the requested setting in the site description.
@@ -68,13 +72,28 @@ break a navigation link. Remove the link first, move the page, then add
 the reviewed destination. Remove the site declaration before removing
 the last composed page.
 
+## Repair a missing destination
+
+Suppose a manual edit removed `/archive`, but the menu still links there.
+Moving another page to `/archive` would put its contents behind the existing
+Archive link. The planner checks the menu before and after moving, copying,
+attaching or removing pages. It stops if a link is already broken.
+
+Review the original declaration in Python. For a missing literal path,
+use `set_site` with a complete replacement that preserves the other links
+and styling, or explicitly remove the entire declaration with `None`.
+`inspect_site` continues to report the broken link until the repair is
+applied. Check the repaired menu before reusing the path. A computed
+declaration, an ambiguous route or a link to an existing API or template
+still requires a manual edit.
+
 ## Check the application
 
 Run `hug check --runtime app.py` in a trusted checkout. This imports
 the application and validates the full menu, even when an individual
 page does not appear in it. Runtime registration snapshots validate the
-settings too. The snapshots omit styling and menu contents, so review
-the Python diff for changes to what visitors can discover.
+settings too. Whole-application [snapshots](runtime-diff.md) include visible
+menu labels and paths in order. Review the Python diff for styling.
 
 Hug checks [text contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
 at 4.5 to 1 for accent text on the supplied surfaces and white text on

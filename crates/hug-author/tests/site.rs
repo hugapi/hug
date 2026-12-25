@@ -1,4 +1,6 @@
-use hug_author::{inspect_site, set_site, Workspace};
+use hug_author::{
+    attach_page, change_route, duplicate_page, inspect_site, set_site, Component, Intent, Workspace,
+};
 use hug_render::Site;
 
 const APP: &str = r#""""Café 🧾"""
@@ -103,7 +105,7 @@ fn ambiguous_or_dynamic_settings_are_never_overwritten() {
         "hug.site(navigation=[('A', route)])",
         "hug.site(navigation=[(f'{value}', '/')])",
         "hug.site(navigation=[('A','https://example.org/')])",
-        "hug.site(navigation=[('A','/gone')])",
+        "hug.site(navigation=[('A','/gone')]) # preserve this decision",
         "hug.site(navigation=[('A', '/')], css='color')",
         "__hug_site__ = config",
     ] {
@@ -115,6 +117,73 @@ fn ambiguous_or_dynamic_settings_are_never_overwritten() {
             "{statement}"
         );
         assert!(set_site(&workspace, "app.py", None).is_err(), "{statement}");
+    }
+}
+
+#[test]
+fn only_explicit_site_repair_may_resolve_a_missing_destination() {
+    let declaration = "hug.site(navigation=[('Old', '/gone')], font='mono')\n";
+    let app =
+        format!("import hug\n{declaration}\n@hug.page('/')\ndef home(): return hug.text('OK')\n");
+    let workspace = files(&app);
+    let dest = Intent::CreatePage {
+        path: "app.py".into(),
+        name: "new_page".into(),
+        route: "/gone".into(),
+        root: Component::Text { text: "New".into() },
+    };
+    for errors in [
+        inspect_site(&workspace, "app.py").unwrap_err(),
+        attach_page(&workspace, &dest).unwrap_err(),
+        duplicate_page(&workspace, "app.py", "home", "copy", "/gone").unwrap_err(),
+        change_route(&workspace, "app.py", "home", "/gone").unwrap_err(),
+    ] {
+        assert!(errors[0].contains("missing destinations"), "{errors:?}");
+    }
+
+    let mut replacement = Site {
+        navigation: vec![("Home".into(), "/".into())],
+        font: Some("mono".into()),
+        ..Default::default()
+    };
+    let proposal = set_site(&workspace, "app.py", Some(&replacement)).unwrap();
+    assert!(proposal.review.join(" ").contains("missing destinations"));
+    let mut repaired = workspace.clone();
+    repaired.extend(proposal.files);
+    assert_eq!(
+        inspect_site(&repaired, "app.py").unwrap(),
+        Some(replacement.clone())
+    );
+    for proposal in [
+        attach_page(&repaired, &dest).unwrap(),
+        duplicate_page(&repaired, "app.py", "home", "copy", "/gone").unwrap(),
+    ] {
+        assert_eq!(
+            inspect_site(&proposal.files, "app.py").unwrap(),
+            Some(replacement.clone())
+        );
+    }
+    replacement.navigation[0].1 = "/another-missing".into();
+    assert!(set_site(&workspace, "app.py", Some(&replacement)).is_err());
+    let cleared = set_site(&workspace, "app.py", None).unwrap();
+    assert_eq!(cleared.files["app.py"], app.replace(declaration, ""));
+    assert!(change_route(&cleared.files, "app.py", "home", "/gone").is_ok());
+    assert_eq!(workspace["app.py"], app);
+}
+
+#[test]
+fn missing_link_does_not_override_conflicting_or_unknown_destinations() {
+    for declaration in [
+        "@hug.get('/api')\ndef data(): return []",
+        "@hug.page('/api')\ndef data(): return computed_layout()",
+        "@hug.page('/api', template='archive.html')\ndef data(): return {}",
+    ] {
+        let workspace = files(&format!(
+            "import hug\nhug.site(navigation=[('Old', '/gone'), ('Other', '/api')])\n\
+            @hug.page('/')\ndef home(): return hug.text('Home')\n{declaration}\n"
+        ));
+        assert!(set_site(&workspace, "app.py", None).is_err());
+        assert!(set_site(&workspace, "app.py", Some(&Site::default())).is_err());
     }
 }
 
@@ -218,4 +287,33 @@ fn route_edits_without_site_keep_their_original_source_requirements() {
     let workspace = files(app);
     assert!(hug_author::change_route(&workspace, "app.py", "home", "/new").is_ok());
     assert!(hug_author::remove_page(&workspace, "app.py", "home").is_ok());
+}
+
+#[test]
+fn displaying_unstyled_pages_does_not_require_a_clean_import_gap() {
+    use hug_author::existing_site;
+    let app = "VERSION = 3\nimport hug\n@hug.page('/')\ndef home(): return hug.heading('Home')\n";
+    let mut files = Workspace::from([("app.py".into(), app.into())]);
+    assert_eq!(existing_site(&files, "app.py").unwrap(), None);
+    assert!(inspect_site(&files, "app.py").is_err());
+    files.insert(
+        "app.py".into(),
+        format!("{app}hug.site(font=preference())\n"),
+    );
+    assert!(existing_site(&files, "app.py").is_err());
+    files.insert(
+        "app.py".into(),
+        format!(
+            "{}hug.site(font='mono')\n",
+            app.trim_start_matches("VERSION = 3\n")
+        ),
+    );
+    assert_eq!(
+        existing_site(&files, "app.py")
+            .unwrap()
+            .unwrap()
+            .font
+            .as_deref(),
+        Some("mono")
+    );
 }

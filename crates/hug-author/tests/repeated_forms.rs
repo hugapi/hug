@@ -151,3 +151,30 @@ fn repeated_forms_require_the_same_explicit_actor_binding() {
     )
     .is_err());
 }
+
+#[test]
+fn copied_rows_keep_reader_positions_and_success_links_distinct() {
+    let row = |name| Component::Row {
+        children: vec![form(name), table("recent", name)],
+    };
+    let edit = intent(vec![row("first"), row("second")]);
+    let draft = plan(&workspace(), &edit).unwrap();
+    let output = &draft.files["app.py"];
+    assert_eq!(output.matches("from tools import").count(), 1);
+    assert_eq!(output.matches("key=").count(), 4);
+    for (row, key, edge) in [
+        (0, "recent_1", "first.success"),
+        (1, "recent_2", "second.success"),
+    ] {
+        let table = &draft.pages[0].root.children[row].children[1];
+        assert_eq!(table.properties["key"].value, key);
+        assert_eq!(table.properties["refresh_on"].value, edge);
+    }
+    assert!(plan(&workspace(), &intent(vec![row("recent_1"), row("second")])).is_err());
+    let mut second = table("recent", "first");
+    let Component::Table { target, .. } = &mut second else {
+        unreachable!()
+    };
+    target.path = "other.py".into();
+    assert!(plan(&workspace(), &intent(vec![row("first"), second])).is_err());
+}

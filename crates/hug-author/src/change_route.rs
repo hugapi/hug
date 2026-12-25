@@ -103,7 +103,7 @@ fn propose(files: &Workspace, path: &str, page: &str, new_route: &str) -> Result
     if routes::inspect(path, &updated)? != claims {
         return Err("The new registration differs from the proposed change.".into());
     }
-    crate::site::validate_existing(files, path, &updated)?;
+    crate::site::validate_edit(files, path, source, &updated)?;
     let pages = pages_in_workspace(Path::new(path), &updated, files)?;
     if !pages
         .iter()
