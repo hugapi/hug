@@ -143,6 +143,19 @@ pub fn print_settings(symbol: &Symbol) -> Result<(), String> {
 
 const POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
+// A refresh can follow a partial save, a rename or a visibility change.
+// Don't keep serving the previous fields or copy parser input into HTML.
+const UNAVAILABLE: &str = r#"<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Preview unavailable · Hug</title>
+<style>body{font:1.1rem/1.55 system-ui,sans-serif;max-width:36em;padding:1em;margin:6vh auto}h1{font-size:1.5em}</style>
+<main><h1>Preview unavailable</h1>
+<p>Check the terminal for the file or setting to fix. If a field was renamed,
+update its entry in <code>order</code> and its field table in the sibling
+<code>.hug.toml</code> file, or remove the outdated settings.</p>
+<p>Save your changes, then <a href="/">refresh the preview</a>.</p>
+</main></html>"#;
+
 async fn page(
     host: String,
     symbol: Arc<Symbol>,
@@ -157,14 +170,18 @@ async fn page(
     {
         return Err(StatusCode::FORBIDDEN);
     }
-    let html = tokio::task::spawn_blocking(move || refresh(&symbol))
+    let rendered = tokio::task::spawn_blocking(move || refresh(&symbol))
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map_err(|error| {
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let (status, html) = match rendered {
+        Ok(html) => (StatusCode::OK, html),
+        Err(error) => {
             eprintln!("Preview unavailable: {error}");
-            StatusCode::BAD_REQUEST
-        })?;
+            (StatusCode::BAD_REQUEST, UNAVAILABLE.to_owned())
+        }
+    };
     Ok((
+        status,
         [
             (header::CACHE_CONTROL, "no-store"),
             (header::CONTENT_SECURITY_POLICY, POLICY),

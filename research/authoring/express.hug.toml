@@ -1,0 +1,10 @@
+[calculate_shipping]
+order = ["speed", "weight", "international"]
+button = "Estimate delivery"
+
+[calculate_shipping.fields.speed]
+label = "Delivery speed"
+hint = "Express adds 8 to the quote."
+
+[calculate_shipping.fields.weight]
+label = "Weight (kg)"
