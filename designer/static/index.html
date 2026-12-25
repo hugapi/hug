@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GuiBuilder</title>
+<link rel="stylesheet" href="/editor.css">
+<script type="module" src="/editor.js"></script>
+</head>
+<body>
+<a href="#inspector" class="skip">Skip to properties</a>
+<header class="top">
+  <div class="brand"><svg width="30" height="32" viewBox="0 0 30 32" aria-hidden="true"><path d="M15 1 29 8 15 15 1 8Z" fill="#10a17b"/><path d="M1 11 13 17V31L1 24Z" fill="#14534e"/><path d="M17 17 29 11V24L17 31Z" fill="#007b65"/><path d="M17 21 25 17V21L17 25Z" fill="#a0f3c7"/></svg><span>GuiBuilder</span></div>
+  <div class="path"><span id="file"></span><span class="sep">/</span>
+    <button id="project" aria-haspopup="dialog" aria-label="Choose a function"><span id="function">Open project</span><i data-icon="down"></i></button></div>
+  <div class="actions">
+    <span id="status" role="status"></span>
+    <button id="undo" title="Undo (Ctrl Z)" aria-label="Undo" disabled><i data-icon="undo"></i></button>
+    <button id="redo" title="Redo (Ctrl Shift Z)" aria-label="Redo" disabled><i data-icon="redo"></i></button>
+    <button id="review" class="primary" disabled><i data-icon="diff"></i>Review<span class="wide"> changes</span></button>
+  </div>
+</header>
+<main>
+  <nav id="layers" aria-label="Form layers">
+    <div class="panel-title"><h2>Layers</h2><span id="count"></span></div>
+    <label class="search"><i data-icon="search"></i><input id="filter" type="search" aria-label="Search layers" placeholder="Search layers"></label>
+    <div id="tree"></div>
+    <div class="bottom">
+      <button id="source"><i data-icon="code"></i>View source details<i data-icon="right"></i></button>
+      <button id="keys"><i data-icon="keyboard"></i>Keyboard shortcuts<i data-icon="right"></i></button>
+    </div>
+  </nav>
+  <section class="canvas" aria-label="Canvas">
+    <div class="tools">
+      <div class="switch">
+        <button id="design" aria-pressed="true"><i data-icon="pointer"></i>Design</button>
+        <button id="try" aria-pressed="false"><i data-icon="play"></i>Preview</button>
+      </div>
+      <div id="sizes" class="devices" role="group" aria-label="Preview width">
+        <button aria-label="Responsive" title="Responsive" data-width="0" aria-pressed="true"><i data-icon="desktop"></i></button>
+        <button aria-label="Tablet" title="Tablet · 768 px" data-width="768" aria-pressed="false"><i data-icon="tablet"></i></button>
+        <button aria-label="Phone" title="Phone · 375 px" data-width="375" aria-pressed="false"><i data-icon="phone"></i></button>
+      </div>
+      <label class="zoom"><select id="zoom" aria-label="Zoom"><option value=".5">50%</option><option value=".75">75%</option><option value=".85">85%</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label>
+    </div>
+    <div id="notice" role="alert" hidden><span id="problem"></span><button id="compare">Compare</button></div>
+    <div id="stage">
+      <div id="framebox"><iframe id="preview" title="Hug synthetic form" sandbox="allow-same-origin" tabindex="-1"></iframe></div>
+      <div id="empty"><h1>Opening GuiBuilder…</h1><p></p></div>
+    </div>
+    <footer><span><i data-icon="shield"></i> Synthetic preview</span><span id="size"></span></footer>
+  </section>
+  <aside id="inspector" tabindex="-1" aria-label="Inspector">
+    <div class="panel-title"><h2>Properties</h2><button id="reset" title="Restore inferred properties" aria-label="Restore inferred properties"><i data-icon="reset"></i></button></div>
+    <div id="properties"></div>
+  </aside>
+</main>
+<dialog id="modal" aria-labelledby="title">
+  <div class="panel-title"><h2 id="title"></h2><button id="close" aria-label="Close"><i data-icon="close"></i></button></div>
+  <div id="body"></div>
+  <div class="dialog-actions" id="buttons"></div>
+</dialog>
+<noscript>GuiBuilder needs JavaScript. Use hug ui --preview for an inert preview without scripts.</noscript>
+</body>
+</html>
