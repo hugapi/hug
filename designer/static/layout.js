@@ -443,12 +443,32 @@ export function inspectPage({
       if (properties[prop]) details.append(row(label, get(node, prop)));
     }
     if (!model.shared && !editing && (!model.readonly || model.actor)) {
-      if (!pending && !model.site_repair && node.fields.length && node.target)
-        details.append(
-          form
-            ? button("Success settings", changeSuccess, "secondary")
-            : button("Table options", changeTable, "secondary"),
-        );
+      if (!pending && !model.site_repair && node.fields.length && node.target) {
+        if (!form)
+          details.append(button("Table options", changeTable, "secondary"));
+        else {
+          const inputs = model.success_inputs?.[selection] ?? [];
+          const existing = [
+            ...(get(node, "clear_on_success")?.split(", ") ?? []),
+            get(node, "focus_on_success"),
+          ].filter(Boolean);
+          if (inputs.length && existing.every((name) => inputs.includes(name)))
+            details.append(
+              button("Success settings", changeSuccess, "secondary"),
+            );
+          if (
+            inputs.length !== node.fields.length ||
+            existing.some((name) => !inputs.includes(name))
+          )
+            details.append(
+              el(
+                "p",
+                "note",
+                "Review nested or unresolved inputs in Python. Only known individual controls can be cleared or focused here.",
+              ),
+            );
+        }
+      }
       details.append(button("Component key", changeKey, "secondary", "code"));
     }
     for (const [key, other] of tree) {

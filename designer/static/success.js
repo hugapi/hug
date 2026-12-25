@@ -11,7 +11,9 @@ export function formSuccess({
   reviewOperation,
 }) {
   const { node, path } = tree.get(selection);
-  const cleared = node.properties.clear_on_success?.value.split(", ") ?? [];
+  const fields = model.success_inputs[selection];
+  const cleared =
+    node.properties.clear_on_success?.value.split(", ").filter(Boolean) ?? [];
   const focused = node.properties.focus_on_success?.value ?? "";
   const panel = el("div", "insert-panel");
   panel.append(row("Action", node.target));
@@ -21,7 +23,7 @@ export function formSuccess({
   const label = el("label", "prop-heading", "Focus after success");
   const focus = el("select");
   focus.add(new Option("No explicit focus", ""));
-  for (const name of node.fields) {
+  for (const name of fields) {
     const field = el("label", "repeat-choice");
     const input = el("input");
     input.type = "checkbox";
@@ -45,7 +47,7 @@ export function formSuccess({
   );
   function selected() {
     // Preserve the existing order when only focus changes.
-    return [...new Set([...cleared, ...node.fields])].filter(
+    return [...new Set([...cleared, ...fields])].filter(
       (name) => checks.get(name)?.checked,
     );
   }

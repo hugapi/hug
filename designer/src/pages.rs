@@ -321,7 +321,25 @@ fn include_site(
 }
 
 fn document(path: &Path, revision: &str, page: &PageLayout, readonly: Option<String>) -> Value {
+    // Keep picker eligibility separate from the public page projection. A
+    // parameter can describe a group rather than an individual form control.
+    fn choices(node: &hug_source::LayoutNode, key: &str, by_layer: &mut Value) {
+        if node.kind == "form" {
+            let inputs: Vec<_> = node
+                .fields
+                .iter()
+                .filter(|name| node.accepts_success_field(name))
+                .collect();
+            by_layer[key] = json!(inputs);
+        }
+        for (index, child) in node.children.iter().enumerate() {
+            choices(child, &format!("{key}.{index}"), by_layer);
+        }
+    }
+    let mut fields = json!({});
+    choices(&page.root, "0", &mut fields);
     json!({
+        "success_inputs":fields,
         "revision":revision, "name":page.name, "line":page.line,
         "settings":path.file_name().unwrap_or_default().to_string_lossy(),
         "html": preview::page(page), "page":page, "readonly":readonly,

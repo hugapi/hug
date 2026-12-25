@@ -840,6 +840,44 @@ class Editor(Project):
         expect(self.preview.locator("form, script, [href]")).to_have_count(0)
         return self.page
 
+    def test_success_picker_omits_record_groups_and_preserves_unresolved_settings(self):
+        source = b"""import hug
+from dataclasses import dataclass
+
+@dataclass
+class Parcel:
+    weight: int
+
+def send(parcel: Parcel, note: str):
+    raise AssertionError("no calls")
+
+@hug.page("/")
+def home():
+    return hug.column(hug.heading("Dispatch"), hug.form(send))
+"""
+        p = self.open_board(source)
+        self.preview.locator('[data-hug-node="0.1"]').click()
+        p.get_by_role("button", name="Success settings").click()
+        dialog = p.get_by_role("dialog")
+        expect(dialog.get_by_role("checkbox")).to_have_count(1)
+        expect(dialog.get_by_role("checkbox", name="note")).to_be_visible()
+        expect(dialog.locator("select option")).to_have_text(
+            ["No explicit focus", "note"]
+        )
+        dialog.get_by_role("button", name="Cancel").click()
+        changed = source.replace(
+            b"form(send)", b'form(send, focus_on_success="parcel")'
+        )
+        self.source.write_bytes(changed)
+        expect(p.locator('#tree [data-key="0"]')).to_have_attribute(
+            "aria-current", "true"
+        )
+        self.preview.locator('[data-hug-node="0.1"]').click()
+        expect(p.locator("#properties")).to_contain_text("Focus on success")
+        expect(p.get_by_role("button", name="Success settings")).to_have_count(0)
+        expect(p.locator("#properties")).to_contain_text("Review nested")
+        self.assertEqual(self.source.read_bytes(), changed)
+
     def test_success_settings_reset_both_fields_only_after_a_post(self):
         p = self.open_board()
         self.preview.locator('[data-hug-node="0.1"]').click()

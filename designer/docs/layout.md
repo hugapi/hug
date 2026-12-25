@@ -54,6 +54,10 @@ autofill history and the stored post are separate from these controls.
 **Undo page change** lets you review the previous behavior. To turn
 off explicit resets, uncheck every field and choose **No explicit focus**.
 
+Choose an individual control for focus. A record such as `parcel` can
+group several inputs. Review nested controls and unresolved annotations
+in Python. Existing unrecognized choices remain untouched.
+
 The [browser test](../tests/test_editor.py) opens a separate local worker
 after comparing all source bytes. The [provider test](../tests/test_actor_runtime.py)
 checks two placements of one action, an invalid field, an attempted
