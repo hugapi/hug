@@ -8,7 +8,7 @@ use std::{
 };
 
 pub(super) struct Links<'a> {
-    root: &'a Path,
+    root: Option<&'a Path>,
     routes: BTreeMap<&'a str, &'a str>,
     anchors: BTreeSet<(String, String)>,
     fragments: Vec<((String, String), String)>,
@@ -33,7 +33,7 @@ fn local(source: &str, path: &str) -> Option<String> {
 }
 
 impl<'a> Links<'a> {
-    pub(super) fn new(root: &'a Path, routes: BTreeMap<&'a str, &'a str>) -> Self {
+    pub(super) fn new(root: Option<&'a Path>, routes: BTreeMap<&'a str, &'a str>) -> Self {
         Self {
             root,
             routes,
@@ -101,13 +101,14 @@ impl<'a> Links<'a> {
         let missing = || {
             format!("{location}: broken local link to {path:?}. Include the guide or a local raster image.")
         };
+        let root = self.root.ok_or_else(missing)?;
         if !matches!(
             Path::new(&path).extension().and_then(|s| s.to_str()),
             Some("png" | "jpg" | "jpeg" | "gif" | "webp")
         ) || !anchor.is_empty()
             || !project::safe_path(&path)
-            || !project::present(self.root, &path)?
-            || !self.root.join(&path).is_file()
+            || !project::present(root, &path)?
+            || !root.join(&path).is_file()
         {
             return Err(missing());
         }
@@ -115,7 +116,7 @@ impl<'a> Links<'a> {
         if !files.contains_key(&output) {
             files.insert(
                 output.clone(),
-                fs::read(self.root.join(&path)).map_err(|_| missing())?,
+                fs::read(root.join(&path)).map_err(|_| missing())?,
             );
         }
         Ok(format!("{prefix}{}", url(&output)))

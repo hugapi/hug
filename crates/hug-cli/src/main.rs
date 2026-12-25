@@ -36,7 +36,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   list       Find public functions without importing the project
   check      Check a Python file for interface mistakes (--strict, --json)
   inspect    Read a signature without importing the project (--json)
-  docs       Print Markdown for a function, preview . or export . --build DIR
+  docs       Read --manual, print Markdown for a function or preview a project
   test       Run doctests or explicit disposable cases (TARGET --interfaces)
   run        Run a command with positional arguments and named options
   ui         Open a local form (--preview for synthetic data, --no-open for URL only)
@@ -183,8 +183,11 @@ fn dispatch() -> Result<u8, String> {
         println!("{}", help::command(&action));
         return Ok(0);
     }
+    if action == "docs" && target == "--manual" {
+        return preview::run(None, args);
+    }
     if action == "docs" && Path::new(&target).is_dir() {
-        return preview::run(Path::new(&target), args);
+        return preview::run(Some(Path::new(&target)), args);
     }
     if action == "ui" {
         for flag in args.by_ref() {

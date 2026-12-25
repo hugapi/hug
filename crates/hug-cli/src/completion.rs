@@ -79,6 +79,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         ("profile", Some(_)) => add("--export"),
         ("start", Some(_)) => add("--origin --socket"),
         ("test", Some(_)) => add("--interfaces"),
+        ("docs", Some("--manual")) => add("--build --no-open"),
         ("docs", Some(".")) => add("--build --explain --no-open"),
         ("ui", None | Some("--no-open" | "--preview"))
         | ("inspect" | "run" | "docs" | "serve" | "test" | "design", None) => {
@@ -92,7 +93,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                 add("--runtime");
             }
             if command == "docs" {
-                add(".");
+                add(". --manual");
             }
             if !prefix.starts_with('-') {
                 // Avoid choosing a namesake, even when both modules parse.

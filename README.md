@@ -4,6 +4,8 @@ Early development branch. Build from this checkout using the
 [contributor instructions](https://github.com/hugapi/hug/blob/codex/hug-3/CONTRIBUTING.md). Published Hug 2 packages
 do not include these commands.
 
+Run `hug docs --manual` to browse the installed guides offline.
+
 Save this as `file.py` in an empty directory.
 
 ```python

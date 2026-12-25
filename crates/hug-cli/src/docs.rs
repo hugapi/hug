@@ -1,4 +1,5 @@
 //! Build the complete offline site before previewing it or touching a destination.
+pub(super) mod manual;
 mod markdown;
 mod project;
 mod theme;
@@ -106,6 +107,10 @@ pub fn build(root: &Path) -> Result<Files, String> {
     let config = project::config(&root)?;
     let project = config.title.as_deref().unwrap_or("Project documentation");
     let pages = project::pages(&root, &config)?;
+    render(Some(&root), project, pages)
+}
+
+fn render(root: Option<&Path>, project: &str, pages: Vec<Page>) -> Result<Files, String> {
     let mut routes = BTreeMap::new();
     let mut seen = BTreeSet::new();
     for page in &pages {
@@ -134,7 +139,7 @@ pub fn build(root: &Path) -> Result<Files, String> {
     }
     let mut files = Files::new();
     let mut index = vec![];
-    let mut links = markdown::Links::new(&root, routes);
+    let mut links = markdown::Links::new(root, routes);
     for page in &pages {
         let prefix = "../".repeat(page.output.matches('/').count());
         let nav = navigation(&pages, &page.output, &prefix);

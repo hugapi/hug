@@ -66,10 +66,18 @@ Prepare it before going offline or use an existing compatible browser
 cache. The [hug designer](designer.md) is a separate installation.
 Neither a browser fixture nor the editor is required to open an ordinary form.
 
-## Read the manual from the source archive
+## Read the manual offline
+
+Run `hug docs --manual` anywhere with the wheel installed. Search for
+`shipping` or open **First steps**. Stop the local preview with Ctrl+C.
+Use `hug docs --manual --build manual` to keep a searchable copy.
+Open `manual/index.html` directly. Some contributor exercises use files
+from the source archive, which you need separately.
+
+## Rebuild from source
 
 In the unpacked source directory run `hug docs . --build manual` with a
 fresh destination. Run `python -IB tools/check_docs.py manual`, then open
 `manual/index.html` locally. The source archive supplies the guides,
-examples and check script. Installing just the wheel gives you the
-command to build documentation for your own project.
+examples and check script. Use the same command in your own
+project to build its documentation.

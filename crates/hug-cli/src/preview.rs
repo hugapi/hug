@@ -15,26 +15,36 @@ use std::{
 };
 use tokio::sync::Mutex;
 
-pub fn run(root: &Path, args: impl Iterator<Item = String>) -> Result<u8, String> {
+pub fn run(root: Option<&Path>, args: impl Iterator<Item = String>) -> Result<u8, String> {
     let args: Vec<_> = args.collect();
-    let root = root.canonicalize().map_err(|e| e.to_string())?;
+    let root = root
+        .map(Path::canonicalize)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let build = || match &root {
+        Some(path) => docs::build(path),
+        None => docs::manual::build(),
+    };
     match args.as_slice() {
-        [flag] if flag == "--explain" => println!("{}", docs::explain(&root)?),
         [flag, output] if flag == "--build" => {
-            let files = docs::build(&root)?;
+            let files = build()?;
             docs::export(&files, Path::new(output))?;
             println!("Wrote {} files to {output}", files.len());
         }
-        [] => preview(root, true)?,
-        [flag] if flag == "--no-open" => preview(root, false)?,
-        _ => return Err("Usage: hug docs . [--no-open | --explain | --build DIR]".into()),
+        [] => preview(build()?, root, true)?,
+        [flag] if flag == "--no-open" => preview(build()?, root, false)?,
+        _ => match root {
+            Some(path) if args == ["--explain"] => println!("{}", docs::explain(&path)?),
+            Some(_) => return Err("Usage: hug docs . [--no-open | --explain | --build DIR]".into()),
+            None => return Err("Usage: hug docs --manual [--no-open | --build DIR]".into()),
+        },
     }
     Ok(0)
 }
 
 struct Preview {
     host: String,
-    root: PathBuf,
+    root: Option<PathBuf>,
     files: Mutex<BTreeMap<String, Vec<u8>>>,
 }
 
@@ -80,8 +90,8 @@ async fn page(
     let mut files = site.files.lock().await;
     let mut stale = false;
     // Refresh on page navigation. Assets come from the same completed generation.
-    if key.ends_with(".html") {
-        let root = site.root.clone();
+    if let Some(root) = site.root.as_ref().filter(|_| key.ends_with(".html")) {
+        let root = root.clone();
         match tokio::task::spawn_blocking(move || docs::build(&root)).await {
             Ok(Ok(next)) => *files = next,
             outcome => {
@@ -107,8 +117,12 @@ async fn page(
     ],body).into_response())
 }
 
-fn preview(root: PathBuf, open: bool) -> Result<(), String> {
-    let files = Mutex::new(docs::build(&root)?);
+fn preview(
+    files: BTreeMap<String, Vec<u8>>,
+    root: Option<PathBuf>,
+    open: bool,
+) -> Result<(), String> {
+    let files = Mutex::new(files);
     serve(open, |host| {
         Router::new()
             .fallback(get(page))
