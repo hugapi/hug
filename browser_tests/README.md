@@ -49,24 +49,32 @@ incomplete findings manually, including content outside the viewport.
 
 Linux x86-64, CPython 3.12.16, Playwright 1.66.1, Jinja2 and offline
 axe-core 4.10.3. The tested Hug 3.0.0a2 wheel had SHA-256
-`f76137ffe17f932fdcbcf144c5fab2e91b6d64e802e76270f6592a78386f4e54`.
+`f0649189ce634fb76934ea4c8cf19639b17cba36fb9cfda82a47b183107b59dc`.
 The WebKit WPE build used temporary ICU 74, libjpeg-turbo8 and libmanette
 libraries on this Fedora host.
 
 | Headless engine | Passed | Skipped | Expected failures |
 | --- | ---: | ---: | ---: |
-| Chromium 161.0.8219.4 | 24 | 1 | 0 |
-| Firefox 162.0.1 | 24 | 1 | 0 |
-| WebKit 27.2 | 24 | 0 | 1 |
+| Chromium 161.0.8219.4 | 28 | 1 | 0 |
+| Firefox 162.0.1 | 28 | 1 | 0 |
+| WebKit 27.2 | 28 | 0 | 1 |
+
+[Error recovery](../docs/accessibility.md) covers two successive validation
+responses, a lost response and delayed validation while editing a sibling
+form. The enhanced keyboard test types immediately after Enter in all three
+engines. It uses no selection workaround. On the pre-change wheel WebKit
+left the field empty, failed to focus the connection failure message and
+had no live status for the sibling case. All four recovery checks pass on
+the updated wheel.
 
 The additional probe runs only on WebKit. On a minimal HTML page with
 `<a href="#a">Weight</a><input id="a">`, activating the link moved focus
 to the input but immediate keyboard typing left the value empty. Both
-shipping recovery flows initially failed. On WebKit the tests now use
-Control or Command+A before typing a correction. The separate
+shipping recovery flows initially failed. In WebKit the script-free tests
+use Control or Command+A before typing a correction. The separate
 `WebKitFragmentTests` probe preserves direct typing as an expected failure.
-When it starts passing, remove the selection workaround and rerun both
-shipping flows. This observation is specific to the tested Playwright
+When it starts passing, remove the selection workaround and rerun the
+shipping and component flows. This observation is specific to the tested Playwright
 engine. Desktop Safari and assistive technology still need manual checks.
 
 Firefox initially rejected intercepted navigation with `NS_ERROR_OFFLINE`.

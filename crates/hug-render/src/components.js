@@ -105,8 +105,20 @@
     }
   }
   document.addEventListener("click", event => {
+    if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    // WebKit can leave the editing caret inactive after native fragment
+    // navigation. Keep real links as the fallback and for modified clicks.
+    const error = event.target.closest('form[data-hug-form] .errors a[href^="#"]');
+    if (error) {
+      const field = document.getElementById(error.getAttribute("href").slice(1));
+      if (field && field.form === error.closest("form")) {
+        field.focus();
+        if (document.activeElement === field) event.preventDefault();
+      }
+      return;
+    }
     const link = event.target.closest("a[data-page]");
-    if (!link || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    if (!link) return;
     event.preventDefault();
     read(link.closest("[data-hug-table]"), link);
   });
@@ -151,13 +163,24 @@
     form.setAttribute("aria-busy", "true");
     for (const control of controls) control.disabled = true;
     report(form, edit ? "Updating items…" : "Submitting…");
+    // Disabling the submitter can send focus to the document. A person
+    // may also have started another task while this request was pending.
+    const mayFocus = () => document.activeElement === document.body || form.contains(document.activeElement);
+    function failure(message) {
+      report(form, message);
+      if (mayFocus()) {
+        const feedback = form.querySelector(".feedback");
+        feedback.tabIndex = -1;
+        feedback.focus();
+      }
+    }
     try {
       // The browser follows the server's 303. Never retry this write.
       const response = await fetch(form.getAttribute("action"), {
         method: "POST", body, mode: "same-origin", headers: { "X-Hug-Form": key },
       });
       if ([401, 403, 409].includes(response.status)) {
-        report(form, "Form unavailable. Reload the page to start again.");
+        failure("Form unavailable. Reload the page to start again.");
         return;
       }
       const doc = await html(response);
@@ -167,17 +190,18 @@
       if (!success && !(edit && response.ok) && !next.querySelector(".errors")) throw new Error();
       const focus = next.querySelector("[autofocus]");
       focus?.removeAttribute("autofocus");
-      const active = document.activeElement;
-      const move = active === document.body || form.contains(active);
+      const move = mayFocus();
       form.replaceWith(next);
       if (success) {
         afterSave(doc, key);
         announce(success.textContent);
+      } else if (!move && next.querySelector(".errors")) {
+        announce("Check your submission in " + next.getAttribute("aria-label") + ".");
       }
       syncLinks();
       if (move) focus?.focus();
     } catch {
-      report(form, edit ? "Could not update items. Try again." : "Could not confirm submission. Refresh the list before trying again.");
+      failure(edit ? "Could not update items. Try again." : "Could not confirm submission. Refresh the list before trying again.");
     } finally {
       for (const control of controls) control.disabled = false;
       form.removeAttribute("aria-busy");

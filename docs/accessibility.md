@@ -1,0 +1,46 @@
+# Correct a form from the keyboard
+
+Try the [message board](2.-message-board.md). Leave Email and Text
+blank, Tab to **Create Post** and press Enter. The server checks both
+fields before calling the action.
+
+1. Focus moves to **Check your submission**. Tab to an error link and
+   press Enter to reach its field.
+2. Enter an address and a message, then submit again. Each field has a
+   visible label. A field with a server error also has a description
+   connected to that error.
+3. After a successful save the board keeps the email, clears the message
+   and returns focus to Text. The board requests this behavior with
+   `clear_on_success` and `focus_on_success`. The status itself stays
+   out of the tab order.
+
+## While a submission is pending
+
+On enhanced component pages you can move to another form while you wait.
+If the first form comes back with errors, the page updates a polite status
+with the action name and leaves focus where you moved it.
+
+If the connection drops before Hug can confirm the submission, the form
+keeps your draft. If you're still in that form, focus moves to the failure
+message. Shift+Tab returns to the preceding control. **Check whether the
+write succeeded before trying again.** Losing the response doesn't tell
+you whether the server saved the change.
+
+## Without JavaScript
+
+Error links use ordinary fragment destinations. This also applies to the
+standalone form from `hug ui`. In Playwright's Linux WebKit 27.2, activating
+such a link can focus an input without placing a working text caret.
+To replace the value, press Control+A or Command+A in the field before
+typing. You can also Tab through the form to reach a field directly.
+Enhanced component pages focus the field directly for unmodified clicks
+and Enter. They keep the native link for modified clicks.
+
+## Manual checks
+
+Repeat the board flow with a keyboard and a screen reader. Check the label
+and correction when entering an invalid field, a single success announcement
+after saving, and uninterrupted typing when the table updates. Try 200%
+zoom, forced colors and styles disabled. Check that a wide table scrolls
+inside its own region. Automated focus and markup checks cannot confirm
+what a screen reader actually announces.
