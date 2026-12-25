@@ -139,6 +139,9 @@ the setup. Stop all servers before discarding each copy.
 
 ## Fair comparison and reporting
 
+Use the [paired shipping protocol](comparison.md) for the conventional
+quickstart, executable references, repeated changes and repair tasks.
+
 Use the same behavior, data volume, failure injection, browser, hardware,
 timeboxes, offline help allowance and test assertions for a conventional
 Python stack. Preselect and pin that stack. Require comparable prior

@@ -38,3 +38,19 @@ at its printed address. See `/openapi.json` for the request schema.
 For an authored site, explore `help(hug.ui)`, `help(hug.page)` and
 `help(hug.html)` after `import hug` in a Python shell. Only use trusted
 literal HTML with `hug.html`. Use fictional inputs throughout.
+
+A switch can use `enabled: bool = False`. Limit values with
+`typing.Literal["one", "two"]`. In an authored site,
+`hug.ui("/clock")(minutes)` and `hug.post("/minutes")(minutes)` can
+register an imported function. A home page can link to the form.
+
+```python
+import hug
+from clock import minutes
+
+hug.ui("/clock")(minutes)
+
+@hug.page("/")
+def home():
+    return hug.html('<a href="/clock">Clock</a>')
+```
