@@ -49,6 +49,14 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
         members = set(archive.namelist())
         if len(members) != len(archive.namelist()):
             raise ValueError("Duplicate wheel members")
+        # auditwheel emits explicit directories. RECORD covers only files.
+        directories = {item.filename for item in archive.infolist() if item.is_dir()}
+        members -= directories
+        for directory in directories:
+            if archive.getinfo(directory).file_size or not any(
+                name.startswith(directory) for name in members
+            ):
+                raise ValueError("Unexpected wheel directory")
         extensions = members & {
             "hug/_native.abi3.so",
             "hug/_native.pyd",
@@ -72,8 +80,11 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
 def verify_record(archive: zipfile.ZipFile, record: str, sources: dict[str, Path]):
     """Catch accidental corruption. A matching RECORD cannot authenticate the builder."""
     pending = {record: ("", "")}
-    for name in set(archive.namelist()) - {record}:
-        data = archive.read(name)
+    for item in archive.infolist():
+        name = item.filename
+        if name == record or item.is_dir():
+            continue
+        data = archive.read(item)
         digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest())
         pending[name] = ("sha256=" + digest.decode().rstrip("="), str(len(data)))
         if name in sources:

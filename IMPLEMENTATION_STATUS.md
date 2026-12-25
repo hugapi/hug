@@ -268,7 +268,7 @@ All gates are open. No deferrals have been approved.
 - M5/324. docs/editor.md and tests/test_lsp.py cover unsaved source input
   with no imports and parity with saved diagnostics. A separate Cargo
   feature exercises versioned editor messages. It remains experimental
-  pending demand. Navigation, hover, suggestions and project invalidation
+  pending demand. Navigation, suggestions and project invalidation
   are open.
 - M6/323. tests/test_capacity.py holds 16 active calls, checks refusal
   before execution, static file access, recovery and a disconnected write.
@@ -448,3 +448,20 @@ All gates are open. No deferrals have been approved.
 - M0/321. At 5da79b96 an isolated source distribution rebuilt to a Linux
   wheel that passed five packaging tests on CPython 3.11, 3.12, 3.14 and
   3.15. The host wheel required glibc 2.39. Portable builds remain open.
+
+### Request scopes, editing, study fixtures and Linux portability
+
+- M4/3/304. docs/providers.md, tests/test_providers.py and
+  tests/test_callback_scope.py cover async JSON request providers, no
+  acquisition on invalid inputs, partial denial, same-task cleanup and
+  cancellation with another request active. Synchronous providers go first
+  so blocking acquisition stays off the loop. Page identity stays synchronous.
+- M5/324. Seven opt-in language server tests passed. Parameter hover uses
+  the same parse as diagnostics, tracks UTF-16 ranges in the latest buffer
+  and omits literal choices and private parameters. See docs/editor.md.
+- M6/301. research/usability/comparison.md adds conventional and Hug
+  shipping fixtures for paired CLI, HTTP and form rehearsals. Both ran
+  locally. Follow-up edits and repairs still need actual participants.
+- M0/321. packaging/README.md records one portable Linux x86-64 wheel
+  installed, reinstalled and removed offline on five CPython versions
+  from 3.11 to 3.15 in the pinned manylinux image. No public upload.

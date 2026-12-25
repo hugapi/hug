@@ -37,7 +37,7 @@ class WheelHygiene(unittest.TestCase):
             f"{INFO}/METADATA": b"Name: hug\nVersion: 3.0.0a1\n",
         }
 
-    def archive(self, *, change=None):
+    def archive(self, *, change=None, directories=()):
         rows = [f"{INFO}/RECORD,,\n"]
         for name, data in self.payload.items():
             digest = (
@@ -47,6 +47,8 @@ class WheelHygiene(unittest.TestCase):
             )
             rows.append(f"{name},sha256={digest},{len(data)}\n")
         with ZipFile(self.wheel, "w") as archive:
+            for directory, data in directories:
+                archive.writestr(directory, data)
             for name, data in self.payload.items():
                 archive.writestr(name, b"changed" if change == name else data)
             archive.writestr(f"{INFO}/RECORD", "".join(rows))
@@ -54,6 +56,16 @@ class WheelHygiene(unittest.TestCase):
 
     def test_clean_checkout_accepts_cross_platform_line_endings(self):
         self.assertGreater(self.archive(), 0)
+
+    def test_auditwheel_directories_must_be_empty_parents_of_payload_files(self):
+        entries = [("hug/", b""), (f"{INFO}/licenses/", b"")]
+        self.assertGreater(self.archive(directories=entries), 0)
+        for entry in [("hug/", b"hidden"), ("extra/", b""), ("../", b"")]:
+            with (
+                self.subTest(entry=entry),
+                self.assertRaisesRegex(ValueError, "directory"),
+            ):
+                self.archive(directories=[entry])
 
     def test_rejects_missing_executable_and_stale_package(self):
         with patch.dict(self.payload):

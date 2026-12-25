@@ -49,6 +49,71 @@ with this backend configuration. Combining avoids resolving two distributions
 and keeps one artifact for compatible CPython versions on the same platform.
 The split experiment uses temporary files only.
 
-These are host builds. Release work still includes portable wheel builds
-and audits, cross-version upgrade tests, separate free-threaded evaluation
+These are host builds. Release work still includes broader platform
+coverage, cross-version upgrade tests, separate free-threaded evaluation
 and repeated timing with cold and warm caches.
+
+## Historical source archive check
+
+At `5da79b96`, an offline Linux x86-64 build with CPython 3.12.16 and
+rustc 1.100.0 produced the following local artifacts. The hashes identify
+one run. Archive timestamps and toolchain inputs can change them.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `hug-3.0.0a1.tar.gz` | 272,360 | `370d9e3404258853486d9c7f0ba29f6d17445a5a2658a5e22d257e57db28c1bf` |
+| `hug-3.0.0a1-cp311-abi3-linux_x86_64.whl` | 4,682,643 | `82d88b1410e0701c7581d828a1291a056444f60239cee3a7299262ac1e4956e3` |
+
+The unpacked archive contained all 51 crate files and all 45 test modules
+imported. Seven reload and six lifespan tests passed on 3.12. The same
+wheel passed five packaging tests on CPython 3.11.15, 3.12.16, 3.14.10
+and 3.15.2. The clean install check also returned `45.0` for shipping,
+passed after a forced reinstall and verified removal. The Windows dependency
+tree excluded the Unix reload crate. Windows execution was untested in
+this experiment. Auditwheel reported a glibc 2.39 floor, motivating a
+separate build for older Linux hosts.
+
+## Linux portability check
+
+From the root of a clean checkout on x86-64 Linux, run either command
+with a new destination directory. Omit the argument to discard artifacts
+after testing, as the [workflow](../.github/workflows/portable.yml) does.
+It runs manually or when the workflow or packaging scripts change on
+`codex/hug-3`. Nothing is published.
+
+```sh
+bash packaging/portable.sh ./wheelhouse
+CONTAINER_ENGINE=podman bash packaging/portable.sh ./podman-wheelhouse
+```
+
+The first container downloads Rust and build dependencies and builds the
+wheel from the source archive in a digest-pinned
+[PyPA AlmaLinux 8 image](https://github.com/pypa/manylinux#manylinux_2_28-almalinux-8-based).
+It uses the Cargo lockfile and checks the Rust installer checksum. The
+[platform tag](https://packaging.python.org/en/latest/specifications/platform-compatibility-tags/#manylinux)
+targets x86-64 Linux with glibc 2.28 or later. Auditwheel inspects the raw
+wheel, repairs it for that policy and inspects the result. A newer glibc
+symbol requirement needs a rebuild. [Auditwheel cannot lower that requirement
+or detect every dynamically loaded library](https://github.com/pypa/auditwheel#limitations).
+
+A fresh container runs without network access. It checks the same wheel
+against the staged source and exercises install, invocation, reinstall
+and removal on standard CPython 3.11 through 3.15. Success covers those
+interpreters in this image. Other distributions, architectures, musl
+and free-threaded builds need their own evidence. When refreshing the
+image digest, confirm those interpreter paths still exist and rerun
+the checks before accepting the new image.
+
+### Local portability evidence
+
+The first rootless Podman trial used the image pinned in `portable.sh`,
+rustc 1.100.0 and auditwheel 6.8.2. Both audits reported a glibc 2.28
+floor. The wheel unpacked to 13,098,237 bytes. All five packaging tests
+passed before and after reinstall on CPython 3.11.18, 3.12.16, 3.13.18,
+3.14.11 and 3.15.3. Each shipping and removal check passed. This was a
+local development snapshot separate from the historical build above.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `hug-3.0.0a1.tar.gz` | 289,134 | `5d59048faf08a4a96cf4247c3bda79563ef6b8fbd8aaec2159ad96b9d1b37e4f` |
+| `hug-3.0.0a1-cp311-abi3-manylinux_2_28_x86_64.whl` | 4,704,469 | `3d6574367898a70ec1d859b4abaaf746cabfce3fbb30688a7353ce78fc08b7ed` |
