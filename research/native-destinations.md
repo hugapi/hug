@@ -119,6 +119,30 @@ query routing and external URLs. The protected example uses a separate
 action per book. The writer must authorize the selected record again at
 commit time.
 
+## Opening a public page
+
+When a link opens a new public destination, a worker evaluates the page
+factory and prepares its bindings. Qt renders the returned description
+on the window thread. Keep Qt widget operations out of page factories
+and open thread-bound resources in the thread that uses them. A cached
+public visit reuses the widget and its draft immediately. The initial
+public root still runs during window construction, before navigation.
+
+In an offscreen trial, the home page linked to eight distinct book IDs.
+Each book factory slept for 100 ms before returning a heading. We queued
+a zero-delay Qt timer immediately before each click, pumped events with
+a 1 ms sleep until the new title and timer were observed, then went Back.
+Median timer delay fell from 101.3 ms to 0.3 ms. Median time to the new
+title stayed around 102.5 ms. These figures describe waiting on a
+simulated read. CPU-heavy Python, widget construction and painting
+can still affect responsiveness.
+
+The [navigation tests](../tests/test_desktop_navigation.py) hold the
+factory until a Qt timer releases it. They verify that another link and
+a write cannot compete with the pending visit, failure preserves the
+draft for retry, and closing the window discards a late result.
+Closing does not interrupt a running Python callback.
+
 ## Responsiveness during access checks
 
 The [navigator](../python/hug/_desktop_navigation.py) disables the panel
@@ -149,7 +173,7 @@ do
 done
 ```
 
-All 37 checks passed on Linux CPython 3.15 with PySide6 6.11.2 offscreen.
+All 40 checks passed on Linux CPython 3.15 with PySide6 6.11.2 offscreen.
 The [desktop checks](../tests/test_desktop_destinations.py) kept two book
 drafts separate, submitted only the selected one and lowered the capacity
 to two to test refusal. The [web checks](../tests/test_callable_links.py)

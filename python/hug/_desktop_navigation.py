@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 
 from . import _native
 from ._desktop import label, run_task
-from ._desktop_page import build_page
+from ._desktop_page import prepare_page, render_page
 from ._desktop_theme import apply_theme
 
 _MAX_DYNAMIC_PAGES = 100
@@ -80,29 +80,29 @@ def build_site(bindings, site, await_result, *, images=None, account=None):
             button.setObjectName("link.unavailable")
         return button
 
-    def page(path, item, arguments=None, session=None):
+    def prepare_layout(item, session, arguments=None):
+        return prepare_page(
+            item.function,
+            await_result,
+            session=session,
+            destinations=bindings,
+            arguments=arguments,
+        )
+
+    def page(path, item, session, root):
         # The validated, canonical href distinguishes concrete resources.
         # Keep the widget and its draft even when its history entry expires.
-        if path not in pages:
-            body = build_page(
-                item.function,
-                await_result,
-                session=session,
-                navigate=link,
-                images=images,
-                destinations=bindings,
-                arguments=arguments,
-            )
-            apply_theme(body, site)
-            if body.layout() and not body.findChild(QTableWidget):
-                body.layout().setAlignment(Qt.AlignmentFlag.AlignTop)
-            if item.title:
-                body.setWindowTitle(item.title)
-            stack.addWidget(body)
-            pages[path] = body
-            if session is not None:
-                sessions[body] = session
-        return pages[path]
+        body = render_page(root, session=session, navigate=link, images=images)
+        apply_theme(body, site)
+        if body.layout() and not body.findChild(QTableWidget):
+            body.layout().setAlignment(Qt.AlignmentFlag.AlignTop)
+        if item.title:
+            body.setWindowTitle(item.title)
+        stack.addWidget(body)
+        pages[path] = body
+        if session is not None:
+            sessions[body] = session
+        return body
 
     def display(body):
         stack.setCurrentWidget(body)
@@ -140,24 +140,7 @@ def build_site(bindings, site, await_result, *, images=None, account=None):
             return
         cached = history[-1] if path is None else pages.get(path)
 
-        def finish(result):
-            if account is not None:
-                if account.expired_or_closed or not panel.isVisible():
-                    return
-                panel.setEnabled(True)
-            try:
-                session, captions = result
-                if cached is None:
-                    destination = page(path, item, arguments, session)
-                else:
-                    destination = cached
-                    if captions is not None:
-                        session.update_captions(captions)
-            except Exception:  # noqa: BLE001 - keep private application failures out of Qt
-                explain(
-                    "Could not open this page. Check the application or use the web interface."
-                )
-                return
+        def arrive(destination):
             status.hide()
             if destination is current:
                 current.setFocus()
@@ -170,21 +153,44 @@ def build_site(bindings, site, await_result, *, images=None, account=None):
             display(destination)
             destination.setFocus()
 
-        if account is None:
-            finish((None, None))
+        if account is None and cached is not None:
+            arrive(cached)
             return
 
-        source = sessions[current]
+        def finish(result):
+            if not panel.isVisible() or (
+                account is not None and account.expired_or_closed
+            ):
+                return
+            panel.setEnabled(True)
+            try:
+                session, content = result
+                if cached is None:
+                    destination = page(path, item, session, content)
+                else:
+                    destination = cached
+                    session.update_captions(content)
+            except Exception:  # noqa: BLE001 - keep private application failures out of Qt
+                explain(
+                    "Could not open this page. Check the application or use the web interface."
+                )
+                return
+            arrive(destination)
+
+        source = sessions.get(current)
         target = sessions.get(cached)
 
         def prepare():
-            source.check()
-            if target is not None:
-                return target, target.revisit()
-            return account.open(item.function, arguments or {}), None
+            session = None
+            if account is not None:
+                source.check()
+                if target is not None:
+                    return target, target.revisit()
+                session = account.open(item.function, arguments or {})
+            return session, prepare_layout(item, session, arguments)
 
-        # Serialize transitions with writes without blocking the event loop
-        # on a provider or a background reader's account check.
+        # Serialize transitions with writes while application code runs off
+        # the Qt thread. A cached public visit runs no application code.
         explain("Opening page…")
         panel.setEnabled(False)
         run_task(panel, prepare, finish)
@@ -200,5 +206,5 @@ def build_site(bindings, site, await_result, *, images=None, account=None):
         session = account.open_root(root.function)
         if session is None:
             return None
-    display(page("/", root, session=session))
+    display(page("/", root, session, prepare_layout(root, session)))
     return panel

@@ -69,6 +69,7 @@ class DesktopNavigation(unittest.TestCase):
         self.assertTrue(widget.isVisible() and widget.isEnabled())
         widget.setFocus()
         self.keys.keyClick(widget, self.key.Key_Space)
+        self.until(self.body.isEnabled)
 
     def until(self, check):
         end = time.monotonic() + 5
@@ -141,16 +142,17 @@ def startup():
         return hug.heading("Late")
 
     def inspect():
-        try:
-            (window,) = [w for w in app.topLevelWidgets() if w.isVisible()]
-            Path("title").write_text(window.windowTitle())
-            button = window.findChild(QPushButton, "link./guide")
-            if button:
-                button.click()
-                Path("destination").write_text(window.windowTitle())
-        finally:
+        (window,) = [w for w in app.topLevelWidgets() if w.isVisible()]
+        Path("title").write_text(window.windowTitle())
+
+        def changed(title):
+            Path("destination").write_text(title)
             app.exit(0)
 
+        window.windowTitleChanged.connect(changed)
+        window.findChild(QPushButton, "link./guide").click()
+
+    QTimer.singleShot(5000, lambda: app.exit(1))
     QTimer.singleShot(0, inspect)
     yield
     Path("closed").touch()
@@ -231,6 +233,94 @@ def home():
             self.click("back")
             self.assertTrue(self.button("link./help").isVisible())
         self.assertEqual(app.calls, ["help"])
+
+    def open_delayed_page(self, *, fail=False):
+        app = self.show("""
+import hug
+from threading import Event
+
+entered, release = Event(), Event()
+calls = []
+
+def save(name: str):
+    calls.append("write")
+
+@hug.page("/")
+def home():
+    return hug.column(hug.form(save), hug.link("Next", "/next"),
+                      hug.link("Other", "/other"))
+
+@hug.page("/next")
+def next_page():
+    entered.set()
+    if not release.wait(5):
+        raise TimeoutError("Qt did not release the page factory")
+    if fail:
+        raise RuntimeError("failed-page-canary")
+    calls.append("opened")
+    return hug.heading("Next")
+
+@hug.page("/other")
+def other():
+    calls.append("other")
+    return hug.heading("Other")
+""")
+        self.addCleanup(app.release.set)
+        draft = self.body.findChild(self.qt.QLineEdit, "name")
+        draft.setText("Draft")
+        app.fail = fail
+        self.button("link./next").click()
+        self.assertTrue(app.entered.wait(2))
+        self.assertFalse(self.body.isEnabled())
+        return app, draft
+
+    def test_public_page_load_yields_to_qt_and_blocks_competing_actions(self):
+        from PySide6.QtCore import QTimer
+
+        app, draft = self.open_delayed_page()
+        observations = []
+
+        def pending():
+            observations.append(self.body.isEnabled())
+            self.button("link./other").click()
+            self.button("submit").click()
+            app.release.set()
+
+        QTimer.singleShot(0, pending)
+        self.until(self.body.isEnabled)
+        self.assertEqual(observations, [False])
+        self.assertEqual(self.body.windowTitle(), "Next")
+        self.click("back")
+        self.assertTrue(draft.isVisible())
+        self.assertEqual(draft.text(), "Draft")
+        self.click("link./next")
+        self.assertEqual(app.calls, ["opened"])
+
+    def test_failed_public_factory_preserves_draft_and_allows_retry(self):
+        app, draft = self.open_delayed_page(fail=True)
+        app.release.set()
+        self.until(self.body.isEnabled)
+        message = self.body.findChild(self.qt.QLabel, "navigationStatus")
+        self.assertIn("Could not open this page", message.text())
+        self.assertNotIn("failed-page-canary", message.text())
+        self.assertTrue(draft.isVisible())
+        self.assertEqual(draft.text(), "Draft")
+        self.assertFalse(self.button("back").isVisible())
+        app.fail = False
+        self.click("link./next")
+        self.assertFalse(message.isVisible())
+        self.assertEqual(self.body.windowTitle(), "Next")
+
+    def test_closed_window_discards_pending_page(self):
+        app, _ = self.open_delayed_page()
+        self.assertTrue(self.window.close())
+        app.release.set()
+        self.assertTrue(self.pool.waitForDone(5000))
+        self.app.processEvents()
+        self.assertEqual(app.calls, ["opened"])
+        self.assertFalse(self.window.isVisible())
+        stack = self.body.findChild(self.qt.QStackedWidget)
+        self.assertEqual(stack.count(), 1)
 
     def test_pending_write_prevents_navigation_and_window_close(self):
         app = self.show("""

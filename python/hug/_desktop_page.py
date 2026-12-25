@@ -257,17 +257,16 @@ class _Table(QGroupBox):
             self.timer.start()
 
 
-def build_page(
-    factory,
-    await_result,
-    *,
-    session=None,
-    navigate=None,
-    images=None,
-    destinations=(),
-    arguments=None,
+def build_page(factory, await_result, *, session=None, images=None):
+    """Build one standalone page without navigation."""
+    root = prepare_page(factory, await_result, session=session)
+    return render_page(root, session=session, images=images)
+
+
+def prepare_page(
+    factory, await_result, *, session=None, destinations=(), arguments=None
 ):
-    """Build one selected page. Registration is checked by the launcher."""
+    """Evaluate the selected factory and prepare its bindings without touching Qt."""
     arguments = arguments or {}
     if isinstance(factory, partial) or (
         session is None and shape(factory).parameters.keys() != arguments.keys()
@@ -283,7 +282,11 @@ def build_page(
         session=session,
         destinations=destinations,
     )
-    root = build(**arguments) if session is None else build(_actor=session.actor)
+    return build(**arguments) if session is None else build(_actor=session.actor)
+
+
+def render_page(root, *, session=None, navigate=None, images=None):
+    """Create widgets only on the Qt thread."""
     listeners = {}
     title = None
 
