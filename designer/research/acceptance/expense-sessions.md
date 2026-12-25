@@ -2,8 +2,11 @@
 
 An employee records a fare and the browser loses the confirmation.
 Another employee sees an error when recording stationery. Retrying both
-requests would duplicate the fare. The [signed-in exercise](test_expense_sessions.py)
-checks which writes reached the ledger and how each person can recover.
+requests in the original application could duplicate the fare.
+The [signed-in exercise](test_expense_sessions.py) checks which writes
+reached the ledger and how each person can recover.
+A separate variant lets an employee [confirm the original expense by
+receipt reference](#retry-with-a-receipt-reference).
 
 ## Run locally
 
@@ -88,17 +91,51 @@ shows only the newest twenty entries. This example has no idempotency
 key and a repeated submission can create a second record. The test uses
 distinct fictional purposes and a known starting state.
 
+## Retry with a receipt reference
+
+The separate `receipt_project()` variant in the [same exercise](test_expense_sessions.py)
+asks the employee for a reference such as **RAIL-042**. Use one reference per
+receipt. If confirmation is lost, check the list. To confirm the expense,
+submit **the same reference, purpose and amount** from the same account.
+A different reference can create another charge, even for an identical
+purpose and amount. Seek a trusted ledger check if the reference is unknown.
+
+The variant uses a fresh SQLite ledger. A unique constraint on the expense
+row covers the verified team, account and receipt reference. The application
+trims surrounding spaces, stores the reference in uppercase and compares
+the trimmed purpose and integer cents. A reference has 1–48 ASCII letters,
+digits or hyphens and starts with a letter or digit. Under one
+`BEGIN IMMEDIATE` transaction, the application checks the reference first.
+A matching retry returns the original expense number. A conflict marks
+**Receipt Reference** for correction. Only a new receipt goes through
+the balance check and insert. The submitter’s list shows references.
+The approval list omits them.
+
+| Scripted exercise | Observed result |
+| --- | --- |
+| The browser lost the successful redirect after Alex submitted **rail-042**. | The warning received focus. All three fields retained their values. A second POST happened only after pressing **Record expense** again. The page confirmed expense 1, showed one row, cleared the fields and focused the reference. |
+| Alex filed the fare under **Travel**, Max approved it and twenty newer expenses displaced it from the list. | After restart and a fresh sign-in, **RAIL-042** confirmed expense 1. A changed amount and a changed purpose were both refused. The ledger still held 21 expenses totaling 8,100 cents, the approval and filing revision 1. |
+| Two sessions sent identical bus receipts. Two more disputed a print bill of 600 or 660 cents. | Both bus requests succeeded with one row. One print request succeeded. The other returned 400. A retry of the winner left its amount unchanged. |
+| Jo reused Alex’s bus reference for stationery. | Each account retained its own expense. Jo saw only the stationery. Invalid references and an attempt to supply the account in the form were refused. |
+| One trigger aborted Jo’s insert after SQLite added the row. Another silently skipped the insert. | Each attempt returned 500 and left only the opening balance. After removing the faults and restarting, a retry filled the final 890 cents of the account limit. A repeat succeeded without increasing the balance. A new receipt for the same amount failed. |
+
+This is application policy in the disposable Python copy. It leaves the
+original ledger example and pages unchanged. It does not migrate existing
+ledgers, reconcile different references for the same receipt or coordinate
+writes to an external payment service.
+
 ## Evidence
 
-On 25 December 2026 the five scripted cases passed in Chromium
+On 25 December 2026 all eight scripted cases passed in Chromium
 161.0.8219.4, Firefox 162.0.1 and WebKit 27.2 on Linux x86-64 with
 CPython 3.12.16 and Playwright 1.66.1. The three [original checks](test_expenses.py)
-also passed in Chromium on this protocol 23 pair.
+also passed in Chromium on this protocol 23 pair with the ledger from
+hug revision `4aed4f11`.
 
 | Installed wheel | SHA-256 |
 | --- | --- |
-| Hug 3.0.0a2 | `651fe43de5c456830c2f7528424257b08854ef5062d68b6939e6a48f696f4193` |
-| hug-studio 0.1.0a1 | `7b16ce9e464860134abf641df95c874db1de6fec662b754b9d38a0721b64a6d3` |
+| Hug 3.0.0a2 | `dab3b2340252ab6314d5edea8bc4e7ed1491c2caeedee21087a6eef339c33544` |
+| hug-studio 0.1.0a1 | `ec3a9c5d6666fb8550eb796d4e40208657a4ed333479bc89405b726faf3cec4b` |
 
 No external sign-in service, payment system or real accounts were used.
 The exercise supplies no evidence of human interpretation, production

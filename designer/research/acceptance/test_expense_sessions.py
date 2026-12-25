@@ -22,7 +22,6 @@ sys.path.insert(0, str(HERE.parents[1] / "tests"))
 from test_expenses import ACTIONS, ENTRY, LEDGER
 from test_runtime import HUG, RUNTIME, SUFFIX, request, server
 
-EDITED = ENTRY.replace(b"My expenses", b"My studio expenses")
 TRIAL = b"""import os
 import secrets
 from pathlib import Path
@@ -99,6 +98,130 @@ def signed_project():
     return {"app.py": ENTRY, "expenses.py": actions, "ledger.py": ledger}
 
 
+# This project gets its own empty ledger. The receipt lives on the expense
+# itself, so a failed write cannot leave a separate reservation behind.
+RECEIPT_SUBMIT = b'''class ReferenceConflict(Exception):
+    pass
+
+
+class ChargeLimit(Exception):
+    pass
+
+
+def submit(
+    purpose: str, amount_cents: int, receipt_reference: str, *, actor: Actor
+) -> tuple[int, bool]:
+    """Return the expense number and whether this submission created it."""
+    if not purpose or not receipt_reference or type(amount_cents) is not int or amount_cents < 0:
+        raise ValueError("Invalid expense.")
+    with _ledger() as db:
+        db.execute("BEGIN IMMEDIATE")
+        previous = db.execute(
+            """SELECT id, purpose, amount_cents FROM expenses
+               WHERE team = ? AND submitted_by = ? AND receipt_reference = ?""",
+            (actor.team, actor.id, receipt_reference),
+        ).fetchone()
+        if previous is not None:
+            if (previous["purpose"], previous["amount_cents"]) != (purpose, amount_cents):
+                raise ReferenceConflict
+            return previous["id"], False
+
+        if sum(_totals(db, actor).values()) + amount_cents > ACCOUNT_LIMIT_CENTS:
+            raise ChargeLimit
+        row = db.execute(
+            """INSERT INTO expenses (team, submitted_by, receipt_reference, purpose, amount_cents)
+               VALUES (?, ?, ?, ?, ?)""",
+            (actor.team, actor.id, receipt_reference, purpose, amount_cents),
+        )
+        if row.rowcount != 1 or row.lastrowid is None:
+            raise RuntimeError("Expense was not recorded.")
+        return row.lastrowid, True
+
+
+'''
+
+
+RECEIPT_RECORD = b'''def record(
+    receipt_reference: str,
+    purpose: Annotated[str, hug.NonEmpty()],
+    amount_cents: int,
+    *,
+    _actor: str,
+) -> str:
+    """Use the same receipt reference and details to confirm a previous submission."""
+    import re
+
+    owner = _owner(_actor)
+    reference = receipt_reference.strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,47}", reference):
+        raise hug.InputError(
+            "receipt_reference", "Use up to 48 letters, digits or hyphens. Start with a letter or digit."
+        )
+    if not purpose.strip():
+        raise hug.InputError("purpose", "Describe the expense.")
+    if not 0 <= amount_cents <= ledger.ACCOUNT_LIMIT_CENTS:
+        raise hug.InputError("amount_cents", "Enter whole USD cents within the account limit.")
+    _together()
+    try:
+        number, created = ledger.submit(purpose.strip(), amount_cents, reference.upper(), actor=owner)
+    except ledger.ReferenceConflict as error:
+        raise hug.InputError(
+            "receipt_reference", "This receipt has different details. Check the original before trying again."
+        ) from error
+    except ledger.ChargeLimit as error:
+        raise hug.InputError("amount_cents", "This expense would exceed your account limit.") from error
+    if not created:
+        return f"Already recorded as expense {number}. No new expense was added."
+    return f"Recorded expense {number}. Choose a category below."
+
+
+'''
+
+
+def receipt_project():
+    project = signed_project()
+    schema, commands = project["ledger.py"].split(b"def submit(")
+    _, remaining = commands.split(b"@hug.cli()\ndef recent(")
+    schema = schema.replace(
+        b"approved_by TEXT CHECK (approved_by <> submitted_by)",
+        b"""approved_by TEXT CHECK (approved_by <> submitted_by),
+                receipt_reference TEXT NOT NULL,
+                UNIQUE (team, submitted_by, receipt_reference)""",
+    )
+    project["ledger.py"] = (
+        schema + RECEIPT_SUBMIT + b"@hug.cli()\ndef recent(" + remaining
+    )
+    actions, read = project["expenses.py"].split(b"def record(")
+    _, rest = read.split(b"def mine(")
+    project["expenses.py"] = (
+        actions
+        + RECEIPT_RECORD
+        + b"def mine("
+        + rest.replace(
+            b"SELECT id, purpose, amount_cents,",
+            b"SELECT id, receipt_reference, purpose, amount_cents,",
+            1,
+        )
+    )
+    project["app.py"] = (
+        ENTRY.replace(
+            b"        record_form,",
+            b"""        hug.text("Use one reference per receipt. If confirmation is lost, check your list. To retry, use the same reference, purpose and amount."),
+        record_form,""",
+        )
+        .replace(
+            b'clear_on_success=["purpose", "amount_cents"]',
+            b'clear_on_success=["receipt_reference", "purpose", "amount_cents"]',
+        )
+        .replace(
+            b'columns=["id", "purpose", "amount_cents", "status"]',
+            b'columns=["id", "receipt_reference", "purpose", "amount_cents", "status"]',
+        )
+        .replace(b'focus_on_success="purpose"', b'focus_on_success="receipt_reference"')
+    )
+    return project
+
+
 class Sessions(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -121,7 +244,10 @@ class Sessions(unittest.TestCase):
             )
         )
         self.db = self.root / "expenses.sqlite3"
-        self.project = signed_project()
+        self.install(signed_project())
+
+    def install(self, project):
+        self.project = project
         for path, source in self.project.items():
             (self.root / path).write_bytes(source)
 
@@ -150,7 +276,9 @@ class Sessions(unittest.TestCase):
             )
             page.get_by_role("button", name="Save changes").press("Enter")
             expect(page.locator("#status")).to_have_text("Saved")
-        self.project["app.py"] = EDITED
+        self.project["app.py"] = self.project["app.py"].replace(
+            b"My expenses", b"My studio expenses"
+        )
         self.assertEqual(
             {p.name: p.read_bytes() for p in self.root.iterdir()}, self.project
         )
@@ -460,6 +588,188 @@ class Sessions(unittest.TestCase):
             expect(report).to_contain_text("Showing 1 of 1")
             expect(report).not_to_contain_text("Paper")
             self.assertEqual(self.sql(query), expected)
+
+    def test_retry_same_receipt_after_lost_confirmation_and_restart(self):
+        self.install(receipt_project())
+        self.edit()
+        fare = {
+            "receipt_reference": "rail-042",
+            "purpose": "Studio visit",
+            "amount_cents": 3100,
+        }
+        with self.run_app():
+            lost = []
+            page = self.page("alex", lost=lost)
+            posts = []
+            page.on(
+                "request",
+                lambda r: posts.append(r.method) if r.method == "POST" else None,
+            )
+            expect(
+                page.get_by_text("Use one reference per receipt.", exact=False)
+            ).to_be_visible()
+            form = page.locator('[data-hug-form="record"]')
+            reference = form.locator('[name="receipt_reference"]')
+            reference.fill(fare["receipt_reference"])
+            self.record(page, fare["purpose"], fare["amount_cents"])
+            expect(page.get_by_text("Could not confirm submission.")).to_be_focused()
+            self.assertEqual(lost, [303])
+            for name, value in fare.items():
+                expect(form.locator(f'[name="{name}"]')).to_have_value(str(value))
+            self.assertEqual(
+                self.sql("SELECT id, receipt_reference, amount_cents FROM expenses"),
+                [(1, "RAIL-042", 3100)],
+            )
+
+            # Confirm that only the employee's second keypress sends another POST.
+            self.assertEqual(posts, ["POST"])
+            page.get_by_role("button", name="Record expense").press("Enter")
+            expect(form).to_contain_text(
+                "Already recorded as expense 1. No new expense was added."
+            )
+            self.assertEqual(posts, ["POST", "POST"])
+            expect(reference).to_be_focused()
+            for name in fare:
+                expect(form.locator(f'[name="{name}"]')).to_have_value("")
+            expect(page.locator("tbody tr")).to_have_count(1)
+            expect(page.locator("tbody")).to_contain_text("RAIL-042")
+            self.assertEqual(
+                self.send("alex", "categorize", expense_id=1, category="Travel"), 303
+            )
+            self.assertEqual(self.send("max", "authorize", expense_id=1), 303)
+            # The first fare will no longer appear on the personal page.
+            for i in range(20):
+                self.assertEqual(
+                    self.send(
+                        "alex",
+                        "record",
+                        receipt_reference=f"BUS-{i}",
+                        purpose="Bus",
+                        amount_cents=250,
+                    ),
+                    303,
+                )
+            old = self.headers("alex")
+        with self.run_app():
+            request(self.host, "/", headers=old, status=403)
+            fresh = self.page("alex")
+            expect(fresh.locator("tbody tr")).to_have_count(20)
+            expect(fresh.locator("tbody")).not_to_contain_text("RAIL-042")
+            form = fresh.locator('[data-hug-form="record"]')
+            reference = form.locator('[name="receipt_reference"]')
+            reference.fill(" RAIL-042 ")
+            self.record(fresh, "Studio visit", 3100)
+            expect(form).to_contain_text("Already recorded as expense 1.")
+            reference.fill("RAIL-042")
+            self.record(fresh, "Studio visit", 3101)
+            expect(reference).to_have_attribute("aria-invalid", "true")
+            expect(form).to_contain_text("This receipt has different details.")
+            expect(reference).to_have_value("RAIL-042")
+            expect(form.locator('[name="amount_cents"]')).to_have_value("3101")
+            self.assertEqual(
+                self.send("alex", "record", **(fare | {"purpose": "Other"})), 400
+            )
+            self.assertEqual(
+                self.sql(
+                    "SELECT id, receipt_reference, purpose, amount_cents, approved_by FROM expenses WHERE id=1"
+                ),
+                [(1, "RAIL-042", "Studio visit", 3100, "max")],
+            )
+            self.assertEqual(
+                self.sql("SELECT COUNT(*), SUM(amount_cents) FROM expenses"),
+                [(21, 8100)],
+            )
+            self.assertEqual(self.sql("SELECT * FROM filing"), [(1, "Travel", 1)])
+
+    def test_receipt_races_and_separate_accounts(self):
+        self.install(receipt_project())
+        with self.run_app():
+            fare = {"receipt_reference": "T-802", "purpose": "Bus", "amount_cents": 450}
+            self.assertEqual(self.send("alex", "record", _actor="jo", **fare), 400)
+            for ref in ("", "  ", "T 802", "A" * 49):
+                self.assertEqual(
+                    self.send("alex", "record", **(fare | {"receipt_reference": ref})),
+                    400,
+                )
+            self.assertEqual(self.sql("SELECT * FROM expenses"), [])
+            self.paired("record", ("alex", fare), ("alex", fare))
+            self.assertEqual(
+                self.sql("SELECT id, amount_cents FROM expenses"), [(1, 450)]
+            )
+            first = {
+                "receipt_reference": "P-109",
+                "purpose": "Print",
+                "amount_cents": 600,
+            }
+            second = first | {"amount_cents": 660}
+            statuses = self.paired(
+                "record", ("alex", first), ("alex", second), (303, 400)
+            )
+            winner = (first, second)[statuses.index(303)]
+            self.assertEqual(self.send("alex", "record", **winner), 303)
+            # Same reference and team, different account. Either can retry.
+            paper = fare | {"purpose": "Paper", "amount_cents": 890}
+            self.paired("record", ("alex", fare), ("jo", paper))
+            self.assertEqual(self.send("jo", "record", **paper), 303)
+            self.assertEqual(
+                self.sql(
+                    "SELECT submitted_by, receipt_reference, purpose, amount_cents FROM expenses ORDER BY id"
+                ),
+                [
+                    ("alex", "T-802", "Bus", 450),
+                    ("alex", "P-109", "Print", winner["amount_cents"]),
+                    ("jo", "T-802", "Paper", 890),
+                ],
+            )
+            page = self.page("jo")
+            expect(page.locator("tbody tr")).to_have_count(1)
+            expect(page.locator("tbody")).to_contain_text("Paper")
+            expect(page.locator("tbody")).not_to_contain_text("Bus")
+            reviewer, _ = request(self.host, "/review", headers=self.headers("max"))
+            self.assertIn("Bus", reviewer)
+            self.assertNotIn("T-802", reviewer)
+            self.assertNotIn("P-109", reviewer)
+
+    def test_receipt_rollback_then_retry_at_account_limit(self):
+        self.install(receipt_project())
+        with self.run_app():
+            paper = {
+                "receipt_reference": "P-55",
+                "purpose": "Paper",
+                "amount_cents": 890,
+            }
+            self.assertEqual(
+                self.send(
+                    "jo",
+                    "record",
+                    receipt_reference="B-2",
+                    purpose="Opening balance",
+                    amount_cents=2**63 - 1 - paper["amount_cents"],
+                ),
+                303,
+            )
+            for fault in (
+                "AFTER INSERT ON expenses BEGIN SELECT RAISE(ABORT, 'private database error'); END",
+                "BEFORE INSERT ON expenses BEGIN SELECT RAISE(IGNORE); END",
+            ):
+                self.sql(f"CREATE TRIGGER outage {fault}")
+                self.assertEqual(self.send("jo", "record", **paper), 500)
+                self.assertEqual(
+                    self.sql("SELECT receipt_reference FROM expenses"), [("B-2",)]
+                )
+                self.sql("DROP TRIGGER outage")
+        with self.run_app():
+            self.assertEqual(self.send("jo", "record", **paper), 303)
+            self.assertEqual(self.send("jo", "record", **paper), 303)
+            self.assertEqual(
+                self.send("jo", "record", **(paper | {"receipt_reference": "P-56"})),
+                400,
+            )
+            self.assertEqual(
+                self.sql("SELECT COUNT(*), SUM(amount_cents) FROM expenses"),
+                [(2, 2**63 - 1)],
+            )
+            self.assertEqual(self.sql("PRAGMA integrity_check"), [("ok",)])
 
 
 if __name__ == "__main__":
