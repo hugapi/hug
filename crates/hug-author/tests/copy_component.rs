@@ -62,6 +62,10 @@ fn copying_one_implicit_control_pins_its_original_identity() {
     ] {
         let source = format!("import hug\ndef save(text: str): pass\ndef recent(): return []\n@hug.page('/')\ndef home():\n    return hug.row({call}, hug.column(hug.text('after')))\n");
         let edit = copy_component(&app(&source), "app.py", "home", &[0], &[1], 0, None).unwrap();
+        assert!(edit
+            .review
+            .join(" ")
+            .contains("Copy layer 0.0 to position 1 in the column at layer 0.1 on home."));
         let nodes = &edit.pages[0].root.children;
         assert_eq!(nodes[0].properties["key"].value, handler);
         assert_eq!(
@@ -121,6 +125,10 @@ fn reject_missing_or_wrong_provider_and_stale_or_opaque_placements() {
         name: "member".into(),
     };
     let copy = |provider| copy_component(&files, "app.py", "home", &[0], &[], 1, provider);
+    let review = copy(Some(&actor)).unwrap().review.join(" ");
+    assert!(review.contains("Copy layer 0.0 to position 2 in the outer row on home."));
+    assert!(review.contains("Keep member as the actor provider"));
+    assert!(review.contains("additional read"));
     assert!(copy(None).is_err());
     assert!(copy(Some(&wrong)).is_err());
     assert_eq!(

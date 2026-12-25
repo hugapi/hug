@@ -25,6 +25,22 @@ pub fn move_component(
     propose(files, path, page, node, parent, index, actor).map_err(|e| vec![e])
 }
 
+pub(crate) fn layer(path: &[usize]) -> String {
+    std::iter::once(0)
+        .chain(path.iter().copied())
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+pub(crate) fn container(kind: &str, path: &[usize]) -> String {
+    if path.is_empty() {
+        format!("the outer {kind}")
+    } else {
+        format!("the {kind} at layer {}", layer(path))
+    }
+}
+
 fn group<'a>(
     mut root: &'a LayoutNode,
     path: &[usize],
@@ -141,6 +157,7 @@ fn propose(
         return Err("The selected move leaves the source unchanged.".into());
     }
 
+    let place = container(&destination.kind, parent);
     let (src, dst) = (origin.span, destination.span);
     let moving = find(&mut root, src)?.children.remove(old);
     let gap = index - usize::from(src == dst && old < index);
@@ -155,7 +172,7 @@ fn propose(
         return Err("Cannot verify the requested move and the surviving links.".into());
     }
     let review = vec![
-        format!("Move {page}{node:?} to gap {index} in {parent:?} of the original layout."),
+        format!("Move layer {} to position {} in {place} on {page}.", layer(node), gap + 1),
         "Check reading order, keyboard navigation and the order of table reads. Bindings and success links are unchanged.".into(),
     ];
     Ok(Proposal {

@@ -3,6 +3,7 @@
 use crate::{
     change_route::select,
     connect::{check_controls, set_keyword},
+    move_component::{container, layer},
     page::{guarded, insert, project},
     quoted,
     remove::{check_lines, placement, same},
@@ -180,9 +181,21 @@ fn copy(
     }));
     let mut names = BTreeMap::new();
     let mut review = vec![format!(
-        "Copy {page}{node:?} to gap {index} in {parent:?}. Review additional forms and reads."
+        "Copy layer {} to position {} in {} on {page}.",
+        layer(node),
+        index + 1,
+        container(&dest.kind, parent)
     )];
+    if let Some(provider) = actor {
+        review.push(format!(
+            "Keep {} as the actor provider for this page.",
+            provider.name
+        ));
+    }
     let contents = walk(original);
+    if contents.iter().any(|n| n.kind == "table") {
+        review.push("Each copied table makes an additional read when the page loads. Check access for those reads.".into());
+    }
     for item in &contents {
         if let Some(name) = &item.binding {
             let new = fresh(name, &mut used);
