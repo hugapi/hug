@@ -84,9 +84,11 @@ class FileUpload(unittest.TestCase):
                 r"Up to 24000 bytes.*image/png.*entire file.*metadata.*ignores the filename"
             )
         )
-        page.keyboard.press("Tab")
-        expect(self.picker).to_be_focused()
+        # Arm the native chooser listener before navigating to the control.
+        # Interception and the key event otherwise race on busy CI workers.
         with page.expect_file_chooser() as chooser:
+            page.keyboard.press("Tab")
+            expect(self.picker).to_be_focused()
             page.keyboard.press("Enter")
         chooser.value.set_files(picture(24000))
         copies = page.get_by_label("Copies")
