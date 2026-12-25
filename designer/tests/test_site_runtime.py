@@ -174,7 +174,7 @@ class SiteRuntime(unittest.TestCase):
             self.assertNotIn(absent, json.dumps(review))
         notes = "\n".join(review["review"])
         if operation == INSERT:
-            self.assertIn("Display colophon at studio[2]", notes)
+            self.assertIn("Place colophon at layer 0.2 on studio", notes)
             self.assertIn("no account", notes)
         elif operation == WORDING:
             extras = {item["name"]: item["html"] for item in review["affected"]}

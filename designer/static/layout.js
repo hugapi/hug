@@ -10,6 +10,7 @@ const titles = {
   form: "Form",
   table: "Table",
   section: "Shared section",
+  table_section: "Shared table",
   link: "Page link",
   image: "Image",
   opaque: "Read-only section",
@@ -18,6 +19,35 @@ export const address = (key) => key.split(".").slice(1).map(Number);
 const movable = (node) => node.kind === "text" || node.kind === "heading";
 const container = (node) => node.kind === "column" || node.kind === "row";
 const get = (node, key) => node.properties[key]?.value;
+
+export function readerDetails(panel, { reader, root }) {
+  if (!reader) return;
+  const table = root.children[1];
+  panel.append(
+    row(
+      "Reader",
+      reader.target +
+        " · " +
+        reader.path +
+        (reader.line ? ":" + reader.line : ""),
+    ),
+    row("Columns", table.fields.join(", ")),
+    row("Table key", get(table, "key")),
+  );
+  if (get(table, "filters"))
+    panel.append(row("Filters", get(table, "filters")));
+  if (get(table, "page_size"))
+    panel.append(row("Rows per page", get(table, "page_size")));
+  panel.append(
+    el(
+      "p",
+      "note",
+      reader.receives_actor
+        ? "The reader receives the current account as _actor. Check which rows it allows before running the app."
+        : "The reader receives no account. Check that its rows are appropriate for everyone admitted to this page.",
+    ),
+  );
+}
 
 export function layers(root) {
   const list = new Map();
@@ -186,7 +216,8 @@ export function inspectPage({
       ),
     );
   }
-  if (kind === "section") {
+  const sharedSection = kind === "section" || kind === "table_section";
+  if (sharedSection) {
     const name = get(node, "section");
     const definition = model.sections?.find((s) => s.name === name);
     info.append(
@@ -200,6 +231,7 @@ export function inspectPage({
     );
     if (definition) {
       info.append(row("Definition", model.settings + ":" + definition.line));
+      readerDetails(info, definition);
       if (definition.help) info.append(el("p", "note", definition.help));
       if (definition.parameters.length) {
         const local = block();
@@ -229,6 +261,7 @@ export function inspectPage({
           ),
         );
       else if (
+        !definition.reader &&
         hasSharedText(definition.root) &&
         !definition.partial &&
         !model.site_repair
@@ -241,7 +274,7 @@ export function inspectPage({
             "text",
           ),
         );
-      else if (hasSharedText(definition.root))
+      else if (!definition.reader && hasSharedText(definition.root))
         info.append(
           el(
             "p",
@@ -280,11 +313,11 @@ export function inspectPage({
   }
   if (model.site_error) info.append(el("p", "note", model.site_error));
   if (model.readonly) {
-    if (kind !== "section" || !model.shared)
+    if (!sharedSection || !model.shared)
       info.append(el("p", model.shared ? "note" : "warning", model.readonly));
-    if (model.edit_display && !editing && kind !== "section")
+    if (model.edit_display && !editing && !sharedSection)
       info.append(button("Edit display text", enable, "primary", "code"));
-    else if (editing && kind !== "section")
+    else if (editing && !sharedSection)
       info.append(
         el(
           "p",

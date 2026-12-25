@@ -2,7 +2,7 @@
 // contents of preview inputs or treat a sketch as a live accessibility test.
 import { button, el, icon } from "./controls.js";
 
-function collect(doc, tree, fields) {
+function collect(doc, tree, fields, sections) {
   const headings = [],
     order = [],
     effects = [],
@@ -10,7 +10,32 @@ function collect(doc, tree, fields) {
   const add = (list, key, name, detail) => list.push({ key, name, detail });
   const property = (node, key) => node.properties[key]?.value;
   if (tree) {
-    for (const [key, { node, title }] of tree) {
+    for (const [key, layer] of tree) {
+      let { node, title } = layer;
+      if (node.kind === "table_section") {
+        const section = sections?.find(
+          (s) => s.name === property(node, "section") && s.reader,
+        );
+        if (!section) {
+          add(
+            issues,
+            key,
+            "Shared table",
+            "Open the full module to review this reader and its columns.",
+          );
+          continue;
+        }
+        node = section.root.children[1];
+        title = section.reader.target;
+        add(
+          effects,
+          key,
+          "Access · " + title,
+          section.reader.receives_actor
+            ? "Receives the current account as _actor. Verify row access in Python."
+            : "Receives no account. Verify that all visitors to this page may see these rows.",
+        );
+      }
       if (node.kind === "opaque")
         add(
           issues,
@@ -119,7 +144,9 @@ function collect(doc, tree, fields) {
       headings,
       key,
       h.tagName + " · " + title,
-      tree?.get(key)?.node.kind === "section" ? "Shared section" : "Heading",
+      ["section", "table_section"].includes(tree?.get(key)?.node.kind)
+        ? "Shared section"
+        : "Heading",
     );
     if (current === 1 && ++first > 1)
       add(
@@ -162,12 +189,18 @@ export function inspectPreview({
   doc,
   tree,
   fields,
+  sections,
   dialog,
   buttons,
   close,
   jump,
 }) {
-  const { issues, headings, order, effects } = collect(doc, tree, fields);
+  const { issues, headings, order, effects } = collect(
+    doc,
+    tree,
+    fields,
+    sections,
+  );
   const panel = el("div", "checks");
   panel.append(
     el(

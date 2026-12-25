@@ -97,7 +97,7 @@ export function startFunction({
       let ack;
       if (page) {
         dialog("Review function and page");
-        ack = showOperation(body, result, showDiff);
+        ack = showOperation(body, result, showDiff, buttons);
       } else {
         ack = el("input");
         ack.type = "checkbox";

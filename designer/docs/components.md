@@ -95,6 +95,27 @@ The Python diff and preview show the actual text, so keep secrets out of
 these inputs. See [hug's input rules](../../docs/section-arguments.md)
 and the [installed tests](../tests/test_site_runtime.py).
 
+## Reuse an inventory table
+
+Open the full [library module](../../research/table-sections.md) or its project.
+In **Reusable sections**, choose `inventory`. Check the reader's location,
+the visible columns, the table key and any filter names. A reader that
+requires `_actor` appears only on a page with a verified provider. A reader
+that receives no account could show the same rows to everyone on that page.
+Review the Python that chooses the rows before running the app.
+
+Choose a row or column, enter a title and review the Python diff.
+The preview shows the structure without calling the reader. Save, reopen
+the page and select the shared table in Layers. **Edit this use** changes
+only the title at that call. A fixed heading has no title input.
+Change the reader and columns in Python. Check the allowed, denied and
+empty results in a trusted app.
+
+Each helper can appear once per page. Its definition must return a column
+with one heading followed by one explicitly keyed table. Use a distinct
+key in the surrounding group. A polling table or a table connected to
+another action needs its own placement outside the helper.
+
 ## Start from a group you already designed
 
 With a public page open in Design, select a nested row or column of

@@ -255,7 +255,14 @@ export function palette(
         add(
           "section",
           s.name,
-          s.help || s.parameters.map((p) => p.name).join(", ") || "Shared text",
+          s.reader
+            ? "Table · " +
+                s.reader.target +
+                " · " +
+                s.root.children[1].fields.join(", ")
+            : s.help ||
+                s.parameters.map((p) => p.name).join(", ") ||
+                "Shared text",
           s,
         );
       }

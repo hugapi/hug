@@ -233,3 +233,12 @@ The picker uses `asset_prefixes` from the current source snapshot.
 Insert, attach and `set_image` require an existing verified mount.
 Neither preview nor review reads the file. The public mount has its
 own access implications even if the page has an identity provider.
+
+## Sections that read data
+
+At hug `7fd1c2fa` the editor uses the opt-in table section catalog for
+opening and reviewing pages. It resolves the helper from the requested
+name or exact use path and dispatches to the matching hug planner.
+A [shared table](docs/components.md#reuse-an-inventory-table) keeps its
+reader in Python. Only its title argument is editable at a call site.
+The protocol stays at 22. Use a matched build for the new authoring APIs.

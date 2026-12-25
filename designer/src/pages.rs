@@ -161,16 +161,13 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
         return Err(reason.into());
     }
     // Keep definitions, call sites, and guarded controls on one exact snapshot.
-    let hug_source::SectionCatalog {
-        sections,
-        pages: resolved,
-        guarded,
-    } = hug_source::section_catalog(name_only, text, &inputs.files)?;
+    let catalog = hug_source::table_section_catalog(name_only, text, &inputs.files)?;
+    let resolved = &catalog.pages;
     // Ordinary inspection keeps guarded factories opaque. Opt in only
     // when the framework can prove the literal provider binding and tree.
     if page.root.kind == "opaque" {
-        if let Some(known) = guarded.into_iter().find(|p| p.layout.name == name) {
-            let provider = known.actor;
+        if let Some(known) = catalog.guarded.iter().find(|p| p.layout.name == name) {
+            let provider = &known.actor;
             let line_at = |path: &str, offset: usize| -> Result<usize, String> {
                 let source = if Path::new(path) == name_only {
                     text
@@ -200,7 +197,7 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
             );
             result["actor"] = json!({"path":provider.path,"name":provider.name,"line":line});
             let mut controls = Vec::new();
-            for control in known.controls {
+            for control in &known.controls {
                 let line = line_at(&control.path, control.definition.start)?;
                 controls.push(json!({"node":control.node,"kind":control.kind,"binding":control.binding,"target":control.target,"path":control.path,"line":line,"receives_actor":control.receives_actor}));
             }
@@ -211,7 +208,7 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
                 text,
                 inputs.files,
                 &known.layout,
-                &sections,
+                &catalog,
             )?;
             return Ok(Some(result));
         }
@@ -220,7 +217,7 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
         .iter()
         .position(|p| p.name == name)
         .ok_or("Page changed. Reopen the module.")?;
-    let readonly = layout::editable(&resolved, index, text).err();
+    let readonly = layout::editable(resolved, index, text).err();
     let mut result = document(path, &inputs.revision, &resolved[index], readonly);
     if resolved[index].root.kind != "opaque" {
         include_site(
@@ -229,7 +226,7 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
             text,
             inputs.files,
             &resolved[index],
-            &sections,
+            &catalog,
         )?;
     }
     Ok(Some(result))
@@ -243,7 +240,7 @@ fn include_site(
     source: &str,
     mut files: hug_author::Workspace,
     page: &PageLayout,
-    sections: &[hug_source::Section],
+    catalog: &hug_source::TableSectionCatalog,
 ) -> Result<(), String> {
     let name = path.to_str().ok_or("Use a UTF-8 module name.")?;
     files.insert(name.to_owned(), source.to_owned());
@@ -291,16 +288,30 @@ fn include_site(
             }
         }
     }
-    let shared = sections
+    let actor = result
+        .get("actor")
+        .and_then(|_| catalog.guarded.iter().find(|p| p.layout.name == page.name))
+        .map(|p| &p.actor);
+    let tables = catalog
+        .tables
         .iter()
-        .any(|s| s.uses.iter().any(|u| u.page == page.name));
+        .filter(|t| !t.reader.receives_actor || actor.is_some());
+    let used = |s: &hug_source::Section| s.uses.iter().any(|u| u.page == page.name);
+    let uses_table = tables.clone().any(|t| used(&t.section));
+    let shared = uses_table || catalog.sections.iter().any(used);
+    let sections = catalog
+        .sections
+        .iter()
+        .map(|s| (s, None))
+        .chain(tables.map(|t| (&t.section, Some(&t.reader))))
+        .collect::<Vec<_>>();
     if !sections.is_empty() {
         // Use the paths and display literals. The server retrieves new
         // spans on each request, including review and save.
         result["sections"] = Value::Array(
             sections
-                .iter()
-                .map(|s| {
+                .into_iter()
+                .map(|(s,reader)| {
                     let uses: Vec<_> = s
                         .uses
                         .iter()
@@ -314,6 +325,11 @@ fn include_site(
                         param
                     }).collect();
                     let mut item = json!({"name":s.name,"line":s.line,"root":s.root,"uses":uses,"parameters":parameters});
+                    if let Some(reader) = reader {
+                        let line = files.get(&reader.path).and_then(|t| t.get(..reader.definition.start))
+                            .map(|prefix| 1 + prefix.bytes().filter(|c| *c == b'\n').count());
+                        item["reader"] = json!({"target":reader.target,"path":reader.path,"line":line,"receives_actor":reader.receives_actor});
+                    }
                     if let Some(help) = s.designer_help() {
                         item["help"] = json!(help);
                     }
@@ -327,16 +343,17 @@ fn include_site(
         if result.get("actor").is_none() {
             result["edit_display"] = json!(result["readonly"].is_null());
         }
-        if result.get("site_error").is_some() {
+        if uses_table || result.get("site_error").is_some() {
             result["edit_display"] = json!(false);
         }
         result["readonly"] = json!(
             "This layout uses shared content. Select a shared section to inspect where it appears."
         );
-        result["html"] = json!(preview::page_with_sections(
-            page,
+        result["html"] = json!(preview::page_from_table_catalog(
+            catalog,
             &style.unwrap_or_default(),
-            sections
+            &page.name,
+            actor
         )?);
     } else if let Some(site) = style {
         result["html"] = json!(preview::page_with_site(page, &site)?);

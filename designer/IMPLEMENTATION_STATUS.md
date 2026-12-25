@@ -11,8 +11,8 @@ automation run is evidence for its specific inputs and environment.
 | M1 · HOPE 313 | [form projection](src/editor.rs), [inspector](static/editor.js), [storage](src/storage.rs) | [Shipping](tests/test_runtime.py) checks companion, denial, CLI, Python, HTTP, deletion, reopen and live submission. [Browser](tests/test_editor.py) checks keyboard, conflicts, drag, narrow screens, sample inputs and branding. | Additional manual accessibility, usability, crash and compatibility checks |
 | M2 · HOPE 313 | [layout editing](src/layout.rs), [inspector](static/layout.js), [page protocol](src/pages.rs) | [Board](tests/test_layout_runtime.py) verifies exact Python bytes, guards, reopen, trusted behavior and conflict. Browser checks cover opt-in, selection, nesting, movement, undo, redo and review. | Keyboard placement across deep groups and shared content in more layouts |
 | M3 · HOPE 313, 318 | [Board effects](docs/layout.md) shown from static metadata | Inspected success, clear and focus edges and verified the saved layout in a separate runtime. [Tool library](research/acceptance/README.md) exercises two desks, a stale slip and restart. | Verify more connections and complete the timed task |
-| M4–M5 | [Acceptance work](research/acceptance/), [page representation](research/page-representation.md) | [Site appearance](static/site.js) and [page management](src/editor/management.rs) cover explicit navigation, shared styling, protected links and source review. [Shared sections](docs/components.md) support documented arguments and individual values. [Eight scripted applications](research/acceptance/README.md) cover creation and maintenance. | Components with behavior, deeper role-sensitive review and synchronized workflows |
-| M6 | [Benchmark protocols](BENCHMARKS.md), [trial kit](research/trials/README.md) | [Browser and startup checks](BENCHMARKS.md), [one sustained session and memory samples](benchmarks/session.md) and [scripted maintenance](research/layout-edits.md) | Owner walkthrough, multi-hour sessions, uncertainty and matched comparisons |
+| M4–M5 | [Acceptance work](research/acceptance/), [page representation](research/page-representation.md) | [Site appearance](static/site.js) and [page management](src/editor/management.rs) cover explicit navigation, shared styling, protected links and source review. [Shared sections](docs/components.md) support documented arguments and individual values. [Eight scripted applications](research/acceptance/README.md) cover creation and maintenance. | Broader shared actions, deeper role-sensitive review and synchronized workflows |
+| M6 | [Benchmark protocols](BENCHMARKS.md), [trial kit](research/trials/README.md) | [Browser and startup checks](BENCHMARKS.md), [one sustained session and memory samples](benchmarks/session.md) and [scripted maintenance](research/layout-edits.md) | Owner walkthrough, repeated [two-hour sessions](benchmarks/retention.md), uncertainty and matched comparisons |
 | M7 | [Artifact checker](tools/check_install.py), [draft checks](../.github/workflows/hug-designer.yml) | Local packaging and failure exercises | Compatible candidate, full platform matrix, audit, real upgrades and release decision |
 
 ## Creating applications
@@ -476,3 +476,24 @@ shipping and the board without an interpreter override. CLI results for
 weight 10 were 12.5 and 45.0. The archive SHA-256 was
 `398d82cdec3209c70bcab90334e76c33da4e3197c61e53a51e21543c50d3a9b5`.
 No observation from the owner is implied.
+
+## Shared tables and local images
+
+On Linux x86-64 with hug `7fd1c2fa`, protocol 22, 125 Rust tests
+and 273 installed checks passed. [Table scope](tests/test_table_section_scope_runtime.py)
+rejects an actor-only reader on a public page, malformed operations,
+unselected helpers, key collisions and a changed dependency.
+[Browser checks](tests/test_table_section_browser.py) followed the reading
+order report back to the shared layer, changed a single title and exercised
+the saved module with two accounts, denial and revocation. [Images](tests/test_images.py)
+kept review inert, showed the public mount warning and checked live
+access separately from page access. The nine image and table browser
+suite cases passed on Chromium, Firefox and WebKit, including two image
+API checks per run. The approval checkbox was fully visible in the
+1280 × 720 review. Reader implementation and shared action edits remain
+in Python. No manual assistive technology result is implied.
+
+The earlier walkthrough pair at `50bbe65e` also passed the 28 scripted
+[application cases](research/acceptance/README.md). The two-hour
+[retention report](benchmarks/retention.md) used a separate earlier
+pair. Repeat it on a release candidate.

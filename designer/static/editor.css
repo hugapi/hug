@@ -1019,10 +1019,18 @@ fieldset input[type="checkbox"],
   gap: 14px;
   align-content: start;
 }
-.change-summary .ack {
-  background: var(--light);
-  padding: 12px;
-  border-radius: 8px;
+.dialog-actions > .ack {
+  flex: 1 1 310px;
+  margin-right: auto;
+  cursor: pointer;
+}
+@media (max-width: 700px), (max-height: 460px) {
+  .dialog-actions:has(> .ack) {
+    position: static;
+  }
+  .dialog-actions > .ack {
+    flex-basis: 100%;
+  }
 }
 .change-summary li {
   line-height: 1.55;

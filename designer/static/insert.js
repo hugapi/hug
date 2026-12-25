@@ -1,6 +1,7 @@
 // Placement and source are explicit. hug verifies all names, imports,
 // provider identity and the resulting layout before showing the diff.
 import { el, row, button } from "./controls.js";
+import { readerDetails } from "./layout.js";
 import { reader } from "./filters.js";
 import { makeComponent } from "./compose.js";
 function field(panel, label, options, value = "") {
@@ -502,6 +503,7 @@ export function insertComponent({
             "This adds a call to the same Python function. Review its content on every page that uses it.",
           ),
         );
+        readerDetails(detail, chosen);
         if (chosen.help) detail.append(el("p", "note", chosen.help));
         const inputs = chosen.parameters.map(({ name, heading, help }) => {
           const label = el(

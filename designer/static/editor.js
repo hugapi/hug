@@ -1157,6 +1157,7 @@ $("checks").onclick = () => {
     doc: frame.contentDocument,
     tree,
     fields: fieldsByName,
+    sections: model.sections,
     dialog,
     buttons,
     close,
@@ -2256,7 +2257,7 @@ async function reviewOperation(
   try {
     const result = await api(op, request);
     if (!modal.open || !checking.isConnected) return;
-    const ack = management.showOperation(body, result, showDiff);
+    const ack = management.showOperation(body, result, showDiff, buttons);
     const cancel = button(
       back ? backLabel : "Cancel",
       back || close,
@@ -2673,7 +2674,7 @@ $("saved-history").onclick = async () => {
       ? "Remove created file"
       : "Restore created file";
     dialog(label);
-    const ack = management.showOperation(body, change, showDiff);
+    const ack = management.showOperation(body, change, showDiff, buttons);
     const confirm = button(
       label,
       async () => {

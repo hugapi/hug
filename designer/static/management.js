@@ -384,7 +384,7 @@ export function managePage({
   show();
 }
 
-export function showOperation(body, result, showDiff) {
+export function showOperation(body, result, showDiff, buttons) {
   const summary = el("div", "change-summary");
   const items = el("ul", "review-block");
   items.tabIndex = 0;
@@ -402,7 +402,8 @@ export function showOperation(body, result, showDiff) {
           : "I reviewed the affected routes, connections and access rules.",
     ),
   );
-  summary.append(el("h3", "", "Access and effects"), items, label);
+  summary.append(el("h3", "", "Access and effects"), items);
+  buttons.append(label);
   const file = el("div", "proposed-file");
   const entries = result.files ?? [
     { path: result.settings, diff: result.diff },
@@ -438,11 +439,10 @@ export function showOperation(body, result, showDiff) {
       toggle.onchange = () => {
         example.srcdoc = pages[toggle.selectedIndex].html;
       };
-      summary.insertBefore(field, label);
-      summary.insertBefore(toggle, label);
+      summary.append(field, toggle);
     }
     example.srcdoc = result.html;
-    summary.insertBefore(example, label);
+    summary.append(example);
   }
   body.replaceChildren(file, summary);
   return ack;
