@@ -155,3 +155,45 @@ after cooldown. Bounded idle RSS ran 19,680, 19,856 and 19,880 KiB, then
 19,876 KiB, then 19,940 KiB. Release through recovery took 1.58–2.36 ms.
 The shorter run and different process model prevent treating these RSS
 differences as isolated profiler overhead.
+
+## File-backed control
+
+The [SQLite pair](results/linux-sustained-disk.json.gz) extends the
+development supervisor control. The preceding in-memory and profile
+reports used the driver at `282ed83d`. The extension keeps the same installed
+wheel, helper digests, CPU affinity, thread limit, route mix, history order
+and round schedule. Use an existing directory on the intended storage
+device. The recorded scratch directory was on Btrfs.
+
+```sh
+mkdir -p target/overload-disk
+taskset -c 4,5,20,21 python -IB benchmarks/sustained.py disk.json.gz \
+    --dev --disk target/overload-disk
+python -IB benchmarks/verify_sustained.py disk.json.gz
+```
+
+Each released writer appends its ticket to a typed Hug SQLite collection
+before entering the in-memory audit lock. This allows the 16 writes to
+compete for the database. Each arm has a fresh file. The first release
+includes creating the schema. After shutdown the driver reopens the file
+read-only, checks every collection and integer payload and compares all
+ticket IDs with the expected range. No refused ticket may appear. This
+checks orderly shutdown and reopening, without simulating power loss.
+
+All 96 released writes appeared exactly once across the two reopened
+databases, 48 per file. Every one of 12,000 excess callbacks was refused
+and all 6,000 asset reads succeeded. Release through confirmation of all
+16 writes and the next quote took **1.063–1.266 seconds**, compared with
+1.58–2.36 milliseconds in the in-memory development pair. This includes
+SQLite contention and commit time. The check does not isolate how early
+a quote could succeed while some writes were still draining.
+
+Bounded idle RSS was 23,948, 24,384 and 24,488 KiB, then 24,552 KiB after
+cooldown. Growing idle RSS was 23,872, 24,264 and 24,332 KiB, then 24,396
+KiB. Both workers returned to 12 descriptors after every drain and one
+thread after cooldown. Every supervisor snapshot showed one worker and
+no grandchildren. Supervisor RSS at warmup and cooldown matched in each
+arm, 7,816 KiB bounded and 7,616 KiB growing. The file-backed runs had
+higher host load and ran after the in-memory pair. Compare longer reversed
+pairs and the [separate lock and commit checks](storage_commit.md) before
+attributing memory growth or changing persistence settings.

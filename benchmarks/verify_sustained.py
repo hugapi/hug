@@ -196,12 +196,23 @@ def verify_trial(arm, options, mode):
     probes = rounds * warm * options["seconds"]
     if dev:
         require(arm["export"] == [], "unrequested export")
+    if options.get("disk"):
+        stored = arm["storage"]
+        require(dev and stored["journal"] == "delete", "SQLite control")
+        require(
+            all(integer(ticket) for ticket in stored["tickets"])
+            and sorted(stored["tickets"]) == list(range(rounds * CAPACITY)),
+            "reopened SQLite rows",
+        )
+    else:
+        require(arm.get("storage") is None, "unexpected disk state")
     return {
         "mode": mode,
         "probes": probes,
         "assets": probes // 3,
         "refused": 2 * probes // 3,
         "held_writes": rounds * CAPACITY,
+        "disk_rows": len(arm["storage"]["tickets"]) if options.get("disk") else 0,
         "samples": len(points),
         "rss_peak_kib": max(p["worker"]["rss_kib"] for p in points),
         "rss_idle_kib": [r["idle"]["worker"]["rss_kib"] for r in arm["rounds"]],

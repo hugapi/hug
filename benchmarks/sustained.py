@@ -2,15 +2,18 @@
 
 import argparse
 import gzip
+import hashlib
 import json
 import os
 import runpy
 import signal
 import socket
+import sqlite3
 import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -25,6 +28,46 @@ def children(pid):
         except FileNotFoundError:
             continue
     return sorted(result)
+
+
+def persistent_fixture(source):
+    marker = "    with lock:\n        committed.append(ticket)"
+    if source.count(marker) != 1:
+        raise ValueError("Review changed overload writer")
+    return (
+        source.replace(marker, "    records.add(Entry(ticket))\n" + marker)
+        + """
+from dataclasses import dataclass
+from hug import store
+
+@dataclass
+class Entry:
+    ticket: int
+
+records = store.sqlite("audit.sqlite3").collection("writes", Entry)
+"""
+    )
+
+
+def reopen(path, count):
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        rows = db.execute("SELECT collection, payload FROM hug_records ORDER BY id")
+        tickets = []
+        for name, payload in rows:
+            item = json.loads(payload)
+            if (
+                name != "writes"
+                or set(item) != {"ticket"}
+                or type(item["ticket"]) is not int
+            ):
+                raise RuntimeError("Unexpected stored record")
+            tickets.append(item["ticket"])
+        if sorted(tickets) != list(range(count)):
+            raise RuntimeError("Missing, duplicate or unconfirmed commit")
+        return {
+            "tickets": tickets,
+            "journal": db.execute("PRAGMA journal_mode").fetchone()[0],
+        }
 
 
 def trial(root, retention, args, keep):
@@ -118,6 +161,9 @@ def trial(root, retention, args, keep):
         "export": exported,
         "elapsed_ns": time.monotonic_ns() - start,
         "worker_exited": True,
+        "storage": reopen(root / "audit.sqlite3", args.rounds * retention["CAPACITY"])
+        if args.disk
+        else None,
     }
 
 
@@ -128,7 +174,16 @@ def main():
     parser.add_argument(
         "--dev", action="store_true", help="Run a shorter unprofiled supervisor control"
     )
+    parser.add_argument(
+        "--disk",
+        type=Path,
+        help="Use SQLite inside an existing scratch directory with --dev",
+    )
     args = parser.parse_args()
+    scratch = args.disk
+    args.disk = scratch is not None
+    if args.disk and (not args.dev or not scratch.is_dir()):
+        parser.error("Use --dev and an existing scratch directory with --disk")
     if sys.platform != "linux" or not sys.flags.isolated or args.output.exists():
         parser.error("Use Linux, python -I, and a fresh output path")
     args.rounds, args.seconds, args.tail = (1, 2, 2) if args.smoke else (6, 60, 30)
@@ -145,12 +200,15 @@ def main():
         else {"export": ["hug", *COMMAND]},
         loadavg=os.getloadavg(),
     )
+    if args.disk:
+        retention["APP"] = persistent_fixture(retention["APP"])
     runs = []
     for keep in (False, True):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=scratch) as directory:
             runs.append(trial(Path(directory), retention, args, keep))
     if hashes != retention["fingerprints"]():
         raise RuntimeError("Build or helper changed")
+    hashes["fixture"] = hashlib.sha256(retention["APP"].encode()).hexdigest()
     hashes["helpers"]["retention.py"] = hashes["driver"]
     hashes["driver"] = profile["digest"](__file__)
     output = vars(args).pop("output")
