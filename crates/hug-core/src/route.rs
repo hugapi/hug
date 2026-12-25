@@ -39,6 +39,22 @@ fn compatible(a: &str, b: &str) -> bool {
     a == b || (!a.is_empty() && !b.is_empty() && (capture(a).is_some() || capture(b).is_some()))
 }
 
+/// A local raster image URL. Callers must also check the registered mount.
+/// Restrict component paths to literal URL segments so browser normalization
+/// and decoding cannot change the selected asset.
+pub fn image_path(path: &str) -> bool {
+    parameters(path).is_ok_and(|names| names.is_empty())
+        && path
+            .split('/')
+            .skip(1)
+            .all(|part| !part.is_empty() && !part.starts_with('.') && !part.ends_with('.'))
+        && path.rsplit_once('.').is_some_and(|(_, extension)| {
+            ["png", "jpg", "jpeg", "gif", "webp"]
+                .iter()
+                .any(|allowed| extension.eq_ignore_ascii_case(allowed))
+        })
+}
+
 /// Both patterns must already have passed syntax validation.
 pub fn overlaps(a: &str, b: &str) -> bool {
     let mut parts = b.split('/');

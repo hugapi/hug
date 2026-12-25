@@ -2,9 +2,11 @@
 #![forbid(unsafe_code)]
 
 mod copy_component;
+mod images;
 mod links;
 pub use copy_component::copy_component;
-pub use links::set_link;
+pub use images::asset_prefixes;
+pub use links::{set_image, set_link};
 mod move_component;
 mod placement_key;
 mod repeat;

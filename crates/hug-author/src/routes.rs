@@ -62,7 +62,7 @@ fn supported(name: &str) -> bool {
     matches!(name, "ui" | "page" | "get" | "stream" | "post" | "assets")
 }
 
-fn member(call: &ExprCall) -> Option<&str> {
+pub(super) fn member(call: &ExprCall) -> Option<&str> {
     let Expr::Attribute(a) = call.func.as_ref() else {
         return None;
     };
@@ -222,7 +222,10 @@ pub fn inspect(label: &str, text: &str) -> Result<Vec<Route>, String> {
     let source = text.replace("\r\n", "\n").replace('\r', "\n");
     let parsed = ruff_python_parser::parse_module(&source)
         .map_err(|_| format!("{label}: Cannot review routes until the Python syntax is valid."))?;
-    let body = &parsed.syntax().body;
+    inspect_body(label, &source, &parsed.syntax().body)
+}
+
+pub(super) fn inspect_body(label: &str, source: &str, body: &[Stmt]) -> Result<Vec<Route>, String> {
     let mut review = Review {
         label,
         lines: std::iter::once(0)

@@ -711,6 +711,20 @@ impl Scope<'_> {
                     },
                 );
             }
+            "image" => {
+                let [path] = args else { return None };
+                let value = literal(path)?;
+                if !hug_core::route::image_path(&value) || call.arguments.keywords.len() != 1 {
+                    return None;
+                }
+                node.properties.insert(
+                    "path".into(),
+                    LayoutProperty {
+                        span: span(path),
+                        value,
+                    },
+                );
+            }
             "link" => {
                 let [label, path] = args else { return None };
                 let text = literal(label)?;
@@ -776,6 +790,13 @@ impl Scope<'_> {
                         return None;
                     };
                     i.to_string()
+                }
+                ("image", "alt") => {
+                    let alt = literal(expr)?;
+                    if !alt.is_empty() && !crate::valid_link_label(&alt) {
+                        return None;
+                    }
+                    alt
                 }
                 ("form", "button") | ("column" | "row" | "table" | "form", "key") => literal(expr)?,
                 ("table", "refresh_on" | "invalidate_on") => {
@@ -955,6 +976,49 @@ def save(tool: Tool, note: str, data: Unknown, qty=1, _hidden=0): pass
         assert_eq!(title.properties["level"].value, "2");
         let text_span = page.root.children[1].properties["text"].span;
         assert_eq!(&text[text_span.start..text_span.end], "'Olá'");
+    }
+
+    #[test]
+    fn images_record_literal_paths_and_explicit_alt_without_reading_assets() {
+        let source = "import hug\r\n# 📸\r\n@hug.page('/')\r\ndef home(): return hug.row(hug.image('/assets/desk.PNG', alt=\"Départ\"), hug.image('/art/a.webp', alt=''))";
+        let root = read(source).root;
+        let first = &root.children[0];
+        assert_eq!(first.kind, "image");
+        assert!(first.target.is_none() && first.fields.is_empty());
+        for (key, text, token) in [
+            ("path", "/assets/desk.PNG", "'/assets/desk.PNG'"),
+            ("alt", "Départ", "\"Départ\""),
+        ] {
+            let property = &first.properties[key];
+            assert_eq!(property.value, text);
+            assert_eq!(&source[property.span.start..property.span.end], token);
+        }
+        assert_eq!(root.children[1].properties["alt"].value, "");
+    }
+
+    #[test]
+    fn images_with_unresolved_paths_or_missing_accessibility_intent_are_opaque() {
+        for args in [
+            "'/assets/file.png'",
+            "'/assets/file.png', 'a'",
+            "'/assets/file.png', alt=' '",
+            "'/assets/file.png', alt='\\n'",
+            "'/assets/file.png', alt=description",
+            "'/assets/file.png', alt='a', key='k'",
+            "'/assets/file.png', **opts",
+            "source(), alt='a'",
+            "'/assets/' 'file.png', alt='a'",
+            "'/assets/a.svg', alt='a'",
+            "'/assets/.secret.png', alt='a'",
+            "'/assets/%61.png', alt='a'",
+            "'https://elsewhere/a.png', alt='a'",
+        ] {
+            let source =
+                format!("import hug\n@hug.page('/')\ndef home(): return hug.image({args})");
+            let root = read(&source).root;
+            assert_eq!(root.kind, "opaque", "{args}");
+            assert!(root.properties.is_empty());
+        }
     }
 
     #[test]

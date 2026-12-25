@@ -37,6 +37,10 @@ pub enum Component {
         label: String,
         path: String,
     },
+    Image {
+        path: String,
+        alt: String,
+    },
     Form {
         target: Target,
         binding: String,
@@ -473,6 +477,10 @@ impl<'a> Draft<'a> {
             Component::Link { label, path } => {
                 crate::links::validate(label, path)?;
                 Ok(format!("hug.link({}, {})", quoted(label), quoted(path)))
+            }
+            Component::Image { path, alt } => {
+                crate::images::validate(path, alt)?;
+                Ok(format!("hug.image({}, alt={})", quoted(path), quoted(alt)))
             }
             Component::Heading { text, level } => {
                 if !(1..=6).contains(level) || text.trim().is_empty() {

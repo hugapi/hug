@@ -323,7 +323,7 @@ fn read_for_repair(files: &Workspace, path: &str, source: &str) -> Result<Inspec
     })
 }
 
-fn source<'a>(files: &'a Workspace, path: &str) -> Result<&'a str, String> {
+pub(super) fn source<'a>(files: &'a Workspace, path: &str) -> Result<&'a str, String> {
     if !path.strip_suffix(".py").is_some_and(identifier)
         || files.keys().any(|f| {
             f.eq_ignore_ascii_case("__init__.py")
