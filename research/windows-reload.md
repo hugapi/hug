@@ -24,7 +24,9 @@ import-time writes. The grant governs permission to serve requests.
 - [Windows CPython 3.12 on a616f64d](https://github.com/hugapi/hug/actions/runs/51830813965/job/160238978564)
   passed all 16 applicable reload tests. The two symlink cases skipped.
   The installed run completed 662 tests including 110 skips. This was
-  a hosted headless runner. The test log did not supply a wheel digest.
+  a hosted headless runner. The offline
+  install took 1,216.1 ms for the 4,584,667-byte win_amd64 wheel.
+  SHA-256 `a23aa1b51c03693c3907df826d032a4c0cb88feb79226c15dd4d02ec7a0f1bb7`.
 
 ## Windows runner check
 

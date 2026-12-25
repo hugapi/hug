@@ -360,3 +360,13 @@ This trial says little about a proxy distributing traffic or saturation.
 The [open-buffer trial](benchmarks/editor_siblings.md) verified diagnostics
 and navigation for 900 changes. At 32 dependent forms, rename through
 all diagnostics took 1.254 ms at p95. The driver excludes editor rendering.
+
+## Concurrent persistent board writes
+
+In the [overlap experiment](benchmarks/board_overlap.md), all 7,055
+dispatched writes were acknowledged and found exactly once on reopening
+SQLite. The disk-backed portion missed all three offered rates. Even at
+50 scheduled writes/s, 59 of 300 tickets could not be sent by the eight
+busy sessions. Never use the memory-backed result as a disk capacity
+estimate. Separate queueing, writer locks, transaction exit and connection
+close in the next control.
