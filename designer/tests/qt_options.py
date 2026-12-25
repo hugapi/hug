@@ -339,6 +339,44 @@ def home():
         table.seconds.setText("1")
         self.assertIn("refresh_every=1", self.review(table.operation()))
 
+    def test_public_form_and_table_beside_shared_display(self):
+        self.project(
+            PUBLIC.split(b"@hug.page")[0]
+            + b"""def notice(*, title: str):
+    return hug.heading(title)
+
+@hug.page("/")
+def home():
+    draft = hug.form(send)
+    return hug.column(
+        notice(title="Pickup"),
+        draft,
+        hug.table(shipments, columns=["note"], page_size=3,
+                  refresh_on=draft.success, refresh_every=30),
+    )
+"""
+        )
+        self.assertTrue(self.doc["shared"])
+        self.assertIsNone(options_for(None, self.doc, "0.0"))
+        d = self.dialog("0.1")
+        d.focus.setCurrentText("note")
+        self.assertIn('focus_on_success="note"', self.review(d.operation()))
+        d.reject()
+        table = self.dialog("0.2")
+        self.assertEqual(table.connection.currentText(), "draft.success")
+        self.assertEqual(table.seconds.text(), "30")
+        table.rows.setText("2")
+        diff = self.review(table.operation())
+        self.assertIn("page_size=2", diff)
+        self.assertNotIn("notice", diff)
+        guarded = self.doc["site_routes"][0] | {"guarded": True}
+        for change in (
+            {"edit_display": False},
+            {"site_routes": []},
+            {"site_routes": [guarded]},
+        ):
+            self.assertIsNone(options_for(None, self.doc | change, "0.2"))
+
     def test_no_guessing_on_unresolved_fields_or_unsupported_placements(self):
         self.project()
         for key in ("0", "0.1", "0.99", "0.-1", "0.01", "other"):

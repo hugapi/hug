@@ -55,6 +55,7 @@ VISIT = b"""
 def observe():
     import json
     from pathlib import Path
+    from time import monotonic
     from PySide6.QtCore import Qt, QTimer
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QLabel, QPushButton
@@ -70,6 +71,12 @@ def observe():
                 if path != "/":
                     button.setFocus()
                     QTest.keyClick(button, Qt.Key.Key_Space)
+                    deadline = monotonic() + 4
+                    while (
+                        button.accessibleDescription() != "Current page"
+                        and monotonic() < deadline
+                    ):
+                        QTest.qWait(10)
                 pages.append([
                     button.accessibleName(), button.accessibleDescription(),
                     window.windowTitle(),

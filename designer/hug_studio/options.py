@@ -37,13 +37,20 @@ def _number(value, maximum):
 
 def options_for(parent, doc, key):
     """Use only the saved projection, including its verified individual inputs."""
-    if (
-        not doc.get("page")
-        or doc.get("shared")
-        or doc.get("site_repair")
-        or doc.get("repair")
-        or (doc.get("readonly") and not doc.get("actor"))
-    ):
+    if not doc.get("page") or doc.get("site_repair") or doc.get("repair"):
+        return None
+    if doc.get("shared"):
+        # A public display section leaves its neighboring controls editable.
+        # The page marks shared content read-only to protect the definition.
+        public = any(
+            route["name"] == doc["name"]
+            and route["route"] == doc["page"]["route"]
+            and route.get("guarded") is False
+            for route in doc.get("site_routes", [])
+        )
+        if not public or doc.get("actor") or not doc.get("edit_display"):
+            return None
+    elif doc.get("readonly") and not doc.get("actor"):
         return None
     root = doc["page"]["root"]
     for path, node in _walk(root, []):
