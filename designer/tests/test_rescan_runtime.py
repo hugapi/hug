@@ -13,6 +13,7 @@ from test_runtime import (
     NAME,
     TRIPWIRE,
     api,
+    protocol_args,
     server,
     source_argument,
 )
@@ -54,6 +55,7 @@ class RescanRuntime(unittest.TestCase):
                 *args,
                 "--hug",
                 HUG,
+                *protocol_args(),
                 "--no-open",
             )
         return server(

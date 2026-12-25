@@ -431,6 +431,7 @@ dependencies = [
  "axum",
  "getrandom",
  "hug-author",
+ "hug-core",
  "hug-render",
  "hug-source",
  "rustix",

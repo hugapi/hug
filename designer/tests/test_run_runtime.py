@@ -22,6 +22,7 @@ from test_runtime import (
     SUFFIX,
     Project,
     api,
+    protocol_args,
     request,
     server,
     source_argument,
@@ -208,6 +209,7 @@ class TrustedRun(Project):
             NAME,
             "--hug",
             fake,
+            *protocol_args(),
             "--no-open",
         ) as url:
             current = api(url, "open", target=0)

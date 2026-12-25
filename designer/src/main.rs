@@ -177,8 +177,16 @@ async fn run() -> Result<(), String> {
     if !open {
         args.pop();
     }
+    // Never execute the supplied CLI path to discover its version. The
+    // installed launcher provides its own tag after checking the worker.
+    let [args @ .., flag, tag] = args.as_slice() else {
+        return Err("Use hug design [FUNCTION | .] [--no-open].".into());
+    };
+    if flag != "--hug-protocol" || tag != hug_core::PROTOCOL_TAG {
+        return Err("Incompatible or missing hug protocol. Reinstall hug and hug-designer together from matching builds, then use hug design.".into());
+    }
     // Only a separate reviewed Run action can start the installed sibling CLI.
-    let project = match args.as_slice() {
+    let project = match args {
         [a, directory, h, hug]
             if a == "--project" && h == "--hug" && Path::new(hug).is_absolute() =>
         {

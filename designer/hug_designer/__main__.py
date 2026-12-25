@@ -8,7 +8,7 @@ from pathlib import Path
 
 def main():
     if not sys.flags.isolated:
-        sys.exit("Start hug designer with hug design or python -I -m hug_designer.")
+        sys.exit("Start hug designer with hug design.")
     binary = Path(sysconfig.get_path("scripts")) / (
         "hug-designer.exe" if os.name == "nt" else "hug-designer"
     )

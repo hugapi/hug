@@ -39,6 +39,12 @@ def calculate_shipping(weight: float, international: bool = False, _actor: str =
 """
 
 
+def protocol_args():
+    """Read only the trusted CLI installed beside the test interpreter."""
+    tag = subprocess.check_output([HUG, "--protocol"], text=True, timeout=10).strip()
+    return ["--hug-protocol", tag]
+
+
 def source_argument(source):
     """Mirror the canonical file identity passed by hug design FUNCTION."""
     path = str(source.resolve(strict=True))
@@ -281,6 +287,7 @@ class Designer(Project):
                 NAME,
                 "--hug",
                 HUG,
+                *protocol_args(),
                 "--no-open",
             )
         return server(
@@ -307,6 +314,33 @@ class Designer(Project):
         self.assertEqual(self.preview(), preview)
         return reopened
 
+    def test_missing_or_wrong_handoff_refuses_before_project_discovery(self):
+        binary = Path(DIRECT).resolve() if DIRECT else SCRIPTS / f"hug-designer{SUFFIX}"
+        flag, tag = protocol_args()
+        # A non-existent project must never reach discovery or a listener.
+        for extra in ([], [flag, tag + "-other"], ["--wrong", tag]):
+            with self.subTest(extra=extra):
+                proc = subprocess.run(
+                    [
+                        binary,
+                        "--project",
+                        self.project / "missing",
+                        "--hug",
+                        HUG,
+                        *extra,
+                        "--no-open",
+                    ],
+                    cwd=self.project,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertEqual(proc.stdout, "")
+                self.assertIn("Reinstall hug and hug-designer together", proc.stderr)
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
     def test_project_keeps_namesakes_distinct_and_honors_exports(self):
         self.source.write_bytes(TRIPWIRE)
         copy = self.project / "other.py"
@@ -316,7 +350,14 @@ class Designer(Project):
         shadow = self.project / "hug_designer.py"
         shadow.write_bytes(b"__all__ = []\n" + TRIPWIRE)
         if DIRECT:
-            command = [Path(DIRECT).resolve(), "--project", self.project, "--hug", HUG]
+            command = [
+                Path(DIRECT).resolve(),
+                "--project",
+                self.project,
+                "--hug",
+                HUG,
+                *protocol_args(),
+            ]
         else:
             command = [HUG, "design", "."]
         with server(self.project, *command, "--no-open", python=sys.executable) as url:
@@ -414,7 +455,9 @@ class Designer(Project):
         self.save()
         if RUNTIME != sys.executable:
             missing = self.hug("design", NAME, "--no-open", python=RUNTIME, status=2)
-            self.assertIn("hug designer is optional. Install it separately", missing)
+            self.assertIn(
+                "hug designer is optional. Install hug-designer separately", missing
+            )
             self.assertIn("hug_designer", missing)
         self.assertEqual(
             self.inspect()["presentation"]["button"],

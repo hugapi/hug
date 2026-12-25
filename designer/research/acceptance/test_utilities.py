@@ -242,7 +242,7 @@ class Utilities(unittest.TestCase):
     def test_csv_dialect_quoting_and_recovery(self):
         self.project("csv_tool")
         missing = self.command("design", "convert_csv", "--no-open", status=2)
-        self.assertIn("Install it separately", missing)
+        self.assertIn("Install hug-designer separately", missing)
         self.assertIn("hug_designer", missing)
         caption = "Convert rows"
         settings = self.edit(

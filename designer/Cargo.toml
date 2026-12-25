@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 axum = "0.8"
 getrandom = "0.4"
+hug-core = { path = "../crates/hug-core" }
 hug-author = { path = "../crates/hug-author" }
 hug-render = { path = "../crates/hug-render", features = ["preview"] }
 hug-source = { path = "../crates/hug-source" }

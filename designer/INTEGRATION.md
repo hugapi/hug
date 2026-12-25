@@ -15,7 +15,7 @@ committed revisions. Do not copy changes out of another checkout.
 
 | Boundary | Agreement | Evidence needed |
 | --- | --- | --- |
-| Launcher | hug resolves the target. Invoke the selected interpreter with `-I -m hug_designer --source ABSOLUTE_PY_FILE --function NAME --hug ABSOLUTE_HUG_CLI [--no-open]`. Omit the function pair for a file. For a directory or empty invocation replace source and function with `--project ABSOLUTE_DIRECTORY`. | Test missing and installed optional package, namesakes and local shadow packages. |
+| Launcher | hug resolves the target. The isolated interpreter checks the worker and editor launch adapter, then passes `--source ABSOLUTE_PY_FILE --function NAME --hug ABSOLUTE_HUG_CLI --hug-protocol TAG [--no-open]` to the editor. Omit the function pair for a file. For a directory or empty invocation replace source and function with `--project ABSOLUTE_DIRECTORY`. | Test missing and installed optional package, namesakes and local shadow packages. |
 | Static input | Use hug-source public symbols, never import to infer, never execute to preview. | Project, single target, import marker, private names, stale source. |
 | Form | hug owns hug-render preview feature. Call preview::candidate on the full proposed TOML, preview::render for inert HTML and describe_presentation for value origins. | Compare with `hug ui --preview`, `hug inspect --presentation --json` and trusted `hug ui` after explicit save. |
 | Disk | Beside a selected source only, at most 64 KiB UTF-8. Preserve comments and unrelated functions. The editor can change title, button, order, input labels, hints, plain text height and result presentation on a temporary form. | Refuse stale source, stale TOML and unsafe files. Delete overrides and check original behavior. |
@@ -167,6 +167,21 @@ uses hug `2a055d8f`, protocol 16. The composed form preview puts the
 submit caption after the inputs. Browser tests locate it separately
 from the headings. Keep the launcher command `hug design`, distribution
 `hug-designer` and module `hug_designer` unchanged.
+
+## Launcher compatibility
+
+Starting with hug `f5100fe6`, the CLI checks the installed Python adapter
+and extension against its protocol. The editor package declares support
+for the handoff with `PROTOCOL_HANDOFF = 1`. The native editor requires a
+matching `hug_core::PROTOCOL_TAG` before discovering files, opening a port
+or printing a session URL. A missing tag also fails. The editor never runs
+a supplied CLI to discover its version. Checking a tag detects accidental
+mixing of incompatible builds. It cannot authenticate an executable or
+prove that two matching builds implement every feature identically.
+
+Use `hug design` with the matching pair. Reinstall both wheels together
+when changing builds, including development builds that reuse the same
+Python package version. To print the installed CLI tag use `hug --protocol`.
 
 ## Installed manual
 
