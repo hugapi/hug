@@ -34,6 +34,10 @@ def _read(record, name, path):
     try:
         raw = inspect.getattr_static(record, name)
         if type(raw) is MemberDescriptorType:
+            # Subclasses can install a descriptor for another slot under
+            # this public name. Never follow an alias to a different field.
+            if raw.__name__ != name:
+                raise ProjectionError(f"{path}: aliased slot")
             return raw.__get__(record)
         return raw
     except AttributeError:

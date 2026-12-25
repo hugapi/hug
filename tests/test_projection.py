@@ -83,6 +83,29 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(row["_secret"], SECRET)
         self.assertEqual(self.dynamic({"_unsupported": object()}), {})
 
+    def test_subclass_cannot_publish_a_private_slot_through_a_public_alias(self):
+        @dataclass(slots=True)
+        class Label:
+            name: str
+            _token: str
+
+        class Aliased(Label):
+            name = Label._token
+
+        ordinary = Label("public", SECRET)
+        self.assertEqual(self.dynamic(ordinary), {"name": "public"})
+        value = Aliased("public", SECRET)
+        for project in (
+            self.dynamic,
+            compile_result(Label),
+            compile_result(Label, ["name"]),
+        ):
+            with self.assertRaisesRegex(
+                ValueError, r"result\.name: aliased slot"
+            ) as error:
+                project(value)
+            self.assertNotIn(SECRET, str(error.exception))
+
     def test_no_getters_or_repr_even_for_declared_fields(self):
         class SensitivePerson(Person):
             @property
