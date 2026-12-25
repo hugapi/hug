@@ -27,7 +27,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "23"
+_PROTOCOL = "24"
 
 
 def _handshake(tag):
@@ -406,6 +406,22 @@ def main():
 
 
 def _application(filename, name, action, args, profile, proxy, source=None):
+    desktop = action == "desktop"
+    if desktop:
+        try:
+            from . import _desktop
+        except (ImportError, OSError):
+            print(
+                "Install hug[native] in this environment or use hug ui --web.",
+                file=sys.stderr,
+            )
+            return 2
+        if sys.platform.startswith("linux") and not any(
+            os.getenv(key) for key in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")
+        ):
+            print("No desktop display. Try hug ui --web.", file=sys.stderr)
+            return 2
+        action = "ui"
     if profile:
         from time import perf_counter_ns
     try:
@@ -415,6 +431,29 @@ def _application(filename, name, action, args, profile, proxy, source=None):
         if profile:
             elapsed = perf_counter_ns() - before_import
             print(f"hug profile startup import={elapsed // 1000}us", file=sys.stderr)
+        if desktop and not name:
+            from ._registry import bindings
+
+            roots = [
+                item
+                for item in bindings(target)
+                if item.kind == "page" and item.name == "/"
+            ]
+            if (
+                len(roots) != 1
+                or roots[0].provide
+                or roots[0].template
+                or shape(roots[0].function).parameters
+            ):
+                raise ValueError(
+                    "Native mode requires a public @hug.page('/') without parameters. Use hug dev for other pages."
+                )
+
+            def show_page(await_result):
+                with resources(registered(target), await_result):
+                    return _desktop.launch_page(roots[0].function, await_result)
+
+            return _async_worker(show_page)
         selected = _select(target, action, name)
         site = prepare_site(target) if action in ("runtime", "dev") else None
         if action == "test":
@@ -513,6 +552,8 @@ def _application(filename, name, action, args, profile, proxy, source=None):
                 settings = _native.presentation(
                     Path(filename), name, [field[0] for field in plan[3]]
                 )
+                if desktop:
+                    return _desktop.launch(plan, settings)
             except ValueError as exc:
                 print(str(exc), file=sys.stderr)
                 return 2

@@ -48,7 +48,7 @@ Choose a new socket inside a private directory. A separate trusted reverse
 proxy must terminate HTTPS, preserve Host and enforce the intended access policy."
         }
         "design" => {
-            "Usage: hug design [TARGET | FILE.py | .] [--no-open]
+            "Usage: hug design [TARGET | FILE.py | .] [--no-open] [--native | --web]
 Open hug studio for a public function, a Python file or the current project.
 The editor runs in the selected Python environment without importing the app."
         }
@@ -78,7 +78,8 @@ Read the offline Hug guides with hug docs --manual. No project needed.
 Try hug docs . --build site to export into a new directory."
         }
         "ui" => {
-            "Usage: hug ui [--preview] [--no-open] TARGET
+            "Usage: hug ui [--preview] [--no-open] TARGET [--web | --native]
+Use --native for a desktop window with hug[native]. --web is the default.
 Build a local form. Use --no-open to print the URL without opening a browser.
 --preview uses source and sample data without importing or submitting.
 Otherwise the target must be trusted. A valid submission calls it.

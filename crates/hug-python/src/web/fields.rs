@@ -33,7 +33,7 @@ pub(super) fn decode(text: &str) -> Result<Inputs, StatusCode> {
     Ok(values)
 }
 
-pub(super) fn normalize(plan: &Plan, values: &mut Inputs, form: bool) -> Result<(), StatusCode> {
+pub(crate) fn normalize(plan: &Plan, values: &mut Inputs, form: bool) -> Result<(), StatusCode> {
     for field in &plan.fields {
         if field.kind != Kind::Strings {
             continue;

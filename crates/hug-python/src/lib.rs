@@ -1,5 +1,6 @@
 //! The extension owns live references and calls the selected function in-process.
 mod api;
+mod desktop;
 mod web;
 
 use hug_core::{Field, FieldError, Inputs, Kind, Plan};
@@ -499,10 +500,15 @@ fn execute(
                     } else {
                         String::new()
                     };
+                    // Planning has already checked that a choice default is
+                    // one of the public values printed in the hint above.
                     let default = match &field.default {
                         Some(v)
                             if visible_defaults.contains(&field.name)
-                                && (v.is_number() || v.is_boolean() || v.is_null()) =>
+                                && (v.is_number()
+                                    || v.is_boolean()
+                                    || v.is_null()
+                                    || matches!(field.kind, Kind::Choices(_))) =>
                         {
                             format!(" (default {v})")
                         }
@@ -569,7 +575,8 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "23")?;
+    module.add("PROTOCOL", "24")?;
+    module.add("MAX_ITEMS", hug_core::MAX_ITEMS)?;
     module.add("_BusyRefusal", module.py().get_type::<_BusyRefusal>())?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;
     module.add_function(wrap_pyfunction!(profiler, module)?)?;
@@ -584,6 +591,8 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(dev, module)?)?;
     module.add_function(wrap_pyfunction!(check_plan, module)?)?;
     module.add_function(wrap_pyfunction!(prepare_form, module)?)?;
+    module.add_function(wrap_pyfunction!(desktop::desktop_form, module)?)?;
+    module.add_function(wrap_pyfunction!(desktop::desktop_submit, module)?)?;
     module.add_function(wrap_pyfunction!(openapi_operation, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_http, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_ui, module)?)?;

@@ -10,11 +10,15 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | Release verification | Rebuild the archive with dependency notices, verify installation, browser and platform results |
-| Accessibility | Native control states | Confirm untouched, submitted and reset states on real accessibility trees |
-| Review | Native/Python lifecycle | Independently check resource cleanup, callback lifetime and shutdown |
-| Packaging | Installation cost | Compare clean and repeat offline installs with shipped dependency notices |
-| hug studio team | Separate studio branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
+| Lead | HOPE 326 native CLI and forms | Install protocol 24, run native and web interfaces, verify missing dependencies and handoff |
+| Access | Native page rendering | Board submission, paging, refresh, data projection and denial |
+| Binding | Rust desktop bridge and repeated controls | Preserve independent items and null, reject invalid forms before invocation |
+| Performance | Release comparison and native shipping | Record alternating workloads, run offscreen keyboard tests from the installed CLI |
+| hug studio team | Native workspace and browser editor | Share inert widgets, review, save, rollback, run and verify both interfaces |
+
+Next native gates include guarded identities, file controls, routing, accessible
+desktop navigation, platform packaging, and paired edit-to-run tests. Require
+explicit support before enabling a composition. Keep unsupported pages closed.
 
 [Offline studio pairing](research/studio-pair.md) and
 [worker migration](research/runtime-upgrade.md) have local evidence.

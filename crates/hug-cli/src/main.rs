@@ -170,13 +170,21 @@ fn dispatch() -> Result<u8, String> {
     let runtime = action == "inspect" && args.next_if(|a| a == "--runtime").is_some();
     let mut no_open = false;
     let mut preview_only = false;
+    let mut native = None;
+    let mut ui_option = |flag: &str| -> Result<(), String> {
+        match flag {
+            "--web" | "--native" if native.is_none() => native = Some(flag == "--native"),
+            "--preview" if !preview_only => preview_only = true,
+            "--no-open" if !no_open => no_open = true,
+            _ => return Err("Unexpected argument. Choose one UI. Try hug ui --help.".into()),
+        }
+        Ok(())
+    };
     if action == "ui" {
-        while let Some(flag) = args.next_if(|a| a == "--no-open" || a == "--preview") {
-            if flag == "--no-open" {
-                no_open = true;
-            } else {
-                preview_only = true;
-            }
+        while let Some(flag) =
+            args.next_if(|a| matches!(a.as_str(), "--web" | "--native" | "--preview" | "--no-open"))
+        {
+            ui_option(&flag)?;
         }
     }
     let target = args
@@ -194,11 +202,17 @@ fn dispatch() -> Result<u8, String> {
     }
     if action == "ui" {
         for flag in args.by_ref() {
-            match flag.as_str() {
-                "--preview" if !preview_only => preview_only = true,
-                "--no-open" if !no_open => no_open = true,
-                _ => return Err("Unexpected argument. Try hug ui --help.".into()),
-            }
+            ui_option(&flag)?;
+        }
+        if native == Some(true) && (no_open || preview_only) {
+            return Err("Use --web for --preview or --no-open.".into());
+        }
+        if native == Some(true) && target.ends_with(".py") {
+            let path = Path::new(&target)
+                .canonicalize()
+                .map_err(|e| format!("{target}: {e}"))?;
+            let metadata = source::script_metadata(&path)?;
+            return worker("desktop", &path, "", metadata.as_ref(), std::iter::empty());
         }
     }
     if runtime
@@ -398,9 +412,15 @@ fn dispatch() -> Result<u8, String> {
     if action == "ui" {
         eprintln!("{label} (line {})", s.line)
     }
-    let mode = if interfaces { "interfaces" } else { &action };
+    let mode = if interfaces {
+        "interfaces"
+    } else if native == Some(true) {
+        "desktop"
+    } else {
+        &action
+    };
     let mut cmd = command(&interpreter()?, mode, &s.path, &s.name, s.script.as_ref())?;
-    if !s.warnings.is_empty() && matches!(mode, "run" | "ui" | "serve") {
+    if !s.warnings.is_empty() && matches!(mode, "run" | "ui" | "serve" | "desktop") {
         // Carry only public input shape across the worker boundary.
         // In particular, Literal annotations may contain application values.
         let fields: Vec<_> = s

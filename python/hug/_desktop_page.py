@@ -1,0 +1,210 @@
+"""Qt presentation for a trusted local page with public forms and readers."""
+
+from functools import partial
+
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import _desktop
+from ._pages import HTML, describe
+from ._signatures import shape
+from ._worker import _handler
+
+_DENIED = object()
+
+
+class _Table(QGroupBox):
+    def __init__(self, node):
+        _, key, read, columns, limit, interval, _, invalidate, filters = node
+        if not columns:
+            raise ValueError("List the public columns= to display in a desktop table.")
+        if filters or invalidate:
+            raise ValueError("Desktop tables do not support filters or invalidate_on.")
+        if interval and interval * 1000 > 2**31 - 1:
+            raise ValueError("Use refresh_every up to 2147483 seconds on desktop.")
+
+        title = key.replace("_", " ").title()
+        super().__init__(title)
+        self.read, self.columns, self.limit = read, columns, limit
+        self.cursor = self.next_cursor = None
+        self.loading = self.pending = False
+        self.denied = False
+
+        layout = QVBoxLayout(self)
+        self.rows = QTableWidget(0, len(columns))
+        self.rows.setObjectName(key)
+        self.rows.setAccessibleName(title)
+        self.rows.setHorizontalHeaderLabels(
+            [c.replace("_", " ").title() for c in columns]
+        )
+        self.rows.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Stretch
+        )
+        self.rows.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.rows.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.rows.setAlternatingRowColors(True)
+        self.rows.verticalHeader().hide()
+        layout.addWidget(self.rows)
+        self.status = _desktop.label("")
+        self.status.setObjectName(f"{key}.status")
+        layout.addWidget(self.status)
+
+        controls = QHBoxLayout()
+        layout.addLayout(controls)
+
+        def button(name, move):
+            widget = QPushButton(name)
+            widget.setObjectName(f"{key}.{name.lower()}")
+            widget.setAccessibleName(f"{name} · {title}")
+            widget.clicked.connect(move)
+            controls.addWidget(widget)
+            return widget
+
+        self.newest = button("Newest", lambda: self.load(None))
+        self.older = button("Older", lambda: self.load(self.next_cursor))
+        self.reload = button("Refresh", self.refresh)
+        self.newest.setEnabled(False)
+        self.older.setEnabled(False)
+
+        self.timer = QTimer(self)
+        if interval:
+            self.timer.setInterval(interval * 1000)
+            self.timer.timeout.connect(self.poll)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self.denied:
+            QTimer.singleShot(0, self, self.poll)
+            if self.timer.interval():
+                self.timer.start()
+
+    def hideEvent(self, event):
+        self.timer.stop()
+        super().hideEvent(event)
+
+    def poll(self):
+        if self.isVisible() and not self.loading and not self.denied:
+            self.load(self.cursor)
+
+    def refresh(self):
+        if self.loading:
+            # A successful write overtook this read. Discard its old rows
+            # and do one fresh read at the same position.
+            self.pending = True
+        else:
+            self.load(self.cursor)
+
+    def load(self, cursor):
+        self.cursor = cursor
+        self.loading = True
+        self.status.setText("Loading…")
+        self.older.setEnabled(False)
+        self.newest.setEnabled(False)
+
+        read, limit, columns = self.read, self.limit, self.columns
+
+        def work():
+            try:
+                page = read(cursor, limit, {})
+            except PermissionError:
+                return _DENIED
+            return (
+                [[str(row[name]) for name in columns] for row in page["items"]],
+                page["next_cursor"],
+            )
+
+        _desktop.run_task(self, work, self.finished)
+
+    def finished(self, result):
+        self.loading = False
+        self.denied = result is _DENIED
+        if self.pending:
+            self.pending = False
+            if not self.denied:
+                self.refresh()
+                return
+
+        self.rows.setRowCount(0)
+        self.next_cursor = None
+        if self.denied:
+            self.timer.stop()
+            self.cursor = None
+            self.status.setText("Access denied. Refresh to check access again.")
+            return
+
+        self.newest.setEnabled(self.cursor is not None)
+        if result is None:
+            self.status.setText("Could not load rows. Choose Refresh to try again.")
+            return
+
+        rows, self.next_cursor = result
+        self.rows.setRowCount(len(rows))
+        for i, cells in enumerate(rows):
+            for j, value in enumerate(cells):
+                self.rows.setItem(i, j, QTableWidgetItem(value))
+        self.rows.resizeRowsToContents()
+        self.older.setEnabled(self.next_cursor is not None)
+        self.status.setText("" if rows else "No entries yet.")
+        if self.timer.interval() and not self.timer.isActive() and self.isVisible():
+            self.timer.start()
+
+
+def build_page(factory, await_result):
+    """Build one selected public page. Registration is checked by the launcher."""
+    if isinstance(factory, partial) or shape(factory).parameters:
+        raise ValueError("Use a public page without parameters on desktop.")
+    root = describe(factory, await_result, _handler, desktop=True)()
+    listeners = {}
+    title = None
+
+    def saved(key):
+        for table in listeners.get(key, ()):
+            table.refresh()
+
+    def render(node):
+        nonlocal title
+        kind = node[0]
+        if kind in ("row", "column"):
+            group = QWidget()
+            layout = QHBoxLayout(group) if kind == "row" else QVBoxLayout(group)
+            for child in node[1]:
+                layout.addWidget(render(child))
+            return group
+        if kind == "heading":
+            if node[2] == 1 and title is None:
+                title = node[1]
+            return _desktop.label(node[1], level=node[2])
+        if kind == "text" and not isinstance(node[1], HTML):
+            return _desktop.label(node[1])
+        if kind == "table":
+            table = _Table(node)
+            if node[6] is not None:
+                listeners.setdefault(node[6], []).append(table)
+            return table
+        if kind == "form":
+            _, key, plan, button, clear, focus, _, destructive, _ = node
+            if destructive:
+                raise ValueError("Desktop pages do not support destructive forms.")
+            return _desktop.action_widget(
+                *plan,
+                button=button,
+                clear_on_success=clear,
+                focus_on_success=focus,
+                on_success=partial(saved, key),
+            )
+        raise ValueError(f"Desktop pages do not support {kind} components.")
+
+    widget = render(root)
+    if title:
+        widget.setWindowTitle(title)
+    return widget

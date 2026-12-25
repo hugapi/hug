@@ -101,6 +101,30 @@ class TrialKit(unittest.TestCase):
             )
             self.assertIn(b"calculate_shipping", archive.read("A.md"))
             self.assertIn(b"browser form", archive.read("A.md"))
-            self.assertIn(b"command line", archive.read("C.md"))
+            change = archive.read("B.md").decode()
+            self.assertIn("leave the weight blank", change)
+            self.assertIn("Check what the form kept", change)
+            self.assertNotIn("unsupported", change)
+            command = " ".join(archive.read("C.md").decode().split())
+            self.assertIn("command line", command)
+            self.assertIn("unsupported speed", command)
+            self.assertIn("without a quote", command)
+            self.assertIn("international express delivery for weight 10", command)
+            self.assertIn("working link", command)
+            self.assertEqual(
+                archive.read("quickstart.md"),
+                SCRIPT.with_name("quickstart.md").read_bytes(),
+            )
+            archived = (
+                SCRIPT.with_name("cards.md")
+                .read_text(encoding="utf-8")
+                .split("\n---\n")
+            )
+            self.assertIn("unsupported speed", archived[2])
+            for letter, index in (("D", 4), ("F", 6)):
+                self.assertEqual(
+                    archive.read(letter + ".md").decode(),
+                    archived[index].strip() + "\n",
+                )
             for card in ("A.md", "B.md", "C.md", "D.md", "F.md"):
                 self.assertNotIn(b"assigned", archive.read(card))

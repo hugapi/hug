@@ -44,6 +44,8 @@ Run the install command again with the corresponding package selection.
 
 | Feature | Package selection | What else to prepare |
 | --- | --- | --- |
+| Desktop forms | `hug[native]==3.0.0a2` | PySide6 Essentials and shiboken6 for your platform. Qt needs a working desktop display. |
+| Visual authoring | `hug[studio]==3.0.0a2` | Pair the hug-studio wheel with the same runtime protocol. For native editing prepare the native dependencies too. |
 | Script requirement checks | `hug[scripts]==3.0.0a2` | The extra supplies packaging. Install the script's own dependencies separately, such as Pillow for the image example. |
 | Authored Jinja templates | `hug[templates]==3.0.0a2` | The extra supplies Jinja2. The journal example also needs its templates and assets. |
 | [Keyboard fixtures](fixtures.md) | `hug[browser]==3.0.0a2` | The extra supplies Playwright. Prepare its matching browser and system libraries separately. |

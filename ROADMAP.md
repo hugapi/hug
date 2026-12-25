@@ -1,6 +1,6 @@
 # Hug 3 delivery plan
 
-[Accepted HOPEs at 74fd454](https://github.com/hugapi/HOPE/tree/74fd4541ac1914c38a2d1edd415e8ce2ed7aad39/all)
+[Accepted HOPEs at f488691](https://github.com/hugapi/HOPE/tree/f488691924e21f4afa7265550ded2b1d96ee46e2/all)
 define the scope. [Implementation status](IMPLEMENTATION_STATUS.md) tracks evidence.
 The [engineering queue](BACKLOG.md) records parallel ownership and next work.
 The roadmap is an ordered set of gates. Advance independent work in parallel.
@@ -64,6 +64,14 @@ Prioritize the native Rust worker behind a reverse proxy. Repeat the
 then verify shutdown under load. Repeat the local access revocation and
 SQLite restore checks with the release proxy and storage configuration.
 Keep provider setup, explicit publication and verification separately timed.
+
+## Native and web interfaces
+
+[HOPE 326](https://github.com/hugapi/HOPE/blob/f488691924e21f4afa7265550ded2b1d96ee46e2/all/HOPE-326--Native-and-Web-Interfaces.md)
+requires two independent renderers for both applications and hug studio.
+Test one Python shipping function and an authored board on both. Require
+actual desktop widgets without a web engine. Keep shared binding and access
+checks in the runtime. Measure native installation and interaction separately.
 
 ## hug studio
 

@@ -5,7 +5,7 @@ mod cancel;
 #[cfg_attr(windows, path = "web/windows_control.rs")]
 mod control;
 mod drain;
-mod fields;
+pub(super) mod fields;
 pub(crate) use cancel::cancelled;
 pub(crate) use control::prepare_dev;
 mod origin;

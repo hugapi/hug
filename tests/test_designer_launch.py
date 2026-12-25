@@ -93,6 +93,15 @@ class DesignerLaunchTests(unittest.TestCase):
         self.assertTrue(path.is_absolute())
         self.assertTrue(path.samefile(expected))
 
+    def test_explicit_interface_handoff(self):
+        default = json.loads(self.launch("quote").stdout)
+        self.assertEqual(json.loads(self.launch("--web", "quote").stdout), default)
+        self.assertEqual(
+            json.loads(self.launch("quote", "--native").stdout), [*default, "--native"]
+        )
+        for flag in ("--native", "--web", "--no-open"):
+            self.launch("--native", "quote", flag, code=2)
+
     def test_public_function_handoff_and_exit(self):
         self.env["MOCK_EXIT"] = "17"
         for target in ("quote", "quote.quote", "quote.py:quote"):

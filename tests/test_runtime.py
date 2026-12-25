@@ -266,6 +266,22 @@ class RuntimeTests(unittest.TestCase):
                 self.assertIn(f'<pre id="hug-result">{expected}</pre>', html)
             self.assertEqual((self.root / "calls").read_text(), "!!")
 
+    def test_attached_options_and_public_choice_default(self):
+        self.script.write_text(
+            "from typing import Literal\n"
+            "def quote(weight: int, *, speed: Literal['standard', 'express'] = 'standard'):\n"
+            "    open('called', 'a').close()\n"
+            "    return weight + (8 if speed == 'express' else 0)\n"
+        )
+        help_text = self.cli("quote", "--help").stdout
+        self.assertIn('--speed {standard,express} (default "standard")', help_text)
+        for invalid in (["--speed=overnight"], ["--speed", "overnight"]):
+            error = self.cli("quote", "10", *invalid, code=2).stderr
+            self.assertIn("standard", error)
+            self.assertIn("express", error)
+        self.assertFalse((self.root / "called").exists())
+        self.assertEqual(self.cli("quote", "--speed=express", "10").stdout, "18\n")
+
     def test_secret_choice_is_absent_from_runtime_help(self):
         self.script.write_text(
             "from typing import Literal\n"
