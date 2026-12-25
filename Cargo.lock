@@ -397,6 +397,7 @@ dependencies = [
  "hyper-util",
  "percent-encoding",
  "pulldown-cmark",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

@@ -35,7 +35,21 @@ async fn drain(worker: Worker) -> io::Result<()> {
                 }
             }
             #[cfg(unix)]
-            worker.kill()?;
+            {
+                use rustix::process::{getpgid, kill_process_group, Pid, Signal};
+
+                // Endpoint::start creates a dedicated group with process_group(0).
+                // Check its leader while we still own the unreaped child. Never
+                // signal a group looked up after wait, or a different group.
+                let pid = Pid::from_child(&worker);
+                // A negative PID of -1 would broadcast instead of targeting a group.
+                if pid == Pid::INIT
+                    || getpgid(Some(pid)) != Ok(pid)
+                    || kill_process_group(pid, Signal::KILL).is_err()
+                {
+                    worker.kill()?;
+                }
+            }
             worker.wait()?;
             break;
         }
