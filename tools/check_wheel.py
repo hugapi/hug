@@ -275,6 +275,8 @@ def sdist_sources(checkout: Path) -> set[Path]:
     }
     # Some tests import a driver at collection time. Older releases did not
     # ship these tests, even when they had standalone benchmark scripts.
+    if (checkout / "tests/test_packaging_sdist.py").is_file():
+        expected.add(checkout / "tools/compare_wheels.py")
     for test in checkout.glob("tests/test_*_benchmark.py"):
         driver = test.stem.removeprefix("test_").removesuffix("_benchmark")
         expected.add(checkout / "benchmarks" / f"{driver}.py")
@@ -419,6 +421,17 @@ def check(wheel: Path, *, forms: bool = False):
         print(f"Offline install: {(time.perf_counter() - start) * 1000:.1f} ms")
         run(*pip, "check")
         run(python, "-I", ROOT / "tests/test_packaging.py", "-v")
+        # The macOS upgrade job also copies this checker into the pinned a1
+        # checkout. verify_payload already required an exact version match.
+        if not wheel.name.startswith("hug-3.0.0a1-"):
+            manual = Path(work) / "offline manual"
+            run(hug, "docs", "--manual", "--build", manual)
+            first = "docs/1.-first-steps/index.html"
+            for page in ("index.html", first, "_hug/index.js"):
+                if b"calculate_shipping" not in (manual / page).read_bytes():
+                    raise RuntimeError(
+                        f"Installed manual lacks the shipping example in {page}"
+                    )
         if forms:
             # Load Hug from the fresh environment before exposing the test
             # helpers. Explicit names make missing tests fail the check.

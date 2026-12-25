@@ -3,12 +3,37 @@
 import runpy
 import tarfile
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
-VERIFY = runpy.run_path(
-    str(Path(__file__).resolve().parents[1] / "tools/check_wheel.py")
-)["verify_sdist"]
+ROOT = Path(__file__).resolve().parents[1]
+VERIFY = runpy.run_path(str(ROOT / "tools/check_wheel.py"))["verify_sdist"]
+
+
+class WheelComparison(unittest.TestCase):
+    def test_build_snapshot_keeps_manual_inputs_and_only_reference_examples(self):
+        staged = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        runpy.run_path(str(ROOT / "tools/compare_wheels.py"))["stage"](staged)
+        with (ROOT / "pyproject.toml").open("rb") as stream:
+            modules = tomllib.load(stream)["tool"]["hug"]["docs"]["modules"]
+        references = {Path(*name.split(".")).with_suffix(".py") for name in modules}
+        examples = {
+            path.relative_to(staged)
+            for path in (staged / "examples").rglob("*")
+            if path.is_file()
+        }
+        self.assertEqual(examples, {p for p in references if p.parts[0] == "examples"})
+        guides = {
+            path.relative_to(ROOT)
+            for path in (ROOT / "docs").rglob("*.md")
+            if path.is_file() and not path.is_symlink()
+        }
+        for name in guides | references | {Path("README.md")}:
+            with self.subTest(path=name):
+                self.assertEqual(
+                    (staged / name).read_bytes(), (ROOT / name).read_bytes()
+                )
 
 
 class SourceExercises(unittest.TestCase):
@@ -40,6 +65,7 @@ class SourceExercises(unittest.TestCase):
             "tests/test_retention_benchmark.py",
             "tests/test_cpu_benchmark.py",
             "tests/test_html_oracle.py",
+            "tests/test_packaging_sdist.py",
             "tests/test_generated_insert.py",
             "benchmarks/board.py",
             "benchmarks/compare.py",
@@ -61,6 +87,7 @@ class SourceExercises(unittest.TestCase):
             "benchmarks/html_control.html",
             "benchmarks/html-requirements.txt",
             "tools/check_docs.py",
+            "tools/compare_wheels.py",
             "tools/check_proxy.py",
             "research/authoring/demo.hug.toml",
             "research/usability/score.py",
@@ -90,6 +117,13 @@ class SourceExercises(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "differs.*insert_fixture"):
             VERIFY(self.archive, self.root)
+
+    def test_previous_release_did_not_ship_the_comparison_driver(self):
+        test = "tests/test_packaging_sdist.py"
+        self.files.remove(test)
+        (self.root / test).unlink()
+        self.build(omit="tools/compare_wheels.py")
+        VERIFY(self.archive, self.root)
 
     def test_generated_metadata_is_separate_from_build_configuration(self):
         config = self.root / "setup.cfg"

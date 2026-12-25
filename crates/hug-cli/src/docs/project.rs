@@ -72,13 +72,26 @@ fn numbered(name: &str) -> (u64, &str) {
     }
     (u64::MAX, name)
 }
-fn label(name: &str) -> String {
+pub(super) fn label(name: &str) -> String {
     let clean = numbered(name).1.replace(['-', '_'], " ");
     let mut chars = clean.chars();
     chars.next().map_or_else(
         || name.to_owned(),
         |first| format!("{}{}", first.to_uppercase(), chars.as_str()),
     )
+}
+
+pub(super) fn guide(path: &str, markdown: String, groups: Vec<String>) -> Page {
+    let base = path.strip_suffix(".md").unwrap();
+    Page {
+        title: label(base.rsplit('/').next().unwrap()),
+        output: format!("{base}/index.html"),
+        markdown,
+        source: path.into(),
+        groups,
+        reference: String::new(),
+        keywords: String::new(),
+    }
 }
 
 fn guides(
@@ -121,15 +134,7 @@ fn guides(
             if !safe_path(&path) {
                 return Err(format!("Unsupported guide name {path:?}"));
             }
-            pages.push(Page {
-                title: label(&name[..name.len() - 3]),
-                output: format!("{}/index.html", &path[..path.len() - 3]),
-                markdown: read(root, &path)?,
-                source: path,
-                groups: groups.clone(),
-                reference: String::new(),
-                keywords: String::new(),
-            });
+            pages.push(guide(&path, read(root, &path)?, groups.clone()));
         }
     }
     Ok(())
@@ -182,7 +187,7 @@ fn docstring(raw: &str) -> String {
     text
 }
 
-fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
+pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
     let path = s
         .path
         .strip_prefix(root)
@@ -291,15 +296,7 @@ pub(super) fn pages(root: &Path, config: &Config) -> Result<Vec<Page>, String> {
     } else {
         String::new()
     };
-    let mut pages = vec![Page {
-        source: "README.md".into(),
-        output: "index.html".into(),
-        title: "Home".into(),
-        groups: vec![],
-        markdown,
-        reference: String::new(),
-        keywords: String::new(),
-    }];
+    let mut pages = vec![home(markdown)];
     let dir = config.guides.as_deref().unwrap_or("docs");
     if present(root, dir)? {
         guides(root, dir, &mut vec!["Guides".into()], &mut pages)?;
@@ -312,4 +309,16 @@ pub(super) fn pages(root: &Path, config: &Config) -> Result<Vec<Page>, String> {
         pages.push(reference(root, symbol)?);
     }
     Ok(pages)
+}
+
+pub(super) fn home(markdown: String) -> Page {
+    Page {
+        source: "README.md".into(),
+        output: "index.html".into(),
+        title: "Home".into(),
+        groups: vec![],
+        markdown,
+        reference: String::new(),
+        keywords: String::new(),
+    }
 }

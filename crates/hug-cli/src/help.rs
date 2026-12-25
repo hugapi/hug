@@ -71,8 +71,10 @@ Read GET /openapi.json for its input schema. Stop with Ctrl+C."
         }
         "docs" => {
             "Usage: hug docs TARGET
+       hug docs --manual [--no-open | --build OUTPUT]
        hug docs DIRECTORY [--no-open | --explain | --build OUTPUT]
 Print Markdown for one function or preview a project without importing it.
+Read the offline Hug guides with hug docs --manual. No project needed.
 Try hug docs . --build site to export into a new directory."
         }
         "ui" => {

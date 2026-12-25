@@ -24,6 +24,20 @@ def stage(work: Path) -> None:
     """Make an isolated source copy without cached build or egg metadata."""
     for name in ("Cargo.toml", "Cargo.lock", "README.md", "LICENSE", "setup.cfg"):
         shutil.copy(ROOT / name, work)
+    # The CLI embeds the manual at compile time. Stage its Markdown guides
+    # and reference modules without copying example databases or build output.
+    for pattern in (
+        "docs/**/*.md",
+        "examples/shipping/file.py",
+        "examples/express/file.py",
+        "examples/timer/timer.py",
+    ):
+        for source in ROOT.glob(pattern):
+            if not source.is_file() or source.is_symlink():
+                continue
+            destination = work / source.relative_to(ROOT)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(source, destination)
     shutil.copytree(ROOT / "crates", work / "crates")
     shutil.copytree(
         ROOT / "python/hug",

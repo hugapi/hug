@@ -1,0 +1,103 @@
+//! Pin the inputs shipped to users. Never glob a contributor's working tree.
+//! The installed-wheel test compares the entire output with `hug docs .`.
+use super::{project, Files};
+use std::path::Path;
+
+macro_rules! sources {
+    ($($path:literal),+ $(,)?) => {
+        &[$(($path, include_str!(concat!("../../../../", $path)))),+]
+    };
+}
+
+const MODULES: &[(&str, &str)] = sources![
+    "examples/shipping/file.py",
+    "examples/express/file.py",
+    "examples/timer/timer.py",
+    "python/hug/docs.py",
+];
+
+const GUIDES: &[(&str, &str)] = sources![
+    "docs/1.-first-steps.md",
+    "docs/2.-message-board.md",
+    "docs/accessibility.md",
+    "docs/actions.md",
+    "docs/application-authoring.md",
+    "docs/author-suggestions.md",
+    "docs/authored-app.md",
+    "docs/browser-launch.md",
+    "docs/commands.md",
+    "docs/connection-hints.md",
+    "docs/connections.md",
+    "docs/copy-component.md",
+    "docs/deadlines.md",
+    "docs/decisions/001-native-worker.md",
+    "docs/designer.md",
+    "docs/drain.md",
+    "docs/editor.md",
+    "docs/enums.md",
+    "docs/extract-section.md",
+    "docs/file-input.md",
+    "docs/fixtures.md",
+    "docs/form-success.md",
+    "docs/guarded-layouts.md",
+    "docs/guarded-readers.md",
+    "docs/input-errors.md",
+    "docs/insert.md",
+    "docs/installation.md",
+    "docs/lifespan.md",
+    "docs/movement.md",
+    "docs/nullable.md",
+    "docs/origins.md",
+    "docs/page-management.md",
+    "docs/page-preview.md",
+    "docs/placement-key.md",
+    "docs/presentation.md",
+    "docs/profile.md",
+    "docs/proposals.md",
+    "docs/providers.md",
+    "docs/proxy.md",
+    "docs/reconcile.md",
+    "docs/records.md",
+    "docs/remove.md",
+    "docs/repair-batch.md",
+    "docs/repair.md",
+    "docs/repeated-forms.md",
+    "docs/route-changes.md",
+    "docs/routes.md",
+    "docs/runtime-diff.md",
+    "docs/scoped-readers.md",
+    "docs/section-arguments.md",
+    "docs/section-help.md",
+    "docs/section-insertion.md",
+    "docs/section-text.md",
+    "docs/sections.md",
+    "docs/shipping-site.md",
+    "docs/site-authoring.md",
+    "docs/streams.md",
+    "docs/string-lists.md",
+    "docs/stub-roundtrip.md",
+    "docs/stubs.md",
+    "docs/table-checks.md",
+    "docs/table-filters.md",
+    "docs/table-options.md",
+    "docs/temporal.md",
+    "docs/troubleshooting.md",
+];
+
+pub(crate) fn build() -> Result<Files, String> {
+    let mut pages = vec![project::home(include_str!("../../../../README.md").into())];
+    for &(path, text) in GUIDES {
+        let groups = path.rsplit_once('/').unwrap().0.split('/').skip(1);
+        let groups = std::iter::once("Guides".into())
+            .chain(groups.map(project::label))
+            .collect();
+        pages.push(project::guide(path, text.into(), groups));
+    }
+    for &(path, text) in MODULES {
+        for symbol in hug_source::symbols_from_text(Path::new(path), text)? {
+            pages.push(project::reference(Path::new(""), symbol)?);
+        }
+    }
+    // No project root means a missing asset can never fall back to local files.
+    super::render(None, "Hug 3", pages)
+}
