@@ -137,7 +137,9 @@ GUIBUILDER_BROWSER=webkit python -IB designer/tests/test_editor.py -v
 ```
 
 On 25 December 2026 all 11 cases at `635e67b2` passed separately on
-headless Firefox 162.0.1 and WebKit 27.2 with axe enabled. The tests
+headless Firefox 162.0.1 and WebKit 27.2 with axe enabled. At `e5e7b266`
+both engines also passed the expanded 12-case suite, including an
+explicitly chosen [field repair](repair.md). The tests
 covered keyboard editing, drag and drop, source review, two windows,
 external changes, opaque code, inert examples and five viewport widths
 from 320 to 1440 pixels. The automated scan ran at 320 and 1440 pixels.
@@ -153,4 +155,5 @@ installation checks.
 | Wheel | SHA-256 |
 | --- | --- |
 | Hug at `a223d906` | `c109d0e7da2389ec00240c11dcd485baa08046808db655a55360f2d4ddf6c78d` |
-| hug-designer 0.1.0a1 | `70046f8ba1d2878db238bfa5455af672b8d5a3e510e63e3ce082c1b0052b7824` |
+| Editor, 11 cases | `70046f8ba1d2878db238bfa5455af672b8d5a3e510e63e3ce082c1b0052b7824` |
+| Editor, 12 cases | `24e133024cf7d65f4e7ad1e82bd063dc0c65c53163e4e4aaa929ebc2d2a35fc8` |

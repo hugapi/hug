@@ -25,8 +25,8 @@ launcher files, a native script and the MIT license. It checks the Mac
 architecture tag against the staged binary. It installs into two fresh
 virtual environments from local files with pip's indexes disabled. It
 saves a shipping design, reinstalls the editor, opens the same design and
-runs the [form](../docs/runtime.md) and [page](../docs/layout.md) integration
-suites separately with a Hug-only worker.
+runs the [form](../docs/runtime.md), [page](../docs/layout.md) and
+[repair](../docs/repair.md) suites separately with a Hug-only worker.
 After removing GuiBuilder, it checks that the launcher module and executable
 are gone, the project bytes are unchanged and Hug still reads the button.
 

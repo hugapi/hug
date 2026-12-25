@@ -1,6 +1,7 @@
 # Time a fresh GuiBuilder session
 
-Use the [installed wheel pair](../docs/runtime.md) and an idle machine.
+Use the [installed wheel pair](../docs/runtime.md), its exact source
+checkout and an idle machine.
 The [driver](startup.py) requires Python 3.11 or newer. It always launches
 the installed `hug design` command. A development binary override cannot
 substitute for the optional wheel or launcher. Start in the checkout root
@@ -22,6 +23,15 @@ label in an inert preview. The driver checks the marker on every launch
 and compares the project fingerprint before and after the batch. Any
 failed check aborts the run.
 
+The driver reads the [static directory](../static) once before starting
+the clock. Each launch requests the shell at `/` and every other file at
+its relative URL, including modules imported by other scripts. An empty,
+missing or byte-different asset fails the run. The report includes each
+URL, byte count and SHA-256 in `environment.assets`. Compare that map
+across runs to distinguish a payload change from a timing change. This
+measures the full local distribution, including assets a browser might
+load lazily. Use the [browser driver](browser.md) to measure actual UI work.
+
 ## Interpret the data
 
 Run `hug design calculate_shipping --no-open` and `hug design . --no-open`
@@ -32,7 +42,7 @@ The project case chooses the shipping function from the returned list.
 | JSON key | Externally timed interval |
 | --- | --- |
 | `url` | Immediately before starting the process to reading its loopback address |
-| `project` | Same start through loading the HTML, JavaScript, CSS and decoded project listing |
+| `project` | Same start through loading the all local assets and the decoded project listing |
 | `open` | Same start through selecting shipping and decoding its editable field data and inert HTML |
 | `preview_request` | A separate round trip for the first label change, including response decoding |
 
@@ -51,7 +61,7 @@ and CPU affinity and load when available. Archive the report alongside
 the source revision, wheel hashes, compiler, CPU model, quotas and temporary
 filesystem. Keep shared-host data separate from a dedicated reference run.
 
-Follow [HOPE 315](https://github.com/hugapi/HOPE/blob/486be534fc70485c81eb643871a163cd6ab6e351/all/HOPE-315--Performance.md).
+Follow [HOPE 315](https://github.com/hugapi/HOPE/blob/04c5137174a2a4afa5461b415a9c76f57b759d62/all/HOPE-315--Performance.md).
 Do at least five alternating runs of equivalent builds on a controlled
 runner before comparing them. Investigate a repeatable regression over
 5% that exceeds measured noise. Hug's UI and source-inspection targets
@@ -59,6 +69,10 @@ apply to different operations. This workload makes no claim about their
 results, peak memory, sustained capacity or an editor launch budget.
 
 ## First installed pair
+
+The original driver fetched the shell, stylesheet and one script. Later
+builds split JavaScript into modules. Compare timing only after measuring
+both builds with the same driver and matching source for each build.
 
 On 25 December 2026 the [raw report](startup-linux-9419e295.json) recorded
 one warm batch on a shared Fedora x86-64 workstation with AMD Ryzen AI Max+

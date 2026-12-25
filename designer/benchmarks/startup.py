@@ -8,6 +8,7 @@ import os
 import platform
 import sys
 import tempfile
+from http.client import HTTPConnection
 from importlib.metadata import version
 from pathlib import Path
 from time import perf_counter_ns
@@ -15,9 +16,37 @@ from time import perf_counter_ns
 # Use the same loopback client, environment selection and cleanup as the tests.
 TESTS = Path(__file__).resolve().parents[1] / "tests"
 sys.path.insert(0, str(TESTS))
-from test_runtime import EXAMPLES, HUG, NAME, SCRIPTS, SUFFIX, api, request, server
+from test_runtime import EXAMPLES, HUG, NAME, SCRIPTS, SUFFIX, api, server
 
 DESIGNER = SCRIPTS / f"hug-designer{SUFFIX}"
+
+
+def assets():
+    """Snapshot every embedded file, including transitive script imports."""
+    directory = TESTS.parent / "static"
+    files = {"/": (directory / "index.html").read_bytes()}
+    for path in sorted(directory.rglob("*")):
+        if path.is_symlink():
+            raise ValueError("Unexpected symlink in the asset directory.")
+        if path.is_file() and path != directory / "index.html":
+            files["/" + path.relative_to(directory).as_posix()] = path.read_bytes()
+    if b"GuiBuilder" not in files["/"] or not all(files.values()):
+        raise ValueError("Missing editor shell or empty local asset.")
+    return files
+
+
+def fetch_assets(url, files):
+    for path, expected in files.items():
+        connection = HTTPConnection(url.hostname, url.port, timeout=5)
+        try:
+            connection.request("GET", path)
+            response = connection.getresponse()
+            if response.status != 200 or response.read(len(expected) + 1) != expected:
+                raise ValueError(
+                    f"Missing or changed editor asset {path}. Rebuild both wheels."
+                )
+        finally:
+            connection.close()
 
 
 def fingerprint(root):
@@ -51,21 +80,14 @@ def generate(root, count):
     return target
 
 
-def launch(root, target, count, mode):
+def launch(root, target, count, mode, files):
     selection = NAME if mode == "function" else "."
     start = perf_counter_ns()
     with server(
         root, HUG, "design", selection, "--no-open", python=sys.executable
     ) as url:
         ready = perf_counter_ns()
-        shell, _ = request(url)
-        if not all(
-            name in shell for name in ("GuiBuilder", "/editor.js", "/editor.css")
-        ):
-            raise ValueError("Incomplete editor shell.")
-        for path in ("/editor.js", "/editor.css"):
-            if not request(url, path)[0].strip():
-                raise ValueError(f"Missing editor asset {path}.")
+        fetch_assets(url, files)
         project = api(url, "project")
         listed = perf_counter_ns()
         targets = project["targets"]
@@ -135,7 +157,12 @@ def main():
         parser.error("Use a positive number of files and samples.")
     if not DESIGNER.is_file() or not HUG.is_file():
         parser.error("Install both release wheels into the driver's environment.")
+    files = assets()
     environment = {
+        "assets": {
+            path: {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+            for path, data in files.items()
+        },
         "system": platform.platform(),
         "python": platform.python_version(),
         "logical_cpus": os.cpu_count(),
@@ -156,10 +183,10 @@ def main():
         target = generate(root, args.files)
         digest = fingerprint(root)
         for mode in samples:
-            launch(root, target, args.files, mode)
+            launch(root, target, args.files, mode, files)
         for index in range(args.samples):
             for mode in samples if index % 2 == 0 else reversed(samples):
-                samples[mode].append(launch(root, target, args.files, mode))
+                samples[mode].append(launch(root, target, args.files, mode, files))
         if fingerprint(root) != digest:
             raise ValueError("Preview changed the project.")
     if hasattr(os, "getloadavg"):
