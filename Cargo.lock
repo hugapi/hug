@@ -388,6 +388,7 @@ version = "3.0.0-alpha.2"
 dependencies = [
  "axum",
  "hug-core",
+ "hug-launch",
  "hug-reload",
  "hug-render",
  "hug-source",
@@ -411,6 +412,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "hug-launch"
+version = "3.0.0-alpha.2"
+
+[[package]]
 name = "hug-python"
 version = "3.0.0-alpha.2"
 dependencies = [
@@ -419,6 +424,7 @@ dependencies = [
  "futures-core",
  "getrandom 0.3.4",
  "hug-core",
+ "hug-launch",
  "hug-reload",
  "hug-render",
  "pyo3",

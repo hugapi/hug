@@ -10,6 +10,7 @@ hug-render = { path = "../hug-render" }
 serde.workspace = true
 serde_json.workspace = true
 hug-core = { path = "../hug-core" }
+hug-launch = { path = "../hug-launch" }
 pyo3 = { version = "0.29", features = ["abi3-py311", "extension-module"] }
 axum = { version = "0.8", features = ["multipart"] }
 futures-core = "0.3"

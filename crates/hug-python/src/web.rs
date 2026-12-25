@@ -33,7 +33,7 @@ use axum::{
 };
 use hug_core::{Inputs, Source};
 use hug_render::{expired, presented_form, FormState};
-use pyo3::{types::PyAnyMethods, Python};
+use pyo3::Python;
 use std::{
     collections::BTreeMap,
     io::{self, Write},
@@ -502,16 +502,7 @@ pub fn listen(
             println!("{url}");
             io::stdout().flush()?;
             if open {
-                tokio::task::spawn_blocking(move || {
-                    Python::attach(|py| {
-                        if let Err(err) = py
-                            .import("webbrowser")
-                            .and_then(|m| m.call_method1("open", (&url,)))
-                        {
-                            eprintln!("Open {url} manually: {err}")
-                        }
-                    })
-                });
+                hug_launch::open_local(listener.local_addr()?.port());
             }
             let stop = async move {
                 if port.is_some() {
