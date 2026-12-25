@@ -224,6 +224,59 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("cycle in result", p.stderr)
         self.assertNotIn("Traceback", p.stderr)
 
+    def test_form_recovery_after_exception(self):
+        self.script.write_text(
+            "def quote(weight: int):\n"
+            "    if weight < 0: raise ValueError('private diagnostic')\n"
+            "    return weight\n"
+        )
+        with server(self.root, "quote") as host:
+            _, cookie, page = request(host)
+            token = re.search(r'name="_hug_csrf" value="([^"]+)"', page)[1]
+            status, _, error = request(host, {"weight": "-5"})
+            self.assertEqual(status, 403)
+            self.assertIn("Open a fresh form", error)
+            status, _, error = request(
+                host, {"_hug_csrf": token, "weight": "-5"}, Cookie=cookie.split(";")[0]
+            )
+            self.assertEqual(status, 500)
+            self.assertIn("verify any changes", error)
+            self.assertNotIn("private diagnostic", error)
+            self.assertIn('value="-5"', error)
+            status, _, _ = request(
+                host, {"_hug_csrf": token, "weight": "5"}, Cookie=cookie.split(";")[0]
+            )
+            self.assertEqual(status, 200)
+
+    @unittest.skipIf(os.name == "nt", "POSIX signal delivery")
+    def test_ctrl_c_after_listen(self):
+        import signal
+
+        with subprocess.Popen(
+            [HUG, "ui", "calculate_shipping", "--no-open"],
+            cwd=self.root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
+        ) as child:
+            try:
+                lines = []
+                reader = Thread(
+                    target=lambda: lines.append(child.stdout.readline()), daemon=True
+                )
+                reader.start()
+                reader.join(10)
+                self.assertTrue(lines)
+                self.assertEqual(request(urlsplit(lines[0].strip()).netloc)[0], 200)
+                child.send_signal(signal.SIGINT)
+                _, err = child.communicate(timeout=5)
+                self.assertEqual(child.returncode, 0, err)
+                self.assertNotIn("Traceback", err)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+
     def test_parameter_kinds(self):
         self.script.write_text(
             "def timer(minutes: int, /, *, priority: bool, extra_time: int = 0):\n"

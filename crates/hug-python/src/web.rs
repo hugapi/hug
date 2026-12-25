@@ -137,8 +137,8 @@ async fn submit(
             return Err(StatusCode::BAD_REQUEST);
         }
     }
-    let token = values.remove("_hug_csrf").ok_or(StatusCode::FORBIDDEN)?;
-    let id = session_id(&headers, &site.cookie).ok_or(StatusCode::FORBIDDEN)?;
+    let token = values.remove("_hug_csrf").unwrap_or_default();
+    let id = session_id(&headers, &site.cookie).unwrap_or_default();
     let valid = site
         .sessions
         .lock()
@@ -148,7 +148,7 @@ async fn submit(
             start.elapsed() < LIFETIME && bool::from(expected.as_bytes().ct_eq(token.as_bytes()))
         });
     if !valid {
-        return Err(StatusCode::FORBIDDEN);
+        return Ok((StatusCode::FORBIDDEN,Html(r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Form expired</title><main><h1>Form expired or invalid</h1><p>Nothing was submitted. <a href="/">Open a fresh form</a> to continue.</p></main></html>"#)).into_response());
     }
     let inputs: Inputs = values
         .iter()
@@ -161,10 +161,29 @@ async fn submit(
             errors.into_iter().map(|e| (e.field, e.message)).collect(),
             None,
         ),
-        Ok(args) => {
-            let output = super::display(invoke(&site, args).await?);
-            (StatusCode::OK, Fields::new(), Some(output))
-        }
+        Ok(args) => match invoke(&site, args).await {
+            Ok(value) => {
+                let output = match value {
+                    serde_json::Value::Array(_) | serde_json::Value::Object(_) => {
+                        format!("{value:#}")
+                    }
+                    _ => super::display(value),
+                };
+                (StatusCode::OK, Fields::new(), Some(output))
+            }
+            Err(status) => {
+                let message = if status == StatusCode::SERVICE_UNAVAILABLE {
+                    "Hug is busy. This call did not start. Wait a moment before submitting again."
+                } else {
+                    "No result was available. Check the terminal for details and verify any changes before submitting again."
+                };
+                (
+                    status,
+                    Fields::from([(String::new(), message.to_owned())]),
+                    None,
+                )
+            }
+        },
     };
     let html = form(
         &site.app.plan,

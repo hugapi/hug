@@ -128,13 +128,19 @@ fn dispatch() -> Result<u8, String> {
         "inspect" | "docs" | "run" | "ui" | "serve" | "test" => {}
         _ => return Err(format!("Unknown command {action:?}. Try hug --help.")),
     }
-    let no_open = action == "ui" && args.next_if(|a| a == "--no-open").is_some();
+    let mut no_open = action == "ui" && args.next_if(|a| a == "--no-open").is_some();
     let target = args
         .next()
         .ok_or_else(|| format!("Missing function. Try hug {action} file.py:double"))?;
     if target == "--help" || target == "-h" {
         println!("{HELP}");
+        if action == "ui" {
+            println!("\nUsage: hug ui [--no-open] TARGET\nFor an untyped helper, write a typed wrapper such as:\n\n  def clean(text: str):\n      return helper(text)");
+        }
         return Ok(0);
+    }
+    if action == "ui" && !no_open {
+        no_open = args.next_if(|a| a == "--no-open").is_some();
     }
     let json = action == "inspect" && args.next_if(|a| a == "--json").is_some();
     if action != "run" && args.peek().is_some() {

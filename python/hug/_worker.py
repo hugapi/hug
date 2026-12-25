@@ -146,6 +146,8 @@ def main():
                 raise ValueError(f"{field}: secret values require a custom interface")
     except (TypeError, ValueError, NameError) as exc:
         print(f"{name}: {exc}", file=sys.stderr)
+        if action == "ui":
+            print("Try hug ui --help for a typed wrapper example.", file=sys.stderr)
         return 2
     doc = inspect.getdoc(function) or ""
     positional = tuple(
@@ -170,6 +172,8 @@ def main():
         if inspect.iscoroutinefunction(function):
             return _async_worker(call, execute)
         return execute(call)
+    except KeyboardInterrupt:
+        return 0 if action in ("ui", "serve") else 130
     except ProjectionError as exc:
         print(f"{name}: {exc}", file=sys.stderr)
         return 1
