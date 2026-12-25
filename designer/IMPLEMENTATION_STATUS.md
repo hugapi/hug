@@ -458,3 +458,21 @@ The local wheel digests follow.
 
 - hug `ba1efd76966a074c1a62084220049939435d2425fd771924e1471242bd364179`
 - hug designer `89c61eb0e78b9357dd7ba50142337d3977c4bfa54d647c67756094540502ceaa`
+
+## Page links and offline practice
+
+With hug `3b955b80` the protocol 21 Linux run passed 260 installed
+checks including keyboard navigation and source scope. In each of
+Chromium, Firefox and WebKit, a link added to an existing page stayed
+inert through review and reopen. The live destination denied access
+with HTTP 403. A new page in the same module could link back to home.
+See [links](docs/links.md) and the [focus report](research/acceptance/accessibility.md).
+
+For the [offline walkthrough](tools/README.md#pack-a-local-walkthrough)
+the protocol 22 wheel pair at hug `50bbe65e` passed 145 isolated checks
+on each of CPython 3.12 and 3.15. On Linux x86-64 the extracted ZIP
+installed with no index, passed pip check and opened the empty project,
+shipping and the board without an interpreter override. CLI results for
+weight 10 were 12.5 and 45.0. The archive SHA-256 was
+`398d82cdec3209c70bcab90334e76c33da4e3197c61e53a51e21543c50d3a9b5`.
+No observation from the owner is implied.

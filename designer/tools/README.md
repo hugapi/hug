@@ -275,3 +275,28 @@ This revision precedes the [paired launch check](paired-upgrade.md)
 and [Windows rejection fix](../docs/runtime.md). A [later Windows run](https://github.com/hugapi/hug/actions/runs/51828587131/job/160231881845)
 at `5e3f4d62` lost the connection while expecting a 403. Check the
 specific candidate's own run before relying on this coverage.
+
+## Pack a local walkthrough
+
+After the [installation checks](check_install.py), keep the matched
+wheels together. On the same build platform, use the trusted wheel
+directory and a new ZIP path outside the checkout. The following command
+runs both native programs in a disposable environment.
+
+```sh
+python -IB designer/tools/walkthrough.py "$WHEELS" "$RUN/try-designer.zip"
+```
+
+The [builder](walkthrough.py) verifies the copied wheel bytes against the
+checkout, installs offline and asks the editor to inspect shipping and
+the post board without importing the examples. It checks that project
+files stay unchanged. It writes only the wheels, their SHA-256 sums,
+local task cards, setup instructions, an empty project and the two
+example sources. The checksums identify the files. Use a trusted channel
+for the kit itself. These are private native development builds.
+
+Extract the ZIP in an empty location on the matching platform. Start
+with README.md. The included commands assume a POSIX shell and CPython
+3.12 with venv and pip. Keep the application local. See the [owner
+walkthrough](../research/trials/owner.md) for how to separate prior
+experience from a new observation.

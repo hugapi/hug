@@ -1,0 +1,159 @@
+"""Pack and smoke-test a private offline walkthrough from trusted local wheels."""
+
+import argparse
+import hashlib
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+from zipfile import ZipFile, ZipInfo
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from check_install import DESIGNER, ROOT, SUFFIX, environment, verify_editor
+from check_wheel import verify_payload
+from test_runtime import api, server
+
+START = """# Try hug designer locally
+
+This private development build includes native programs. Use only a
+trusted archive on the platform named by both wheels. This guide uses a
+POSIX shell and CPython 3.12 with venv and pip. Extract the archive,
+open a terminal in this folder and create a new environment.
+
+```sh
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install --no-index --only-binary=:all: --find-links wheelhouse --pre hug-designer
+python -m pip check
+hug --protocol
+cd project
+hug design --no-open
+```
+
+Open the printed address in a browser. Keep the link private. It allows
+edits to this project. Stop the editor with Ctrl+C before changing folders.
+Use fictional data and loopback only. No account or remote service is needed.
+
+## Try it from scratch
+
+In the empty project, choose **New function**. Open **quote.md** for the
+first task. Use your usual editor to implement the calculation. Before
+changing the field label, predict which file will change. Check the diff
+and reopen. **Preview** never submits. **Run locally** imports the saved
+code and can have real effects. Review the source before running it.
+
+Try **board.md** separately in another empty folder. Note what works
+after five minutes, then after fifteen. Use **changes.md** on a return
+visit. Keep setup, prior practice, copied examples and help separate.
+A short private note about anything surprising is enough.
+
+## Explore the supplied examples
+
+Stop the editor. From the project folder, try either command sequence.
+
+```sh
+cd ../shipping
+hug design calculate_shipping --no-open
+```
+
+Select **Weight** and set its label to **Package weight (kg)**. Review
+and save. Check the TOML, then try 10 in the running form. The default
+rate gives 12.5. The international rate gives 45.
+
+```sh
+cd ../board
+hug design board.py:home --no-open
+```
+
+Select **create_post**. The dashed outline marks the table it refreshes.
+Check which field clears and receives focus. Submitting in the running
+app creates local SQLite data. This example has no access provider.
+Inspect the source and use fictional addresses. Stop the app from the
+editor before closing the session. To keep working with hug alone,
+uninstall just the editor with `python -m pip uninstall hug-designer`.
+
+The two wheel digests are in SHA256SUMS. Keep the pair together.
+"""
+
+
+def build(wheels, destination):
+    with tempfile.TemporaryDirectory(prefix="designer walkthrough ") as temp:
+        root = Path(temp)
+        folder = root / "wheelhouse"
+        folder.mkdir()
+        (core,) = wheels.glob("hug-*.whl")
+        (editor,) = wheels.glob("hug_designer-*.whl")
+        core, editor = (Path(shutil.copy(p, folder)) for p in (core, editor))
+        verify_payload(core)
+        verify_editor(editor)
+        python, _, pip = environment(root / "venv", sys.executable)
+        pip(
+            "install",
+            "--no-index",
+            "--only-binary=:all:",
+            "--find-links",
+            folder,
+            "--pre",
+            "hug-designer",
+        )
+        pip("check")
+        hug = python.with_name("hug" + SUFFIX)
+        payload = {"README.md": START.encode(), "project/": b""}
+        for example, file, name in [
+            ("shipping", "file.py", "calculate_shipping"),
+            ("board", "board.py", "home"),
+        ]:
+            source = ROOT / "examples" / example / file
+            project = root / example
+            project.mkdir()
+            data = source.read_bytes()
+            (project / file).write_bytes(data)
+            with server(
+                project, hug, "design", f"{file}:{name}", "--no-open", python=python
+            ) as url:
+                doc = api(url, "open", target=0)
+                if doc["name"] != name or not doc.get("html"):
+                    raise ValueError(f"Could not preview {example}.")
+            if (
+                list(project.iterdir()) != [project / file]
+                or (project / file).read_bytes() != data
+            ):
+                raise ValueError(f"Inspection changed {example}.")
+            payload[f"{example}/{file}"] = data
+        quote = (
+            (ROOT / "research/usability/cards.md")
+            .read_text("utf-8")
+            .split("\n---\n")[1]
+        )
+        if "calculate_shipping" not in quote:
+            raise ValueError("Review the shipping task.")
+        payload["quote.md"] = quote.strip().encode()
+        board, changes = (
+            (DESIGNER / "research/trials/cards.md")
+            .read_bytes()
+            .split(b"## Later edits")
+        )
+        payload["board.md"] = board
+        payload["changes.md"] = b"# Later edits" + changes
+        sums = []
+        for wheel in (core, editor):
+            key = "wheelhouse/" + wheel.name
+            payload[key] = wheel.read_bytes()
+            sums.append(hashlib.sha256(payload[key]).hexdigest() + "  " + key + "\n")
+        payload["SHA256SUMS"] = "".join(sums).encode()
+        with ZipFile(destination, "x") as out:
+            for name, data in payload.items():
+                item = ZipInfo(name)
+                item.create_system = 3
+                item.external_attr = (
+                    ((0o40700 << 16) | 0x10) if item.is_dir() else (0o100600 << 16)
+                )
+                out.writestr(item, data)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("wheels", type=Path)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    build(args.wheels, args.destination)

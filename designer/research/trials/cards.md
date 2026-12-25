@@ -21,7 +21,7 @@ local. Show each milestone as soon as it works. You can stop at any time.
    the draft, focus or position on older pages. Offer manual updates
    when scripts are off.
 6. If the list fails after a save, show how to recover the list without
-   submitting again. Use the [scripted failure](../acceptance/board-watch.md) separately if needed.
+   submitting again. Record the step as unverified if you cannot simulate this failure locally.
 
 You may use the normal features of the assigned tools. Show any code,
 settings or generated files a future maintainer needs. Stop after the
