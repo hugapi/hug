@@ -129,6 +129,7 @@ def describe(factory, await_result, handler):
                     component.clear_on_success,
                     component.focus_on_success,
                     component.function,
+                    component.destructive,
                 )
             return (
                 kind,

@@ -18,7 +18,7 @@ use std::{
 #[derive(Default)]
 pub(super) struct State {
     actor: Option<String>,
-    forms: BTreeMap<String, Py<PyAny>>,
+    forms: BTreeMap<String, Target>,
     notices: BTreeMap<String, (Instant, Feedback)>,
 }
 
@@ -55,8 +55,21 @@ struct Feedback {
     result: Option<String>,
 }
 
+// The same callable can acquire a more consequential label between
+// rendering and dispatch. Require the user to see that change first.
+struct Target {
+    callback: Py<PyAny>,
+    destructive_label: Option<String>,
+}
+
+impl Target {
+    fn is(&self, other: &Self) -> bool {
+        self.callback.is(&other.callback) && self.destructive_label == other.destructive_label
+    }
+}
+
 struct Form {
-    target: Py<PyAny>,
+    target: Target,
     key: String,
     app: std::sync::Arc<App>,
     button: Option<String>,
@@ -86,7 +99,10 @@ impl Node {
         let value = node.get_item(1)?;
         Ok(match kind.as_str() {
             "text" => Node::Static(ui::text(&value.extract::<String>()?)),
-            "heading" => Node::Static(ui::heading(&value.extract::<String>()?)),
+            "heading" => Node::Static(ui::section_heading(
+                &value.extract::<String>()?,
+                node.get_item(2)?.extract()?,
+            )),
             "html" => Node::Static(value.extract()?),
             "row" | "column" => Node::Group(
                 kind,
@@ -95,18 +111,34 @@ impl Node {
                     .map(|item| Self::load(&item?))
                     .collect::<PyResult<Vec<_>>>()?,
             ),
-            "form" => Node::Form(Form {
-                target: node.get_item(6)?.unbind(),
-                key: value.extract()?,
-                app: node
-                    .get_item(2)?
-                    .extract::<PyRef<'_, PreparedForm>>()?
-                    .0
-                    .clone(),
-                button: node.get_item(3)?.extract()?,
-                clear: node.get_item(4)?.extract()?,
-                focus: node.get_item(5)?.extract()?,
-            }),
+            "form" => {
+                let button: Option<String> = node.get_item(3)?.extract()?;
+                let destructive = node.get_item(7)?.extract::<bool>()?;
+                let destructive_label = if destructive {
+                    Some(
+                        button
+                            .clone()
+                            .ok_or_else(|| PyValueError::new_err("Name the destructive action"))?,
+                    )
+                } else {
+                    None
+                };
+                Node::Form(Form {
+                    target: Target {
+                        callback: node.get_item(6)?.unbind(),
+                        destructive_label,
+                    },
+                    key: value.extract()?,
+                    app: node
+                        .get_item(2)?
+                        .extract::<PyRef<'_, PreparedForm>>()?
+                        .0
+                        .clone(),
+                    button,
+                    clear: node.get_item(4)?.extract()?,
+                    focus: node.get_item(5)?.extract()?,
+                })
+            }
             "table" => Node::Table(Table {
                 key: value.extract()?,
                 reader: node.get_item(2)?.unbind(),
@@ -129,10 +161,16 @@ impl Node {
         }
     }
 
-    fn targets(&self, py: Python<'_>, out: &mut BTreeMap<String, Py<PyAny>>) {
+    fn targets(&self, py: Python<'_>, out: &mut BTreeMap<String, Target>) {
         match self {
             Node::Form(f) => {
-                out.insert(f.key.clone(), f.target.clone_ref(py));
+                out.insert(
+                    f.key.clone(),
+                    Target {
+                        callback: f.target.callback.clone_ref(py),
+                        destructive_label: f.target.destructive_label.clone(),
+                    },
+                );
             }
             Node::Group(_, children) => {
                 for child in children {
@@ -175,6 +213,7 @@ impl Node {
                         key: &form.key,
                         action: view.url,
                         button: form.button.as_deref(),
+                        destructive: form.target.destructive_label.is_some(),
                         focus: form.focus.as_deref().filter(|_| data.success),
                         success: data.success,
                     },

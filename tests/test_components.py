@@ -47,7 +47,7 @@ class ComponentTests(unittest.TestCase):
             (
                 "column",
                 [
-                    ("heading", "Posts"),
+                    ("heading", "Posts", 1),
                     (
                         "row",
                         [
@@ -59,6 +59,21 @@ class ComponentTests(unittest.TestCase):
                 ],
             ),
         )
+
+    def test_heading_levels_and_explicit_action_intent(self):
+        for level in range(1, 7):
+            self.assertEqual(
+                flatten(hug.heading("Board", level=level)), ("heading", "Board", level)
+            )
+        for level in (0, 7, True, 2.0, "2"):
+            with self.assertRaises(ValueError):
+                hug.heading("Board", level=level)
+        with self.assertRaisesRegex(ValueError, "button"):
+            hug.form(create_post, destructive=True)
+        for invalid in (1, 0, None, "yes"):
+            with self.assertRaisesRegex(TypeError, "destructive"):
+                hug.form(create_post, button="Remove post", destructive=invalid)
+        self.assertFalse(hug.form(create_post, button="Remove post").destructive)
 
     def test_identity_is_local_and_independent_of_placement(self):
         first = hug.form(create_post, key="first", button="First")

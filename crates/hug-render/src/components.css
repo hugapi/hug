@@ -4,6 +4,12 @@
 .composed header { padding: 0; margin-top: calc(-1 * var(--hug-space)); }
 .composed header svg { max-height: 9rem; background: #d9f1e7; }
 .composed h1 { margin-block: 1.25rem 0; }
+.composed :is(h2, h3, h4, h5, h6) { margin: 0; line-height: 1.25; }
+.composed h2 { font-size: 1.45rem; letter-spacing: -.025em; }
+.composed h3 { font-size: 1.25rem; }
+.composed h4 { font-size: 1.125rem; }
+.composed :is(h5, h6) { font-size: 1rem; }
+.composed h6 { font-weight: 600; }
 .composed .column, .composed .row { display: flex; gap: 1.5rem; }
 .composed .column { flex-direction: column; }
 .composed .row { flex-wrap: wrap; align-items: flex-start; }
@@ -12,6 +18,13 @@
 .composed form .result { margin: 0; }
 .composed button { justify-self: start; width: auto; min-width: min(100%, 10rem); padding-inline: 1.5rem; }
 .composed button:disabled { cursor: wait; }
+.composed .destructive { display: grid; gap: .5rem; color: var(--hug-danger); }
+.composed .destructive p { font-weight: 700; border-inline-start: .25rem solid; padding-inline-start: .625rem; }
+.composed .destructive button { margin: 0; background: var(--hug-danger); }
+@media (forced-colors: active) {
+  .composed .destructive button { border: 3px double ButtonText; filter: none; }
+  .composed .destructive button:focus-visible { outline-color: Highlight; }
+}
 .composed .reader { display: grid; gap: .85rem; padding-top: 1.4rem; border-top: 1px solid #ccded6; }
 .composed .reader h2 { font-size: 1.3rem; letter-spacing: -.025em; }
 .composed .scroll { overflow-x: auto; border-radius: .75rem; border: 1px solid #d3e2dc; }

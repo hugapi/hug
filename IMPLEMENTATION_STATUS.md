@@ -522,3 +522,17 @@ All gates are open. No deferrals have been approved.
   [patched alpha 1 portable build](https://github.com/hugapi/hug/actions/runs/51751703048)
   passed separately. Alpha 2 changes six workspace versions in Cargo.lock.
   The same offline RustSec database returned zero findings and warnings.
+
+### Presentation intent and independent runtime checks
+
+- M4/311. docs/actions.md, tests/test_components.py, tests/test_page_cases.py
+  and browser_tests/test_intent.py cover explicit destructive buttons,
+  stale warning rejection, native heading levels, forced colors, theme
+  overrides and keyboard operation with and without scripts. This cue
+  does not impose confirmation or authorize any operation.
+- M0/321. packaging/freethreaded.md records a separate CPython 3.14t
+  feasibility build on Linux. GIL checks and 285 installed tests passed
+  with 17 skips. The ordinary stable ABI wheel remains separate.
+- M6/315. The first full HTTP protocol run passed all correctness checks
+  but missed the scheduled latency goal on one Hug trial. See BENCHMARKS.md
+  for all three stacks and the limits imposed by client scheduling.

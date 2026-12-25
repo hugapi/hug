@@ -29,7 +29,12 @@ pub fn page(title: &str, action: &str, _token: &str, body: &str, nonce: &str) ->
 }
 
 pub fn heading(text: &str) -> String {
-    format!("<h1>{}</h1>", Escape(text))
+    section_heading(text, 1)
+}
+
+pub fn section_heading(text: &str, level: u8) -> String {
+    let level = level.clamp(1, 6);
+    format!("<h{level}>{}</h{level}>", Escape(text))
 }
 
 pub fn text(value: &str) -> String {
@@ -48,6 +53,7 @@ pub struct FormOptions<'a> {
     pub action: &'a str,
     pub focus: Option<&'a str>,
     pub success: bool,
+    pub destructive: bool,
 }
 
 pub fn form(options: FormOptions<'_>, state: &FormState<'_>) -> String {
@@ -93,11 +99,20 @@ pub fn form(options: FormOptions<'_>, state: &FormState<'_>) -> String {
         focus,
         &super::Presentation::default(),
     );
-    write!(
-        html,
-        r#"<p class="feedback" role="status"></p><button type="submit">{button}</button></form>"#
-    )
-    .unwrap();
+    html.push_str(r#"<p class="feedback" role="status"></p>"#);
+    if options.destructive {
+        // Keep the warning separate from the button name for voice control.
+        write!(
+            html,
+            r#"<div class="destructive">
+<p id="{prefix}-warning">Destructive action</p>
+<button type="submit" aria-describedby="{prefix}-warning">{button}</button></div>"#
+        )
+        .unwrap();
+    } else {
+        write!(html, r#"<button type="submit">{button}</button>"#).unwrap();
+    }
+    html.push_str("</form>");
     html
 }
 

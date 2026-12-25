@@ -62,6 +62,7 @@ class Form:
     button: str | None
     clear_on_success: tuple[str, ...]
     focus_on_success: str | None
+    destructive: bool = False
     success: _Success = field(default_factory=_Success, init=False, repr=False)
 
 
@@ -87,6 +88,7 @@ class _Layout:
 class _Text:
     kind: str
     value: str
+    level: int | None = None
 
 
 def column(*children, key: str | None = None) -> _Layout:
@@ -99,11 +101,13 @@ def row(*children, key: str | None = None) -> _Layout:
     return _Layout("row", children, key)
 
 
-def heading(text: str) -> _Text:
-    """Name a section with plain text."""
+def heading(text: str, *, level: int = 1) -> _Text:
+    """Name the page or a nested section using its document heading level."""
+    if type(level) is not int or not 1 <= level <= 6:
+        raise ValueError("Use an integer heading level from 1 to 6")
     if not isinstance(text, str) or not text.strip():
         raise ValueError("Use a nonempty heading")
-    return _Text("heading", text)
+    return _Text("heading", text, level)
 
 
 def text(value: str) -> _Text:
@@ -145,6 +149,7 @@ def form(
     *,
     key: str | None = None,
     button: str | None = None,
+    destructive: bool = False,
     clear_on_success: Sequence[str] = (),
     focus_on_success: str | None = None,
 ) -> Form:
@@ -153,6 +158,12 @@ def form(
         raise TypeError("Pass a callable to form")
     if button is not None and (not isinstance(button, str) or not button.strip()):
         raise ValueError("Use a nonempty button label")
+    if type(destructive) is not bool:
+        raise TypeError("Use True or False for destructive")
+    if destructive and button is None:
+        raise ValueError(
+            "Name the destructive action explicitly, for example button='Remove draft'"
+        )
     clear = _names(clear_on_success, "clear_on_success")
     focus = (
         ()
@@ -172,7 +183,7 @@ def form(
                     raise ValueError(
                         f"Unknown {option} field {name!r}. Public parameters: {public or 'none'}"
                     )
-    return Form(function, key, button, clear, focus_on_success)
+    return Form(function, key, button, clear, focus_on_success, destructive)
 
 
 def table(
@@ -237,6 +248,8 @@ def flatten(tree) -> tuple:
         if isinstance(node, str):
             return ("text", node)
         if isinstance(node, _Text):
+            if node.level is not None:
+                return (node.kind, node.value, node.level)
             return (node.kind, node.value)
         if isinstance(node, _Layout):
             path = parent if node.key is None else claim(parent, node.key)

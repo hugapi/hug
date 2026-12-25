@@ -28,6 +28,7 @@ fn composer<'a>(plan: &'a Plan, key: &'a str, success: bool) -> FormOptions<'a> 
         action: "/board?cursor.posts=x&cursor.other=y",
         focus: Some("text"),
         success,
+        destructive: false,
     }
 }
 
@@ -205,4 +206,57 @@ fn nested_focus_uses_the_full_path_and_form_key() {
     assert!(html.contains(r#"<label for="hug61-field-buyer.email">Email"#));
     assert!(html.contains(r#"id="hug61-field-seller.email" name="seller.email" autofocus"#));
     assert_eq!(html.matches(" autofocus").count(), 1);
+}
+
+#[test]
+fn section_levels_use_native_headings_and_escape_the_label() {
+    assert_eq!(heading("Inbox"), section_heading("Inbox", 1));
+    for level in 1..=6 {
+        assert_eq!(
+            section_heading("<Inbox>", level),
+            format!("<h{level}>&lt;Inbox&gt;</h{level}>")
+        );
+    }
+    assert_eq!(section_heading("A", 0), "<h1>A</h1>");
+    assert_eq!(section_heading("B", 255), "<h6>B</h6>");
+}
+
+#[test]
+fn destructive_cues_only_appear_by_request_and_describe_the_correct_submit_button() {
+    let mut plan = board(Kind::Text);
+    plan.name = "delete_post".into();
+    let state = FormState {
+        edit: None,
+        token: "t",
+        values: &BTreeMap::new(),
+        errors: &BTreeMap::new(),
+        codes: &BTreeMap::new(),
+        result: None,
+    };
+    let ordinary = form(
+        FormOptions {
+            button: None,
+            ..composer(&plan, "a", false)
+        },
+        &state,
+    );
+    assert!(!ordinary.contains("Destructive action"));
+    assert!(ordinary.contains(r#"<button type="submit">Delete Post</button>"#));
+    for (key, prefix) in [("a", "hug61"), ("a.b", "hug612e62")] {
+        let html = form(
+            FormOptions {
+                destructive: true,
+                button: Some("Remove <post>"),
+                ..composer(&plan, key, false)
+            },
+            &state,
+        );
+        assert!(html.contains(&format!(
+            r#"<p id="{prefix}-warning">Destructive action</p>"#
+        )));
+        assert!(html.contains(&format!(r#"<button type="submit" aria-describedby="{prefix}-warning">Remove &lt;post&gt;</button>"#)));
+        assert_eq!(html.matches("type=\"submit\"").count(), 1);
+        assert!(!html.contains("confirm"));
+        assert!(!html.contains("onclick"));
+    }
 }

@@ -46,7 +46,12 @@ def payments(cursor=None, limit=1):
 @hug.page("/")
 def home():
     action = alternate if Path("changed").exists() else send
-    first = hug.form(action, key="first", button="Send order")
+    warning = Path("warning")
+    first = hug.form(
+        action, key="first",
+        button=warning.read_text() if warning.exists() else "Send order",
+        destructive=warning.exists(),
+    )
     second = hug.form(send, key="second", button="Send payment")
     return hug.column(
         hug.row(first, second),
@@ -160,6 +165,16 @@ class PageCases(unittest.TestCase):
         self.assertEqual(
             request(self.host, Cookie=self.cookie, **{"X-Hug-Form": "missing"})[0], 404
         )
+
+    def test_stale_form_cannot_skip_a_changed_destructive_warning(self):
+        warning = self.root / "warning"
+        warning.write_text("Remove order")
+        self.assertEqual(self.submit("first", 12)[0], 409)
+        _, _, self.initial = request(self.host, Cookie=self.cookie)
+        self.assertIn("Remove order", self.initial)
+        warning.write_text("Remove all orders")
+        self.assertEqual(self.submit("first", 12)[0], 409)
+        self.assertEqual(self.history(), ["orders:None:1", "payments:None:2"] * 2)
 
     def test_stale_target_rejected_even_when_callable_name_matches(self):
         (self.root / "changed").touch()
