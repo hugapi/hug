@@ -499,10 +499,15 @@ fn execute(
                     } else {
                         String::new()
                     };
+                    // Planning has already checked that a choice default is
+                    // one of the public values printed in the hint above.
                     let default = match &field.default {
                         Some(v)
                             if visible_defaults.contains(&field.name)
-                                && (v.is_number() || v.is_boolean() || v.is_null()) =>
+                                && (v.is_number()
+                                    || v.is_boolean()
+                                    || v.is_null()
+                                    || matches!(field.kind, Kind::Choices(_))) =>
                         {
                             format!(" (default {v})")
                         }

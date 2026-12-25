@@ -331,6 +331,12 @@ impl Plan {
                 options = false;
                 continue;
             } else if options && arg.starts_with("--") {
+                // Keep values (including underscores and further equals signs)
+                // out of option-name normalization and usage diagnostics.
+                let (arg, attached) = match arg.split_once('=') {
+                    Some((flag, value)) => (flag, Some(value)),
+                    None => (arg.as_str(), None),
+                };
                 if arg.contains('_') {
                     return Err(format!("Use {} instead of {arg}", arg.replace('_', "-")));
                 }
@@ -339,6 +345,11 @@ impl Plan {
                     .strip_prefix("null_")
                     .filter(|key| self.fields.iter().any(|f| f.nullable && f.name == *key))
                 {
+                    if attached.is_some() {
+                        return Err(format!(
+                            "{arg} takes no value. Use {arg} alone to pass null."
+                        ));
+                    }
                     if input.insert(name.to_owned(), Value::Null).is_some() {
                         return Err(format!("{name} was supplied twice"));
                     }
@@ -356,15 +367,23 @@ impl Plan {
                     .find(|f| f.named() && f.name == name)
                     .ok_or_else(|| format!("Unknown option {arg}"))?;
                 let v = if f.kind == Kind::Boolean && f.default.is_some() {
+                    // A following boolean word may still be positional data.
+                    let extra_bool = matches!(
+                        iter.as_slice().first().map(String::as_str),
+                        Some("true" | "false")
+                    ) && positional.clone().next().is_none();
+                    if attached.is_some() || extra_bool {
+                        let flag = f.name.replace('_', "-");
+                        return Err(format!("Use --{flag} for true or --no-{flag} for false."));
+                    }
                     Value::Bool(!negated)
                 } else if negated {
                     return Err(format!("Unknown option {arg}"));
                 } else {
-                    Value::String(
-                        iter.next()
-                            .ok_or_else(|| format!("Missing value for {arg}"))?
-                            .clone(),
-                    )
+                    let value = attached
+                        .or_else(|| iter.next().map(String::as_str))
+                        .ok_or_else(|| format!("Missing value for {arg}"))?;
+                    Value::String(value.to_owned())
                 };
                 (f, v)
             } else {
@@ -513,6 +532,43 @@ mod tests {
                 invalid
             );
         }
+    }
+
+    #[test]
+    fn attached_values_are_data_and_switches_take_no_value() {
+        let mut p = plan();
+        let err = p
+            .command(&["2".into(), "--large=false".into()])
+            .unwrap_err();
+        assert!(err.contains("--no-large"));
+        assert_eq!(
+            p.command(&["2".into(), "--large".into(), "false".into()])
+                .unwrap_err(),
+            err
+        );
+        p.fields[0].kind = Kind::Text;
+        assert_eq!(
+            p.command(&["--large".into(), "false".into()]).unwrap()["weight"],
+            "false"
+        );
+        p.fields[1].kind = Kind::Text;
+        p.fields[1].nullable = true;
+        p.fields[1].default = None;
+        for value in ["", "--help", "a_b=c=d"] {
+            let input = p
+                .command(&[format!("--large={value}"), "2".into()])
+                .unwrap();
+            assert_eq!(input["large"], value);
+        }
+        for flag in ["--null-large", "--unknown", "--wrong_spelling"] {
+            let err = p
+                .command(&["2".into(), format!("{flag}=private_value")])
+                .unwrap_err();
+            assert!(!err.contains("private"));
+        }
+        assert!(p
+            .command(&["2".into(), "--large=".into(), "--large".into(), "x".into()])
+            .is_err());
     }
 
     #[test]

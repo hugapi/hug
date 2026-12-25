@@ -130,7 +130,11 @@ hug run calculate_shipping 10 --international
 ```
 
 Use `--no-international` to pass false explicitly. Multiword option names
-use hyphens. See [nullable inputs](nullable.md), [string lists](string-lists.md),
+use hyphens. For options that take a value, `--speed express` and
+`--speed=express` mean the same thing. Only the first equals sign
+separates the name from the value. Boolean switches and explicit null
+flags take no value. Help shows defaults drawn from public choices while
+keeping arbitrary string defaults hidden. See [nullable inputs](nullable.md), [string lists](string-lists.md),
 [enums](enums.md) and [dates and times](temporal.md) for more examples.
 
 For `email: Annotated[str, hug.Email()]`, help shows an example address.
