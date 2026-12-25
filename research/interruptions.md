@@ -7,12 +7,16 @@ would have created a duplicate.
 ## Reproduce locally
 
 Use a Unix virtual environment containing the development wheel, with
-Caddy and OpenSSL on PATH. From the project root run either the trial
-alone or the trial with its regression checks.
+Caddy and OpenSSL on PATH. From the project root run the proxy and
+interruption trials, then the log, database and shutdown regressions.
 
 ```sh
+umask 077
+hug --protocol
+python -IB tools/check_proxy.py
 python -IB tools/check_interruption.py
-HUG_TEST_INTERRUPTION=1 python -IB -m unittest discover -s tests -p test_interruption.py
+HUG_TEST_INTERRUPTION=1 python -IB -m unittest discover -s tests -p test_interruption.py -v
+python -IB -m unittest discover -s tests -p test_drain.py -v
 ```
 
 The [trial](../tools/check_interruption.py) uses a temporary copy of the
@@ -22,9 +26,17 @@ loopback. The script verifies the imported application's PID before
 sending SIGKILL to its own worker. It keeps Caddy running and reopens
 the same SQLite file across three worker launches.
 
-One Linux x86-64 run used CPython 3.12.16, SQLite 3.54.1, Caddy 2.11.9,
-OpenSSL 4.0.3 and Hug 3.0.0a2 protocol 16. The development wheel's SHA-256
-was `f2b326bc38c407dd1c5f81362cbd0ab6b7a056fbb03904e6a37f06d8c8662aed`.
+## Protocol 25 replay
+
+The frozen Linux x86-64 checkout and installed development wheel came
+from `c36c5871c277cc9779b7add02d0cf4aa89a4ac04`. The wheel was
+`hug-3.0.0a2-cp311-abi3-linux_x86_64.whl`, SHA-256
+`04df2dd4abf6f52b911f4b22c7c1095388c0092145f3e4e4e122e03d069b1f33`.
+`hug --protocol` reported `3.0.0-alpha.2+protocol.25`. The run used
+CPython 3.12.16, SQLite 3.54.1, Caddy 2.11.9 and OpenSSL 4.0.3.
+Each Python command ran under `taskset -c 0-3`. Both scripts passed,
+as did all three interruption and four shutdown tests. The opt-in test
+repeated the two interrupted submissions in a fresh project.
 
 | Submission | HTTP | Reconciled result |
 | --- | --- | --- |
@@ -58,6 +70,27 @@ for the trial credential, session values, form tokens, email addresses
 and tracebacks. This check covers the trial configuration and fixture
 values only. Keep secrets out of URLs and review any other logging sinks
 separately.
+
+## Access loss, restart and shutdown
+
+The [HTTPS trial](../tools/check_proxy.py) revoked the page grant with the
+same worker, session and form still active. The next page load, table
+refresh and submission all returned 403. Neither the reader nor the
+writer ran during denial. Restoring the grant allowed one deliberate
+submission, which returned 303. The grant is a local fixture file.
+No external identity service participated.
+
+The board survived a graceful restart on the same socket. Opening its
+earlier snapshot in another directory preserved the earlier row,
+excluded the later row and accepted a new write. See the
+[issue tracker drill](issue-recovery.md) for restoring account decisions.
+
+The [direct shutdown tests](../tests/test_drain.py) used a stalled upload
+and a stalled stream in both `hug start` and `hug dev`. Shutdown closed
+the connections and cleaned up resources. In `hug start`, an admitted
+writer signalled completion after HTTP grace expired and before teardown.
+This case checks fixture event order. The interrupted board exercise
+above checks actual database commits.
 
 ## Before retrying an uncertain write
 
