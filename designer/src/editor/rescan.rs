@@ -120,6 +120,9 @@ impl Project {
                     added.push(index);
                 } else if old.line != target.line
                     || old.fields != target.fields
+                    || old.filters != target.filters
+                    || old.standalone_only != target.standalone_only
+                    || old.success_inputs != target.success_inputs
                     || old.surfaces != target.surfaces
                 {
                     // Preserve a prior public companion baseline for a
@@ -154,6 +157,9 @@ impl Project {
                     retired_by_scan: true,
                     line: old.line,
                     fields: vec![],
+                    filters: vec![],
+                    standalone_only: false,
+                    success_inputs: vec![],
                     surfaces: vec![],
                     baseline: Arc::default(),
                 });
@@ -169,7 +175,8 @@ impl Project {
                 let file = target.source.strip_prefix(&self.root).map_err(|_| MOVED)?;
                 Ok(json!({
                     "name":target.name, "file":file.to_string_lossy(), "line":target.line,
-                    "surfaces":target.surfaces, "fields":target.fields,
+                    "surfaces":target.surfaces, "fields":target.fields, "filters":target.filters,
+                    "standalone_only":target.standalone_only, "success_inputs":target.success_inputs,
                     "removed":target.removed.load(Ordering::Relaxed)
                 }))
             })

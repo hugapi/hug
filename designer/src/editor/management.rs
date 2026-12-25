@@ -63,6 +63,10 @@ pub enum Operation {
         path: Vec<usize>,
         name: String,
     },
+    SetTableFilters {
+        path: Vec<usize>,
+        filters: Vec<String>,
+    },
     SetTableOptions {
         path: Vec<usize>,
         columns: Vec<String>,
@@ -112,6 +116,8 @@ pub enum Operation {
     },
     Attach {
         intent: Box<Intent>,
+        #[serde(default)]
+        filters: Vec<super::filters::Selection>,
         actor: Option<hug_author::Target>,
     },
 }
@@ -576,6 +582,15 @@ impl Project {
                 affected.extend(users.into_iter().filter(|name| name != page).map(|name|(path.to_owned(),name)));
                 hug_author::set_section_text(&files, path, section, indices, value)
             }
+            Operation::SetTableFilters{path:indices,filters}=>{
+                let actor=provider(&files,path,page)?;
+                hug_author::set_table_filters(&files,path,page,indices,filters,actor.as_ref()).map(|mut p|{
+                    if let Some(actor)=actor{
+                        p.review.push(format!("Keep {} from {}. Check access for every selection, including URLs edited by hand.",actor.name,actor.path));
+                    }
+                    p
+                })
+            }
             Operation::SetTableOptions { path: indices, columns, page_size, refresh_every } => {
                 let actor = provider(&files, path, page)?;
                 hug_author::set_table_options(&files, path, page, indices, columns, *page_size, *refresh_every, actor.as_ref()).map(|mut proposal| {
@@ -656,7 +671,7 @@ impl Project {
                     proposal
                 }),
             },
-            Operation::Attach { intent, actor } => {
+            Operation::Attach { intent, actor,filters } => {
                 let Intent::CreatePage {
                     path: entry,
                     name,
@@ -682,7 +697,7 @@ impl Project {
                 match actor {
                     Some(actor) => hug_author::attach_with_actor(&files, intent, actor),
                     None => hug_author::attach_page(&files, intent),
-                }
+                }.and_then(|p|super::filters::apply(&files,intent,actor.as_ref(),p,filters))
             }
         }
         .map_err(|e| e.join(" "))?;

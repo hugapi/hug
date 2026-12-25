@@ -294,3 +294,50 @@ CPython 3.12.16, Linux x86-64, Chromium for installed browser tests.
 | --- | --- |
 | hug `fbf18fb8` | `6fe06a48b042f36b79c3a204a20395ca1359636a08c9ca96a44a38d6b26f692d` |
 | hug designer | `69163206dbdde8bdb66ac946870fcb605417391f4d20cb2e5e9ba63390d758ea` |
+
+## Lowercase name, keyboard and application checks
+
+- The [component exercises](docs/components.md) and paired saved clipboard
+  ran on hug `9716e626`. The Linux pair passed 121 Rust and 201 installed
+  tests. The later [behavior review](docs/checks.md) passed targeted checks
+  in Chromium, Firefox and WebKit. See [native editor trials](docs/jump.md)
+  and [upgrade limitations](tools/README.md).
+- The [three-path board comparison](research/trials/equivalent.md) records
+  18 scripted assembly runs and 18 maintenance runs. The times include
+  verification. Human implementation time remains unknown.
+- The lowercase editor build on hug `b069a986` passed 125 Rust and 208
+  installed checks on Linux x86-64 with CPython 3.12.16. These include the
+  editor header and tab, an unbranded live app and preview, activation of
+  the 100th section from a keyboard, new editor settings, private history
+  and recovery. This build predates the lowercase CLI diagnostic. Desktop
+  handoff used test executables. The Chromium accessibility scan reported
+  zero violations at 320 and 1440 pixels for the shipping form.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| hug `b069a986` | `4ec6ed7ea6085e46ec0b6ac9e0caec8e239aad673143ffc5922feb8ff63890b0` |
+| hug designer | `701dce119ad5516eb4e13c0ed360838fcde9fb1f84b330586b469c3906b00427` |
+
+## Protocol 16 and the paired CLI
+
+On Linux x86-64, CPython 3.12.16, the pair below passed 125 native editor
+tests and 215 installed checks including Chromium. Rust formatting and
+Clippy, Ruff, Prettier and ESLint passed. The [visitor filters](docs/filters.md)
+checks cover keyboard creation, attaching and updating a page, explicit
+removal, changed providers, paired links, undo and redo. A saved receipt
+created with the earlier environment setting could be reopened using the
+new setting, undone and restored byte for byte. A clean installation of
+hug alone gave the lowercase optional-editor message.
+
+The [PNG trials](research/acceptance/png-picker.md) include a separate
+three-engine run on the preceding editor build. After the file picker
+mapping was added, two repair tests detected a missing field list during
+recovery. The final build below skips that optional lookup when no list
+exists. Both repairs and the file input retest passed before the full
+suite. A large section test now waits for the selected page before
+typing a layer query.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| hug `659740ae` | `5c491f3af57414ffbc924875eccab70a636b12f6b2869b4672b4e0fcf07979c5` |
+| hug designer | `05d7d7ec5b9cefb4e80a594f2a1ae925ae668aa9c5d9ba9e5c23c742d3582aad` |

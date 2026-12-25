@@ -28,7 +28,9 @@ export function suggestPage({
   search.type = "search";
   search.setAttribute("aria-label", "Find functions");
   search.placeholder = "Search functions";
-  const candidates = catalog.filter((t) => !/[\\/]/.test(t.file));
+  const candidates = catalog.filter(
+    (t) => !t.standalone_only && !/[\\/]/.test(t.file),
+  );
   const list = el("div", "proposal-list");
   const selected = new Map();
   const status = el("p", "note");

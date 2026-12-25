@@ -491,6 +491,68 @@ class Editor(Project):
         expect(p.locator("#run")).to_have_text("Run locally")
         expect(p.locator("#status")).to_have_text("Stopped")
 
+    def test_standalone_file_is_inert_and_excluded_from_composition(self):
+        content = b"""from typing import Annotated
+import hug
+raise RuntimeError("inspection must not import")
+
+def convert(png: Annotated[bytes, hug.File(max_bytes=24000, accept="image/png")], size: int=40):
+    return len(png)
+"""
+        self.source.write_bytes(content)
+        self.start(".")
+        p = self.page
+        expect(p.locator("#function")).to_have_text("convert")
+        expect(p.locator("#properties")).to_contain_text("24000 bytes")
+        expect(p.locator("#properties")).to_contain_text("image/png")
+        picker = self.preview.locator('input[type="file"]')
+        expect(picker).to_be_disabled()
+        self.assertIsNone(picker.get_attribute("name"))
+        p.locator('#tree [data-key="size"]').press("Enter")
+        self.preview.locator('[data-key="png"]').click()
+        expect(p.locator('#tree [data-key="png"]')).to_have_attribute(
+            "aria-current", "true"
+        )
+        p.locator("#try").click()
+        size = self.preview.locator('[name="size"]')
+        expect(size).to_be_focused()
+        p.get_by_role("combobox", name="Preview state").select_option("invalid")
+        expect(picker).to_have_attribute("aria-invalid", "true")
+        expect(size).not_to_have_attribute("aria-invalid", "true")
+        expect(picker).to_be_disabled()
+        p.locator("#design").click()
+        p.locator("#new").click()
+        p.get_by_role("button", name="Create draft").click()
+        p.get_by_label("Search components").fill("convert")
+        expect(p.locator("#palette-list")).to_contain_text("No matching components.")
+        self.assertEqual(self.source.read_bytes(), content)
+
+    def test_create_filtered_reader_by_keyboard(self):
+        from test_table_runtime import LIBRARY
+
+        self.source.write_bytes(LIBRARY)
+        self.start(".")
+        p = self.page
+        expect(p.locator("#function")).to_have_text("books")
+        p.locator("#new").click()
+        create = p.get_by_role("button", name="Create draft")
+        expect(create).to_be_enabled()
+        create.press("Enter")
+        p.get_by_label("Search components").fill("books")
+        p.get_by_role("button", name="Add table · books in file.py").press("Enter")
+        p.get_by_label("Public columns").fill("title")
+        p.get_by_role("button", name="Add table", exact=True).press("Enter")
+        choice = p.get_by_role("checkbox", name="category")
+        expect(choice).not_to_be_checked()
+        choice.press("Space")
+        self.review()
+        expect(p.locator("#body pre")).to_contain_text("filters=")
+        expect(p.get_by_role("dialog")).to_contain_text("Visitors")
+        self.assertFalse((self.project / "app.py").exists())
+        p.get_by_role("checkbox", name="I reviewed").check()
+        self.save()
+        self.assertIn(b"filters=", (self.project / "app.py").read_bytes())
+
     def copy_board_row(self):
         actions = BOARD.split(b"@hug.page")[0]
         self.source.write_bytes(actions)
@@ -530,6 +592,12 @@ class Editor(Project):
             layer(f"0.{index}.1").click()
             expect(p.locator("#properties")).to_contain_text(f"recent_posts_{index}")
             expect(p.locator("#properties")).to_contain_text(binding + ".success")
+        p.locator("#filter").fill("recent_posts_2")
+        expect(p.locator("#tree button")).to_have_count(1)
+        expect(layer("0.2.1")).to_contain_text("recent_posts_2")
+        layer("0.2.1").press("Enter")
+        p.locator("#checks").click()
+        expect(p.get_by_role("dialog")).to_contain_text("recent_posts_2")
         self.assertFalse((self.project / "board.sqlite3").exists())
 
     def test_draft_clipboard_remaps_internal_events_and_moves_between_groups(self):
@@ -1562,6 +1630,42 @@ def home():
         self.assertEqual(self.source.read_bytes(), source)
         p.keyboard.press("Escape")
         self.assertFalse((self.project / "board.sqlite3").exists())
+        self.assertEqual(self.source.read_bytes(), source)
+
+    def test_search_and_page_through_a_large_reusable_library(self):
+        helpers = "".join(
+            f'def desk_{n:03}(): return hug.text("Desk {n}")\n' for n in range(1, 101)
+        )
+        source = (
+            "import hug\n"
+            + helpers
+            + '@hug.page("/")\ndef home(): return hug.column(hug.heading("Library"),hug.heading("Hours",level=2))\n'
+        ).encode()
+        self.source.write_bytes(source)
+        self.start(".")
+        p = self.page
+        p.get_by_label("Search files and functions").fill("home")
+        p.get_by_role("dialog").get_by_role("button", name="home").click()
+        expect(p.locator("#function")).to_have_text("home")
+        expect(self.preview.locator("h2")).to_have_text("Hours")
+        p.set_viewport_size({"width": 320, "height": 780})
+        p.locator("#filter").fill("heading")
+        expect(p.locator("#tree button")).to_have_count(2)
+        p.locator("#filter").press("Tab")
+        expect(p.locator('#tree [data-key="0.0"]')).to_be_focused()
+        p.keyboard.press("ArrowDown")
+        expect(p.locator('#tree [data-key="0.1"]')).to_be_focused()
+        p.keyboard.press("ArrowUp")
+        expect(p.locator('#tree [data-key="0.0"]')).to_be_focused()
+        expect(p.locator("#palette-list .component")).to_have_count(8)
+        p.get_by_role("button", name="Next components").press("Enter")
+        expect(p.get_by_role("button", name="Add section · desk_009")).to_be_focused()
+        p.get_by_role("button", name="Previous components").click()
+        expect(p.get_by_role("button", name="Add section · desk_001")).to_be_focused()
+        p.locator("#palette-filter").fill("desk_100")
+        expect(p.locator("#palette-list .component")).to_have_count(1)
+        p.get_by_role("button", name="Add section · desk_100").press("Enter")
+        expect(p.get_by_label("Section function")).to_have_value("desk_100")
         self.assertEqual(self.source.read_bytes(), source)
 
     def test_extract_copy_and_restore_a_display_group(self):

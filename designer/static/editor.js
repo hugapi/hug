@@ -8,6 +8,7 @@ import {
 import { clearExample, illustrate } from "./examples.js";
 import { suggestPage } from "./suggest.js";
 import { inspectPreview } from "./checks.js";
+import { tableFilters, planDraft } from "./filters.js";
 import { tableOptions } from "./table.js";
 import { formSuccess } from "./success.js";
 import { startFunction } from "./functions.js";
@@ -87,12 +88,16 @@ function send(mode, data) {
       mode,
       digest: data.digest,
       acknowledged: data.acknowledged,
-      operation: { kind: "attach", intent: data.overrides, actor: model.actor },
+      operation: {
+        kind: "attach",
+        ...planDraft(data.overrides),
+        actor: model.actor,
+      },
     });
   if (model.create)
     return api("create", {
       mode,
-      intent: data.overrides,
+      ...planDraft(data.overrides),
       actor: model.actor,
       digest: data.digest,
       acknowledged: data.acknowledged,
@@ -393,7 +398,16 @@ function outline() {
   list.replaceChildren();
   let dragging;
   function add(key, text, kind) {
-    if (query && !(text + " " + key + " " + kind).toLowerCase().includes(query))
+    const entry = tree?.get(key);
+    const placement = entry?.node.properties.key?.value;
+    if (placement && placement !== text) text += " · " + placement;
+    if (
+      query &&
+      ![text, key, kind, entry?.node.binding]
+        .join(" ")
+        .toLowerCase()
+        .includes(query)
+    )
       return;
     const b = button(
       "",
@@ -406,7 +420,6 @@ function outline() {
     labelRow(b, key, text);
     formRows?.buttons.set(key, b);
     b.setAttribute("aria-current", String(selection === key));
-    const entry = tree?.get(key);
     const saved =
       entry && !model.shared && !editing && (!model.readonly || model.actor);
     if (entry) {
@@ -522,8 +535,8 @@ function outline() {
         const other =
           delta < 0 ? b.previousElementSibling : b.nextElementSibling;
         if (other) {
-          other.focus();
           choose(other.dataset.key);
+          selectedRow()?.focus();
         }
       }
     };
@@ -604,7 +617,7 @@ function displayChoice(panel, prop, title, choices) {
   }
   const reset = button("", () => set(""));
   reset.dataset.prop = prop;
-  reset.title = "Restore " + title.toLowerCase() + " from Hug";
+  reset.title = "Restore " + title.toLowerCase() + " from hug";
   reset.setAttribute("aria-label", reset.title);
   control.onchange = () => set(control.value);
   header.append(label, reset);
@@ -651,7 +664,7 @@ function property(block, prop, title, placeholder) {
     $(input.id).focus();
   });
   reset.dataset.prop = prop;
-  reset.title = "Restore " + title.toLowerCase() + " from Hug";
+  reset.title = "Restore " + title.toLowerCase() + " from hug";
   reset.setAttribute("aria-label", reset.title);
   input.oninput = () =>
     edit((next) => set(next, input.value), key + "." + prop);
@@ -737,6 +750,7 @@ function inspector() {
       extract: () => extractSection(pageActions()),
       changeKey: () => componentKey(pageActions()),
       changeTable: () => tableOptions(pageActions()),
+      changeFilters: () => tableFilters(pageActions()),
       changeSuccess: () => formSuccess(pageActions()),
       followSection,
       editSection: (section, placement) =>
@@ -838,6 +852,16 @@ function inspector() {
       row("Required", f.required ? "Yes" : "No"),
     );
     if (f.default !== null) binding.append(row("Default", f.default));
+    if (f.file)
+      binding.append(
+        row("Limit", f.file.max_bytes + " bytes"),
+        row("Picker hint", f.file.accept ?? "Any file type"),
+        el(
+          "p",
+          "note",
+          "File selection is disabled in previews. Run the standalone form to choose a file. Submitting sends the file and its name to the local server. Check the contents in Python.",
+        ),
+      );
     const reason = el("div", "origin");
     reason.append(
       icon("info", 15),
@@ -996,7 +1020,7 @@ function highlight(reveal) {
   frame.tabIndex = trying ? 0 : -1;
   d.body.classList.toggle("editing", !trying);
   for (const input of d.querySelectorAll("input,textarea,select"))
-    input.tabIndex = trying ? 0 : -1;
+    input.tabIndex = trying && !input.disabled ? 0 : -1;
   if (trying) return;
   const node = Array.from(d.querySelectorAll("[data-key]")).find(
     (n) => n.dataset.key === selection,
@@ -1084,9 +1108,14 @@ function display(nextHtml) {
     } else {
       d.querySelector("header").dataset.key = "@form";
       d.querySelector(".result").dataset.key = "@result";
+      // Standalone previews support one disabled, deliberately unnamed file
+      // input. Map its layer without including it in the value cache below.
+      const upload = model.fields?.find((item) => item.file);
       for (const node of fields.children) {
         const input = node.querySelector("[name]");
         if (input) node.dataset.key = input.name;
+        else if (upload && node.querySelector('input[type="file"]:disabled'))
+          node.dataset.key = upload.name;
         else if (node.tagName === "BUTTON") node.dataset.key = "@button";
       }
       for (const input of fields.querySelectorAll("[name]")) {
@@ -1130,7 +1159,9 @@ function mode(value) {
   $("design").setAttribute("aria-pressed", String(!value));
   highlight(false);
   if (value)
-    frame.contentDocument?.querySelector("input,textarea,select")?.focus();
+    frame.contentDocument
+      ?.querySelector("input:enabled,textarea:enabled,select:enabled")
+      ?.focus();
   else $("design").focus();
 }
 $("design").onclick = () => mode(false);
@@ -1467,7 +1498,7 @@ async function review() {
   if ((!dirty() && !model?.repair) || saving) return;
   group = null;
   const data = payload();
-  dialog("Review changes", el("p", "", "Checking with Hug…"));
+  dialog("Review changes", el("p", "", "Checking with hug…"));
   try {
     const result = await send("review", data);
     const { diff, digest } = result;

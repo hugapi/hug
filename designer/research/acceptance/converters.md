@@ -132,11 +132,11 @@ function's interface.
   a GET without replaying the rejected submission. The rejection
   page includes neither the pasted text nor a form token.
 - **Data handling.** A pasted PNG returns in full on success and field
-  errors. The [picker study](../../../research/authoring/png-picker.md)
-  proposes an explicit application-owned opt-in, delayed reading and a
-  check on the complete encoded form. These remain proposals. Keep
-  visual previews inert. A TOML change should never authorize reading
-  a file.
+  errors. For a local icon, the [standalone file picker](png-picker.md)
+  keeps the selected file out of the response. Its Python adapter
+  receives bytes. The [earlier picker study](../../../research/authoring/png-picker.md)
+  explored a base64 control. A TOML change alone cannot enable file
+  reading.
 - **Expected errors.** Both adapters translate only known conversion
   failures into [field feedback](../../../docs/input-errors.md). Calling
   the original functions directly still exposes their original error

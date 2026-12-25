@@ -87,7 +87,9 @@ the callable's input contract.
 The sample output stays in the editor tab. The Python function returns
 the text shown at runtime. On this build the editor rejects invented
 `control = "file"` and `result = "image"` properties. This workflow has
-no upload control or pixel preview.
+no upload control or pixel preview. For a file you select explicitly,
+use the separate [standalone PNG picker](png-picker.md).
+
 The spreadsheet wrapper translates a known CSV error into [field
 feedback](../../../docs/input-errors.md) with HTTP 400. The plain
 `convert_csv` form still returns HTTP 500 for malformed quotes.

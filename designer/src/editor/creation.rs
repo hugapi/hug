@@ -1,4 +1,4 @@
-//! Create a new module only from Hug's pure, typed proposal. No project
+//! Create a new module only from hug's pure, typed proposal. No project
 //! content supplied by the client is interpreted as Python or a disk path.
 use crate::{
     editor::{self, Project},
@@ -30,15 +30,17 @@ const REVIEW: &str = "Review the exact file and acknowledge its imports and acce
 #[serde(untagged, deny_unknown_fields)]
 pub(super) enum Draft {
     Public(Intent),
-    Guarded {
+    Configured {
         intent: Intent,
-        actor: hug_author::Target,
+        actor: Option<hug_author::Target>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        filters: Vec<super::filters::Selection>,
     },
 }
 impl Draft {
     fn page(&self) -> &Intent {
         match self {
-            Self::Public(intent) | Self::Guarded { intent, .. } => intent,
+            Self::Public(intent) | Self::Configured { intent, .. } => intent,
         }
     }
 }
@@ -208,7 +210,10 @@ impl Project {
     ) -> Result<(Workspace, Vec<Dependency>), String> {
         let mut names = BTreeSet::new();
         sources(root, &mut names);
-        if let Draft::Guarded { actor, .. } = draft {
+        if let Draft::Configured {
+            actor: Some(actor), ..
+        } = draft
+        {
             names.insert((actor.path.clone(), actor.name.clone()));
         }
         self.inputs(names)
@@ -291,7 +296,19 @@ impl Project {
             }
         }
         let proposal = match intent {
-            Draft::Guarded { intent, actor } => hug_author::plan_with_actor(&inputs, intent, actor),
+            Draft::Configured {
+                intent,
+                actor,
+                filters,
+            } => {
+                let initial = match actor {
+                    Some(actor) => hug_author::plan_with_actor(&inputs, intent, actor),
+                    None => hug_author::plan(&inputs, intent),
+                };
+                initial.and_then(|p| {
+                    super::filters::apply(&inputs, intent, actor.as_ref(), p, filters)
+                })
+            }
             Draft::Public(intent) => hug_author::plan(&inputs, intent),
         }
         .map_err(|errors| errors.join(" "))?;

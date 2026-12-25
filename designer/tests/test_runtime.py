@@ -130,7 +130,7 @@ def api(url, op, *, status=200, **payload):
 
 class Project(unittest.TestCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory(prefix="gui builder ")
+        directory = tempfile.TemporaryDirectory(prefix="hug designer ")
         self.addCleanup(directory.cleanup)
         self.project = Path(directory.name)
         self.source = self.project / "file.py"
@@ -399,7 +399,7 @@ class Designer(Project):
         self.save()
         if RUNTIME != sys.executable:
             missing = self.hug("design", NAME, "--no-open", python=RUNTIME, status=2)
-            self.assertIn("is optional. Install it separately", missing)
+            self.assertIn("hug designer is optional. Install it separately", missing)
             self.assertIn("hug_designer", missing)
         self.assertEqual(
             self.inspect()["presentation"]["button"],

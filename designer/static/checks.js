@@ -20,10 +20,13 @@ function collect(doc, tree, fields) {
         );
       if (node.kind === "form" || node.kind === "table") {
         const isForm = node.kind === "form";
+        const placement = property(node, "key");
+        const name =
+          placement && title !== placement ? title + " · " + placement : title;
         add(
           order,
           key,
-          (isForm ? "Form · " : "Table · ") + title,
+          (isForm ? "Form · " : "Table · ") + name,
           (isForm ? "Inputs" : "Columns") +
             " · " +
             (node.fields.join(", ") || "None shown"),
@@ -33,6 +36,7 @@ function collect(doc, tree, fields) {
         const link = property(node, "refresh_on");
         const invalidation = property(node, "invalidate_on");
         const poll = property(node, "refresh_every");
+        const filters = property(node, "filters");
         if (isForm)
           add(
             effects,
@@ -48,8 +52,9 @@ function collect(doc, tree, fields) {
           add(
             effects,
             key,
-            "Read · " + title,
+            "Read · " + name,
             [
+              filters ? "Visitor filters · " + filters + "." : "",
               link ? "Refresh after " + link + "." : "",
               invalidation ? "Mark stale after " + invalidation + "." : "",
               "Page size " + (property(node, "page_size") ?? 20) + ".",

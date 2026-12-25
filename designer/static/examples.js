@@ -92,8 +92,13 @@ function drawExample(d, target, scenario, page, offset, selection) {
   else if (result) result.after(block);
   else target.append(block);
   if (scenario === "invalid") {
+    const selectedFile = [
+      ...target.querySelectorAll('input[type="file"]'),
+    ].find((file) => file.closest("[data-key]")?.dataset.key === selection);
     invalid =
-      [...inputs].find((input) => input.name === selection) ?? inputs[0];
+      selectedFile ??
+      [...inputs].find((input) => input.name === selection) ??
+      inputs[0];
     if (invalid) {
       const text = invalid.labels?.[0]?.textContent.trim();
       if (text) message.textContent = "Check " + text + " and try again.";

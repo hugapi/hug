@@ -68,6 +68,7 @@ export function inspectPage({
   extract,
   changeKey,
   changeTable,
+  changeFilters,
   changeSuccess,
   followSection,
   editSection,
@@ -497,16 +498,20 @@ export function inspectPage({
       page_size: "Rows per page",
       refresh_every: "Refresh every (s)",
       refresh_on: "Refresh on",
+      filters: "Visitor filters",
       invalidate_on: "Mark stale on",
     };
     for (const [prop, label] of Object.entries(labels)) {
       if (properties[prop]) details.append(row(label, get(node, prop)));
     }
     if (!model.shared && !editing && (!model.readonly || model.actor)) {
-      if (!pending && !model.site_repair && node.fields.length && node.target) {
-        if (!form)
-          details.append(button("Table options", changeTable, "secondary"));
-        else {
+      if (!pending && !model.site_repair && node.target) {
+        if (!form) {
+          if (node.fields.length)
+            details.append(button("Table options", changeTable, "secondary"));
+          if (model.available_filters?.[selection]?.length)
+            details.append(button("Table filters", changeFilters, "secondary"));
+        } else {
           const inputs = model.success_inputs?.[selection] ?? [];
           const existing = [
             ...(get(node, "clear_on_success")?.split(", ") ?? []),

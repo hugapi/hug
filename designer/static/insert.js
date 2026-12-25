@@ -1,6 +1,7 @@
 // Placement and source are explicit. hug verifies all names, imports,
 // provider identity and the resulting layout before showing the diff.
 import { el, row, button } from "./controls.js";
+import { reader } from "./filters.js";
 import { makeComponent } from "./compose.js";
 function field(panel, label, options, value = "") {
   const group = el("label", "prop-heading", label);
@@ -296,7 +297,7 @@ export function insertComponent({
     "diff",
   );
   const local = catalog.filter(
-    (t) => !t.surfaces.length && !/[\\/]/.test(t.file),
+    (t) => !t.standalone_only && !t.surfaces.length && !/[\\/]/.test(t.file),
   );
   const forms = [...tree.values()]
     .map((entry) => entry.node)
@@ -394,11 +395,7 @@ export function insertComponent({
           ? { kind: type, text: text.value, level: Number(level.value) }
           : { kind: type, text: text.value };
     } else {
-      const functions = local.filter(
-        (f) =>
-          type === "form" ||
-          f.fields.every((k) => ["cursor", "limit"].includes(k)),
-      );
+      const functions = local.filter((f) => type === "form" || reader(f));
       const target = field(
         details,
         type === "form" ? "Form action" : "Table reader",

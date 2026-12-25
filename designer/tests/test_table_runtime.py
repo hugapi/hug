@@ -53,7 +53,172 @@ MANUAL_PAGE = (
 )
 
 
+LIBRARY = b"""from typing import Literal
+import hug
+
+def books(*, category: Literal["all", "fiction", "history"] = "all"):
+    rows = [{"title": "Frankenstein", "kind": "fiction"}, {"title": "Histories", "kind": "history"}]
+    return [row for row in rows if category in ("all", row["kind"])]
+"""
+SHELVES = (
+    LIBRARY
+    + b"""
+@hug.page("/")
+def home():
+    return hug.column(
+        hug.table(books, key="left", columns=["title"]),
+        hug.table(books, key="right", columns=["title"], filters=["category"]),
+    )
+"""
+)
+FILTER = {"kind": "set_table_filters", "path": [0], "filters": ["category"]}
+
+
 class TableOptions(unittest.TestCase):
+    def test_visitor_filter_review_independent_links_and_removal(self):
+        with self.editor(SHELVES, False) as url:
+            before = self.files()
+            for bad in (["cursor"], ["_actor"], ["category", "category"], ["missing"]):
+                api(
+                    url,
+                    "manage",
+                    mode="review",
+                    status=409,
+                    **self.draft(url, FILTER | {"filters": bad}),
+                )
+            self.assertEqual(self.files(), before)
+            _, opened, review = self.save(url, FILTER)
+            self.assertIn("Visitors", str(review["review"]))
+            self.assertEqual(
+                opened["available_filters"]["0.0"],
+                [
+                    {
+                        "name": "category",
+                        "choices": ["all", "fiction", "history"],
+                        "selected": 0,
+                    }
+                ],
+            )
+            self.assertEqual(self.app.read_bytes().count(b"filters="), 2)
+            worker = Path(RUNTIME).with_name("hug" + SUFFIX)
+            with server(self.root, worker, "dev", "app.py", python=RUNTIME) as live:
+                body, _ = request(
+                    live, "/?filter.left.category=fiction&filter.right.category=history"
+                )
+                self.assertEqual(body.count("Frankenstein"), 1)
+                self.assertEqual(body.count("Histories"), 1)
+                self.assertLess(body.index("Frankenstein"), body.index("Histories"))
+            self.save(url, FILTER | {"filters": []})
+            self.assertEqual(self.app.read_bytes(), SHELVES)
+
+    def test_guarded_filters_bind_review_and_undo_to_provider(self):
+        operation = FILTER | {"path": [1, 1]}
+        tasks = b"from typing import Literal\n" + NOTES.replace(
+            b"*, _actor: str):",
+            b'*, _actor: str, category: Literal["all", "fiction"] = "all"):',
+        )
+        with self.editor() as url:
+            (self.root / "tasks.py").write_bytes(tasks)
+            draft = self.draft(url, operation)
+            review = api(url, "manage", mode="review", **draft)
+            self.assertIn("identify", str(review["review"]))
+            auth = self.root / "auth.py"
+            auth.write_bytes(AUTH + b"\n# new policy\n")
+            api(
+                url,
+                "manage",
+                mode="save",
+                **draft,
+                digest=review["digest"],
+                acknowledged=True,
+                status=409,
+            )
+            self.assertEqual(self.app.read_bytes(), GUARDED)
+            auth.write_bytes(AUTH)
+            saved, opened, _ = self.save(url, operation)
+            self.assertEqual(opened["actor"], dict(PROVIDER, line=LINE))
+            updated = self.app.read_bytes()
+            self.assertIn(b"refresh_on=editor.success", updated)
+            self.assertIn(b"filters=", updated)
+            for after in (GUARDED, updated):
+                token = saved["reverse"]
+                plan = api(url, "reverse", token=token)
+                saved = api(
+                    url,
+                    "reverse",
+                    token=token,
+                    digest=plan["digest"],
+                    acknowledged=True,
+                )
+                self.assertEqual(self.app.read_bytes(), after)
+            auth.write_bytes(AUTH + b"\n# new policy\n")
+            api(url, "reverse", token=saved["reverse"], status=409)
+            self.assertEqual(self.app.read_bytes(), updated)
+            self.assertFalse((self.root / "read").exists())
+
+    def test_filtered_creation_and_attach_match_review(self):
+        table = {
+            "kind": "table",
+            "target": {"path": "catalog.py", "name": "books"},
+            "columns": ["title"],
+            "page_size": 20,
+            "refresh_on": None,
+            "refresh_every": None,
+        }
+        intent = {
+            "kind": "create_page",
+            "path": "app.py",
+            "name": "library",
+            "route": "/books",
+            "root": {
+                "kind": "column",
+                "children": [{"kind": "heading", "text": "Books", "level": 1}, table],
+            },
+        }
+        (self.root / "catalog.py").write_bytes(LIBRARY)
+        chosen = {"path": [1], "names": ["category"]}
+        draft = {"intent": intent, "filters": [chosen]}
+        with server(
+            self.root, HUG, "design", ".", "--no-open", python=sys.executable
+        ) as url:
+            api(
+                url,
+                "create",
+                mode="review",
+                intent=intent,
+                filters=[chosen, chosen],
+                status=409,
+            )
+            review = api(url, "create", mode="review", **draft)
+            self.assertFalse(self.app.exists())
+            self.assertIn("filters=", review["diff"])
+            self.assertIn("Visitors", str(review["review"]))
+            api(
+                url,
+                "create",
+                mode="save",
+                intent=intent,
+                digest=review["digest"],
+                acknowledged=True,
+                status=409,
+            )
+            api(
+                url,
+                "create",
+                mode="save",
+                **draft,
+                digest=review["digest"],
+                acknowledged=True,
+            )
+            self.assertIn(b"filters=", self.app.read_bytes())
+        self.app.unlink()
+        with self.editor(
+            b'import hug\n@hug.page("/")\ndef home(): return hug.heading("Home")\n',
+            False,
+        ) as url:
+            self.save(url, {"kind": "attach", **draft})
+            self.assertIn(b"filters=", self.app.read_bytes())
+
     def setUp(self):
         self.root = Path(
             self.enterContext(tempfile.TemporaryDirectory(prefix="Table options "))

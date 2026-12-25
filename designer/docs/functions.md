@@ -80,3 +80,17 @@ the sibling TOML file.
 
 See the [installed checks](../tests/test_stub_runtime.py) and
 [browser exercises](../tests/test_signature_runtime.py).
+
+## Inspect a file input
+
+Open the [file example](../../docs/file-input.md) with
+`hug design file.py:count_lines`. Select **Document** to check the byte
+limit and file type hint from Python. You can change the label and help
+text in the companion file. The picker stays disabled in **Design** and
+**Preview**. Keyboard preview skips it. This function is available as a
+standalone form and stays out of the page component list.
+
+Use **Run locally** only after reviewing the code. Submitting a file
+sends its contents and filename to the local server. The function receives
+bytes and decides how to handle them. Check the contents even when the
+picker suggests the right type. After a correction, choose the file again.

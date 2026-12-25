@@ -9,6 +9,7 @@ use similar::TextDiff;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 mod creation;
+mod filters;
 mod management;
 pub(crate) use management::check_imports;
 mod rescan;
@@ -46,6 +47,8 @@ pub enum Action {
     },
     Create {
         intent: hug_author::Intent,
+        #[serde(default)]
+        filters: Vec<filters::Selection>,
         actor: Option<hug_author::Target>,
         mode: pages::Mode,
         digest: Option<String>,
@@ -154,6 +157,9 @@ struct Target {
     removed: std::sync::atomic::AtomicBool,
     retired_by_scan: bool,
     fields: Vec<String>,
+    filters: Vec<String>,
+    standalone_only: bool,
+    success_inputs: Vec<String>,
     surfaces: Vec<&'static str>,
     baseline: Arc<Mutex<Option<repair::Baseline>>>,
 }
@@ -166,6 +172,19 @@ impl From<Symbol> for Target {
             line: s.line,
             removed: std::sync::atomic::AtomicBool::new(false),
             retired_by_scan: false,
+            standalone_only: s.fields.iter().any(|f| f.has_file_hint()),
+            success_inputs: s
+                .fields
+                .iter()
+                .filter(|f| f.control.is_some())
+                .map(|f| f.name.clone())
+                .collect(),
+            filters: s
+                .fields
+                .iter()
+                .filter(|f| f.table_filter())
+                .map(|f| f.name.clone())
+                .collect(),
             fields: s.fields.into_iter().map(|f| f.name).collect(),
             surfaces: s.authored_surfaces,
             baseline: Arc::default(),
@@ -321,6 +340,7 @@ impl Project {
             } => return self.suggest_page(&path, &name, &route, &targets),
             Action::Create {
                 intent,
+                filters,
                 actor,
                 mode,
                 digest,
@@ -332,9 +352,14 @@ impl Project {
                 } else {
                     None
                 };
-                let draft = match actor {
-                    Some(actor) => creation::Draft::Guarded { intent, actor },
-                    None => creation::Draft::Public(intent),
+                let draft = if actor.is_some() || !filters.is_empty() {
+                    creation::Draft::Configured {
+                        intent,
+                        actor,
+                        filters,
+                    }
+                } else {
+                    creation::Draft::Public(intent)
                 };
                 return self.create(draft, mode, digest, acknowledged, remember);
             }

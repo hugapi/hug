@@ -1406,3 +1406,21 @@ fieldset input[type="checkbox"],
   font-size: 13px;
   line-height: 1.45;
 }
+.filter-choices {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 7px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.filter-choices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+.filter-choices input[type="checkbox"] {
+  width: auto;
+}

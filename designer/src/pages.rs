@@ -323,7 +323,12 @@ fn include_site(
 fn document(path: &Path, revision: &str, page: &PageLayout, readonly: Option<String>) -> Value {
     // Keep picker eligibility separate from the public page projection. A
     // parameter can describe a group rather than an individual form control.
-    fn choices(node: &hug_source::LayoutNode, key: &str, by_layer: &mut Value) {
+    fn choices(
+        node: &hug_source::LayoutNode,
+        key: &str,
+        by_layer: &mut Value,
+        filters: &mut Value,
+    ) {
         if node.kind == "form" {
             let inputs: Vec<_> = node
                 .fields
@@ -331,15 +336,22 @@ fn document(path: &Path, revision: &str, page: &PageLayout, readonly: Option<Str
                 .filter(|name| node.accepts_success_field(name))
                 .collect();
             by_layer[key] = json!(inputs);
+        } else if !node.available_filters().is_empty() {
+            filters[key] = json!(node
+                .available_filters()
+                .iter()
+                .map(|f| json!({"name":f.name,"choices":f.choices,"selected":f.default_choice}))
+                .collect::<Vec<_>>());
         }
         for (index, child) in node.children.iter().enumerate() {
-            choices(child, &format!("{key}.{index}"), by_layer);
+            choices(child, &format!("{key}.{index}"), by_layer, filters);
         }
     }
     let mut fields = json!({});
-    choices(&page.root, "0", &mut fields);
+    let mut filters = json!({});
+    choices(&page.root, "0", &mut fields, &mut filters);
     json!({
-        "success_inputs":fields,
+        "success_inputs":fields,"available_filters":filters,
         "revision":revision, "name":page.name, "line":page.line,
         "settings":path.file_name().unwrap_or_default().to_string_lossy(),
         "html": preview::page(page), "page":page, "readonly":readonly,

@@ -1,6 +1,7 @@
 // Use the framework's structured authoring intent for unsaved pages.
 // No Python tokens or snippets come from controls.
 import { $, el, row, button, icon } from "./controls.js";
+import { choices, reader } from "./filters.js";
 import { address } from "./layout.js";
 
 const descriptions = {
@@ -199,12 +200,16 @@ export function palette(catalog, insert, sections = null) {
   const list = $("palette-list");
   const search = $("palette-filter");
   search.value = "";
-  function draw() {
+  const pageSize = 8;
+  function draw(offset = 0, focus = false) {
+    let matches = 0;
     list.replaceChildren();
     const query = search.value.toLowerCase().trim();
     function add(kind, name, detail, fn) {
       if (!(name + " " + detail + " " + kind).toLowerCase().includes(query))
         return;
+      const position = matches++;
+      if (position < offset || position >= offset + pageSize) return;
       const b = button("", () => insert({ kind, fn }), "component", kind);
       const description = el("div");
       description.append(
@@ -223,12 +228,6 @@ export function palette(catalog, insert, sections = null) {
     }
     if (sections) {
       for (const s of sections) {
-        if (list.childElementCount >= 80) {
-          list.append(
-            el("p", "note", "Narrow the search to see more sections."),
-          );
-          break;
-        }
         add(
           "section",
           s.name,
@@ -240,23 +239,47 @@ export function palette(catalog, insert, sections = null) {
       for (const [name, detail] of Object.entries(descriptions))
         add(name, title(name), detail);
     const available = catalog.filter(
-      (f) => !f.surfaces.length && !/[\\/]/.test(f.file),
+      (f) => !f.standalone_only && !f.surfaces.length && !/[\\/]/.test(f.file),
     );
     for (const fn of available) {
-      if (list.childElementCount >= 80) {
-        list.append(
-          el("p", "note", "Narrow the search to see more functions."),
-        );
-        break;
-      }
       add("form", fn.name, fn.file + " · Form", fn);
-      if (fn.fields.every((k) => ["limit", "cursor"].includes(k)))
-        add("table", fn.name, fn.file + " · Table", fn);
+      if (reader(fn)) add("table", fn.name, fn.file + " · Table", fn);
     }
     if (!list.childElementCount)
       list.append(el("p", "note", "No matching components."));
+    if (matches > pageSize) {
+      const pager = el("div", "row");
+      const previous = button(
+        "Previous",
+        () => draw(offset - pageSize, true),
+        "secondary",
+      );
+      const next = button(
+        "Next",
+        () => draw(offset + pageSize, true),
+        "secondary",
+      );
+      previous.setAttribute("aria-label", "Previous components");
+      next.setAttribute("aria-label", "Next components");
+      previous.disabled = offset === 0;
+      next.disabled = offset + pageSize >= matches;
+      const range = el(
+        "p",
+        "note",
+        offset +
+          1 +
+          "–" +
+          Math.min(offset + pageSize, matches) +
+          " of " +
+          matches,
+      );
+      range.setAttribute("role", "status");
+      pager.append(previous, next);
+      list.append(range, pager);
+    }
+    if (focus) list.querySelector(".component")?.focus();
   }
-  search.oninput = draw;
+  search.oninput = () => draw();
   draw();
 }
 
@@ -382,7 +405,7 @@ export function properties({
     const fn = catalog.find(
       (f) => f.name === node.target.name && f.file === node.target.path,
     );
-    const fields = fn.fields;
+    const fields = fn.success_inputs ?? fn.fields;
     edit(
       "button",
       "Button caption",
@@ -392,7 +415,7 @@ export function properties({
     ).placeholder = "From " + node.target.name;
     basic.append(
       row("Binding", node.binding),
-      row("Inputs", fields.join(", ") || "None"),
+      row("Inputs", fn.fields.join(", ") || "None"),
     );
     if (fields.length) {
       const clear = el("fieldset");
@@ -426,6 +449,14 @@ export function properties({
     }
   }
   if (node.kind === "table") {
+    const fn = catalog.find(
+      (f) => f.name === node.target.name && f.file === node.target.path,
+    );
+    if (fn?.filters?.length)
+      choices(basic, fn.filters, node.filters ?? [], (names) => {
+        update("filters", names);
+        finish();
+      });
     edit("columns", "Public columns", node.columns.join(", "), null, (v) =>
       v.split(",").map((k) => k.trim()),
     );

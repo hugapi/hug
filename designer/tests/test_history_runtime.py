@@ -121,6 +121,56 @@ class Restart(Project):
         self.assertEqual(list(self.state.iterdir()), [])
         self.assertEqual(list(self.project.iterdir()), [self.source])
 
+    def test_filtered_page_round_trip_after_renaming_history_setting(self):
+        from test_table_runtime import LIBRARY
+
+        self.source.write_bytes(LIBRARY)
+        table = {
+            "kind": "table",
+            "target": {"path": "file.py", "name": "books"},
+            "columns": ["title"],
+            "page_size": 20,
+            "refresh_on": None,
+            "refresh_every": None,
+        }
+        draft = {
+            "intent": INTENT | {"root": table},
+            "filters": [{"path": [], "names": ["category"]}],
+        }
+        with self.designer() as url:
+            review = api(url, "create", mode="review", **draft)
+            api(
+                url,
+                "create",
+                mode="save",
+                **draft,
+                digest=review["digest"],
+                remember=True,
+                acknowledged=True,
+            )
+            original = self.page.read_bytes()
+            self.assertIn(b"filters=", original)
+        for removing in (True, False):
+            with (
+                patch.dict(
+                    os.environ,
+                    HUG_DESIGNER_HISTORY_DIR=str(self.state),
+                    GUIBUILDER_HISTORY_DIR=str(self.project),
+                ),
+                server(
+                    self.project, HUG, "design", ".", "--no-open", python=sys.executable
+                ) as url,
+            ):
+                info = api(url, "historyinfo")
+                self.assertEqual(info["removing"], removing)
+                target = info["target"]
+                review = api(url, "history", target=target)
+                self.assertIn("filters=", review["diff"])
+                api(url, "history", target=target, digest=review["digest"])
+                self.assertEqual(self.page.exists(), not removing)
+        self.assertEqual(self.page.read_bytes(), original)
+        self.assertEqual(self.source.read_bytes(), LIBRARY)
+
     def test_reopen_review_undo_reopen_redo_and_forget(self):
         with self.designer() as url:
             first = self.create(url, remember=True)

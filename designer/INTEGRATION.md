@@ -1,6 +1,6 @@
 # hug designer and hug
 
-[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/3607942c901bcebba9a34cf9982f876a60d33852/all) · [Evidence](IMPLEMENTATION_STATUS.md)
+[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/a9cc4c7ab94d257102ee6d500dcffa1dc2b784f2/all) · [Evidence](IMPLEMENTATION_STATUS.md)
 
 ## Agreed on 25 December 2026
 
@@ -144,3 +144,18 @@ original spelling so existing receipts and unfinished saves remain valid.
 The [editor](docs/jump.md) and [history](docs/history.md) options accept
 the earlier environment settings. The historical GuiBuilder project in the
 [research notes](research/lineage.md) keeps its original name.
+
+## Standalone files and visitor filters
+
+Pair the editor with hug `659740ae` and protocol 16. Earlier builds
+through protocol 15 lack the matching file transport. Discovery uses
+`StaticField::has_file_hint` even for invalid declarations. The component
+picker excludes file actions. The unnamed, disabled file picker has a
+selectable layer without joining the sample-value cache. File size and
+type guidance come from Python and remain read-only.
+
+Visitor filters are opt-in per placement. For a new module or an added
+page, overlay the proposal in memory and apply `set_table_filters` to
+the final child paths. Review the combined diff. Preserve these choices
+in optional history. A saved table uses the same planner and verified
+provider. See the [paired checks](IMPLEMENTATION_STATUS.md#protocol-16-and-the-paired-cli).

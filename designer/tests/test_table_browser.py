@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_actor_runtime import AUTH
 from test_layout_runtime import BOARD
 from test_runtime import HUG, server
-from test_table_runtime import CHANGED, GUARDED, NOTES
+from test_table_runtime import CHANGED, GUARDED, NOTES, SHELVES
 
 
 class SavedTable(unittest.TestCase):
@@ -58,6 +58,25 @@ class SavedTable(unittest.TestCase):
         self.seconds = self.panel.get_by_label("Refresh interval in seconds")
         self.review = self.panel.get_by_role("button", name="Review table", exact=True)
         return page
+
+    def test_add_filter_without_activating_the_reader(self):
+        p = self.start(SHELVES)
+        p.locator('#tree [data-key="0.0"]').press("Enter")
+        p.get_by_role("button", name="Table filters", exact=True).press("Enter")
+        check = self.panel.get_by_role("checkbox", name="category")
+        expect(check).to_be_focused()
+        expect(check).not_to_be_checked()
+        expect(self.panel).to_contain_text("fiction")
+        expect(self.panel).to_contain_text("bookmarks")
+        check.press("Space")
+        self.panel.get_by_role("button", name="Review filters").press("Enter")
+        expect(self.panel.locator("pre")).to_contain_text("filters=")
+        self.assertEqual(self.app.read_bytes(), SHELVES)
+        self.save()
+        self.assertEqual(self.app.read_bytes().count(b"filters="), 2)
+        expect(
+            p.frame_locator("#preview").locator("form, script, select:enabled")
+        ).to_have_count(0)
 
     def select(self, position="0.2"):
         self.page.locator(f'#tree [data-key="{position}"]').press("Enter")

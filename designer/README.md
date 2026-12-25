@@ -92,7 +92,8 @@ hug design board.py:home
 Select the form. Use [Success settings](docs/layout.md#reset-a-shared-kiosk-after-each-post)
 to choose which fields clear and where focus returns. Follow the link
 to the table. [Table options](docs/table.md) lets you reorder columns,
-change the page size and adjust automatic refresh. In **Preview**, choose **Sample rows** to
+change the page size and adjust automatic refresh. Use [Table filters](docs/filters.md) to
+let visitors choose a category. In **Preview**, choose **Sample rows** to
 check the column headings with fictional data. For two independent tables,
 try the [notebook exercise](docs/repeat.md). The layout is a sketch. It has no live rows,
 session or working submission. Choose **Edit layout** to change the
