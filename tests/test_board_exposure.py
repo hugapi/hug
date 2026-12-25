@@ -145,3 +145,30 @@ class BoardExposure(unittest.TestCase):
                 self.assertEqual(status, 500)
                 self.assertNotIn("Sunrise", html)
                 self.assertNotIn(EMAIL, html)
+
+    def test_split_page_checks_public_row_and_alias_without_loading_python(self):
+        model, page = self.source.split("@hug.page", 1)
+        self.script.write_text(model)
+        app = self.root / "app.py"
+        content = (
+            "import hug\nfrom board import create_post, recent_posts as feed\n@hug.page"
+            + page.replace("recent_posts,", "feed,")
+        )
+        app.write_text(content)
+        self.inspect_cli("check", "--strict", "--json", "app.py")
+        app.write_text(
+            content.replace(
+                'columns=["created", "text"]', 'columns=["created", "txet"]'
+            )
+        )
+        report = self.inspect_cli("check", "--strict", "--json", "app.py", status=1)
+        (error,) = json.loads(report)["diagnostics"]
+        self.assertEqual(error["code"], "HUG-TABLE-001")
+        self.assertEqual(error["related"]["line"], 2)
+        self.assertIn("recent_posts in board.py:", error["correction"])
+        self.assertNotIn("txet", report)
+
+        # Do not make a claim about an ambiguous or replaced target.
+        app.write_text(app.read_text() + "\nfeed = replacement\n")
+        self.inspect_cli("check", "--strict", "--json", "app.py")
+        self.assertFalse((self.root / "board.sqlite3").exists())

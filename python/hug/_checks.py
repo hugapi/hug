@@ -13,7 +13,8 @@ from ._templates import _TemplateDependencyError
 
 SCOPE = (
     "Runtime check of registered bindings. Import can execute code. "
-    "Hug does not invoke providers, page builders or handlers here. Access remains unknown."
+    "Hug does not invoke providers, page builders or handlers here. Access remains unknown. "
+    "Run hug check without --runtime to check source layouts."
 )
 
 

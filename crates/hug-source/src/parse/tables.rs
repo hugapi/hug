@@ -7,11 +7,24 @@ use ruff_python_ast::{
 };
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
-pub(super) type Columns<'a> = BTreeMap<&'a str, (TextRange, BTreeSet<String>)>;
+pub(super) type Columns<'a> = BTreeMap<&'a str, (TextRange, Rc<BTreeSet<String>>)>;
 
-// The return annotation describes the original function only. Do not guess
-// through a wrapper, a shadowed reference or an import from another module.
+pub(super) fn uses_hug(body: &[Stmt], names: &Names<'_>) -> bool {
+    names.unique("hug") && body.iter().any(|stmt| {
+        matches!(stmt, Stmt::Import(import) if import.names.iter().any(|a| a.name.as_str() == "hug" && a.asname.is_none()))
+    })
+}
+
+// Keep only the public names of a known sequence of records. All aliases
+// of the same reader share the same allocation.
+pub(super) fn row(hints: &Aliases<'_>, start: TextSize) -> Option<Rc<BTreeSet<String>>> {
+    let (ty, fields) = hints.outputs.get(&start)?;
+    (ty.starts_with("hug.Page[") || ty.starts_with("list["))
+        .then(|| Rc::new(fields.iter().map(|field| field.name.clone()).collect()))
+}
+
 pub(super) fn declared<'a>(
     body: &'a [Stmt],
     exports: &Exports<'_>,
@@ -20,40 +33,20 @@ pub(super) fn declared<'a>(
 ) -> Columns<'a> {
     let mut columns = Columns::new();
     let Some(names) = names else { return columns };
-    if hints.outputs.is_empty() || !names.unique("hug") {
-        return columns;
-    }
-    let imports_hug = body.iter().any(|stmt| {
-        let Stmt::Import(import) = stmt else {
-            return false;
-        };
-        import
-            .names
-            .iter()
-            .any(|a| a.name.as_str() == "hug" && a.asname.is_none())
-    });
-    if !imports_hug {
+    if hints.outputs.is_empty() || !uses_hug(body, names) {
         return columns;
     }
     for stmt in body {
         let Stmt::FunctionDef(f) = stmt else { continue };
-        let Some((ty, fields)) = hints.outputs.get(&f.start()) else {
-            continue;
-        };
         let name = f.name.as_str();
-        if (ty.starts_with("hug.Page[") || ty.starts_with("list["))
-            && f.decorator_list.is_empty()
+        if f.decorator_list.is_empty()
             && names.unique(name)
             && exports.includes(name)
             && exports.remains_function(name)
         {
-            columns.insert(
-                name,
-                (
-                    f.name.range(),
-                    fields.iter().map(|field| field.name.clone()).collect(),
-                ),
-            );
+            if let Some(fields) = row(hints, f.start()) {
+                columns.insert(name, (f.name.range(), fields));
+            }
         }
     }
     if !columns.is_empty() && !BindingChanges::stable(body, columns.keys().copied()) {
@@ -347,13 +340,24 @@ impl Tables<'_, '_> {
                     .and_then(|r| self.columns.get(r))
                     .filter(|(_, fields)| !fields.contains(name))
                 {
+                    let correction = reader
+                        .and_then(|r| self.checks.forms.get(r))
+                        .map(|(_, form)| {
+                            format!(
+                                "Choose a public field of the row declared by {}.",
+                                form.origin
+                            )
+                        })
+                        .unwrap_or_else(|| {
+                            "Choose a public field of the reader's declared row type.".to_owned()
+                        });
                     self.checks.report(
                         "HUG-TABLE-001",
                         "error",
                         column.range(),
                         Some(*origin),
                         "This column is absent from the reader's declared row.",
-                        "Choose a public field of the reader's declared row type.",
+                        correction,
                     );
                 }
             }

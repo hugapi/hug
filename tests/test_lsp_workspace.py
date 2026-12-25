@@ -293,3 +293,35 @@ class WorkspaceTests(unittest.TestCase):
             [p for p in seen if p[0] == self.app],
             [(self.app, 6, []), (self.app, 6, [UNRESOLVED])],
         )
+
+    def test_imported_table_tracks_unsaved_public_row_changes(self):
+        page = """import hug
+from actions import read as feed
+@hug.page("/")
+def home():
+    return hug.table(feed, columns=["text"])
+"""
+        reader = """from dataclasses import dataclass
+@dataclass
+class Post:
+    text: str
+    _token: str
+
+def read() -> list[Post]:
+    return []
+"""
+        renamed = reader.replace("text:", "message:")
+        self.session(
+            opened(self.app, 1, page),
+            opened(self.action, 1, reader),
+            changed(self.action, 2, renamed),
+            changed(self.action, 3, reader),
+        )
+        edits = [p["diagnostics"] for p in self.publications if p["uri"] == self.app]
+        self.assertEqual([len(e) for e in edits], [0, 0, 1, 0])
+        self.assertEqual(edits[2][0]["code"], "HUG-TABLE-001")
+        self.assertIn("read in actions.py:7", edits[2][0]["message"])
+        self.assertEqual(
+            edits[2][0]["relatedInformation"][0]["location"]["range"]["start"]["line"],
+            1,
+        )

@@ -809,8 +809,9 @@ fn analyze(
     if text.contains("clear_on_success")
         || text.contains("focus_on_success")
         || text.contains("filters")
+        || text.contains("columns")
     {
-        checks.forms = siblings::resolve(&mut checks, body, inputs);
+        checks.forms = siblings::resolve(&mut checks, body, inputs, &mut columns);
     }
     for stmt in body {
         checks.visit_stmt(stmt);
