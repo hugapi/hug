@@ -508,7 +508,48 @@ function syncOrigins() {
     ? !props
     : selection === "@form"
       ? !Object.keys(draft).length
-      : selection !== "@button" || (!draft.button && draft.button !== "");
+      : selection === "@result"
+        ? draft.wrap_result === undefined
+        : selection !== "@button" || (!draft.button && draft.button !== "");
+}
+function displayChoice(panel, prop, title, choices) {
+  const k = selection;
+  const fieldSetting = prop === "rows";
+  const selected = fieldSetting ? draft.fields?.[k]?.[prop] : draft[prop];
+  const entry = el("div");
+  const header = el("div", "prop-heading");
+  const label = el("label", "", title);
+  const control = el("select");
+  control.id = label.htmlFor = "prop-" + prop;
+  for (const [value, description] of choices)
+    control.add(new Option(description, String(value)));
+  control.value = String(selected ?? "");
+  function set(raw) {
+    edit((next) => {
+      if (fieldSetting) {
+        if (raw === "") {
+          if (next.fields?.[k]) {
+            delete next.fields[k].rows;
+            if (!Object.keys(next.fields[k]).length) delete next.fields[k];
+          }
+        } else {
+          next.fields ??= {};
+          if (!Object.hasOwn(next.fields, k)) next.fields[k] = {};
+          next.fields[k].rows = Number(raw);
+        }
+      } else if (raw === "") delete next.wrap_result;
+      else next.wrap_result = raw === "true";
+    });
+    $(control.id)?.focus();
+  }
+  const reset = button("", () => set(""));
+  reset.dataset.prop = prop;
+  reset.title = "Restore " + title.toLowerCase() + " from Hug";
+  reset.setAttribute("aria-label", reset.title);
+  control.onchange = () => set(control.value);
+  header.append(label, reset);
+  entry.append(header, control);
+  panel.append(entry);
 }
 function property(block, prop, title, placeholder) {
   const key = selection;
@@ -645,7 +686,12 @@ function inspector() {
   const info = block(),
     header = el("div", "selection"),
     summary = el("div");
-  const kind = f ? glyph(f) : k.slice(1);
+  const text = ["text", "nullable_text"].includes(f?.control);
+  const kind = f
+    ? text && draft.fields?.[k]?.rows
+      ? "textarea"
+      : glyph(f)
+    : k.slice(1);
   const types = {
     number: "Number input",
     text: "Text input",
@@ -667,6 +713,11 @@ function inspector() {
   if (f) {
     property(info, "label", "Label", "Field label");
     property(info, "hint", "Hint", "Add a helpful description");
+    if (text)
+      displayChoice(info, "rows", "Visible rows", [
+        ["", "Single line · default"],
+        ...Array.from({ length: 39 }, (_, i) => [i + 2, i + 2 + " rows"]),
+      ]);
     const layout = block(),
       position = order().indexOf(k);
     const actions = el("div", "row");
@@ -743,6 +794,11 @@ function inspector() {
       ),
     );
   } else {
+    displayChoice(info, "wrap_result", "Line wrapping", [
+      ["", "Wrap · default"],
+      [false, "Keep lines together"],
+      [true, "Always wrap"],
+    ]);
     const input = el("textarea");
     input.id = "sample";
     input.rows = 4;
@@ -786,6 +842,7 @@ function inspector() {
     edit((next) => {
       if (f && next.fields) delete next.fields[k];
       if (k === "@button") delete next.button;
+      if (k === "@result") delete next.wrap_result;
       if (k === "@form") for (const p of Object.keys(next)) delete next[p];
     });
     selectedRow()?.focus();
@@ -1420,7 +1477,13 @@ function repairPanel() {
   );
   const block = el("div", "block");
   block.append(
-    el("h3", "", "Match renamed fields"),
+    el(
+      "h3",
+      "",
+      Object.keys(stale).some((k) => fields.includes(k))
+        ? "Review changed fields"
+        : "Match renamed fields",
+    ),
     el(
       "p",
       "note",
@@ -1453,7 +1516,12 @@ function repairPanel() {
   for (const [name, properties] of Object.entries(stale)) {
     picker(
       name + " · " + properties.join(", "),
-      [...candidates.map((k) => [k, "Use " + k]), ["-", "Discard settings"]],
+      fields.includes(name)
+        ? [["-", "Remove incompatible row count"]]
+        : [
+            ...candidates.map((k) => [k, "Use " + k]),
+            ["-", "Discard settings"],
+          ],
       draft.fields?.[name] === null ? "-" : draft.fields?.[name],
       (next, value) => {
         next.fields ??= {};

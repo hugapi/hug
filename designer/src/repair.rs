@@ -162,7 +162,7 @@ impl Baseline {
         if let Some(captions) = self.overrides.get("fields") {
             for (name, options) in captions.as_object()? {
                 let keys = saved.entry(name.clone()).or_default();
-                for property in ["label", "hint"] {
+                for property in ["label", "hint", "rows"] {
                     if options.get(property).is_some() {
                         keys.push(property);
                     }
@@ -180,6 +180,15 @@ impl Baseline {
             .cloned()
             .collect::<Vec<_>>();
         saved.retain(|name, _| !current.contains(name));
+        // A previous public string may now be a choice or a number. Keep
+        // the label, hint and order. Offer removal of the height alone.
+        for field in &symbol.fields {
+            if !matches!(field.control, Some("text" | "nullable_text"))
+                && self.overrides["fields"][&field.name].get("rows").is_some()
+            {
+                saved.insert(field.name.clone(), vec!["rows"]);
+            }
+        }
         if saved.is_empty() && (self.order.is_none() || candidates.is_empty()) {
             return None;
         }
@@ -206,6 +215,24 @@ impl Baseline {
         let mut candidates: BTreeSet<_> = notice.candidates.iter().collect();
         let mut draft = self.overrides.clone();
         for (old, target) in &plan.fields {
+            if notice.fields.contains(old) {
+                if target.is_some() {
+                    return Err(CHOICES.into());
+                }
+                let fields = draft
+                    .get_mut("fields")
+                    .and_then(Value::as_object_mut)
+                    .ok_or(UNAVAILABLE)?;
+                let options = fields
+                    .get_mut(old)
+                    .and_then(Value::as_object_mut)
+                    .ok_or(UNAVAILABLE)?;
+                options.remove("rows").ok_or(UNAVAILABLE)?;
+                if options.is_empty() {
+                    fields.remove(old);
+                }
+                continue;
+            }
             if target.as_ref().is_some_and(|name| !candidates.remove(name)) {
                 return Err(COLLISION.into());
             }
@@ -223,7 +250,13 @@ impl Baseline {
             (Some(previous), Some(Order::Remap)) => {
                 draft["order"] = previous
                     .iter()
-                    .filter_map(|name| plan.fields.get(name).map_or(Some(name), Option::as_ref))
+                    .filter_map(|name| {
+                        if notice.fields.contains(name) {
+                            Some(name)
+                        } else {
+                            plan.fields.get(name).map_or(Some(name), Option::as_ref)
+                        }
+                    })
                     .cloned()
                     .map(Value::String)
                     .collect();
@@ -301,6 +334,37 @@ button = 'sibling-canary'
 
     fn plan(value: Value) -> Plan {
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn new_numeric_type_can_drop_only_rows_while_retaining_label_and_order() {
+        let initial = "[quote]\nwrap_result=false\norder=['other','item']\n[quote.fields.item]\nlabel='Details'\nrows=8\n";
+        let project = Project::new(initial);
+        let (symbol, old) = project.source("item: str, other: int");
+        let options =
+            hug_render::load_presentation(&symbol.path, "quote", &["item".into(), "other".into()])
+                .unwrap();
+        let baseline = Baseline::remember(&symbol, &old, &options).unwrap();
+        let (symbol, current) = project.source("item: int, other: int");
+        assert!(preview::candidate(&symbol, current.toml()).is_err());
+        let notice = baseline.notice(&symbol, &current).unwrap();
+        assert_eq!(notice.stale["item"], ["rows"]);
+        assert!(baseline
+            .apply(
+                &symbol,
+                &current,
+                &plan(json!({"fields":{"item":"other"},"order":"remap"}))
+            )
+            .is_err());
+        let (updated, _) = baseline
+            .apply(
+                &symbol,
+                &current,
+                &plan(json!({"fields":{"item":null},"order":"remap"})),
+            )
+            .unwrap();
+        assert_eq!(updated, initial.replace("rows=8\n", ""));
+        assert_eq!(project.settings(), initial);
     }
 
     #[test]

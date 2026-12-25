@@ -296,6 +296,10 @@ fn update(parent: &mut dyn TableLike, name: &str, data: &Json, depth: usize) -> 
         }
         let mut replacement = match value {
             Json::String(s) => Value::from(s.as_str()),
+            Json::Bool(wrap) if depth == 0 && key == "wrap_result" => Value::from(*wrap),
+            Json::Number(rows) if depth == 2 && key == "rows" => {
+                Value::from(rows.as_i64().ok_or(INVALID)?)
+            }
             Json::Array(values) => {
                 let mut array = Array::new();
                 for value in values {
@@ -317,7 +321,14 @@ fn update(parent: &mut dyn TableLike, name: &str, data: &Json, depth: usize) -> 
                     continue;
                 }
             }
-            if current.as_str().is_none() || current.as_str() != replacement.as_str() {
+            // Keep the original spelling and decoration of equal scalars.
+            let unchanged = match &replacement {
+                Value::String(v) => current.as_str() == Some(v.value().as_str()),
+                Value::Integer(v) => current.as_integer() == Some(*v.value()),
+                Value::Boolean(v) => current.as_bool() == Some(*v.value()),
+                _ => false,
+            };
+            if !unchanged {
                 *replacement.decor_mut() = current.decor().clone();
                 *current = replacement;
             }
@@ -577,6 +588,28 @@ mod tests {
             json!({})
         );
         assert_eq!(fs::read_to_string(source).unwrap(), SCRIPT);
+    }
+
+    #[test]
+    fn multiline_height_and_wrapping_retain_comments_and_number_format() {
+        let original = "[quote]\r\nwrap_result=false # align\r\n[quote.fields.text]\r\nrows=0x08 # roomy\r\n[other]\r\nbutton='Keep'\r\n";
+        let (_dir, source, _path) = project(Some(original));
+        let before = Snapshot::read(&source).unwrap();
+        let options = |wrap, rows| json!({"wrap_result":wrap,"fields":{"text":{"rows":rows}}});
+        assert_eq!(before.edit("quote", &options(false, 8)).unwrap(), original);
+        assert_eq!(
+            before.edit("quote", &options(true, 8)).unwrap(),
+            original.replace("false", "true")
+        );
+        assert_eq!(
+            before.edit("quote", &options(false, 15)).unwrap(),
+            original.replace("0x08", "15")
+        );
+        let reset = before.edit("quote", &json!({})).unwrap();
+        assert!(
+            reset.contains("# roomy") && reset.contains("# align") && reset.contains("[other]")
+        );
+        assert!(!reset.contains("rows="));
     }
 
     #[test]

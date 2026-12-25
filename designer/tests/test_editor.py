@@ -11,7 +11,7 @@ from playwright.sync_api import expect, sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_layout_runtime import BOARD, expected_board
 from test_repair_runtime import RENAMED, SAVED
-from test_runtime import HUG, NAME, TRIPWIRE, Project, server
+from test_runtime import EXAMPLES, HUG, NAME, TRIPWIRE, Project, server
 
 
 class Editor(Project):
@@ -64,6 +64,92 @@ class Editor(Project):
         self.page.get_by_role("button", name="Save changes").click()
         expect(self.page.get_by_role("dialog")).not_to_be_visible()
         expect(self.page.locator("#status")).to_have_text("Saved")
+
+    def test_spreadsheet_rows_and_result_wrapping_round_trip(self):
+        original = (EXAMPLES / "csv_tool/file.py").read_bytes()
+        self.source.write_bytes(original + b"\nraise RuntimeError('never import')\n")
+        settings = (
+            b"# spreadsheet\n[convert_csv.fields.text]\nhint = 'Paste rows' # keep\n"
+        )
+        self.settings.write_bytes(settings)
+        self.start("convert_csv")
+        p, frame = self.page, self.preview
+        p.locator('#tree [data-key="text"]').click()
+        rows = p.get_by_role("combobox", name="Visible rows")
+        expect(rows).to_have_value("")
+        rows.select_option("8")
+        area = frame.locator('textarea[name="text"]')
+        expect(area).to_have_attribute("rows", "8")
+        p.keyboard.press("Control+z")
+        expect(frame.locator('input[name="text"]')).to_have_count(1)
+        p.keyboard.press("Control+Shift+z")
+        expect(area).to_have_attribute("rows", "8")
+        p.locator('#tree [data-key="source"]').click()
+        expect(rows).to_have_count(0)
+        p.locator('#tree [data-key="@result"]').click()
+        lines = p.get_by_role("combobox", name="Line wrapping")
+        lines.select_option("false")
+        result = frame.locator("#hug-result")
+        expect(result).to_have_attribute("tabindex", "0")
+        expect(result).to_have_css("white-space", "pre")
+        p.locator("#sample").fill("001\tNorth\n002\tSouth")
+        expect(result).to_have_text("001\tNorth\n002\tSouth", use_inner_text=True)
+        self.review()
+        diff = p.locator("#body pre")
+        expect(diff).to_contain_text("wrap_result = false")
+        expect(diff).to_contain_text("rows = 8")
+        expect(diff).not_to_contain_text("South")
+        self.assertEqual(self.settings.read_bytes(), settings)
+        self.save()
+        saved = self.settings.read_text()
+        self.assertIn("hint = 'Paste rows' # keep", saved)
+        self.assertIn("# spreadsheet", saved)
+        self.assertNotIn("North", saved)
+        data = tomllib.loads(saved)["convert_csv"]
+        self.assertIs(data["wrap_result"], False)
+        self.assertEqual(data["fields"]["text"]["rows"], 8)
+        p.reload()
+        expect(area).to_have_attribute("rows", "8")
+        p.locator('#tree [data-key="@result"]').click()
+        expect(lines).to_have_value("false")
+        expect(p.locator("#sample")).to_have_value("")
+        p.locator("#reset").click()
+        expect(result).not_to_have_attribute("tabindex", "0")
+        p.locator('#tree [data-key="text"]').click()
+        p.locator('[data-prop="rows"]').click()
+        expect(rows).to_have_value("")
+        expect(p.locator("#prop-hint")).to_have_value("Paste rows")
+        self.review()
+        self.save()
+        self.assertEqual(
+            tomllib.loads(self.settings.read_text()), tomllib.loads(settings.decode())
+        )
+        self.assertEqual(
+            self.source.read_bytes(),
+            original + b"\nraise RuntimeError('never import')\n",
+        )
+
+    def test_remove_incompatible_height_alone_after_type_change(self):
+        original = b"def quote(item: str, other: int): pass\n"
+        self.source.write_bytes(original)
+        settings = b"[quote]\nwrap_result=false\norder=['other','item']\n[quote.fields.item]\nlabel='Details'\nrows=8\n"
+        self.settings.write_bytes(settings)
+        self.start("quote")
+        p = self.page
+        expect(self.preview.locator("textarea")).to_have_attribute("rows", "8")
+        changed = original.replace(b"item: str", b"item: int")
+        self.source.write_bytes(changed)
+        choice = p.get_by_role("combobox", name="item · rows")
+        expect(choice).to_have_value("")
+        choice.select_option(label="Remove incompatible row count")
+        p.get_by_role("combobox", name="Saved order").select_option("remap")
+        self.review()
+        expect(p.locator("#body pre")).to_contain_text("-rows=8")
+        expect(self.preview.locator("textarea")).to_have_count(0)
+        self.assertEqual(self.settings.read_bytes(), settings)
+        self.save()
+        self.assertEqual(self.settings.read_bytes(), settings.replace(b"rows=8\n", b""))
+        self.assertEqual(self.source.read_bytes(), changed)
 
     def test_keyboard_review_and_restore(self):
         self.start()

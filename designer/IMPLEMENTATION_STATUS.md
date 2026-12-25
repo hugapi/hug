@@ -188,3 +188,28 @@ remain necessary.
 | --- | --- |
 | Hug | `f3c657628dc3b017903d16494614fe9654616f30af82b334c2996006b4a4fad6` |
 | GuiBuilder | `320bf79e2d0df9e167f5a3bd99811683f1b537c7d5168f8423e88fa388490943` |
+
+## Function and page creation, spreadsheet input and result wrapping
+
+On Linux x86-64, CPython 3.12.16, Hug `ebbfefe2` with the editor below
+passed 102 Rust tests, strict Clippy and 154 installed tests. The
+[print studio](research/acceptance/paired.md) adds five acceptance cases.
+The first paired browser test exposed a missing editor action after redo.
+The fixed implementation and the seven signature checks passed on
+Chromium, Firefox and WebKit. Two additional
+[spreadsheet checks](tests/test_editor.py) passed separately on each
+engine. These include reset, comments and removing only an incompatible
+row setting after a Python type change.
+
+The [function tutorial](docs/functions.md) and [text tutorial](docs/text.md)
+cover the new controls. In Chromium, automated axe checks of the input
+and result settings at 1440 CSS pixels and the narrow canvas at 375
+reported no violations. The spreadsheet preview used synthetic choices
+and displayed the first delimiter until the user selected another.
+The app default comes from Python. The heading used inferred title
+case even for acronyms. Both issues are with the Hug team.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| Hug | `165aa9c19796c5dc0573aa0113091e0a8d2e21ac946b7efa6eb82146fef524b9` |
+| GuiBuilder | `f6630cb0aaa6714b8896d43981ca54f18f7a0c43e758d414a0e73786e468d367` |

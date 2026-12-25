@@ -70,6 +70,9 @@ first layer, restore inferred properties, and review the diff. Saving
 removes these settings. A companion can hold other functions, so review
 the scope before deleting any file by hand.
 
+For multiline inputs, [try the CSV converter](docs/text.md). You can
+adjust the height of a text area and keep wide result lines together.
+
 ## Inspect the post board
 
 ```sh
