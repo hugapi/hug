@@ -49,6 +49,19 @@ Each table has its own cursor and success subscription. Copying a group
 can therefore show two views of the same rows. Check which form each
 view follows and review the extra reads, especially if polling is enabled.
 
-A [move](movement.md) keeps the assigned keys. Adding a second copy to a
-saved page where the first table has no key still requires an explicit
-edit to the original placement.
+A [move](movement.md) keeps the assigned keys. When copying a saved group,
+[review both placements](insert.md) in a single Python diff. Hug can
+spell out an existing default key without changing its value.
+
+## Keep a draft while checking another table
+
+With JavaScript enabled, paging one table or submitting its linked form
+leaves the other form's draft and table position intact.
+
+With scripts disabled, **open Older or Refresh in a new tab** while
+writing. The new tab requests the page without sending your draft. Return
+to the original tab to finish it. A same-tab link or submission loads a
+full page. It keeps the other table's cursor, but unsent text can disappear.
+If you navigated away by accident, try Back. In the
+[copied groups exercise](application-authoring.md), Back restored the text
+in Chromium and WebKit on Linux and left the field empty in Firefox.

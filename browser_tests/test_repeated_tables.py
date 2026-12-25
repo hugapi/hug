@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -48,6 +48,50 @@ class RepeatedTables(unittest.TestCase):
 
     def test_native_links_and_submission_keep_the_other_cursor(self):
         self.exercise(scripts=False)
+
+    def test_open_native_link_in_another_tab_before_finishing_draft(self):
+        context = self.browser.new_context(
+            java_script_enabled=False, extra_http_headers={"Authorization": "test a"}
+        )
+        requests = []
+        context.on(
+            "request", lambda req: requests.append((req.method, req.url, req.post_data))
+        )
+        page = context.new_page()
+        page.goto(self.url)
+        form = page.get_by_role("form", name="Save second")
+        draft = form.get_by_role("textbox")
+        draft.fill("Unsent draft")
+        first = page.locator(f'[data-hug-table="{FIRST}"]')
+        # Use the real link destination without depending on browser-specific
+        # shortcuts or whether the headless browser opens a foreground tab.
+        older = first.get_by_role("link", name="Older")
+        destination = urljoin(page.url, older.get_attribute("href"))
+        self.assertEqual(destination, f"{self.url}?cursor.{FIRST}=1")
+        other = context.new_page()
+        other.goto(destination)
+        expect(
+            other.locator(f'[data-hug-table="{FIRST}"]').get_by_role("cell")
+        ).to_have_text(["Ada task 1"])
+        expect(
+            other.get_by_role("form", name="Save second").get_by_role("textbox")
+        ).to_have_value("")
+        other.close()
+        self.assertEqual(
+            requests,
+            [("GET", self.url, None), ("GET", destination, None)],
+        )
+        expect(first.get_by_role("cell")).to_have_text(["Ada task 0"])
+        expect(draft).to_have_value("Unsent draft")
+        form.get_by_role("button").press("Enter")
+        expect(form.get_by_text("Saved.", exact=True)).to_be_visible()
+        self.assertEqual(
+            [method for method, _, _ in requests], ["GET", "GET", "POST", "GET"]
+        )
+        writes = [
+            line for line in self.calls.read_text().splitlines() if " save " in line
+        ]
+        self.assertEqual(writes, ["Ada save Unsent draft"])
 
     def exercise(self, scripts):
         page = self.browser.new_page(
