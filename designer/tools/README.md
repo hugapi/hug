@@ -14,10 +14,11 @@ python -IB designer/tools/check_install.py --build designer/wheelhouse
 ```
 
 The build uses the locked Cargo dependencies and may need network access
-to obtain crates. It remaps native source paths. Choose a fresh output
-directory. Omit `--build` to check an existing pair. The checker expects
-exactly one current Hug wheel and one current editor wheel for this
-interpreter. Use artifacts built from trusted source. A matching RECORD
+to obtain crates. Both native build hooks remap local source, Cargo and
+target paths, including when building the editor wheel separately from a
+full checkout. Choose a fresh output directory. Omit `--build` to check
+an existing pair. The checker expects exactly one current Hug wheel and
+one current editor wheel for this interpreter. Use artifacts built from trusted source. A matching RECORD
 can detect accidental corruption but cannot authenticate the builder.
 
 The checker verifies the wheel contents and metadata, including the two
@@ -25,10 +26,20 @@ launcher files, a native script and the MIT license. It checks the Mac
 architecture tag against the staged binary. It installs into two fresh
 virtual environments from local files with pip's indexes disabled. It
 saves a shipping design, reinstalls the editor, opens the same design and
-runs the [form](../docs/runtime.md), [page](../docs/layout.md) and
-[repair](../docs/repair.md) suites separately with a Hug-only worker.
-After removing GuiBuilder, it checks that the launcher module and executable
-are gone, the project bytes are unchanged and Hug still reads the button.
+runs [form](../docs/runtime.md) and [page](../docs/layout.md) checks first.
+It then runs each remaining backend suite in its own process. Each one has
+a separate Hug-only Python available for checking the saved application.
+
+Name a new backend suite `test_*_runtime.py` in [tests](../tests). The
+checker picks it up automatically. The browser-only
+`test_signature_runtime.py` is explicitly excluded and runs with
+`test_editor.py` in Chromium. Use the complete checkout for tests.
+The suggestions suite reads the [tool library fixture](../research/acceptance/library.py).
+The clean test environments contain neither test code nor Playwright.
+
+After removing GuiBuilder, the checker confirms that the launcher module
+and executable are gone, the project bytes are unchanged and Hug still
+reads the button.
 
 ## Compare two editor versions
 
@@ -48,8 +59,10 @@ reinstall supplies no evidence about upgrades between releases.
 
 The [workflow](../../.github/workflows/guibuilder.yml) has read-only
 repository permissions and no publication step. It tests CPython 3.12 on
-Linux, macOS and Windows. Linux also checks formatting, lint, Chromium,
-axe and a short [startup rehearsal](../benchmarks/startup.md). A green
-run on one architecture does not certify other architectures, Python
-versions or portable Linux compatibility. Retain the commit, platform
-and logged wheel hashes alongside each result.
+Linux, macOS and Windows. It checks [suite discovery and build
+flags](../tests/test_installer.py) on all three. Linux also checks
+formatting, lint, Chromium, axe, [editing](../benchmarks/browser.md)
+and [startup](../benchmarks/startup.md). A green run on one architecture
+does not certify other architectures, Python versions or portable Linux
+compatibility. Retain the commit, platform and logged wheel hashes
+alongside each result.

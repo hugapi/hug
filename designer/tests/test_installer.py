@@ -1,0 +1,75 @@
+"""Guard clean wheel builds and backend test discovery without compiling."""
+
+import os
+import runpy
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from setuptools import Distribution
+from setuptools_rust import build_rust
+
+DESIGNER = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(DESIGNER / "tools"))
+from check_install import runtime_suites, verify_source_paths
+
+
+class Installer(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(
+            self.enterContext(tempfile.TemporaryDirectory(prefix="Wheel check "))
+        )
+
+    def test_new_backend_suites_are_staged_separately(self):
+        first = ["test_runtime.py", "test_layout_runtime.py"]
+        more = ["test_actor_runtime.py", "test_future_runtime.py"]
+        for name in (
+            *more,
+            *first,
+            "test_signature_runtime.py",
+            "test_editor.py",
+            "test_trials.py",
+        ):
+            (self.root / name).touch()
+        self.assertEqual(
+            [file.name for file in runtime_suites(self.root)], first + more
+        )
+
+    def test_editor_build_remaps_paths_and_restores_custom_flags_on_failure(self):
+        with patch("setuptools.setup") as setup:
+            runpy.run_path(str(DESIGNER / "setup.py"))
+        builder = setup.call_args.kwargs["cmdclass"]["build_rust"](Distribution())
+        cargo = self.root / "cargo home"
+        target = self.root / "build target"
+        key = "CARGO_ENCODED_RUSTFLAGS"
+        flags = "-C\x1fcodegen-units=2"
+
+        def compile_editor(_extension):
+            args = os.environ[key].split("\x1f")
+            self.assertIn(f"--remap-path-prefix={DESIGNER.parent}=hug", args)
+            self.assertIn(f"--remap-path-prefix={cargo}=cargo", args)
+            self.assertIn(f"--remap-path-prefix={target}=target", args)
+            self.assertEqual(args[-2:], flags.split("\x1f"))
+            raise RuntimeError("build failed")
+
+        with (
+            patch.dict(
+                os.environ,
+                {key: flags, "CARGO_HOME": str(cargo), "CARGO_TARGET_DIR": str(target)},
+            ),
+            patch.object(build_rust, "run_for_extension", side_effect=compile_editor),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "build failed"):
+                builder.run_for_extension(None)
+            self.assertEqual(os.environ[key], flags)
+            for path in (DESIGNER, target, cargo):
+                with self.assertRaisesRegex(ValueError, "local source path"):
+                    verify_source_paths(
+                        str(path / "src/lib.rs").encode(), DESIGNER.parent
+                    )
+
+
+if __name__ == "__main__":
+    unittest.main()

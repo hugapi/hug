@@ -20,10 +20,7 @@ ROOT = DESIGNER.parent
 sys.path[:0] = [str(ROOT / "tools"), str(DESIGNER / "tests")]
 from check_wheel import (
     clean_environment,
-    configured_rustflags,
-    encoded_rustflags,
     macos_platform,
-    rust_path_flags,
     verify_payload,
     verify_record,
     verify_source_paths,
@@ -40,12 +37,6 @@ def build(destination):
         if "CARGO_TARGET_DIR" in env:
             target = Path(env["CARGO_TARGET_DIR"]).resolve() / source.name
             env["CARGO_TARGET_DIR"] = str(target)
-        if source == DESIGNER:
-            # Hug already applies these remaps in its build hook.
-            env.setdefault("CARGO_TARGET_DIR", str(source / "target"))
-            env["CARGO_ENCODED_RUSTFLAGS"] = encoded_rustflags(
-                env, rust_path_flags(ROOT, env), configured_rustflags(source, env)
-            )
         subprocess.run(
             [
                 sys.executable,
@@ -111,7 +102,9 @@ def verify_editor(wheel):
 
 
 def environment(directory):
-    venv.EnvBuilder(with_pip=False).create(directory)
+    # POSIX recorder fixtures need a resolved interpreter that fits a shebang.
+    # Keep the installed commands and test projects in paths containing spaces.
+    venv.EnvBuilder(with_pip=False, symlinks=os.name == "posix").create(directory)
     scripts = directory / ("Scripts" if os.name == "nt" else "bin")
     python = scripts / f"python{SUFFIX}"
     env = clean_environment(directory, scripts)
@@ -137,6 +130,16 @@ def environment(directory):
         )
 
     return python, env, pip
+
+
+def runtime_suites(tests):
+    """Keep baseline checks first, then discover backend suites without Playwright."""
+    first = ["test_runtime.py", "test_layout_runtime.py"]
+    for name in first:
+        yield tests / name
+    for path in sorted(tests.glob("test_*_runtime.py")):
+        if path.name not in first and path.name != "test_signature_runtime.py":
+            yield path
 
 
 def check(wheels, previous):
@@ -190,19 +193,9 @@ def check(wheels, previous):
         with server(project, *command, python=both) as url:
             if api(url, "open", target=0)["overrides"] != EDIT:
                 raise RuntimeError("The new editor lost the shipping design.")
-        for suite in (
-            "test_runtime.py",
-            "test_layout_runtime.py",
-            "test_repair_runtime.py",
-            "test_run_runtime.py",
-            "test_history_runtime.py",
-            "test_manage_runtime.py",
-            "test_jump_runtime.py",
-            "test_stub_runtime.py",
-            "test_actor_runtime.py",
-        ):
+        for suite in runtime_suites(DESIGNER / "tests"):
             subprocess.run(
-                [both, "-IB", DESIGNER / "tests" / suite, "-v"],
+                [both, "-IB", suite, "-v"],
                 cwd=root,
                 env=dict(env, GUIBUILDER_HUG_ONLY_PYTHON=str(only)),
                 check=True,

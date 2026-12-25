@@ -7,13 +7,45 @@ separate. A local warm result cannot establish a cross-platform budget.
 
 | Question | Driver and method | Current evidence |
 | --- | --- | --- |
-| How soon does the editor return a form? | [Startup](benchmarks/startup.md) launches a fresh process, fetches assets and requests a target from a 100-file project. | One early 100-run batch. By name, p50 35.35 ms and p95 50.40 ms. Project p50 36.00 ms and p95 53.62 ms. First label preview p95 1.08 and 1.11 ms respectively. Browser interaction excluded. |
-| When can a person see, edit, undo and reopen? | [Chromium](benchmarks/browser.md) checks observable DOM outcomes and paint opportunities for 2, 100 and 1,000 fields. | Smoke runs only. Repeat on a reserved machine before setting a regression threshold. |
+| How soon does the editor return a form? | [Startup](benchmarks/startup.md) launches a fresh process, fetches assets and requests a target from a 100-file project. | 100 samples per mode, browser excluded. By name, p50 30.08 ms and p95 35.72 ms. Project p50 31.66 ms and p95 36.72 ms. First label preview p95 0.61 and 0.62 ms respectively. |
+| When can a person see, edit, undo and reopen? | [Chromium](benchmarks/browser.md) checks observable DOM outcomes and paint opportunities for 2, 100 and 1,000 fields. | Ten samples per size. See the preliminary medians below. |
 | Can a developer build and later change a board? | [Trial kit](research/trials/README.md) defines equivalent tasks, scoring, comparison groups and consent. | [Maintenance rehearsal](research/layout-edits.md) is scripted. There are no human five-minute creation or fifteen-minute deployment results. |
 
-The startup numbers predate separate layout scripts. Update the asset
-list and rerun before comparing new versions. Add large nested pages,
-repeated external edits, memory over time and long drag interactions.
+## Installed development pair, 25 December 2026
+
+One batch on Linux x86-64, CPython 3.12.16, with process affinity to
+eight logical CPUs on a shared 32-CPU host. The one-minute load average
+ranged from 5.4 to 6.1 at the boundaries. Other workers paused heavy
+builds for the run. The startup fixture had 100 files of 100 lines each.
+The browser workload used Playwright 1.66.1 with headless Chromium
+161.0.8219.4 at 1440 × 940. Each launch includes a fresh editor process.
+Browser timings include automation and waiting for the UI. They exclude
+starting Chromium. All measured trials completed.
+
+| Public fields | Launch | Select last | Drag | Edit to preview | Undo | Redo | Save | Reopen |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 95.9 | 49.8 | 111.2 | 116.9 | 33.0 | 33.2 | 66.5 | 93.6 |
+| 100 | 108.1 | 49.2 | 127.0 | 116.6 | 33.3 | 33.3 | 66.5 | 107.4 |
+| 1,000 | 216.4 | 52.1 | 250.8 | 197.1 | 152.6 | 165.3 | 251.9 | 217.5 |
+
+Values are medians in milliseconds. At 1,000 fields, profile the cost of
+updating the preview and rebuilding Layers during drag, undo and save.
+The ten-sample browser run is a smoke measurement. Use the full driver
+on a reserved host before setting latency budgets.
+
+The harness was staged at `e5a69dc6` with Hug `957a232e`. SHA-256 for
+the installed executables, shared by both drivers, identifies the exact
+build even when development version numbers repeat.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| hug | `a790e9664f016231c6283731079fa9d2a198c46d1f712797369779d993a422fb` |
+| hug-designer | `d8213ecdea8d8cb03a4068151ea869f7512a312f1a1ea21daf64fa8158ac0030` |
+| startup.py | `530e6db56ee504031bf559d26696c0fcc0cdce28bce47b54b7a87f36ba6009d4` |
+| browser.py | `6963219ee7242871936e8c2c7b47fd6ab663f3fb28d735a63b3e303de277cadc` |
+
+## Further measurements
+
 Track p50, p95, spread, sample sizes and timed-out attempts. Validate
 any proposed regression threshold on repeated independent runs and include
 the workload with every result.
