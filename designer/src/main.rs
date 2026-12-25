@@ -40,6 +40,7 @@ struct Session {
     slots: Arc<Semaphore>,
 }
 
+const BODY_LIMIT: usize = 256 * 1024;
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 async fn guard(State(session): State<Arc<Session>>, req: Request, next: Next) -> Response {
@@ -51,6 +52,14 @@ async fn guard(State(session): State<Arc<Session>>, req: Request, next: Next) ->
         || ((protected || headers.contains_key(header::ORIGIN)) && !exact("origin", &origin))
         || (protected && !exact("x-guibuilder", &session.token))
     {
+        // As in hug's HTTP adapter, discard small bodies before replying.
+        // Windows can reset a socket closed with unread request data. Never
+        // parse a denied body or hold the response for an unfinished upload.
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_millis(500),
+            axum::body::to_bytes(req.into_body(), BODY_LIMIT),
+        )
+        .await;
         return StatusCode::FORBIDDEN.into_response();
     }
     let mut res = next.run(req).await;
@@ -166,7 +175,7 @@ fn router(session: Arc<Session>) -> Router {
             get(|| async { asset("text/javascript", include_str!("../static/success.js")) }),
         )
         .route("/api", post(api))
-        .layer(DefaultBodyLimit::max(256 * 1024))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(middleware::from_fn_with_state(session.clone(), guard))
         .with_state(session)
 }

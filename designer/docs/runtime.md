@@ -184,3 +184,19 @@ The CLI prints “Open hug designer” in `hug design --help`. The editor
 title and package summary use the same lowercase name. Generated apps
 keep their own titles. Existing recovery files retain the original prefix
 so interrupted edits can still be detected.
+
+## Rejected requests
+
+A [Windows run](https://github.com/hugapi/hug/actions/runs/51828587131/job/160231881845)
+at `5e3f4d62` reported WinError 10053 while waiting for a forbidden
+response. Closing with unread data can reset a Windows socket. The
+editor follows the same approach as hug's HTTP adapter. After denying
+a request on its headers, discard up to 256 KiB for at most 500 ms.
+The request never reaches the action parser. Return an empty 403.
+An incomplete or oversized transfer may still lose its connection.
+
+The [installed checks](../tests/test_runtime.py) keep the original
+wrong host, origin and token cases and exercise separately sent headers
+and bodies, malformed JSON and an unfinished upload alongside an
+authorized request. Both tests passed on Linux x86-64 with the local
+development pair. A hosted Windows rerun is needed.

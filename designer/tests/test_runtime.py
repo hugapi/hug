@@ -399,6 +399,32 @@ class Designer(Project):
             self.assertEqual(api(url, "project")["targets"][0]["name"], NAME)
         self.assertEqual(list(self.project.iterdir()), [self.source])
 
+    def test_denial_discards_body_without_parsing_or_waiting_forever(self):
+        self.source.write_bytes(TRIPWIRE)
+        with self.designer() as url:
+            # Send headers and body separately. The denial must be readable,
+            # even for invalid JSON, and the next request must still work.
+            conn = HTTPConnection(url.hostname, url.port, timeout=5)
+            try:
+                for data in (b'{"op":"project"}', b"not json"):
+                    conn.putrequest("POST", "/api")
+                    conn.putheader("Content-Length", str(len(data)))
+                    conn.endheaders()
+                    conn.send(data)
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, 403)
+                    self.assertEqual(response.read(), b"")
+                conn.putrequest("POST", "/api")
+                conn.putheader("Content-Length", "12")
+                conn.endheaders()
+                self.assertEqual(api(url, "project")["targets"][0]["name"], NAME)
+                denied = conn.getresponse()
+                self.assertEqual(denied.status, 403)
+                self.assertEqual(denied.read(), b"")
+            finally:
+                conn.close()
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
     def test_reject_private_behavioral_and_invalid_designs_without_writes(self):
         self.source.write_bytes(TRIPWIRE)
         with self.designer() as url:
