@@ -23,10 +23,26 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
+      - name: Check Python style
+        run: |
+          python -m pip install --only-binary=":all:" ruff==0.17.8
+          ruff check python tests browser_tests tools benchmarks examples
+          ruff format --check python tests browser_tests tools benchmarks examples
       - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
       - run: cargo +1.100.0 fmt --all --check
       - run: cargo +1.100.0 clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo +1.100.0 test --workspace --locked
+      - name: Test profile recorder outside the Python extension
+        run: |
+          rustc +1.100.0 --edition=2021 --test crates/hug-python/src/web/profile.rs -o "$RUNNER_TEMP/profile-tests"
+          "$RUNNER_TEMP/profile-tests"
+      - name: Exercise experimental editor protocol
+        env:
+          HUG_BIN: ${{ github.workspace }}/target/debug/hug
+          HUG_TEST_LSP: "1"
+        run: |
+          cargo +1.100.0 build --locked -p hug-cli --features experimental-lsp
+          python -I -m unittest discover -s tests -p test_lsp.py -v
 
   wheel:
     runs-on: ${{ matrix.os }}
@@ -59,3 +75,9 @@ jobs:
         run: python -m pip install --only-binary=":all:" Jinja2==3.1.6 Pillow==13.0.0
       - run: python -m pip install --no-index --only-binary=":all:" --find-links dist --pre hug
       - run: python -I -m unittest discover -s tests -v
+      - name: Check installed wheel in Chromium, including offline docs
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: |
+          python -m pip install --only-binary=":all:" playwright==1.56.0
+          python -m playwright install --with-deps --only-shell chromium
+          python -I -m unittest discover -s browser_tests -v

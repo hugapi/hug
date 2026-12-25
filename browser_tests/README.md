@@ -1,22 +1,29 @@
 # Browser checks
 
-Use an isolated environment with a Hug 3 wheel installed and its scripts
-directory on PATH. The test copies the repository's plain Python shipping
-example to a temporary directory and launches the installed CLI on loopback.
+Activate an isolated environment with the Hug 3 wheel installed. Run the
+following commands from the repository root with that environment's scripts
+directory first on `PATH`. CI reuses the Ubuntu Python 3.12 wheel after the
+regular test suite.
 
 ```sh
-python -m pip install playwright
-python -m playwright install chromium
-python -m unittest discover -s browser_tests
+python -m pip install --only-binary=":all:" playwright==1.56.0
+python -m playwright install --only-shell chromium
+python -I -m unittest discover -s browser_tests -v
 ```
 
-To save full-page screenshots, set `HUG_SCREENSHOTS` to a directory outside
-the checkout. The test checks keyboard navigation, successful submission,
-validation and recovery with JavaScript disabled at 320 and 960 CSS pixels.
-The narrow layout is also checked for overflow under forced colors and
-double-size text. This does not substitute for a manual screen reader review.
+Installation downloads the browser. On a fresh Linux runner, CI adds
+`--with-deps` to install the required system libraries. Once installed,
+the tests use temporary projects, local files and loopback servers.
+The documentation test explicitly puts Chromium offline and checks the
+exported site over `file://` with JavaScript enabled and disabled.
 
-The second test edits the function, restarts Hug and exercises the new
-select control and a default-true checkbox. It checks focus and result
-visibility in a 320 × 568 viewport. Successful submissions show the result
-above the form, so Tab goes directly to the first field for another quote.
+The suite also exercises board sessions, retries, permission revocation
+and browser fixtures run by `hug test --interfaces`. The shipping tests
+check keyboard navigation, submission, errors and recovery with JavaScript
+disabled at 320 and 960 CSS pixels. The narrow layout is checked for overflow
+under forced colors and double-size text. The second edit adds a select
+control and a default-true checkbox, then checks focus and result visibility
+in a 320 × 568 viewport.
+
+Set `HUG_SCREENSHOTS` to a directory outside the checkout to save full-page
+shipping screenshots. Manual screen reader review is still needed.
