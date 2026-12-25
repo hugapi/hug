@@ -22,7 +22,9 @@ pub use layouts::{section_catalog, sections_in_workspace, Section, SectionCatalo
 mod imports;
 mod script;
 mod surfaces;
-pub use checks::{analyze_editor, check, check_text, Diagnostic, EditorAnalysis, Span};
+pub use checks::{
+    analyze_editor, analyze_editor_workspace, check, check_text, Diagnostic, EditorAnalysis, Span,
+};
 pub use hover::FieldHover;
 pub use imports::local_imports;
 pub use script::ScriptMetadata;

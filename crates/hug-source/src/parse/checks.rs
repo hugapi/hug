@@ -11,7 +11,13 @@ use ruff_python_ast::{
 };
 use ruff_text_size::{Ranged, TextRange};
 use serde::Serialize;
-use std::{borrow::Cow, collections::BTreeMap, path::Path};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    rc::Rc,
+    sync::Arc,
+};
 
 /// One-based Unicode scalar positions, exclusive end, on decoded Python text.
 #[derive(Debug, Serialize)]
@@ -43,8 +49,8 @@ struct Checks<'a> {
     editor: Option<EditorIndex>,
     functions: BTreeMap<&'a str, &'a StmtFunctionDef>,
     file_targets: BTreeMap<&'a str, TextRange>,
-    imported: siblings::Fields<'a>,
-    readers: BTreeMap<&'a str, siblings::Reader>,
+    forms: siblings::Fields<'a>,
+    readers: BTreeMap<&'a str, Rc<siblings::Reader>>,
     routes: BTreeMap<(&'static str, &'a str), TextRange>,
 }
 
@@ -53,16 +59,6 @@ fn form_target(call: &ExprCall) -> Option<&str> {
         Expr::Name(n) => Some(n.id.as_str()),
         _ => None,
     }
-}
-
-fn public_fields(function: &StmtFunctionDef) -> Vec<String> {
-    function
-        .parameters
-        .iter_non_variadic_params()
-        .map(|p| p.name().as_str())
-        .filter(|s| !s.starts_with('_'))
-        .map(str::to_owned)
-        .collect()
 }
 
 impl<'a> Checks<'a> {
@@ -254,18 +250,10 @@ impl<'a> Checks<'a> {
             let Some(keyword) = call.arguments.find_keyword(option) else {
                 continue;
             };
-            let Some((target, (declaration, public))) = form_target(call).and_then(|name| {
-                let fields = self
-                    .functions
-                    .get(name)
-                    .map(|f| (f.name.range(), public_fields(f)))
-                    .or_else(|| {
-                        self.imported
-                            .get(name)
-                            .map(|f| (f.import, f.fields.clone()))
-                    })?;
-                Some((name, fields))
-            }) else {
+            let Some((declaration, form)) = form_target(call)
+                .and_then(|name| self.forms.get(name))
+                .cloned()
+            else {
                 self.report(
                     "HUG-FORM-002",
                     "unresolved",
@@ -295,22 +283,22 @@ impl<'a> Checks<'a> {
                     continue;
                 };
                 let name = literal.value.to_str();
-                if let Some(editor) = &mut self.editor {
-                    if let Some(function) = self.functions.get(target) {
-                        editor.link(
-                            self.source,
-                            function,
-                            keyword.start().to_usize(),
-                            field,
-                            name,
-                        );
-                    }
+                let selected = form.fields.get(name).copied();
+                if let (Some(editor), Some((sibling, start))) = (&mut self.editor, &form.location) {
+                    editor.link(
+                        self.source,
+                        keyword.start().to_usize(),
+                        field,
+                        name,
+                        (sibling.clone(), *start..*start + form.fields.len()),
+                        selected,
+                    );
                 }
-                if public.iter().any(|p| p == name) {
+                if selected.is_some() {
                     continue;
                 }
                 if let Some((root, members)) = name.split_once('.') {
-                    if public.iter().any(|p| p == root)
+                    if form.fields.contains_key(root)
                         && members
                             .split('.')
                             .all(|part| !part.is_empty() && !part.starts_with('_'))
@@ -326,17 +314,15 @@ impl<'a> Checks<'a> {
                         continue;
                     }
                 }
-                let origin = self
-                    .imported
-                    .get(target)
-                    .map_or(target, |f| f.origin.as_str());
-                let correction = if public.is_empty() {
-                    format!("Remove {option}. {origin} has no public parameters.")
-                } else {
-                    format!(
-                        "Choose a public field from {origin} ({}).",
-                        public.join(", ")
-                    )
+                let correction = match &form.examples {
+                    None => "Check the field against the local declaration's public parameters."
+                        .to_owned(),
+                    Some(_) if form.fields.is_empty() => {
+                        format!("Remove {option}. {} has no public parameters.", form.origin)
+                    }
+                    Some(examples) => {
+                        format!("Choose a public field from {} ({examples}).", form.origin)
+                    }
                 };
                 // Literal arguments can contain arbitrary text. Quote only short,
                 // public-looking names. The span identifies the exact edit either way.
@@ -383,13 +369,18 @@ impl<'a> Visitor<'a> for Checks<'a> {
 /// Parse the selected file once, checking direct form imports against saved
 /// sibling declarations where available. Missing dependencies stay unresolved.
 pub fn check(path: &Path) -> Result<Vec<Diagnostic>, String> {
-    Ok(analyze(path, &source::read(path)?, None, true))
+    Ok(analyze(
+        path,
+        &source::read(path)?,
+        None,
+        siblings::Inputs::Disk,
+    ))
 }
 
 /// Check a decoded Python document. The path is a diagnostic label only.
 /// This entry point never reads a file or evaluates project code.
 pub fn check_text(path: &Path, text: &str) -> Vec<Diagnostic> {
-    analyze(path, &normalize(text), None, false)
+    analyze(path, &normalize(text), None, siblings::Inputs::Isolated)
 }
 
 /// Locations refer to this normalized text. The editor can convert byte
@@ -399,24 +390,28 @@ pub struct EditorAnalysis<'a> {
     pub diagnostics: Vec<Diagnostic>,
     pub fields: Vec<hover::FieldHover>,
     pub reset_targets: Vec<crate::ResetTarget>,
+    /// Direct sibling filenames to invalidate on changes, including missing buffers.
+    pub dependencies: BTreeSet<String>,
 }
 
 #[derive(Default)]
 struct EditorIndex {
     fields: Vec<hover::FieldHover>,
     resets: Vec<crate::ResetTarget>,
+    dependencies: BTreeSet<String>,
 }
 
 impl EditorIndex {
     fn link(
         &mut self,
         source: &str,
-        function: &StmtFunctionDef,
         group: usize,
         field: &Expr,
         name: &str,
+        (sibling, fields): (Option<Arc<str>>, std::ops::Range<usize>),
+        selected: Option<usize>,
     ) {
-        if !function.decorator_list.is_empty() || name.starts_with('_') {
+        if name.starts_with('_') {
             return;
         }
         // Only plain, single-line quoted identifiers can be replaced safely.
@@ -427,24 +422,11 @@ impl EditorIndex {
         {
             return;
         }
-        let params = &function.parameters;
-        let start = self
-            .fields
-            .partition_point(|f| f.span.start < params.start().to_usize());
-        let end = self
-            .fields
-            .partition_point(|f| f.span.start < params.end().to_usize());
-        if start == end
-            || self.fields[start..end]
-                .iter()
-                .any(|f| matches!(f.binding, "var_positional" | "var_keyword"))
-        {
-            return;
-        }
         self.resets.push(crate::ResetTarget {
             span: field.start().to_usize() + 1..field.end().to_usize() - 1,
-            fields: start..end,
-            selected: (start..end).find(|&index| self.fields[index].name == name),
+            sibling,
+            selected: selected.map(|i| fields.start + i),
+            fields,
             group,
         });
     }
@@ -452,15 +434,34 @@ impl EditorIndex {
 
 /// Check the document and capture public field explanations from the same AST.
 pub fn analyze_editor(text: &str) -> EditorAnalysis<'_> {
+    editor_analysis(Path::new("buffer.py"), text, siblings::Inputs::Isolated)
+}
+
+/// Resolve direct imports from a caller-supplied snapshot of adjacent modules.
+/// Keys are file names including the .py suffix. No path is opened.
+pub fn analyze_editor_workspace<'a>(
+    path: &Path,
+    text: &'a str,
+    files: &BTreeMap<&str, &str>,
+) -> EditorAnalysis<'a> {
+    editor_analysis(path, text, siblings::Inputs::Buffers(files))
+}
+
+fn editor_analysis<'a>(
+    path: &Path,
+    text: &'a str,
+    inputs: siblings::Inputs<'_>,
+) -> EditorAnalysis<'a> {
     let text = normalize(text);
     let mut editor = EditorIndex::default();
-    let diagnostics = analyze(Path::new("buffer.py"), &text, Some(&mut editor), false);
+    let diagnostics = analyze(path, &text, Some(&mut editor), inputs);
     editor.resets.sort_by_key(|r| r.span.start);
     EditorAnalysis {
         text,
         diagnostics,
         fields: editor.fields,
         reset_targets: editor.resets,
+        dependencies: editor.dependencies,
     }
 }
 
@@ -477,7 +478,7 @@ fn analyze(
     path: &Path,
     text: &str,
     editor: Option<&mut EditorIndex>,
-    saved: bool,
+    inputs: siblings::Inputs<'_>,
 ) -> Vec<Diagnostic> {
     let parsed = ruff_python_parser::parse_module(text);
     let mut checks = Checks {
@@ -490,7 +491,7 @@ fn analyze(
         editor: editor.as_ref().map(|_| EditorIndex::default()),
         functions: BTreeMap::new(),
         file_targets: BTreeMap::new(),
-        imported: BTreeMap::new(),
+        forms: BTreeMap::new(),
         readers: BTreeMap::new(),
         routes: BTreeMap::new(),
     };
@@ -616,7 +617,7 @@ fn analyze(
         || text.contains("focus_on_success")
         || text.contains("filters")
     {
-        checks.imported = siblings::resolve(&mut checks, body, saved);
+        checks.forms = siblings::resolve(&mut checks, body, inputs);
     }
     for stmt in body {
         checks.visit_stmt(stmt);

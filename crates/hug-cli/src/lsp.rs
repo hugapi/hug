@@ -23,9 +23,11 @@ pub use protocol::run;
 #[cfg(feature = "experimental-lsp")]
 mod protocol {
     use super::MAX_BYTES;
-    use hug_source::{analyze_editor, Diagnostic, FieldHover, ResetTarget, Span};
+    use hug_source::{
+        analyze_editor, analyze_editor_workspace, Diagnostic, FieldHover, ResetTarget, Span,
+    };
     use serde_json::{json, Value};
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::io::{self, BufRead, Read, Write};
 
     fn receive(input: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
@@ -124,6 +126,7 @@ mod protocol {
 
     struct Document {
         version: i64,
+        dependencies: BTreeSet<String>,
         fields: Vec<Hover>,
         resets: Vec<(Site, ResetTarget)>,
     }
@@ -165,7 +168,15 @@ mod protocol {
     }
 
     impl Document {
-        fn query(&self, method: &str, uri: &str, line: usize, character: usize) -> Option<Value> {
+        fn query(
+            &self,
+            method: &str,
+            uri: &str,
+            line: usize,
+            character: usize,
+            workspace: &Workspace,
+            documents: &BTreeMap<String, Document>,
+        ) -> Option<Value> {
             let at = (line, character);
             if method == "textDocument/hover" {
                 let i = self
@@ -188,8 +199,15 @@ mod protocol {
             if site.line != line || character < site.start {
                 return None;
             }
+            let destination;
+            let (uri, declarations) = if let Some(name) = &target.sibling {
+                destination = format!("{}{name}", workspace.prefix.as_ref()?);
+                (destination.as_str(), &documents.get(&destination)?.fields)
+            } else {
+                (uri, &self.fields)
+            };
             if method == "textDocument/definition" {
-                let declaration = &self.fields[target.selected?];
+                let declaration = declarations.get(target.selected?)?;
                 return Some(json!({"uri":uri, "range":declaration.site.range()}));
             }
             let taken: std::collections::BTreeSet<_> = self
@@ -198,8 +216,9 @@ mod protocol {
                 .filter(|(_, r)| r.group == target.group)
                 .filter_map(|(_, r)| r.selected)
                 .collect();
+            declarations.get(target.fields.clone())?;
             Some(Value::Array(target.fields.clone().filter(|n| !taken.contains(n)).map(|n| {
-                let name = &self.fields[n].name;
+                let name = &declarations[n].name;
                 json!({"label":name,"kind":5,"detail":"Public parameter inferred from source",
                     "textEdit":{"range":site.range(),"newText":name}})
             }).collect()))
@@ -207,6 +226,7 @@ mod protocol {
     }
 
     fn query(
+        workspace: &Workspace,
         documents: &BTreeMap<String, Document>,
         method: &str,
         id: &Value,
@@ -232,65 +252,189 @@ mod protocol {
         };
         let result = documents
             .get(uri)
-            .and_then(|doc| doc.query(method, uri, line, character));
+            .and_then(|doc| doc.query(method, uri, line, character, workspace, documents));
         json!({"jsonrpc":"2.0","id":id,"result":result})
     }
 
-    // Full synchronization replaces all derived state at once. Keep only
-    // source-safe display facts for the latest version of each open document.
-    fn update(
-        documents: &mut BTreeMap<String, Document>,
-        method: &str,
-        params: &Value,
-    ) -> Option<Value> {
-        let doc = &params["textDocument"];
-        let uri = doc["uri"].as_str()?;
-        let publish = |params| {
-            Some(
-                json!({"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":params}),
-            )
-        };
-        if method == "textDocument/didClose" {
-            documents.remove(uri)?;
-            return publish(json!({"uri":uri,"diagnostics":[]}));
-        }
-        let version = doc["version"].as_i64()?;
-        if documents
-            .get(uri)
-            .is_some_and(|last| last.version >= version)
-        {
-            return None;
-        }
-        let text = match method {
-            "textDocument/didOpen" if doc["languageId"] == "python" => doc["text"].as_str()?,
-            "textDocument/didChange" if documents.contains_key(uri) => {
-                let last = params["contentChanges"].as_array()?.last()?;
-                if last.get("range").is_some() {
-                    return None;
+    // Only the opt-in overlay retains source. URIs are opaque identifiers:
+    // never resolve them against the filesystem or process working directory.
+    #[derive(Default)]
+    struct Workspace {
+        prefix: Option<String>,
+        buffers: BTreeMap<String, String>,
+    }
+
+    impl Workspace {
+        fn initialize(&mut self, params: &Value) {
+            if params["initializationOptions"]["hug"]["openSiblings"] == true {
+                if let Some(root) = params["rootUri"].as_str().filter(|s| {
+                    s.starts_with("file:///") && s.len() <= 4096 && !s.contains(['?', '#', '\\'])
+                }) {
+                    self.prefix = Some(format!("{}/", root.strip_suffix('/').unwrap_or(root)));
                 }
-                last["text"].as_str()?
             }
-            _ => return None,
-        };
-        let analysis = analyze_editor(text);
-        let mut locate = positions(&analysis.text);
-        let findings = diagnostics(uri, &analysis.text, analysis.diagnostics);
-        documents.insert(
-            uri.into(),
-            Document {
+        }
+
+        fn name<'a>(&self, uri: &'a str) -> Option<std::borrow::Cow<'a, str>> {
+            let raw = uri.strip_prefix(self.prefix.as_deref()?)?;
+            if raw.len() > 1024 {
+                return None;
+            }
+            let name = percent_encoding::percent_decode_str(raw)
+                .decode_utf8()
+                .ok()?;
+            let stem = name
+                .strip_suffix("/__init__.py")
+                .or_else(|| name.strip_suffix(".py"))?;
+            (!stem.is_empty()
+                && stem.len() <= 255
+                && stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+            .then_some(name)
+        }
+
+        fn snapshot(&self) -> BTreeMap<&str, &str> {
+            let mut files = BTreeMap::new();
+            let mut blocked = BTreeSet::new();
+            for (uri, text) in &self.buffers {
+                let Some(name) = self.name(uri) else { continue };
+                if let Some(package) = name.strip_suffix("/__init__.py") {
+                    blocked.insert(format!("{package}.py"));
+                } else if let std::borrow::Cow::Borrowed(name) = name {
+                    files.insert(name, text.as_str());
+                } else {
+                    // Never choose between two spellings of the same URI.
+                    blocked.insert(name.into_owned());
+                }
+            }
+            if blocked.contains("__init__.py") {
+                return BTreeMap::new();
+            }
+            files.retain(|name, _| !blocked.contains(*name));
+            files
+        }
+
+        fn analyze(&self, uri: &str, version: i64, text: &str) -> (Document, Value) {
+            let analysis = match self.name(uri).filter(|n| !n.contains('/')) {
+                Some(std::borrow::Cow::Borrowed(name)) if self.buffers.contains_key(uri) => {
+                    let files = self.snapshot();
+                    if files.contains_key(name) {
+                        analyze_editor_workspace(std::path::Path::new(name), text, &files)
+                    } else {
+                        analyze_editor(text)
+                    }
+                }
+                _ => analyze_editor(text),
+            };
+            let mut locate = positions(&analysis.text);
+            let findings = diagnostics(uri, &analysis.text, analysis.diagnostics);
+            let doc = Document {
                 version,
+                dependencies: analysis.dependencies,
                 fields: fields(&analysis.text, analysis.fields),
                 resets: analysis
                     .reset_targets
                     .into_iter()
                     .map(|target| (locate(target.span.clone()), target))
                     .collect(),
-            },
-        );
-        publish(json!({"uri":uri,"version":version,"diagnostics":findings}))
+            };
+            (
+                doc,
+                publish(json!({"uri":uri,"version":version,"diagnostics":findings})),
+            )
+        }
+    }
+
+    fn publish(params: Value) -> Value {
+        json!({"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":params})
+    }
+
+    fn update(
+        workspace: &mut Workspace,
+        documents: &mut BTreeMap<String, Document>,
+        method: &str,
+        params: &Value,
+    ) -> Option<Vec<Value>> {
+        let doc = &params["textDocument"];
+        let uri = doc["uri"].as_str()?;
+        let change = if method == "textDocument/didClose" {
+            documents.remove(uri)?;
+            None
+        } else {
+            let version = doc["version"].as_i64()?;
+            if documents
+                .get(uri)
+                .is_some_and(|last| last.version >= version)
+            {
+                return None;
+            }
+            let text = match method {
+                "textDocument/didOpen" if doc["languageId"] == "python" => doc["text"].as_str()?,
+                "textDocument/didChange" if documents.contains_key(uri) => {
+                    let last = params["contentChanges"].as_array()?.last()?;
+                    if last.get("range").is_some() {
+                        return None;
+                    }
+                    last["text"].as_str()?
+                }
+                _ => return None,
+            };
+            Some((version, text))
+        };
+
+        let mut affected = Vec::new();
+        let mut replies = Vec::new();
+        if let Some(name) = workspace.name(uri) {
+            workspace.buffers.remove(uri);
+            if let Some((_, text)) = change {
+                let size: usize = workspace.buffers.values().map(String::len).sum();
+                if workspace.buffers.len() >= 64 || size + text.len() > MAX_BYTES {
+                    // Drop all links rather than infer from a partial project.
+                    workspace.prefix = None;
+                    replies.push(json!({"jsonrpc":"2.0","method":"window/showMessage","params":{
+                        "type":2, "message":"Hug disabled sibling links for this session. Open up to 64 modules and 16 MiB of Python."}}));
+                } else {
+                    workspace.buffers.insert(uri.into(), text.into());
+                }
+            }
+            let target = name.strip_suffix("/__init__.py").map(|m| format!("{m}.py"));
+            for key in workspace.buffers.keys() {
+                let Some(other) = documents.get(key) else {
+                    continue;
+                };
+                let target = target.as_deref().unwrap_or(&name);
+                if key != uri
+                    && (workspace.prefix.is_none()
+                        || name == "__init__.py"
+                        || key.rsplit('/').next() == Some(target)
+                        || other.dependencies.contains(target))
+                {
+                    affected.push((key.clone(), other.version));
+                }
+            }
+        }
+        if let Some((version, text)) = change {
+            let (doc, reply) = workspace.analyze(uri, version, text);
+            documents.insert(uri.into(), doc);
+            replies.push(reply);
+        } else {
+            replies.push(publish(json!({"uri":uri,"diagnostics":[]})));
+        }
+        for (key, version) in affected {
+            let Some(text) = workspace.buffers.get(&key) else {
+                continue;
+            };
+            let (doc, reply) = workspace.analyze(&key, version, text);
+            documents.insert(key, doc);
+            replies.push(reply);
+        }
+        if workspace.prefix.is_none() {
+            workspace.buffers.clear();
+        }
+        Some(replies)
     }
 
     fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<u8> {
+        let mut workspace = Workspace::default();
         let mut documents = BTreeMap::new();
         let mut initialized = false;
         let mut shutdown = false;
@@ -309,8 +453,12 @@ mod protocol {
             }
             if msg.get("id").is_none() {
                 if initialized && !shutdown {
-                    if let Some(reply) = update(&mut documents, method, &msg["params"]) {
-                        send(&mut output, reply)?;
+                    if let Some(replies) =
+                        update(&mut workspace, &mut documents, method, &msg["params"])
+                    {
+                        for reply in replies {
+                            send(&mut output, reply)?;
+                        }
                     }
                 }
                 continue;
@@ -318,6 +466,7 @@ mod protocol {
             let response = match method {
                 "initialize" if !initialized => {
                     initialized = true;
+                    workspace.initialize(&msg["params"]);
                     json!({"jsonrpc":"2.0","id":id,"result":{"capabilities":{
                         "positionEncoding":"utf-16","hoverProvider":true,"completionProvider":{},"definitionProvider":true,"textDocumentSync":{"openClose":true,"change":1}
                     }}})
@@ -325,7 +474,7 @@ mod protocol {
                 _ if !initialized => error(id, -32002, "Server not initialized"),
                 _ if shutdown || method == "initialize" => error(id, -32600, "Invalid request"),
                 "textDocument/hover" | "textDocument/definition" | "textDocument/completion" => {
-                    query(&documents, method, id, &msg["params"])
+                    query(&workspace, &documents, method, id, &msg["params"])
                 }
                 "shutdown" => {
                     shutdown = true;

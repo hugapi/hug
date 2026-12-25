@@ -6,11 +6,11 @@
 mod parse;
 mod source;
 pub use parse::{
-    actor_provider, ambiguous_module, analyze_editor, check, check_text, hide_default,
-    local_imports, pages, pages_from_text, pages_in_workspace, pages_with_actor_in_workspace,
-    script_metadata, stable_binding, symbols_from_text, ActorControl, ActorPageLayout,
-    ActorReference, ByteSpan, Diagnostic, EditorAnalysis, FieldHover, LayoutNode, LayoutProperty,
-    PageLayout, ScriptMetadata, Span,
+    actor_provider, ambiguous_module, analyze_editor, analyze_editor_workspace, check, check_text,
+    hide_default, local_imports, pages, pages_from_text, pages_in_workspace,
+    pages_with_actor_in_workspace, script_metadata, stable_binding, symbols_from_text,
+    ActorControl, ActorPageLayout, ActorReference, ByteSpan, Diagnostic, EditorAnalysis,
+    FieldHover, LayoutNode, LayoutProperty, PageLayout, ScriptMetadata, Span,
 };
 pub use parse::{section_catalog, sections_in_workspace, Section, SectionCatalog, SectionUse};
 
@@ -395,8 +395,9 @@ pub fn resolve_local(root: &Path, target: &str) -> Result<Symbol, String> {
 }
 
 /// A literal form reset or focus target in one normalized editor buffer.
-/// Indices refer to public declarations in the same EditorAnalysis.
+/// Indices refer to the named sibling's matching analysis, or this one locally.
 pub struct ResetTarget {
+    pub sibling: Option<std::sync::Arc<str>>,
     pub span: std::ops::Range<usize>,
     pub fields: std::ops::Range<usize>,
     pub selected: Option<usize>,

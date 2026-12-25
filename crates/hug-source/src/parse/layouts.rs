@@ -441,14 +441,14 @@ pub fn stable_binding(text: &str, name: &str) -> bool {
 // Even an otherwise opaque expression can change what a later literal
 // refers to. Decline the module on visible writes to these identities.
 // This is source evidence only. Arbitrary Python effects remain unknown.
-struct BindingChanges<'a> {
+pub(super) struct BindingChanges<'a> {
     names: BTreeSet<&'a str>,
     uncertain: bool,
     in_page: bool,
 }
 
 impl<'a> BindingChanges<'a> {
-    fn stable(body: &'a [Stmt], names: impl Iterator<Item = &'a str>) -> bool {
+    pub(super) fn stable(body: &'a [Stmt], names: impl Iterator<Item = &'a str>) -> bool {
         let mut changes = Self {
             names: names.chain(["hug"]).collect(),
             uncertain: false,
