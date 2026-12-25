@@ -114,6 +114,11 @@ def _schedule(case):
             return False
 
     def exercise():
+        if not any(
+            w.isVisible() and w.inherits("QScrollArea") for w in app.topLevelWidgets()
+        ):
+            QTimer.singleShot(10, exercise)
+            return
         try:
             (window,) = [w for w in app.topLevelWidgets() if w.isVisible()]
             status = window.findChild(QLabel, "accessStatus")

@@ -195,6 +195,10 @@ def build_site(bindings, site, await_result, *, images=None, account=None):
         menu.addWidget(button, i // 2, i % 2)
     back.clicked.connect(lambda: visit())
     root = routes["/"]
-    session = account.open(root.function, {}) if account is not None else None
+    session = None
+    if account is not None:
+        session = account.open_root(root.function)
+        if session is None:
+            return None
     display(page("/", root, session=session))
     return panel
