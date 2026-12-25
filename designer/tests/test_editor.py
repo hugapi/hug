@@ -726,6 +726,26 @@ class Editor(Project):
         second.get_by_role("button", name="Discard draft").click()
         expect(second.locator("#prop-label")).to_have_value("Weight (kg)")
 
+    def test_refresh_updates_interrupted_save_notice(self):
+        stage = self.project / (".guibuilder-" + "a" * 32 + ".tmp")
+        stage.write_bytes(b"draft-canary")
+        self.start(".")
+        p = self.page
+        notice = p.locator("#save-recovery")
+        expect(notice).to_contain_text(stage.name)
+        expect(notice).not_to_contain_text("draft-canary")
+        stage.rename(self.project / "backup.tmp")
+        p.locator("#project").click()
+        refresh = p.get_by_role("button", name="Refresh list")
+        refresh.click()
+        expect(notice).to_have_count(0)
+        stage.write_bytes(b"second-canary")
+        refresh.click()
+        expect(notice).to_contain_text(stage.name)
+        p.keyboard.press("Escape")
+        expect(notice).to_be_visible()
+        self.assertEqual(stage.read_bytes(), b"second-canary")
+
     def test_refresh_list_keeps_search_and_restores_missing_target_with_draft(self):
         self.start(".")
         p = self.page

@@ -2395,6 +2395,7 @@ function project() {
               ? " Your draft is still in this tab."
               : " Choose another item.");
         }
+        recoveryNotice(result.recovery);
         if (result.recovery.length) {
           summary.className = "warning";
           summary.textContent +=
@@ -2735,6 +2736,19 @@ checkTimer = setTimeout(watch, activeDelay);
 window.addEventListener("focus", wake);
 document.addEventListener("visibilitychange", wake);
 modal.addEventListener("close", wake);
+function recoveryNotice(names) {
+  $("save-recovery")?.remove();
+  if (!names?.length) return;
+  const alert = el(
+    "div",
+    "warning",
+    "Wait for any active save to finish. If these items remain, back up the project and inspect them before saving or running. " +
+      names.join(", "),
+  );
+  alert.id = "save-recovery";
+  alert.setAttribute("role", "alert");
+  $("layers").prepend(alert);
+}
 try {
   const receipt = await api("historyinfo").catch((e) => ({ error: e.message }));
   const data = await api("project");
@@ -2752,17 +2766,7 @@ try {
     stale.id = "old-history";
     $("layers").prepend(stale);
   }
-  if (data.recovery?.length) {
-    const alert = el(
-      "div",
-      "warning",
-      "Interrupted save found. Back up this folder before further edits and review " +
-        data.recovery.join(", ") +
-        ".",
-    );
-    alert.setAttribute("role", "alert");
-    $("layers").prepend(alert);
-  }
+  recoveryNotice(data.recovery);
   if (visible.length === 1) await open(visible[0].id);
   else if (visible.length) {
     empty(
