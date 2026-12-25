@@ -288,3 +288,19 @@ fn one_section_repeating_one_argument_obeys_the_escaped_size_budget() {
     let message = preview::page_from_catalog(&catalog, &Site::default(), "home", None).unwrap_err();
     assert!(message.contains("16 MiB"));
 }
+
+#[test]
+fn page_link_preview_shows_only_escaped_label() {
+    let html = render(
+        r#"import hug
+
+@hug.page("/")
+def home():
+    return hug.column(hug.link("Books & <tools>", "/private-review"))
+"#,
+    );
+    assert!(html.contains("Books &amp; &lt;tools&gt;"));
+    assert!(!html.contains("/private-review"));
+    let invalid = hug_render::components::link("Open", "//outside");
+    assert!(!invalid.contains("href"));
+}

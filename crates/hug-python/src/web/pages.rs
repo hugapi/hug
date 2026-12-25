@@ -13,7 +13,7 @@ use pyo3::{exceptions::PyValueError, prelude::*};
 use query::{url, Query};
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
 };
 
@@ -120,18 +120,27 @@ enum Node {
 }
 
 impl Node {
-    fn load(node: &Bound<'_, PyAny>) -> PyResult<Self> {
+    fn load(node: &Bound<'_, PyAny>, pages: &BTreeSet<String>) -> PyResult<Self> {
         let kind: String = node.get_item(0)?.extract()?;
         let value = node.get_item(1)?;
         Ok(match kind.as_str() {
             "text" => Node::Static(ui::text(&value.extract::<String>()?)),
             "heading" => Node::Heading(value.extract()?, node.get_item(2)?.extract()?),
+            "link" => {
+                let path: String = node.get_item(2)?.extract()?;
+                if !pages.contains(&path) {
+                    return Err(PyValueError::new_err(
+                        "hug.link: choose a fixed @hug.page path in this application.",
+                    ));
+                }
+                Node::Static(ui::link(&value.extract::<String>()?, &path))
+            }
             "html" => Node::Static(value.extract()?),
             "row" | "column" => Node::Group(
                 kind,
                 value
                     .try_iter()?
-                    .map(|item| Self::load(&item?))
+                    .map(|item| Self::load(&item?, pages))
                     .collect::<PyResult<Vec<_>>>()?,
             ),
             "form" => {
@@ -435,7 +444,7 @@ impl Request {
             .and_then(|tree| {
                 Ok((
                     tree.get_item(0)?.extract()?,
-                    Node::load(&tree.get_item(1)?)?,
+                    Node::load(&tree.get_item(1)?, &site.page_paths)?,
                 ))
             })
             .map_err(|e| super::application_error(py, e, site.quiet_errors()))?;
@@ -594,6 +603,23 @@ impl Request {
             partial: self.form.is_some(),
         };
         if let Some(key) = self.table {
+            // Never merge a new account's rows into an earlier form. A standalone
+            // read still goes through the provider and the reader's access checks.
+            if let Some(scope) = target(&self.headers, "x-hug-scope")? {
+                let id =
+                    super::session_id(&self.headers, &site.cookie).ok_or(StatusCode::CONFLICT)?;
+                let sessions = site
+                    .sessions
+                    .lock()
+                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+                if !sessions.get(id).is_some_and(|session| {
+                    session.created.elapsed() < super::LIFETIME
+                        && session.token == scope
+                        && session.page.same_scope(actor.as_deref(), path, &filters)
+                }) {
+                    return Err(StatusCode::CONFLICT);
+                }
+            }
             let Some(Node::Table(t)) = root.find(&key) else {
                 return Err(StatusCode::NOT_FOUND);
             };

@@ -159,6 +159,7 @@ fn render<'a>(
             components::group(&node.kind, &body)
         }
         "text" => components::text(content()?),
+        "link" => format!(r#"<span class="page-link">{}</span>"#, Escape(property(node, "label").unwrap_or_default())),
         "heading" => {
             let value = content()?;
             let level = property(node, "level").and_then(|s| s.parse().ok()).unwrap_or(1);
