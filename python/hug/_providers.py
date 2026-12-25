@@ -4,6 +4,8 @@ import inspect
 from contextlib import AsyncExitStack, ExitStack
 from dataclasses import dataclass, field
 
+from . import _native
+
 
 @dataclass(frozen=True, slots=True)
 class Request:
@@ -122,6 +124,12 @@ def bind(handler, providers, *, page=False, asynchronous=None, bridge=None):
                 ):
                     value = resources.enter_context(value)
                 kwargs[name] = value
+                # Acquisition can block beyond a deadline or disconnect. Check
+                # after registering cleanup and before the next provider or call.
+                if _native.cancelled():
+                    from concurrent.futures import CancelledError
+
+                    raise CancelledError
             if asynchronous:
                 return bridge(_scoped(handler, asynchronous, request, context, kwargs))
             return handler(*context, **kwargs)

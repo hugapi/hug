@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at 486be53](https://github.com/hugapi/HOPE/tree/486be534fc70485c81eb643871a163cd6ab6e351/all).
+Source of truth for the specifications is [HOPE at 12a90f7](https://github.com/hugapi/HOPE/tree/12a90f755eeb979f22dc08f6e6345125364540d2/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 All gates are open. No deferrals have been approved.
@@ -660,3 +660,23 @@ All gates are open. No deferrals have been approved.
 - M5/323. Protocol 12 adds opt-in local JSONL aggregate export. Read
   docs/profile.md and benchmarks/profile.md. tests/test_profile_privacy.py
   checks export privacy and final delivery. No distributed traces yet.
+- M6/323. benchmarks/retention.md records 60 saturation cycles. Worker RSS
+  still increased with bounded application history. Verify longer runs.
+  tests/test_async_admission.py covers a blocked provider returning after
+  HTTP 504. The revised adapter skips new providers and handlers on
+  observed cancellation and still unwinds resources.
+- M5/313. HOPE 313 now permits narrowly scoped edits in an explicitly
+  selected Python page after exact diff review and conflict detection.
+  The normal generated form workflow still leaves Python untouched.
+- M7/321. At [5935a8c7](https://github.com/hugapi/hug/actions/runs/51759547855)
+  Windows and Linux upgrades passed. Repeat on release artifacts.
+- M5/313. The [page sketch](docs/page-preview.md) uses the literal
+  layout tree in hug-source and the optional preview renderer. Rust
+  layout_safety and page_preview tests cover conservative boundaries,
+  exact source spans, read-only nodes and the board. GuiBuilder's team
+  reports installed function launcher integration at Hug 9419e295 with
+  designer b9f78362. File selection and page editing need fresh tests
+  across the two branches.
+- M3/318. tests/test_table_checks.py and tests/test_checks.py cover
+  table options and adjacent imports. See docs/table-checks.md for
+  evidence limits. Editor buffers never search disk for sibling modules.

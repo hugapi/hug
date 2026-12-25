@@ -1,0 +1,255 @@
+//! Literal table options and direct form siblings. Never execute a reader.
+use super::{member, Checks};
+use ruff_python_ast::{
+    visitor::{self, Visitor},
+    Expr, ExprCall, Number, Stmt, UnaryOp,
+};
+use ruff_text_size::Ranged;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) fn check<'a>(checks: &mut Checks<'a>, body: &'a [Stmt]) {
+    Tables {
+        checks,
+        forms: BTreeSet::new(),
+        layout: None,
+    }
+    .visit_body(body);
+}
+
+struct Tables<'c, 'a> {
+    checks: &'c mut Checks<'a>,
+    forms: BTreeSet<&'a str>,
+    layout: Option<&'a ExprCall>,
+}
+
+impl<'a> Visitor<'a> for Tables<'_, 'a> {
+    fn visit_body(&mut self, body: &'a [Stmt]) {
+        self.forms.clear();
+        for stmt in body {
+            // Only carry straight-line, single-name assignments forward.
+            // An import, branch, nested scope or unpacking can change bindings.
+            if let Stmt::Assign(assignment) = stmt {
+                if let [Expr::Name(name)] = assignment.targets.as_slice() {
+                    self.visit_expr(&assignment.value);
+                    self.forms.remove(name.id.as_str());
+                    if matches!(&*assignment.value, Expr::Call(call) if member(call) == Some("form"))
+                    {
+                        self.forms.insert(name.id.as_str());
+                    }
+                    continue;
+                }
+            }
+            if !matches!(stmt, Stmt::Expr(_) | Stmt::Return(_)) {
+                self.forms.clear();
+            }
+            visitor::walk_stmt(self, stmt);
+            self.forms.clear();
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        match expr {
+            Expr::Named(_)
+            | Expr::Lambda(_)
+            | Expr::Generator(_)
+            | Expr::ListComp(_)
+            | Expr::DictComp(_)
+            | Expr::SetComp(_) => self.forms.clear(),
+            Expr::Call(call) if matches!(member(call), Some("column" | "row")) => {
+                let outer = self.layout.replace(call);
+                visitor::walk_expr(self, expr);
+                self.layout = outer;
+                return;
+            }
+            _ => {}
+        }
+        visitor::walk_expr(self, expr);
+        if let Expr::Call(call) = expr {
+            if member(call) == Some("table") {
+                self.table(call);
+            }
+        }
+    }
+}
+
+fn literal(value: &Expr) -> bool {
+    value.is_literal_expr()
+        || matches!(
+            value,
+            Expr::List(_) | Expr::Tuple(_) | Expr::Set(_) | Expr::Dict(_)
+        )
+}
+
+impl Tables<'_, '_> {
+    fn unresolved(&mut self, value: &Expr, option: &str, correction: &str) {
+        self.checks.report(
+            "HUG-TABLE-005",
+            "unresolved",
+            value.range(),
+            None,
+            format!("Cannot verify {option} from source."),
+            correction,
+        );
+    }
+
+    fn table(&mut self, call: &ExprCall) {
+        let mut event = None;
+        for keyword in &call.arguments.keywords {
+            let value = &keyword.value;
+            match keyword.arg.as_deref() {
+                Some("columns") => self.columns(value),
+                Some(name @ ("page_size" | "refresh_every")) => self.limit(value, name),
+                Some(name @ ("refresh_on" | "invalidate_on"))
+                    if !matches!(value, Expr::NoneLiteral(_)) =>
+                {
+                    if self.form_event(call, value) {
+                        if let Some(first) = event {
+                            self.checks.report(
+                                "HUG-TABLE-004",
+                                "error",
+                                value.range(),
+                                Some(first),
+                                "Two success events are set for one table.",
+                                "Choose either refresh_on or invalidate_on.",
+                            );
+                        }
+                        event = Some(value.range());
+                    } else if literal(value) {
+                        self.checks.report(
+                            "HUG-TABLE-004",
+                            "error",
+                            value.range(),
+                            None,
+                            format!("{name} needs a form success event."),
+                            "Use a form's .success on the same page or omit this option.",
+                        );
+                    } else {
+                        self.unresolved(
+                            value,
+                            name,
+                            "Place a local hug.form beside the table and use its .success event.",
+                        );
+                    }
+                }
+                None => self.unresolved(
+                    value,
+                    "unpacked table options",
+                    "Write the table options as explicit keywords.",
+                ),
+                _ => {}
+            }
+        }
+    }
+
+    fn form_event(&self, table: &ExprCall, value: &Expr) -> bool {
+        let Expr::Attribute(attr) = value else {
+            return false;
+        };
+        let Expr::Name(name) = &*attr.value else {
+            return false;
+        };
+        let Some(layout) = self.layout else {
+            return false;
+        };
+        let children = &layout.arguments.args;
+        attr.attr.as_str() == "success"
+            && self.forms.contains(name.id.as_str())
+            && children.iter().any(|arg| arg.range() == table.range())
+            && children
+                .iter()
+                .any(|arg| matches!(arg, Expr::Name(child) if child.id == name.id))
+    }
+
+    fn columns(&mut self, value: &Expr) {
+        let columns = match value {
+            Expr::NoneLiteral(_) => return,
+            Expr::List(list) => &list.elts,
+            Expr::Tuple(tuple) => &tuple.elts,
+            _ => return self.invalid_column(value),
+        };
+        let mut seen = BTreeMap::new();
+        for column in columns {
+            let Expr::StringLiteral(text) = column else {
+                self.invalid_column(column);
+                continue;
+            };
+            let name = text.value.to_str();
+            if name.trim().is_empty() || name.starts_with('_') {
+                self.invalid_column(column);
+            } else if let Some(first) = seen.get(name) {
+                self.checks.report(
+                    "HUG-TABLE-001",
+                    "error",
+                    column.range(),
+                    Some(*first),
+                    "A column is listed twice.",
+                    "List each public column once.",
+                );
+            } else {
+                seen.insert(name, column.range());
+            }
+        }
+    }
+
+    fn invalid_column(&mut self, value: &Expr) {
+        let correction =
+            "Use a list or tuple of nonblank public column names without a leading underscore.";
+        if literal(value) {
+            self.checks.report(
+                "HUG-TABLE-001",
+                "error",
+                value.range(),
+                None,
+                "Invalid table columns.",
+                correction,
+            );
+        } else {
+            self.unresolved(value, "columns", correction);
+        }
+    }
+
+    fn limit(&mut self, value: &Expr, option: &str) {
+        let page = option == "page_size";
+        let (code, correction) = if page {
+            (
+                "HUG-TABLE-002",
+                "Set page_size to an integer from 1 to 100.",
+            )
+        } else {
+            (
+                "HUG-TABLE-003",
+                "Set refresh_every to a positive integer in seconds or None.",
+            )
+        };
+        let (operand, negative) = match value {
+            Expr::NoneLiteral(_) if !page => return,
+            Expr::UnaryOp(op)
+                if matches!(op.op, UnaryOp::UAdd | UnaryOp::USub)
+                    && matches!(&*op.operand, Expr::NumberLiteral(_)) =>
+            {
+                (&*op.operand, op.op == UnaryOp::USub)
+            }
+            _ => (value, false),
+        };
+        if let Expr::NumberLiteral(number) = operand {
+            if let Number::Int(int) = &number.value {
+                if !negative
+                    && int.as_u64() != Some(0)
+                    && (!page || int.as_u8().is_some_and(|v| v <= 100))
+                {
+                    return;
+                }
+            }
+        } else if !literal(operand) {
+            return self.unresolved(value, option, correction);
+        }
+        self.checks.report(
+            code,
+            "error",
+            value.range(),
+            None,
+            format!("Invalid {option} for a table."),
+            correction,
+        );
+    }
+}

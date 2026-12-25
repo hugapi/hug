@@ -9,6 +9,8 @@ use std::path::Path;
 mod checks;
 mod exports;
 mod hover;
+mod layouts;
+pub use layouts::{pages, pages_from_text, ByteSpan, LayoutNode, LayoutProperty, PageLayout};
 mod imports;
 mod script;
 pub use checks::{analyze_editor, check, check_text, Diagnostic, EditorAnalysis, Span};

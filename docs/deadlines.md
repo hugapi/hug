@@ -39,6 +39,12 @@ a deadline for review.
   may observe cancellation at an await. Synchronous code can keep running.
   A callback waiting for initial interpreter access checks expiry before
   starting. The budget gives no guarantee of interrupting Python.
+- If a synchronous provider finishes after Hug has signaled cancellation,
+  Hug unwinds acquired resources and skips later providers and the handler.
+  If a synchronous wrapper returns a fresh coroutine after cancellation,
+  Hug closes it before submission. These checks run on the callback thread.
+  Cancellation can still arrive just after a check. Work already underway,
+  including an async task that has yet to yield, may still have effects.
 - **A write can commit after the caller sees a timeout.** Check the
   recorded outcome before attempting another write. If repeated requests
   must be safe, define an application operation ID and enforce uniqueness

@@ -1,6 +1,6 @@
 # Hug 3 delivery plan
 
-[Accepted HOPEs at 486be53](https://github.com/hugapi/HOPE/tree/486be534fc70485c81eb643871a163cd6ab6e351/all)
+[Accepted HOPEs at 12a90f7](https://github.com/hugapi/HOPE/tree/12a90f755eeb979f22dc08f6e6345125364540d2/all)
 define the scope. [Implementation status](IMPLEMENTATION_STATUS.md) tracks evidence.
 The [engineering queue](BACKLOG.md) records parallel ownership and next work.
 The roadmap is an ordered set of gates. Advance independent work in parallel.
@@ -75,3 +75,8 @@ model, undo, review and conflict-checked saves. Share inert previews and
 exercise real shipping, CSV and board tasks across revisions. Gate individual
 editing capabilities on review, accessibility, safety and repeated use.
 Keep the ordinary CLI and application fully usable without an editor.
+
+An explicitly selected authored page can opt into narrowly scoped literal
+layout changes with an exact Python diff, conflict detection and explicit
+save. Keep dynamic expressions and authority boundaries read-only.
+Ordinary function presentation changes stay in TOML.

@@ -104,6 +104,53 @@ class DesignerLaunchTests(unittest.TestCase):
                     args[4:], ["--no-open"] if "--no-open" in options else []
                 )
 
+    def test_file_picker_uses_only_the_selected_file(self):
+        folder = self.root / "shipping tools"
+        folder.mkdir()
+        source = folder / "costs.py"
+        original = self.source.read_text().replace("'_private'", "'hidden'")
+        source.write_text(original)
+        (self.root / "unrelated.py").write_text("def broken(")
+        for target, selected in (
+            ("quote.py", self.source),
+            ("./shipping tools/costs.py", source),
+            (str(source.resolve()), source),
+        ):
+            with self.subTest(target=target):
+                args = json.loads(self.launch("--no-open", target).stdout)
+                self.assertEqual(args[0], "--source")
+                self.assert_path(args[1], selected)
+                self.assertEqual(args[2], "--hug")
+                self.assert_path(args[3], HUG)
+                self.assertEqual(args[4:], ["--no-open"])
+        self.assertEqual(source.read_text(), original)
+        self.assertEqual(list(folder.iterdir()), [source])
+
+    def assert_rejected_file(self, path):
+        for target in (path, f"{path}:quote"):
+            with self.subTest(target=target):
+                result = self.launch(target, code=2)
+                self.assertIn("inside the project", result.stderr)
+                self.assertNotIn("HUG_PYTHON", result.stderr)
+                self.assertFalse(result.stdout)
+
+    def test_picker_rejects_invalid_paths_before_editor_lookup(self):
+        self.env["HUG_PYTHON"] = str(self.root / "missing")
+        outside = self.root.parent / "outside.py"
+        outside.write_bytes(self.source.read_bytes())
+        (self.root / "directory.py").mkdir()
+        for path in ("missing.py", "directory.py", "../outside.py", str(outside)):
+            self.assert_rejected_file(path)
+
+    def test_picker_rejects_linked_files_and_intermediate_directories(self):
+        try:
+            (self.root / "linked.py").symlink_to(self.source)
+            (self.root / "alias").symlink_to(self.root, target_is_directory=True)
+        except OSError as error:
+            self.skipTest(f"Cannot create test symlinks: {error}")
+        self.assert_rejected_file("linked.py")
+        self.assert_rejected_file("alias/quote.py")
+
     def test_missing_editor_ignores_project_shadow(self):
         self.editor.unlink()
         result = self.launch("quote", code=2)

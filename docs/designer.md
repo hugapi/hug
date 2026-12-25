@@ -4,14 +4,20 @@
 Hug includes the launcher. The editor and its visual tools are optional.
 You can always [edit and preview a form by hand](presentation.md).
 
-From `examples/shipping`, choose a public function or ask the editor to open
-the current project.
+From `examples/shipping`, open the function picker for one file, choose a
+public function directly or browse the current project.
 
 ```sh
+hug design file.py
 hug design calculate_shipping
 hug design file.py:calculate_shipping --no-open
 hug design .
 ```
+
+An explicit `.py` path opens the picker for that file alone. Hug leaves
+the function choice to the editor, even when the source has a single
+public function. For both `file.py` and `file.py:function`, choose a regular
+file under the current directory. Avoid symlinks and `..` components.
 
 Omitting the target also opens the current project. Add `--no-open` to ask
 the editor to skip launching a browser. For a function, Hug reads source
@@ -40,13 +46,16 @@ hug ui --preview calculate_shipping
 Hug starts the selected interpreter in isolated mode. It hands off the
 absolute path to this Hug executable so the editor can use the same
 inspection and preview commands. The current working directory stays
-unchanged. The following shows the two argument lists using example paths.
+unchanged. The three launch modes use these argument lists.
 
 ```text
+python -I -m hug_designer --source /project/file.py --hug /env/bin/hug
 python -I -m hug_designer --source /project/file.py --function calculate_shipping --hug /env/bin/hug
 python -I -m hug_designer --project /project --hug /env/bin/hug
 ```
 
+With `--source` alone, discover public functions only in that file. Recheck
+the selected path and its contents in the editor before reading or saving.
 When requested, `--no-open` is the last argument. Hug passes each argument
 directly, including paths with spaces, and returns the editor's exit code.
 The launcher never writes project files. The editor runs with your local

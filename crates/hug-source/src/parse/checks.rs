@@ -1,4 +1,7 @@
-//! Source-only diagnostics for a single module. No import resolution or evaluation.
+//! Source-only diagnostics. Saved forms may read an adjacent Python source file.
+mod siblings;
+#[path = "tables.rs"]
+mod tables;
 use super::{exports, hover, source};
 use ruff_python_ast::{
     visitor::{self, Visitor},
@@ -36,7 +39,25 @@ struct Checks<'a> {
     lines: Vec<usize>,
     findings: Vec<Diagnostic>,
     functions: BTreeMap<&'a str, &'a StmtFunctionDef>,
+    imported: siblings::Fields<'a>,
     routes: BTreeMap<(&'static str, &'a str), TextRange>,
+}
+
+fn form_target(call: &ExprCall) -> Option<&str> {
+    match call.arguments.find_argument_value("function", 0)? {
+        Expr::Name(n) => Some(n.id.as_str()),
+        _ => None,
+    }
+}
+
+fn public_fields(function: &StmtFunctionDef) -> Vec<String> {
+    function
+        .parameters
+        .iter_non_variadic_params()
+        .map(|p| p.name().as_str())
+        .filter(|s| !s.starts_with('_'))
+        .map(str::to_owned)
+        .collect()
 }
 
 impl<'a> Checks<'a> {
@@ -218,14 +239,13 @@ impl<'a> Checks<'a> {
             let Some(keyword) = call.arguments.find_keyword(option) else {
                 continue;
             };
-            let target = call
-                .arguments
-                .args
-                .first()
-                .or_else(|| call.arguments.find_keyword("function").map(|k| &k.value));
-            let Some(function) = target.and_then(|value| match value {
-                Expr::Name(n) => self.functions.get(n.id.as_str()).copied(),
-                _ => None,
+            let Some((target, (declaration, public))) = form_target(call).and_then(|name| {
+                let fields = self
+                    .functions
+                    .get(name)
+                    .map(|f| (f.name.range(), public_fields(f)))
+                    .or_else(|| self.imported.get(name).cloned())?;
+                Some((name, fields))
             }) else {
                 self.report(
                     "HUG-FORM-002",
@@ -243,7 +263,7 @@ impl<'a> Checks<'a> {
                 value => std::slice::from_ref(value),
             };
             for field in fields {
-                let related = Some(function.name.range());
+                let related = Some(declaration);
                 let Expr::StringLiteral(literal) = field else {
                     self.report(
                         "HUG-FORM-002",
@@ -256,12 +276,11 @@ impl<'a> Checks<'a> {
                     continue;
                 };
                 let name = literal.value.to_str();
-                if !name.starts_with('_') && function.parameters.find(name).is_some() {
+                if public.iter().any(|p| p == name) {
                     continue;
                 }
                 if let Some((root, members)) = name.split_once('.') {
-                    if !root.starts_with('_')
-                        && function.parameters.find(root).is_some()
+                    if public.iter().any(|p| p == root)
                         && members
                             .split('.')
                             .all(|part| !part.is_empty() && !part.starts_with('_'))
@@ -277,20 +296,10 @@ impl<'a> Checks<'a> {
                         continue;
                     }
                 }
-                let public = function
-                    .parameters
-                    .iter_non_variadic_params()
-                    .map(|p| p.name().as_str())
-                    .filter(|s| !s.starts_with('_'))
-                    .collect::<Vec<_>>();
                 let correction = if public.is_empty() {
                     format!("Remove {option}. The function has no public parameters.")
                 } else {
-                    format!(
-                        "Choose a field from {}: {}.",
-                        function.name,
-                        public.join(", ")
-                    )
+                    format!("Choose a field from {}: {}.", target, public.join(", "))
                 };
                 self.report(
                     "HUG-FORM-001",
@@ -324,16 +333,16 @@ impl<'a> Visitor<'a> for Checks<'a> {
     }
 }
 
-/// Read once, parse once and return findings in source order. IO failures
-/// are distinct from check failures because no source evidence exists.
+/// Parse the selected file once, checking direct form imports against saved
+/// sibling declarations where available. Missing dependencies stay unresolved.
 pub fn check(path: &Path) -> Result<Vec<Diagnostic>, String> {
-    Ok(check_text(path, &source::read(path)?))
+    Ok(analyze(path, &source::read(path)?, None, true))
 }
 
 /// Check a decoded Python document. The path is a diagnostic label only.
 /// This entry point never reads a file or evaluates project code.
 pub fn check_text(path: &Path, text: &str) -> Vec<Diagnostic> {
-    analyze(path, &normalize(text), None)
+    analyze(path, &normalize(text), None, false)
 }
 
 /// Locations refer to this normalized text. The editor can convert byte
@@ -348,7 +357,7 @@ pub struct EditorAnalysis<'a> {
 pub fn analyze_editor(text: &str) -> EditorAnalysis<'_> {
     let text = normalize(text);
     let mut fields = Vec::new();
-    let diagnostics = analyze(Path::new("buffer.py"), &text, Some(&mut fields));
+    let diagnostics = analyze(Path::new("buffer.py"), &text, Some(&mut fields), false);
     EditorAnalysis {
         text,
         diagnostics,
@@ -369,6 +378,7 @@ fn analyze(
     path: &Path,
     text: &str,
     fields: Option<&mut Vec<hover::FieldHover>>,
+    saved: bool,
 ) -> Vec<Diagnostic> {
     let parsed = ruff_python_parser::parse_module(text);
     let mut checks = Checks {
@@ -379,6 +389,7 @@ fn analyze(
             .collect(),
         findings: vec![],
         functions: BTreeMap::new(),
+        imported: BTreeMap::new(),
         routes: BTreeMap::new(),
     };
     let module = match &parsed {
@@ -477,9 +488,13 @@ fn analyze(
             }
         }
     }
+    if text.contains("clear_on_success") || text.contains("focus_on_success") {
+        checks.imported = siblings::resolve(&mut checks, body, saved);
+    }
     for stmt in body {
         checks.visit_stmt(stmt);
     }
+    tables::check(&mut checks, body);
     checks
         .findings
         .sort_by_key(|d| (d.span.line, d.span.column));
@@ -529,6 +544,21 @@ def home(): return hug.form(calculate)
         assert_eq!(issue.code, "HUG-BINDING-001");
         assert_eq!(issue.span.line, 5);
         assert!(issue.correction.contains("@hug.ui"));
+    }
+
+    #[test]
+    fn unsaved_source_never_uses_sibling_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.py");
+        let text = "from send import send\nhug.form(function=send, focus_on_success='text')\n";
+        std::fs::write(&path, text).unwrap();
+        std::fs::write(dir.path().join("send.py"), "def send(text): pass").unwrap();
+        assert!(check(&path).unwrap().is_empty());
+        for findings in [check_text(&path, text), analyze_editor(text).diagnostics] {
+            assert_eq!(findings.len(), 1);
+            assert_eq!(findings[0].code, "HUG-FORM-002");
+            assert_eq!(findings[0].severity, "unresolved");
+        }
     }
 
     #[test]

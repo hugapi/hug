@@ -33,8 +33,11 @@ printf 'def calculate_shipping(weight: float): return weight * 1.25\n' |
    empty. Show corrections for review. Hug never edits the buffer.
 
 The Rust checker runs the same single-file rules as `hug check FILE.py`.
-It reads neither the file nor its neighbors in stdin mode. Imports, final
-registrations, permissions and cross-file relationships remain unverified.
+It reads neither the file nor its neighbors in stdin mode. For example,
+`hug.form(send, focus_on_success="text")` can show `HUG-FORM-002` in an
+unsaved buffer when `send` comes from another file. Save both files and
+run `hug check FILE.py` to [check a sibling declaration](troubleshooting.md#my-form-uses-a-function-from-another-file).
+Python import behavior, final registrations and permissions remain unverified.
 The separate `--runtime` option imports trusted saved code. It cannot be
 combined with `--stdin`.
 

@@ -89,6 +89,9 @@ pub fn render(symbol: &Symbol, presentation: &Presentation) -> Result<String, St
     Ok(crate::preview_form(&plan, &values, presentation))
 }
 
+mod page;
+pub use page::page;
+
 #[cfg(test)]
 mod tests {
     use super::*;
