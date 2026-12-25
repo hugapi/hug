@@ -1,0 +1,75 @@
+name: GuiBuilder
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [codex/hug-3]
+    types: [opened, reopened, synchronize, converted_to_draft]
+    paths:
+      - .github/workflows/guibuilder.yml
+      - designer/**
+      - crates/hug-cli/src/designer.rs
+      - crates/hug-render/**
+      - crates/hug-source/**
+      - tools/check_wheel.py
+      - pyproject.toml
+      - Cargo.lock
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guibuilder-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installed:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.draft && github.head_ref == 'codex/hug-3-designer')
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.0"
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - name: Prepare the build environment
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+          python -m pip install --only-binary=:all: setuptools==84.2.1 setuptools-rust==1.14.0 wheel==0.48.0 packaging==26.4 ruff==0.17.8
+      - name: Check editor sources
+        if: runner.os == 'Linux'
+        working-directory: designer
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --all-targets -- -D warnings
+          ruff check .
+          ruff format --check .
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run check
+      - name: Test native editing and filesystem behavior
+        run: cargo test --locked --manifest-path designer/Cargo.toml
+      - name: Check trial scoring on synthetic records
+        run: python -IB -m unittest discover -s designer/tests -p test_trials.py -v
+      - name: Build both wheels, verify separate offline installs, reinstall and remove the editor
+        run: python -IB designer/tools/check_install.py --build designer/wheelhouse
+      - name: Check the installed editor in Chromium
+        if: runner.os == 'Linux'
+        env:
+          HUG_AXE_JS: ${{ runner.temp }}/axe/node_modules/axe-core/axe.min.js
+        run: |
+          python -m pip install --no-index --only-binary=:all: --find-links designer/wheelhouse --pre hug-designer
+          python -m pip install --only-binary=:all: playwright==1.66.1
+          python -m playwright install --with-deps --only-shell chromium
+          npm install --prefix "$RUNNER_TEMP/axe" --ignore-scripts --no-audit --no-fund axe-core@4.10.3
+          python -IB designer/tests/test_editor.py -v
+          python -IB designer/benchmarks/startup.py --files 3 --samples 2

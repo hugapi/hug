@@ -1,0 +1,249 @@
+"""Check trusted local Hug and GuiBuilder wheels, an offline upgrade and removal."""
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import tomllib
+import venv
+import zipfile
+from email.parser import BytesHeaderParser
+from pathlib import Path
+
+from packaging.utils import parse_wheel_filename
+
+DESIGNER = Path(__file__).resolve().parents[1]
+ROOT = DESIGNER.parent
+sys.path[:0] = [str(ROOT / "tools"), str(DESIGNER / "tests")]
+from check_wheel import (
+    clean_environment,
+    configured_rustflags,
+    encoded_rustflags,
+    macos_platform,
+    rust_path_flags,
+    verify_payload,
+    verify_record,
+    verify_source_paths,
+)
+from test_runtime import EDIT, NAME, SUFFIX, api, server
+
+
+def build(destination):
+    """Build from a complete checkout. Neither package fetches the other."""
+    if any(destination.glob("*.whl")):
+        raise ValueError("Choose an empty wheel directory.")
+    for source in (ROOT, DESIGNER):
+        env = os.environ.copy()
+        if "CARGO_TARGET_DIR" in env:
+            target = Path(env["CARGO_TARGET_DIR"]).resolve() / source.name
+            env["CARGO_TARGET_DIR"] = str(target)
+        if source == DESIGNER:
+            # Hug already applies these remaps in its build hook.
+            env.setdefault("CARGO_TARGET_DIR", str(source / "target"))
+            env["CARGO_ENCODED_RUSTFLAGS"] = encoded_rustflags(
+                env, rust_path_flags(ROOT, env), configured_rustflags(source, env)
+            )
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-m",
+                "pip",
+                "wheel",
+                "--no-index",
+                "--no-deps",
+                "--no-build-isolation",
+                "--no-cache-dir",
+                "--wheel-dir",
+                destination,
+                source,
+            ],
+            env=env,
+            check=True,
+        )
+
+
+def verify_editor(wheel):
+    name, version, _, tags = parse_wheel_filename(wheel.name)
+    project = tomllib.loads((DESIGNER / "pyproject.toml").read_text("utf-8"))["project"]
+    if name != "hug-designer" or project["version"] != str(version) or len(tags) != 1:
+        raise ValueError("Expected the current GuiBuilder wheel for one platform.")
+    (tag,) = tags
+    info = f"hug_designer-{version}.dist-info"
+    record = f"{info}/RECORD"
+    script = f"hug_designer-{version}.data/scripts/hug-designer{SUFFIX}"
+    sources = {
+        "hug_designer/__init__.py": DESIGNER / "hug_designer/__init__.py",
+        "hug_designer/__main__.py": DESIGNER / "hug_designer/__main__.py",
+        f"{info}/licenses/LICENSE": DESIGNER / "LICENSE",
+    }
+    expected = set(sources) | {script, record, f"{info}/METADATA", f"{info}/WHEEL"}
+    with zipfile.ZipFile(wheel) as archive:
+        entries = archive.namelist()
+        if (
+            len(set(entries)) != len(entries)
+            or set(entries) - {f"{info}/top_level.txt"} != expected
+        ):
+            raise ValueError("Unexpected files or missing editor payload.")
+        verify_record(archive, record, sources)
+        metadata = BytesHeaderParser().parsebytes(archive.read(f"{info}/METADATA"))
+        details = BytesHeaderParser().parsebytes(archive.read(f"{info}/WHEEL"))
+        if (
+            metadata["Name"] != name
+            or metadata["Version"] != str(version)
+            or metadata.get_all("Requires-Dist") != project["dependencies"]
+            or details.get_all("Tag") != [str(tag)]
+            or details["Root-Is-Purelib"] != "false"
+            or tag.platform == "any"
+        ):
+            raise ValueError("Editor metadata, platform or dependencies disagree.")
+        binary = archive.read(script)
+        verify_source_paths(binary, ROOT)
+        if sys.platform == "darwin":
+            with tempfile.TemporaryDirectory() as tmp:
+                executable = Path(archive.extract(script, tmp))
+                if macos_platform(tag.platform, executable, executable) != tag.platform:
+                    raise ValueError("Editor architecture differs from its wheel tag.")
+    return version
+
+
+def environment(directory):
+    venv.EnvBuilder(with_pip=False).create(directory)
+    scripts = directory / ("Scripts" if os.name == "nt" else "bin")
+    python = scripts / f"python{SUFFIX}"
+    env = clean_environment(directory, scripts)
+
+    def pip(*args):
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-m",
+                "pip",
+                "--isolated",
+                "--disable-pip-version-check",
+                "--no-cache-dir",
+                "--python",
+                python,
+                *args,
+            ],
+            cwd=directory,
+            env=env,
+            check=True,
+            timeout=90,
+        )
+
+    return python, env, pip
+
+
+def check(wheels, previous):
+    (hug,) = wheels.glob("hug-*.whl")
+    (editor,) = wheels.glob("hug_designer-*.whl")
+    verify_payload(hug)
+    version = verify_editor(editor)
+    if previous:
+        name, old, _, _ = parse_wheel_filename(previous.name)
+        if name != "hug-designer" or old >= version:
+            raise ValueError("Expected an older GuiBuilder wheel.")
+        with zipfile.ZipFile(previous) as archive:
+            verify_record(archive, f"hug_designer-{old}.dist-info/RECORD", {})
+    for file in (hug, editor, previous):
+        if file:
+            print(
+                f"{file.name} sha256={hashlib.sha256(file.read_bytes()).hexdigest()}",
+                flush=True,
+            )
+
+    with tempfile.TemporaryDirectory(prefix="gui install ") as folder:
+        root = Path(folder)
+        only, _, install_only = environment(root / "Hug only")
+        both, env, pip = environment(root / "with editor")
+        install = ["install", "--no-index", "--only-binary=:all:"]
+        install_only(*install, hug)
+        install_only("check")
+        pip(*install, hug, previous or editor)
+        pip("check")
+        cli = both.parent / f"hug{SUFFIX}"
+        project = root / "shipping project"
+        project.mkdir()
+        source = (ROOT / "examples/shipping/file.py").read_bytes()
+        (project / "file.py").write_bytes(source)
+        settings = project / "file.hug.toml"
+        command = [cli, "design", NAME, "--no-open"]
+        with server(project, *command, python=both) as url:
+            state = api(url, "open", target=0)
+            draft = {"revision": state["revision"], "target": 0, "overrides": EDIT}
+            review = api(url, "review", **draft)
+            api(url, "save", digest=review["digest"], **draft)
+        saved = settings.read_bytes()
+        print(
+            "Checking version upgrade."
+            if previous
+            else "Checking same-version reinstall.",
+            flush=True,
+        )
+        pip(*install, "--upgrade", "--force-reinstall", "--no-deps", editor)
+        pip("check")
+        with server(project, *command, python=both) as url:
+            if api(url, "open", target=0)["overrides"] != EDIT:
+                raise RuntimeError("The new editor lost the shipping design.")
+        for suite in ("test_runtime.py", "test_layout_runtime.py"):
+            subprocess.run(
+                [both, "-IB", DESIGNER / "tests" / suite, "-v"],
+                cwd=root,
+                env=dict(env, GUIBUILDER_HUG_ONLY_PYTHON=str(only)),
+                check=True,
+                timeout=180,
+            )
+        pip("uninstall", "-y", "hug-designer")
+        pip("check")
+        if (both.parent / f"hug-designer{SUFFIX}").exists():
+            raise RuntimeError("Uninstall left the native editor installed.")
+        subprocess.run(
+            [
+                both,
+                "-I",
+                "-c",
+                "import importlib.util; raise SystemExit(importlib.util.find_spec('hug_designer') is not None)",
+            ],
+            env=env,
+            cwd=root,
+            check=True,
+            timeout=10,
+        )
+        output = subprocess.check_output(
+            [cli, "inspect", NAME, "--presentation", "--json"],
+            cwd=project,
+            env=env,
+            timeout=10,
+        )
+        if (
+            json.loads(output)["presentation"]["button"]["value"] != EDIT["button"]
+            or (project / "file.py").read_bytes() != source
+            or settings.read_bytes() != saved
+        ):
+            raise RuntimeError("The project changed during upgrade or removal.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("wheels", type=Path)
+    parser.add_argument(
+        "--build", action="store_true", help="Build both wheels in an empty directory."
+    )
+    parser.add_argument(
+        "--previous",
+        type=Path,
+        help="Trusted older editor wheel compatible with the same Hug.",
+    )
+    args = parser.parse_args()
+    try:
+        directory = args.wheels.resolve()
+        if args.build:
+            build(directory)
+        check(directory, args.previous.resolve(strict=True) if args.previous else None)
+    except (ValueError, OSError, zipfile.BadZipFile) as error:
+        parser.error(str(error))
