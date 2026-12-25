@@ -58,7 +58,7 @@ class Utilities(unittest.TestCase):
         )
         self.root = Path(temp)
         source = EXAMPLES / folder
-        for path in source.glob("*.py"):
+        for path in (*source.glob("*.py"), *source.glob("*.hug.toml")):
             shutil.copyfile(path, self.root / path.name)
         if folder == "expenses":
             shutil.copyfile(HERE / "utilities.py", self.root / "utilities.py")
@@ -67,6 +67,30 @@ class Utilities(unittest.TestCase):
 
     def sources(self):
         return {p.name: p.read_bytes() for p in self.root.glob("*.py")}
+
+    @contextmanager
+    def static_files(self):
+        """Instrument both example modules ahead of imports, including Pillow."""
+        guarded = {}
+        for filename in ("app.py", "file.py"):
+            if filename in self.expected:
+                marked = re.sub(
+                    rb"^(?=import |from )",
+                    b'__import__("pathlib").Path("imported").touch()\n',
+                    self.expected[filename],
+                    count=1,
+                    flags=re.MULTILINE,
+                )
+                self.assertNotEqual(marked, self.expected[filename])
+                (self.root / filename).write_bytes(marked)
+                guarded[filename] = marked
+        try:
+            yield
+        finally:
+            self.assertFalse((self.root / "imported").exists())
+            self.assertEqual(self.sources(), self.expected | guarded)
+            for name in guarded:
+                (self.root / name).write_bytes(self.expected[name])
 
     def command(self, *args, actor="", status=0):
         process = subprocess.run(
@@ -96,9 +120,10 @@ class Utilities(unittest.TestCase):
             page.goto(url.geturl())
             yield page
 
-    def edit(self, name, labels, caption, sample, controls):
+    def edit(self, name, labels, caption, sample, controls, *, rows=None, wrap=None):
         """Change the label and caption and prove that the samples stay in the tab."""
         with (
+            self.static_files(),
             server(
                 self.root, HUG, "design", name, "--no-open", python=sys.executable
             ) as url,
@@ -107,7 +132,17 @@ class Utilities(unittest.TestCase):
             field = next(iter(labels))
             opened = api(url, "open", target=0)
             self.assertEqual([f["control"] for f in opened["fields"]], controls)
+            settings = self.root / opened["settings"]
+            expected = (
+                tomllib.loads(settings.read_text(encoding="utf-8"))[name]
+                if settings.exists()
+                else {}
+            )
+            self.assertEqual(opened["overrides"], expected)
             for invalid in (
+                {"wrap_result": "false"},
+                {"fields": {field: {"rows": 41}}},
+                {"fields": {opened["fields"][-1]["name"]: {"rows": 8}}},
                 {"fields": {field: {"control": "file"}}},
                 {"result": "image"},
             ):
@@ -137,12 +172,37 @@ class Utilities(unittest.TestCase):
             for key, label in labels.items():
                 page.locator(f'#tree [data-key="{key}"]').click()
                 page.locator("#prop-label").fill(label)
+                expected.setdefault("fields", {}).setdefault(key, {})["label"] = label
+                height = page.get_by_role("combobox", name="Visible rows")
+                if key == field and rows is not None:
+                    expect(height).to_have_value("8")
+                    height.select_option(str(rows))
+                    expect(frame.locator(field_selector)).to_have_attribute(
+                        "rows", str(rows)
+                    )
+                    expected["fields"][key]["rows"] = rows
+                elif key != field or controls[0] != "text":
+                    expect(height).to_have_count(0)
             page.locator('#tree [data-key="@button"]').click()
             page.locator("#prop-button").fill(caption)
+            expected["button"] = caption
             expect(frame.get_by_role("button", name=caption)).to_be_disabled()
             page.locator('#tree [data-key="@result"]').click()
+            result = frame.locator("#hug-result")
+            if wrap is not None:
+                wrapping = page.get_by_role("combobox", name="Line wrapping")
+                if not wrap:
+                    expect(wrapping).to_have_value("false")
+                wrapping.select_option("true")
+                expect(result).to_have_css("white-space", "pre-wrap")
+                if not wrap:
+                    wrapping.select_option("false")
+                    expect(result).to_have_attribute("tabindex", "0")
+                    expect(result).to_have_css("white-space", "pre")
+                expected["wrap_result"] = wrap
             page.locator("#sample").fill(sample + "\n" + SAMPLE)
-            expect(frame.locator("#hug-result")).to_contain_text(SAMPLE)
+            expect(result).to_contain_text(SAMPLE)
+            self.assertEqual(result.text_content(), sample + "\n" + SAMPLE)
             page.locator("#try").click()
             frame.locator(field_selector).fill(SAMPLE)
             page.locator("#review").click()
@@ -155,13 +215,9 @@ class Utilities(unittest.TestCase):
             )
             reopened = api(url, "open", target=0)
             self.assertNotIn(SAMPLE, json.dumps(reopened))
-            settings = self.root / opened["settings"]
+            self.assertEqual(reopened["overrides"], expected)
             self.assertEqual(
-                tomllib.loads(settings.read_text(encoding="utf-8"))[name],
-                {
-                    "button": caption,
-                    "fields": {k: {"label": v} for k, v in labels.items()},
-                },
+                tomllib.loads(settings.read_text(encoding="utf-8"))[name], expected
             )
         return settings
 
@@ -176,11 +232,11 @@ class Utilities(unittest.TestCase):
             "GuiBuilder is optional",
             self.command("design", "convert_csv", "--no-open", status=2),
         )
-        caption = "Convert row"
+        caption = "Convert rows"
         settings = self.edit(
             "convert_csv",
             {
-                "text": "Delimited row",
+                "text": "Delimited rows",
                 "source": "Input delimiter",
                 "target": "Output delimiter",
                 "trim": "Trim spaces",
@@ -188,11 +244,15 @@ class Utilities(unittest.TestCase):
             caption,
             '001,"Oak, Inc.",paid',
             ["text", "select", "select", "checkbox"],
+            rows=12,
+            wrap=False,
         )
         hidden = "local-file-must-stay-unread"
         (self.root / "private.csv").write_text(hidden)
         with self.live("convert_csv") as page:
-            cells = page.get_by_label("Delimited row")
+            page.set_viewport_size({"width": 320, "height": 800})
+            cells = page.get_by_label("Delimited rows")
+            expect(cells).to_have_attribute("rows", "12")
             expect(page.locator('input[type="file"]')).to_have_count(0)
             cells.fill("private.csv")
             self.submit(page, caption)
@@ -202,12 +262,25 @@ class Utilities(unittest.TestCase):
             self.submit(page, caption, 500)
             expect(page.locator("#hug-result")).to_have_count(0)
             expect(cells).to_have_value('"unclosed')
-            cells.fill('001;"Oak, Inc.";  paid ')
+            long = "Meadow " * 18 + "Press"
+            cells.fill('001;"Oak, Inc.";  paid \n002;' + long + "; new ")
             page.get_by_label("Input delimiter").select_option("semicolon")
             page.get_by_label("Output delimiter").select_option("comma")
             page.get_by_label("Trim spaces").check()
             self.submit(page, caption)
-            expect(page.locator("#hug-result")).to_have_text('001,"Oak, Inc.",paid')
+            result = page.locator("#hug-result")
+            expect(result).to_have_css("white-space", "pre")
+            expect(result).to_have_attribute("tabindex", "0")
+            self.assertEqual(
+                result.text_content().splitlines(),
+                ['001,"Oak, Inc.",paid', f"002,{long},new"],
+            )
+            self.assertTrue(result.evaluate("e => e.scrollWidth > e.clientWidth"))
+            self.assertLessEqual(
+                page.evaluate("document.documentElement.scrollWidth"), 320
+            )
+            result.press("ArrowRight")
+            expect(result).not_to_have_js_property("scrollLeft", 0)
         self.assertIn(
             "invalid_choice",
             self.command("run", "convert_csv", "a", "--target", "pipe", status=2),
@@ -215,22 +288,27 @@ class Utilities(unittest.TestCase):
         settings.unlink()
         self.assertEqual(self.command("run", "convert_csv", "a,b"), "a\tb")
         with self.live("convert_csv") as page:
-            expect(page.get_by_label("Delimited row")).to_have_count(0)
+            expect(page.get_by_label("Delimited rows")).to_have_count(0)
+            expect(page.locator('input[name="text"]')).to_have_count(1)
 
     def test_multiline_csv_uses_python_hint(self):
         self.project("csv_tool")
+        original = (self.root / "file.hug.toml").read_bytes()
         self.edit(
             "spreadsheet_to_csv",
             {"text": "Spreadsheet cells"},
             "Make CSV",
             "code,company",
             ["textarea", "checkbox"],
+            wrap=True,
         )
+        self.assertEqual((self.root / "file.hug.toml").read_bytes(), original)
         with self.live("spreadsheet_to_csv") as page:
             cells = page.get_by_label("Spreadsheet cells")
             expect(cells).to_have_attribute("rows", "8")
             cells.fill("code\tcompany\n001\tOak, Inc.")
             self.submit(page, "Make CSV")
+            expect(page.locator("#hug-result")).to_have_css("white-space", "pre-wrap")
             self.assertEqual(
                 page.locator("#hug-result").text_content().splitlines(),
                 ["code,company", '001,"Oak, Inc."'],
@@ -250,10 +328,13 @@ class Utilities(unittest.TestCase):
             "Show thumbnail",
             "    @@\n@@@@@@@@@@",
             ["text", "number", "checkbox"],
+            wrap=False,
         )
         with self.live("png_to_text") as page:
             expect(page.locator('input[type="file"]')).to_have_count(0)
+            page.set_viewport_size({"width": 320, "height": 800})
             field = page.get_by_label("Base64 PNG")
+            expect(page.locator('input[name="png"]')).to_have_count(1)
             field.fill(icon.name)
             self.submit(page, "Show thumbnail", 500)
             expect(page.locator("#hug-result")).to_have_count(0)
@@ -264,6 +345,12 @@ class Utilities(unittest.TestCase):
             expect(field).to_have_value(PNG)
             page.get_by_label("Maximum pixels").fill("5")
             self.submit(page, "Show thumbnail")
+            result = page.locator("#hug-result")
+            expect(result).to_have_css("white-space", "pre")
+            expect(result).to_have_attribute("tabindex", "0")
+            self.assertLessEqual(
+                page.evaluate("document.documentElement.scrollWidth"), 320
+            )
             self.assertEqual(
                 page.locator("#hug-result").text_content().splitlines(),
                 ["    @@", "    @@", "@@@@@@@@@@", "    @@", "    @@"],

@@ -17,37 +17,60 @@ do
     mkdir "$DEMO/$app"
     cp "examples/$app/"*.py "$DEMO/$app/"
 done
+for app in csv_tool image_tool
+do
+    cp "examples/$app/file.hug.toml" "$DEMO/$app/"
+done
 cp designer/research/acceptance/utilities.py "$DEMO/expenses/"
 ```
 
-## Convert a row, then paste a whole sheet
+## Convert a spreadsheet without breaking long lines
 
-In `"$DEMO/csv_tool"` run `hug design convert_csv`. In Layers, select
-each field and change its label in Properties. Use **Delimited row**,
-**Input delimiter**, **Output delimiter** and **Trim spaces**. Change
-the button to **Convert row**. Select the result and enter a sample
-such as `001,"Oak, Inc.",paid`. Try entering text in Preview, review
-the diff and save.
+Start with the supplied [CSV settings](../../../examples/csv_tool/file.hug.toml).
+To try making these settings yourself, follow [the text
+guide](../../docs/text.md) in another directory.
 
-Start `hug ui convert_csv`. Paste `001;"Oak, Inc.";  paid `, choose
-semicolon input and comma output, and check Trim spaces. Verify the
-leading zeros, quoted name and trimmed final cell. Enter `private.csv`
-and confirm the result is the literal name. This function accepts
-pasted text. It has no file chooser.
+1. In `"$DEMO/csv_tool"` run `hug design convert_csv`. Select **Text**.
+   Change **Visible rows** from 8 to 12. Keep the existing hint. Set
+   the four labels to **Delimited rows**, **Input delimiter**, **Output
+   delimiter** and **Trim spaces**. Change the button to **Convert rows**.
+2. Select **Result**. Try **Always wrap**, then restore **Keep lines
+   together**. Enter a sample such as `001,"Oak, Inc.",paid`. Try text
+   in Preview. Inspect the changes and save. Check `file.hug.toml` for
+   `rows = 12`, `wrap_result = false` and the original hint. The
+   synthetic result should be absent.
+3. Close the editor. Start `hug ui convert_csv`. Paste the two lines
+   below and choose semicolon input, comma output and **Trim spaces**.
 
-For a spreadsheet block, open `hug design spreadsheet_to_csv`. The
+```text
+001;"Oak, Inc.";  paid
+002;Meadow Press and the Pacific Northwest Natural History Society; new
+```
+
+The first result line should be `001,"Oak, Inc.",paid`. Narrow the
+window until the second line overflows. Tab to the result and press
+Right Arrow. The result should scroll horizontally within the page.
+Enter `private.csv` and confirm the result is the literal name. This
+function accepts pasted text. It has no file chooser.
+
+For a different input, open `hug design spreadsheet_to_csv`. Its
 eight-row input comes from `hug.TextArea(rows=8)` in
-[app.py](../../../examples/csv_tool/app.py). Rename it **Spreadsheet cells**.
-Save and use `hug ui spreadsheet_to_csv` to paste two rows from the CSV
-guide. The edited forms live in separate `file.hug.toml` and
-`app.hug.toml` files beside their Python sources.
+[app.py](../../../examples/csv_tool/app.py). The inspector leaves the
+height to Python. Rename it **Spreadsheet cells**, choose **Always
+wrap** for the result and save. Use `hug ui spreadsheet_to_csv` to
+paste the tab-separated spreadsheet from the CSV guide. Check that
+`app.hug.toml` has `wrap_result = true` and `file.hug.toml` still has
+the first form's settings.
 
 ## Compare a PNG preview with a computed result
 
 In `"$DEMO/image_tool"` run `hug design png_to_text`. Rename the
 controls **Base64 PNG**, **Maximum pixels** and **Dark background**.
-Change the action to **Show thumbnail**. Add a few lines of synthetic
-output in the result inspector and save.
+Keep the single-line input and the [existing
+hint](../../../examples/image_tool/file.hug.toml). Change the action
+to **Show thumbnail**. Select **Result** and compare the two wrapping
+choices with a few lines of synthetic output. Restore **Keep lines
+together** and save. Leading spaces align the columns.
 
 Use `hug ui png_to_text` with Pillow and packaging installed. Paste the
 [plus-sign sample](../../../examples/image_tool/README.md), choose size
@@ -58,8 +81,8 @@ the callable's input contract.
 
 The sample output stays in the editor tab. The Python function returns
 the text shown at runtime. On this build the editor rejects invented
-`control = "file"` and `result = "image"` properties. Selecting a real file,
-uploading it and configuring a persistent visual result are still gaps.
+`control = "file"` and `result = "image"` properties. This workflow has
+no upload control or pixel preview.
 Malformed CSV quotes, bad PNG text and the oversize setting reach Python
 and return HTTP 500. These need clearer field-level recovery. The CSV
 CLI rejects an unknown delimiter before calling the function.
@@ -118,12 +141,17 @@ All five [automated tests](test_utilities.py) passed on 25 December 2026
 on Linux x86-64 with CPython 3.12.16, Playwright 1.66.1 and Chromium
 161.0.8219.4. The separate worker used packaging 26.4 and Pillow 13.0.0.
 Both environments used the same Hug executable. The worker lacked
-GuiBuilder. The tests watched editor requests for synthetic markers,
-checked saved TOML and exact Python changes, exercised the running
-forms and tested denial of forged actor arguments and cross-account
-filing. These are scripted results. Unaided user time remains unmeasured.
+GuiBuilder. Disposable copies of the CSV and PNG modules would have
+created a file on import, even before loading Pillow. That file stayed
+absent during visual edits. The tests checked the complete settings,
+unchanged Python and editor requests for synthetic samples before
+restoring and running the original modules. At 320 CSS pixels the
+wide CSV scrolled with Right Arrow while the page fit the viewport.
+The PNG result preserved spaces and line breaks. The expense cases
+checked forged actor arguments and cross-account filing. These are
+scripted results. Unaided user time remains unmeasured.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug 3.0.0a2 | `c109d0e7da2389ec00240c11dcd485baa08046808db655a55360f2d4ddf6c78d` |
-| hug-designer 0.1.0a1 | `24e133024cf7d65f4e7ad1e82bd063dc0c65c53163e4e4aaa929ebc2d2a35fc8` |
+| Hug 3.0.0a2 at `ebbfefe2` | `165aa9c19796c5dc0573aa0113091e0a8d2e21ac946b7efa6eb82146fef524b9` |
+| hug-designer 0.1.0a1 | `f6630cb0aaa6714b8896d43981ca54f18f7a0c43e758d414a0e73786e468d367` |
