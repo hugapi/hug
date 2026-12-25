@@ -270,3 +270,15 @@ at p50 (+1.74%), +3.205 µs at p95 (+4.07%) and +2.625 µs at p99 (+1.90%).
 The driver compares two commands with different file watching behavior.
 It measures the observed cost to a user of local profiling, including
 routing and reporting. External export costs remain unmeasured.
+
+### Refusing excess work and recovering
+
+[Mixed-load driver and results](benchmarks/overload.md) · [Raw samples](benchmarks/results/linux-overload.json.gz)
+
+With all 16 slots occupied, five one-minute rounds at 100 probes/s
+served 10,000 stylesheets and refused 20,000 callback probes. Every
+admitted write ran once. No refused write reached application code.
+The first successful shipping quote arrived within 0.678–0.959 ms
+of releasing each round's held callbacks. Worker resident memory rose
+372 KiB from the first to last audit. A longer run is needed to tell
+whether it levels off. This is one shared Linux host with I/O waits.
