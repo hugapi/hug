@@ -19,6 +19,30 @@ trusted files. Keep sessions and input values outside any shared plan.
 See [the roadmap](ROADMAP.md) for component dependencies and [the scorecard](BENCHMARKS.md)
 for measurements. Record behavior changes with a focused example and a failing test.
 
+## One application, two interfaces
+
+A trusted `hug ui --web board.py` launch selects the module's registered
+pages and asset mounts. It leaves unrelated HTTP handlers and standalone
+forms out of the application. A bare file name still selects a function.
+When the only candidate declares a page, the chooser can explain how to
+open it without importing the module. A named ordinary function needs
+neither registration nor a choice of renderer.
+
+`hug ui --native board.py` builds Qt Widgets in the project interpreter.
+It uses the same Python callables and Rust binding checks as the browser.
+Qt owns keyboard focus, dialogs, widget state and navigation. The desktop
+has no browser session to inherit. Protected pages require an explicit
+sign-in and fresh authorization on subsequent reads and actions. Keep
+resource arguments bound to the action and out of editable controls.
+See [destination identity](research/native-destinations.md) and
+[concurrent edits](research/native-coexistence.md).
+
+The optional hug studio wheel uses the same protocol tag as the launcher.
+A [paired install](research/studio-pair.md) can render static descriptions
+without loading application code. Inert widgets have no live submission
+handler. A trusted run is a separate decision. A package version alone
+cannot establish protocol compatibility or identify the tested artifact.
+
 ## Authored pages
 
 Explicit bindings live in the declaring Python module. The worker captures
