@@ -289,6 +289,8 @@ def sdist_sources(checkout: Path) -> set[Path]:
     # ship these tests, even when they had standalone benchmark scripts.
     if (checkout / "tests/test_packaging_sdist.py").is_file():
         expected.add(checkout / "tools/compare_wheels.py")
+    if (checkout / "tests/test_paired_install.py").is_file():
+        expected.add(checkout / "tools/verify_pair.py")
     if (checkout / "tests/test_upgrade.py").is_file():
         expected.add(checkout / "tools/check_upgrade.py")
     if (checkout / "tests/test_interruption.py").is_file():
