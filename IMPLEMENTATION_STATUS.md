@@ -1,11 +1,19 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at f488691](https://github.com/hugapi/HOPE/tree/f488691924e21f4afa7265550ded2b1d96ee46e2/all).
+Source of truth for the specifications is [HOPE at d5060fa](https://github.com/hugapi/HOPE/tree/d5060faa0e3f72c97917502ad9fe30f54f1649a9/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 The [owner walkthrough](research/usability/owner.md) supersedes earlier
 plans for external participants across every milestone. No human outcomes
 have been recorded. Code review and automated verification continue.
+
+**Desktop default, protocol 26.** Both `hug ui` and `hug design` choose
+native unless the caller requests the browser. The studio handoff now
+always names the renderer. The Linux development wheel passed 115 of 118
+desktop cases with three skips in the desktop suite, including a native
+board alongside its browser version. [Public page startup](research/native-opening.md)
+also covers cancellation while Python is busy. The matching studio wheel,
+platform checks and owner walkthrough remain separate release gates.
 
 | HOPE | Gate and owner | Required evidence and documentation still owed |
 | --- | --- | --- |
@@ -84,7 +92,7 @@ have been recorded. Code review and automated verification continue.
   a shared Rust form plan and the existing page descriptions. Protocol 24
   forwards an explicit native choice to hug studio. Qt offscreen tests
   exercise actual widget events. Screen reader speech and physical desktop
-  behavior remain open. The web interface stays the default.
+  behavior remain open. This trial preceded the native default in protocol 26.
 - Rebuilt Linux x86-64 revision `f8a794a9` through its source archive.
   Wheel SHA-256 `335105266217c7dc4157bfa060a1c0c3e6a6b9695c30165bced0d239a115680e`.
   CPython 3.12 discovered 901 tests with 91 skips and no failures.

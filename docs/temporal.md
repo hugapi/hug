@@ -12,7 +12,9 @@ def pickup(day: date, /, *, at: time = time(9, 30)) -> str:
 
 Run `hug run pickup 2028-02-29` for the usual slot. It prints
 `2028-02-29T09:30:00.000`. Try `hug run pickup 2028-02-29 --at 14:15` to
-change the time, or `hug ui pickup` to use the date and time pickers.
+change the time. Run `hug ui --web pickup` for the browser's date and
+time pickers. With the native extra, `hug ui pickup` opens a desktop
+window where you type the date and time using the same formats as the CLI.
 
 For JSON, run `hug serve pickup` and POST the following to `/pickup`.
 

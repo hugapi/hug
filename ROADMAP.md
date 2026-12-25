@@ -1,6 +1,6 @@
 # Hug 3 delivery plan
 
-[Accepted HOPEs at f488691](https://github.com/hugapi/HOPE/tree/f488691924e21f4afa7265550ded2b1d96ee46e2/all)
+[Accepted HOPEs at d5060fa](https://github.com/hugapi/HOPE/tree/d5060faa0e3f72c97917502ad9fe30f54f1649a9/all)
 define the scope. [Implementation status](IMPLEMENTATION_STATUS.md) tracks evidence.
 The [engineering queue](BACKLOG.md) records parallel ownership and next work.
 The roadmap is an ordered set of gates. Advance independent work in parallel.
@@ -67,8 +67,10 @@ Keep provider setup, explicit publication and verification separately timed.
 
 ## Native and web interfaces
 
-[HOPE 326](https://github.com/hugapi/HOPE/blob/f488691924e21f4afa7265550ded2b1d96ee46e2/all/HOPE-326--Native-and-Web-Interfaces.md)
+[HOPE 326](https://github.com/hugapi/HOPE/blob/d5060faa0e3f72c97917502ad9fe30f54f1649a9/all/HOPE-326--Native-and-Web-Interfaces.md)
 requires two independent renderers for both applications and hug studio.
+Launch native by default. A browser is an explicit choice with `--web`.
+Keep the base wheel independent of Qt and never silently switch renderers.
 Test one Python shipping function and an authored board on both. Require
 actual desktop widgets without a web engine. Keep shared binding and access
 checks in the runtime. Measure native installation and interaction separately.

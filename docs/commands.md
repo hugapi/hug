@@ -163,7 +163,9 @@ each label, hint, button and field order. For an interactive preview
 without imports or submission, run `hug ui --preview [--no-open] TARGET`.
 Refresh to pick up source and presentation edits.
 
-`hug ui [--no-open] TARGET` starts a local form and normally opens a browser.
+`hug ui TARGET` opens a native window by default. Install `hug[native]`
+for desktop support. Choose `--web` for a browser. Both `--no-open`
+and `--preview` select web and conflict with an explicit `--native`.
 Try `hug ui --no-open calculate_shipping` and visit the printed address.
 Enter 10, check International and submit to get 45.0. For an interactive
 selection, try `hug ui file.py` or `hug ui .`. A script should supply one
@@ -172,18 +174,22 @@ and ordering. Stop the server with Ctrl+C before trying the next command.
 
 ### Open a page application
 
-For a trusted module with a registered root page, choose a renderer
-explicitly. In the board example directory, run `hug ui --web board.py`
-for a browser or `hug ui --native board.py` for a desktop window.
+In the board example directory, run `hug ui board.py` for a desktop
+window or `hug ui --web board.py` for a browser.
 
 The web command serves the file's registered pages and explicit asset
 mounts on loopback. It skips standalone forms, commands and HTTP APIs.
+If a link leads to a standalone `@hug.ui("/quote")` form, that address
+will return 404 in this mode. Use `hug dev app.py` for the full set of
+web routes, or put `hug.form(calculate_shipping)` in a
+[`@hug.page` function](shipping-site.md#add-a-packing-guide).
 Use `--no-open` to print the address without launching a browser.
-Existing page providers still apply. Stop with Ctrl+C. Use `hug dev board.py`
-for the full application with reload.
+Existing page providers still apply. Stop with Ctrl+C.
 
-A bare `hug ui file.py` selects a public function for a browser form.
-With several functions it offers a chooser. A file with `__all__ = []`
+A bare `hug ui file.py` opens a native application when source inspection
+finds page declarations. Otherwise it selects a function or offers a
+chooser. Explicit `--native FILE.py` and `--web FILE.py` request a registered
+application. A file with `__all__ = []`
 can have no public functions and still register pages. If you trust the
 file and it registers `@hug.page("/")`, use `hug ui --web file.py` to open
 the application. To choose a single function in either renderer use
@@ -196,8 +202,7 @@ With the [native extra](installation.md#add-just-the-features-you-use),
 run `hug ui --native calculate_shipping`. Enter 10 and press Return.
 The desktop window uses Qt Widgets and the same Rust input checks as
 the browser. It starts no HTTP server. Use `hug ui --web calculate_shipping`
-to choose the browser explicitly. Web remains the default and supports
-`--preview` and `--no-open`.
+to choose the browser explicitly. A missing desktop runtime never starts a web server.
 
 From a copy of the board example, run `hug ui --native board.py` to
 open its public root page. This imports trusted code and can write to
@@ -231,6 +236,15 @@ Only enter an Authorization value in the masked prompt for an application
 you trust. This example expects the word Bearer, a space and a disposable
 token. Hug retains the value in memory for this window. No local account
 or earlier window grants access.
+
+To start elsewhere, select a fixed component route. For example, if
+`desk.py` registers a protected `@hug.page("/review", ...)`, open it with
+`hug ui --native --page /review --sign-in desk.py`. Check the destination
+in the prompt before entering a value. A public page omits `--sign-in`.
+The path must match a registration exactly. Templates, route parameters,
+query strings and fragments cannot be starting pages. The app need not
+register `/` when you choose a different page. If the route is missing,
+Hug stops. Use a separate window to sign in with a different provider.
 
 The provider runs before reads and writes and again before returning their
 results. [Navigation](routes.md#link-to-a-particular-book) stays within
@@ -385,6 +399,5 @@ Use `hug start --help` for required options.
 
 Launch the separately installed [hug studio](designer.md) with
 `hug design calculate_shipping` or choose a target in the current project
-with `hug design .`. Choose `--native` for a matching desktop build or
-`--web` for the browser. Use `--no-open` to skip automatic browser launch.
+with `hug design .`. Native is the default. Choose `--web` for the browser. Use `--no-open` to skip automatic browser launch.
 For a read-only preview without hug studio, use `hug ui --preview TARGET`.

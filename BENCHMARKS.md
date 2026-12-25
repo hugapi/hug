@@ -20,10 +20,12 @@ The separate [native startup trial](benchmarks/native_startup.md)
 measured 106.153 ms p95 from launching the installed CLI through enabled
 shipping controls on an offscreen Qt platform. It excludes display painting.
 
-The [mixed shipping trials](benchmarks/mixed.md) on `c36c5871` checked
-whether immediate quotes completed while a 10 ms async request remained
-in flight. The short trials include slow stream readers, disconnect cleanup
-and a comparison of client monitoring overhead.
+The [one-minute mixed trials](benchmarks/mixed.md#one-minute-trials)
+on `c36c5871` scheduled 750 immediate quotes and 250 async waits per
+second. All 710,000 POSTs passed, including warmup and recovery. Median
+trial p99 for immediate quotes was 0.184 ms without slow streams and
+0.173 ms with two readers. The direction varied across the five pairs.
+Four quotes fell outside the overlap check after late client dispatch.
 
 ## Initial shipping run
 

@@ -1,6 +1,6 @@
 # Open a local page
 
-Hug prints a loopback address such as `http://127.0.0.1:54321/` before
+For `hug ui --web` and `hug design --web`, Hug prints a loopback address such as `http://127.0.0.1:54321/` before
 asking the desktop to open it. The port changes between runs. If a tab
 doesn't appear, leave the command running and paste the **printed
 address** into a browser on the same machine. Press Ctrl+C in the

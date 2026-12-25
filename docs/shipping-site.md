@@ -8,8 +8,9 @@ def calculate_shipping(weight: float, international: bool = False):
     return weight * (4.50 if international else 1.25)
 ```
 
-Run `hug ui calculate_shipping`. Enter 10 and compare the domestic quote
-of 12.5 with the international quote of 45. Stop the server with Ctrl+C.
+Run `hug ui --web calculate_shipping`. Enter 10 and compare the domestic quote
+of 12.5 with the international quote of 45. Stop the server with
+Ctrl+C in the terminal.
 
 ## Add a packing guide
 

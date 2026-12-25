@@ -24,7 +24,7 @@ const HELP: &str = "Hug · turn a Python function into a tool
 Usage: hug <command> [options] <name | file.py:name | module.name>
 
   completion Print Bash suggestions for commands, targets and options
-  design     Open hug studio for a function or project
+  design     Open hug studio on desktop (--web for browser)
   diff       Compare two saved function descriptions offline
   dev        Run explicitly registered routes from an app file
   inspect --runtime FILE.py [FUNCTION] [--json | --openapi]   Import and list live bindings
@@ -37,7 +37,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   docs       Read --manual, print Markdown for a function or preview a project
   test       Run doctests or explicit disposable cases (TARGET --interfaces)
   run        Run a command with positional arguments and named options
-  ui         Open a local form (--preview for synthetic data, --no-open for URL only)
+  ui         Open a native form (--web for browser, --preview for sample data, --no-open for URL only)
 
 Try this in file.py:
 
@@ -195,24 +195,35 @@ fn dispatch() -> Result<u8, String> {
     let mut preview_only = false;
     let mut native = None;
     let mut sign_in = false;
-    let mut ui_option = |flag: &str| -> Result<(), String> {
-        match flag {
-            "--sign-in" if !sign_in => sign_in = true,
-            "--web" | "--native" if native.is_none() => native = Some(flag == "--native"),
-            "--preview" if !preview_only => preview_only = true,
-            "--no-open" if !no_open => no_open = true,
-            _ => return Err("Unexpected argument. Choose one UI. Try hug ui --help.".into()),
-        }
-        Ok(())
-    };
+    let mut page = None;
+    let mut ui_option =
+        |flag: &str, rest: &mut dyn Iterator<Item = String>| -> Result<(), String> {
+            match flag {
+                "--page" if page.is_none() => {
+                    page = Some(
+                        rest.next()
+                            .filter(|s| {
+                                hug_core::route::parameters(s).is_ok_and(|args| args.is_empty())
+                            })
+                            .ok_or("Use --page with a fixed local route such as /review.")?,
+                    );
+                }
+                "--sign-in" if !sign_in => sign_in = true,
+                "--web" | "--native" if native.is_none() => native = Some(flag == "--native"),
+                "--preview" if !preview_only => preview_only = true,
+                "--no-open" if !no_open => no_open = true,
+                _ => return Err("Unexpected argument. Choose one UI. Try hug ui --help.".into()),
+            }
+            Ok(())
+        };
     if action == "ui" {
         while let Some(flag) = args.next_if(|a| {
             matches!(
                 a.as_str(),
-                "--web" | "--native" | "--preview" | "--no-open" | "--sign-in"
+                "--web" | "--native" | "--preview" | "--no-open" | "--sign-in" | "--page"
             )
         }) {
-            ui_option(&flag)?;
+            ui_option(&flag, &mut args)?;
         }
     }
     let target = args
@@ -229,16 +240,27 @@ fn dispatch() -> Result<u8, String> {
         return preview::run(Some(Path::new(&target)), args);
     }
     if action == "ui" {
-        for flag in args.by_ref() {
-            ui_option(&flag)?;
+        while let Some(flag) = args.next() {
+            ui_option(&flag, &mut args)?;
         }
         if native == Some(true) && (no_open || preview_only) {
             return Err("Use --web for --preview or --no-open.".into());
         }
-        if sign_in && !(native == Some(true) && target.ends_with(".py")) {
+        let desktop = native.unwrap_or(!no_open && !preview_only);
+        if page.is_some() && !(desktop && target.ends_with(".py")) {
+            return Err("Use --page with hug ui --native FILE.py only.".into());
+        }
+        if sign_in && !(desktop && target.ends_with(".py")) {
             return Err("Use --sign-in with hug ui --native FILE.py only.".into());
         }
-        if let Some(desktop) = native.filter(|_| !preview_only && target.ends_with(".py")) {
+        // Keep ordinary scripts usable as function choosers. An explicit
+        // backend with a file always requests its registered application.
+        let explicit_app = native.is_some() || page.is_some() || sign_in;
+        native = Some(desktop);
+        if !preview_only
+            && target.ends_with(".py")
+            && (explicit_app || (desktop && !source::pages(Path::new(&target))?.is_empty()))
+        {
             let path = Path::new(&target)
                 .canonicalize()
                 .map_err(|e| format!("{target}: {e}"))?;
@@ -246,7 +268,8 @@ fn dispatch() -> Result<u8, String> {
             return worker(
                 if desktop { "desktop" } else { "web-pages" },
                 &path,
-                "",
+                // A leading slash cannot be a discovered Python function name.
+                page.as_deref().unwrap_or(""),
                 metadata.as_ref(),
                 [
                     sign_in.then_some("--sign-in"),

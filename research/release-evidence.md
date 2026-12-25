@@ -66,6 +66,26 @@ The [local proxy replay](interruptions.md) checked lost access, interrupted
 submissions and graceful restart. The [tracker restore](issue-recovery.md)
 kept the revoked account out. The two exercises used separate projects.
 
+## Later platform and accessibility checks
+
+The [portable Linux build at fbe5a2c1](https://github.com/hugapi/hug/actions/runs/51849496283)
+used rustc 1.100.0 and built from a source archive with normalized
+timestamps and ownership. After wheel repair, CPython 3.11.18, 3.12.16,
+3.13.18, 3.14.11 and 3.15.3 each checked the same distribution offline.
+The five receipts matched. The inventory below identifies the files by
+SHA-256. These are distinct from the earlier private host kit.
+
+| Component | SHA-256 |
+| --- | --- |
+| Source | `c02d9ccf2800c47571e8201734f6f9337ae1748d9fc38903cfea5b40db99cfe3` |
+| manylinux_2_28_x86_64 wheel | `22097d0822e4550bb31b57b98ce4face937591ae23a55ba89f83a161fa27f454` |
+| 76-file manual manifest | `206206ef968a808af35b123e61faa9851c3bbb4d029f77e1d30314212aedbd92` |
+
+The [Chromium keyboard trial](browser-zoom.md) used real 200% tab zoom
+on the earlier host build. Both shipping corrections and the board refresh
+passed at 320 CSS pixels. Safari, desktop screen readers and the owner's
+own walkthrough remain separate checks.
+
 ## Next engineering work in priority order
 
 1. **Tie the platform results to the distributed files.** Record the

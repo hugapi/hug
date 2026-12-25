@@ -142,6 +142,9 @@ def startup():
         return hug.heading("Late")
 
     def inspect():
+        if not any(w.isVisible() and w.inherits("QScrollArea") for w in app.topLevelWidgets()):
+            QTimer.singleShot(10, inspect)
+            return
         (window,) = [w for w in app.topLevelWidgets() if w.isVisible()]
         Path("title").write_text(window.windowTitle())
 
@@ -159,7 +162,7 @@ def startup():
 """)
         env = dict(os.environ, HUG_PYTHON=sys.executable, QT_QPA_PLATFORM="offscreen")
         result = subprocess.run(
-            [HUG, "ui", "--native", "app.py"],
+            [HUG, "ui", "app.py"],
             env=env,
             cwd=root,
             capture_output=True,

@@ -1,12 +1,11 @@
 # Can shipping requests finish during a wait?
 
-Yes on this Linux workstation. Across the six short measurement windows,
-**all 67,500 immediate quotes started and finished while the client was
-waiting for another successful response**. The workload included 22,500
-requests whose Python handler awaited 10 ms. Adding two slow stream
-readers left the immediate quote p99 ranges overlapping. This establishes
-client-observed progress at one offered load. It cannot establish simultaneous
-Python execution, the cost of async versus sync, or a throughput ceiling.
+Yes on this Linux workstation. In the [one-minute trials](#one-minute-trials),
+**449,996 of 450,000 immediate quotes started and finished while the
+client was awaiting a successful response from the delayed route**. All four exceptions
+involved late client dispatch. This shows client-observed progress at
+one offered load. It cannot establish simultaneous Python execution,
+the cost of async versus sync, or a throughput ceiling.
 
 ## Short trials
 
@@ -18,6 +17,8 @@ After three seconds of warmup without readers, each fixed phase ran
 for 15 seconds. A further second checked recovery after disconnect.
 All 114,000 scheduled POSTs across the three phases returned correct
 answers, with no timeouts, errors, retries or unsent tickets.
+All 67,500 immediate quotes in the short fixed phases fit entirely
+inside at least one successful delayed request.
 
 Each second the client scheduled 750 international quotes returning 45
 and 250 domestic quotes returning 12.5 after the wait. The [shipping
@@ -72,10 +73,43 @@ and exclude it from the [archived short trials](results/linux-mixed-c36c5871/).
 
 ## One-minute trials
 
-The longer protocol uses five alternating pairs, ten seconds of warmup
-and 60 seconds of scheduled requests per condition. Audit the ten reports
-independently. Keep these samples separate from the short trials. Treat
-this as a fixed-load check. [HOPE 315](https://github.com/hugapi/HOPE/blob/f488691924e21f4afa7265550ded2b1d96ee46e2/all/HOPE-315--Performance.md)
+The [ten longer reports](results/linux-mixed-minute-c36c5871/) use the same
+driver, installed wheel, workload, CPU masks and host. Five pairs alternated
+which condition went first. Every run had ten seconds of warmup, 60 seconds
+at 1,000 scheduled POSTs/s and one second of recovery. All **710,000** POSTs
+returned the correct answer with no unsent tickets, errors or retries.
+The fixed windows accounted for 450,000 immediate and 150,000 delayed
+requests. Completion rates including the final replies were 999.889–999.892/s.
+
+| Slow readers | Immediate quote p50 | Immediate quote p99 (range) | Delayed p50 | Delayed p99 (range) |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 0.092 ms | 0.184 ms (0.144–0.231) | 10.242 ms | 11.297 ms (11.235–11.382) |
+| 2 | 0.094 ms | 0.173 ms (0.139–0.262) | 10.240 ms | 11.297 ms (11.224–11.395) |
+
+The table reports medians of five run percentiles, separately from the short
+trials. Immediate quote p99 rose in three pairs and fell in two with readers
+present. The paired changes ranged from −0.055 to +0.032 ms. These results
+give no consistent direction for the effect of two readers.
+
+The tails include 133 immediate quotes taking over 2 ms from scheduled
+send to completion. Client dispatch delay alone reached 16.281 ms across
+all tickets. In runs `2-0`, `2-2`, `3-2` and `5-0` one quote each fell
+outside the strict overlap definition. All four were dispatched
+8.961–11.261 ms late, 4–6 µs after the last earlier wait completed.
+The shared host and client timing prevent attributing those gaps to
+the server.
+
+Each of ten readers consumed 240 verified records. All ten generator
+markers appeared within the 5-second check. Observed delays were
+5.424–5.800 ms including polling. The same sampling limits apply as
+in the short trials.
+
+| Slow readers | Largest sampled process-tree RSS per run | RSS after recovery | Server CPU per successful POST |
+| --- | ---: | ---: | ---: |
+| 0 | 30.79–31.79 MiB | 30.78–31.77 MiB | 37.3–55.5 µs |
+| 2 | 31.90–32.42 MiB | 31.73–32.40 MiB | 39.8–52.3 µs |
+
+This remains a fixed-load check. [HOPE 315](https://github.com/hugapi/HOPE/blob/f488691924e21f4afa7265550ded2b1d96ee46e2/all/HOPE-315--Performance.md)
 also calls for stepping up the offered rate, checking client capacity and
 narrowing the first interval where latency exceeds the budget.
 
@@ -91,10 +125,12 @@ Adjust the disjoint CPU masks for the machine. The wheel SHA-256 was
 taskset -c 4,20 python -IB benchmarks/mixed.py target/mixed-short --worker-cpus 5 21 --warmup 3 --seconds 15 --pairs 3
 taskset -c 4,20 python -IB benchmarks/mixed.py target/mixed-minute --worker-cpus 5 21 --warmup 10 --seconds 60 --pairs 5
 python -IB -m unittest discover -s benchmarks -p test_mixed.py -v
-HUG_MIXED_RESULTS=target/mixed-minute python -IB -m unittest discover -s benchmarks -p test_mixed.py -v
+HUG_MIXED_RESULTS=benchmarks/results/linux-mixed-minute-c36c5871 python -IB -m unittest discover -s benchmarks -p test_mixed.py -v
 ```
 
 The [offline tests](test_mixed.py) default to the archived short trials.
+The last command audits the archived minute runs. Point `HUG_MIXED_RESULTS`
+at a new output directory to audit a repeat.
 Each compressed filename identifies the pair and reader count. The
 reports retain settings, order, host and software metadata, source hashes,
 memory samples and one entry per scheduled ticket. For overlap, reconstruct

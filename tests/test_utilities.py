@@ -162,6 +162,7 @@ class Utilities(unittest.TestCase):
         guide = (site / "index.html").read_text(encoding="utf-8")
         for module, name in [("app", "spreadsheet_to_csv"), ("file", "convert_csv")]:
             self.assertIn(f"hug ui {name}", guide)
+            self.assertIn(f"hug ui --web {name}", guide)
             self.assertTrue(
                 (site / "reference" / module / name / "index.html").is_file()
             )

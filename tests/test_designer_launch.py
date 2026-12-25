@@ -95,9 +95,10 @@ class DesignerLaunchTests(unittest.TestCase):
 
     def test_explicit_interface_handoff(self):
         default = json.loads(self.launch("quote").stdout)
-        self.assertEqual(json.loads(self.launch("--web", "quote").stdout), default)
+        self.assertEqual(default[-1], "--native")
+        self.assertEqual(json.loads(self.launch("quote", "--native").stdout), default)
         self.assertEqual(
-            json.loads(self.launch("quote", "--native").stdout), [*default, "--native"]
+            json.loads(self.launch("--web", "quote").stdout), [*default[:-1], "--web"]
         )
         for flag in ("--native", "--web", "--no-open"):
             self.launch("--native", "quote", flag, code=2)
@@ -111,7 +112,9 @@ class DesignerLaunchTests(unittest.TestCase):
                 self.assert_path(args[1], self.source)
                 self.assertEqual(args[2:5], ["--function", "quote", "--hug"])
                 self.assert_path(args[5], HUG)
-                self.assertEqual(args[6:], ["--hug-protocol", TAG, "--no-open"])
+                self.assertEqual(
+                    args[6:], ["--hug-protocol", TAG, "--web", "--no-open"]
+                )
 
     def test_project_uses_active_environment_without_a_function(self):
         del self.env["HUG_PYTHON"]
@@ -126,7 +129,8 @@ class DesignerLaunchTests(unittest.TestCase):
                 self.assert_path(args[3], HUG)
                 self.assertEqual(args[4:6], ["--hug-protocol", TAG])
                 self.assertEqual(
-                    args[6:], ["--no-open"] if "--no-open" in options else []
+                    args[6:],
+                    ["--web", "--no-open"] if "--no-open" in options else ["--native"],
                 )
 
     def test_file_picker_uses_only_the_selected_file(self):
@@ -147,7 +151,9 @@ class DesignerLaunchTests(unittest.TestCase):
                 self.assert_path(args[1], selected)
                 self.assertEqual(args[2], "--hug")
                 self.assert_path(args[3], HUG)
-                self.assertEqual(args[4:], ["--hug-protocol", TAG, "--no-open"])
+                self.assertEqual(
+                    args[4:], ["--hug-protocol", TAG, "--web", "--no-open"]
+                )
         self.assertEqual(source.read_text(), original)
         self.assertEqual(list(folder.iterdir()), [source])
 

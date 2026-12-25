@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | Mixed HTTP load and platform checks | Separate load generator delays, handler delays and slow-reader effects |
-| Access | Native public page transitions | Keep Qt responsive during page creation, check failure and cancellation |
-| Parity | Recovery on the protocol 25 kit | Recheck interrupted writes, identity loss and restoration |
-| Numbers | Independent timing review | Recompute latency, losses, overlap and stream progress from raw samples |
+| Lead | Protocol 26 desktop default | Check native and browser launches, build paired owner kit, verify CI |
+| Access | Upgrade and rollback | Reject crossed protocol 25/26 installations and restore working pairs |
+| Parity | Installed onboarding | Exercise packaged guides and renderer selection |
+| Numbers | Source metadata | Compare authored surfaces and page recognition after repeated imports |
 | hug studio team | Native workspace and browser editor | Share inert widgets, review, save, rollback, run and verify both interfaces |
 
 Next native gates include desktop accessibility on each platform,

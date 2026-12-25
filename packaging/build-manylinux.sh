@@ -13,7 +13,8 @@ export PYO3_PYTHON=/opt/python/cp312-cp312/bin/python
 python -m venv /tmp/build
 export PATH="/tmp/build/bin:$PATH"
 python -m pip install --only-binary=:all: build==1.6.1 setuptools==84.2.1 setuptools-rust==1.14.0
-rustc --version
+rustc -vV
+cargo -V
 python --version
 auditwheel -V
 cargo fetch --locked

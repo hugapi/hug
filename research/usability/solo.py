@@ -41,7 +41,7 @@ def bundle(wheel, destination):
 Use a standard CPython environment matching the wheel in wheelhouse.
 Keep all work local. Nothing is collected or sent back.
 
-Open a terminal in this extracted folder.
+Open a terminal in this extracted folder. On macOS or Linux, run
 
 ```sh
 python3 -m venv .venv
@@ -51,12 +51,23 @@ python -m pip install --no-index --find-links ../wheelhouse --only-binary=:all: 
 hug --version
 ```
 
-Read quickstart.md starting at the clock example. Open A.md first. Try B when you
-have a quote. For C, use the command line as your second interface.
-D is a separate board project and F is a list of later changes to it.
-Stop whenever you like. Use local help, the manual or your editor whenever
-you need them. If you want to share feedback, “I tried …, expected …,
-saw …” is enough. Mention anything you copied or remembered.
+In Windows Command Prompt, replace the first two lines with
+`py -m venv .venv` and `.venv\\Scripts\\activate.bat`. Continue at `cd project`.
+
+Use `quickstart.md` as a reference from the clock example onward. If you
+try the clock, save it in a separate folder so `project` stays blank.
+
+- Start with `A.md` in `project`. Try B when you have a quote. For C, use
+  the command line as your second interface.
+- For `D.md`, stop the previous server. From `project` run `cd ..`,
+  `mkdir board` and `cd board`. Keep the board for the changes in `F.md`.
+
+The manual works offline. Run `hug docs --manual` or export it with
+`hug docs --manual --build ../guide` and open `../guide/index.html`.
+It includes worked examples under **First steps** and **Message board**.
+
+Stop whenever you like. If you want to share feedback, “I tried …,
+expected …, saw …” is enough. Mention anything you copied or remembered.
 
 Wheel SHA-256 for this build
 

@@ -2,15 +2,16 @@
 
 from contextlib import contextmanager
 from inspect import isawaitable
-from threading import Event, Lock
+from threading import Lock
 
-from PySide6.QtCore import QEventLoop, QObject, Qt, QTimer, Signal
-from PySide6.QtWidgets import QDialog, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from ._components import flatten_with_events
-from ._desktop import label, run_task
+from ._desktop import label
 from ._desktop_login import authorization
 from ._desktop_navigation import build_site
+from ._desktop_open import open_page
 from ._providers import identify
 
 
@@ -63,27 +64,6 @@ def _captions(node):
         yield node[1]
 
 
-class _Opening(QDialog):
-    """Drain an in-flight Python call on cancel before releasing app resources."""
-
-    def __init__(self):
-        super().__init__()
-        self.setWindowTitle("Opening protected page")
-        self.setModal(True)
-        self.cancelled = Event()
-        layout = QVBoxLayout(self)
-        self.status = label("Checking access and opening the page…")
-        layout.addWidget(self.status)
-        self.cancel = QPushButton("Cancel")
-        self.cancel.clicked.connect(self.reject)
-        layout.addWidget(self.cancel)
-
-    def reject(self):
-        self.cancelled.set()
-        self.cancel.setEnabled(False)
-        self.status.setText("Cancelling… Waiting for the application to finish.")
-
-
 class Account(QObject):
     """One identity and one revocation boundary for every window destination."""
 
@@ -120,39 +100,13 @@ class Account(QObject):
                 raise PermissionError from None
 
     def open_root(self, factory):
-        # The prompt has closed and the main window loop has not started.
-        # Service Qt immediately but avoid flashing a dialog for fast pages.
-        dialog = _Opening()
-        cancelled = dialog.cancelled
-        loop = QEventLoop()
-        delay = QTimer(dialog)
-        delay.setSingleShot(True)
-        delay.timeout.connect(dialog.show)
-        result = None
-
-        def prepare():
+        def prepare(cancelled):
             with self.authorized():
                 if not cancelled.is_set():
                     return Session(self, factory, {})
             return None
 
-        def finish(session):
-            nonlocal result
-            result = session
-            loop.quit()
-
-        delay.start(120)
-        run_task(dialog, prepare, finish)
-        try:
-            loop.exec()
-        finally:
-            delay.stop()
-            dialog.hide()
-        if cancelled.is_set():
-            return None
-        if result is None:
-            raise PermissionError
-        return result
+        return open_page(prepare, protected=True)
 
     def open(self, factory, arguments):
         with self.authorized():
@@ -215,13 +169,15 @@ class Session:
             self.check(layout=False)
 
 
-def protected_page(bindings, site, await_result, provider, *, images=None):
-    value = authorization()
+def protected_page(bindings, site, await_result, provider, *, images=None, start="/"):
+    value = authorization(start)
     if value is None:
         return None
     account = Account(provider, value, await_result)
     try:
-        body = build_site(bindings, site, await_result, images=images, account=account)
+        body = build_site(
+            bindings, site, await_result, images=images, account=account, start=start
+        )
         if body is None:
             account.close()
             return None

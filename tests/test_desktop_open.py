@@ -22,6 +22,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
 
 case = Path("case").read_text()
+public = Path("public").exists()
 app = QApplication.instance() or QApplication([])
 entered = Event()
 release = Event()
@@ -65,6 +66,17 @@ def home(*, _actor):
     return hug.heading("Private " + _actor)
 
 
+@hug.page("/review")
+def review():
+    record("public")
+    hold()
+    if case == "invalid":
+        raise ValueError("Check the review layout.")
+    if case == "denied":
+        raise PermissionError("permission-canary")
+    return hug.heading("Review queue")
+
+
 timer = QTimer()
 
 
@@ -81,7 +93,8 @@ def drive():
                 return
             if not entered.is_set():
                 return
-            assert modal.windowTitle() == "Opening protected page"
+            expected = "Opening page" if public else "Opening protected page"
+            assert modal.windowTitle() == expected
             assert not any("canary" in w.text() for w in modal.findChildren(QLabel))
             (cancel,) = modal.findChildren(QPushButton)
             if not cancel.isEnabled():
@@ -94,7 +107,11 @@ def drive():
             elif not Path("handled").exists():
                 Path("handled").touch()
                 record("waiting")
-                if case in ("allow", "invalid"):
+                if case in ("allow", "invalid", "denied"):
+                    release.set()
+                elif case == "quit":
+                    timer.stop()
+                    app.exit(0)
                     release.set()
                 elif case == "close":
                     modal.close()
@@ -108,7 +125,7 @@ def drive():
         for window in app.topLevelWidgets():
             if window.isVisible() and window.inherits("QScrollArea"):
                 record("opened")
-                assert window.windowTitle() == "Protected page"
+                assert window.windowTitle() == ("Review queue" if public else "Protected page")
                 timer.stop()
                 window.close()
     except Exception:
@@ -124,12 +141,16 @@ timer.start(10)
 
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires hug[native]")
 class DesktopOpen(unittest.TestCase):
-    def exercise(self, case):
+    def exercise(self, case, *, public=False):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (root / "app.py").write_text(APP, encoding="utf-8")
         (root / "case").write_text(case)
+        options = ["--sign-in"]
+        if public:
+            (root / "public").touch()
+            options = ["--page", "/review"]
         result = subprocess.run(
-            [HUG, "ui", "--native", "--sign-in", "app.py"],
+            [HUG, "ui", "--native", *options, "app.py"],
             cwd=root,
             env=dict(
                 os.environ, HUG_PYTHON=sys.executable, QT_QPA_PLATFORM="offscreen"
@@ -142,13 +163,39 @@ class DesktopOpen(unittest.TestCase):
         output = result.stdout + result.stderr
         self.assertNotIn("canary", output)
         self.assertNotIn("Traceback", output)
-        self.assertEqual(result.returncode, 2 if case == "invalid" else 0, output)
-        if case == "invalid":
-            self.assertIn("Access required.", result.stderr)
+        self.assertEqual(
+            result.returncode, 2 if case in ("invalid", "denied") else 0, output
+        )
+        if case in ("invalid", "denied"):
+            message = (
+                "Check the review layout."
+                if public and case == "invalid"
+                else "Access required."
+            )
+            self.assertIn(message, result.stderr)
         events = (root / "events").read_text().splitlines()
-        self.assertEqual(events[:2], ["submitted", "provider"])
+        prefix = ["public"] if public else ["submitted", "provider"]
+        self.assertEqual(events[: len(prefix)], prefix)
         self.assertEqual(events[-1], "cleanup")
-        return events[2:-1]
+        return events[len(prefix) : -1]
+
+    def test_public_start_drains_before_display_or_reporting_failure(self):
+        self.assertEqual(
+            self.exercise("allow", public=True), ["waiting", "drained", "opened"]
+        )
+        for case in ("invalid", "denied", "quit"):
+            with self.subTest(case=case):
+                self.assertEqual(
+                    self.exercise(case, public=True), ["waiting", "drained"]
+                )
+
+    def test_cancel_or_close_discards_pending_public_page(self):
+        for case in ("button", "close", "escape"):
+            with self.subTest(case=case):
+                self.assertEqual(
+                    self.exercise(case, public=True),
+                    ["waiting", "cancelled", "drained"],
+                )
 
     def test_waiting_for_initial_access_runs_provider_and_page_once(self):
         self.assertEqual(
@@ -170,6 +217,9 @@ class DesktopOpen(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "requires Unix SIGINT")
     def test_ctrl_c_cancels_and_drains(self):
-        self.assertEqual(
-            self.exercise("interrupt"), ["waiting", "cancelled", "drained"]
-        )
+        for public in (True, False):
+            with self.subTest(public=public):
+                self.assertEqual(
+                    self.exercise("interrupt", public=public),
+                    ["waiting", "cancelled", "drained"],
+                )

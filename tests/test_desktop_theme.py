@@ -59,6 +59,58 @@ class DesktopTheme(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "darker accent"):
             _native.prepare_site(["/"], [], "#ffffff", None, None)
 
+    def test_wrapped_form_and_filter_previews_reflow_without_changing_values(self):
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QComboBox, QStyleOptionComboBox
+
+        from hug import _desktop
+
+        value = "<b>Box</b> & " + "x🙂" * 17
+        field = {"name": "box", "choices": [value], "default": value}
+        form = {"title": "Send", "fields": [dict(field, control="select")]}
+        for tree in (
+            {"kind": "form", "form": form},
+            {"kind": "table", "columns": ["Code"], "filters": [field]},
+        ):
+            page = _desktop.page_widget(tree)
+            self.addCleanup(page.deleteLater)
+            self.addCleanup(page.close)
+            page.resize(320, 440)
+            page.show()
+            choice = page.findChild(QComboBox)
+            self.assertFalse(choice.isEnabled())
+
+            def caption(choice=choice):
+                QTest.qWait(20)
+                option = QStyleOptionComboBox()
+                choice.initStyleOption(option)
+                return option.currentText
+
+            narrow = caption()
+            self.assertEqual(page.width(), 320)
+            self.assertIn("\n", narrow)
+            self.assertEqual(narrow.replace("\n", ""), value)
+            tall = choice.height()
+            page.resize(1000, 440)
+            self.assertEqual(caption(), value)
+            self.assertLess(choice.height(), tall)
+            page.resize(320, 440)
+            self.assertEqual(caption(), narrow)
+            larger = choice.font()
+            larger.setPointSize(17)
+            choice.setFont(larger)
+            self.assertIn("\n", caption())
+            self.assertGreater(choice.height(), tall)
+            choice.addItem("W" * 500)
+            choice.setCurrentIndex(1)
+            self.assertEqual(len(caption().splitlines()), 4)
+            self.assertEqual(choice.currentText(), "W" * 500)
+            choice.addItem("W" * 2000)
+            choice.setCurrentIndex(2)
+            self.assertEqual(caption(), "W" * 2000)
+            self.assertEqual(choice.minimumHeight(), 0)
+            page.close()
+
     def test_page_preview_only_renders_selected_filters_and_no_live_rows(self):
         from PySide6.QtWidgets import QComboBox, QPushButton, QTableWidget
 

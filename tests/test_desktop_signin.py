@@ -19,6 +19,7 @@ import hug
 
 
 def identify(request):
+    Path("checked").touch()
     if request.authorization != "Demo synthetic-value":
         raise PermissionError(request.authorization)
     return Path("account").read_text()
@@ -52,7 +53,20 @@ def home(*, _actor: str):
 """
 
 
-def _schedule(case):
+OTHER_ROOT = """
+def other(request):
+    Path("wrong_provider").touch()
+    return "Ada"
+
+
+@hug.page("/", provide={"_actor": other})
+def unrelated(*, _actor):
+    Path("wrong_page").touch()
+    return hug.heading("Other")
+"""
+
+
+def _schedule(case, page):
     """Install the event driver via the fixture's package initializer."""
     import traceback
     from pathlib import Path
@@ -121,6 +135,9 @@ def _schedule(case):
     def prompt():
         dialog = app.activeModalWidget()
         try:
+            if page:
+                assert page in dialog.windowTitle()
+            assert not Path("checked").exists()
             entry = dialog.findChild(QLineEdit, "authorization")
             assert entry.echoMode() == QLineEdit.EchoMode.Password
             assert not entry.text()
@@ -144,7 +161,7 @@ def _schedule(case):
 
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires hug[native]")
 class DesktopSignIn(unittest.TestCase):
-    def run_app(self, case):
+    def run_app(self, case, page=None, *, other_root=False):
         root = Path(
             self.enterContext(tempfile.TemporaryDirectory(prefix="hug session "))
         )
@@ -152,16 +169,23 @@ class DesktopSignIn(unittest.TestCase):
         package.mkdir()
         (root / "account").write_text("Ada")
         (package / "__init__.py").write_text(
-            inspect.getsource(_schedule) + f"\n_app = _schedule({case!r})\n"
+            inspect.getsource(_schedule) + f"\n_app = _schedule({case!r}, {page!r})\n"
         )
-        (package / "app.py").write_text(APP)
+        source = APP
+        options = []
+        if page:
+            options = ["--page", page]
+            source = source.replace('@hug.page("/",', f'@hug.page("{page}",')
+        if other_root:
+            source += OTHER_ROOT
+        (package / "app.py").write_text(source)
         env = dict(
             os.environ, HUG_PYTHON=sys.executable, QT_QPA_PLATFORM="offscreen", PATH=""
         )
         env.pop("DISPLAY", None)
         env.pop("WAYLAND_DISPLAY", None)
         child = subprocess.run(
-            [HUG, "ui", "--native", "--sign-in", "inbox/app.py"],
+            [HUG, "ui", *options, "--sign-in", "inbox/app.py"],
             cwd=root,
             env=env,
             timeout=15,
@@ -174,19 +198,25 @@ class DesktopSignIn(unittest.TestCase):
             self.assertNotIn(private, output)
         self.assertEqual(child.returncode, 2 if case == "invalid" else 0, output)
         self.assertTrue((root / "prompted").exists(), output)
+        self.assertFalse((root / "wrong_provider").exists())
+        self.assertFalse((root / "wrong_page").exists())
+        self.assertEqual((root / "checked").exists(), case != "cancel")
         if case == "invalid":
             self.assertIn("Access required.", child.stderr)
         return root
 
     def test_cancel_and_invalid_do_not_open_page(self):
-        for case in ("cancel", "invalid"):
-            with self.subTest(case=case):
-                root = self.run_app(case)
-                for name in ("opened", "saved", "reads"):
-                    self.assertFalse((root / name).exists())
+        for page in (None, "/review"):
+            for case in ("cancel", "invalid"):
+                with self.subTest(case=case, page=page):
+                    root = self.run_app(case, page, other_root=bool(page))
+                    for name in ("opened", "saved", "reads"):
+                        self.assertFalse((root / name).exists())
 
     def test_account_change_retires_the_window_before_another_write(self):
-        root = self.run_app("changed")
-        self.assertTrue((root / "expired").exists())
-        self.assertEqual((root / "saved").read_text(), "Ada example\n")
-        self.assertEqual((root / "reads").read_text(), "Ada\nAda\n")
+        for page, other_root in ((None, False), ("/review", False), ("/review", True)):
+            with self.subTest(page=page, other_root=other_root):
+                root = self.run_app("changed", page, other_root=other_root)
+                self.assertTrue((root / "expired").exists())
+                self.assertEqual((root / "saved").read_text(), "Ada example\n")
+                self.assertEqual((root / "reads").read_text(), "Ada\nAda\n")

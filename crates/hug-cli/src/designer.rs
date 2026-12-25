@@ -125,9 +125,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
         .arg("--hug")
         .arg(hug)
         .args(["--hug-protocol", crate::PROTOCOL_TAG]);
-    if native == Some(true) {
-        command.arg("--native");
-    }
+    command.arg(if native.unwrap_or(!no_open) {
+        "--native"
+    } else {
+        "--web"
+    });
     if no_open {
         command.arg("--no-open");
     }
@@ -150,7 +152,7 @@ def fail(message):
     sys.exit(2)
 
 if find_spec("hug_studio") is None:
-    fail("hug studio is optional. Install hug[studio] with the matching hug-studio wheel for the hug_studio module. For a read-only preview, try hug ui --preview TARGET.")
+    fail("hug studio is optional. Install hug[native,studio] for desktop or hug[studio] for --web with the matching hug-studio wheel for the hug_studio module. For a read-only preview, try hug ui --preview TARGET.")
 try:
     from hug import _worker
 except ImportError:

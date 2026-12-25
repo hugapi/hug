@@ -14,7 +14,8 @@ def calculate_shipping(weight: float, international: bool = False):
     return weight * (4.50 if international else 1.25)
 ```
 
-Run these in that directory with the development wheel installed.
+Run these in that directory after [installing the development wheel](docs/installation.md)
+with `hug[native]` for desktop applications.
 
 ```sh
 hug inspect calculate_shipping
@@ -22,23 +23,22 @@ hug run calculate_shipping 10 --international
 hug ui calculate_shipping
 ```
 
-The command prints `45.0`. In the browser enter 10, submit, then check
-International and submit again. Expect 12.5 and 45.0. Use
-`hug ui --no-open calculate_shipping` to print the local URL without opening
-a browser. Stop it with Ctrl+C. Name a specific file with `file.py:calculate_shipping`.
+The command prints `45.0`. The form opens in a native window. Enter 10,
+submit, then check International and submit again. Expect 12.5 and 45.0.
+Close the window to exit.
 
-With [hug studio](docs/designer.md) installed, try
-`hug design calculate_shipping` to edit the form and review the changes.
-The resulting web application runs with the core package alone.
+For a browser, use `hug ui --web calculate_shipping`. The base wheel
+supports this without Qt. Use `--no-open` to print a local URL without
+opening a tab. Stop the web server with Ctrl+C.
 
-Prefer a desktop window? With the [native extra](docs/installation.md#add-just-the-features-you-use),
-run `hug ui --native calculate_shipping`. It uses Qt Widgets without a
-browser. Use `hug design --native calculate_shipping` with the matching
-studio wheel to edit the same Python project.
+Install `hug[native,studio]` with the matching [hug studio](docs/designer.md)
+wheel to edit the same project with `hug design calculate_shipping`.
+It also opens natively. Use `hug design --web calculate_shipping` for the
+browser editor with `hug[studio]`.
 
 For a complete application try the
 [message board](https://github.com/hugapi/hug/tree/codex/hug-3/examples/board).
-In its directory run `hug ui --web board.py` or `hug ui --native board.py`.
+In its directory run `hug ui --web board.py` or `hug ui board.py`.
 Both use the same SQLite file. The [library](https://github.com/hugapi/hug/tree/codex/hug-3/examples/library)
 shows how to bind an edit to one record and check permission again on save.
 

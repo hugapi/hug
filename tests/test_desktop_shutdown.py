@@ -27,7 +27,17 @@ def _schedule(fail):
     def drive():
         try:
             assert monotonic() < deadline, "No progress in the Qt event loop"
-            window = next(w for w in app.topLevelWidgets() if w.isVisible())
+            window = next(
+                (
+                    w
+                    for w in app.topLevelWidgets()
+                    if w.isVisible() and isinstance(w, qt.QScrollArea)
+                ),
+                None,
+            )
+            if not window:
+                QTimer.singleShot(10, drive)
+                return
             button = window.findChild(qt.QPushButton, "submit")
             status = window.findChild(qt.QLabel, "status")
             if not Path("submitted").exists():

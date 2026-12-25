@@ -15,7 +15,7 @@ def calculate_shipping(weight: float, international: bool = False):
     return weight * (4.50 if international else 1.25)
 ```
 
-Run `hug ui calculate_shipping`, enter zero and select International.
+Run `hug ui --web calculate_shipping`, enter zero and select International.
 The form keeps the entries and links the correction to Weight. Change
 Weight to 10 and submit again to see 45.0.
 
@@ -50,8 +50,8 @@ A direct Python call raises the exception as usual. It is a subclass of
 {"errors":[{"field":"weight","code":"input_error","message":"Enter a weight greater than zero."}]}
 ```
 
-- A standalone form or a composed `hug.form` returns HTTP 400 and marks
-  the field invalid. Success-only clears, focus changes and refresh events
+- A browser form returns HTTP 400 and marks the field invalid. This applies
+  to standalone and composed forms. Clears, focus changes and refresh events
   wait for a successful submission. A full page render may still read data.
 
 For a [file input](file-input.md), choose the file again after a correction.
@@ -73,7 +73,7 @@ unexpected failures. Local exception traces can contain sensitive details.
 
 ## Keep domain code independent
 
-In `examples/csv_tool`, run `hug ui spreadsheet_to_csv` and paste an
+In `examples/csv_tool`, run `hug ui --web spreadsheet_to_csv` and paste an
 unfinished quoted cell such as `"Oak`. Close the quote and submit again.
 The converter in `file.py` uses only the standard library and raises
 `InvalidCSV`, a specific `ValueError`. The browser wrapper in `app.py`
@@ -116,10 +116,10 @@ def reserve(title: str):
 Here the application supplies a semaphore and a save function. The
 semaphore controls one process. It gives no guarantee across workers.
 
-Hug returns 503 with a form-level explanation and keeps ordinary fields.
-Select files again. A native submission returns the affected form and
-skips table reads. An enhanced form leaves existing rows in place. A
-JSON client receives code `busy`. The CLI exits with status 75. No
+The browser receives HTTP 503 with a form-level explanation. Hug keeps
+ordinary fields. Select files again. Without JavaScript, the server returns
+the affected form and skips table reads. An enhanced form leaves existing
+rows in place. A JSON client receives code `busy`. The CLI exits with status 75. No
 automatic retry occurs.
 
 A timeout or lost response may follow a successful write. Check the

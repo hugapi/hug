@@ -66,7 +66,7 @@ def _schedule(protected):
 
     app = QApplication.instance() or QApplication([])
     if protected:
-        _desktop_guard.authorization = lambda: "demo"
+        _desktop_guard.authorization = lambda start: "demo"
 
     def exercise():
         (window,) = [w for w in app.topLevelWidgets() if w.isVisible()]

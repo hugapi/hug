@@ -1,7 +1,9 @@
 # Open a form in hug studio
 
 `hug design` launches hug studio, an optional visual editor for Hug 3.
-Hug includes the launcher. The editor and its visual tools are optional.
+It opens a native window by default. Install `hug[native,studio]` with
+matching local wheels for the desktop editor. Use `hug design --web`
+with `hug[studio]` to edit in a browser without Qt.
 You can always [edit and preview a form by hand](presentation.md).
 
 From `examples/shipping`, open the function picker for one file, choose a
@@ -19,8 +21,8 @@ the function choice to the editor, even when the source has a single
 public function. For both `file.py` and `file.py:function`, choose a regular
 file under the current directory. Avoid symlinks and `..` components.
 
-Omitting the target also opens the current project. Add `--no-open` to ask
-the editor to skip launching a browser. For a function, Hug reads source
+Omitting the target also opens the current project. Add `--no-open` for the web editor
+with a printed URL instead of an automatic browser launch. For a function, Hug reads source
 without importing the app. If several files define the name, select one of
 the printed `file.py:function` targets. The same export rules as `hug list`
 apply, including private names and `__all__`.
@@ -101,14 +103,15 @@ inspection and preview commands. The current working directory stays
 unchanged. The three launch modes use these argument lists.
 
 ```text
---source /project/file.py --hug /env/bin/hug --hug-protocol TAG
---source /project/file.py --function calculate_shipping --hug /env/bin/hug --hug-protocol TAG
---project /project --hug /env/bin/hug --hug-protocol TAG
+--source /project/file.py --hug /env/bin/hug --hug-protocol TAG --native
+--source /project/file.py --function calculate_shipping --hug /env/bin/hug --hug-protocol TAG --native
+--project /project --hug /env/bin/hug --hug-protocol TAG --native
 ```
 
 With `--source` alone, discover public functions only in that file. Recheck
 the selected path and its contents in the editor before reading or saving.
-When requested, `--no-open` is the last argument. Hug passes each argument
+Protocol 26 always identifies the renderer. Browser launches replace
+`--native` with `--web` and append `--no-open` when requested. Hug passes each argument
 directly, including paths with spaces, and returns the editor's exit code.
 The launcher never writes project files. The editor runs with your local
 permissions. Review its changes before saving.

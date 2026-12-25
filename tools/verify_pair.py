@@ -1,4 +1,4 @@
-"""Check trusted protocol 24 or 25 Hug and Studio wheels offline, without editing the project."""
+"""Check trusted protocol 24, 25 or 26 Hug and Studio wheels offline, without editing the project."""
 
 import argparse
 import hashlib
@@ -178,8 +178,8 @@ def verify(core, studio, qt):
             raise RuntimeError("pip did not install exactly the requested wheel bytes.")
         run(*pip, "check")
         protocol = run(cli, "--protocol")
-        if not protocol.endswith(("+protocol.24", "+protocol.25")):
-            raise RuntimeError("Expected Hug protocol 24 or 25.")
+        if not protocol.endswith(("+protocol.24", "+protocol.25", "+protocol.26")):
+            raise RuntimeError("Expected Hug protocol 24, 25 or 26.")
         launch([cli, "design", "--web", "--no-open", NAME], project, env, native=False)
         if qt:
             env["PAIR_READY"] = str(root / "ready")
@@ -193,7 +193,8 @@ def verify(core, studio, qt):
             )
             with (site / "sitecustomize.py").open("x", encoding="utf-8") as stream:
                 stream.write(inspect.getsource(watch_window) + "\nwatch_window()\n")
-            launch([cli, "design", "--native", NAME], project, env, native=True)
+            flags = [] if protocol.endswith("+protocol.26") else ["--native"]
+            launch([cli, "design", *flags, NAME], project, env, native=True)
         if list(project.iterdir()) != [script] or script.read_bytes() != source:
             raise RuntimeError("The preview imported or modified the project.")
     return {

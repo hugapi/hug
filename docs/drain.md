@@ -33,7 +33,7 @@ part of the request.
   external process deadline that accounts for the application. Wait for
   exit before replacing the worker. A signal during setup can interrupt
   the process before the graceful handlers are active.
-- For `hug ui`, `hug serve` and `hug profile`, use Ctrl+C to request a
+- For `hug ui --web`, `hug serve` and `hug profile`, use Ctrl+C to request a
   graceful stop. These standalone commands have no development
   supervisor enforcing a two-second process deadline.
 

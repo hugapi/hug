@@ -27,7 +27,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "25"
+_PROTOCOL = "26"
 
 
 def _handshake(tag):
@@ -411,18 +411,23 @@ def _application(filename, name, action, args, profile, proxy, source=None):
         action = "dev"
     desktop = action == "desktop"
     if desktop:
+        web = (
+            "hug ui --web FILE.py"
+            if not name or name.startswith("/")
+            else "hug ui --web FILE.py:FUNCTION"
+        )
         try:
             from . import _desktop
         except (ImportError, OSError):
             print(
-                "Install hug[native] in this environment or use hug ui --web.",
+                f"Install hug[native] in this environment or use {web}.",
                 file=sys.stderr,
             )
             return 2
         if sys.platform.startswith("linux") and not any(
             os.getenv(key) for key in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")
         ):
-            print("No desktop display. Try hug ui --web.", file=sys.stderr)
+            print(f"No desktop display. Try {web}.", file=sys.stderr)
             return 2
         action = "ui"
     if profile:
@@ -434,15 +439,18 @@ def _application(filename, name, action, args, profile, proxy, source=None):
         if profile:
             elapsed = perf_counter_ns() - before_import
             print(f"hug profile startup import={elapsed // 1000}us", file=sys.stderr)
-        if desktop and not name:
+        if desktop and (not name or name.startswith("/")):
             from ._registry import bindings
 
             entries = bindings(target)
+            start = name or "/"
             roots = [
-                item for item in entries if item.kind == "page" and item.name == "/"
+                item for item in entries if item.kind == "page" and item.name == start
             ]
             if len(roots) != 1 or roots[0].template:
-                raise ValueError("Native mode requires one component page at '/'.")
+                raise ValueError(
+                    f"Native mode requires one fixed component page at {start!r}."
+                )
             root = roots[0]
             signature = shape(root.function)
             sign_in = args == ["--sign-in"]
@@ -455,11 +463,11 @@ def _application(filename, name, action, args, profile, proxy, source=None):
                     or not _accepts_actor(signature, "page")
                 ):
                     raise ValueError(
-                        "Sign-in requires a root page with an explicit _actor provider."
+                        "Sign-in requires a page with an explicit _actor provider."
                     )
             elif root.provide or signature.parameters:
                 raise ValueError(
-                    "Use a public parameterless root page or --sign-in for a page with an _actor provider."
+                    "Use a public parameterless page or --sign-in for a page with an _actor provider."
                 )
 
             # Lifespan hooks may initialize resources, not change the site
@@ -478,7 +486,7 @@ def _application(filename, name, action, args, profile, proxy, source=None):
                             root, entries, site, await_result, images=images
                         )
                     return _desktop.launch_site(
-                        entries, site, await_result, images=images
+                        entries, site, await_result, images=images, start=start
                     )
 
             try:

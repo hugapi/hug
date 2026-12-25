@@ -169,6 +169,32 @@ class CommandDocsTests(unittest.TestCase):
             "already exists", self.cli("docs", ".", "--build", "site", status=2)
         )
 
+    def test_first_steps_public_choice_help(self):
+        guide = (ROOT / "docs/1.-first-steps.md").read_text(encoding="utf-8")
+        express = re.findall(r"```python\n(.*?)```", guide, re.DOTALL)[1]
+        (self.root / "file.py").write_text(express, encoding="utf-8")
+        help_text = self.cli("run", "calculate_shipping", "--help")
+        line = '--speed {standard,express} (default "standard")'
+        self.assertIn(line, help_text)
+        self.assertIn(line, guide)
+        self.assertIn(
+            "standard, express",
+            self.cli(
+                "run", "calculate_shipping", "10", "--speed", "overnight", status=2
+            ),
+        )
+
+    def test_free_text_and_sensitive_defaults_stay_out_of_help(self):
+        (self.root / "settings.py").write_text(
+            'def send(note: str = "fictional internal note", api_token: str = "fictional private token"):\n'
+            '    raise AssertionError("Help called the handler")\n',
+            encoding="utf-8",
+        )
+        result = self.cli("run", "send", "--help")
+        self.assertIn("--note Text (default hidden)", result)
+        self.assertIn("--api-token Text (default hidden)", result)
+        self.assertNotIn("fictional", result)
+
     def test_both_guides_and_links_work_offline(self):
         destination = self.root / "manual"
         self.cli("docs", ".", "--build", destination, root=ROOT)

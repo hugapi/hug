@@ -14,13 +14,14 @@ from PySide6.QtWidgets import (
 
 from . import _native
 from ._desktop import label, run_task
+from ._desktop_open import open_page
 from ._desktop_page import prepare_page, render_page
 from ._desktop_theme import apply_theme
 
 _MAX_DYNAMIC_PAGES = 100
 
 
-def build_site(bindings, site, await_result, *, images=None, account=None):
+def build_site(bindings, site, await_result, *, images=None, account=None, start="/"):
     """Use only declared destinations. Construct each visited page once per window."""
     routes = {
         item.name: item
@@ -29,8 +30,8 @@ def build_site(bindings, site, await_result, *, images=None, account=None):
         and not item.template
         and (account.accepts(item) if account is not None else not item.provide)
     }
-    if "/" not in routes:
-        raise ValueError("Use a public page without parameters at '/'.")
+    if start not in routes:
+        raise ValueError("Select an available component page for this session.")
 
     panel = QWidget()
     apply_theme(panel, site)
@@ -200,11 +201,16 @@ def build_site(bindings, site, await_result, *, images=None, account=None):
         menu_links.append((path, button))
         menu.addWidget(button, i // 2, i % 2)
     back.clicked.connect(lambda: visit())
-    root = routes["/"]
+    root = routes[start]
     session = None
-    if account is not None:
+    if account is None:
+        content = open_page(lambda _: prepare_layout(root, None))
+        if content is None:
+            return None
+    else:
         session = account.open_root(root.function)
         if session is None:
             return None
-    display(page("/", root, session, prepare_layout(root, session)))
+        content = prepare_layout(root, session)
+    display(page(start, root, session, content))
     return panel
