@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import json
 import os
 import runpy
 import tempfile
@@ -60,6 +61,50 @@ class WheelHygiene(unittest.TestCase):
 
     def test_clean_checkout_accepts_cross_platform_line_endings(self):
         self.assertGreater(self.archive(), 0)
+
+    def test_receipt_identifies_exact_distribution_and_rejects_replacements(self):
+        self.archive()
+        source = self.root / "hug-3.0.0a1.tar.gz"
+        with self.assertRaises(FileNotFoundError):
+            CHECK["distribution"](self.root)
+        source.write_bytes(b"source")
+        report = CHECK["distribution"](self.root)
+        self.assertEqual(CHECK["distribution"](self.wheel), {"wheel": report["wheel"]})
+        self.assertEqual(report["sdist"]["name"], source.name)
+        self.assertNotIn(str(self.root), json.dumps(report))
+        CHECK["verify_unchanged"](self.root, report)
+        for path in (source, self.wheel):
+            original = path.read_bytes()
+            path.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "Distribution changed"):
+                CHECK["verify_unchanged"](self.root, report)
+            path.write_bytes(original)
+        (self.root / "hug-3.0.0a2-cp311-abi3-linux_x86_64.whl").touch()
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            CHECK["verify_unchanged"](self.root, report)
+
+    def test_manual_identity_tracks_names_and_bytes_independently_of_export_path(self):
+        digest = CHECK["manual_identity"]
+        first, second = self.root / "site", self.root / "another export"
+        pages = {"index.html": b"Page\r\n", "_hug/index.js": b"Search"}
+        for root, names in ((first, pages), (second, reversed(pages))):
+            for name in names:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(pages[name])
+        pairs = [
+            (name, hashlib.sha256(pages[name]).hexdigest()) for name in sorted(pages)
+        ]
+        manifest = json.dumps(pairs, separators=(",", ":")).encode()
+        self.assertEqual(
+            digest(first), {"files": 2, "sha256": hashlib.sha256(manifest).hexdigest()}
+        )
+        self.assertEqual(digest(first), digest(second))
+        (second / "index.html").write_bytes(b"Page\n")
+        self.assertNotEqual(digest(first), digest(second))
+        (second / "index.html").write_bytes(pages["index.html"])
+        (second / "index.html").rename(second / "other.html")
+        self.assertNotEqual(digest(first), digest(second))
 
     def mac_wheel(self, filename_arch, metadata_arch, native, binary):
         self.wheel = (

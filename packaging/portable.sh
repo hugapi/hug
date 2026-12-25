@@ -26,15 +26,21 @@ cp -R --parents Cargo.toml Cargo.lock MANIFEST.in LICENSE THIRD_PARTY_NOTICES.tx
     "$image" bash /source/packaging/build-manylinux.sh
 "$engine" run --rm --network none -v "$work/source:/source:ro,Z" -v "$work/upgrade:/upgrade:ro,Z" \
     -v "$work/output:/output:ro,Z" "$image" bash -ec '
+        receipts=$(mktemp -d)
         for version in 311 312 313 314 315; do
             python=/opt/python/cp$version-cp$version/bin/python
             "$python" --version
-            "$python" -I -B /source/tools/check_wheel.py --forms /output
+            "$python" -I -B /source/tools/check_wheel.py --forms /output --receipt "$receipts/$version.json"
+            if [[ $version != 311 ]]; then
+                diff -u "$receipts/311.json" "$receipts/$version.json"
+            fi
             if [[ -f /upgrade/check_upgrade.py ]]; then
                 "$python" -I -m pip --version
                 "$python" -B /upgrade/check_upgrade.py "$@" /upgrade/*.whl /output/*.whl
             fi
-        done' verify "${@:3}"
+        done
+        echo "Verified matching artifacts and embedded manual across CPython 3.11–3.15"
+        cat "$receipts/311.json"' verify "${@:3}"
 if (( $# >= 1 )); then
     mkdir -- "$1"
     cp "$work"/output/* "$1/"
