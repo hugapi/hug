@@ -385,3 +385,34 @@ modules again when confirming a removal. Redo shows an inert preview and
 the current planner notes. The [history limits](docs/history.md) include
 callers outside the folder, dynamic imports and races with independent
 writers. No human usability or assistive technology result is implied.
+
+## Direct canvas moves and launcher compatibility
+
+The [canvas](docs/layout.md#move-a-layer-on-the-canvas) and Layers use
+the same placement rules. The [browser tests](tests/test_editor.py)
+reordered two fields at half zoom, canceled with Escape, used keyboard
+undo, moved a heading into a group, undid the saved change byte for
+byte and refused a stale move after a hand edit. The five targeted cases
+including palette insertion passed in Chromium, Firefox and WebKit with
+editor `8a98a8d4` and hug `bbd1b247`. The installed suite passed 228
+checks on Linux. Touch gestures and real assistive technology remain
+unverified.
+
+After adding the [launcher check](INTEGRATION.md#launcher-compatibility),
+editor `6121c27b` and hug `f5100fe6` passed 125 Rust tests and 229
+installed checks with Chromium on Linux x86-64, CPython 3.12.16.
+The [offline verification](tools/README.md) passed 137 checks on each
+of CPython 3.12.16 and 3.15.2. This includes refusing wrong and missing
+tags without a session URL. Both removals left hug installed.
+
+| Distribution | SHA-256 of the Linux wheel |
+| --- | --- |
+| hug | `d828daefcdd76eeecc449010d6df757f40aed70bb32a2ac319c9e0bfd5fddd24` |
+| hug-designer | `b668976b35246103a7b51dafd174bc7ef392d099d02f407690425ba3f7397f0e` |
+
+On the same pair the first [application run](research/acceptance/README.md)
+stopped at the PNG example. Its worker lacked the optional script checker
+and image library. Repeating in a fresh hug-only worker with packaging
+26.4 and Pillow 13.0.0 passed all 23 checks across the eight applications
+and five more [utility checks](research/acceptance/test_utilities.py).
+These were automated runs on disposable local projects.

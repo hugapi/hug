@@ -81,7 +81,7 @@ def check_canvas(page, names):
         )
 
 
-def edit(page, names, settings, row):
+def edit(page, names, settings, row, drag_from):
     tree = page.locator("#tree")
     weight = tree.locator('[data-key="weight"]')
     with time_step(row, "first_tab"):
@@ -94,8 +94,11 @@ def edit(page, names, settings, row):
     with time_step(row, "select_first"):
         weight.click()
         selected(page)
+    surface = page.frame_locator("#preview") if drag_from == "canvas" else tree
     with time_step(row, "drag"):
-        weight.drag_to(tree.locator(f'[data-key="{names[1]}"]'))
+        surface.locator('[data-key="weight"]').drag_to(
+            surface.locator(f'[data-key="{names[1]}"]')
+        )
         selected(page, first=names[1])
     check_canvas(page, [names[1], "weight", *names[2:]])
     with time_step(row, "undo_drag"):
@@ -128,7 +131,7 @@ def edit(page, names, settings, row):
     check_canvas(page, names)
 
 
-def trial(browser, fields):
+def trial(browser, fields, drag_from):
     source, names = project(fields)
     row = {}
     operations = Counter()
@@ -162,7 +165,7 @@ def trial(browser, fields):
                             "Private session did not initialize correctly."
                         )
                     if step == "launch":
-                        edit(page, names, settings, row)
+                        edit(page, names, settings, row, drag_from)
                     else:
                         check_canvas(page, names)
             if errors:
@@ -190,6 +193,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--samples", type=int, default=1, help="Trials per size")
     parser.add_argument("--fields", type=int, nargs="+", default=[2, 100, 1000])
+    parser.add_argument("--drag-from", choices=("layers", "canvas"), default="layers")
     args = parser.parse_args()
     if (
         args.samples < 1
@@ -209,6 +213,7 @@ def main():
             name: version(name) for name in ("hug", "hug-designer", "playwright")
         },
         "viewport": VIEWPORT,
+        "drag_from": args.drag_from,
         "sha256": {
             path.name: hashlib.sha256(path.read_bytes()).hexdigest()
             for path in (
@@ -230,7 +235,7 @@ def main():
         for index in range(-1 if args.samples > 1 else 0, args.samples):
             for count in samples if index % 2 == 0 else reversed(samples):
                 try:
-                    row = trial(browser, count)
+                    row = trial(browser, count, args.drag_from)
                 except (ValueError, RuntimeError) as exc:
                     raise SystemExit(
                         f"Trial {index + 1}, {count} fields. {exc}"

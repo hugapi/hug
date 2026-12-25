@@ -140,3 +140,13 @@ save. Investigate those paths separately from typing. With 100 samples,
 only two observations determine the upper end from p99 to maximum. Use
 this single batch to identify follow-up work. CPU allocation and editor
 version differ from the ten-sample smoke check in the overview.
+
+## Choose the drag surface
+
+By default the driver moves the first field onto its neighbor in Layers.
+Add `--drag-from canvas` to drag between the same fields in the preview
+frame. The report records `environment.drag_from`. Both variants check
+the selected field, every visible field in order, undo, the number of
+preview calls and the saved TOML after a separate label change. Each
+timing covers Playwright interaction and visible completion. These
+measurements cannot isolate the event handler or predict touch latency.
