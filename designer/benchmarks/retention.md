@@ -38,3 +38,38 @@ state. The following records report cycle timing, cumulative operation
 counts and memory. A final `{"complete": true}` is required before treating
 the intended duration as observed. A short smoke check or interrupted run
 cannot establish multi-hour stability.
+
+## Observing shared memory
+
+On Linux, a second process can measure proportional set size (PSS)
+during idle periods without changing the editor or driving the browser.
+Run both commands in the same checkout, using the same Python executable.
+Use a private working directory for reports and choose CPU affinity for
+each process before starting it. Run this example in place of the second
+command above.
+
+```sh
+python -IB designer/benchmarks/retention.py --fields 200 --cycles 120 --interval 60 --collect 5 > "$RUN/retention.jsonl" &
+trial=$!
+sleep 30
+python -IB designer/benchmarks/pss.py "$trial" --samples 119 --interval 60 > "$RUN/pss.jsonl"
+wait "$trial"
+```
+
+[The sampler](pss.py) accepts the PID of this checkout's retention driver
+and checks its owner, interpreter, command and start time before and after
+each sample. It follows the driver's child processes, checking ownership
+and parentage, and groups the editor and Chromium executables separately.
+The Python and Playwright drivers are excluded. Each line contains only
+metadata or aggregate counts and sizes. The elapsed seconds refer to the
+start of the driver process, including startup time.
+
+Linux `smaps_rollup` reports each process's resident memory and its
+proportional share of shared mappings. The anonymous and file columns
+break down PSS. Other mappings such as shared memory contribute to the
+total. Private memory sums clean and dirty private pages. Convert KiB to
+MiB by dividing by 1,024. The kernel reads are sequential, so short-lived
+processes and allocations can be missed. Other users of the same mapped
+files can affect PSS. Treat skipped processes or missing editor and
+browser counts as incomplete observations. Check both completion records
+and sample counts independently. Keep kernel access controls in place.
