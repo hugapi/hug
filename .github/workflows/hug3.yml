@@ -86,6 +86,7 @@ jobs:
         env:
           HUG_ACTOR_FIXTURE: ${{ github.workspace }}/target/debug/examples/actor_fixture
           HUG_SECTION_FIXTURE: ${{ github.workspace }}/target/debug/examples/section_fixture
+          HUG_COPY_FIXTURE: ${{ github.workspace }}/target/debug/examples/copy_fixture
           HUG_OPTIONS_FIXTURE: ${{ github.workspace }}/target/debug/examples/options_fixture
           HUG_READERS_FIXTURE: ${{ github.workspace }}/target/debug/examples/readers_fixture
           HUG_REPEATED_TABLES_FIXTURE: ${{ github.workspace }}/target/debug/examples/repeated_tables
@@ -101,6 +102,7 @@ jobs:
           python -IB -m unittest discover -s tests -p test_page_management.py -v
       - name: Check installed wheel in Chromium, including offline docs
         env:
+          HUG_OPTIONS_FIXTURE: ${{ github.workspace }}/target/debug/examples/options_fixture
           HUG_REPEATED_TABLES_FIXTURE: ${{ github.workspace }}/target/debug/examples/repeated_tables
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
         run: |
