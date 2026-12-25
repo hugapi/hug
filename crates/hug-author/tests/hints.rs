@@ -38,19 +38,22 @@ fn board_hint_is_review_only_reproducible_and_connectable() {
     assert!(hints(after).is_empty());
 }
 
+fn wrapped_reader() -> String {
+    BOARD.replace(
+        "    return posts.recent(cursor=cursor, limit=limit)",
+        concat!(
+            "    page = posts.recent(limit=limit, cursor=cursor)\n",
+            "    return hug.Page(page.items, next_cursor=page.next_cursor)"
+        ),
+    )
+}
+
 #[test]
-fn unrelated_names_and_nested_direct_reads_follow_the_binding() {
-    let draft = BOARD
+fn unrelated_names_and_nested_wrapped_reads_follow_the_binding() {
+    let draft = wrapped_reader()
         .replace(LINK, "")
         .replace("create_post", "publish")
         .replace("recent_posts", "dashboard")
-        .replace(
-            concat!(
-                "    page = posts.recent(cursor=cursor, limit=limit)\n",
-                "    return hug.Page(page.items, next_cursor=page.next_cursor)"
-            ),
-            "    return posts.recent(limit=limit, cursor=cursor)",
-        )
         .replace(
             "        hug.table(",
             "        hug.row(hug.text('Display'), hug.table(",
@@ -66,7 +69,7 @@ fn unrelated_names_and_nested_direct_reads_follow_the_binding() {
 
 #[test]
 fn no_name_guessing_or_ambiguous_writes() {
-    let draft = BOARD.replace(LINK, "");
+    let draft = wrapped_reader().replace(LINK, "");
     for (from, to) in [
         ("from hug import store", "from other import store"),
         ("store.sqlite", "store.other"),
@@ -178,19 +181,18 @@ fn sibling_changes_collisions_and_split_sources_decline_the_hint() {
 #[test]
 fn sibling_without_a_page_can_return_a_direct_read() {
     let mut files = generated();
-    let (definitions, _) = BOARD.split_once("    page = posts.recent(").unwrap();
+    let (definitions, _) = BOARD.split_once("@hug.page").unwrap();
     files.insert(
         "board.py".into(),
-        format!(
-            "{}    return posts.recent(cursor=cursor, limit=limit)\n",
-            definitions.replace("import hug\n", "")
-        ),
+        definitions
+            .replace("import hug\n", "")
+            .replace(" -> hug.Page[Post]", ""),
     );
     let result = connection_hints(&files, "app.py", "drafts").unwrap();
     assert_eq!(result.len(), 1);
     files.insert(
         "board.py".into(),
-        BOARD.replace("import hug\n", "import another as hug\n"),
+        wrapped_reader().replace("import hug\n", "import another as hug\n"),
     );
     assert!(connection_hints(&files, "app.py", "drafts")
         .unwrap()

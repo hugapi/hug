@@ -24,10 +24,9 @@ def create_post(
     posts.add(Post(email, text, datetime.now(UTC)))
 
 
-def recent_posts(cursor: str | None = None, limit: int = 20):
+def recent_posts(cursor: str | None = None, limit: int = 20) -> hug.Page[Post]:
     """Read public messages, newest first."""
-    page = posts.recent(cursor=cursor, limit=limit)
-    return hug.Page(page.items, next_cursor=page.next_cursor)
+    return posts.recent(cursor=cursor, limit=limit)
 
 
 @hug.page("/")
