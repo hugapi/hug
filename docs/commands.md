@@ -12,7 +12,7 @@ failed, see [troubleshooting](troubleshooting.md).
 | Execute a function or its tests | `hug run`, `hug test` | Yes |
 | Preview with sample data | `hug ui --preview TARGET` | No |
 | Try a form or JSON endpoint | `hug ui`, `hug serve` | Yes |
-| Serve a registered application | `hug dev`, `hug profile` | Yes |
+| Serve a registered application | `hug dev`, `hug profile`, `hug start` | Yes |
 
 ## Help and version
 
@@ -268,3 +268,11 @@ Tab. Suggestions read saved Python source without starting Python.
 They skip private names and ambiguous functions. Use `hug list` to see
 qualified targets. A syntax error can prevent a complete index.
 For dynamic registrations use `hug inspect --runtime` on trusted files.
+
+## hug start
+
+Experimental Unix trial for a trusted registered app behind a separate
+HTTPS reverse proxy. Read [the local proxy exercise](proxy.md) before
+using it. The worker opens a private Unix socket, never a public TCP port.
+It serves all registered web routes, with no development watcher.
+Use `hug start --help` for required options.

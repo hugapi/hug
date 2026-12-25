@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at 512c236](https://github.com/hugapi/HOPE/tree/512c236d3fc5c45482f8424669c691a4aa123d4f/all).
+Source of truth for the specifications is [HOPE at 2cddfd3](https://github.com/hugapi/HOPE/tree/2cddfd3db087cd3232e805d48390c0f3b69cfc7b/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 All gates are open. No deferrals have been approved.
@@ -611,3 +611,19 @@ All gates are open. No deferrals have been approved.
   read sends no draft, sees a second user's post and leaves the original
   form usable. All three engines passed. Same-tab navigation can still
   discard edits. See docs/2.-message-board.md and browser_tests/README.md.
+
+### Native worker and deployment rehearsal
+
+- M7/316. The [Unix proxy exercise](docs/proxy.md) and
+  tools/check_proxy.py verified two applications on Linux through Caddy
+  2.11.9 over local HTTPS. The timer produced 125 twice. The board
+  preserved a post across restart and rejected the prior session.
+  tests/test_start.py covers denied requests, hidden errors, occupied
+  names, teardown and a disconnected write during SIGTERM. Keep the
+  single-worker trial private. External hosting, access revocation,
+  bounded shutdown and recovery need separate verification.
+- M7/321. packaging/upgrade.md records the protocol 6 to 11 upgrade
+  and removal checks on five CPython versions.
+- M3/300/301. research/usability/score.py computes paired results from
+  the five-person offline protocol. tests/test_usability_scores.py uses
+  synthetic cases. The first human sessions remain unmeasured.

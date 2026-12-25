@@ -1,0 +1,79 @@
+# Try a registered app behind a local HTTPS proxy
+
+This is an experimental single-worker deployment exercise on Unix.
+Keep it on a test machine with fictional data. Run the proxy and the
+application under the same dedicated account. A private application socket
+does not authenticate visitors. Configure the proxy's access policy first.
+
+## Run the isolated exercise
+
+Use a Unix virtual environment containing the Hug 3 development wheel.
+Install Caddy and OpenSSL separately. Run this from the repository root.
+
+```sh
+python -IB tools/check_proxy.py
+```
+
+The check starts Caddy on a temporary IPv4 loopback port. It checks the
+adapted configuration before serving. Automatic HTTPS, the admin endpoint
+and system trust installation are disabled. The client trusts a short-lived
+localhost certificate only for this test. An ephemeral request header gates
+the upstream and is stripped at the proxy. This is a test fixture. Choose
+a real access policy before connecting visitors.
+
+On Linux x86-64 with CPython 3.12 and Caddy 2.11.9, the timer returned
+125 through JSON and a submitted form. The proxy rejected requests without
+the trial credential. The board rejected a wrong origin and a bad form
+token. An invalid email left storage untouched. A valid submission
+redirected to the board and showed the escaped message to a second client
+without the email. After a restart the message remained and the old form was rejected.
+All three workers exited cleanly on SIGTERM. Temporary files including
+the key and database are removed when the check exits normally.
+
+## How to connect a test worker
+
+Review the registered routes, static files, storage and access rules in
+the trusted app first. From the checkout in a private Unix environment,
+run the timer with a fresh directory. Stop with Ctrl+C.
+
+```sh
+umask 077
+run_dir=$(mktemp -d)
+run_dir=$(cd "$run_dir" && pwd -P)
+hug start examples/timer/timer.py --origin https://localhost:8443 --socket "$run_dir/app.sock"
+```
+
+The command starts the worker only. It reserves the socket before
+importing the app or entering [lifespans](lifespan.md). Always release resources in
+`finally`. Wait for the ready message. The worker serves every registered
+web route and asset mount with reload disabled. Cover *all* paths with the proxy
+access policy. A separate UI registration does not inherit a JSON route's
+permissions. Review form defaults for sensitive values.
+
+- Use a short absolute socket path in a real directory owned by the
+  worker with mode 0700. Keep its ancestors and all processes sharing
+  that account trusted. Never replace the path during startup or cleanup.
+  Occupied names fail. After a crash, check for a running worker and
+  use a fresh directory if unsure.
+- Terminate TLS at the proxy. Configure a dedicated hostname, access rules,
+  request size and time limits, and a private upstream. For Caddy see
+  [Unix upstream addresses](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy).
+  The exercise uses HTTP/1.1 on both sides. Preserve the original Host
+  and Origin. Hug checks Host and any supplied Origin against the configured
+  HTTPS site. Forwarding headers cannot select a different site.
+- Use a lowercase ASCII hostname and optional port, omitting 443. Exclude
+  paths, credentials and trailing slashes. The form uses a
+  [host-only cookie](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie)
+  with Secure, HttpOnly, SameSite=Strict and Path=/. Avoid sharing a host
+  across applications even on different ports. A session or a matching
+  origin alone grants no application permissions.
+- Use one worker. Sessions are held in memory. Reload a form after a
+  restart. Persist important writes independently and verify them before
+  retrying after a lost response. Restrict log access, including proxy
+  logs and Python output. A blocked callback or slow
+  request body may delay graceful shutdown. Wait for process exit before
+  starting a replacement. Socket disappearance alone is insufficient.
+
+This exercise has no provider account, public service or deployment timing.
+Supervision, certificate rotation, storage recovery, access revocation,
+overload limits and independent review remain release work.

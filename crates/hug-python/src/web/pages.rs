@@ -235,6 +235,7 @@ impl Node {
 }
 
 struct View<'a> {
+    quiet: bool,
     path: &'a str,
     url: &'a str,
     filters: &'a str,
@@ -269,7 +270,7 @@ impl Table {
         let (rows, next) = match read {
             Ok(rows) => rows,
             Err(err) => {
-                if super::application_error(py, err) == StatusCode::FORBIDDEN {
+                if super::application_error(py, err, view.quiet) == StatusCode::FORBIDDEN {
                     return Err(StatusCode::FORBIDDEN);
                 }
                 (vec![], None)
@@ -321,7 +322,10 @@ impl Request {
         let kwargs = if args.is_empty() {
             None
         } else {
-            Some(App::kwargs(py, args).map_err(|e| super::application_error(py, e))?)
+            Some(
+                App::kwargs(py, args)
+                    .map_err(|e| super::application_error(py, e, site.origin.secure))?,
+            )
         };
         let (actor, root): (Option<String>, Node) = site
             .app
@@ -337,7 +341,7 @@ impl Request {
                     Node::load(&tree.get_item(1)?)?,
                 ))
             })
-            .map_err(|e| super::application_error(py, e))?;
+            .map_err(|e| super::application_error(py, e, site.origin.secure))?;
         for param in cursors.keys() {
             if !param
                 .strip_prefix("cursor.")
@@ -396,7 +400,7 @@ impl Request {
                     }
                     Ok(bound) => match form.app.call(py, bound, actor.as_deref()) {
                         Err(e) => {
-                            status = super::application_error(py, e);
+                            status = super::application_error(py, e, site.origin.secure);
                             if status == StatusCode::FORBIDDEN {
                                 return Err(status);
                             }
@@ -481,6 +485,7 @@ impl Request {
             })?;
         }
         let view = View {
+            quiet: site.origin.secure,
             path: &site.path,
             url: &location,
             filters: &filters,
@@ -510,10 +515,7 @@ impl Request {
         let html = site.measure(method, "document", || {
             ui::page(title, &location, &self.token, &content, &nonce)
         });
-        let cookie = format!(
-            "{}{}; Path=/; HttpOnly; SameSite=Strict",
-            site.cookie, self.id
-        );
+        let cookie = site.session_cookie(&self.id);
         Ok((
             status,
             [

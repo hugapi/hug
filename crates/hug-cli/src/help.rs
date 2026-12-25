@@ -21,6 +21,12 @@ Import a trusted application and serve its registered routes on loopback.
 Save the file or a local dependency to reload. Stop with Ctrl+C.
 Try hug inspect --runtime FILE.py to review registrations first."
         }
+        "start" => {
+            "Usage: hug start FILE.py --origin https://HOST[:PORT] --socket ABSOLUTE_PATH
+Experimental Unix worker for registered applications. No TCP listener or reload.
+Choose a new socket inside a private directory. A separate trusted reverse
+proxy must terminate HTTPS, preserve Host and enforce the intended access policy."
+        }
         "profile" => {
             "Usage: hug profile FILE.py
 Serve a trusted application on loopback with local startup and request

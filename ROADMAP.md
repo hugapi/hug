@@ -1,6 +1,6 @@
 # Hug 3 delivery plan
 
-[Accepted HOPEs at 512c236](https://github.com/hugapi/HOPE/tree/512c236d3fc5c45482f8424669c691a4aa123d4f/all)
+[Accepted HOPEs at 2cddfd3](https://github.com/hugapi/HOPE/tree/2cddfd3db087cd3232e805d48390c0f3b69cfc7b/all)
 define the scope. [Implementation status](IMPLEMENTATION_STATUS.md) tracks evidence.
 The roadmap is an ordered set of gates. Advance independent work in parallel.
 Never infer a passing gate from an API name, a build or an accepted design.
@@ -57,3 +57,10 @@ the first attempt, second edit, board build and return visit. Use the
 [blinded expense reviews](research/review/README.md) to measure whether
 readers predict permission, stale-write and disclosure behavior. Verify
 equivalent conventional-stack tasks before drawing comparisons.
+
+## First deployment trial
+
+Prioritize the native Rust worker behind a reverse proxy. Repeat the
+[private HTTPS exercise](docs/proxy.md) with the release artifacts,
+then verify shutdown under load, access revocation and storage recovery.
+Keep provider setup, explicit publication and verification separately timed.

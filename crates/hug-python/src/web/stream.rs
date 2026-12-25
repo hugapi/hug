@@ -184,7 +184,9 @@ pub(super) async fn serve(
                 let result = App::kwargs(py, args).and_then(|kwargs| {
                     site.app.function.bind(py).call((auth, emit), Some(&kwargs))
                 });
-                result.map(|_| ()).map_err(|e| application_error(py, e))
+                result
+                    .map(|_| ())
+                    .map_err(|e| application_error(py, e, site.origin.secure))
             })
         })
     });

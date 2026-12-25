@@ -279,3 +279,7 @@ with `hug diff --strict before.json after.json`.
 shipping address in Python, the browser, CLI and JSON API. The
 [nullable input guide](docs/nullable.md) explains how to distinguish
 omission, zero, false and an explicit null.
+
+For a registered app, try the [isolated HTTPS exercise](docs/proxy.md)
+with a native Unix worker and a local reverse proxy. This branch is
+still experimental.

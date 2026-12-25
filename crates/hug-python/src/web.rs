@@ -7,6 +7,14 @@ mod fields;
 pub(crate) use cancel::cancelled;
 #[cfg(unix)]
 pub(crate) use control::prepare_dev;
+mod origin;
+use origin::Origin;
+#[cfg(unix)]
+pub(crate) mod socket;
+#[cfg(unix)]
+mod start;
+#[cfg(unix)]
+pub(crate) use start::start;
 mod pages;
 mod profile;
 mod stream;
@@ -41,7 +49,7 @@ struct Session {
 }
 struct Site {
     app: App,
-    host: String,
+    origin: Origin,
     path: String,
     cookie: String,
     sessions: Mutex<BTreeMap<String, Session>>,
@@ -53,6 +61,14 @@ struct Site {
 type Slot = (Option<profile::Active>, tokio::sync::OwnedSemaphorePermit);
 
 impl Site {
+    fn session_cookie(&self, id: &str) -> String {
+        let secure = if self.origin.secure { "; Secure" } else { "" };
+        format!(
+            "{}{id}; Path=/; HttpOnly; SameSite=Strict{secure}",
+            self.cookie
+        )
+    }
+
     fn measure<T>(&self, method: &str, stage: &'static str, operation: impl FnOnce() -> T) -> T {
         let Some(profile) = &self.profile else {
             return operation();
@@ -106,14 +122,18 @@ fn authorization(headers: &HeaderMap) -> Result<Option<String>, StatusCode> {
         .transpose()
 }
 
-fn application_error(py: Python<'_>, error: pyo3::PyErr) -> StatusCode {
+fn application_error(py: Python<'_>, error: pyo3::PyErr, quiet: bool) -> StatusCode {
     if cancelled() {
         return StatusCode::REQUEST_TIMEOUT;
     }
     if error.is_instance_of::<pyo3::exceptions::PyPermissionError>(py) {
         StatusCode::FORBIDDEN
     } else {
-        error.print(py);
+        if quiet {
+            eprintln!("Hug: application callback failed.");
+        } else {
+            error.print(py);
+        }
         StatusCode::INTERNAL_SERVER_ERROR
     }
 }
@@ -141,13 +161,7 @@ async fn protect(
     request: axum::extract::Request,
     next: Next,
 ) -> Response {
-    let headers = request.headers();
-    if headers.get_all(header::HOST).iter().count() != 1
-        || headers.get_all(header::ORIGIN).iter().count() > 1
-        || header_value(headers, "host") != Some(&site.host)
-        || (headers.contains_key("origin")
-            && header_value(headers, "origin") != Some(&format!("http://{}", site.host)))
-    {
+    if !site.origin.accepts(request.headers()) {
         drain_rejected(request).await;
         return StatusCode::FORBIDDEN.into_response();
     }
@@ -237,14 +251,7 @@ async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response
             &site.app.presentation,
         )
     });
-    Ok((
-        [(
-            header::SET_COOKIE,
-            format!("{}{id}; Path=/; HttpOnly; SameSite=Strict", site.cookie),
-        )],
-        Html(html),
-    )
-        .into_response())
+    Ok(([(header::SET_COOKIE, site.session_cookie(&id))], Html(html)).into_response())
 }
 
 fn submission(
@@ -322,6 +329,8 @@ async fn submit(
             Err(status) => {
                 let message = if status == StatusCode::SERVICE_UNAVAILABLE {
                     "Hug is busy. This call did not start. Wait a moment before submitting again."
+                } else if site.origin.secure {
+                    "No result was available. Verify any changes before submitting again."
                 } else {
                     "No result was available. Check the terminal for details and verify any changes before submitting again."
                 };
@@ -372,7 +381,7 @@ async fn invoke(
                 worker
                     .app
                     .call(py, args, auth.as_deref())
-                    .map_err(|e| application_error(py, e))
+                    .map_err(|e| application_error(py, e, worker.origin.secure))
             })
         })
     });
@@ -430,7 +439,7 @@ pub fn listen(
                 routes,
                 api,
                 mounts,
-                host,
+                Origin::local(host),
                 listener.local_addr()?.port(),
                 profile,
                 shutdown.clone(),
@@ -626,7 +635,7 @@ fn build_router(
     routes: Vec<(String, String, App)>,
     api: bool,
     mounts: Vec<(String, std::path::PathBuf)>,
-    host: String,
+    origin: Origin,
     port: u16,
     profile: bool,
     shutdown: cancel::Flag,
@@ -645,7 +654,7 @@ fn build_router(
                 "Overlapping asset mount {prefix}"
             )));
         }
-        router = assets::mount(router, &host, prefix, root.clone())?;
+        router = assets::mount(router, &origin, prefix, root.clone())?;
         eprintln!("Assets {prefix}");
     }
     let posts: std::collections::BTreeSet<_> = routes
@@ -656,8 +665,12 @@ fn build_router(
     for (index, (kind, path, app)) in routes.into_iter().enumerate() {
         let site = Arc::new(Site {
             app,
-            cookie: format!("hug_session_{}_{index}=", port),
-            host: host.clone(),
+            cookie: if origin.secure {
+                format!("__Host-hug_session_{index}=")
+            } else {
+                format!("hug_session_{port}_{index}=")
+            },
+            origin: origin.clone(),
             path: path.clone(),
             sessions: Mutex::new(BTreeMap::new()),
             capacity: capacity.clone(),

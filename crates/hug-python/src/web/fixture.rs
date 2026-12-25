@@ -28,7 +28,7 @@ impl Client {
             vec![(kind.into(), path.clone(), app)],
             api,
             vec![],
-            HOST.into(),
+            super::Origin::local(HOST.into()),
             0,
             false,
             Default::default(),

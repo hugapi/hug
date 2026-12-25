@@ -69,3 +69,9 @@ build from 49ab5cbc (protocol 8, SHA-256
 The five CPython patch versions above passed stale CLI rejection, static
 inspection, persisted SQLite quote and uninstall checks. These are local
 host wheels. Repeat on the actual release artifacts.
+
+After adding the private worker, repeated the same five upgrades from
+protocol 6 to 11 with local alpha 2 wheel SHA-256
+`2f6a470898ef9685f542d15de2ec280bc350ae99dcd93925e8d4e97d2431a4c7`.
+All five rejected the stale launcher, inspected the function, read the
+stored quote of 45.0 and uninstalled cleanly.

@@ -197,12 +197,32 @@ type Route = (
     Option<String>,
 );
 
+// The Python worker keeps this reservation through lifespan teardown.
+#[pyclass]
+struct Upstream {
+    #[cfg(unix)]
+    endpoint: Option<(String, std::os::unix::net::UnixListener)>,
+    #[cfg(unix)]
+    _guard: web::socket::Guard,
+}
+
+#[cfg(unix)]
+#[pyfunction]
+fn reserve(authority: String, path: std::path::PathBuf) -> PyResult<Upstream> {
+    let (listener, guard) = web::socket::bind(&path)?;
+    Ok(Upstream {
+        endpoint: Some((authority, listener)),
+        _guard: guard,
+    })
+}
+
 #[pyfunction]
 fn dev(
     py: Python<'_>,
     routes: Vec<Route>,
     assets: Vec<(String, std::path::PathBuf)>,
     profile: bool,
+    proxy: Option<PyRefMut<'_, Upstream>>,
 ) -> PyResult<()> {
     let started = profile.then(std::time::Instant::now);
     let routes = routes
@@ -219,6 +239,24 @@ fn dev(
             "hug profile startup native_planning={}us",
             start.elapsed().as_micros()
         );
+    }
+    if let Some(mut upstream) = proxy {
+        #[cfg(unix)]
+        {
+            let (authority, listener) = upstream
+                .endpoint
+                .take()
+                .ok_or_else(|| PyValueError::new_err("Worker socket already consumed."))?;
+            drop(upstream);
+            return Ok(py.detach(move || web::start(routes, assets, authority, listener))?);
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = &mut upstream;
+            return Err(PyValueError::new_err(
+                "The private socket trial requires Unix.",
+            ));
+        }
     }
     Ok(py.detach(move || web::listen(routes, false, false, assets, profile))?)
 }
@@ -365,9 +403,11 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "10")?;
+    module.add("PROTOCOL", "11")?;
     #[cfg(unix)]
     module.add_function(wrap_pyfunction!(prepare_dev, module)?)?;
+    #[cfg(unix)]
+    module.add_function(wrap_pyfunction!(reserve, module)?)?;
     module.add("PlanError", module.py().get_type::<PlanError>())?;
     module.add_function(wrap_pyfunction!(version, module)?)?;
     module.add_function(wrap_pyfunction!(cancelled, module)?)?;

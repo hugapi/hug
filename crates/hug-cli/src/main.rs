@@ -19,7 +19,7 @@ use std::{
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 // Keep the protocol in the version argument so older workers reject this
 // launcher even when both artifacts report the same release.
-const WORKER_TAG: &str = concat!(env!("CARGO_PKG_VERSION"), "+protocol.10");
+const WORKER_TAG: &str = concat!(env!("CARGO_PKG_VERSION"), "+protocol.11");
 const HELP: &str = "Hug · turn a Python function into a tool
 
 Usage: hug <command> [options] <name | file.py:name | module.name>
@@ -28,6 +28,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   diff       Compare two saved function descriptions offline
   dev        Run explicitly registered routes from an app file
   inspect --runtime FILE.py [FUNCTION] [--json | --openapi]   Import and list live bindings
+  start      Trial a registered Unix app behind an HTTPS proxy
   profile    Measure a trusted registered app locally (FILE.py)
   serve      Serve a local JSON POST endpoint and /openapi.json
   list       Find public functions without importing the project
@@ -157,7 +158,7 @@ fn dispatch() -> Result<u8, String> {
         "completion" => return completion::run(args),
         "diff" => return diff::run(args),
         "check" | "list" => return static_tools::run(&action, args),
-        "inspect" | "docs" | "run" | "ui" | "serve" | "test" | "dev" | "profile" => {}
+        "inspect" | "docs" | "run" | "ui" | "serve" | "test" | "dev" | "profile" | "start" => {}
         _ => return Err(format!("Unknown command {action:?}. Try hug --help.")),
     }
     let runtime = action == "inspect" && args.next_if(|a| a == "--runtime").is_some();
@@ -193,6 +194,7 @@ fn dispatch() -> Result<u8, String> {
     }
     if runtime
         || action == "dev"
+        || action == "start"
         || action == "profile"
         || (action == "run" && target.ends_with(".py"))
     {
@@ -214,6 +216,30 @@ fn dispatch() -> Result<u8, String> {
             });
         }
         let metadata = source::script_metadata(&path)?;
+        if action == "start" {
+            if !cfg!(unix) {
+                return Err("The private socket trial requires Unix.".into());
+            }
+            let mut origin = None;
+            let mut socket = None;
+            while let Some(option) = args.next() {
+                match option.as_str() {
+                    "--origin" if origin.is_none() => origin = args.next(),
+                    "--socket" if socket.is_none() => socket = args.next(),
+                    _ => return Err(help::command("start").into()),
+                }
+            }
+            let (Some(origin), Some(socket)) = (origin, socket) else {
+                return Err(help::command("start").into());
+            };
+            return worker(
+                "start",
+                &path,
+                "",
+                metadata.as_ref(),
+                [origin, socket].into_iter(),
+            );
+        }
         if action == "profile" {
             if args.peek().is_some() {
                 return Err("Usage: hug profile FILE.py".into());

@@ -39,7 +39,7 @@ tracks local Python imports and ignores JSON data. Treat shared data as read-onl
   Acquire resources before a single bare `yield` and release them in
   `finally`. Use a context manager or an exit stack to unwind partial
   setup if a later acquisition can fail before the yield.
-- `hug dev` and `hug profile` enter these scopes in declaration order
+- `hug dev`, `hug profile` and `hug start` enter these scopes in declaration order
   before advertising a working server. A startup failure unwinds scopes
   already entered, in reverse order. A normal shutdown or reload closes
   them in the same reverse order. Imported modules do not register their

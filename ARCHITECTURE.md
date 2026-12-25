@@ -193,3 +193,16 @@ Same-size saves can preserve the timestamp used to validate a bytecode
 cache. The loader compiles local source directly while installed modules
 and the standard library can use normal caches. Each worker generation
 is a separate process.
+
+## Private HTTPS trial
+
+The experimental Unix `start` command reuses the registered application
+router in one Rust worker. A same-account proxy terminates TLS. Only
+the command selects the allowed authority and scheme. The router checks
+both for pages, JSON and static assets, ignores forwarded identity, and
+uses secure host-only session cookies. Startup and teardown use the same
+lifespan hooks as development. The Python worker retains a Rust reservation from before application import
+through resource teardown. Graceful shutdown checks socket identity
+relative to the original directory before unlinking. This assumes trusted
+ancestors and no concurrent path replacement by the same user.
+See [the exercise and operating limits](docs/proxy.md).

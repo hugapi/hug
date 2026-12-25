@@ -25,7 +25,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "10"
+_PROTOCOL = "11"
 
 
 def _handshake(tag):
@@ -252,14 +252,55 @@ def _examples(target, function, name):
     return int(bool(results.failed))
 
 
+def _proxy(origin, filename):
+    """Accept a canonical HTTPS authority, never a URL with user info or a path."""
+    import re
+
+    label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    match = re.fullmatch(
+        rf"https://({label}(?:[.]{label})*)(?::([1-9][0-9]{{0,4}}))?", origin
+    )
+    if (
+        not match
+        or len(match[1]) > 253
+        or (match[2] and (int(match[2]) > 65535 or match[2] == "443"))
+    ):
+        raise ValueError(
+            "Use an HTTPS origin such as https://localhost:8443 with no path. Omit port 443."
+        )
+    path = Path(filename)
+    if (
+        not path.is_absolute()
+        or not path.name
+        or ".." in path.parts
+        or str(path) != filename
+        or not filename.isprintable()
+    ):
+        raise ValueError("Choose an absolute path to a new Unix socket.")
+    return origin.removeprefix("https://"), path
+
+
 def main():
     tag, action, filename, name, *args = sys.argv[1:]
     _handshake(tag)
     if action == "dev" and os.name == "posix":
         _native.prepare_dev(int(os.environ["HUG_INTERNAL_PORT"]))
+    proxy = None
+    if action == "start":
+        try:
+            proxy = _native.reserve(*_proxy(*args))
+        except OSError as exc:
+            print(
+                f"Cannot reserve --socket: {exc} Check its directory.", file=sys.stderr
+            )
+            return 2
+        except (TypeError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        action = "dev"
     profile = action == "profile"
     if profile:
-        from time import perf_counter_ns, time_ns
+        from time import time_ns
 
         action = "dev"
         stamp = os.environ.pop("HUG_INTERNAL_STARTED", None)
@@ -300,6 +341,21 @@ def main():
         from ._checks import report
 
         return report(Path(filename), args, _load, _handler)
+    if proxy is not None:
+        try:
+            return _application(filename, name, action, args, profile, proxy)
+        except (Exception, SystemExit):  # noqa: BLE001 - hide application details at the process boundary
+            print(
+                "Private worker failed. Check imports, registrations and lifespan hooks locally with hug dev.",
+                file=sys.stderr,
+            )
+            return 1
+    return _application(filename, name, action, args, profile, proxy)
+
+
+def _application(filename, name, action, args, profile, proxy):
+    if profile:
+        from time import perf_counter_ns
     try:
         if profile:
             before_import = perf_counter_ns()
@@ -314,6 +370,8 @@ def main():
             print(f"Worker lifespans: {len(registered(target))}")
             return _inspect(selected)
     except (ValueError, TypeError, AttributeError, NameError) as exc:
+        if proxy is not None:
+            raise
         print(f"{filename}: {exc}", file=sys.stderr)
         return 2
 
@@ -348,6 +406,8 @@ def main():
                         output = signatures[id(function)].return_annotation
                         settings = json.dumps(_shape(output, None)[2])
         except (TypeError, ValueError, NameError) as exc:
+            if proxy is not None:
+                raise
             print(f"{function.__name__}: {exc}", file=sys.stderr)
             if action == "ui":
                 print("Try hug ui --help for a typed wrapper example.", file=sys.stderr)
@@ -374,6 +434,7 @@ def main():
                     ],
                     vars(target).get("__hug_assets__", []),
                     profile,
+                    proxy,
                 )
             return 0
         binding, plan = plans[0]
@@ -401,9 +462,13 @@ def main():
     except KeyboardInterrupt:
         return 0 if action in ("dev", "ui", "serve") else 130
     except _native.PlanError as exc:
+        if proxy is not None:
+            raise
         print(f"{filename}: {exc}", file=sys.stderr)
         return 2
     except ProjectionError as exc:
+        if proxy is not None:
+            raise
         print(f"{name}: {exc}", file=sys.stderr)
         return 1
 

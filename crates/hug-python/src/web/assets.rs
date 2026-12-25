@@ -1,8 +1,8 @@
 //! Serve only named website assets. Never join an untrusted URL to the app path.
-use super::header_value;
+use super::Origin;
 use axum::{
     extract::{Path, Request, State},
-    http::{header, StatusCode},
+    http::StatusCode,
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::get,
@@ -136,19 +136,13 @@ impl Directory {
 }
 
 struct Assets {
-    host: String,
+    origin: Origin,
     directory: Directory,
     capacity: Arc<Semaphore>,
 }
 
 async fn protect(State(site): State<Arc<Assets>>, request: Request, next: Next) -> Response {
-    let headers = request.headers();
-    if headers.get_all(header::HOST).iter().count() != 1
-        || headers.get_all(header::ORIGIN).iter().count() > 1
-        || header_value(headers, "host") != Some(&site.host)
-        || (headers.contains_key("origin")
-            && header_value(headers, "origin") != Some(&format!("http://{}", site.host)))
-    {
+    if !site.origin.accepts(request.headers()) {
         return StatusCode::FORBIDDEN.into_response();
     }
     next.run(request).await
@@ -209,7 +203,12 @@ async fn serve(
         .into_response())
 }
 
-pub(super) fn mount(router: Router, host: &str, prefix: &str, root: PathBuf) -> io::Result<Router> {
+pub(super) fn mount(
+    router: Router,
+    origin: &Origin,
+    prefix: &str,
+    root: PathBuf,
+) -> io::Result<Router> {
     if !prefix
         .strip_prefix('/')
         .is_some_and(|s| s.is_ascii() && !s.contains(' ') && s.split('/').all(safe_segment))
@@ -226,7 +225,7 @@ pub(super) fn mount(router: Router, host: &str, prefix: &str, root: PathBuf) -> 
         ));
     }
     let site = Arc::new(Assets {
-        host: host.to_owned(),
+        origin: origin.clone(),
         directory: Directory::new(root)?,
         capacity: Arc::new(Semaphore::new(16)),
     });
