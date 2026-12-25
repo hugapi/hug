@@ -174,6 +174,8 @@ def _describe(fn, entry, handler, sensitive):
         "output_kind": kind,
         "output": sorted(types) if types is not None else None,
         "providers": len(entry.provide),
+        # The registration declares a role, never proof of an access check.
+        "actor": "_actor" in entry.provide,
     }
     if types:
         binding["output_types"] = types

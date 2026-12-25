@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const INVALID: &str =
     "Invalid runtime snapshot. Export it with hug inspect --runtime app.py --json.";
-const SCOPE: &str = "Runtime registrations only. Provider counts do not establish equivalent protection. Access rules, side effects and actual response bytes remain unverified.";
+const SCOPE: &str = "Runtime registrations only. Provider counts and actor bindings do not establish equivalent protection. Access rules, side effects and actual response bytes remain unverified.";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -37,7 +37,14 @@ struct Binding {
     output_kind: Option<String>,
     output_types: Option<BTreeMap<String, String>>,
     providers: u64,
+    // Older snapshots only counted providers. An explicit null is invalid.
+    #[serde(default, deserialize_with = "actor_declaration")]
+    actor: Option<bool>,
     timeout_ms: Option<i32>,
+}
+
+fn actor_declaration<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<bool>, D::Error> {
+    bool::deserialize(input).map(Some)
 }
 
 fn output_type(mut kind: &str) -> bool {
@@ -230,6 +237,10 @@ impl Input {
 }
 
 impl Binding {
+    fn actor_binding(&self) -> Option<bool> {
+        self.actor.or((self.providers == 0).then_some(false))
+    }
+
     fn valid(&self) -> bool {
         let target = match self.kind.as_str() {
             "get" | "stream" | "post" | "page" => {
@@ -241,11 +252,18 @@ impl Binding {
                     })
                 })
             }
-            "ui" => literal_route(&self.name),
-            "cli" => safe_label(&self.name),
+            "ui" => {
+                literal_route(&self.name)
+                    && (self.providers == 0 || (self.providers == 1 && self.actor != Some(false)))
+            }
+            "cli" => safe_label(&self.name) && self.providers == 0,
             _ => false,
         };
-        if !target || self.line == 0 || !safe_label(&self.function) {
+        if !target
+            || self.line == 0
+            || !safe_label(&self.function)
+            || (self.providers == 0 && self.actor == Some(true))
+        {
             return false;
         }
         if self
@@ -311,25 +329,7 @@ impl Binding {
                 );
                 report.add("timeout_ms", None, &message, true);
             }
-            if self.providers != old.providers {
-                let kind = if self.providers < old.providers {
-                    "providers_removed"
-                } else {
-                    "providers_added"
-                };
-                let message = format!(
-                    "provider count changed from {} to {}. Verify access rules in application code.",
-                    old.providers, self.providers
-                );
-                report.add(kind, None, &message, true);
-            } else if self.providers > 0 {
-                report.add(
-                    "providers_unknown",
-                    None,
-                    "provider count unchanged. Review provider behavior and test access rules in the application.",
-                    true,
-                );
-            }
+            self.compare_providers(old, report);
             let current = |name: &str| self.inputs.iter().any(|f| f.name == name);
             for field in old.inputs.iter().filter(|f| !current(&f.name)) {
                 report.add("input_removed", Some(&field.name), "input removed", false);
@@ -377,6 +377,40 @@ impl Binding {
         }
 
         self.outputs(old, report);
+    }
+
+    fn compare_providers(&self, old: &Self, report: &mut Report) {
+        if self.providers == 0 && old.providers == 0 {
+            return;
+        }
+        let (kind, declaration) = match (old.actor_binding(), self.actor_binding()) {
+            (Some(true), Some(false)) => ("actor_removed", "actor binding removed"),
+            (Some(false), Some(true)) => ("actor_added", "actor binding added"),
+            (Some(true), Some(true)) => ("providers_unknown", "actor binding retained"),
+            (Some(false), Some(false)) => ("providers_unknown", "no actor binding declared"),
+            _ => (
+                "providers_unknown",
+                "actor binding unknown. Re-export both snapshots",
+            ),
+        };
+        let (kind, count) = if self.providers == old.providers {
+            (kind, "provider count unchanged".to_owned())
+        } else {
+            let kind = if self.providers < old.providers {
+                "providers_removed"
+            } else {
+                "providers_added"
+            };
+            (
+                kind,
+                format!(
+                    "provider count changed from {} to {}",
+                    old.providers, self.providers
+                ),
+            )
+        };
+        let message = format!("{count}, {declaration}. Review provider behavior and test access rules in the application.");
+        report.add(kind, None, &message, true);
     }
 
     fn outputs(&self, old: Option<&Self>, report: &mut Report) {
@@ -576,6 +610,13 @@ pub(super) fn compare(
         report.binding = Some(json!({"kind":key.0,"name":key.1}));
         if let Some(current) = new.get(key) {
             current.compare(old.get(key), &mut report);
+        } else if old[key].actor_binding().is_none() {
+            report.add(
+                "binding_removed",
+                None,
+                "registration removed with unknown actor binding. Re-export the earlier snapshot.",
+                true,
+            );
         } else {
             report.add("binding_removed", None, "registration removed", false);
         }
