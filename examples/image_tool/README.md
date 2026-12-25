@@ -47,8 +47,11 @@ Paste standard base64 on one line, up to 32,000 characters, without a data
 URL prefix. The form sends the entire encoded image, including metadata,
 and shows the pasted text again after submission. Some images near the
 limit exceed the 65,536-byte request limit because form encoding expands
-characters such as `+` and `/`. If the server returns HTTP 413, use a smaller
-image. Shell commands may have their own length limits.
+characters such as `+` and `/`. **Form too large** (HTTP 413) means the
+encoded request exceeded the limit before the converter ran. Follow
+**Open a fresh form** and paste a smaller PNG. Reducing **Size** only
+changes the output dimensions. It cannot reduce the request size.
+Shell commands may have their own length limits.
 
 ## Call the converter directly
 

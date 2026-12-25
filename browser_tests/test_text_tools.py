@@ -14,8 +14,10 @@ from playwright.sync_api import expect, sync_playwright
 from hug._browser_fixture import launch_browser
 
 if __package__:
+    from .dev_server import DevServerTests
     from .test_shipping import ui_server
 else:
+    from dev_server import DevServerTests
     from test_shipping import ui_server
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -100,3 +102,61 @@ class TextTools(unittest.TestCase):
             time.sleep(0.05)
         page.keyboard.press("Tab")
         expect(text).to_be_focused()
+
+
+class OversizedForms(DevServerTests):
+    def test_native_recovery_keeps_the_page_query(self):
+        self.exercise(scripts=False)
+
+    def test_enhanced_recovery_keeps_the_local_draft(self):
+        self.exercise(scripts=True)
+
+    def exercise(self, scripts):
+        self.start_dev("""
+from pathlib import Path
+import hug
+
+def save(message: str):
+    with Path("writes").open("a") as log:
+        print(message, file=log)
+
+@hug.page("/inbox")
+def inbox(folder: str):
+    return hug.column(hug.heading(folder), hug.form(save))
+""")
+        page = self.browser.new_page(
+            java_script_enabled=scripts, viewport={"width": 320, "height": 640}
+        )
+        url = self.url + "inbox?folder=Work+notes"
+        page.goto(url)
+        field = page.get_by_label("Message")
+        # This fits as plain text but not once the browser encodes the slashes.
+        draft = "oversize-private-marker" + "/" * 24000
+        field.fill(draft)
+        with page.expect_response(lambda res: res.request.method == "POST") as rejected:
+            field.press("Enter")
+        self.assertEqual(rejected.value.status, 413)
+        self.assertFalse((self.root / "writes").exists())
+
+        if scripts:
+            expect(
+                page.get_by_role("status").filter(has_text="Form too large")
+            ).to_be_focused()
+            self.assertEqual(field.input_value(), draft)
+            page.keyboard.press("Shift+Tab")
+            expect(field).to_be_focused()
+        else:
+            expect(page.get_by_role("heading", name="Form too large")).to_be_visible()
+            self.assertNotIn("oversize-private-marker", page.content())
+            page.keyboard.press("Tab")
+            expect(page.get_by_role("link", name="Open a fresh form")).to_be_focused()
+            with page.expect_response(lambda res: res.request.method == "GET") as fresh:
+                page.keyboard.press("Enter")
+            self.assertEqual(fresh.value.url, url)
+            expect(field).to_have_value("")
+
+        expect(page.get_by_role("heading", name="Work notes")).to_be_visible()
+        field.fill("short")
+        field.press("Enter")
+        expect(page.locator("[data-success]")).to_have_text("Saved.")
+        self.assertEqual((self.root / "writes").read_text().splitlines(), ["short"])

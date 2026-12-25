@@ -27,6 +27,8 @@ on the page file to catch out-of-range literals before starting the app.
 [HUG-TABLE-002 and HUG-TABLE-003](table-checks.md) identify the option
 to change. Python checks computed settings when the page builds.
 
+To let visitors narrow the rows, choose [explicit reader filters](table-filters.md).
+
 ## Propose this edit from an editor
 
 The Rust authoring API takes a snapshot of the project's Python sources.

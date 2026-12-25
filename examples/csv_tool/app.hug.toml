@@ -1,0 +1,18 @@
+[spreadsheet_to_csv]
+title = "Spreadsheet to CSV"
+button = "Convert rows"
+result_label = "Converted rows"
+wrap_result = false
+
+[spreadsheet_to_csv.fields.text]
+label = "Spreadsheet cells"
+hint = "Paste non-sensitive rows. If a cell needs correction, the form keeps your text."
+
+[spreadsheet_to_csv.fields.trim]
+label = "Trim surrounding spaces"
+
+[spreadsheet_to_csv.fields.source]
+label = "Input delimiter"
+
+[spreadsheet_to_csv.fields.target]
+label = "Output delimiter"

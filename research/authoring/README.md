@@ -7,7 +7,7 @@ copies of the examples and keep the original sources unchanged.
 | Copy the Python files from | Target | Copy the fixture beside the source as | Check |
 | --- | --- | --- | --- |
 | [Express shipping](../../examples/express) | `file.py:calculate_shipping` | [express.hug.toml](express.hug.toml) → `file.hug.toml` | Delivery speed moves above weight. The express choice remains available. |
-| [Spreadsheet](../../examples/csv_tool) | `app.py:spreadsheet_to_csv` | [spreadsheet.hug.toml](spreadsheet.hug.toml) → `app.hug.toml` | Trim moves above the eight-row text area. Both controls get new labels. |
+| [Spreadsheet](../../examples/csv_tool) | `app.py:spreadsheet_to_csv` | [spreadsheet.hug.toml](spreadsheet.hug.toml) → `app.hug.toml` | Trim moves above the eight-row text area. Both controls get new labels. The two delimiter choices follow. |
 | [Board](../../examples/board) | `board.py:create_post` | [composer.hug.toml](composer.hug.toml) → `board.hug.toml` | Message moves above contact email on the temporary form. The registered board keeps its own order and button. |
 
 ## Repeat with the installed CLI

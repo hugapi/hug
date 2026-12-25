@@ -1,6 +1,6 @@
 //! Resolve actions only against the current server-authored tree.
 mod query;
-use super::{header, header_value, nonce, session, submission, Fields, Shared};
+use super::{header, header_value, nonce, session, submission, Fields, FormBody, Shared};
 use crate::{display, projected, App, PreparedForm};
 use axum::{
     extract::{RawQuery, State as Extract},
@@ -676,7 +676,7 @@ pub(super) async fn post(
     Extract(site): Extract<Shared>,
     headers: HeaderMap,
     RawQuery(raw): RawQuery,
-    body: String,
+    FormBody(body): FormBody,
 ) -> Result<Response, StatusCode> {
     let form = target(&headers, "x-hug-form")?;
     if headers.contains_key("x-hug-table") {

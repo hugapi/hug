@@ -78,12 +78,18 @@ translates only that known failure into public guidance.
 
 ```python
 try:
-    return convert_csv(text, source="tab", target="comma", trim=trim)
+    return convert_csv(text, source=source, target=target, trim=trim)
 except InvalidCSV:
     raise hug.InputError(
         "text", "Check the quotation marks and cell lengths in the pasted rows."
     ) from None
 ```
+
+Try choosing semicolon input and tab output. Paste `001;"Oak` and submit.
+The form keeps both selections, points to the unfinished text, and lets
+you add the closing quote without retyping the rows. The wrapper accepts
+only the three named delimiters for each choice. Without overrides it
+converts tab-separated input to comma-separated output.
 
 Calling `convert_csv` directly still gives the original diagnostic,
 including the row number. Other exceptions keep their normal behavior.

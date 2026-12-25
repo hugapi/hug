@@ -237,6 +237,10 @@
       const response = await fetch(form.getAttribute("action"), {
         method: "POST", body, mode: "same-origin", headers: { "X-Hug-Form": key },
       });
+      if (response.status === 413 && !response.redirected) {
+        failure("Form too large. Shorten the text or use a smaller image, then try again.");
+        return;
+      }
       if ([401, 403, 409].includes(response.status) || (response.redirected && response.status === 404)) {
         // A denial can be for the page after a committed POST. Discard
         // stale rows, including readers unrelated to this form's success.

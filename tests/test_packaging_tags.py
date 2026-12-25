@@ -4,11 +4,14 @@ import io
 import runpy
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from zipfile import ZipFile
 
-VERIFY = runpy.run_path(
+CHECKER = runpy.run_path(
     str(Path(__file__).resolve().parents[1] / "tools/check_wheel.py")
-)["verify_native_tags"]
+)
+VERIFY = CHECKER["verify_native_tags"]
+VERIFY_PLATFORM = CHECKER["verify_native_platform"]
 
 
 def elf(machine):
@@ -37,6 +40,28 @@ def verify(platform, native, command, *, metadata=None):
 
 
 class NativeWheelTags(unittest.TestCase):
+    def test_single_executable_does_not_require_hug_metadata(self):
+        for tag, expected, other in [
+            ("musllinux_1_2_aarch64", elf(183), elf(62)),
+            ("win_amd64", pe(0x8664), pe(0xAA64)),
+        ]:
+            with self.subTest(tag=tag), ZipFile(io.BytesIO(), "w") as archive:
+                archive.writestr("designer", expected)
+                archive.writestr("other", other)
+                VERIFY_PLATFORM(archive, tag, "designer")
+                with self.assertRaisesRegex(ValueError, "Architecture of other"):
+                    VERIFY_PLATFORM(archive, tag, "other")
+                with self.assertRaisesRegex(ValueError, "at least one"):
+                    VERIFY_PLATFORM(archive, tag)
+
+    def test_single_macos_executable_must_match_advertised_slices(self):
+        with ZipFile(io.BytesIO(), "w") as archive:
+            archive.writestr("designer", b"mock")
+            with patch("subprocess.check_output", return_value="arm64"):
+                VERIFY_PLATFORM(archive, "macosx_11_0_arm64", "designer")
+                with self.assertRaisesRegex(ValueError, "macosx_11_0_arm64"):
+                    VERIFY_PLATFORM(archive, "macosx_11_0_universal2", "designer")
+
     def test_reject_unknown_and_multiple_platform_claims(self):
         for tag in (
             "any",

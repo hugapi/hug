@@ -49,7 +49,14 @@ non-sensitive sample data in shell commands and local forms.
 
 ## Choose both delimiters in the browser
 
-Run `hug ui convert_csv` to paste several lines, choose the source and
-target delimiters and optionally trim cells. The eight-row editor and
-horizontally scrollable result come from the sibling
-[file.hug.toml](file.hug.toml). The converter still works as plain Python.
+In `hug ui spreadsheet_to_csv`, choose semicolon input and tab output.
+Paste `001;"Oak` and submit. The form points to the text and keeps the
+two delimiter choices. Add the missing quote and submit again. The
+result contains `001`, a tab and `Oak`. [app.hug.toml](app.hug.toml)
+sets the labels, hint and horizontally scrollable result.
+
+The wrapper translates only the converter's `InvalidCSV` exception into
+public guidance. You can also try `hug ui convert_csv` with the general
+converter's comma input and tab output defaults. Its eight-row editor
+comes from [file.hug.toml](file.hug.toml). Use the wrapper when you want
+field corrections for malformed rows.
