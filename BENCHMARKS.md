@@ -74,3 +74,28 @@ edits. The uncompressed report SHA-256 is
 The two layouts contained identical native payloads. All six single-wheel
 uninstalls removed the executable. All six split installs required a
 second uninstall to do that. Keep the combined distribution.
+
+## Shipping, reload and keyboard evidence at 779cda0a
+
+The release wheel SHA-256 was
+`d292111220a4b8af0d68d5384edbfdebca7373a8461f65c67889006bdb80386d`.
+Same workstation and Python as the first run, warm filesystem, no CPU
+isolation. Run the startup command above, the [reload benchmark](benchmarks/reload.md)
+and the [Chromium keyboard benchmark](benchmarks/keyboard.md) sequentially.
+Each recorded 100 trials. Times are cumulative from launch or atomic save.
+
+| Workload | p95 |
+| --- | ---: |
+| [Help, 100-file inspection, CLI](benchmarks/results/linux-startup-779cda0a.json) | 1.87, 9.68, 37.26 ms |
+| First usable form and first correct submitted answer over HTTP | 33.65, 34.13 ms |
+| [Save through first correct reply](benchmarks/results/linux-reload-779cda0a.json) | 59.14 ms |
+| [Chromium visible form, Tab focus, entered weight](benchmarks/results/linux-keyboard-779cda0a.json) | 68.94, 71.93, 74.93 ms |
+| Keyboard result with JavaScript disabled, excluding browser startup | 113.44 ms |
+
+All 100 edits eventually returned the new default. During replacement,
+probes also saw 258 previous answers, 757 refused connections and one
+reset. These retries are safe only for the calculation under test.
+Hug must never retry a write automatically. Check availability separately
+from the edit-to-answer interval. CLI and UI launches were slower than the
+first local sample. Repeat and profile import costs before attributing the
+difference to a particular change.

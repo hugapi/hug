@@ -1,0 +1,634 @@
+{
+  "system": "Linux-7.3.8-300.fc45.x86_64-x86_64-with-glibc2.44",
+  "python": "3.12.16",
+  "hug": "3.0.0a1",
+  "playwright": "1.56.0",
+  "chromium": "141.0.7390.37",
+  "viewport": {
+    "width": 1024,
+    "height": 900
+  },
+  "javascript": false,
+  "launches": 100,
+  "smoke": false,
+  "p50_ms": {
+    "first_visible": 66.155346,
+    "first_tab": 68.947166,
+    "first_input": 71.304105,
+    "first_result": 96.707925
+  },
+  "p95_ms": {
+    "first_visible": 68.935877,
+    "first_tab": 71.929842,
+    "first_input": 74.930776,
+    "first_result": 113.443892
+  },
+  "p99_ms": {
+    "first_visible": 70.687608,
+    "first_tab": 75.154761,
+    "first_input": 79.281862,
+    "first_result": 120.109318
+  },
+  "samples_ms": [
+    {
+      "first_visible": 73.034068,
+      "first_tab": 77.153749,
+      "first_input": 80.103295,
+      "first_result": 120.109318
+    },
+    {
+      "first_visible": 63.335687,
+      "first_tab": 65.971811,
+      "first_input": 68.380718,
+      "first_result": 93.831367
+    },
+    {
+      "first_visible": 66.90569,
+      "first_tab": 69.620641,
+      "first_input": 72.074858,
+      "first_result": 96.695165
+    },
+    {
+      "first_visible": 65.749755,
+      "first_tab": 68.947166,
+      "first_input": 72.341632,
+      "first_result": 112.13466
+    },
+    {
+      "first_visible": 65.471252,
+      "first_tab": 67.487488,
+      "first_input": 69.541194,
+      "first_result": 96.391592
+    },
+    {
+      "first_visible": 64.788936,
+      "first_tab": 67.235613,
+      "first_input": 69.69668,
+      "first_result": 95.348254
+    },
+    {
+      "first_visible": 68.666922,
+      "first_tab": 70.925483,
+      "first_input": 73.053427,
+      "first_result": 99.142782
+    },
+    {
+      "first_visible": 68.999715,
+      "first_tab": 72.210665,
+      "first_input": 74.951136,
+      "first_result": 98.592204
+    },
+    {
+      "first_visible": 65.812744,
+      "first_tab": 68.025336,
+      "first_input": 70.482163,
+      "first_result": 96.183596
+    },
+    {
+      "first_visible": 66.696355,
+      "first_tab": 70.1488,
+      "first_input": 72.47744,
+      "first_result": 96.605847
+    },
+    {
+      "first_visible": 67.169304,
+      "first_tab": 69.633561,
+      "first_input": 71.915182,
+      "first_result": 96.973189
+    },
+    {
+      "first_visible": 65.99737,
+      "first_tab": 68.673462,
+      "first_input": 71.304105,
+      "first_result": 95.763555
+    },
+    {
+      "first_visible": 65.991501,
+      "first_tab": 68.246692,
+      "first_input": 70.772897,
+      "first_result": 96.243985
+    },
+    {
+      "first_visible": 64.014453,
+      "first_tab": 67.077957,
+      "first_input": 69.879996,
+      "first_result": 94.542272
+    },
+    {
+      "first_visible": 65.297605,
+      "first_tab": 68.396948,
+      "first_input": 71.166458,
+      "first_result": 95.646068
+    },
+    {
+      "first_visible": 66.00662,
+      "first_tab": 68.859518,
+      "first_input": 71.210257,
+      "first_result": 96.312313
+    },
+    {
+      "first_visible": 66.792463,
+      "first_tab": 69.807107,
+      "first_input": 72.407241,
+      "first_result": 97.636314
+    },
+    {
+      "first_visible": 66.055269,
+      "first_tab": 68.572495,
+      "first_input": 70.60593,
+      "first_result": 96.447941
+    },
+    {
+      "first_visible": 65.321735,
+      "first_tab": 67.702944,
+      "first_input": 70.577621,
+      "first_result": 96.051739
+    },
+    {
+      "first_visible": 66.90623,
+      "first_tab": 69.702369,
+      "first_input": 71.713726,
+      "first_result": 96.740333
+    },
+    {
+      "first_visible": 61.141526,
+      "first_tab": 63.25474,
+      "first_input": 65.421503,
+      "first_result": 92.248642
+    },
+    {
+      "first_visible": 52.435004,
+      "first_tab": 55.464838,
+      "first_input": 57.787118,
+      "first_result": 82.309647
+    },
+    {
+      "first_visible": 66.794453,
+      "first_tab": 69.286139,
+      "first_input": 71.323715,
+      "first_result": 96.767803
+    },
+    {
+      "first_visible": 64.745467,
+      "first_tab": 66.679665,
+      "first_input": 68.640063,
+      "first_result": 95.099509
+    },
+    {
+      "first_visible": 62.824968,
+      "first_tab": 65.396033,
+      "first_input": 68.550634,
+      "first_result": 94.61691
+    },
+    {
+      "first_visible": 67.646234,
+      "first_tab": 70.698258,
+      "first_input": 73.639204,
+      "first_result": 98.199802
+    },
+    {
+      "first_visible": 67.234573,
+      "first_tab": 69.965774,
+      "first_input": 72.494649,
+      "first_result": 97.983707
+    },
+    {
+      "first_visible": 66.711795,
+      "first_tab": 69.195001,
+      "first_input": 71.688357,
+      "first_result": 96.840632
+    },
+    {
+      "first_visible": 67.283732,
+      "first_tab": 70.022453,
+      "first_input": 72.101698,
+      "first_result": 97.431009
+    },
+    {
+      "first_visible": 68.349369,
+      "first_tab": 71.694447,
+      "first_input": 73.953428,
+      "first_result": 97.159745
+    },
+    {
+      "first_visible": 66.347482,
+      "first_tab": 68.929136,
+      "first_input": 71.466211,
+      "first_result": 96.057259
+    },
+    {
+      "first_visible": 67.098497,
+      "first_tab": 69.436196,
+      "first_input": 71.451792,
+      "first_result": 96.659076
+    },
+    {
+      "first_visible": 65.286996,
+      "first_tab": 67.484678,
+      "first_input": 69.71884,
+      "first_result": 96.437971
+    },
+    {
+      "first_visible": 67.047537,
+      "first_tab": 68.961106,
+      "first_input": 71.155528,
+      "first_result": 98.602424
+    },
+    {
+      "first_visible": 50.735561,
+      "first_tab": 53.392504,
+      "first_input": 55.520377,
+      "first_result": 81.184741
+    },
+    {
+      "first_visible": 67.122535,
+      "first_tab": 70.166869,
+      "first_input": 72.387841,
+      "first_result": 98.081065
+    },
+    {
+      "first_visible": 65.792275,
+      "first_tab": 68.155024,
+      "first_input": 70.588931,
+      "first_result": 96.635777
+    },
+    {
+      "first_visible": 49.120766,
+      "first_tab": 52.044533,
+      "first_input": 54.229775,
+      "first_result": 80.641243
+    },
+    {
+      "first_visible": 65.761315,
+      "first_tab": 67.936468,
+      "first_input": 70.098581,
+      "first_result": 95.693577
+    },
+    {
+      "first_visible": 50.643063,
+      "first_tab": 54.112738,
+      "first_input": 57.312508,
+      "first_result": 81.078394
+    },
+    {
+      "first_visible": 69.289279,
+      "first_tab": 71.929842,
+      "first_input": 74.865288,
+      "first_result": 99.042895
+    },
+    {
+      "first_visible": 52.540711,
+      "first_tab": 55.36824,
+      "first_input": 59.08928,
+      "first_result": 82.755907
+    },
+    {
+      "first_visible": 68.002247,
+      "first_tab": 71.435882,
+      "first_input": 74.114654,
+      "first_result": 97.753142
+    },
+    {
+      "first_visible": 64.882684,
+      "first_tab": 68.419327,
+      "first_input": 71.265266,
+      "first_result": 95.221767
+    },
+    {
+      "first_visible": 68.509565,
+      "first_tab": 72.340662,
+      "first_input": 74.930776,
+      "first_result": 97.664104
+    },
+    {
+      "first_visible": 49.196094,
+      "first_tab": 52.068381,
+      "first_input": 54.424151,
+      "first_result": 79.570786
+    },
+    {
+      "first_visible": 68.266841,
+      "first_tab": 70.799737,
+      "first_input": 72.95349,
+      "first_result": 98.399358
+    },
+    {
+      "first_visible": 67.440218,
+      "first_tab": 69.915305,
+      "first_input": 72.614956,
+      "first_result": 97.166794
+    },
+    {
+      "first_visible": 68.572244,
+      "first_tab": 70.950393,
+      "first_input": 73.033968,
+      "first_result": 99.199601
+    },
+    {
+      "first_visible": 67.077117,
+      "first_tab": 69.833907,
+      "first_input": 72.258225,
+      "first_result": 99.089983
+    },
+    {
+      "first_visible": 70.687608,
+      "first_tab": 75.154761,
+      "first_input": 79.281862,
+      "first_result": 114.705174
+    },
+    {
+      "first_visible": 63.67278,
+      "first_tab": 66.196546,
+      "first_input": 68.76324,
+      "first_result": 94.765037
+    },
+    {
+      "first_visible": 63.801178,
+      "first_tab": 66.267075,
+      "first_input": 68.613814,
+      "first_result": 95.09734
+    },
+    {
+      "first_visible": 50.366949,
+      "first_tab": 53.447232,
+      "first_input": 56.377249,
+      "first_result": 80.34682
+    },
+    {
+      "first_visible": 67.174685,
+      "first_tab": 69.812658,
+      "first_input": 72.579628,
+      "first_result": 97.145285
+    },
+    {
+      "first_visible": 65.53559,
+      "first_tab": 68.606773,
+      "first_input": 71.183558,
+      "first_result": 96.356322
+    },
+    {
+      "first_visible": 65.977871,
+      "first_tab": 68.652083,
+      "first_input": 71.565949,
+      "first_result": 97.180395
+    },
+    {
+      "first_visible": 65.697807,
+      "first_tab": 67.726213,
+      "first_input": 69.914375,
+      "first_result": 97.86625
+    },
+    {
+      "first_visible": 64.831456,
+      "first_tab": 66.983589,
+      "first_input": 69.325538,
+      "first_result": 95.864003
+    },
+    {
+      "first_visible": 67.87065,
+      "first_tab": 70.663119,
+      "first_input": 74.119814,
+      "first_result": 98.921827
+    },
+    {
+      "first_visible": 49.058597,
+      "first_tab": 51.135102,
+      "first_input": 53.447432,
+      "first_result": 80.193373
+    },
+    {
+      "first_visible": 51.631402,
+      "first_tab": 54.688105,
+      "first_input": 57.824837,
+      "first_result": 82.681769
+    },
+    {
+      "first_visible": 48.48779,
+      "first_tab": 50.631723,
+      "first_input": 53.56713,
+      "first_result": 79.525547
+    },
+    {
+      "first_visible": 50.335209,
+      "first_tab": 52.272947,
+      "first_input": 54.510369,
+      "first_result": 80.987515
+    },
+    {
+      "first_visible": 65.579369,
+      "first_tab": 67.87753,
+      "first_input": 70.132661,
+      "first_result": 95.5691
+    },
+    {
+      "first_visible": 65.609079,
+      "first_tab": 67.746413,
+      "first_input": 69.746739,
+      "first_result": 96.442681
+    },
+    {
+      "first_visible": 66.838242,
+      "first_tab": 69.317549,
+      "first_input": 71.383814,
+      "first_result": 96.707925
+    },
+    {
+      "first_visible": 66.0101,
+      "first_tab": 68.139693,
+      "first_input": 70.988292,
+      "first_result": 96.785073
+    },
+    {
+      "first_visible": 68.044396,
+      "first_tab": 70.435784,
+      "first_input": 72.835492,
+      "first_result": 98.055486
+    },
+    {
+      "first_visible": 65.360604,
+      "first_tab": 67.825641,
+      "first_input": 70.66158,
+      "first_result": 96.103378
+    },
+    {
+      "first_visible": 66.155346,
+      "first_tab": 68.429917,
+      "first_input": 71.091579,
+      "first_result": 96.393921
+    },
+    {
+      "first_visible": 64.482773,
+      "first_tab": 66.93853,
+      "first_input": 69.285409,
+      "first_result": 94.320917
+    },
+    {
+      "first_visible": 67.171954,
+      "first_tab": 69.544483,
+      "first_input": 71.911422,
+      "first_result": 97.200154
+    },
+    {
+      "first_visible": 67.894879,
+      "first_tab": 70.278878,
+      "first_input": 72.710425,
+      "first_result": 98.394949
+    },
+    {
+      "first_visible": 66.869051,
+      "first_tab": 70.782556,
+      "first_input": 74.76686,
+      "first_result": 113.443892
+    },
+    {
+      "first_visible": 51.994304,
+      "first_tab": 55.764132,
+      "first_input": 58.690619,
+      "first_result": 99.581783
+    },
+    {
+      "first_visible": 63.362537,
+      "first_tab": 66.48879,
+      "first_input": 69.22843,
+      "first_result": 94.589351
+    },
+    {
+      "first_visible": 63.808988,
+      "first_tab": 67.712223,
+      "first_input": 71.264216,
+      "first_result": 110.413948
+    },
+    {
+      "first_visible": 52.779947,
+      "first_tab": 55.991547,
+      "first_input": 59.229697,
+      "first_result": 81.330198
+    },
+    {
+      "first_visible": 68.020106,
+      "first_tab": 70.544402,
+      "first_input": 72.765333,
+      "first_result": 98.212492
+    },
+    {
+      "first_visible": 66.802253,
+      "first_tab": 68.973236,
+      "first_input": 71.214977,
+      "first_result": 97.090167
+    },
+    {
+      "first_visible": 69.297249,
+      "first_tab": 71.590669,
+      "first_input": 73.950538,
+      "first_result": 99.600942
+    },
+    {
+      "first_visible": 67.313312,
+      "first_tab": 69.543033,
+      "first_input": 71.889552,
+      "first_result": 97.722533
+    },
+    {
+      "first_visible": 67.567776,
+      "first_tab": 69.870246,
+      "first_input": 72.183676,
+      "first_result": 97.83603
+    },
+    {
+      "first_visible": 66.559048,
+      "first_tab": 69.190201,
+      "first_input": 72.351112,
+      "first_result": 97.040978
+    },
+    {
+      "first_visible": 65.301006,
+      "first_tab": 67.807411,
+      "first_input": 69.972535,
+      "first_result": 95.911352
+    },
+    {
+      "first_visible": 65.52251,
+      "first_tab": 68.701241,
+      "first_input": 71.762675,
+      "first_result": 95.736586
+    },
+    {
+      "first_visible": 66.054189,
+      "first_tab": 69.194601,
+      "first_input": 72.091088,
+      "first_result": 96.389452
+    },
+    {
+      "first_visible": 68.201813,
+      "first_tab": 71.57169,
+      "first_input": 74.252892,
+      "first_result": 98.222432
+    },
+    {
+      "first_visible": 67.537357,
+      "first_tab": 69.668791,
+      "first_input": 71.54793,
+      "first_result": 97.755172
+    },
+    {
+      "first_visible": 66.591787,
+      "first_tab": 68.974225,
+      "first_input": 71.105809,
+      "first_result": 96.286894
+    },
+    {
+      "first_visible": 67.955677,
+      "first_tab": 70.13678,
+      "first_input": 72.128787,
+      "first_result": 98.415567
+    },
+    {
+      "first_visible": 66.671356,
+      "first_tab": 69.099453,
+      "first_input": 71.498041,
+      "first_result": 97.38838
+    },
+    {
+      "first_visible": 67.560187,
+      "first_tab": 70.840276,
+      "first_input": 75.170182,
+      "first_result": 131.767215
+    },
+    {
+      "first_visible": 66.392912,
+      "first_tab": 69.845577,
+      "first_input": 74.103325,
+      "first_result": 113.09666
+    },
+    {
+      "first_visible": 67.474368,
+      "first_tab": 70.809266,
+      "first_input": 74.295601,
+      "first_result": 114.653356
+    },
+    {
+      "first_visible": 66.4718,
+      "first_tab": 68.816039,
+      "first_input": 71.136509,
+      "first_result": 96.691215
+    },
+    {
+      "first_visible": 68.935877,
+      "first_tab": 72.452801,
+      "first_input": 76.364566,
+      "first_result": 113.928762
+    },
+    {
+      "first_visible": 65.794804,
+      "first_tab": 69.565993,
+      "first_input": 73.37123,
+      "first_result": 113.046011
+    },
+    {
+      "first_visible": 66.643796,
+      "first_tab": 69.066473,
+      "first_input": 71.107699,
+      "first_result": 97.089636
+    }
+  ]
+}
