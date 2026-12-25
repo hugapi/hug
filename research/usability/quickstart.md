@@ -25,7 +25,7 @@ def minutes(hours: int, extra: int = 0):
 | Locate and describe a function | `hug list` and `hug inspect minutes` |
 | See accepted arguments | `hug run minutes --help` |
 | Run a command | `hug run minutes 2 --extra 5` |
-| Open a browser form | `hug ui minutes` |
+| Open a browser form | `hug ui --web minutes` |
 | Accept JSON locally | `hug serve minutes` |
 | Run a file with registered routes | `hug dev app.py` |
 

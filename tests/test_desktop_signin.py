@@ -185,7 +185,7 @@ class DesktopSignIn(unittest.TestCase):
         env.pop("DISPLAY", None)
         env.pop("WAYLAND_DISPLAY", None)
         child = subprocess.run(
-            [HUG, "ui", "--native", *options, "--sign-in", "inbox/app.py"],
+            [HUG, "ui", *options, "--sign-in", "inbox/app.py"],
             cwd=root,
             env=env,
             timeout=15,

@@ -1,13 +1,13 @@
 # Turn a PNG into a text thumbnail
 
-From this directory, run `hug ui upload_thumbnail` to choose a file in
+From this directory, run `hug ui --web upload_thumbnail` to choose a file in
 the browser. Use Python 3.11 or later with Hug 3, its `scripts` extra and
 Pillow. If you already have the development wheel, add the dependencies
 and start the form with these commands.
 
 ```sh
 python -m pip install packaging pillow
-hug ui upload_thumbnail
+hug ui --web upload_thumbnail
 ```
 
 Choose a small, non-sensitive PNG and press **Send PNG and convert**.
@@ -17,7 +17,7 @@ local worker. Hug ignores the filename and passes the bytes to the
 adapter in `app.py`. The example saves nothing to disk.
 
 For a desktop window install the native extra and run
-`hug ui --native upload_thumbnail`. The picker reads a bounded snapshot
+`hug ui upload_thumbnail`. The picker reads a bounded snapshot
 of the chosen file. Only its bytes reach the function when you submit.
 Clear removes a selection. After each attempt, choose a file again.
 
@@ -71,7 +71,7 @@ horizontally.
 
 ## Correct a pasted image in the browser
 
-Run `hug ui thumbnail` and paste the sample string above into **PNG data**.
+Run `hug ui --web thumbnail` and paste the sample string above into **PNG data**.
 Set **Size** to 81 and press **Convert PNG to text**. Follow the error link
 to **Size**, enter 40 and submit again. The plus sign should appear.
 

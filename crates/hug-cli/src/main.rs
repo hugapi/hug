@@ -24,7 +24,7 @@ const HELP: &str = "Hug · turn a Python function into a tool
 Usage: hug <command> [options] <name | file.py:name | module.name>
 
   completion Print Bash suggestions for commands, targets and options
-  design     Open hug studio for a function or project
+  design     Open hug studio on desktop (--web for browser)
   diff       Compare two saved function descriptions offline
   dev        Run explicitly registered routes from an app file
   inspect --runtime FILE.py [FUNCTION] [--json | --openapi]   Import and list live bindings
@@ -37,7 +37,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   docs       Read --manual, print Markdown for a function or preview a project
   test       Run doctests or explicit disposable cases (TARGET --interfaces)
   run        Run a command with positional arguments and named options
-  ui         Open a local form (--preview for synthetic data, --no-open for URL only)
+  ui         Open a native form (--web for browser, --preview for sample data, --no-open for URL only)
 
 Try this in file.py:
 
@@ -246,13 +246,21 @@ fn dispatch() -> Result<u8, String> {
         if native == Some(true) && (no_open || preview_only) {
             return Err("Use --web for --preview or --no-open.".into());
         }
-        if page.is_some() && !(native == Some(true) && target.ends_with(".py")) {
+        let desktop = native.unwrap_or(!no_open && !preview_only);
+        if page.is_some() && !(desktop && target.ends_with(".py")) {
             return Err("Use --page with hug ui --native FILE.py only.".into());
         }
-        if sign_in && !(native == Some(true) && target.ends_with(".py")) {
+        if sign_in && !(desktop && target.ends_with(".py")) {
             return Err("Use --sign-in with hug ui --native FILE.py only.".into());
         }
-        if let Some(desktop) = native.filter(|_| !preview_only && target.ends_with(".py")) {
+        // Keep ordinary scripts usable as function choosers. An explicit
+        // backend with a file always requests its registered application.
+        let explicit_app = native.is_some() || page.is_some() || sign_in;
+        native = Some(desktop);
+        if !preview_only
+            && target.ends_with(".py")
+            && (explicit_app || (desktop && !source::pages(Path::new(&target))?.is_empty()))
+        {
             let path = Path::new(&target)
                 .canonicalize()
                 .map_err(|e| format!("{target}: {e}"))?;

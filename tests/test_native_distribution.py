@@ -78,6 +78,7 @@ def quote(weight: float):
 
     def test_absent_backends_stop_before_project_import(self):
         for module, extra, args in (
+            ("PySide6", "native", ("ui",)),
             ("PySide6", "native", ("ui", "--native")),
             ("hug_studio", "studio", ("design", "--web", "--no-open")),
             ("hug_studio", "studio", ("design", "--native")),
@@ -89,6 +90,8 @@ def quote(weight: float):
                 self.assertIsNone(installed)
                 result = self.launch(*args, "quote", code=2)
                 self.assertIn(f"hug[{extra}]", result.stderr)
+                if args == ("ui",):
+                    self.assertIn("--web", result.stderr)
                 self.assertFalse(result.stdout)
                 self.assertFalse((self.root / "imported").exists())
 

@@ -23,7 +23,7 @@ class DesktopLaunch(unittest.TestCase):
 
     def refuse(self, *args):
         response = subprocess.run(
-            [HUG, "ui", "--native", *args],
+            [HUG, "ui", *args],
             env=dict(
                 os.environ, HUG_PYTHON=sys.executable, QT_QPA_PLATFORM="offscreen"
             ),
@@ -42,11 +42,27 @@ class DesktopLaunch(unittest.TestCase):
     def test_conflicts_precede_import(self):
         for option in ("--web", "--preview", "--native", "--no-open"):
             with self.subTest(option=option):
-                self.refuse("quote", option)
+                self.refuse("--native", "quote", option)
+        for web in ("--web", "--preview", "--no-open"):
+            for desktop in (("--sign-in",), ("--page", "/review")):
+                with self.subTest(web=web, desktop=desktop):
+                    self.refuse(*desktop, "app.py", web)
 
     @unittest.skipIf(QT, "requires base install")
     def test_missing_extra_precedes_import(self):
-        self.assertIn("hug[native]", self.refuse("quote"))
+        for target in ("quote", "app.py:quote", "app.py"):
+            with self.subTest(target=target):
+                explanation = self.refuse(target)
+                self.assertIn("hug[native]", explanation)
+                self.assertIn("hug ui --web FILE.py:FUNCTION", explanation)
+        self.source.write_text(
+            'import hug\nopen("called", "w").close()\n'
+            '@hug.page("/")\ndef home(): return hug.text("Hello")\n'
+        )
+        explanation = self.refuse("app.py")
+        self.assertIn("hug[native]", explanation)
+        self.assertIn("hug ui --web FILE.py", explanation)
+        self.assertNotIn("FILE.py:FUNCTION", explanation)
 
     @unittest.skipUnless(QT, "requires hug[native]")
     def test_no_implicit_identity_or_public_fallback(self):
@@ -59,6 +75,9 @@ def identify(request):
 def home(*, _actor):
     open('called','w').close()
 """)
+        self.assertIn("public", self.refuse("--native", "app.py"))
+        self.assertIn("public", self.refuse("app.py"))
+        self.source.write_text("__all__ = []\n" + self.source.read_text())
         self.assertIn("public", self.refuse("app.py"))
         self.source.write_text("""import hug
 

@@ -22,7 +22,7 @@ string.
 
 ## Edit the list in a browser
 
-Run `hug ui collect`. Enter a tag in the first row and use Add to make a
+Run `hug ui --web collect`. Enter a tag in the first row and use Add to make a
 second row. Add and Remove work without JavaScript. They update the form
 and keep the other inputs in that form. Only submitting Collect calls the
 function.
@@ -31,8 +31,9 @@ On a page with several forms, the optional script replaces only the edited
 form and preserves drafts in other forms. With scripts off, the full page
 reloads and unsaved changes in other forms can be lost.
 
-There is a difference between removing a row and clearing its text. Remove
-all the rows and submit to send `[]`. Leave one row blank to send `[""]`.
+With the native extra, `hug ui collect` opens the same exercise in a
+desktop window. In either form, remove all rows and submit to send `[]`.
+Leave one row blank to send `[""]`.
 
 ## Use JSON or a query string
 

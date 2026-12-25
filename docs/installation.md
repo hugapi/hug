@@ -11,14 +11,17 @@ experimental and outside the supported installation path.
 
 ## Use a fresh environment
 
-Put the wheel in an otherwise empty directory named `wheelhouse`. Run
+For the default desktop experience, put the Hug wheel and compatible
+PySide6 Essentials and shiboken6 wheels in a directory named `wheelhouse`.
+For web, CLI and API use alone, put only the Hug wheel there and replace
+`hug[native]` below with `hug`. Run
 these commands from its parent directory. This example uses CPython 3.12
 and the `3.0.0a2` build. Use your wheel's version if it differs.
 
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug==3.0.0a2"
+python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[native]==3.0.0a2"
 hug --version
 python -I -c "from importlib.metadata import version; print(version('hug'))"
 ```
@@ -37,7 +40,7 @@ check [which interpreter Hug selected](troubleshooting.md#inspection-works-but-e
 
 ## Add just the features you use
 
-The first shipping form, CLI, JSON API, SQLite board and source inspection
+The browser shipping form, CLI, JSON API, web board and source inspection
 work with the base wheel. For an optional feature, put the matching
 dependency wheels, including their dependencies, in the same directory.
 Run the install command again with the corresponding package selection.
@@ -45,7 +48,7 @@ Run the install command again with the corresponding package selection.
 | Feature | Package selection | What else to prepare |
 | --- | --- | --- |
 | Desktop forms | `hug[native]==3.0.0a2` | PySide6 Essentials and shiboken6 for your platform. Qt needs a working desktop display. |
-| Visual authoring | `hug[studio]==3.0.0a2` | Pair the hug-studio wheel with the same runtime protocol. For native editing prepare the native dependencies too. |
+| Visual authoring | `hug[studio]==3.0.0a2` | Pair the hug-studio wheel with the same runtime protocol. For the default desktop editor use `hug[native,studio]` with Qt. Use `hug design --web` without Qt. |
 | Script requirement checks | `hug[scripts]==3.0.0a2` | The extra supplies packaging. Install the script's own dependencies separately, such as Pillow for the image example. |
 | Authored Jinja templates | `hug[templates]==3.0.0a2` | The extra supplies Jinja2. The journal example also needs its templates and assets. |
 | [Keyboard fixtures](fixtures.md) | `hug[browser]==3.0.0a2` | The extra supplies Playwright. Prepare its matching browser and system libraries separately. |

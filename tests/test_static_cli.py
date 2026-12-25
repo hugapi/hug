@@ -213,7 +213,7 @@ def report(
 
     def test_page_chooser_explains_web_launch_without_importing(self):
         help_text = self.cli("ui", "--help").stdout
-        self.assertIn("bare FILE.py selects a function", help_text)
+        self.assertIn("bare FILE.py opens a declared page app", help_text)
         self.assertIn("hug ui --web FILE.py", help_text)
         source = SHIPPING + '\nimport hug\n@hug.page("/")\ndef home(): pass\n'
         for exports, expected in (
@@ -246,7 +246,7 @@ def report(
     def test_invalid_desktop_start_page_is_rejected_before_import(self):
         self.assertIn("--page /review", self.cli("ui", "--help").stdout)
         for args in [
-            ["--page", "/review", "file.py"],
+            ["--no-open", "--page", "/review", "file.py"],
             ["--web", "--page", "/review", "file.py"],
             ["--native", "--page", "/review", "calculate_shipping"],
             ["--native", "file.py", "--page"],

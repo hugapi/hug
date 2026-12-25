@@ -21,10 +21,15 @@ def count_lines(
     return sum(1 for line in lines if line.strip() or not skip_blank)
 ```
 
-Run `hug ui count_lines`. Choose a non-sensitive file with two words on
+Run `hug ui --web count_lines`. Choose a non-sensitive file with two words on
 separate lines and a blank line between them. Selecting it leaves the
 bytes in the browser until you submit. Submit to see **3**. Choose the
 file again, check **Skip Blank** and submit to see **2**.
+
+For a desktop window, install the [native extra](installation.md) and
+run `hug ui count_lines`. The picker reads a bounded copy when you choose
+a file. Clear removes the selection. Only the bytes reach the function
+when you submit. Choose the file again after each attempt.
 
 ## What crosses the boundary
 
@@ -51,7 +56,7 @@ those bytes. Run trusted code and check it before sending a file.
 ## Recover from mistakes
 
 A missing selection or a file larger than `max_bytes` produces a field
-correction before Python runs. A request over 65,536 bytes, including
+correction before Python runs. In the browser, a request over 65,536 bytes, including
 multipart boundaries and other fields, gets HTTP 413. Use a smaller file
 or shorter entries. **Choose the file again after any correction.**
 
@@ -61,7 +66,7 @@ details in both the response and local worker error output. Your own
 logging and return values can still expose the file. Keep filenames,
 raw data and exception messages out of them.
 
-For an image example, run `hug ui upload_thumbnail` from
+For an image example, run `hug ui --web upload_thumbnail` from
 `examples/image_tool` with Pillow and the Hug scripts extra installed.
 The adapter accepts a still PNG up to 24,000 bytes and one megapixel.
 
@@ -71,5 +76,5 @@ Run `hug check --strict file.py`. A `HUG-FILE-001` finding points to
 a file parameter with an unsupported or unresolved declaration. Use
 a direct annotation with a literal limit. Put the input on an unregistered
 function and remove list siblings. `HUG-FILE-002` points to a composed
-form using a local file handler. Use `hug ui count_lines` instead.
+form using a local file handler. Use `hug ui --web count_lines` instead.
 Source checks cannot prove what a computed declaration will do at runtime.

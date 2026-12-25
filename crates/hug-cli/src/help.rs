@@ -50,6 +50,8 @@ proxy must terminate HTTPS, preserve Host and enforce the intended access policy
         "design" => {
             "Usage: hug design [TARGET | FILE.py | .] [--no-open] [--native | --web]
 Open hug studio for a public function, a Python file or the current project.
+Native is the default with hug[native,studio]. Use --web for a browser.
+--no-open selects web and prints the URL without opening it.
 The editor runs in the selected Python environment without importing the app."
         }
         "profile" => {
@@ -79,8 +81,8 @@ Try hug docs . --build site to export into a new directory."
         }
         "ui" => {
             "Usage: hug ui [--preview] [--no-open] TARGET [--web | --native]
-Browser forms are the default. A bare FILE.py selects a function.
-Use --native for a desktop window with hug[native].
+Open a native desktop window by default with hug[native]. Use --web for a browser.
+A bare FILE.py opens a declared page app or selects a public function.
 For a trusted page app, use hug ui --web FILE.py or hug ui --native FILE.py.
 --web FILE.py serves registered pages and mounted assets only on loopback.
 Use FILE.py:FUNCTION to select a single function.
@@ -88,7 +90,7 @@ For a protected root page use hug ui --native --sign-in FILE.py.
 Choose a fixed desktop route with --page /review. It defaults to /.
 Try hug ui --native --page /review --sign-in FILE.py for a protected page.
 Supply authorization only in the window.
-Build a local form. Use --no-open to print the URL without opening a browser.
+Use --no-open to serve on the web and print the URL without opening a browser.
 --preview uses source and sample data without importing or submitting.
 Otherwise the target must be trusted. A valid submission calls it.
 For an untyped helper, write a typed wrapper such as:

@@ -62,7 +62,7 @@ prefixes go before the entire path. Omit the discount to use 100, pass
 
 ## Open the form
 
-Run `hug ui quote`. In the **Parcel** group enter 2 for Weight. In the
+Run `hug ui --web quote`. In the **Parcel** group enter 2 for Weight. In the
 nested **Address** group enter 02139 for Zip Code. Leave Express checked
 and Discount at 100. Submit to get `650 cents to 02139`. Uncheck Express
 and enter 0 for Discount to get `250 cents to 02139`.

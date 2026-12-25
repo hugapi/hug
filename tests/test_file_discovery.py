@@ -52,6 +52,10 @@ class FileDiscovery(unittest.TestCase):
         for fragment in ("hug run", "--invert", "--size"):
             self.assertNotIn(fragment, page)
         site = self.root / "site"
+        guide = (site / "index.html").read_text(encoding="utf-8")
+        self.assertIn("hug ui --web upload_thumbnail", guide)
+        self.assertIn("hug ui --web thumbnail", guide)
+        self.assertIn("hug ui upload_thumbnail", guide)
         self.assertFalse(list(site.rglob("*.py")))
         self.assertFalse(list(site.rglob("*.toml")))
         text = (site / "reference/file/png_to_text/index.html").read_text(

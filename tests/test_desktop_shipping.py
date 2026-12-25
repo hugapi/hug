@@ -148,7 +148,7 @@ class DesktopShipping(unittest.TestCase):
         self.package = self.root / "parcel"
         self.package.mkdir()
 
-    def exercise(self, source, case):
+    def exercise(self, source, case, *args):
         (self.package / "__init__.py").write_text(
             inspect.getsource(_schedule) + f"\n_app = _schedule({case!r})\n"
         )
@@ -164,7 +164,7 @@ class DesktopShipping(unittest.TestCase):
         env.pop("DISPLAY", None)
         env.pop("WAYLAND_DISPLAY", None)
         child = subprocess.run(
-            [HUG, "ui", "--native", "calculate_shipping"],
+            [HUG, "ui", *args],
             cwd=self.root,
             env=env,
             timeout=20,
@@ -173,13 +173,21 @@ class DesktopShipping(unittest.TestCase):
             check=False,
         )
         self.assertEqual(child.returncode, 0, child.stderr)
-        self.assertEqual((self.root / "finished").read_text(), case, child.stderr)
+        finished = self.root / "finished"
+        self.assertEqual(finished.read_text(), case, child.stderr)
+        finished.unlink()
         self.assertEqual(module.read_bytes(), source)
         for hidden in ("http://", "<html", "failure-canary"):
             self.assertNotIn(hidden, child.stdout + child.stderr)
 
     def test_plain_shipping(self):
-        self.exercise(FIXTURE.read_bytes(), "plain")
+        for target in (
+            "calculate_shipping",
+            "parcel/file.py",
+            "parcel/file.py:calculate_shipping",
+        ):
+            with self.subTest(target=target):
+                self.exercise(FIXTURE.read_bytes(), "plain", target)
 
     def test_express_choice_and_authored_labels(self):
         (self.package / "file.hug.toml").write_text(
@@ -187,13 +195,19 @@ class DesktopShipping(unittest.TestCase):
             'result_label = "Quote <USD>"\n[calculate_shipping.fields.weight]\n'
             'label = "Weight (kg)"\nhint = "Include packaging."\n'
         )
-        self.exercise((FIXTURE.parents[1] / "express/file.py").read_bytes(), "express")
+        self.exercise(
+            (FIXTURE.parents[1] / "express/file.py").read_bytes(),
+            "express",
+            "--native",
+            "calculate_shipping",
+        )
 
     def test_denial_without_disclosing_details(self):
         self.exercise(
             b"def calculate_shipping(weight: float, international: bool = False):\n"
             b'    raise PermissionError("failure-canary")\n',
             "denied",
+            "calculate_shipping",
         )
 
     def test_invalid_then_close_and_failed_action(self):
@@ -202,9 +216,9 @@ class DesktopShipping(unittest.TestCase):
         print(weight, file=log)
     raise RuntimeError("failure-canary")
 """
-        self.exercise(source, "cancel")
+        self.exercise(source, "cancel", "calculate_shipping")
         self.assertFalse((self.root / "calls").exists())
-        self.exercise(source, "failure")
+        self.exercise(source, "failure", "calculate_shipping")
         self.assertEqual((self.root / "calls").read_text(), "10.0\n")
 
 

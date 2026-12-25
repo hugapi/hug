@@ -577,7 +577,7 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "25")?;
+    module.add("PROTOCOL", "26")?;
     module.add("MAX_ITEMS", hug_core::MAX_ITEMS)?;
     module.add("_BusyRefusal", module.py().get_type::<_BusyRefusal>())?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;

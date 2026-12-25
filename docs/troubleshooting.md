@@ -156,7 +156,7 @@ to leave Python. To stop the server, press Ctrl+C in the first terminal.
 
 A source preview cannot select or submit files. Stop it with Ctrl+C.
 For the [line counter](file-input.md), run `hug check --strict file.py`
-and then `hug ui count_lines` on trusted code. A file input needs a
+and then `hug ui --web count_lines` on trusted code. A file input needs a
 standalone form. For `HUG-FILE-001` or `HUG-FILE-002`, follow the
 [file declaration checks](file-input.md#check-the-declaration-before-opening-the-form).
 Choose the file again after correcting any input.

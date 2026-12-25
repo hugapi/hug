@@ -42,7 +42,7 @@ with JavaScript disabled.
   `--hug-danger` for destructive ones. Try changing either custom property
   on the element with class `hug` in the browser's style inspector.
 
-The flag changes presentation only. Enter can submit a native form,
+The flag changes presentation only. Enter can submit an HTML form,
 including from a text field. The web interface adds no confirmation dialog. Native forms
 check field values and then ask for confirmation. Escape cancels and keeps
 the draft. Neither interface can grant permission to delete data. Before

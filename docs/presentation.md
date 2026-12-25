@@ -51,7 +51,7 @@ Stop with Ctrl+C. Add `--no-open` to print the URL only.
 
 ## Try a real quote
 
-Run `hug ui calculate_shipping`. Tab through the form. International comes
+Run `hug ui --web calculate_shipping`. Tab through the form. International comes
 first, then Weight (kg) with its hint, then Get quote. Opening the form
 imports the trusted module. It does not call the shipping function.
 Submitting the form **does** call it. A weight of 10 with International
@@ -101,7 +101,7 @@ are plain text, independent of the temporary form's TOML file.
 
 ## Paste multiple rows and keep columns aligned
 
-From the CSV example, run `hug ui convert_csv`. The converter accepts
+From the CSV example, run `hug ui --web convert_csv`. The converter accepts
 an ordinary Python string. These settings in `file.hug.toml` give it
 room for a block of spreadsheet cells.
 

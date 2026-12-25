@@ -1,7 +1,8 @@
 # Shipping calculator
 
-Weigh the packed parcel, including its box, in kilograms. Run
-`hug ui calculate_shipping` from this directory and enter the weight.
+Weigh the packed parcel, including its box, in kilograms. With the native
+extra installed, run `hug ui calculate_shipping` from this directory.
+For the browser, run `hug ui --web calculate_shipping`. Enter the weight.
 A 10 kg parcel costs 12.5 for domestic delivery and 45 for international
 delivery. These sample rates illustrate how to build a calculator.
 

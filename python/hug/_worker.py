@@ -27,7 +27,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "25"
+_PROTOCOL = "26"
 
 
 def _handshake(tag):
@@ -411,18 +411,23 @@ def _application(filename, name, action, args, profile, proxy, source=None):
         action = "dev"
     desktop = action == "desktop"
     if desktop:
+        web = (
+            "hug ui --web FILE.py"
+            if not name or name.startswith("/")
+            else "hug ui --web FILE.py:FUNCTION"
+        )
         try:
             from . import _desktop
         except (ImportError, OSError):
             print(
-                "Install hug[native] in this environment or use hug ui --web.",
+                f"Install hug[native] in this environment or use {web}.",
                 file=sys.stderr,
             )
             return 2
         if sys.platform.startswith("linux") and not any(
             os.getenv(key) for key in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")
         ):
-            print("No desktop display. Try hug ui --web.", file=sys.stderr)
+            print(f"No desktop display. Try {web}.", file=sys.stderr)
             return 2
         action = "ui"
     if profile:
