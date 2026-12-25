@@ -711,6 +711,24 @@ impl Scope<'_> {
                     },
                 );
             }
+            "link" => {
+                let [label, path] = args else { return None };
+                let text = literal(label)?;
+                let destination = literal(path)?;
+                if !crate::valid_link_label(&text) || !crate::literal_route(&destination) {
+                    return None;
+                }
+                // target is reserved for callables and implicit placement keys.
+                for (key, expr, value) in [("label", label, text), ("path", path, destination)] {
+                    node.properties.insert(
+                        key.into(),
+                        LayoutProperty {
+                            span: span(expr),
+                            value,
+                        },
+                    );
+                }
+            }
             "form" | "table" => {
                 let [Expr::Name(target)] = args else {
                     return None;
@@ -937,6 +955,89 @@ def save(tool: Tool, note: str, data: Unknown, qty=1, _hidden=0): pass
         assert_eq!(title.properties["level"].value, "2");
         let text_span = page.root.children[1].properties["text"].span;
         assert_eq!(&text[text_span.start..text_span.end], "'Olá'");
+    }
+
+    #[test]
+    fn local_links_keep_utf8_literal_spans_without_claiming_a_callable() {
+        let text = "import hug\r\n# 🏡\r\n@hug.page('/')\r\ndef home():\r\n    return hug.row(hug.text('Intro'), hug.link('Café & tea', \"/shop/\"))\r\n";
+        let page = read(text);
+        let link = &page.root.children[1];
+        let slice = |s: ByteSpan| &text[s.start..s.end];
+        assert_eq!(link.kind, "link");
+        assert_eq!(slice(link.span), "hug.link('Café & tea', \"/shop/\")");
+        assert_eq!(slice(link.arguments.unwrap()), "('Café & tea', \"/shop/\")");
+        assert_eq!(link.properties.len(), 2);
+        assert_eq!(link.properties["label"].value, "Café & tea");
+        assert_eq!(slice(link.properties["label"].span), "'Café & tea'");
+        assert_eq!(link.properties["path"].value, "/shop/");
+        assert_eq!(slice(link.properties["path"].span), "\"/shop/\"");
+        assert!(link.target.is_none() && link.binding.is_none() && link.reference.is_none());
+        assert!(link.fields.is_empty() && link.children.is_empty());
+    }
+
+    #[test]
+    fn local_link_requires_two_complete_literals() {
+        for args in [
+            "'', '/'",
+            "'   ', '/'",
+            r"'Next\npage', '/'",
+            r"'Next\u202epage', '/'",
+            "label, '/'",
+            "'Books', destination",
+            "'Books', f'/books/{item}'",
+            "'Books', '/books/{item}'",
+            "'Books', '/x' '/y'",
+            "'Books', 'relative'",
+            "'Books', '//example.org'",
+            "'Books', 'https://example.org'",
+            "'Books', '/a/../b'",
+            "'Books', '/x?next=/'",
+            "'Books', '/x#anchor'",
+            "'Books', '/%2f'",
+            "'Books', '/' , key='link'",
+            "'Books', path='/'",
+            "'Books', '/', **options",
+            "'Books', '/', True",
+            "*values",
+        ] {
+            let page = read(&format!(
+                "import hug\n@hug.page('/')\ndef home(): return hug.column(hug.text('Intro'), hug.link({args}))"
+            ));
+            let link = &page.root.children[1];
+            assert_eq!(link.kind, "opaque", "{args}");
+            assert!(link.properties.is_empty() && link.arguments.is_none());
+            assert_eq!(page.root.children[0].kind, "text");
+        }
+    }
+
+    #[test]
+    fn guarded_link_is_not_an_action_or_a_reader() {
+        let text = r#"import hug
+def identify(request) -> str: raise PermissionError
+@hug.page("/account", provide={"_actor": identify})
+def account(*, _actor):
+    return hug.link("About", "/about")
+"#;
+        let inspect = |source: &str| {
+            pages_with_actor_in_workspace(Path::new("app.py"), source, &BTreeMap::new()).unwrap()
+        };
+        assert_eq!(read(text).root.kind, "opaque");
+        let guarded = inspect(text);
+        assert_eq!(guarded.len(), 1);
+        assert_eq!(guarded[0].layout.root.kind, "link");
+        assert_eq!(guarded[0].actor.name, "identify");
+        assert!(guarded[0].controls.is_empty());
+        assert!(inspect(&text.replace("\"/about\"", "url_for(_actor)")).is_empty());
+    }
+
+    #[test]
+    fn links_do_not_extend_the_reusable_section_vocabulary() {
+        let text = "import hug\ndef menu(): return hug.column(hug.link('Home', '/'))\n@hug.page('/')\ndef home(): return hug.column(menu(), hug.link('Home', '/'))";
+        let catalog = section_catalog(Path::new("app.py"), text, &BTreeMap::new()).unwrap();
+        assert!(catalog.sections.is_empty());
+        let entries = &catalog.pages[0].root.children;
+        assert_eq!(entries[0].kind, "opaque");
+        assert_eq!(entries[1].kind, "link");
     }
 
     #[test]

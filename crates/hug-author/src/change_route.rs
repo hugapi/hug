@@ -84,8 +84,9 @@ const ACCESS: &str = "Review page access in Python. Use a direct _actor mapping 
 
 // Do not put an arbitrary expression from the decorator in a route diff.
 // A public template or conditional page may still have an opaque body.
-fn check_options(source: &str, page: &str) -> Result<(), String> {
+fn check_options(source: &str, page: &str, old: &str) -> Result<(), String> {
     let parsed = ruff_python_parser::parse_module(source).map_err(|_| ACCESS)?;
+    crate::links::ensure_unreferenced(&parsed.syntax().body, old)?;
     let call = parsed
         .syntax()
         .body
@@ -150,7 +151,7 @@ fn propose(files: &Workspace, path: &str, page: &str, new_route: &str) -> Result
         guarded,
         ..
     } = select(files, path, page)?;
-    check_options(source, page)?;
+    check_options(source, page, &original.path)?;
     let provider = access(files, path, source, &original, guarded)?;
     let old = original.path.clone();
     if old == new_route {

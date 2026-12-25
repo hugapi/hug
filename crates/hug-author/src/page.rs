@@ -33,6 +33,10 @@ pub enum Component {
     Text {
         text: String,
     },
+    Link {
+        label: String,
+        path: String,
+    },
     Form {
         target: Target,
         binding: String,
@@ -218,6 +222,7 @@ fn create(
     let created = pages.iter().find(|p|p.name == name && p.route.as_deref() == Some(route))
         .ok_or("Cannot verify the new layout against its sources. Review public targets, field names and bindings.")?;
     crate::connect::check_controls(&created.root)?;
+    crate::links::review(files, path, &created.root, &mut draft.review)?;
     let mut updated = routes::inspect(path, &text)?;
     let added = updated.pop().ok_or("Missing new registration.")?;
     if (actor.is_some() && added.provider_declared != Some(true))
@@ -465,6 +470,10 @@ impl<'a> Draft<'a> {
                 Ok(format!("{result}{indent})"))
             }
             Component::Text { text } => Ok(format!("hug.text({})", quoted(text))),
+            Component::Link { label, path } => {
+                crate::links::validate(label, path)?;
+                Ok(format!("hug.link({}, {})", quoted(label), quoted(path)))
+            }
             Component::Heading { text, level } => {
                 if !(1..=6).contains(level) || text.trim().is_empty() {
                     return Err("Use a heading with text and a level from 1 to 6.".into());

@@ -231,7 +231,7 @@ def describe(factory, await_result, handler):
 
         def adapt(node):
             kind = node[0]
-            if kind in ("text", "heading"):
+            if kind in ("text", "heading", "link"):
                 return node
             if kind in ("row", "column"):
                 return (kind, [adapt(child) for child in node[1]])

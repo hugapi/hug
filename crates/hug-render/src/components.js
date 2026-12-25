@@ -130,11 +130,14 @@
       table.setAttribute("aria-busy", "true");
     }
     try {
+      const headers = { "X-Hug-Table": key };
+      const scope = document.querySelector('form[data-hug-form] input[name="_hug_csrf"]');
+      if (scope) headers["X-Hug-Scope"] = scope.value;
       const response = await fetch(target, {
-        headers: { "X-Hug-Table": key }, signal: request.signal, mode: "same-origin",
+        headers, signal: request.signal, mode: "same-origin",
       });
       if (!current()) return;
-      if ([401, 403, 404].includes(response.status)) {
+      if ([401, 403, 404, 409].includes(response.status)) {
         // A missing placement is local. A denial can revoke the page
         // itself, including any sibling read already in flight.
         retireTables(response.status === 404 ? [table] : tables(), true);
@@ -179,7 +182,7 @@
   });
   for (const table of tables()) schedule(table);
 
-  function afterSave(doc, key) {
+  function afterSave(doc, key, submittedTables) {
     for (const table of tables()) {
       if (table.dataset.invalidateOn === key) {
         clearTimeout(timers.get(table));
@@ -189,7 +192,9 @@
         report(table, "New data available. Refresh to update.");
       } else if (table.dataset.refreshOn === key) {
         const name = table.dataset.hugTable;
-        const next = match(doc, "table", name);
+        // A refresh or poll may have replaced the original table, even
+        // at the same URL. Re-read instead of rolling back newer rows.
+        const next = submittedTables.has(table) ? match(doc, "table", name) : null;
         const url = next?.querySelector('[data-page="refresh"]')?.getAttribute("href");
         const pending = reads.get(table);
         if (pending?.apply) {
@@ -225,6 +230,8 @@
     event.preventDefault();
     if (form.hasAttribute("aria-busy")) return;
     const key = form.dataset.hugForm;
+    // A late result must not remove tables replaced by a newer refresh.
+    const submittedTables = new Set(tables());
     // Match native form submission. URLSearchParams alone leaves textarea
     // line endings as LF, changing the strings received by Python.
     const fields = new FormData(form);
@@ -250,6 +257,13 @@
         feedback.focus();
       }
     }
+    function unavailable() {
+      // A denial or a missing redirect receipt can mean an account
+      // switch after commit, including for readers unrelated to this form.
+      retireTables(Array.from(tables()).filter(table => submittedTables.has(table)));
+      failure(edit ? "Form unavailable. Reload the page to start again."
+        : "Form unavailable. Check the outcome before submitting again.");
+    }
     try {
       // The browser follows the server's 303. Never retry this write.
       const response = await fetch(form.getAttribute("action"), {
@@ -260,15 +274,12 @@
         return;
       }
       if ([401, 403, 409].includes(response.status) || (response.redirected && response.status === 404)) {
-        // A denial can be for the page after a committed POST. Discard
-        // stale rows, including readers unrelated to this form's success.
-        retireTables(tables());
-        failure(edit ? "Form unavailable. Reload the page to start again."
-          : "Form unavailable. Check the outcome before submitting again.");
+        unavailable();
         return;
       }
       const doc = await html(response);
       const next = match(doc, "form", key);
+      if (response.redirected && !next) return unavailable();
       if (!next) throw new Error();
       const success = response.ok && next.querySelector("[data-success]");
       if (!success && !(edit && response.ok) && !next.querySelector(".errors")) throw new Error();
@@ -277,10 +288,15 @@
       const move = mayFocus();
       // A native navigation needs the server's status. For a partial
       // update use only the page's persistent, polite live region.
-      if (success) success.removeAttribute("role");
+      if (success) {
+        success.removeAttribute("role");
+        // All readers retired while this receipt was in flight. Confirm
+        // the write without showing a previous account's result.
+        if (submittedTables.size && !tables().length) success.textContent = "Saved.";
+      }
       form.replaceWith(next);
       if (success) {
-        afterSave(doc, key);
+        afterSave(doc, key, submittedTables);
         // Keep arbitrary output (including long tables) out of the status.
         announce(success.querySelector("pre")
           ? "Result ready for " + next.getAttribute("aria-label") + "."

@@ -26,7 +26,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "20"
+_PROTOCOL = "21"
 
 
 def _handshake(tag):

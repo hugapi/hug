@@ -161,6 +161,11 @@ fn propose(
     let (src, dst) = (origin.span, destination.span);
     let moving = find(&mut root, src)?.children.remove(old);
     let gap = index - usize::from(src == dst && old < index);
+    let mut review = vec![
+        format!("Move layer {} to position {} in {place} on {page}.", layer(node), gap + 1),
+        "Check reading order, keyboard navigation and the order of table reads. Bindings and success links are unchanged.".into(),
+    ];
+    crate::links::review(files, path, &moving, &mut review)?;
     find(&mut root, dst)?.children.insert(gap, moving);
     let pages = project(files, path, &updated, page, actor)?;
     let revised = pages
@@ -171,10 +176,6 @@ fn propose(
     if revised.route.as_ref() != Some(&selected.route.path) || !same(&root, &revised.root, None) {
         return Err("Cannot verify the requested move and the surviving links.".into());
     }
-    let review = vec![
-        format!("Move layer {} to position {} in {place} on {page}.", layer(node), gap + 1),
-        "Check reading order, keyboard navigation and the order of table reads. Bindings and success links are unchanged.".into(),
-    ];
     Ok(Proposal {
         files: Workspace::from([(path.into(), updated)]),
         pages,

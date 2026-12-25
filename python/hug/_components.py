@@ -134,6 +134,21 @@ def row(*children, key: str | None = None) -> _Layout:
     return _Layout("row", children, key)
 
 
+@dataclass(frozen=True, slots=True)
+class _Link:
+    label: str
+    path: str
+
+
+def link(label: str, path: str) -> _Link:
+    """Link to a fixed page in this application. Its access rules still apply."""
+    if type(label) is not str or not label.strip() or not label.isprintable():
+        raise ValueError("Give the link a visible, single-line label.")
+    if type(path) is not str:
+        raise TypeError("Use the path of a registered page.")
+    return _Link(label, path)
+
+
 def heading(text: str, *, level: int = 1) -> _Text:
     """Name the page or a nested section using its document heading level."""
     if type(level) is not int or not 1 <= level <= 6:
@@ -366,6 +381,8 @@ def flatten(tree) -> tuple:
     def visit(node, parent):
         if isinstance(node, str):
             return ("text", node)
+        if isinstance(node, _Link):
+            return ("link", node.label, node.path)
         if isinstance(node, _Text):
             if node.level is not None:
                 return (node.kind, node.value, node.level)

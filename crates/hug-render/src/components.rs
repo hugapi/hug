@@ -56,6 +56,17 @@ pub fn text(value: &str) -> String {
     format!("<p>{}</p>", Escape(value))
 }
 
+pub fn link(label: &str, path: &str) -> String {
+    if !hug_core::route::parameters(path).is_ok_and(|names| names.is_empty()) {
+        return text(label);
+    }
+    format!(
+        r#"<a class="page-link" href="{}">{}</a>"#,
+        Escape(path),
+        Escape(label)
+    )
+}
+
 pub fn group(kind: &str, body: &str) -> String {
     let layout = if kind == "row" { "row" } else { "column" };
     format!(r#"<div class="{layout}">{body}</div>"#)

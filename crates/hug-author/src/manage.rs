@@ -237,9 +237,11 @@ fn propose(files: &Workspace, path: &str, page: &str, edit: Edit<'_>) -> Result<
         claims.insert(selected.index + 1, new);
         review.push(format!("Copy {page} at {old} to {name} at {route}. Both pages call the same handlers and share their effects."));
         if let Some(guard) = &selected.guarded {
+            crate::links::review(files, path, &guard.layout.root, &mut review)?;
             review.push(format!("The copy retains the same actor provider {} / {}. Review its permissions and the new proxy rules.", guard.actor.path, guard.actor.name));
             review.extend(copied_controls(guard, &[]));
         } else {
+            crate::links::review(files, path, &selected.root, &mut review)?;
             review.push("The copy has no access provider. Review who can reach its controls at the new address.".into());
         }
         let mut masked = source.to_owned();
@@ -255,6 +257,12 @@ fn propose(files: &Workspace, path: &str, page: &str, edit: Edit<'_>) -> Result<
             .filter(|c| matches!(c, '\r' | '\n'))
             .collect();
         updated.replace_range(start..end, &breaks);
+        let remaining = parsed
+            .syntax()
+            .body
+            .iter()
+            .filter(|s| s.start() != f.start());
+        crate::links::ensure_unreferenced(remaining, old)?;
         require_unreferenced(files, path, &updated, page, Some(old))?;
         updated.replace_range(start..start + breaks.len(), "");
         review.push(format!("Remove only {page} at {old}. Check external clients, dynamic links and bookmarks. Handlers and stored records remain."));

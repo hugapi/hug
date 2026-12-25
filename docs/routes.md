@@ -160,3 +160,37 @@ the same. The worker also discards old feedback when the target changes.
 Use a stable identifier here. If two editors can change the same record,
 check a revision in the application's transaction. A valid form token
 does not prevent a second editor from overwriting an earlier change.
+
+## Link to a page from the middle of a layout
+
+Use a link where someone needs the next step. Here, every visitor can
+see the address of the return desk.
+
+```python
+import hug
+
+@hug.page("/")
+def checkout():
+    return hug.column(
+        hug.heading("Tool library"),
+        hug.link("Return a tool", "/returns"),
+    )
+
+@hug.page("/returns")
+def returns():
+    return hug.column(
+        hug.heading("Returns"),
+        hug.text("Use the slot below the counter."),
+        hug.link("Back to checkout", "/"),
+    )
+```
+
+Run `hug dev app.py` and follow the links with Enter. A link works without
+JavaScript and leaves unsaved input on the current page behind. Choose a
+registered fixed page in this application. API routes, parameterized
+addresses, standalone forms, external URLs and query strings are excluded.
+An unknown destination fails the page build before its controls run.
+
+A link reveals its label and destination to everyone viewing the source
+page. The destination still checks its own provider on every request.
+Use `hug.site` for links that should appear across the whole site.
