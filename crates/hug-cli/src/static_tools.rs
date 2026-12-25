@@ -7,6 +7,7 @@ const CHECK: &str = "Usage: hug check [--strict] [--json] [--stdin | --runtime] 
 Check syntax, exports, duplicate functions, discarded registrations, literal routes and hug.form fields.
 For imported functions use both calls, e.g. hug.ui(\"/calculator\")(calculate_shipping).
 Source checks recognize direct hug.<name> declarations without running Python.
+Saved files can check form fields against a directly imported sibling function.
 --stdin reads unsaved UTF-8 source (up to 16 MiB). FILE.py is a label only.
 --runtime imports trusted code to check final registrations without invoking handlers.
 Exit 1 for errors, or for unresolved findings with --strict. Exit 2 for usage errors.";

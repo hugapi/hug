@@ -71,6 +71,25 @@ If the function lives in this file, you can instead put
 shows which routes were actually registered. A runtime check alone can't
 see a decorator you discarded.
 
+## My form uses a function from another file
+
+Suppose `actions.py` defines `def send(email: str, text: str)`. In a neighboring
+`app.py`, use `from actions import send` and
+`hug.form(send, clear_on_success=["text"], focus_on_success="text")`.
+Save both files and run `hug check app.py`. Hug reads the public parameters
+without importing either module. If you rename `text` to `message`,
+`HUG-FORM-001` points to each stale option and suggests the available names.
+The related location identifies the import. Update both options and rerun
+the check.
+
+`HUG-FORM-002` means the checker needs more information. A saved, standalone
+app can use a direct import from one adjacent Python file, including an
+alias. Decorated targets, shadowed names, package imports, symlinks and
+computed fields can remain unresolved. Hug checks at most 64 relevant
+neighbors and 16 MiB of sibling files in total. Unsaved editor checks
+stay within the supplied buffer. Check actual behavior in the generated
+form when running a trusted app.
+
 ## A value was rejected
 
 Run `hug run calculate_shipping --help` to see the live parameter names.

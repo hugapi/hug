@@ -136,6 +136,90 @@ class CheckTests(unittest.TestCase):
                 self.assertEqual(finding["line"], 2)
                 self.assertIn(f"@hug.{kind}", finding["correction"])
 
+    def test_saved_form_uses_public_sibling_fields_without_importing(self):
+        actions = self.root / "actions.py"
+        actions.write_text(
+            'open("imported", "w").close()\n'
+            "import missing_package\n"
+            'def create(text: str, *, café: str, _key="never-render"): pass\n',
+            encoding="utf-8",
+        )
+        page = (
+            "from actions import create as send\n"
+            "import hug\n"
+            '@hug.page("/")\n'
+            "def home():\n"
+            '    return hug.form(send, clear_on_success=["text"], focus_on_success="café")\n'
+        )
+        self.write(page)
+        self.assertEqual(self.diagnostics("--strict"), [])
+        actions.write_text(
+            'def create(text: str, *, title: str, _key="never-render"): pass\n',
+            encoding="utf-8",
+        )
+        (issue,) = self.diagnostics(status=1)
+        self.assertEqual(issue["code"], "HUG-FORM-001")
+        self.assertEqual(issue["line"], 5)
+        self.assertEqual(issue["related"]["line"], 1)
+        self.assertIn("title", issue["correction"])
+        self.assertNotIn("_key", issue["correction"])
+        self.write(page.replace("café", "title"))
+        self.assertEqual(self.diagnostics("--strict"), [])
+
+    def test_unsafe_or_ambiguous_siblings_stay_unresolved(self):
+        actions = self.root / "actions.py"
+        page = 'from actions import send\ndef page():\n    return hug.form(send, focus_on_success="text")\n'
+        function = "def send(text: str): pass\n"
+
+        def unresolved():
+            (finding,) = self.diagnostics("--strict", status=1)
+            self.assertEqual(finding["code"], "HUG-FORM-002")
+            self.assertEqual(finding["severity"], "unresolved")
+
+        self.write(page)
+        unresolved()
+        for source in (
+            "def send(",
+            "__all__ = []\n" + function,
+            "@decorate\n" + function,
+            function + "send = other\n",
+            function + function,
+            "from elsewhere import send\n",
+        ):
+            with self.subTest(source=source):
+                actions.write_text(source, encoding="utf-8")
+                unresolved()
+        actions.write_text(function, encoding="utf-8")
+        for changed in (
+            "def send(other): pass\n" + page,
+            page.replace("page()", "page(send)"),
+            page.replace("    return", "    send = other\n    return"),
+            page.replace("    return", "    def send(other): pass\n    return"),
+            page.replace("    return", "    from other import send\n    return"),
+            page + "from other import *\n",
+            page + "if enabled:\n    send = alternate\n",
+        ):
+            with self.subTest(changed=changed):
+                self.write(changed)
+                unresolved()
+        self.write(page)
+        (self.root / "__init__.py").touch()
+        unresolved()
+        (self.root / "__init__.py").unlink()
+        (self.root / "actions").mkdir()
+        unresolved()
+
+    @unittest.skipUnless(os.name == "posix", "symlink creation")
+    def test_form_does_not_follow_sibling_symlink(self):
+        origin = self.root / "other.py"
+        origin.write_text("def send(text): pass\n")
+        (self.root / "actions.py").symlink_to(origin)
+        self.write(
+            'from actions import send\nhug.form(send, focus_on_success="text")\n'
+        )
+        (finding,) = self.diagnostics()
+        self.assertEqual(finding["code"], "HUG-FORM-002")
+
     def test_export_errors_syntax_and_unicode_spans(self):
         line = 'π = 1; __all__ = ["item", "item"]'
         self.write(f"def item(): pass\n{line}")
