@@ -63,7 +63,7 @@ pub struct LayoutNode {
     #[serde(skip)]
     success_fields: BTreeSet<String>,
     #[serde(skip)]
-    filters: Arc<[StaticField]>,
+    inputs: Arc<[StaticField]>,
     pub properties: BTreeMap<String, LayoutProperty>,
     pub children: Vec<LayoutNode>,
 }
@@ -75,9 +75,23 @@ impl LayoutNode {
         self.kind == "form" && self.success_fields.contains(name)
     }
 
+    /// Public parameters in source order. An unresolved control remains None.
+    /// Keep raw metadata out of serialized layouts and project only known controls.
+    pub fn form_fields(&self) -> &[StaticField] {
+        if self.kind == "form" {
+            &self.inputs
+        } else {
+            &[]
+        }
+    }
+
     /// Candidate reader inputs. Never emit these as authored filters.
     pub fn available_filters(&self) -> &[StaticField] {
-        &self.filters
+        if self.kind == "table" {
+            &self.inputs
+        } else {
+            &[]
+        }
     }
 
     /// Authored order, including only verified inputs chosen at this placement.
@@ -86,7 +100,7 @@ impl LayoutNode {
             .get("filters")
             .into_iter()
             .flat_map(|p| p.value.split(", "))
-            .filter_map(|name| self.filters.iter().find(|f| f.name == name))
+            .filter_map(|name| self.available_filters().iter().find(|f| f.name == name))
     }
 
     fn opaque(expr: &impl Ranged) -> Self {
@@ -103,7 +117,7 @@ impl LayoutNode {
             target: None,
             fields: vec![],
             success_fields: BTreeSet::new(),
-            filters: Arc::default(),
+            inputs: Arc::default(),
             properties: BTreeMap::new(),
             children: vec![],
         }
@@ -313,7 +327,7 @@ fn project(
 // identifiers separately, qualified by their own source path.
 struct ControlFields {
     standalone_only: bool,
-    names: Vec<String>,
+    form: Arc<[StaticField]>,
     success: BTreeSet<String>,
     filters: Arc<[StaticField]>,
 }
@@ -330,14 +344,15 @@ fn control_fields(function: &StmtFunctionDef, hints: &aliases::Aliases<'_>) -> C
         if field.control.is_some() {
             controls.insert(field.name.clone());
         }
-        fields.push(field.name.clone());
+
         if field.table_filter() {
-            filters.push(field);
+            filters.push(field.clone());
         }
+        fields.push(field);
     }
     ControlFields {
         standalone_only,
-        names: fields,
+        form: fields.into(),
         success: controls,
         filters: filters.into(),
     }
@@ -782,10 +797,11 @@ impl Scope<'_> {
                     return None;
                 }
                 if kind == "form" {
-                    node.fields.clone_from(&fields.names);
+                    node.inputs = Arc::clone(&fields.form);
+                    node.fields = fields.form.iter().map(|f| f.name.clone()).collect();
                     node.success_fields.clone_from(&fields.success);
                 } else {
-                    node.filters = Arc::clone(&fields.filters);
+                    node.inputs = Arc::clone(&fields.filters);
                 }
             }
             _ => return None,
@@ -851,7 +867,10 @@ impl Scope<'_> {
                     if names.iter().any(|s| {
                         !seen.insert(s)
                             || if name == "filters" {
-                                !node.filters.iter().any(|field| field.name == *s)
+                                !node
+                                    .available_filters()
+                                    .iter()
+                                    .any(|field| field.name == *s)
                             } else {
                                 !node.fields.contains(s)
                             }
@@ -923,6 +942,29 @@ mod tests {
     }
 
     #[test]
+    fn form_controls_preserve_verified_choices_and_nullability_without_publishing_defaults() {
+        let page = read(
+            r#"import hug
+from typing import Literal
+def save(note: str | None, tool: Literal["Book", "Bike"]="Bike", code: str="internal", *, _actor=None): pass
+@hug.page("/")
+def home(): return hug.form(save)
+"#,
+        );
+        let fields = page.root.form_fields();
+        assert_eq!(fields.len(), 3);
+        assert!(fields[0].nullable());
+        assert_eq!(fields[1].choices, ["Book", "Bike"]);
+        assert_eq!(fields[1].default_choice, Some(1));
+        assert!(fields[2].default.is_none());
+        assert!(page.root.available_filters().is_empty());
+        let json = serde_json::to_string(&page).unwrap();
+        for secret in ["internal", "Bike", "_actor"] {
+            assert!(!json.contains(secret));
+        }
+    }
+
+    #[test]
     fn visible_fields_need_a_known_control_before_suggesting_a_reset() {
         let actions = r#"from typing import Literal
 Tool = Literal["Tile cutter", "Bike pump"]
@@ -942,6 +984,8 @@ def save(tool: Tool, note: str, data: Unknown, qty=1, _hidden=0): pass
             project(&files),
         ] {
             assert_eq!(node.fields, ["tool", "note", "data", "qty"]);
+            assert_eq!(node.form_fields()[0].choices, ["Tile cutter", "Bike pump"]);
+            assert!(node.form_fields()[2].control.is_none());
             assert_eq!(node.properties["focus_on_success"].value, "data");
             for name in ["tool", "note", "qty"] {
                 assert!(node.accepts_success_field(name), "{name}");

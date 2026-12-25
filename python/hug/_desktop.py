@@ -486,8 +486,17 @@ def page_widget(root, *, site=None):
                     child.setProperty("hugKey", None)
         elif kind == "table":
             columns = node.get("columns", [])
-            widget = QTableWidget(0, len(columns))
-            widget.setHorizontalHeaderLabels(columns)
+            table = QTableWidget(0, len(columns))
+            table.setHorizontalHeaderLabels(columns)
+            widget = table
+            if filters := node.get("filters"):
+                from ._desktop_page import _filter_controls
+
+                widget = QWidget()
+                layout = QVBoxLayout(widget)
+                selected = ((f["name"], f["choices"], f["default"]) for f in filters)
+                _filter_controls(layout, selected, path, node.get("title") or "Table")
+                layout.addWidget(table)
             widget.setEnabled(False)
         else:
             widget = label(
