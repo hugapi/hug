@@ -27,6 +27,12 @@ trial p99 for immediate quotes was 0.184 ms without slow streams and
 0.173 ms with two readers. The direction varied across the five pairs.
 Four quotes fell outside the overlap check after late client dispatch.
 
+The [fixed-rate shipping trials](benchmarks/capacity.md) checked
+2,820,000 replies. Scheduled p99 crossed 2 ms between 12,000 and
+13,000 requests per second. At 13,000/s the client dispatched 83% of
+late requests after the deadline. Repeat with independent load generators
+before attributing this limit to the server.
+
 ## Initial shipping run
 
 Run `python benchmarks/startup.py > startup.json` with the release wheel
