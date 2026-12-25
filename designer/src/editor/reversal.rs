@@ -15,6 +15,7 @@ pub(super) struct Reversal {
     focus: Option<String>,
     previous: Option<String>,
     original_review: Vec<String>,
+    undo_warning: Option<String>,
     helper: Option<String>,
     affected: Vec<(String, String)>,
     redo: bool,
@@ -50,8 +51,22 @@ impl Project {
         tx: Transaction,
         review: Vec<String>,
         affected: Vec<(String, String)>,
-        helper: Option<&str>,
+        operation: &management::Operation,
     ) -> Result<Value, String> {
+        use management::Operation;
+        let helper = match operation {
+            Operation::ExtractSection { name, .. } => Some(name.as_str()),
+            _ => None,
+        };
+        let undo_warning = match operation {
+            Operation::RepairFormSection {section,old,new} => Some(format!(
+                "Undo restores the missing input {old} in {section} on every calling page. The writer still uses {new}. Repair the success settings before running the app."
+            )),
+            Operation::RepairFields {..} | Operation::RepairField {..} => Some(
+                "Undo restores stale form references. The Python inputs stay changed. Check the success settings before running the app.".into()
+            ),
+            _ => None,
+        };
         let token = nonce()?;
         let mut slot = self.reversal.lock().map_err(|_| STALE)?;
         let inverse = tx.commit()?;
@@ -61,6 +76,7 @@ impl Project {
             focus: Some(selected.name.clone()),
             previous: focus.map(str::to_owned),
             original_review: review,
+            undo_warning,
             helper: helper.map(str::to_owned),
             affected,
             redo: false,
@@ -199,8 +215,11 @@ impl Project {
             }
             review.insert(
                 0,
-                "Undo the change below. Check restored routes, access rules and actions. Stored records stay unchanged.".into(),
+                "Undo the original change described below. Check restored routes, access rules and actions. Stored records stay unchanged.".into(),
             );
+            if let Some(message) = &entry.undo_warning {
+                review.insert(0, message.clone());
+            }
         }
         let digest = format!(
             "{:x}",

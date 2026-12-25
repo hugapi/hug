@@ -185,8 +185,23 @@ class GuardedFormSection(Project):
             self.check(fixed, writer=writer)
             token = saved["reverse"]
             undo = api(url, "reverse", token=token)
-            api(url, "reverse", token=token, digest=undo["digest"], acknowledged=True)
+            self.assertIn("Undo restores the missing input note", undo["review"][0])
+            self.assertIn("writer still uses message", undo["review"][0])
+            undone = api(
+                url, "reverse", token=token, digest=undo["digest"], acknowledged=True
+            )
             self.check(PLACED, writer=writer)
+            redo = api(url, "reverse", token=undone["reverse"])
+            self.assertNotIn("Undo restores", str(redo["review"]))
+            self.assertIn("Replace note with message", str(redo["review"]))
+            api(
+                url,
+                "reverse",
+                token=undone["reverse"],
+                digest=redo["digest"],
+                acknowledged=True,
+            )
+            self.check(fixed, writer=writer)
 
     def test_only_an_authorized_page_can_add_a_verified_writer(self):
         with self.editor() as url:

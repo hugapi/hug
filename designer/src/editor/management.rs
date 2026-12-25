@@ -204,33 +204,13 @@ pub(super) fn inputs(
 // A package, native extension or alternate spelling can win import
 // resolution. Never descend into a sibling directory or follow links.
 pub(crate) fn check_imports(directory: &Path, files: &Workspace) -> Result<(), String> {
-    let mut names: BTreeSet<_> = files
-        .keys()
-        .filter_map(|key| key.strip_suffix(".py"))
-        .map(str::to_ascii_lowercase)
-        .collect();
-    names.insert("hug".to_owned());
+    let imports = crate::transaction::ModuleNames::new(files.keys());
     for entry in std::fs::read_dir(directory).map_err(|_| MODULE)? {
         let entry = entry.map_err(|_| MODULE)?;
-        let label = entry.file_name();
-        let file = label.to_string_lossy();
-        let lower = file.to_ascii_lowercase();
-        if lower == "__init__.py" || lower == "hug.py" || lower == "hug" {
+        if !imports.unambiguous(&entry.file_name(), || {
+            entry.file_type().is_ok_and(|kind| kind.is_file())
+        }) {
             return Err(MODULE.into());
-        }
-        if names.contains(&lower) && !entry.file_type().map_err(|_| MODULE)?.is_file() {
-            return Err(MODULE.into());
-        }
-        if let Some((stem, ext)) = lower.split_once('.') {
-            if names.contains(stem)
-                && (ext
-                    .rsplit('.')
-                    .next()
-                    .is_some_and(|suffix| matches!(suffix, "so" | "pyd"))
-                    || (ext == "py" && !files.contains_key(file.as_ref())))
-            {
-                return Err(MODULE.into());
-            }
         }
     }
     Ok(())
@@ -902,11 +882,7 @@ impl Project {
             if shared_edit || matches!(op, Operation::RepairFields { .. }) {
                 preview_page(&files, path, focus, site.as_ref(), &affected)?;
             }
-            let helper = match &op {
-                Operation::ExtractSection { name, .. } => Some(name.as_str()),
-                _ => None,
-            };
-            return self.commit_management(&selected, focus, tx, proposal.review, affected, helper);
+            return self.commit_management(&selected, focus, tx, proposal.review, affected, &op);
         }
         let mut response = preview_page(&files, path, focus, site.as_ref(), &affected)?;
         response["name"] = json!(focus);
@@ -986,7 +962,10 @@ pub(super) fn group(
         });
     }
     deps.retain(|(path, _)| !changes.iter().any(|change| *path == change.path));
+    // All operations here replace existing files. The complete sibling
+    // set must still be valid under the lock, including for an inverse.
     Transaction::prepare(directory, changes, deps)
+        .map(|tx| tx.with_modules(crate::transaction::ModuleNames::new(files.keys())))
 }
 
 pub(super) fn diffs(response: &mut Value, tx: &Transaction) -> Result<(), String> {

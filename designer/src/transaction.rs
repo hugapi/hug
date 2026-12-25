@@ -36,6 +36,52 @@ pub struct Transaction {
     executable: Vec<bool>,
     original: Vec<Option<Identity>>,
     digest: String,
+    modules: Option<ModuleNames>,
+}
+
+/// The inspected modules and their possible import names. An ordinary page
+/// preview may know just its imports. Management also inspects all sibling
+/// callers, so its set of Python filenames must stay complete.
+pub(crate) struct ModuleNames {
+    files: BTreeSet<String>,
+    stems: BTreeSet<String>,
+}
+
+impl ModuleNames {
+    pub(crate) fn new<'a>(names: impl Iterator<Item = &'a String>) -> Self {
+        let files: BTreeSet<_> = names.cloned().collect();
+        let mut stems: BTreeSet<_> = files
+            .iter()
+            .filter_map(|key| key.strip_suffix(".py"))
+            .map(str::to_ascii_lowercase)
+            .collect();
+        stems.insert("hug".to_owned());
+        Self { files, stems }
+    }
+
+    pub(crate) fn unambiguous(&self, name: &OsStr, regular: impl FnOnce() -> bool) -> bool {
+        let file = name.to_string_lossy();
+        let lower = file.to_ascii_lowercase();
+        if matches!(lower.as_str(), "__init__.py" | "hug.py" | "hug")
+            || (self.stems.contains(&lower) && !regular())
+        {
+            return false;
+        }
+        let Some((stem, ext)) = lower.split_once('.') else {
+            return true;
+        };
+        !self.stems.contains(stem)
+            || (!matches!(ext.rsplit('.').next(), Some("so" | "pyd"))
+                && (ext != "py" || self.files.contains(file.as_ref())))
+    }
+
+    // seal() checks every known source and companion. Only new Python
+    // names and potential import shadows require a directory scan.
+    fn permits(&self, name: &OsStr, regular: impl FnOnce() -> bool) -> bool {
+        self.unambiguous(name, regular)
+            && (Path::new(name).extension().is_none_or(|ext| ext != "py")
+                || name.to_str().is_some_and(|file| self.files.contains(file)))
+    }
 }
 
 fn name(path: &Path, module: bool) -> Result<String, String> {
@@ -114,9 +160,24 @@ impl Transaction {
             original,
             executable,
             digest: String::new(),
+            modules: None,
         };
         transaction.digest = transaction.seal(&dir)?;
         Ok(transaction)
+    }
+
+    /// Management replaces existing modules. Keep the same guard on
+    /// the inverse returned by commit. Creations use their own checks.
+    pub(crate) fn with_modules(mut self, modules: ModuleNames) -> Self {
+        self.modules = Some(modules);
+        self
+    }
+
+    fn verify_modules(&self, dir: &Directory) -> Result<(), String> {
+        if let Some(modules) = &self.modules {
+            dir.verify_modules(modules).map_err(|_| STALE)?;
+        }
+        Ok(())
     }
 
     pub fn changes(&self) -> &[Change] {
@@ -140,6 +201,7 @@ impl Transaction {
                 add(hash, data);
             }
         }
+        self.verify_modules(dir)?;
         let mut hash = Sha256::new();
         hash.update(b"GuiBuilder group 1");
         add(&mut hash, self.root.as_os_str().as_encoded_bytes());
@@ -319,6 +381,7 @@ impl Transaction {
         }
         // Recheck nonparticipating inputs and every published file before
         // discarding displaced bytes. Editors outside the lock may still race.
+        self.verify_modules(dir)?;
         for (path, data) in &self.dependencies {
             check(dir, path, data.as_deref(), false)?;
         }
@@ -576,6 +639,23 @@ mod platform {
             Ok(Lock(lock))
         }
 
+        pub(super) fn verify_modules(&self, modules: &ModuleNames) -> io::Result<()> {
+            use rustix::fs::{statat, FileType};
+            use std::os::unix::ffi::OsStrExt;
+            for entry in rustix::fs::Dir::read_from(&self.0)? {
+                let entry = entry?;
+                let name = OsStr::from_bytes(entry.file_name().to_bytes());
+                if !modules.permits(name, || {
+                    statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW).is_ok_and(|info| {
+                        FileType::from_raw_mode(info.st_mode) == FileType::RegularFile
+                    })
+                }) {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+            }
+            Ok(())
+        }
+
         pub(super) fn entries(&self, recursive: bool) -> io::Result<Vec<(OsString, Entry)>> {
             use rustix::fs::{statat, FileType};
             use std::os::unix::ffi::OsStrExt;
@@ -764,6 +844,18 @@ mod platform {
             options.open(self.0.join(".guibuilder.lock"))
         }
 
+        pub(super) fn verify_modules(&self, modules: &ModuleNames) -> io::Result<()> {
+            for entry in fs::read_dir(&self.0)? {
+                let entry = entry?;
+                if !modules.permits(&entry.file_name(), || {
+                    entry.file_type().is_ok_and(|kind| kind.is_file())
+                }) {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+            }
+            Ok(())
+        }
+
         pub(super) fn entries(&self, recursive: bool) -> io::Result<Vec<(OsString, Entry)>> {
             let mut names = Vec::new();
             for entry in fs::read_dir(&self.0)? {
@@ -915,6 +1007,78 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn managed(root: &Path) -> Transaction {
+        fs::write(root.join("policy.py"), OLD).unwrap();
+        Transaction::prepare(
+            root,
+            vec![edit("quote.py", Some(OLD), Some(NEW))],
+            vec![("policy.py".into(), Some(OLD.to_owned()))],
+        )
+        .unwrap()
+        .with_modules(ModuleNames::new(
+            ["quote.py".to_owned(), "policy.py".to_owned()].iter(),
+        ))
+    }
+
+    #[test]
+    fn new_callers_or_shadows_invalidate_management_at_each_commit_boundary() {
+        for extra in ["caller.py", "policy", "POLICY.abi3.so", "quote.pyd", "hug"] {
+            for boundary in [None, Some(0), Some(1)] {
+                let (_dir, root) = project();
+                let tx = managed(&root);
+                let path = root.join(extra);
+                let add = || {
+                    if path.extension().is_none() {
+                        fs::create_dir(&path).unwrap();
+                    } else {
+                        fs::write(&path, b"from quote import quote").unwrap();
+                    }
+                };
+                if boundary.is_none() {
+                    add();
+                }
+                let result = tx.commit_with(|index| {
+                    if boundary == Some(index) {
+                        add();
+                    }
+                    Ok(())
+                });
+                assert_eq!(result.err().as_deref(), Some(STALE), "{extra} {boundary:?}");
+                assert!(path.exists());
+                assert_eq!(fs::read(root.join("quote.py")).unwrap(), OLD);
+                assert_eq!(fs::read(root.join("policy.py")).unwrap(), OLD);
+                assert!(pending(&root, false).unwrap().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn management_inverses_retain_the_reviewed_module_set() {
+        for redo in [false, true] {
+            let (_dir, root) = project();
+            let tx = managed(&root);
+            fs::write(root.join("notes.txt"), b"unrelated").unwrap();
+            fs::write(root.join("other.so"), b"unrelated").unwrap();
+            let undo = tx.commit().unwrap();
+            let inverse = if redo { undo.commit().unwrap() } else { undo };
+            let before = fs::read(root.join("quote.py")).unwrap();
+            let result = inverse.commit_with(|index| {
+                if index == 0 {
+                    fs::write(root.join("caller.py"), b"from quote import quote").unwrap();
+                }
+                Ok(())
+            });
+            assert_eq!(result.err().as_deref(), Some(STALE));
+            assert_eq!(fs::read(root.join("quote.py")).unwrap(), before);
+            assert!(pending(&root, false).unwrap().is_empty());
+        }
+        // Generic transactions have no complete caller set to preserve.
+        let (_dir, root) = project();
+        let ordinary = create(&root);
+        fs::write(root.join("unrelated.py"), OLD).unwrap();
+        ordinary.commit().unwrap();
     }
 
     #[test]
