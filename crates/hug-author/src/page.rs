@@ -131,6 +131,8 @@ struct Draft<'a> {
     bindings: BTreeMap<String, (Target, Vec<String>)>,
     events: BTreeSet<String>,
     readers: BTreeMap<(String, String), usize>,
+    saved: BTreeMap<String, Role>,
+    keys: BTreeSet<String>,
     review: Vec<String>,
     budget: usize,
     source_budget: usize,
@@ -302,7 +304,9 @@ impl<'a> Draft<'a> {
             names: BTreeSet::from(["hug".into(), name.into()]),
             bindings: BTreeMap::new(),
             events: BTreeSet::new(),
-            readers:BTreeMap::new(),
+            readers: BTreeMap::new(),
+            saved: BTreeMap::new(),
+            keys: BTreeSet::new(),
             budget: 512,
             source_budget: 16 * 1024 * 1024,
             review: vec![
@@ -327,7 +331,7 @@ impl<'a> Draft<'a> {
             *counts.entry(target.name.clone()).or_insert(0) += 1;
         }
         for (binding, (target, mut args)) in std::mem::take(&mut self.bindings) {
-            if counts[&target.name] > 1 {
+            if counts[&target.name] > 1 || self.saved.contains_key(&target.name) {
                 args.insert(1, format!("key={}", quoted(&binding)));
                 self.review.push(format!(
                     "Form {binding} submits the shared action {} with its own feedback and success event.",
@@ -342,7 +346,10 @@ impl<'a> Draft<'a> {
     fn select(&mut self, target: &Target, role: Role) -> Result<(), String> {
         let origin = module(&target.path)?;
         let name = &target.name;
-        if !identifier(name) || !self.names.insert(name.clone()) {
+        if !identifier(name)
+            || self.saved.get(name).is_some_and(|prior| *prior != role)
+            || !self.names.insert(name.clone())
+        {
             return Err(
                 "Choose distinct public names for functions, controls and the page.".into(),
             );
@@ -381,6 +388,8 @@ impl<'a> Draft<'a> {
         let scoped = module.index.validate(source, symbol, role)?;
         if scoped {
             self.review.push(format!("Pass the verified account to {origin}.{name} as _actor. Check that it enforces the intended account permissions."));
+        } else if role == Role::Form(true) {
+            self.review.push(format!("Shared action {origin}.{name} receives no account. Verify every admitted user may perform this action."));
         } else if role == Role::Table(true) {
             self.review.push(format!("Shared reader {origin}.{name} receives no account. All admitted users must be allowed to see its rows."));
         }
@@ -424,7 +433,8 @@ impl<'a> Draft<'a> {
                 _ => {}
             }
         }
-        self.readers.retain(|_, count| *count > 1);
+        self.readers
+            .retain(|(_, name), count| *count > 1 || self.saved.contains_key(name));
         self.readers.values_mut().for_each(|n| *n = 0);
         self.component(root, depth)
     }
@@ -482,7 +492,10 @@ impl<'a> Draft<'a> {
                 {
                     self.select(target, Role::Form(self.guarded))?;
                 }
-                if !identifier(binding) || !self.names.insert(binding.clone()) {
+                if !identifier(binding)
+                    || self.saved.contains_key(binding)
+                    || !self.names.insert(binding.clone())
+                {
                     return Err("Choose a distinct public local name for each form.".into());
                 }
                 let mut args = vec![target.name.clone()];
@@ -536,7 +549,14 @@ impl<'a> Draft<'a> {
                     format!("page_size={page_size}"),
                 ];
                 if let Some(n) = ordinal {
-                    let key = format!("{}_{n}", target.name);
+                    let mut suffix = n;
+                    let key = loop {
+                        let candidate = format!("{}_{suffix}", target.name);
+                        if self.keys.insert(candidate.clone()) {
+                            break candidate;
+                        }
+                        suffix += 1;
+                    };
                     args.insert(1, format!("key={}", quoted(&key)));
                     self.review.push(format!("Table {key} reads {} independently with its own pagination and refresh settings.",target.name));
                 }

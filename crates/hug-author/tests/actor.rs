@@ -179,3 +179,18 @@ fn only_guarded_readers_may_require_the_verified_identity() {
     let shared = plan_with_actor(&shared, &page, &provider()).unwrap();
     assert!(shared.review.join(" ").contains("Shared reader tasks.read"));
 }
+
+#[test]
+fn shared_action_review_distinguishes_page_identity_from_action_inputs() {
+    for (action, shared) in [("def save(text:str): return text", true), (ACTION, false)] {
+        let proposal =
+            plan_with_actor(&workspace(PROVIDER, action), &editor(), &provider()).unwrap();
+        assert_eq!(
+            proposal
+                .review
+                .iter()
+                .any(|message| message.contains("Shared action tasks.save receives no account")),
+            shared
+        );
+    }
+}

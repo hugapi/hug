@@ -155,7 +155,22 @@ fn existing_in(files: &Workspace, path: &str, text: &str) -> Result<Option<Site>
     Ok(inspect(files, path, text)?.site)
 }
 
+/// One candidate for an explicit navigation link, in Python source order.
+/// A verified provider binding cannot prove a particular access decision.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SiteRoute {
+    pub name: String,
+    pub route: String,
+    pub guarded: bool,
+}
+
+pub fn site_routes(files: &Workspace, path: &str) -> Result<Vec<SiteRoute>, String> {
+    let text = source(files, path)?;
+    Ok(read_for_repair(files, path, text)?.candidates)
+}
+
 struct Inspection {
+    candidates: Vec<SiteRoute>,
     site: Option<Site>,
     // Whole standalone statement including its newline, or the empty import gap.
     edit: Option<Range<usize>>,
@@ -244,46 +259,61 @@ fn read_for_repair(files: &Workspace, path: &str, source: &str) -> Result<Inspec
     let pages = pages_in_workspace(Path::new(path), source, files)?;
     let mut guarded = BTreeSet::new();
     let mut missing_link = false;
+    let assets: Vec<_> = claims.iter().filter(|r| r.asset_prefix).cloned().collect();
+    let mut by_route = BTreeMap::new();
+    for claim in &claims {
+        by_route
+            .entry(claim.path.as_str())
+            .and_modify(|slot| *slot = None)
+            .or_insert(Some(claim));
+    }
+    let actors = pages_with_actor_in_workspace(Path::new(path), source, files)?;
+    let protected: BTreeSet<_> = actors
+        .iter()
+        .filter(|a| check_controls(&a.layout.root).is_ok())
+        .map(|a| (&a.layout.name, &a.layout.route))
+        .collect();
+    let mut candidates = Vec::new();
+    for page in &pages {
+        let Some(route) = &page.route else { continue };
+        let Some(Some(claim)) = by_route.get(route.as_str()) else {
+            continue;
+        };
+        if claim.name != page.name || routes::check_page(route, &assets).is_err() {
+            continue;
+        }
+        let guarded = protected.contains(&(&page.name, &page.route));
+        if !guarded
+            && (claim.provider_declared != Some(false)
+                || page.route_span.is_none()
+                || check_controls(&page.root).is_err())
+        {
+            continue;
+        }
+        candidates.push(SiteRoute {
+            name: page.name.clone(),
+            route: route.clone(),
+            guarded,
+        });
+    }
     if let Some(site) = &site {
-        let assets: Vec<_> = claims.iter().filter(|r| r.asset_prefix).cloned().collect();
-        let mut destinations = BTreeMap::new();
-        for page in &pages {
-            if page.route_span.is_some() && check_controls(&page.root).is_ok() {
-                destinations.insert(&page.name, false);
-            }
-        }
-        let actors = pages_with_actor_in_workspace(Path::new(path), source, files)?;
-        for page in &actors {
-            if check_controls(&page.layout.root).is_ok() {
-                destinations.insert(&page.layout.name, true);
-            }
-        }
-        if destinations.is_empty() {
+        if candidates.is_empty() {
             return Err("Keep at least one literal composed page or remove hug.site before deleting the last one.".into());
         }
+        let eligible: BTreeMap<_, _> = candidates.iter().map(|c| (&c.route, c.guarded)).collect();
         for (_, link) in &site.navigation {
             routes::check_page(link, &assets)?;
-            let mut matches = claims.iter().filter(|r| r.path == *link);
-            let invalid =
-                "Review hug.site navigation. Remove links before moving their destinations and link only to unambiguous literal composed pages.";
-            let Some(route) = matches.next() else {
+            if !by_route.contains_key(link.as_str()) {
                 missing_link = true;
                 continue;
-            };
-            let protected = destinations.get(&route.name).ok_or(invalid)?;
-            if matches.next().is_some()
-                || !pages
-                    .iter()
-                    .any(|p| p.name == route.name && p.route.as_ref() == Some(link))
-            {
-                return Err(invalid.into());
             }
-            if *protected {
+            if *eligible.get(link).ok_or("Review hug.site navigation. Remove links before moving their destinations and link only to unambiguous literal composed pages.")?{
                 guarded.insert(link.clone());
             }
         }
     }
     Ok(Inspection {
+        candidates,
         site,
         edit,
         pages,
