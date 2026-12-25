@@ -170,6 +170,22 @@ selection, try `hug ui file.py` or `hug ui .`. A script should supply one
 unambiguous function. See [form presentation](presentation.md) for labels
 and ordering. Stop the server with Ctrl+C before trying the next command.
 
+### Use a desktop window
+
+With the [native extra](installation.md#add-just-the-features-you-use),
+run `hug ui --native calculate_shipping`. Enter 10 and press Return.
+The desktop window uses Qt Widgets and the same Rust input checks as
+the browser. It starts no HTTP server. Use `hug ui --web calculate_shipping`
+to choose the browser explicitly. Web remains the default and supports
+`--preview` and `--no-open`.
+
+From a copy of the board example, run `hug ui --native board.py` to
+open its public root page. This imports trusted code and can write to
+the same database as `hug dev board.py`. Close the window to exit.
+In this development build, native pages require a parameterless,
+unguarded root. Use the web interface for guarded routes, file uploads,
+filtered tables, templates, links and destructive confirmations.
+
 ## hug serve
 
 `hug serve TARGET` starts a local JSON API. Run `hug serve calculate_shipping`.
@@ -291,7 +307,8 @@ does not change your shell startup files.
 
 With the shipping example in the current directory, type `hug ui calc`
 and press Tab. Then try `hug run calculate_shipping 10 --int` and press
-Tab. Suggestions read saved Python source without starting Python.
+Tab. For a function with a literal speed choice, try completing
+`--speed=e` to see matching choices. Suggestions read saved Python source without starting Python.
 They skip private names and ambiguous functions. Use `hug list` to see
 qualified targets. A syntax error can prevent a complete index.
 For dynamic registrations use `hug inspect --runtime` on trusted files.
@@ -308,5 +325,6 @@ Use `hug start --help` for required options.
 
 Launch the separately installed [hug studio](designer.md) with
 `hug design calculate_shipping` or choose a target in the current project
-with `hug design .`. Use `--no-open` to skip automatic browser launch.
+with `hug design .`. Choose `--native` for a matching desktop build or
+`--web` for the browser. Use `--no-open` to skip automatic browser launch.
 For a read-only preview without hug studio, use `hug ui --preview TARGET`.

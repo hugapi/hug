@@ -1,5 +1,6 @@
 //! The extension owns live references and calls the selected function in-process.
 mod api;
+mod desktop;
 mod web;
 
 use hug_core::{Field, FieldError, Inputs, Kind, Plan};
@@ -574,7 +575,8 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "23")?;
+    module.add("PROTOCOL", "24")?;
+    module.add("MAX_ITEMS", hug_core::MAX_ITEMS)?;
     module.add("_BusyRefusal", module.py().get_type::<_BusyRefusal>())?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;
     module.add_function(wrap_pyfunction!(profiler, module)?)?;
@@ -589,6 +591,8 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(dev, module)?)?;
     module.add_function(wrap_pyfunction!(check_plan, module)?)?;
     module.add_function(wrap_pyfunction!(prepare_form, module)?)?;
+    module.add_function(wrap_pyfunction!(desktop::desktop_form, module)?)?;
+    module.add_function(wrap_pyfunction!(desktop::desktop_submit, module)?)?;
     module.add_function(wrap_pyfunction!(openapi_operation, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_http, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_ui, module)?)?;

@@ -1,0 +1,281 @@
+"""Exercise trusted public pages on Qt's offscreen platform, without a server."""
+
+import importlib
+import importlib.util
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import chdir
+from functools import partial
+from pathlib import Path
+from unittest.mock import patch
+
+import hug
+import test_generated_app
+from hug._async import AsyncBridge
+
+BOARD = Path(__file__).resolve().parents[1] / "examples/board/board.py"
+
+
+def scoped(*, _book_id):
+    raise AssertionError("Do not invoke a bound reader")
+
+
+@unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires PySide6")
+class DesktopPage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6 import QtWidgets
+        from PySide6.QtCore import QThreadPool
+
+        from hug import _desktop_page
+
+        with patch.dict(os.environ, QT_QPA_PLATFORM="offscreen"):
+            cls.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        cls.qt = QtWidgets
+        cls.desktop = _desktop_page
+        cls.pool = QThreadPool.globalInstance()
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(chdir(self.root))
+        self.enterContext(patch.object(sys, "path", [str(self.root), *sys.path]))
+        self.bridge = self.enterContext(AsyncBridge())
+        self.addCleanup(self.pool.waitForDone, 5000)
+
+    def load(self, name):
+        previous = sys.modules.pop(name, None)
+        if previous is not None:
+            self.addCleanup(sys.modules.__setitem__, name, previous)
+        self.addCleanup(sys.modules.pop, name, None)
+        return importlib.import_module(name)
+
+    def until(self, check):
+        deadline = time.monotonic() + 5
+        while not check():
+            if time.monotonic() >= deadline:
+                self.fail("Qt did not reach the expected state")
+            self.app.processEvents()
+            time.sleep(0.01)
+
+    def show(self, factory):
+        widget = self.desktop.build_page(factory, self.bridge)
+        self.addCleanup(widget.deleteLater)
+        self.addCleanup(widget.close)
+        widget.show()
+        return widget
+
+    def exercise_board(self, *, generated):
+        shutil.copy(BOARD, self.root)
+        board = self.load("board")
+        factory = board.home
+        if generated:
+            app = test_generated_app.GeneratedAppTests.propose(
+                self, "board", BOARD.read_text(encoding="utf-8")
+            )
+            (self.root / "app.py").write_text(app["app.py"], encoding="utf-8")
+            factory = self.load("app").home
+        limit = 10 if generated else 20
+        for i in range(limit):
+            board.create_post("other@example.org", f"Earlier {i}")
+        window = self.show(factory)
+        self.assertEqual(
+            window.windowTitle(), "Generated board" if generated else "Post board"
+        )
+        table = window.findChild(self.qt.QTableWidget, "recent_posts")
+        email = window.findChild(self.qt.QLineEdit, "email")
+        text = window.findChild(self.qt.QLineEdit, "text")
+        submit = window.findChild(self.qt.QPushButton, "submit")
+        if generated:
+            self.assertEqual(submit.text(), "Publish message")
+        self.until(lambda: table.rowCount() == limit)
+        self.assertEqual(table.columnCount(), 2)
+        self.assertEqual(
+            [table.horizontalHeaderItem(i).text() for i in range(2)],
+            ["Created", "Text"],
+        )
+        self.assertEqual(table.item(0, 1).text(), f"Earlier {limit - 1}")
+        email.setText("invalid")
+        text.setText("Keep this draft")
+        submit.click()
+        self.until(lambda: submit.isEnabled() and email.hasFocus())
+        self.assertTrue(email.accessibleDescription())
+        self.assertEqual(text.text(), "Keep this draft")
+        self.assertEqual(len(board.recent_posts(limit=100).items), limit)
+        email.setText("writer@example.org")
+        submit.click()
+        self.until(
+            lambda: table.item(0, 1) and table.item(0, 1).text() == "Keep this draft"
+        )
+        self.assertEqual(email.text(), "writer@example.org")
+        self.assertEqual(text.text(), "")
+        self.assertTrue(text.hasFocus())
+        self.assertFalse(email.accessibleDescription())
+        self.assertEqual(len(board.recent_posts(limit=100).items), limit + 1)
+
+        older = window.findChild(self.qt.QPushButton, "recent_posts.older")
+        newest = window.findChild(self.qt.QPushButton, "recent_posts.newest")
+        older.click()
+        self.until(lambda: newest.isEnabled())
+        self.assertEqual(table.rowCount(), 1)
+        self.assertEqual(table.item(0, 1).text(), "Earlier 0")
+        text.setText("Second")
+        submit.click()
+        self.until(lambda: text.text() == "" and newest.isEnabled())
+        self.assertEqual(table.item(0, 1).text(), "Earlier 0")
+        newest.click()
+        self.until(lambda: older.isEnabled())
+        self.assertEqual(table.item(0, 1).text(), "Second")
+
+    def test_existing_board(self):
+        self.exercise_board(generated=False)
+
+    @unittest.skipUnless(
+        test_generated_app.GENERATOR, "set HUG_AUTHOR_FIXTURE to author_fixture"
+    )
+    def test_generated_board(self):
+        self.exercise_board(generated=True)
+
+    def test_only_linked_table_refreshes_and_poll_does_not_move_focus(self):
+        source = """
+import hug
+
+notes = []
+reads = []
+
+def add(note: str):
+    notes.append(note)
+
+def current():
+    reads.append("current")
+    return [{"note": n, "internal": "omitted"} for n in notes]
+
+async def count():
+    reads.append("count")
+    return [{"count": len(notes)}]
+
+def home():
+    entry = hug.form(add, clear_on_success=["note"], focus_on_success="note")
+    return hug.column(
+        entry,
+        hug.row(
+            hug.table(current, columns=["note"], refresh_on=entry.success),
+            hug.table(count, columns=["count"], refresh_every=30),
+        ),
+    )
+"""
+        (self.root / "desk.py").write_text(source, encoding="utf-8")
+        desk = self.load("desk")
+        window = self.show(desk.home)
+        note = window.findChild(self.qt.QLineEdit, "note")
+        current = window.findChild(self.qt.QTableWidget, "current")
+        count = window.findChild(self.qt.QTableWidget, "count")
+        self.until(
+            lambda: (
+                count.item(0, 0)
+                and window.findChild(self.qt.QLabel, "current.status").text()
+                == "No entries yet."
+            )
+        )
+        note.setText("One")
+        window.findChild(self.qt.QPushButton, "submit").click()
+        self.until(lambda: current.item(0, 0))
+        self.assertEqual(current.columnCount(), 1)
+        self.assertEqual(current.item(0, 0).text(), "One")
+        self.assertEqual(count.item(0, 0).text(), "0")
+        self.assertEqual(desk.reads.count("count"), 1)
+        self.assertEqual(desk.reads.count("current"), 2)
+        note.setText("Unfinished")
+        timer = count.parentWidget().timer
+        self.assertEqual(timer.interval(), 30000)
+        timer.setInterval(100)
+        self.until(lambda: count.item(0, 0).text() == "1")
+        self.assertEqual(desk.reads.count("current"), 2)
+        self.assertTrue(note.hasFocus())
+        self.assertEqual(note.text(), "Unfinished")
+        window.hide()
+        self.assertFalse(timer.isActive())
+
+    def test_failures_retire_rows_and_require_deliberate_recovery_after_denial(self):
+        state = "original"
+
+        def read():
+            if state == "denied":
+                raise PermissionError("private reason")
+            if state == "error":
+                raise RuntimeError("private reason")
+            return [{"value": state}]
+
+        widget = self.show(lambda: hug.table(read, columns=["value"], refresh_every=30))
+        self.until(lambda: widget.rows.rowCount())
+        state = "error"
+        widget.reload.click()
+        self.until(lambda: not widget.loading)
+        self.assertEqual(widget.rows.rowCount(), 0)
+        self.assertIn("Refresh", widget.status.text())
+        self.assertNotIn("private", widget.status.text())
+        state = "denied"
+        widget.reload.click()
+        self.until(lambda: not widget.loading)
+        self.assertIn("denied", widget.status.text())
+        self.assertFalse(widget.timer.isActive())
+        state = "restored"
+        widget.reload.click()
+        self.until(lambda: widget.rows.rowCount())
+        self.assertEqual(widget.rows.item(0, 0).text(), "restored")
+        self.assertTrue(widget.timer.isActive())
+
+    def test_pending_save_refresh_replaces_an_older_read_once(self):
+        data = "before"
+        replies = []
+
+        def read():
+            return [{"value": data}]
+
+        def delayed(parent, work, done):
+            replies.append((done, work()))
+
+        with patch.object(self.desktop._desktop, "run_task", delayed):
+            widget = self.show(lambda: hug.table(read, columns=["value"]))
+            self.until(lambda: replies)
+            data = "after"
+            widget.refresh()
+            widget.refresh()
+            widget.poll()
+            self.assertEqual(len(replies), 1)
+            done, stale = replies.pop()
+            done(stale)
+            self.assertEqual(widget.rows.rowCount(), 0)
+            self.assertEqual(len(replies), 1)
+            done, current = replies.pop()
+            done(current)
+            self.assertEqual(widget.rows.item(0, 0).text(), "after")
+            self.assertFalse(replies)
+
+    def test_no_read_on_unsupported_page(self):
+        called = []
+
+        def guarded(*, _actor):
+            called.append("guarded")
+
+        def rows():
+            called.append("read")
+            return []
+
+        for factory in (
+            guarded,
+            partial(guarded, _actor="someone"),
+            lambda: hug.table(partial(scoped, _book_id=1), columns=["value"]),
+            lambda: hug.column(
+                hug.table(rows, columns=["name"]), hug.html("<b>markup</b>")
+            ),
+            lambda: hug.table(rows),
+            lambda: hug.link("Other", "/elsewhere"),
+        ):
+            with self.assertRaisesRegex(ValueError, "[Dd]esktop"):
+                self.desktop.build_page(factory, self.bridge)
+        self.app.processEvents()
+        self.assertEqual(called, [])

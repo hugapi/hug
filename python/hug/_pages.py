@@ -109,7 +109,7 @@ def _read_columns(read, declared, columns, cursor, limit, filters):
     return page
 
 
-def describe(factory, await_result, handler):
+def describe(factory, await_result, handler, *, desktop=False):
     def call(function, /, **kwargs):
         value = function(**kwargs)
         return await_result(value) if inspect.isawaitable(value) else value
@@ -159,9 +159,13 @@ def describe(factory, await_result, handler):
                 inputs["_actor"] = actor
             return invoke(None, **inputs)
 
-        return _native.prepare_form((dispatch, name, doc, fields)), frozenset(
-            field[0] for field in fields
-        )
+        prepare = _native.desktop_form if desktop else _native.prepare_form
+        plan = prepare((dispatch, name, doc, fields))
+        if desktop:
+            # Keep the native plan authoritative. Qt also needs the input
+            # descriptions that were used to compile it.
+            plan = (plan, name, doc, fields)
+        return plan, frozenset(field[0] for field in fields)
 
     def reader(function, names, resources):
         inspect_reader = (
@@ -242,6 +246,10 @@ def describe(factory, await_result, handler):
             # Cache signatures by parameter names only. Resource values belong
             # to the current placement and must never enter the plan cache.
             resources = tuple(name for name, _ in component._bound)
+            if desktop and resources:
+                raise ValueError(
+                    "Desktop pages do not support partial resource bindings."
+                )
             if kind == "form":
                 prepare = (
                     cached_action if stable_function(component.function) else action

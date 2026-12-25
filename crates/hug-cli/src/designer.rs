@@ -76,16 +76,21 @@ fn project_file(root: &Path, target: &str) -> Result<PathBuf, String> {
 pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
     let mut target = None;
     let mut no_open = false;
+    let mut native = None;
     for arg in args {
         match arg.as_str() {
             "--help" | "-h" => {
                 println!("{}", help::command("design"));
                 return Ok(0);
             }
+            "--web" | "--native" if native.is_none() => native = Some(arg == "--native"),
             "--no-open" if !no_open => no_open = true,
             s if !s.starts_with('-') && target.is_none() => target = Some(arg),
             _ => return Err(help::command("design").into()),
         }
+    }
+    if no_open && native == Some(true) {
+        return Err("--no-open requires the web interface.".into());
     }
     let root = env::current_dir().map_err(|e| e.to_string())?;
     let selection = match target.as_deref() {
@@ -120,6 +125,9 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
         .arg("--hug")
         .arg(hug)
         .args(["--hug-protocol", crate::PROTOCOL_TAG]);
+    if native == Some(true) {
+        command.arg("--native");
+    }
     if no_open {
         command.arg("--no-open");
     }

@@ -1,0 +1,408 @@
+"""Optional Qt Widgets adapter. Import only for an explicit native interface."""
+
+import json
+
+from PySide6.QtCore import QObject, Qt, QThreadPool, Signal, Slot
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QTableWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ._desktop_list import StringList
+
+
+def label(text, *, level=0):
+    widget = QLabel()
+    widget.setTextFormat(Qt.TextFormat.PlainText)
+    widget.setText(text)
+    widget.setWordWrap(True)
+    if level:
+        font = widget.font()
+        font.setBold(True)
+        font.setPointSizeF(max(10, font.pointSizeF()) * (1.55 if level == 1 else 1.2))
+        widget.setFont(font)
+    return widget
+
+
+class _Task(QObject):
+    """Keep Python work off the UI thread and return to the owning event loop."""
+
+    completed = Signal(object)
+
+    def __init__(self, parent, work, finished):
+        super().__init__(parent)
+        self.work = work
+        self.finished = finished
+        self.completed.connect(self.deliver, Qt.ConnectionType.QueuedConnection)
+
+    def run(self):
+        try:
+            value = self.work()
+        except BaseException:  # noqa: BLE001 - application failures stay private
+            value = None
+        try:
+            self.completed.emit(value)
+        except RuntimeError:
+            # The window closed while work was in flight.
+            return
+
+    @Slot(object)
+    def deliver(self, value):
+        try:
+            self.finished(value)
+        finally:
+            self.deleteLater()
+
+
+def run_task(parent_widget, work_callable, finished_callable):
+    task = _Task(parent_widget, work_callable, finished_callable)
+    QThreadPool.globalInstance().start(task.run)
+
+
+def _title(name):
+    return name.replace("_", " ").replace(".", " / ").title()
+
+
+def _describe(name, doc, fields, settings):
+    controls = []
+    for key, kind, choices, default, _, nullable, required in fields:
+        options = settings.get("fields", {}).get(key, {})
+        rows = options.get("rows")
+        if rows is not None and kind not in ("str", "nonempty"):
+            raise ValueError(f"{key}: use rows only with a plain text field.")
+        if kind in ("textarea", "nonempty_textarea"):
+            rows = int(choices[0])
+            choices = []
+        if kind == "bool":
+            control = "select" if required else "checkbox"
+            choices = ["true", "false"] if required else []
+        elif choices:
+            control = "select"
+        elif rows:
+            control = "textarea"
+        else:
+            control = {
+                "float": "number",
+                "int": "integer",
+                "str": "text",
+                "nonempty": "text",
+                "datetime": "datetime-local",
+            }.get(kind, kind)
+        controls.append(
+            {
+                "name": key,
+                "label": options.get("label", _title(key)),
+                "control": control,
+                "required": required,
+                "choices": choices,
+                "default": default,
+                "nullable": nullable,
+                "rows": rows,
+                "hint": options.get("hint", ""),
+            }
+        )
+    if "order" in settings:
+        controls.sort(key=lambda f: settings["order"].index(f["name"]))
+    return {
+        "button": _title(name),
+        **settings,
+        "title": settings.get("title", _title(name)),
+        "description": doc.split("\n\n")[0],
+        "fields": controls,
+    }
+
+
+def _control(field):
+    kind = field["control"]
+    default = field.get("default")
+    initial = "" if default is None else str(default)
+    if kind == "checkbox":
+        widget = QCheckBox()
+        widget.setChecked(default is True)
+    elif kind == "select":
+        widget = QComboBox()
+        widget.setPlaceholderText("Choose an option")
+        widget.addItems(field.get("choices", []))
+        widget.setCurrentIndex(-1 if default is None else widget.findText(initial))
+    elif kind in ("strings", "repeatable_text", "nullable_repeatable_text"):
+        widget = StringList(field.get("label") or _title(field["name"]), default or [])
+    elif kind == "textarea":
+        widget = QPlainTextEdit()
+        widget.setPlainText(initial)
+        widget.setFixedHeight(
+            (field.get("rows") or 4) * widget.fontMetrics().lineSpacing() + 18
+        )
+    elif kind == "file":
+        widget = QPushButton("Choose file…")
+    else:
+        widget = QLineEdit()
+        widget.setMaxLength(2**31 - 1)
+        widget.setText(initial)
+        widget.setPlaceholderText(
+            {
+                "date": "YYYY-MM-DD",
+                "time": "HH:MM",
+                "datetime-local": "YYYY-MM-DDTHH:MM",
+            }.get(kind, "")
+        )
+    widget.setObjectName(field["name"])
+    widget.setAccessibleName(field.get("label") or _title(field["name"]))
+    return widget
+
+
+def control_widget(field):
+    """Build one inert native control for the studio canvas."""
+    widget = _control(field)
+    widget.setEnabled(False)
+    return widget
+
+
+def _value(control):
+    if isinstance(control, StringList):
+        return control.values()
+    if isinstance(control, QCheckBox):
+        return "true" if control.isChecked() else "false"
+    if isinstance(control, QComboBox):
+        return control.currentText() if control.currentIndex() >= 0 else None
+    if isinstance(control, QPlainTextEdit):
+        return control.toPlainText()
+    return control.text()
+
+
+def form_widget(
+    description,
+    *,
+    submit=None,
+    clear_on_success=(),
+    focus_on_success=None,
+    on_success=None,
+):
+    """Build a native form. Omitting submit produces a disabled preview."""
+    form = QWidget()
+    stack = QVBoxLayout(form)
+    stack.setSpacing(12)
+    title = description["title"]
+    form.setWindowTitle(title)
+    heading = label(title, level=1)
+    heading.setProperty("hugKey", "@form")
+    stack.addWidget(heading)
+    if description.get("description"):
+        stack.addWidget(label(description["description"]))
+    controls = {}
+    errors = {}
+    nulls = {}
+    for field in description["fields"]:
+        key = field["name"]
+        group = QWidget()
+        group.setProperty("hugKey", key)
+        row = QVBoxLayout(group)
+        row.setContentsMargins(0, 0, 0, 0)
+        control = _control(field)
+        controls[key] = control
+        caption = label(
+            control.accessibleName() + (" (required)" if field.get("required") else "")
+        )
+        row.addWidget(caption)
+        row.addWidget(control)
+        if field.get("nullable"):
+            toggle = QCheckBox("Use null")
+            toggle.setAccessibleName("Use null for " + control.accessibleName())
+            toggle.toggled.connect(control.setDisabled)
+            toggle.setChecked(
+                not field.get("required") and field.get("default") is None
+            )
+            nulls[key] = toggle
+            row.addWidget(toggle)
+        hint = field.get("hint")
+        if hint:
+            row.addWidget(label(hint))
+            control.setAccessibleDescription(hint)
+        error = label("")
+        error.hide()
+        errors[key] = error
+        row.addWidget(error)
+        stack.addWidget(group)
+    button = QPushButton((description.get("button") or "Submit").replace("&", "&&"))
+    button.setObjectName("submit")
+    button.setProperty("hugKey", "@button")
+    stack.addWidget(button)
+    status = label("")
+    status.setObjectName("status")
+    stack.addWidget(status)
+    output = QWidget()
+    output.setProperty("hugKey", "@result")
+    area = QVBoxLayout(output)
+    area.setContentsMargins(0, 0, 0, 0)
+    area.addWidget(label(description.get("result_label") or "Result", level=2))
+    if description.get("result_hint"):
+        area.addWidget(label(description["result_hint"]))
+    result = QPlainTextEdit()
+    result.setObjectName("result")
+    result.setAccessibleName(description.get("result_label") or "Result")
+    result.setReadOnly(True)
+    result.setFixedHeight(result.fontMetrics().lineSpacing() * 3 + 15)
+    if description.get("wrap_result") is False:
+        result.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+    area.addWidget(result)
+    output.setVisible(submit is None)
+    stack.addWidget(output)
+    if submit is None:
+        form.setEnabled(False)
+        return form
+
+    def finish(reply):
+        form.setEnabled(True)
+        if not reply or reply["status"] != "ok":
+            messages = (reply or {}).get("errors", {})
+            first = None
+            for key, message in messages.items():
+                if key in controls:
+                    errors[key].setText(message)
+                    errors[key].show()
+                    controls[key].setAccessibleDescription(message)
+                    if first is None:
+                        first = controls[key]
+            if first is not None:
+                first.setFocus()
+            status.setText(
+                {
+                    "invalid": "Check your submission.",
+                    "busy": "Busy. Try again.",
+                    "denied": "Access required.",
+                }.get(
+                    (reply or {}).get("status"),
+                    "Check the outcome before submitting again.",
+                )
+            )
+            return
+        value = reply["value"]
+        if value is not None:
+            result.setPlainText(
+                value
+                if isinstance(value, str)
+                else json.dumps(value, ensure_ascii=False, indent=2)
+            )
+            output.show()
+        status.setText("Saved." if on_success else "Done.")
+        for key in clear_on_success:
+            control = controls[key]
+            if isinstance(control, QComboBox):
+                control.setCurrentIndex(-1)
+            elif isinstance(control, QCheckBox):
+                control.setChecked(False)
+            else:
+                control.clear()
+        if focus_on_success:
+            controls[focus_on_success].setFocus()
+        if on_success:
+            on_success()
+
+    def send():
+        if not form.isEnabled():
+            return
+        values = {}
+        for field in description["fields"]:
+            key = field["name"]
+            errors[key].hide()
+            controls[key].setAccessibleDescription(field.get("hint") or "")
+            if key in nulls and nulls[key].isChecked():
+                values["_hug_null." + key] = "true"
+                continue
+            value = _value(controls[key])
+            if value is not None:
+                values[key] = value
+        form.setEnabled(False)
+        result.clear()
+        output.hide()
+        status.setText("Working…")
+        run_task(form, lambda: submit(values), finish)
+
+    button.clicked.connect(send)
+    for control in controls.values():
+        if isinstance(control, QLineEdit):
+            control.returnPressed.connect(send)
+    return form
+
+
+def page_widget(root):
+    """Render only explicit preview content. Never resolve a function or URL."""
+
+    def build(node, path):
+        kind = node["kind"]
+        if kind in ("column", "row"):
+            widget = QWidget()
+            box = (QVBoxLayout if kind == "column" else QHBoxLayout)(widget)
+            for index, child in enumerate(node.get("children", [])):
+                box.addWidget(build(child, f"{path}.{index}"))
+        elif kind == "form":
+            widget = form_widget(node["form"])
+            for child in widget.findChildren(QWidget):
+                if child.property("hugKey") is not None:
+                    child.setProperty("hugKey", None)
+        elif kind == "table":
+            columns = node.get("columns", [])
+            widget = QTableWidget(0, len(columns))
+            widget.setHorizontalHeaderLabels(columns)
+            widget.setEnabled(False)
+        else:
+            widget = label(
+                node.get("text") or kind.title(),
+                level=node.get("level", 1) if kind == "heading" else 0,
+            )
+        widget.setProperty("hugKey", path)
+        return widget
+
+    return build(root, "0")
+
+
+def action_widget(
+    plan, name, doc, fields, *, button, clear_on_success, focus_on_success, on_success
+):
+    from . import _native
+
+    return form_widget(
+        _describe(name, doc, fields, {"button": button or _title(name)}),
+        submit=lambda values: _native.desktop_submit(plan, values),
+        clear_on_success=clear_on_success,
+        focus_on_success=focus_on_success,
+        on_success=on_success,
+    )
+
+
+def _show(build):
+    app = QApplication.instance() or QApplication([])
+    window = QScrollArea()
+    window.setWidgetResizable(True)
+    body = build()
+    window.setWidget(body)
+    window.setWindowTitle(body.windowTitle())
+    window.resize(580, min(760, body.sizeHint().height() + 40))
+    window.show()
+    try:
+        return app.exec()
+    finally:
+        QThreadPool.globalInstance().waitForDone()
+
+
+def launch(plan, settings):
+    from . import _native
+
+    prepared = _native.desktop_form(plan)
+    description = _describe(*plan[1:], json.loads(settings))
+    return _show(lambda: form_widget(description, submit=prepared.submit))
+
+
+def launch_page(factory, await_result):
+    from ._desktop_page import build_page
+
+    return _show(lambda: build_page(factory, await_result))
