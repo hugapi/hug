@@ -115,7 +115,16 @@ class ReloadSession(unittest.TestCase):
         if not path.is_symlink() and path.is_file():
             stamp = path.stat().st_mtime_ns
             os.utime(temporary, ns=(stamp, stamp))
-        temporary.replace(path)
+        # Windows can briefly deny a rename while another process reads the
+        # file. Retry only that same atomic edit and keep its original mtime.
+        for attempt in range(6):
+            try:
+                temporary.replace(path)
+                return
+            except PermissionError as error:
+                if os.name != "nt" or error.winerror not in (5, 32) or attempt == 5:
+                    raise
+                time.sleep(0.02 * (attempt + 1))
 
     def wait_for(self, predicate):
         deadline = time.monotonic() + 10
