@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% set current = "journal" %}
+{% block content %}
+  <h1>{{ title }}</h1>
+  {% include "inlet.html" %}
+  {% for entry in entries %}
+    <article id="note-{{ entry.day }}">
+      <time datetime="{{ entry.day }}">{{ entry.day }}</time>
+      <div>
+        <h2><a href="#note-{{ entry.day }}">{{ entry.title }}</a></h2>
+        <p>{{ entry.text }}</p>
+      </div>
+    </article>
+  {% endfor %}
+{% endblock %}

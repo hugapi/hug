@@ -1,4 +1,5 @@
 //! One loopback listener for the selected function. Never expose sibling routes.
+mod assets;
 mod pages;
 use super::App;
 use axum::{
@@ -259,10 +260,15 @@ pub fn serve(app: App, api: bool, open: bool) -> io::Result<()> {
     } else {
         ("ui", "/".into())
     };
-    listen(vec![(kind.into(), path, app)], api, open)
+    listen(vec![(kind.into(), path, app)], api, open, vec![])
 }
 
-pub fn listen(routes: Vec<(String, String, App)>, api: bool, open: bool) -> io::Result<()> {
+pub fn listen(
+    routes: Vec<(String, String, App)>,
+    api: bool,
+    open: bool,
+    mounts: Vec<(String, std::path::PathBuf)>,
+) -> io::Result<()> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
@@ -277,6 +283,21 @@ pub fn listen(routes: Vec<(String, String, App)>, api: bool, open: bool) -> io::
             let url = format!("http://{host}/");
             let mut router = Router::new();
             let capacity = Arc::new(Semaphore::new(16));
+            for (i, (prefix, root)) in mounts.iter().enumerate() {
+                if routes
+                    .iter()
+                    .any(|(_, path, _)| assets::overlaps(prefix, path))
+                    || mounts[..i].iter().any(|(path, _)| {
+                        assets::overlaps(prefix, path) || assets::overlaps(path, prefix)
+                    })
+                {
+                    return Err(io::Error::other(format!(
+                        "Overlapping asset mount {prefix}"
+                    )));
+                }
+                router = assets::mount(router, &host, prefix, root.clone())?;
+                eprintln!("Assets {prefix}");
+            }
             for (index, (kind, path, app)) in routes.into_iter().enumerate() {
                 let site = Arc::new(Site {
                     app,
@@ -287,6 +308,7 @@ pub fn listen(routes: Vec<(String, String, App)>, api: bool, open: bool) -> io::
                     capacity: capacity.clone(),
                 });
                 let (methods, endpoint) = match kind.as_str() {
+                    "template" => ("GET", get(template)),
                     "page" => ("GET POST", get(pages::get).post(pages::post)),
                     "ui" => ("GET POST", get(show).post(submit)),
                     "post" => ("POST", axum::routing::post(operation)),
@@ -372,6 +394,10 @@ async fn query(
     State(site): State<Shared>,
     axum::extract::RawQuery(raw): axum::extract::RawQuery,
 ) -> Result<Response, StatusCode> {
+    json_response(site, query_values(raw)?, Source::Query).await
+}
+
+fn query_values(raw: Option<String>) -> Result<Inputs, StatusCode> {
     let mut input = Inputs::new();
     for (name, value) in form_urlencoded::parse(raw.as_deref().unwrap_or_default().as_bytes()) {
         if input
@@ -381,7 +407,22 @@ async fn query(
             return Err(StatusCode::BAD_REQUEST);
         }
     }
-    json_response(site, input, Source::Query).await
+    Ok(input)
+}
+
+async fn template(
+    State(site): State<Shared>,
+    axum::extract::RawQuery(raw): axum::extract::RawQuery,
+) -> Result<Response, StatusCode> {
+    let bound = site
+        .app
+        .plan
+        .bind(&query_values(raw)?, Source::Query)
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    match invoke(&site,bound).await? {
+        serde_json::Value::String(document)=>Ok(([(header::CONTENT_SECURITY_POLICY,"default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")],Html(document)).into_response()),
+        _=>Err(StatusCode::INTERNAL_SERVER_ERROR),
+    }
 }
 
 async fn json_response(

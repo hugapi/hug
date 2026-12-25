@@ -202,3 +202,19 @@ This is an unauthenticated local example. Anyone who can reach the server
 can read and post. It stores the email in plaintext in `board.sqlite3`
 in the working directory. Public rows show only the timestamp and message.
 Use disposable data.
+
+## Try more examples
+
+Use these directories in a development checkout with the wheel installed.
+
+| Example | Command from the example directory | Extra packages |
+| --- | --- | --- |
+| [Spreadsheet paste](https://github.com/hugapi/hug/tree/codex/hug-3/examples/csv_tool) | `hug ui spreadsheet_to_csv` | None |
+| [PNG thumbnails](https://github.com/hugapi/hug/tree/codex/hug-3/examples/image_tool) | `hug test png_to_text` | packaging and Pillow |
+| [Low Tide journal](https://github.com/hugapi/hug/tree/codex/hug-3/examples/blog) | `hug dev blog.py` | Jinja2 |
+
+For all three, install from the repository root with
+`python -m pip install '.[scripts,templates]' Pillow`. Templates use
+HTML escaping and require defined values. Keep templates trusted. Mount
+only a dedicated public asset directory with `hug.assets`. A template or
+stylesheet edit is visible on the next request.

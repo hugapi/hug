@@ -1,4 +1,4 @@
 include Cargo.toml Cargo.lock
 graft crates
-recursive-include examples *.py
+recursive-include examples *.py *.html *.css *.md
 global-exclude __pycache__ *.py[cod]

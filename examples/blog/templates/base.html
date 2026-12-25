@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }} · Low Tide</title>
+  <link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <a class="brand" href="/">
+      <svg viewBox="0 0 44 36" width="44" height="36" aria-hidden="true" fill="none">
+        <path d="M7 20a15 15 0 0 1 30 0Z" fill="#dc633b"/>
+        <path d="M2 22q5-4 10 0t10 0 10 0 10 0M2 29q5-4 10 0t10 0 10 0 10 0" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+      Low Tide
+    </a>
+    <nav aria-label="Main">
+      <a href="/"{% if current == "journal" %} aria-current="page"{% endif %}>Journal</a>
+      <a href="/about"{% if current == "about" %} aria-current="page"{% endif %}>About</a>
+    </nav>
+  </header>
+  <main id="main" tabindex="-1">
+    {% block content %}{% endblock %}
+  </main>
+  <footer>
+    <a href="#main">Back to top ↑</a>
+  </footer>
+</body>
+</html>

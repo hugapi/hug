@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% set current = "about" %}
+{% block content %}
+  <h1>{{ title }}</h1>
+  <div class="prose">
+    <p>Every Wednesday I take the same walk down the steps behind the boat shed,
+      along the shingle and out to the end of the pier.</p>
+    <p>I’ve been keeping these notes since {{ since }}. One detail from each walk
+      gets a page in my pocket notebook. This is where I copy it out when I get home.</p>
+    <p><a href="/">Read the latest entry →</a></p>
+  </div>
+{% endblock %}

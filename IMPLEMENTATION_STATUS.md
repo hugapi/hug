@@ -217,3 +217,20 @@ All gates are open. No deferrals have been approved.
   deployment has been evaluated. Access revocation, a lost write response,
   human review trials, screen readers, full website support and production
   isolation are open. The message board is local and unauthenticated.
+
+### Websites and utilities
+
+- All six [hosted jobs for the board](https://github.com/hugapi/hug/actions/runs/51740670142)
+  passed. That revision predates optional templates and asset mounts.
+- M4/308. examples/blog, tests/test_blog.py, tests/test_website.py and
+  tests/test_assets.py exercise navigation, inheritance, mapping projection,
+  query parameters, escaped and trusted output, missing variables, file
+  edits, module-relative paths, request guards, asset limits and exclusions.
+  Jinja is an optional extra. Windows path checks need separate review from
+  Unix descriptor-relative opening. Revisit template caching and startup cost.
+- M2/305 and M3/322. CSV and PNG examples have executable docs and seven
+  utility tests. Source inference now covers email, nonempty text,
+  multiline controls and nullable text. The source diff still misses
+  changes confined to explanatory strings.
+- Installed Linux wheel passed 134 tests with packaging, Jinja2 3.1.6
+  and Pillow 13.0.0, plus six Chromium tests. Rust tests and lint passed.

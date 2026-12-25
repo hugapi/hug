@@ -19,6 +19,7 @@ classifiers = [
 
 [project.optional-dependencies]
 scripts = ["packaging>=24.2"]
+templates = ["Jinja2>=3.1.6"]
 
 [project.urls]
 Source = "https://github.com/hugapi/hug"

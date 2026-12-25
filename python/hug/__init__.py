@@ -13,13 +13,14 @@ from ._components import (
     text,
 )
 from ._pages import HTML as html
-from ._registry import cli, get, page, post, ui
+from ._registry import assets, cli, get, page, post, ui
 
 __all__ = [
     "Email",
     "NonEmpty",
     "Page",
     "TextArea",
+    "assets",
     "cli",
     "column",
     "form",

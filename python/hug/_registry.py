@@ -27,6 +27,8 @@ class Registration:
     defaults: _Defaults = field(repr=False)
     output: str | None
     line: int
+    template: str | None = None
+    module_file: str | None = None
 
 
 def bindings(module: ModuleType) -> tuple[Registration, ...]:
@@ -46,7 +48,7 @@ def _selection(include):
     return tuple(include)
 
 
-def _register(kind, name, *, defaults=None, output=None, include=None):
+def _register(kind, name, *, defaults=None, output=None, include=None, template=None):
     selection = _selection(include)
     if kind != "cli" and (not isinstance(name, str) or not name.startswith("/")):
         raise ValueError("A route path must start with '/'.")
@@ -83,7 +85,17 @@ def _register(kind, name, *, defaults=None, output=None, include=None):
                         "Give each registration a distinct name or path."
                     )
         entries.append(
-            Registration(kind, label, function, selection, overrides, output, line)
+            Registration(
+                kind,
+                label,
+                function,
+                selection,
+                overrides,
+                output,
+                line,
+                template,
+                caller.f_globals.get("__file__"),
+            )
         )
         return function
 
@@ -114,6 +126,26 @@ def ui(path: str) -> Callable[[_F], _F]:
     return _register("ui", path)
 
 
-def page(path: str) -> Callable[[_F], _F]:
+def page(path: str, *, template: str | None = None) -> Callable[[_F], _F]:
     """Bind a read-only page factory and its component actions."""
-    return _register("page", path)
+    if template is not None and (type(template) is not str or not template):
+        raise ValueError("Expected a template name relative to templates/")
+    return _register("page", path, template=template)
+
+
+def assets(prefix: str, *, directory: str) -> None:
+    """Expose an explicit local asset directory relative to the declaring file."""
+    from pathlib import Path
+
+    namespace = sys._getframe(1).f_globals
+    if not directory or any(
+        not part or part.startswith(".") or ":" in part or "\\" in part
+        for part in directory.split("/")
+    ):
+        raise ValueError("Assets need a directory relative to the application")
+    root = Path(namespace["__file__"]).resolve().parent
+    for part in directory.split("/"):
+        root = root / part
+        if root.is_symlink() or not root.is_dir():
+            raise ValueError(f"Expected a local asset directory: {directory}")
+    namespace.setdefault("__hug_assets__", []).append((prefix, str(root)))

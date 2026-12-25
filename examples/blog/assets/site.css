@@ -1,0 +1,44 @@
+:root {
+  --ink: #153f40;
+  --rust: #a13d20;
+  --line: #c7d5ca;
+  color: var(--ink);
+  background: #fcfaf3;
+  font: 100%/1.55 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+* { box-sizing: border-box; }
+body { max-width: 62rem; margin: 0 auto; padding-inline: 5vw; }
+a { color: inherit; text-underline-offset: .24em; }
+a:hover, nav [aria-current] { color: var(--rust); text-decoration: underline; }
+:focus-visible { outline: .2rem solid var(--rust); outline-offset: .25rem; }
+.skip { position: absolute; top: -6rem; padding: .55rem; background: white; }
+.skip:focus { top: 1rem; }
+header, .brand, nav { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; }
+header { border-bottom: 1px solid var(--line); padding-block: 1.4rem; justify-content: space-between; }
+.brand, h1, h2, p { font-family: Georgia, "Times New Roman", serif; }
+.brand { font-size: 1.7rem; font-weight: 700; letter-spacing: -.045em; }
+.brand, nav a, h2 a { text-decoration: none; }
+nav { gap: 1.5rem; font-weight: 590; }
+nav a, footer a { padding-block: .65rem; }
+h1, h2 { margin: 0; line-height: 1.08; letter-spacing: -.04em; text-wrap: balance; }
+h1 { margin-block: .72em .56em; font-size: clamp(2.65rem, 7vw, 5.1rem); font-weight: 500; }
+h2 { font-size: clamp(1.8rem, 4vw, 2.45rem); }
+.inlet { display: block; width: 100%; border-radius: .4rem; }
+article { display: grid; grid-template-columns: 1fr 4fr; gap: 1.5rem; padding-block: clamp(2rem, 5vw, 3.3rem); }
+article + article, footer { border-top: 1px solid var(--line); }
+time { font-size: .9rem; font-variant-numeric: tabular-nums; color: var(--rust); font-weight: 650; padding-top: .6rem; }
+p { color: #263f42; font-size: clamp(1.18rem, 2vw, 1.34rem); line-height: 1.62; margin: .8em 0 0; }
+.prose { max-width: 42rem; margin-bottom: 4rem; }
+footer { padding-block: 1.75rem; text-align: right; }
+@media (max-width: 40rem) {
+  header { padding-block: .9rem; }
+  article { grid-template-columns: 1fr; gap: .7rem; }
+  time { padding: 0; }
+  .inlet { height: min(33vw, 10rem); }
+}
+@media (max-width: 25rem) {
+  .brand { font-size: 1.35rem; gap: .4rem; }
+  .brand svg { width: 2rem; }
+  nav { font-size: .94rem; gap: .8rem; }
+}

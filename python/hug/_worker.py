@@ -186,7 +186,17 @@ def main():
                 print("Try hug ui --help for a typed wrapper example.", file=sys.stderr)
             return 2
         if action == "dev":
-            _native.dev([(binding.kind, binding.name, plan) for binding, plan in plans])
+            _native.dev(
+                [
+                    (
+                        "template" if binding.template else binding.kind,
+                        binding.name,
+                        plan,
+                    )
+                    for binding, plan in plans
+                ],
+                vars(target).get("__hug_assets__", []),
+            )
             return 0
         binding, plan = plans[0]
         return _native.execute(
@@ -307,6 +317,20 @@ def _handler(function, signature, action, binding, await_result):
             or set(binding.name.split("/")) & {".", ".."}
         ):
             raise ValueError("Use a literal local route such as /timer.")
+    if binding and binding.template:
+        from ._templates import renderer
+
+        fields = list(_fields(signature, {}))
+        if any(_sensitive(f[0]) for f in fields):
+            raise ValueError("Do not accept secrets from a query string.")
+        render = renderer(
+            binding.module_file,
+            binding.template,
+            function,
+            signature.return_annotation,
+            await_result,
+        )
+        return render, function.__name__, inspect.getdoc(function) or "", fields
     if binding and binding.kind == "page":
         from ._pages import describe
 
