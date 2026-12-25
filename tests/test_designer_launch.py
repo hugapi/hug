@@ -167,7 +167,7 @@ class DesignerLaunchTests(unittest.TestCase):
     def test_missing_editor_ignores_project_shadow(self):
         self.editor.unlink()
         result = self.launch("quote", code=2)
-        self.assertIn("GuiBuilder", result.stderr)
+        self.assertIn("hug designer", result.stderr)
         self.assertIn("hug_designer", result.stderr)
         self.assertIn("HUG_PYTHON", result.stderr)
         self.assertIn("hug ui --preview", result.stderr)

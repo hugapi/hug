@@ -1,4 +1,4 @@
-//! Hand public source identities to a separately installed GuiBuilder.
+//! Hand public source identities to the separately installed hug designer.
 use crate::{help, interpreter, source};
 use std::{
     env,
@@ -104,7 +104,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
     let cannot_run = |e| format!("Cannot run {}: {e}. Check HUG_PYTHON.", python.display());
 
     // Probe a top-level module without importing it. Never mistake a failure
-    // inside GuiBuilder (or one of its dependencies) for a missing editor.
+    // inside hug designer (or one of its dependencies) for a missing editor.
     let probe = Command::new(&python)
         .args([
             "-I",
@@ -115,7 +115,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
         .map_err(cannot_run)?;
     if probe.code() == Some(2) {
         return Err(format!(
-            "GuiBuilder is optional. Install it separately in the environment for {} \
+            "hug designer is optional. Install it separately in the environment for {} \
              or set HUG_PYTHON to an interpreter with the hug_designer module. \
              For a read-only preview, try hug ui --preview TARGET.",
             python.display()
@@ -123,7 +123,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
     }
     if !probe.success() {
         return Err(format!(
-            "Could not check for GuiBuilder with {}. Check HUG_PYTHON.",
+            "Could not check for hug designer with {}. Check HUG_PYTHON.",
             python.display()
         ));
     }

@@ -2,7 +2,8 @@
 
 Use this page with the Hug 3 development wheel. If you want to make your
 first form, start with [a single function](1.-first-steps.md). If a command
-failed, see [troubleshooting](troubleshooting.md).
+failed, see [troubleshooting](troubleshooting.md). See [browser launch](browser-launch.md)
+for automatic opening and manual fallback.
 
 | Goal | Commands | Runs project code? |
 | --- | --- | --- |
@@ -285,7 +286,7 @@ Use `hug start --help` for required options.
 
 ## hug design
 
-Launch the separately installed [GuiBuilder editor](designer.md) with
+Launch the separately installed [hug designer](designer.md) with
 `hug design calculate_shipping` or choose a target in the current project
 with `hug design .`. Use `--no-open` to skip automatic browser launch.
-For a read-only preview without GuiBuilder, use `hug ui --preview TARGET`.
+For a read-only preview without hug designer, use `hug ui --preview TARGET`.
