@@ -1,4 +1,10 @@
-import { insertComponent, moveComponent, repairField } from "./insert.js";
+import {
+  componentKey,
+  insertComponent,
+  moveComponent,
+  repairField,
+} from "./insert.js";
+import { clearExample, illustrate } from "./examples.js";
 import { suggestPage } from "./suggest.js";
 import { startFunction } from "./functions.js";
 import * as management from "./management.js";
@@ -38,6 +44,7 @@ let targets = [],
   undo = [],
   redo = [],
   group = null;
+let repaintExample;
 let trying = false,
   width = 0,
   zoom = 1,
@@ -553,7 +560,16 @@ function inspector() {
     return b;
   };
   panel.replaceChildren();
-  $("reset").hidden = Boolean(model.page);
+  $("reset").hidden = Boolean(model.page || trying);
+  clearExample();
+  repaintExample = undefined;
+  if (trying) {
+    repaintExample = illustrate(panel, frame, tree, selection);
+    block().append(
+      button("Return to design", () => mode(false), "secondary", "pointer"),
+    );
+    return;
+  }
   if (model.create) {
     $("reset").onclick = null;
     return compose.properties({
@@ -597,6 +613,7 @@ function inspector() {
       model,
       insert: () => insertComponent(pageActions()),
       relocate: () => moveComponent(pageActions()),
+      changeKey: () => componentKey(pageActions()),
       reviewOperation,
       tree,
       selection,
@@ -848,6 +865,12 @@ function display(nextHtml) {
     if (!model || (!fields && !model.page)) return;
     const css = d.createElement("style");
     css.textContent = `
+      [hidden] { display:none !important; }
+      .example-state {padding:1rem; background:#e9f3fd; border-radius:.75rem; margin-top:1rem; overflow-wrap:anywhere;}
+      .example-state h2 {font-size:1rem; color:var(--hug-accent); margin-bottom:.4rem}
+      .example-scroll {max-width:100%; overflow:auto; margin-top:.5rem;}
+      .example-scroll table {width:100%; text-align:left; border-collapse:collapse; background:white;}
+      .example-scroll :is(th,td) {padding:.45rem .75rem; border-bottom:1px solid #d2e1ef; min-width:8rem;}
       .editing [data-key] { cursor:pointer; border-radius:10px; }
       .editing [data-key]:not([data-hug-node]) * { pointer-events:none }
       .editing [data-key]:hover:not(:has([data-key]:hover)) { outline:1px dashed #3578ba; outline-offset:5px }
@@ -895,13 +918,18 @@ function display(nextHtml) {
       else if (!trying) shortcuts(e);
     });
     showSample();
+    repaintExample?.();
     highlight(false);
     frame.contentWindow.scrollTo(0, scroll);
   };
   frame.srcdoc = html;
 }
 function mode(value) {
+  if (!model || model.repair) return;
   trying = value;
+  if (model.create) $("palette").inert = trying;
+  inspector();
+  $("inspector").scrollTop = 0;
   $("try").setAttribute("aria-pressed", String(value));
   $("design").setAttribute("aria-pressed", String(!value));
   highlight(false);
@@ -1449,6 +1477,14 @@ function apply(next, keepHistory = false) {
   model = next.repair ? { ...next, overrides: {} } : next;
   tree = model.page ? layers(model.page.root) : null;
   clipboard = null;
+  $("palette").inert = false;
+  if (model.repair || model.create) {
+    clearExample();
+    repaintExample = undefined;
+    trying = false;
+    $("try").setAttribute("aria-pressed", "false");
+    $("design").setAttribute("aria-pressed", "true");
+  }
   editing = Boolean(model.create);
   $("palette").hidden = !model.create;
   $("manage").hidden = !model.page || model.create === true;
@@ -1638,6 +1674,8 @@ async function reviewOperation(operation, token, back) {
   }
 }
 function clearSelection(title, text) {
+  clearExample();
+  repaintExample = undefined;
   model = null;
   clipboard = null;
   target = null;

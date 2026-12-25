@@ -1245,6 +1245,27 @@ fieldset input[type="checkbox"],
   align-content: start;
   gap: 8px;
 }
+.preview-options label {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+.preview-options select {
+  width: 100%;
+}
+.preview-options .sample-pages {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.insert-panel label.repeat-choice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.insert-panel .repeat-choice input {
+  width: auto;
+}
 .site-color {
   display: grid;
   grid-template-columns: 44px 1fr;

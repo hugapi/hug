@@ -95,3 +95,10 @@ candidate bytes and observed dependency set. Check the updated proposal pin with
   from the same wheel. [Site settings](../docs/site-authoring.md) use
   explicit local links, validated colors and named fonts and spacing.
   A theme alone adds no navigation or framework banner.
+- `e90cdcf6` adds nested moves, repeated readers on new pages and
+  inspection of existing site declarations. Event links stay attached to
+  the selected control when it moves.
+- `8a729bb7` supplies the candidate navigation list, explicit control keys
+  and repeat insertion. The editor asks for an explicit copy, shows how
+  the original key is pinned, and verifies the affected Python before
+  writing. See [pair evidence](IMPLEMENTATION_STATUS.md).

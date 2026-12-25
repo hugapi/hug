@@ -9,7 +9,7 @@ automation run is evidence for its specific inputs and environment.
 | --- | --- | --- | --- |
 | M0 · HOPE 300, 313 | [launcher](hug_designer/__main__.py), [service](src/main.rs), [packaging](tools/README.md) | [Offline install and removal](docs/runtime.md), static discovery and failure checks | Independent release and platform verification |
 | M1 · HOPE 313 | [form projection](src/editor.rs), [inspector](static/editor.js), [storage](src/storage.rs) | [Shipping](tests/test_runtime.py) checks companion, denial, CLI, Python, HTTP, deletion, reopen and live submission. [Browser](tests/test_editor.py) checks keyboard, conflicts, drag, narrow screens, sample inputs and branding. | Additional manual accessibility, usability, crash and compatibility checks |
-| M2 · HOPE 313 | [layout editing](src/layout.rs), [inspector](static/layout.js), [page protocol](src/pages.rs) | [Board](tests/test_layout_runtime.py) verifies exact Python bytes, guards, reopen, trusted behavior and conflict. Browser checks cover opt-in, selection, nesting, movement, undo, redo and review. | Reusable sections and cross-parent moves |
+| M2 · HOPE 313 | [layout editing](src/layout.rs), [inspector](static/layout.js), [page protocol](src/pages.rs) | [Board](tests/test_layout_runtime.py) verifies exact Python bytes, guards, reopen, trusted behavior and conflict. Browser checks cover opt-in, selection, nesting, movement, undo, redo and review. | Reusable sections and keyboard placement across deep groups |
 | M3 · HOPE 313, 318 | [Board effects](docs/layout.md) shown from static metadata | Inspected success, clear and focus edges and verified the saved layout in a separate runtime. [Tool library](research/acceptance/README.md) exercises two desks, a stale slip and restart. | Verify more connections and complete the timed task |
 | M4–M5 | [Acceptance work](research/acceptance/), [page representation](research/page-representation.md) | [Site appearance](static/site.js) and [page management](src/editor/management.rs) cover explicit navigation, shared styling, protected links and source review. Dynamic helpers remain opaque. | Reusable sections, custom components, role-sensitive review, synchronized workflows |
 | M6 | [Benchmark protocols](BENCHMARKS.md), [trial kit](research/trials/README.md) | [Browser and startup checks](BENCHMARKS.md), [one sustained session and memory samples](benchmarks/session.md) and [scripted maintenance](research/layout-edits.md) | Independent human results, multi-hour sessions, uncertainty and matched comparisons |
@@ -141,3 +141,25 @@ backs off between unchanged reads.
 | --- | --- |
 | Hug | `865c50992d0fa888a24411e61306c0c3ec1902445d82d1d1ddfe2888a91b783f` |
 | GuiBuilder | `8bc83f2ad4854edc0eac41baf7b59b29c70556f10cbf7516d3942f1ddb150766` |
+
+## Repeated controls and sample states
+
+The Hug `8a729bb7` pair passed 84 Rust tests and 144 installed tests
+on Linux x86-64 with CPython 3.12.16. Three targeted tests also passed
+in each of Chromium, Firefox and WebKit. The first development pass
+failed a fixture assertion because the test had omitted its import
+marker. The corrected test verifies unchanged source and absence of
+that marker. A screenshot showed a second table heading from the inert
+preview. The preview now hides that placeholder and the browser test
+asserts it stays hidden. Chromium at 320, 375 and 1500 CSS pixels showed
+no page overflow or automated axe findings on the sample rows screen.
+
+The [notebook exercise](docs/repeat.md) tests independent placement keys
+and links. [Temporary examples](docs/examples.md) cover field errors,
+loading, failures, denied access, empty results, long content and paging.
+They do not establish actual runtime or screen reader behavior.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| Hug | `0729b5edc6a47d522826e0997459218c8b49ebd8319e1e3fa065cc7377078d21` |
+| GuiBuilder | `e9ed114fbdbe433f2813dbcbf3b339650b61d9e8833639c5a4561550d4f5b9fe` |

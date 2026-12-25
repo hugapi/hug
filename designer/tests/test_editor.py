@@ -153,6 +153,105 @@ class Editor(Project):
         self.assertEqual(self.source.read_bytes(), TRIPWIRE)
         self.assertCountEqual(self.project.iterdir(), [self.source, self.settings])
 
+    def test_synthetic_examples_do_not_validate_submit_or_persist(self):
+        self.source.write_bytes(TRIPWIRE)
+        self.start()
+        p = self.page
+        p.locator("#try").click()
+        state = p.get_by_role("combobox", name="Preview state")
+        weight = self.preview.get_by_role("spinbutton")
+        weight.fill("15.75")
+        state.select_option("invalid")
+        expect(weight).to_have_attribute("aria-invalid", "true")
+        expect(self.preview.locator("[data-example]")).to_contain_text("Check Weight")
+        for key, text in (
+            ("loading", "Waiting"),
+            ("failed", "Try again"),
+            ("denied", "access"),
+            ("empty", "No results"),
+            ("long", "ExampleReference"),
+        ):
+            state.select_option(key)
+            expect(self.preview.locator("[data-example]")).to_contain_text(text)
+            expect(weight).not_to_have_attribute("aria-invalid", "true")
+            expect(weight).to_have_value("15.75")
+            expect(self.preview.locator("form, script, [href]")).to_have_count(0)
+        p.get_by_role("button", name="Phone").click()
+        self.assertTrue(
+            self.preview.locator("html").evaluate("el=>el.scrollWidth<=el.clientWidth")
+        )
+        p.get_by_role("button", name="Return to design").click()
+        expect(self.preview.locator("[data-example]")).to_have_count(0)
+        expect(weight).to_have_value("15.75")
+        expect(p.locator("#review")).to_be_disabled()
+        self.assertEqual(self.source.read_bytes(), TRIPWIRE)
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
+    def test_synthetic_rows_use_only_visible_columns_and_resist_navigation(self):
+        p = self.open_board()
+        self.preview.locator('[data-hug-node="0.2"]').click()
+        p.locator("#try").click()
+        state = p.get_by_role("combobox", name="Preview state")
+        state.select_option("rows")
+        expect(self.preview.locator(".columns")).to_be_hidden()
+        expect(self.preview.locator("table th")).to_have_text(["Created", "Text"])
+        expect(self.preview.locator("tbody tr")).to_have_count(5)
+        p.get_by_role("button", name="Next", exact=True).press("Enter")
+        expect(self.preview.locator("tbody td").first).to_have_text("Example 6")
+        p.get_by_role("button", name="Previous", exact=True).click()
+        expect(self.preview.locator("tbody td").first).to_have_text("Example 1")
+        expect(self.preview.locator("body")).not_to_contain_text("_email")
+        state.select_option("denied")
+        expect(self.preview.locator("tbody")).to_have_count(0)
+        expect(self.preview.locator(".columns")).to_be_hidden()
+        expect(self.preview.locator("[data-example]")).to_contain_text("Access denied")
+        expect(self.preview.locator("form, [href], script")).to_have_count(0)
+        p.locator("#design").click()
+        expect(self.preview.locator("[data-example]")).to_have_count(0)
+        expect(self.preview.locator(".columns")).to_be_visible()
+        expect(p.locator("#review")).to_be_disabled()
+        self.assertEqual(self.source.read_bytes(), BOARD)
+        self.assertFalse((self.project / "board.sqlite3").exists())
+
+    def test_repeat_writer_requires_explicit_identity_review(self):
+        self.source.write_bytes(BOARD)
+        self.start(".")
+        p = self.page
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_role("button", name="home").click()
+        self.preview.locator('[data-hug-node="0.1"]').click()
+        p.get_by_role("button", name="Insert component").click()
+        dialog.get_by_label("Form action").select_option(label="create_post · file.py")
+        approve = dialog.get_by_role("button", name="Review insertion")
+        expect(approve).to_be_disabled()
+        dialog.get_by_label("Local binding").fill("second")
+        dialog.get_by_label("Use another copy").check()
+        approve.click()
+        expect(dialog.locator("pre")).to_contain_text('key="create_post"')
+        expect(dialog.locator("pre")).to_contain_text('key="second"')
+        self.assertEqual(self.source.read_bytes(), BOARD)
+        self.approve()
+        current = self.source.read_bytes()
+        self.assertIn(b"refresh_on=composer.success", current)
+        self.preview.locator('[data-hug-node="0.2"]').click()
+        p.get_by_role("button", name="Component key", exact=True).click()
+        key = dialog.get_by_label("New key")
+        key.fill("not a key")
+        review = dialog.get_by_role("button", name="Review key")
+        expect(review).to_be_disabled()
+        key.fill("second-writer")
+        review.click()
+        expect(dialog.locator("pre")).to_contain_text('key="second-writer"')
+        self.approve()
+        self.assertEqual(
+            self.source.read_bytes(),
+            current.replace(b'key="second"', b'key="second-writer"'),
+        )
+        p.locator("#reverse").click()
+        self.approve("Undo page change")
+        self.assertEqual(self.source.read_bytes(), current)
+        self.assertFalse((self.project / "board.sqlite3").exists())
+
     def test_rename_repair_requires_explicit_choices(self):
         self.source.write_bytes(TRIPWIRE)
         self.settings.write_bytes(SAVED)

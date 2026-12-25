@@ -42,7 +42,8 @@ editor session can write to the selected project. Stop it with Ctrl+C.
 2. Select the last layer, the submit button, and change its caption to
    **Get quote**. Try **Phone** and **Preview**. Enter a sample weight.
    The disabled button cannot submit. Change the example result by
-   selecting **Result** in Design mode. Samples stay in the tab.
+   selecting **Result** in Design mode. Try [preview states](docs/examples.md)
+   for long results and invalid inputs. Samples stay in the tab.
 3. Select a field in Layers. Use Alt+↓ to move it, then Ctrl+Z to undo.
    Ctrl+S opens **Review changes**. Use Command on macOS. Check the diff
    for `file.hug.toml`, then choose **Save changes**. No Python changes
@@ -77,7 +78,9 @@ hug design board.py:home
 ```
 
 Select the form. Inspect the fields cleared and focused on success, then
-follow the link to the table. The layout is a sketch. It has no live rows,
+follow the link to the table. In **Preview**, choose **Sample rows** to
+check the column headings with fictional data. For two independent tables,
+try the [notebook exercise](docs/repeat.md). The layout is a sketch. It has no live rows,
 session or working submission. Choose **Edit layout** to change the
 heading, add display text or set a caption. **Review changes** now shows
 a Python diff. Save only when it matches your intent. Check the result in
