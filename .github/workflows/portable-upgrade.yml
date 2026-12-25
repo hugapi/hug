@@ -1,4 +1,4 @@
-name: Verify an upgrade from Hug 3 alpha 1
+name: Verify Hug 3 release and protocol upgrades
 
 on:
   workflow_dispatch:
@@ -14,7 +14,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: [ubuntu-24.04, macos-latest, macos-15-intel, windows-latest]
+        baseline: [alpha1]
+        include:
+          - os: ubuntu-24.04
+            baseline: protocol22
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -29,7 +33,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ab11130492b02ae6a91fd92b38dfab3dcdbc343a
+          ref: ${{ matrix.baseline == 'protocol22' && '50bbe65e5f4890df7b7853c3ade0d2fb9547ee54' || 'ab11130492b02ae6a91fd92b38dfab3dcdbc343a' }}
           path: previous
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -37,14 +41,25 @@ jobs:
           python-version: "3.12"
       - name: Prepare the driver outside both target environments
         run: |
+          git -C previous rev-parse HEAD
+          git -C candidate rev-parse HEAD
+          echo "SOURCE_DATE_EPOCH=$(git -C candidate show -s --format=%ct HEAD)" >> "$GITHUB_ENV"
           python -VV
+          case "${{ matrix.os }}" in
+            macos-latest) python -I -c 'import platform; assert platform.machine() == "arm64"' ;;
+            macos-15-intel) python -I -c 'import platform; assert platform.machine() == "x86_64"' ;;
+          esac
           python -m pip --version
           python -m pip install --only-binary=:all: packaging==26.4
       - name: Build both portable Linux wheels and smoke-test without a network
         if: runner.os == 'Linux'
         run: |
           (cd previous && bash packaging/portable.sh dist)
-          (cd candidate && bash packaging/portable.sh dist ../previous/dist/*.whl)
+          options=()
+          if [[ "${{ matrix.baseline }}" == protocol22 ]]; then
+            options+=(--protocol-upgrade)
+          fi
+          (cd candidate && bash packaging/portable.sh dist ../previous/dist/*.whl "${options[@]}")
       - name: Give the historical macOS build the current architecture check
         if: runner.os == 'macOS'
         run: |

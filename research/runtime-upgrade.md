@@ -148,3 +148,20 @@ records. It did not independently inspect the hosted logs.
    on the actual files selected for distribution. For portable Linux
    protocol checks, stage both manylinux wheels read-only in a verification
    container with networking disabled and repeat with CPython 3.11–3.15.
+
+## Hosted protocol evidence for 121702ab
+
+These four jobs rebuilt the protocol 22 baseline at `50bbe65e` and
+protocol 23 candidate at `121702ab`. Each verified both crossed worker
+selections and a rollback to the original digest. These are native host
+wheels, separate from both portable Linux wheels and the fresh install jobs.
+
+| Job | Protocol 22 SHA-256 | Protocol 23 SHA-256 |
+| --- | --- | --- |
+| [Linux 3.12](https://github.com/hugapi/hug/actions/runs/51838520064/job/160263614249) | `e04634e3e7843904d0ec9d528f88e184fa4976f62a02df06d37eb686b0844db9` | `25d284a84d1cef02b6a57b93ecd700439eb591d3b74e512687a6af7503afa6aa` |
+| [Linux 3.13](https://github.com/hugapi/hug/actions/runs/51838520064/job/160263614045) | `b45713fe1eb747653011d301aa3e24d31b5c48f45cdec29cb82fa75c0ee6d69b` | `641763f9cc8186d67453f8c7022590a1db363ba2739f05966f731a366c6930a7` |
+| [Windows 3.12](https://github.com/hugapi/hug/actions/runs/51838520064/job/160263614474) | `73228f94722c2ae5a8afc36f1f89497af829a96256a4fab6d03c281b33275941` | `de0072e217203b8fcf4fdd2e9a6f89e25173eeaa19ac0cb9c5c3e5f103ed9677` |
+| [Intel macOS 3.12](https://github.com/hugapi/hug/actions/runs/51838520064/job/160263614494) | `04cd35c03ed822a64e067cf725dadf7cc9228651048fd2093ed6934cd272cf8f` | `e38b313e9c0bcf5634e1c52410fa075313393d1701800e012576c90137de20d4` |
+
+The [Apple silicon job](https://github.com/hugapi/hug/actions/runs/51838520064/job/160263614602)
+was still queued at the time of this review.

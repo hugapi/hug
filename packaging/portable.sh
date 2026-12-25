@@ -6,11 +6,11 @@ image=quay.io/pypa/manylinux_2_28_x86_64@sha256:bebc4d849e2a03ded5255f6ab2bc20ac
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work"/{source,output,upgrade}
-if (( $# > 2 )); then
-    echo "Usage: bash packaging/portable.sh [new-directory [trusted-previous.whl]]" >&2
+if (( $# > 3 )) || { (( $# == 3 )) && [[ $3 != --protocol-upgrade ]]; }; then
+    echo "Usage: bash packaging/portable.sh [new-directory [trusted-previous.whl [--protocol-upgrade]]]" >&2
     exit 2
 fi
-if (( $# == 2 )); then
+if (( $# >= 2 )); then
     # Keep the upgrade driver and old wheel out of the online build.
     [[ -f "$2" && "$2" == *.whl ]] || { echo 'Expected a previous wheel.' >&2; exit 2; }
     cp -- "$2" tools/check_upgrade.py tools/check_wheel.py "$work/upgrade/"
@@ -32,9 +32,9 @@ cp -R --parents Cargo.toml Cargo.lock MANIFEST.in LICENSE THIRD_PARTY_NOTICES.tx
             "$python" -I -B /source/tools/check_wheel.py --forms /output
             if [[ -f /upgrade/check_upgrade.py ]]; then
                 "$python" -I -m pip --version
-                "$python" -B /upgrade/check_upgrade.py /upgrade/*.whl /output/*.whl
+                "$python" -B /upgrade/check_upgrade.py "$@" /upgrade/*.whl /output/*.whl
             fi
-        done'
+        done' verify "${@:3}"
 if (( $# >= 1 )); then
     mkdir -- "$1"
     cp "$work"/output/* "$1/"
