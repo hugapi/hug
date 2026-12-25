@@ -67,7 +67,12 @@ hug inspect file.py:calculate_shipping --json > before.json
 hug inspect calculate_shipping --against before.json --strict
 ```
 
-For final registrations use `hug inspect --runtime FILE.py [FUNCTION] [--json]`.
+For final registrations use
+`hug inspect --runtime FILE.py [FUNCTION] [--json | --openapi]`.
+The text view groups registrations by function. Each registration shows
+its own defaults, any CLI overrides and declared public result fields.
+Stream results describe one item. Use `--json` for a comparison snapshot
+or `--openapi` for the registered JSON routes.
 This imports the trusted app and can evaluate annotations. It does not
 call the registered handlers. See the registered timer example below.
 
@@ -248,3 +253,16 @@ actions receive their own submitted fields and declared dependencies.
 A filter never grants permission to edit a record. Recheck access in
 the action. Opening a different filter in another tab can expire an
 older form in the same session. Reload the intended view before submitting.
+
+## hug completion
+
+Run `source <(hug completion bash)` in Bash to enable Tab completion
+for this shell. The command prints the function for inspection and
+does not change your shell startup files.
+
+With the shipping example in the current directory, type `hug ui calc`
+and press Tab. Then try `hug run calculate_shipping 10 --int` and press
+Tab. Suggestions read saved Python source without starting Python.
+They skip private names and ambiguous functions. Use `hug list` to see
+qualified targets. A syntax error can prevent a complete index.
+For dynamic registrations use `hug inspect --runtime` on trusted files.

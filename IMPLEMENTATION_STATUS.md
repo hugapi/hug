@@ -579,3 +579,16 @@ All gates are open. No deferrals have been approved.
 - M7/321. Protocol 6 to 8 upgrades passed from CPython 3.11 through 3.15
   on local Linux x86-64. See packaging/upgrade.md. CI now checks macOS
   wheel tags against both native binaries. Confirm on the final artifacts.
+
+### Local help and discovery
+
+- M3/306. tests/test_static_cli.py runs every advertised command's help
+  without a working Python and checks Bash completion in a clean shell.
+  Static option suggestions and generated references agree on named lists
+  and nullable inputs. Dynamic commands require live inspection. No shell
+  configuration is modified. See docs/commands.md.
+- M2/304. tests/test_runtime.py and tests/test_stream_diff.py cover grouped
+  registrations, command overrides and per-item public field inspection.
+  Application access and arbitrary dynamic return values remain unknown.
+- M7/321. [Portable build at 49ab5cbc](https://github.com/hugapi/hug/actions/runs/51755053994)
+  passed the offline Linux wheel checks for standard CPython 3.11–3.15.

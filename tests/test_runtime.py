@@ -296,6 +296,8 @@ class RuntimeTests(unittest.TestCase):
             )
 
         report = inspect_live()
+        self.assertEqual(report.splitlines().count("seconds"), 1)
+        self.assertIn("default 5 (CLI override)", report)
         for text in (
             "GET /seconds",
             "CLI seconds",

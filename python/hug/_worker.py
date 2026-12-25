@@ -427,43 +427,60 @@ def _select(target, action, name):
 
 @planning()
 def _inspect(selected):
+    from ._snapshot import output_shape
+
+    methods = {
+        "page": "PAGE",
+        "ui": "GET POST",
+        "cli": "CLI",
+        "get": "GET",
+        "post": "POST",
+        "stream": "GET (NDJSON)",
+    }
+    groups = {}
     for function, entry in selected:
-        methods = {
-            "page": "PAGE",
-            "ui": "GET POST",
-            "cli": "CLI",
-            "get": "GET",
-            "post": "POST",
-            "stream": "GET (NDJSON)",
-        }
-        print(
-            f"{function.__name__}    {methods[entry.kind]} {entry.name} (line {entry.line})"
-        )
+        groups.setdefault(id(function), (function, []))[1].append(entry)
+    for function, entries in groups.values():
+        print(function.__name__)
         if doc := inspect.getdoc(function):
             print("  " + doc.splitlines()[0])
         signature = resolved_signature(function)
-        for p in signature.parameters.values():
-            if p.name.startswith("_"):
-                continue
-            try:
-                fields = list(_fields(inspect.Signature([p]), entry.defaults, {}, []))
-            except (ValueError, TypeError):
-                print(f"  {p.name}   unresolved")
-                continue
-            for name, kind, choices, default, _, nullable, required in fields:
-                label = "choices" if kind == "str" and choices else kind
-                if nullable:
-                    label = f"optional[{label}]"
-                state = "required" if required else "default (hidden)"
-                if type(default) in (int, float, bool) and not _hide_default(name):
-                    state = f"default {default}"
-                print(f"  {name}   {label}   {state}")
-        if entry.timeout_ms is not None:
-            print(f"  Callback deadline: {entry.timeout_ms} ms. No automatic retries.")
-        if entry.provide:
-            print(f"  Request providers: {len(entry.provide)} (private)")
-        if entry.include is not None:
-            print(f"  Public selection: {', '.join(entry.include) or '(empty)'}")
+        for entry in entries:
+            print(f"  {methods[entry.kind]} {entry.name} (line {entry.line})")
+            for p in signature.parameters.values():
+                if p.name.startswith("_"):
+                    continue
+                try:
+                    fields = list(
+                        _fields(inspect.Signature([p]), entry.defaults, {}, [])
+                    )
+                except (ValueError, TypeError):
+                    print(f"    {p.name}   unresolved")
+                    continue
+                for name, kind, choices, default, _, nullable, required in fields:
+                    label = "choices" if kind == "str" and choices else kind
+                    if nullable:
+                        label = f"optional[{label}]"
+                    state = "required" if required else "default (hidden)"
+                    if type(default) in (int, float, bool) and not _hide_default(name):
+                        state = f"default {default}"
+                    if name in entry.defaults:
+                        state += " (CLI override)"
+                    print(f"    {name}   {label}   {state}")
+            if entry.timeout_ms is not None:
+                print(
+                    f"    Callback deadline: {entry.timeout_ms} ms. No automatic retries."
+                )
+            if entry.provide:
+                print(f"    Request providers: {len(entry.provide)} (private)")
+            if entry.include is not None:
+                print(f"    Public selection: {', '.join(entry.include) or '(empty)'}")
+            if entry.kind != "page":
+                kind, fields, _ = output_shape(signature, entry)
+                label = "Stream item" if entry.kind == "stream" else "Returns"
+                print(f"    {label}: {kind or 'unknown'}")
+                for path, field_type in sorted((fields or {}).items()):
+                    print(f"      {path}   {field_type}")
     print("Effects and access rules unknown. No handlers invoked.")
     return 0
 

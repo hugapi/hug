@@ -117,6 +117,19 @@ def openapi(path, name, load, select, handler):
     return 0
 
 
+def output_shape(signature, entry):
+    annotation = signature.return_annotation
+    if entry.kind == "stream":
+        from ._streams import item_type
+
+        # The wire contract describes a single NDJSON line. Switching the
+        # producer between sync and async leaves this projection unchanged.
+        annotation = item_type(annotation)
+    if entry.kind == "page":
+        return None, None, {}
+    return _shape(annotation, entry.include)
+
+
 def _describe(fn, entry, handler, sensitive):
     signature = resolved_signature(fn)
     _, _, _, fields = handler(
@@ -142,16 +155,7 @@ def _describe(fn, entry, handler, sensitive):
                 "default": safe_default,
             }
         )
-    annotation = signature.return_annotation
-    if entry.kind == "stream":
-        from ._streams import item_type
-
-        # The wire contract describes a single NDJSON line. Switching the
-        # producer between sync and async leaves this projection unchanged.
-        annotation = item_type(annotation)
-    kind, types, _ = (
-        (None, None, {}) if entry.kind == "page" else _shape(annotation, entry.include)
-    )
+    kind, types, _ = output_shape(signature, entry)
     binding = {
         "kind": entry.kind,
         "name": entry.name,

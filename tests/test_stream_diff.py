@@ -119,6 +119,9 @@ def publish():
         summary = self.inspect(APP, text=True)
         self.assertIn("GET (NDJSON) /events", summary)
         self.assertIn("Public selection: title", summary)
+        self.assertIn("Stream item: record", summary)
+        self.assertIn("title   str", summary)
+        self.assertNotIn("owner   str", summary)
         old = self.inspect(APP)
         (item,) = old["bindings"]
         self.assertEqual((item["kind"], item["name"]), ("stream", "/events"))
