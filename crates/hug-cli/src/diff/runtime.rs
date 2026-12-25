@@ -285,20 +285,17 @@ impl Binding {
                 );
                 report.add("timeout_ms", None, &message, true);
             }
-            if self.providers < old.providers {
-                report.add(
-                    "providers_removed",
-                    None,
-                    "fewer providers, verify access rules",
-                    true,
+            if self.providers != old.providers {
+                let kind = if self.providers < old.providers {
+                    "providers_removed"
+                } else {
+                    "providers_added"
+                };
+                let message = format!(
+                    "provider count changed from {} to {}. Verify access rules in application code.",
+                    old.providers, self.providers
                 );
-            } else if self.providers > old.providers {
-                report.add(
-                    "providers_added",
-                    None,
-                    "more providers, verify access rules",
-                    false,
-                );
+                report.add(kind, None, &message, true);
             }
             let current = |name: &str| self.inputs.iter().any(|f| f.name == name);
             for field in old.inputs.iter().filter(|f| !current(&f.name)) {
@@ -350,8 +347,18 @@ impl Binding {
     }
 
     fn outputs(&self, old: Option<&Self>, report: &mut Report) {
-        if self.output.is_none() || old.is_some_and(|previous| previous.output.is_none()) {
-            report.add("unknown", None, "public output fields unknown", true);
+        let before_unknown = old.is_some_and(|previous| previous.output.is_none());
+        if before_unknown || self.output.is_none() {
+            let missing = if !before_unknown {
+                "the after snapshot"
+            } else if self.output.is_some() {
+                "the before snapshot"
+            } else {
+                "both snapshots"
+            };
+            let message =
+                format!("public output fields unknown in {missing}. Check actual responses.");
+            report.add("unknown", None, &message, true);
             return;
         }
         let Some(old) = old else { return };
