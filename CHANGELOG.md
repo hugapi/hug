@@ -11,6 +11,18 @@ Ideally, within a virtual environment.
 
 Changelog
 =========
+### 2.7.0 - December 24, 2026
+- Support Falcon 2 through 4. Test Python 3.11 through 3.14, including Windows on Python 3.12.
+- Add SQLite, Redis and MongoDB session stores. Built-in stores merge concurrent changes to distinct top-level keys before sending the cookie. Redis and MongoDB tests use test doubles.
+- Add OpenAPI 3.0.3 generation with `api.http.openapi()`, typed decorator and test helper stubs, and a reusable `hug.test.Client`.
+- Preserve versions across extended APIs. Fix exception injection, nested directives, generic annotations, CLI validation messages and development server reloads.
+- Return 400 for malformed JSON, keep the complete `body` argument, and support `parse_body="raw"`, `unpack_body=False`, and configurable query CSV parsing.
+- Add log method exclusions, optional base route suppression, and compatibility tests for the development dependencies.
+
+**Upgrade notes** — Installing hug may upgrade Falcon. Falcon 4 requires keyword arguments for HTTP errors and removes `response.body`. Path parameters now take precedence over query and body values. Startup handlers run once per API instance. Read the [migration guide](https://github.com/hugapi/hug/blob/2.7.0/documentation/UPGRADING_2_7.md) and [session guide](https://github.com/hugapi/hug/blob/2.7.0/documentation/SESSIONS.md).
+
+Thanks to @abhishek-malik for the multi-store proposal in #929 and to everyone who reported issues and contributed to #933, #934, #935 and #936.
+
 ### 2.6.3 - December 24, 2026
 - Restore compatibility with NumPy 2 and Marshmallow 3. Remove runtime imports of
   distutils and install legacy-cgi on Python 3.13 and newer for hug and Falcon 2.

@@ -10,38 +10,18 @@ From reporting issues, writing documentation, implementing new features, fixing 
 
 Getting hug set up for local development
 =========
-The first step when contributing to any project is getting it set up on your local machine. hug aims to make this as simple as possible.
+Use Python 3.12 for the development environment. From a clone of the repository
+with a virtual environment activated, run the following commands.
 
-Account Requirements:
+```sh
+python -m pip install -r requirements/development.txt
+python -m pip install -e .
+python -m pytest -m "not extnetwork"
+```
 
-- [A valid GitHub account](https://github.com/join)
-
-Base System Requirements:
-
-- Python3.5+
-- Python3-venv (included with most Python3 installations but some Ubuntu systems require that it be installed separately)
-- bash or a bash compatible shell (should be auto-installed on Linux / Mac)
-- [autoenv](https://github.com/kennethreitz/autoenv) (optional)
-
-Once you have verified that you system matches the base requirements you can start to get the project working by following these steps:
-
-1. [Fork the project on GitHub](https://github.com/timothycrosley/hug/fork).
-2. Clone your fork to your local file system:
-    `git clone https://github.com/$GITHUB_ACCOUNT/hug.git`
-3. `cd hug`
-    - Create a virtual environment using [`python3 -m venv $ENV_NAME`](https://docs.python.org/3/library/venv.html) or `mkvirtualenv` (from [virtualenvwrapper](https://virtualenvwrapper.readthedocs.io/en/latest/))
-    - If you have autoenv set-up correctly, simply press Y and then wait for the environment to be set up for you.
-    - If you don't have autoenv set-up, run `source .env` to set up the local environment. You will need to run this script every time you want to work on the project - though it will not cause the entire set up process to re-occur.
-4. Run `test` to verify your everything is set up correctly. If the tests all pass, you have successfully set up hug for local development! If not, you can ask for help diagnosing the error [here](https://gitter.im/timothycrosley/hug).
-
-Install dependencies by running `pip install -r requirements/release.txt`,
-and optional build dependencies
-by running `pip install -r requirements/build.txt`
-or `pip install -r requirements/build_windows.txt`.
-
-Install Hug itself with `pip install .` or `pip install -e .` (for editable mode).
-This will compile all modules with [Cython](https://cython.org/) if it's installed in the environment.
-You can skip Cython compilation using `pip install --install-option=--without-cython .` (this works with `-e` as well).
+Use `python -m tox` for the compatibility matrix. The base test dependencies
+are in `requirements/build_common.txt`. The development environment also
+exercises ujson. The full suite includes external HTTP and DNS checks.
 
 Making a contribution
 =========

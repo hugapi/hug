@@ -128,3 +128,27 @@ A common pattern is to only apply the output format. Validation errors aren't pa
     @hug.output_format.on_valid('file/text')
     def format_as_text_when_valid(data, request=None, response=None):
         return str(data).encode('utf8')
+
+CSV output
+==========
+
+A formatter can return UTF-8 text or bytes. This example writes a header and
+quotes values containing commas or newlines using the standard CSV writer.
+
+```python
+import csv
+import io
+import hug
+
+@hug.format.content_type("text/csv; charset=utf-8")
+def as_csv(rows):
+    stream = io.StringIO(newline="")
+    writer = csv.DictWriter(stream, fieldnames=["id", "name"])
+    writer.writeheader()
+    writer.writerows(rows)
+    return stream.getvalue()
+
+@hug.get("/people.csv", output=as_csv)
+def people():
+    return [{"id": 1, "name": "Doe, Jane"}]
+```

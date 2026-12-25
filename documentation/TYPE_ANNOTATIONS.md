@@ -98,3 +98,23 @@ Here is a simple example of an API that does datetime addition.
         delta = dt.timedelta(days=addend)
         result = value + delta
         return {'result': result}
+
+Built-in converter reference
+============================
+
+Import these names from `hug.types`. Lowercase ready-made converters such as
+`number` are instances. To customize one, use `@hug.type(extend=hug.types.number)`
+or subclass the corresponding class where available, for example `Text`.
+
+| Purpose | Converters |
+| --- | --- |
+| Text and identifiers | `text`, `uuid` |
+| Numeric values | `number`, `float_number`, `decimal` |
+| Boolean values | `boolean`, `smart_boolean` |
+| Structured data | `json`, `inline_dictionary`, `Schema` |
+| Collections | `multiple`, `Multiple[int]()`, `comma_separated_list`, `delimited_list("|")` |
+| Choices | `one_of(("a", "b"))`, `mapping({"a": 1})` |
+| Numeric limits | `in_range(0, 10)`, `less_than(10)`, `greater_than(0)` |
+| Text limits | `length(1, 20)`, `shorter_than(20)`, `longer_than(1)`, `cut_off(20)` |
+| Combining converters | `multi(number, text)`, `Chain(text, number)`, `Nullable(number)` |
+| Marshmallow | Annotate inputs or returns with a schema instance. The output uses the schema documentation and returns the serialized data. |

@@ -2,9 +2,7 @@
 ===================
 
 [![PyPI version](https://badge.fury.io/py/hug.svg)](http://badge.fury.io/py/hug)
-[![Build Status](https://travis-ci.org/hugapi/hug.svg?branch=develop)](https://travis-ci.org/hugapi/hug)
-[![Windows Build Status](https://ci.appveyor.com/api/projects/status/0h7ynsqrbaxs7hfm/branch/master?svg=true)](https://ci.appveyor.com/project/TimothyCrosley/hug)
-[![Coverage Status](https://coveralls.io/repos/hugapi/hug/badge.svg?branch=develop&service=github)](https://coveralls.io/github/hugapi/hug?branch=master)
+[![Compatibility tests](https://github.com/hugapi/hug/actions/workflows/tests.yml/badge.svg)](https://github.com/hugapi/hug/actions/workflows/tests.yml)
 [![License](https://img.shields.io/github/license/mashape/apistatus.svg)](https://pypi.python.org/pypi/hug/)
 [![Join the chat at https://gitter.im/timothycrosley/hug](https://badges.gitter.im/Join%20Chat.svg)](https://gitter.im/timothycrosley/hug?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge&utm_content=badge)
 
@@ -75,7 +73,10 @@ hug -f happy_birthday.py
 
 You can access the example in your browser at:
 `localhost:8000/happy_birthday?name=hug&age=1`. Then check out the
-documentation for your API at `localhost:8000/documentation`
+documentation for your API at `localhost:8000/`. The example includes the
+documentation in the default 404 response. See the [2.7 guide](documentation/UPGRADING_2_7.md)
+for explicit documentation and OpenAPI endpoints, and [session stores](documentation/SESSIONS.md)
+for SQLite, Redis and MongoDB support.
 
 Parameters can also be encoded in the URL (check
 out [`happy_birthday.py`](examples/happy_birthday.py) for the whole
