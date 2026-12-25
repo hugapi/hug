@@ -1,5 +1,6 @@
 """Real PNG picker in a trusted worker. Designer and preview remain inert."""
 
+import ast
 import json
 import os
 import re
@@ -284,12 +285,19 @@ class Picker(unittest.TestCase):
     def instrument(self, fail=False):
         # A disposable test-only variant counts invocations without retaining bytes.
         text = self.app.read_text(encoding="utf-8")
-        line = "    try:\n        return png_to_text(b64encode("
-        self.assertEqual(text.count(line), 1)
+        (upload,) = (
+            node
+            for node in ast.parse(text).body
+            if isinstance(node, ast.FunctionDef) and node.name == "upload_thumbnail"
+        )
+        # Count at handler entry, independently of the image conversion helper.
+        start = upload.body[1 if ast.get_docstring(upload) is not None else 0]
+        lines = text.splitlines(keepends=True)
         probe = "    with open('calls', 'a', encoding='ascii') as log:\n        log.write('1')\n"
         if fail:
             probe += "    raise RuntimeError(png)\n"
-        self.app.write_text(text.replace(line, probe + line), encoding="utf-8")
+        lines.insert(start.lineno - 1, probe)
+        self.app.write_text("".join(lines), encoding="utf-8")
 
     def calls(self):
         path = self.root / "calls"

@@ -22,6 +22,19 @@ protocol](../trials/README.md) records separate human and scripted trials.
 | [7. Authenticated issue desk](issue-desk.md) | [Both guarded pages](test_issue_desk.py) kept reporter lists separate, omitted private contacts, allowed a reviewer to resolve a stale update through the status filter and rejected an open form after role withdrawal. | This check uses random test credentials and in-memory records. Production sign-in, persistence and session management are outside the fixture. |
 | [8. Tool library](lending.md) | The [handover study](lending_handover.md) checked simultaneous returns and a polled shelf alongside a shared snapshot. The [scripted exercise](test_lending.py) reused a section, changed one of three reminders and checked undo and redo without changing the open loan. A stale return failed after a second checkout. | The original positional helper needs a manual Python adaptation. The local SQLite demo assumes trusted operators and has no user accounts. |
 
+## Protocol 25 retest
+
+The Linux retest covered all eight examples with 33 passing checks using
+studio `9731f8b3` and hug `c36c5871` (wheel SHA-256 prefixes `2b79dab4`
+and `04df2dd4`). The first three PNG handler checks stopped in fixture
+setup because the test searched for an obsolete base64 conversion call.
+The corrected fixture instruments the named function at entry in a
+temporary copy. All six picker checks passed, including the invocation
+counts on rejected uploads. The browser checks use Chromium and a second
+Firefox reader for the board. The [desktop and web handoff](native_blog.md)
+is a separate journal run on a different studio wheel. This retest does
+not establish desktop coverage for all eight workflows.
+
 ## Repeat the eight application checks
 
 Prepare the [paired and Hug-only installations](../../docs/runtime.md).

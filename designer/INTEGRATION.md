@@ -32,6 +32,16 @@ passed 58 installed tests in the six qt_ scripts, the native run
 suite, and the two session and pipe suites. These included canceling
 a guarded login and reopening a linked board after a web API edit.
 
+The studio source archive generated at `ecb0c3a9` (SHA-256 prefix
+`753e9a7d`) passed 130 Rust tests after unpacking. The previous test
+looked in the checkout layout for the Python adapter. The staged archive
+places it at the root. An offline build from this archive produced wheel
+`27ed1297`. The checker rejected the new hug wheel against an earlier
+framework checkout. Against the matching source at `1a399aa8`, the
+pair with hug `04df2dd4` passed 332 base-installation checks across
+CPython 3.12 and 3.15 with ten skips. The check included removal.
+Qt behavior is tested separately with the desktop dependency installed.
+
 ## Agreed on 25 December 2026
 
 Timothy commissioned hug studio as an optional first-class product. hug owns
