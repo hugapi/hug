@@ -281,7 +281,7 @@ def sdist_sources(checkout: Path) -> set[Path]:
         if driver == "board":
             for helper in ("compare.py", "http.py", "profile.py"):
                 expected.add(checkout / "benchmarks" / helper)
-        if driver == "retention":
+        if driver in ("retention", "cpu"):
             for helper in ("compare.py", "profile.py", "reload.py", "overload.py"):
                 expected.add(checkout / "benchmarks" / helper)
     # The HTML preflight also stages a template and imports the JSON board
