@@ -41,7 +41,7 @@ the installed pair only. No distribution is uploaded.
 
 ## Local verification
 
-These Linux x86-64 host wheels passed the full sequence on four interpreters.
+These Linux x86-64 host wheels passed the full sequence on five interpreters.
 Both builds used protocol 6. The retained executable therefore exercised
 the release version check even though the protocol matched.
 
