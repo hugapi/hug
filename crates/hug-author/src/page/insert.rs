@@ -1,0 +1,214 @@
+//! Insert one component while retaining the original Python statements.
+use super::{
+    entry, guarded, module, project, Component, Draft, LayoutNode, Proposal, Target, Workspace,
+};
+use crate::{change_route::select, connect::check_controls, routes};
+use ruff_python_ast::Stmt;
+use ruff_text_size::Ranged;
+
+/// Insert at a zero-based gap in a literal row or column. A single root
+/// becomes a column. Require the original provider on a protected page.
+pub fn insert_component(
+    files: &Workspace,
+    path: &str,
+    page: &str,
+    parent: &[usize],
+    index: usize,
+    component: &Component,
+    actor: Option<&Target>,
+) -> Result<Proposal, Vec<String>> {
+    insert(files, path, page, parent, index, component, actor).map_err(|e| vec![e])
+}
+
+fn group<'a>(mut node: &'a LayoutNode, path: &[usize]) -> Result<&'a LayoutNode, String> {
+    for &position in path {
+        node = node
+            .children
+            .get(position)
+            .ok_or("Choose an existing layout group.")?;
+    }
+    Ok(node)
+}
+
+fn insert(
+    files: &Workspace,
+    path: &str,
+    page: &str,
+    parent: &[usize],
+    index: usize,
+    component: &Component,
+    actor: Option<&Target>,
+) -> Result<Proposal, String> {
+    let selected = select(files, path, page)?;
+    let source = selected.source;
+    let root = match actor {
+        Some(provider) => guarded(files, path, source, page, provider)?.root,
+        None => selected.root,
+    };
+    let existing = check_controls(&root)?;
+    let container = group(&root, parent)?;
+    let wrap = !matches!(container.kind.as_str(), "row" | "column");
+    let count = if wrap { 1 } else { container.children.len() };
+    if (wrap && !parent.is_empty()) || index > count || count == 0 {
+        return Err("Choose a position in a nonempty row or column, or beside the root.".into());
+    }
+    let mut draft = Draft::new(
+        files,
+        page,
+        actor,
+        format!(
+            "Insert a component in {page} on {} at position {}.",
+            selected.route.path,
+            index + 1
+        ),
+    )?;
+    let mut stack = vec![&root];
+    while let Some(node) = stack.pop() {
+        draft
+            .names
+            .extend(node.binding.iter().chain(&node.target).cloned());
+        stack.extend(&node.children);
+    }
+    let value = draft.component(component, parent.len() + 2)?;
+    for event in &draft.events {
+        if !existing.contains(event.as_str()) && !draft.bindings.contains_key(event) {
+            return Err("Choose a named form on this page for the success link.".into());
+        }
+    }
+    let entry = module(path)?;
+    draft.imports.remove(entry);
+    crate::origin::check(files, entry, &draft.imports)?;
+    // Only the prefix above the factory can grow. Keep final newline and
+    // comments exactly as authored, including when no imports are needed.
+    let mut updated = entry::prepare(source, None, std::mem::take(&mut draft.imports))?;
+    let shift = updated.len() - source.len();
+    if updated.get(shift + selected.span.start..) != source.get(selected.span.start..) {
+        return Err("Keep the imports above the page declaration.".into());
+    }
+    let nl = if source.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let value = value.replace('\n', nl);
+    let reference = |n: &LayoutNode| n.reference.unwrap_or(n.span);
+    if wrap {
+        let span = reference(container);
+        let old = &source[span.start..span.end];
+        let (a, b) = if index == 0 {
+            (value.as_str(), old)
+        } else {
+            (old, value.as_str())
+        };
+        updated.replace_range(
+            shift + span.start..shift + span.end,
+            &format!("hug.column({nl}        {a},{nl}        {b},{nl}    )"),
+        );
+    } else {
+        let anchor = reference(&container.children[index.min(count - 1)]);
+        let (position, addition) = placement(source, anchor, index == count, &value, nl)?;
+        updated.insert_str(shift + position, &addition);
+    }
+    if !draft.bindings.is_empty() {
+        let start = return_line(source, page)?;
+        updated.insert_str(shift + start, &draft.definitions().replace('\n', nl));
+    }
+    let pages = project(files, path, &updated, page, actor)?;
+    let revised = pages
+        .iter()
+        .find(|p| p.name == page && p.route_span.is_some())
+        .ok_or("Cannot resolve the updated page.")?;
+    check_controls(&revised.root)?;
+    if group(&revised.root, parent)?.children.len() != count + 1 {
+        return Err("Cannot verify the requested component placement.".into());
+    }
+    let before = routes::inspect(path, source)?;
+    let mut after = routes::inspect(path, &updated)?;
+    for (old, new) in before.iter().zip(&mut after) {
+        new.line = old.line;
+    }
+    if before != after {
+        return Err("The insertion would change application registrations.".into());
+    }
+    Ok(Proposal {
+        files: Workspace::from([(path.into(), updated)]),
+        pages,
+        review: draft.review,
+    })
+}
+
+// Anchor at the reference inside the group, never the defining assignment.
+// Keep a trailing annotation with the child it describes.
+fn placement(
+    source: &str,
+    anchor: hug_source::ByteSpan,
+    append: bool,
+    value: &str,
+    nl: &str,
+) -> Result<(usize, String), String> {
+    let line = source[..anchor.start].rfind('\n').map_or(0, |n| n + 1);
+    let prefix = &source[line..anchor.start];
+    let multiline = prefix.trim().is_empty();
+    if !append
+        && multiline
+        && source[..line]
+            .lines()
+            .next_back()
+            .is_some_and(|s| s.trim_start().starts_with('#'))
+    {
+        return Err("Choose a gap without a leading comment on the next component.".into());
+    }
+    if append {
+        let tail = &source[anchor.end..];
+        if let Some((end, _)) = tail.split_once('\n') {
+            let remainder = end.trim_start();
+            let comma = remainder.starts_with(',');
+            let rest = remainder.trim_start_matches(',').trim_start();
+            if rest.starts_with('#') || (multiline && rest.is_empty()) {
+                if !multiline {
+                    return Err(
+                        "Put the commented component on its own line before inserting.".into(),
+                    );
+                }
+                if comma {
+                    return Ok((anchor.end + end.len() + 1, format!("{prefix}{value},{nl}")));
+                }
+                if rest.starts_with('#') {
+                    return Err(
+                        "Add a trailing comma before the comment on the last component.".into(),
+                    );
+                }
+            }
+        }
+    }
+    let separator = if multiline {
+        format!(",{nl}{prefix}")
+    } else {
+        ", ".into()
+    };
+    Ok(if append {
+        (anchor.end, format!("{separator}{value}"))
+    } else {
+        (anchor.start, format!("{value}{separator}"))
+    })
+}
+
+fn return_line(source: &str, page: &str) -> Result<usize, String> {
+    let message = "Place the page return on its own line with four spaces of indentation.";
+    let parsed = ruff_python_parser::parse_module(source).map_err(|_| message)?;
+    let stmt = parsed
+        .syntax()
+        .body
+        .iter()
+        .find_map(|s| match s {
+            Stmt::FunctionDef(f) if f.name.as_str() == page => f.body.last(),
+            _ => None,
+        })
+        .ok_or(message)?;
+    let prefix = &source[..stmt.start().to_usize()];
+    let indent = prefix.rsplit('\n').next().unwrap_or_default();
+    if !matches!(stmt, Stmt::Return(_)) || indent != "    " {
+        return Err(message.into());
+    }
+    Ok(prefix.len() - indent.len())
+}

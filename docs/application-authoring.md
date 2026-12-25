@@ -120,3 +120,12 @@ rules before saving.
 before proposing a [connection change](connections.md). Check the
 [protected two-table example](guarded-readers.md) for separate write
 authorization, reader scope and revocation between requests.
+
+## Continue after reopening the application
+
+[Insert a component](insert.md) into a selected layout. If an action
+writes to a collection that a table reads, inspect the
+[connection evidence](connection-hints.md) before deciding whether to
+refresh that table automatically. If you rename an input in Python,
+[repair its reset and focus references](repair.md) separately from any
+changes to stored records.

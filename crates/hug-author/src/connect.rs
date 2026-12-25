@@ -91,6 +91,24 @@ fn locate<'a>(
     table: &[usize],
     event: Option<&str>,
 ) -> Result<&'a LayoutNode, String> {
+    let forms = check_controls(root)?;
+    if event.is_some_and(|name| !identifier(name) || !forms.contains(name)) {
+        return Err("Choose a named form on this page.".into());
+    }
+    let mut node = root;
+    for &index in table {
+        node = node
+            .children
+            .get(index)
+            .ok_or("Choose an existing table path.")?;
+    }
+    if node.kind != "table" || node.properties.contains_key("invalidate_on") {
+        return Err("Choose a literal table without invalidate_on.".into());
+    }
+    Ok(node)
+}
+
+pub(crate) fn check_controls(root: &LayoutNode) -> Result<BTreeSet<&str>, String> {
     let mut handlers = BTreeMap::new();
     let mut forms = BTreeSet::new();
     let mut identities = BTreeSet::new();
@@ -131,20 +149,7 @@ fn locate<'a>(
         }
         nodes.extend(node.children.iter().map(|child| (child, scope.clone())));
     }
-    if event.is_some_and(|name| !identifier(name) || !forms.contains(name)) {
-        return Err("Choose a named form on this page.".into());
-    }
-    let mut node = root;
-    for &index in table {
-        node = node
-            .children
-            .get(index)
-            .ok_or("Choose an existing table path.")?;
-    }
-    if node.kind != "table" || node.properties.contains_key("invalidate_on") {
-        return Err("Choose a literal table without invalidate_on.".into());
-    }
-    Ok(node)
+    Ok(forms)
 }
 
 // Reparse just the table expression. Keyword and separator tokens avoid
