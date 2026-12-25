@@ -55,6 +55,21 @@ pub struct StaticField {
     pub reason: String,
 }
 
+impl StaticField {
+    /// The source-only counterpart of the live plan's named argument rule.
+    pub fn named(&self) -> bool {
+        !self.required
+            || self.binding == "keyword_only"
+            || self.nullable()
+            || self.control == Some("repeatable_text")
+    }
+
+    pub fn nullable(&self) -> bool {
+        self.control
+            .is_some_and(|control| control.starts_with("nullable_"))
+    }
+}
+
 /// List every public function in path and source order. Fail a partial scan:
 /// a malformed file could hide another candidate with the requested name.
 pub fn discover(root: &Path) -> Result<Vec<Symbol>, String> {

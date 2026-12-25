@@ -225,7 +225,7 @@ fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
             } else {
                 f.default.as_deref().unwrap_or("Unknown or hidden")
             };
-            let cli = if f.required && f.binding != "keyword_only" {
+            let cli = if !f.named() {
                 f.name.clone()
             } else {
                 format!("--{}", f.name.replace('_', "-"))

@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sysconfig
 import tempfile
@@ -267,6 +268,77 @@ def ship(API_KEY: Literal["sensitive-choice", "other-key"] = "sensitive-choice",
         self.assertIsNone(fields[0]["type"])
         self.assertIn("custom interface", fields[0]["reason"])
         self.assertEqual(fields[-1]["control"], "select")
+
+    def test_each_command_explains_its_own_usage_offline(self):
+        for command in self.cli("completion", "--", "").stdout.splitlines():
+            with self.subTest(command=command):
+                self.assertIn(f"hug {command} ", self.cli(command, "--help").stdout)
+        self.assertIn("--openapi", self.cli("inspect", "--runtime", "--help").stdout)
+        self.assertIn("hug dev FILE.py", self.cli("dev", status=2).stderr)
+
+    def test_completion_uses_source_only_and_skips_namesakes(self):
+        def complete(*words):
+            return self.cli("completion", "--", *words).stdout.splitlines()
+
+        self.assertEqual(complete("ins"), ["inspect"])
+        self.assertEqual(complete("ui", "calc"), ["calculate_shipping"])
+        self.assertEqual(
+            complete("run", "calculate_shipping", "--int"), ["--international"]
+        )
+        self.assertIn("--no-international", complete("run", "calculate_shipping", "--"))
+        self.assertNotIn("--weight", complete("run", "calculate_shipping", "--"))
+        other = self.root / "second.py"
+        other.write_text(SHIPPING + "\ndef _hidden(): pass\n")
+        self.assertEqual(complete("ui", "calc"), [])
+        self.assertEqual(complete("ui", "_"), [])
+        other.write_text(
+            "__all__ = ['search']\ndef search(tag:list[str], count:int | None, *, page_size:int): pass\ndef omitted(): pass\n"
+        )
+        self.assertEqual(
+            complete("run", "search", "--"),
+            ["--count", "--help", "--null-count", "--page-size", "--tag"],
+        )
+        self.assertEqual(complete("run", "omit"), [])
+        self.cli("docs", ".", "--build", "site")
+        index = (self.root / "site/_hug/index.js").read_text()
+        for flag in ("--count", "--page-size", "--tag"):
+            self.assertIn(flag, index)
+        other.write_text("def incomplete(")
+        self.assertEqual(complete("ui", "calc"), [])
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash")
+    def test_completion_script_in_a_clean_shell(self):
+        script = self.cli("completion", "bash").stdout
+        bash = shutil.which("bash")
+        result = subprocess.run(
+            [
+                bash,
+                "--noprofile",
+                "--norc",
+                "-c",
+                script
+                + """
+COMP_WORDS=(hug ui calc)
+COMP_CWORD=2
+_hug_complete
+printf '%s\\n' "${COMPREPLY[@]}"
+COMP_WORDS=(hug run calculate_shipping 10 --int)
+COMP_CWORD=4
+_hug_complete
+printf '%s\\n' "${COMPREPLY[@]}"
+""",
+            ],
+            cwd=self.root,
+            env={"PATH": str(self.binary.parent), "HUG_PYTHON": "missing-python"},
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+        self.assertEqual(
+            result.stdout.splitlines(), ["calculate_shipping", "--international"]
+        )
+        self.assertFalse((self.root / "imported").exists())
 
 
 if __name__ == "__main__":

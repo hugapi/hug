@@ -1,7 +1,9 @@
 #![forbid(unsafe_code)]
+mod completion;
 mod design;
 mod diff;
 mod docs;
+mod help;
 mod lsp;
 mod preview;
 mod reload;
@@ -22,6 +24,7 @@ const HELP: &str = "Hug · turn a Python function into a tool
 
 Usage: hug <command> [options] <name | file.py:name | module.name>
 
+  completion Print Bash suggestions for commands, targets and options
   diff       Compare two saved function descriptions offline
   dev        Run explicitly registered routes from an app file
   inspect --runtime FILE.py [FUNCTION] [--json | --openapi]   Import and list live bindings
@@ -151,6 +154,7 @@ fn dispatch() -> Result<u8, String> {
         }
         #[cfg(feature = "experimental-lsp")]
         "lsp" => return lsp::run(args),
+        "completion" => return completion::run(args),
         "diff" => return diff::run(args),
         "check" | "list" => return static_tools::run(&action, args),
         "inspect" | "docs" | "run" | "ui" | "serve" | "test" | "dev" | "profile" => {}
@@ -170,12 +174,9 @@ fn dispatch() -> Result<u8, String> {
     }
     let target = args
         .next()
-        .ok_or_else(|| format!("Missing function. Try hug {action} file.py:double"))?;
+        .ok_or_else(|| help::command(&action).to_owned())?;
     if target == "--help" || target == "-h" {
-        println!("{HELP}");
-        if action == "ui" {
-            println!("\nUsage: hug ui [--preview] [--no-open] TARGET\nPreview uses source and sample data. No project import or submission.\nFor an untyped helper, write a typed wrapper such as:\n\n  def clean(text: str):\n      return helper(text)");
-        }
+        println!("{}", help::command(&action));
         return Ok(0);
     }
     if action == "docs" && Path::new(&target).is_dir() {
