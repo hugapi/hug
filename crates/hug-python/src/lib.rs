@@ -291,6 +291,7 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add("PROTOCOL", "1")?;
     module.add_function(wrap_pyfunction!(version, module)?)?;
     module.add_function(wrap_pyfunction!(cancelled, module)?)?;
     module.add_function(wrap_pyfunction!(dev, module)?)?;

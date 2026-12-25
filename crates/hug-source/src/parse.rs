@@ -264,6 +264,7 @@ fn parameter(
             Some("float" | "int") => Some("number"),
             Some("str") => Some(text.as_ref().map_or("text", |t| t.control)),
             Some("str | None") => Some("nullable_text"),
+            Some("list[str] | None") => Some("nullable_repeatable_text"),
             Some("int | None" | "float | None") => Some("nullable_number"),
             Some("bool | None") if required => Some("nullable_select"),
             Some("bool | None") => Some("nullable_checkbox"),
@@ -296,6 +297,14 @@ fn parameter(
     });
 }
 
+fn simple_type(name: &str) -> Option<&str> {
+    matches!(
+        name,
+        "str" | "int" | "float" | "bool" | "date" | "time" | "datetime" | "list[str]"
+    )
+    .then_some(name)
+}
+
 fn annotation(expr: &Expr) -> Option<String> {
     match expr {
         Expr::Name(name) => Some(name.id.to_string()),
@@ -305,32 +314,27 @@ fn annotation(expr: &Expr) -> Option<String> {
         {
             Some("list[str]".into())
         }
-        Expr::StringLiteral(lit) if lit.value.to_str() == "list[str]" => Some("list[str]".into()),
         Expr::NoneLiteral(_) => Some("None".into()),
         Expr::BinOp(union) if union.op == Operator::BitOr => {
-            match (union.left.as_ref(), union.right.as_ref()) {
-                (Expr::Name(name), Expr::NoneLiteral(_))
-                | (Expr::NoneLiteral(_), Expr::Name(name))
-                    if matches!(
-                        name.id.as_str(),
-                        "str" | "int" | "float" | "bool" | "date" | "time" | "datetime"
-                    ) =>
+            let member = match (union.left.as_ref(), union.right.as_ref()) {
+                (other, Expr::NoneLiteral(_)) | (Expr::NoneLiteral(_), other)
+                    if matches!(other, Expr::Name(_) | Expr::Subscript(_)) =>
                 {
-                    Some(format!("{} | None", name.id))
+                    other
                 }
+                _ => return None,
+            };
+            simple_type(&annotation(member)?).map(|name| format!("{name} | None"))
+        }
+        Expr::StringLiteral(lit) => {
+            let value = lit.value.to_str();
+            match value.split_once('|').map(|(a, b)| (a.trim(), b.trim())) {
+                Some((name, "None") | ("None", name)) => {
+                    simple_type(name).map(|name| format!("{name} | None"))
+                }
+                None => simple_type(value.trim()).map(str::to_owned),
                 _ => None,
             }
-        }
-        Expr::StringLiteral(lit) if matches!(lit.value.to_str(), "str | None" | "None | str") => {
-            Some("str | None".into())
-        }
-        Expr::StringLiteral(lit)
-            if matches!(
-                lit.value.to_str(),
-                "str" | "float" | "int" | "bool" | "date" | "time" | "datetime"
-            ) =>
-        {
-            Some(lit.value.to_string())
         }
         _ => literal_choices(expr).map(|values| format!("Literal{values:?}")),
     }

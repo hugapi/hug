@@ -276,10 +276,104 @@ class NullableTests(unittest.TestCase):
             )
             self.assertIn("value", self.cli("--help", code=2))
 
+    def test_positional_name_does_not_hide_generated_negative_flag(self):
+        self.source.write_text(
+            "def describe(no_active: int, /, active: bool | None = True): return [no_active, active]\n"
+        )
+        self.assertIn("--no-active", self.cli("--help"))
+        self.assertEqual(json.loads(self.cli("2", "--no-active")), [2, False])
+        self.assertEqual(json.loads(self.cli("2", "--null-active")), [2, None])
+
+    def test_unchecked_null_needs_a_selection_in_the_form(self):
+        self.source.write_text(
+            "from pathlib import Path\nfrom typing import Literal\n"
+            'def describe(speed: Literal["ground", "air"] | None = None):\n'
+            '    Path("called").touch()\n'
+            '    return "absent" if speed is None else speed\n'
+        )
+        with server(self.root, "describe") as host:
+            _, cookie, page = request(host)
+            cookie = cookie.split(";")[0]
+            token = re.search(r'name="_hug_csrf" value="([^"]+)"', page)[1]
+            # A browser omits both a disabled placeholder and an unchecked checkbox.
+            form = {"_hug_csrf": token}
+            status, _, error = request(host, form, Cookie=cookie)
+            self.assertEqual(status, 400)
+            self.assertIn('aria-invalid="true"', error)
+            self.assertFalse(self.called.exists())
+            for data, expected in (
+                ({"_hug_null.speed": "true"}, "absent"),
+                ({"speed": "air"}, "air"),
+            ):
+                status, _, page = request(host, form | data, Cookie=cookie)
+                self.assertEqual(status, 200)
+                self.assertIn(f'<pre id="hug-result">{expected}</pre>', page)
+        self.assertEqual(self.cli().strip(), "absent")
+        with server(self.root, "describe", api=True) as host:
+            self.assertEqual(api_request(host, "/describe", "{}"), (200, b'"absent"'))
+
+    def test_private_nullable_parameters_cannot_be_bound_or_published(self):
+        self.source.write_text(
+            "from pathlib import Path\n"
+            'def describe(count: int | None, _policy: str | None = "internal-canary"):\n'
+            '    Path("called").touch()\n'
+            "    return _policy is not None\n"
+        )
+        for report in (
+            self.cli("--help"),
+            self.report("docs", "describe"),
+            self.report("inspect", "describe", "--json"),
+        ):
+            self.assertNotIn("_policy", report)
+            self.assertNotIn("internal-canary", report)
+        self.cli("--null-count", "--null--policy", code=2)
+        with server(self.root, "describe", api=True) as host:
+            _, schema = api_request(host, "/openapi.json")
+            self.assertNotIn(b"_policy", schema)
+            for hidden in ("_policy", "_hug_null.count", "_hug_null._policy"):
+                bad = json.dumps({"count": 1, hidden: None})
+                self.assertEqual(api_request(host, "/describe", bad)[0], 400)
+        with server(self.root, "describe") as host:
+            _, cookie, page = request(host)
+            self.assertNotIn("_policy", page)
+            token = re.search(r'name="_hug_csrf" value="([^"]+)"', page)[1]
+            form = {"_hug_csrf": token, "count": "1", "_hug_null._policy": "true"}
+            self.assertEqual(request(host, form, Cookie=cookie.split(";")[0])[0], 400)
+        self.assertFalse(self.called.exists())
+
+    def report(self, *args):
+        return subprocess.check_output(
+            [HUG, *args],
+            cwd=self.root,
+            text=True,
+            timeout=10,
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
+        )
+
+    def test_runtime_inspection_and_diff_omit_private_fields(self):
+        for version, hint in (("before", "int"), ("after", "int | None")):
+            self.source.write_text(
+                'import hug\n@hug.post("/describe")\n'
+                f'def describe(count: {hint}, _policy: str | None = "internal-canary") -> int:\n'
+                "    raise AssertionError\n"
+            )
+            snapshot = self.report("inspect", "--runtime", "file.py", "--json")
+            self.assertNotIn("_policy", snapshot)
+            self.assertNotIn("internal-canary", snapshot)
+            (self.root / f"{version}.json").write_text(snapshot)
+        report = self.report("inspect", "--runtime", "file.py")
+        self.assertIn("optional[int]", report)
+        self.assertNotIn("_policy", report)
+        changes = json.loads(self.report("diff", "before.json", "after.json", "--json"))
+        self.assertTrue(changes["review"])
+        self.assertIn(
+            ("count", "type"), [(c["field"], c["kind"]) for c in changes["changes"]]
+        )
+
     def test_static_inspection_of_builtin_types_never_imports(self):
         self.source.write_text(
             "raise AssertionError\n"
-            "def describe(count: int | None, active: None | bool, ratio: float | None = None): pass\n"
+            'def describe(count: "int | None", active: None | bool, ratio: float | None = None): pass\n'
         )
         raw = subprocess.check_output(
             [HUG, "inspect", "describe", "--json"], cwd=self.root, timeout=10

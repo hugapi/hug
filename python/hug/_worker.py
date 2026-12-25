@@ -11,8 +11,35 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Annotated, Literal, Union, get_args, get_origin
 
-from . import _native
 from ._projection import ProjectionError, compile_result
+
+try:
+    from . import _native
+except ImportError:
+    _native = None
+
+# This adapter has its own identity. Deriving it from the extension would
+# silently accept a stale Python file after a partial upgrade.
+_VERSION = "3.0.0-alpha.1"
+_PROTOCOL = "1"
+
+
+def _handshake(tag):
+    version, _, protocol = tag.partition("+protocol.")
+    native_version = _native.version() if hasattr(_native, "version") else "unavailable"
+    native_protocol = getattr(_native, "PROTOCOL", "missing")
+    if (
+        version == _VERSION == native_version
+        and protocol == _PROTOCOL == native_protocol
+    ):
+        return
+    sys.exit(
+        f"Expected Hug {version} protocol {protocol or 'missing'} from the CLI. "
+        f"Found Python adapter {_VERSION} protocol {_PROTOCOL}, "
+        f"extension {native_version} protocol {native_protocol} in {sys.executable}. "
+        "Set HUG_PYTHON to the matching interpreter or reinstall its matching wheel with "
+        f'"{sys.executable}" -m pip install --no-index --force-reinstall PATH_TO_WHEEL.whl'
+    )
 
 
 def _load(path: Path):
@@ -176,7 +203,8 @@ def _examples(target, function, name):
 
 
 def main():
-    version, action, filename, name, *args = sys.argv[1:]
+    tag, action, filename, name, *args = sys.argv[1:]
+    _handshake(tag)
     profile = action == "profile"
     if profile:
         from time import perf_counter_ns, time_ns
@@ -191,11 +219,6 @@ def main():
                     file=sys.stderr,
                 )
 
-    if _native.version() != version:
-        sys.exit(
-            f"Expected Hug {version}, found {_native.version()} in {sys.executable}. "
-            "Set HUG_PYTHON to the interpreter containing the matching Hug wheel."
-        )
     script = os.environ.pop("HUG_INTERNAL_SCRIPT", None)
     if script:
         import json
@@ -362,12 +385,15 @@ def _inspect(selected):
         for p in inspect.signature(function, eval_str=False).parameters.values():
             if p.name.startswith("_"):
                 continue
-            kind = p.annotation
-            label = (
-                kind.__name__
-                if kind is str or kind is bool or kind is float or kind is int
-                else "unresolved"
-            )
+            try:
+                field = next(_fields(inspect.Signature([p]), entry.defaults, {}))
+            except (ValueError, TypeError):
+                label = "unresolved"
+            else:
+                _, kind, choices, _, _, nullable, _ = field
+                label = "choices" if kind == "str" and choices else kind
+                if nullable:
+                    label = f"optional[{label}]"
             default = entry.defaults.get(p.name, p.default)
             state = "required" if default is p.empty else "default (hidden)"
             if type(default) in (int, float, bool) and not _sensitive(p.name):

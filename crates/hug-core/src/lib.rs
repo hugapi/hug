@@ -199,7 +199,13 @@ impl Plan {
                 {
                     Ok(false.into())
                 }
-                None if field.default.is_some() => continue,
+                // A disabled placeholder is absent from browser submissions.
+                // Only the explicit form marker may select null.
+                None if field.default.is_some()
+                    && !(source == Source::Form && field.default == Some(Value::Null)) =>
+                {
+                    continue
+                }
                 None => Err(FieldError {
                     field: name.clone(),
                     code: "required",
@@ -266,7 +272,9 @@ impl Plan {
                     continue;
                 }
                 let (name, negated) = match option.strip_prefix("no_") {
-                    Some(name) if !self.fields.iter().any(|f| f.name == option) => (name, true),
+                    Some(name) if !self.fields.iter().any(|f| f.named() && f.name == option) => {
+                        (name, true)
+                    }
                     _ => (option.as_str(), false),
                 };
                 let f = self

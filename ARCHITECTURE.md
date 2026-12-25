@@ -100,3 +100,14 @@ success messages. The next matching render consumes one, and session
 maintenance removes messages older than one minute. A displayed result
 above 64 KiB is replaced with a confirmation. This bounds retained feedback,
 while the application must still bound the cost of generating results.
+
+### Worker protocol
+
+Before importing an application, the CLI, Python adapter and PyO3 extension
+must agree on both the release and the worker protocol. A partial reinstall
+can leave files from different builds of the same alpha. The CLI passes
+the protocol suffix on the version argument so older workers also reject
+a mismatched launcher. On breaking boundary changes update WORKER_TAG in
+hug-cli, _PROTOCOL in _worker.py and PROTOCOL in hug-python together. Keep
+the adapter's _VERSION in sync with Cargo for each release. Exercise
+tests/test_packaging.py against the installed wheel.

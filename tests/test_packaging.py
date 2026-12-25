@@ -18,11 +18,83 @@ class InstalledPackageTests(unittest.TestCase):
         self.hug = scripts / ("hug.exe" if os.name == "nt" else "hug")
 
     def test_native_and_python_version_agree(self):
+        from hug import _worker
+
         version = _native.version()
+        self.assertEqual(version, _worker._VERSION)
+        self.assertEqual(_native.PROTOCOL, _worker._PROTOCOL)
         self.assertEqual(
             importlib.metadata.version("hug"), version.replace("-alpha.", "a")
         )
         self.assertEqual(self.native("--version").strip(), f"hug {version}")
+
+    def test_incompatible_worker_stops_before_import(self):
+        version = _native.version()
+        tag = f"{version}+protocol.{_native.PROTOCOL}"
+        # Simulate a partial upgrade only inside a fresh interpreter. The
+        # installed files stay untouched, including in a shared environment.
+        for case, cli, reason in (
+            ("legacy-cli", version, "protocol missing"),
+            ("old-cli", version + "+protocol.0", "protocol 0"),
+            ("old-worker", tag, f"adapter {version} protocol 0"),
+            ("old-extension", tag, f"extension {version} protocol 0"),
+            ("legacy-extension", tag, f"extension {version} protocol missing"),
+            ("wrong-version", tag, "extension 2.0"),
+            ("missing", tag, "extension unavailable"),
+        ):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as project:
+                script = Path(project, "app.py")
+                script.write_text(
+                    'from pathlib import Path\nPath("imported").touch()\n'
+                    "def quote(): return 1\n",
+                    encoding="utf-8",
+                )
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-B",
+                        "-c",
+                        """
+import sys
+case = sys.argv.pop(1)
+if case == "missing":
+    sys.modules["hug._native"] = None
+from hug import _worker
+if case == "old-worker":
+    _worker._PROTOCOL = "0"
+elif case == "old-extension":
+    _worker._native.PROTOCOL = "0"
+elif case == "legacy-extension":
+    del _worker._native.PROTOCOL
+elif case == "wrong-version":
+    _worker._native.version = lambda: "2.0"
+sys.exit(_worker.main())
+""",
+                        case,
+                        cli,
+                        "run",
+                        script,
+                        "quote",
+                    ],
+                    cwd=project,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                self.assertFalse(Path(project, "imported").exists())
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertFalse(result.stdout)
+                for expected in (
+                    version,
+                    reason,
+                    sys.executable,
+                    "pip install",
+                    "HUG_PYTHON",
+                ):
+                    self.assertIn(expected, result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
 
     def test_help_needs_no_interpreter(self):
         self.assertIn("usage", self.native("--help").lower())

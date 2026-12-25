@@ -374,3 +374,12 @@ All gates are open. No deferrals have been approved.
   tests/test_review_kit.py reproduce three paired changes, verify each
   seeded fault through HTTP and check controls. Participant observations,
   conventional comparisons and deployment timings remain unmeasured.
+
+### Worker and input consistency
+
+- M0/321. tests/test_packaging.py exercises matching installations and
+  mixed worker versions and protocols. Mismatch cases stop before import.
+- M2/305. Eleven tests in tests/test_nullable.py cover private inputs,
+  static quoted hints, runtime snapshots, negative flags shadowed by
+  positional names and unchecked empty dropdowns. Missing choices in
+  forms cannot silently select null.

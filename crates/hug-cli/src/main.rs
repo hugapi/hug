@@ -14,6 +14,9 @@ use std::{
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+// Keep the protocol in the version argument so older workers reject this
+// launcher even when both artifacts report the same release.
+const WORKER_TAG: &str = concat!(env!("CARGO_PKG_VERSION"), "+protocol.1");
 const HELP: &str = "Hug · turn a Python function into a tool
 
 Usage: hug <command> [options] <name | file.py:name | module.name>
@@ -350,7 +353,7 @@ fn command(
             env::current_exe().map_err(|e| e.to_string())?,
         );
     }
-    cmd.args(["-I", "-B", "-m", "hug._worker", VERSION, action])
+    cmd.args(["-I", "-B", "-m", "hug._worker", WORKER_TAG, action])
         .arg(path)
         .arg(name);
     if let Some(script) = metadata {
