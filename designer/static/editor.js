@@ -229,8 +229,12 @@ function redraw(rebuild) {
         if (attempt === layoutAttempt) notice();
         if (model.page) {
           const focus = document.activeElement.id;
+          // Rebuilding Layers removes its focused button. Check after the
+          // preview arrives so a user who moved elsewhere keeps focus.
+          const inLayers = $("tree").contains(document.activeElement);
           projectPage(result);
           outline();
+          if (inLayers) selectedRow()?.focus();
           if (rebuild) {
             inspector();
             if (focus?.startsWith("prop-")) $(focus)?.focus();
@@ -2898,6 +2902,16 @@ function project({ reviewRecovery = false } = {}) {
   updateRecovery(reviewRecovery);
   dialog("Choose a function or page", bar, summary, recovery, list);
   newActions(buttons);
+  async function openChoice(id) {
+    await open(id);
+    if (modal.open || target !== id) return;
+    const destination = model.source_only
+      ? $("empty").querySelector("button")
+      : model.repair
+        ? $("properties").querySelector("select,button")
+        : selectedRow();
+    destination?.focus();
+  }
   const render = () => {
     list.replaceChildren();
     let shown = 0;
@@ -2930,9 +2944,9 @@ function project({ reviewRecovery = false } = {}) {
               );
               buttons.append(
                 button("Keep editing", close, "secondary"),
-                button("Discard and open", () => open(i), "primary"),
+                button("Discard and open", () => openChoice(i), "primary"),
               );
-            } else open(i);
+            } else openChoice(i);
           },
           "target",
           surfaces.includes("page") ? "column" : "form",
