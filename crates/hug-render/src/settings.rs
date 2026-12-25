@@ -194,7 +194,7 @@ fn selected(data: Table, file: &str, name: &str, fields: &[String]) -> Result<Va
         .map_err(|_| format!("{location}: invalid presentation settings."))
 }
 
-fn printable(text: &str) -> bool {
+pub(crate) fn printable(text: &str) -> bool {
     // Debug escaping catches controls, separators, format and unassigned
     // characters, but also escapes printable combining marks in names.
     !text.trim().is_empty()

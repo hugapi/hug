@@ -1,6 +1,6 @@
 # Hug 3 delivery plan
 
-[Accepted HOPEs at 04c5137](https://github.com/hugapi/HOPE/tree/c4e2656c4eead57498eeb45c6279a0d5a858b627/all)
+[Accepted HOPEs at c4e2656](https://github.com/hugapi/HOPE/tree/c4e2656c4eead57498eeb45c6279a0d5a858b627/all)
 define the scope. [Implementation status](IMPLEMENTATION_STATUS.md) tracks evidence.
 The [engineering queue](BACKLOG.md) records parallel ownership and next work.
 The roadmap is an ordered set of gates. Advance independent work in parallel.

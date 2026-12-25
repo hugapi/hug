@@ -122,3 +122,13 @@ Both adding and removing null support require review. A change to the
 number of [worker lifespans](lifespan.md) also requires review. Older
 snapshots without this count are treated as zero. Equal counts cannot
 establish that setup and cleanup perform the same actions.
+
+## Review what visitors can discover
+
+Whole-application snapshots include the ordered labels and paths from
+[site navigation](site-authoring.md). A link can reveal a destination
+even when that destination requires sign-in. Adding, removing, renaming
+or reordering links triggers strict review. The report gives the old and
+new counts. Check the saved JSON or the Python diff for the exact links.
+Function-specific exports omit the menu. Compare two whole-app exports
+to review a menu change. Styling stays outside the snapshot.

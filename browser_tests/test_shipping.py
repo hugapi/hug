@@ -70,6 +70,50 @@ def ui_server(folder, *options):
 
 
 class ShippingBrowserTests(unittest.TestCase):
+    def test_repair_preserves_existing_text_without_scripts(self):
+        # A fragment can focus a field without a working caret in WebKit.
+        # Return through normal keyboard focus and collapse any selection
+        # before editing just the last character of the retained draft.
+        with shipping_server() as url, sync_playwright() as playwright:
+            browser = launch_browser(playwright)
+            try:
+                page = browser.new_page(java_script_enabled=False)
+                page.goto(url)
+                weight = page.get_by_label("Weight")
+                page.keyboard.press("Tab")
+                expect(weight).to_be_focused()
+                page.keyboard.press("Enter")
+                summary = page.locator("#hug-errors")
+                expect(summary).to_be_focused()
+                # A failed numeric submission switches to a text field.
+                page.keyboard.press("Tab")
+                page.keyboard.press("Tab")
+                expect(weight).to_be_focused()
+                page.keyboard.type("10x")
+                page.keyboard.press("Enter")
+                expect(summary).to_be_focused()
+                page.keyboard.press("Tab")
+                link = summary.get_by_role("link")
+                expect(link).to_be_focused()
+                page.keyboard.press("Enter")
+                expect(weight).to_be_focused()
+                expect(weight).to_have_value("10x")
+                page.keyboard.press("Shift+Tab")
+                expect(link).to_be_focused()
+                page.keyboard.press("Tab")
+                expect(weight).to_be_focused()
+                page.keyboard.press("ArrowRight")
+                page.keyboard.press("Backspace")
+                expect(weight).to_have_value("10")
+                page.keyboard.type(".5")
+                expect(weight).to_have_value("10.5")
+                page.keyboard.press("Enter")
+                expect(page.get_by_role("region", name="Result")).to_contain_text(
+                    "13.125"
+                )
+            finally:
+                browser.close()
+
     def test_keyboard_submission_and_recovery(self):
         with shipping_server() as url, sync_playwright() as playwright:
             browser = launch_browser(playwright)

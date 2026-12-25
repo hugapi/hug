@@ -31,9 +31,13 @@ impl Site {
         let mut paths = BTreeSet::new();
         let mut labels = BTreeSet::new();
         for (label, path) in &self.navigation {
-            if label.trim().is_empty()
-                || label.chars().any(char::is_control)
-                || !labels.insert(label.trim())
+            // HTML collapses ordinary spaces. Compare labels as displayed.
+            let words = label.split_whitespace().collect::<Vec<_>>();
+            if !crate::settings::printable(label)
+                || !label
+                    .chars()
+                    .any(|ch| !ch.is_whitespace() && ch.escape_debug().count() == 1)
+                || !labels.insert(words)
                 || !paths.insert(path)
             {
                 return Err("Use distinct, nonempty navigation labels and destinations.".into());

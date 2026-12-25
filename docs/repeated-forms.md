@@ -40,3 +40,15 @@ The generator rejects a name shared across modules or roles, such as
 using the same function as both a submit action and a table reader.
 Keys identify placements. Permission checks still belong in the
 [provider and action](providers.md).
+
+## Repeat a reader in a second group
+
+When a draft places the same reader twice, the generator gives both
+tables explicit keys such as `recent_posts_1` and `recent_posts_2`.
+Each table has its own cursor and success subscription. Copying a group
+can therefore show two views of the same rows. Check which form each
+view follows and review the extra reads, especially if polling is enabled.
+
+A [move](movement.md) keeps the assigned keys. Adding a second copy to a
+saved page where the first table has no key still requires an explicit
+edit to the original placement.

@@ -42,7 +42,7 @@ pub(crate) fn leading_comment(before: &str) -> bool {
         .is_some_and(|line| line.trim_start().starts_with('#'))
 }
 
-fn placement(node: &LayoutNode) -> ByteSpan {
+pub(crate) fn placement(node: &LayoutNode) -> ByteSpan {
     node.reference.unwrap_or(node.span)
 }
 
@@ -57,7 +57,11 @@ fn lines(source: &str, range: &Range<usize>) -> Option<Range<usize>> {
 
 // The selected child must begin at a genuine argument boundary. Parentheses
 // around a single child are outside its AST span and must never be stranded.
-fn argument(source: &str, parent: &LayoutNode, index: usize) -> Result<Range<usize>, String> {
+pub(crate) fn argument(
+    source: &str,
+    parent: &LayoutNode,
+    index: usize,
+) -> Result<Range<usize>, String> {
     let span = placement(&parent.children[index]);
     let args = parent.arguments.ok_or(POSITION)?;
     let left = if index == 0 {

@@ -128,6 +128,12 @@ class SiteSettingsTests(unittest.TestCase):
             ("navigation=[('Home', '/'), ('Archive', '/')]", "distinct"),
             ("navigation=[('Home', '/'), ('Home', '/archive')]", "distinct"),
             ("navigation=[('  ', '/')]", "navigation"),
+            (
+                "navigation=[('Public Report', '/'), ('Public  Report', '/archive')]",
+                "distinct",
+            ),
+            ("navigation=[('\u200b', '/')]", "navigation"),
+            ("navigation=[('Home\u202e', '/')]", "navigation"),
             ("navigation=['Home']", "navigation"),
             ("navigation=[('Home', 1)]", "navigation"),
             ("accent='#ffffff'", "darker"),

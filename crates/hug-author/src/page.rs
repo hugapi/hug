@@ -130,6 +130,7 @@ struct Draft<'a> {
     names: BTreeSet<String>,
     bindings: BTreeMap<String, (Target, Vec<String>)>,
     events: BTreeSet<String>,
+    readers: BTreeMap<(String, String), usize>,
     review: Vec<String>,
     budget: usize,
     source_budget: usize,
@@ -181,7 +182,7 @@ fn create(
         actor,
         format!("Entry point {path} registers {name} for GET and POST {route}."),
     )?;
-    let body = draft.component(root, 1)?;
+    let body = draft.layout(root, 1)?;
     for event in &draft.events {
         if !draft.bindings.contains_key(event) {
             return Err(format!("Select a form on this page for {event}.success."));
@@ -211,16 +212,10 @@ fn create(
         "{text}{newline}{newline}@hug.page({}{guard}){newline}def {name}({params}):{newline}{page}",
         quoted(route)
     );
-    fn known(node: &LayoutNode) -> bool {
-        node.kind != "opaque" && node.children.iter().all(known)
-    }
     let pages = project(files, path, &text, name, actor)?;
-    if !pages
-        .iter()
-        .any(|p| p.name == name && p.route.as_deref() == Some(route) && known(&p.root))
-    {
-        return Err("Cannot verify the new layout against its sources. Review public targets, field names and bindings.".into());
-    }
+    let created = pages.iter().find(|p|p.name == name && p.route.as_deref() == Some(route))
+        .ok_or("Cannot verify the new layout against its sources. Review public targets, field names and bindings.")?;
+    crate::connect::check_controls(&created.root)?;
     let mut updated = routes::inspect(path, &text)?;
     let added = updated.pop().ok_or("Missing new registration.")?;
     if (actor.is_some() && added.provider_declared != Some(true))
@@ -233,6 +228,9 @@ fn create(
         })
     {
         return Err("The proposed page would change existing registrations.".into());
+    }
+    if let Some(source) = current {
+        crate::site::validate_edit(files, path, source, &text)?;
     }
     Ok(Proposal {
         files: BTreeMap::from([(path.into(), text)]),
@@ -286,7 +284,7 @@ fn names(values: &[String]) -> String {
     )
 }
 
-mod insert;
+pub(crate) mod insert;
 pub use insert::insert_component;
 
 impl<'a> Draft<'a> {
@@ -304,6 +302,7 @@ impl<'a> Draft<'a> {
             names: BTreeSet::from(["hug".into(), name.into()]),
             bindings: BTreeMap::new(),
             events: BTreeSet::new(),
+            readers:BTreeMap::new(),
             budget: 512,
             source_budget: 16 * 1024 * 1024,
             review: vec![
@@ -401,6 +400,35 @@ impl<'a> Draft<'a> {
         Ok(())
     }
 
+    // Count exact reader identities before writing the first table. Single
+    // placements keep their default key. Never rewrite generated source to
+    // add keys after the fact, since it can contain arbitrary display text.
+    fn layout(&mut self, root: &Component, depth: usize) -> Result<String, String> {
+        let mut pending = vec![root];
+        let mut remaining = self.budget;
+        while let Some(node) = pending.pop() {
+            remaining -= 1;
+            match node {
+                Component::Column { children } | Component::Row { children } => {
+                    if children.len() > remaining - pending.len() {
+                        return Err("Use a smaller or shallower layout.".into());
+                    }
+                    pending.extend(children);
+                }
+                Component::Table { target, .. } => {
+                    *self
+                        .readers
+                        .entry((target.path.clone(), target.name.clone()))
+                        .or_default() += 1;
+                }
+                _ => {}
+            }
+        }
+        self.readers.retain(|_, count| *count > 1);
+        self.readers.values_mut().for_each(|n| *n = 0);
+        self.component(root, depth)
+    }
+
     fn component(&mut self, node: &Component, depth: usize) -> Result<String, String> {
         if depth > 32 || self.budget == 0 {
             return Err("Use a smaller or shallower layout.".into());
@@ -481,7 +509,16 @@ impl<'a> Draft<'a> {
                 refresh_on,
                 refresh_every,
             } => {
-                self.select(target, Role::Table(self.guarded))?;
+                let ordinal = self
+                    .readers
+                    .get_mut(&(target.path.clone(), target.name.clone()))
+                    .map(|count| {
+                        *count += 1;
+                        *count
+                    });
+                if ordinal.is_none_or(|n| n == 1) {
+                    self.select(target, Role::Table(self.guarded))?;
+                }
                 if columns.is_empty()
                     || columns.iter().any(|c| !identifier(c))
                     || columns.iter().collect::<BTreeSet<_>>().len() != columns.len()
@@ -498,6 +535,11 @@ impl<'a> Draft<'a> {
                     format!("columns={}", names(columns)),
                     format!("page_size={page_size}"),
                 ];
+                if let Some(n) = ordinal {
+                    let key = format!("{}_{n}", target.name);
+                    args.insert(1, format!("key={}", quoted(&key)));
+                    self.review.push(format!("Table {key} reads {} independently with its own pagination and refresh settings.",target.name));
+                }
                 if let Some(event) = refresh_on {
                     if !identifier(event) {
                         return Err("Use a form name to connect a successful submission.".into());

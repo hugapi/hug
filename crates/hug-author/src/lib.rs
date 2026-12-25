@@ -1,10 +1,12 @@
 //! Deterministic proposals and Python source. No installation, imports or file writes.
 #![forbid(unsafe_code)]
 
+mod move_component;
 pub mod routes;
+pub use move_component::move_component;
 mod site;
 pub use hug_render::Site;
-pub use site::{inspect_site, set_site};
+pub use site::{existing_site, inspect_site, set_site};
 pub mod stubs;
 pub mod suggest;
 

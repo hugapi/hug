@@ -396,6 +396,25 @@ impl Binding {
     }
 }
 
+fn navigation(snapshot: &Value, bindings: &Bindings) -> Result<Vec<(String, String)>, String> {
+    let Some(value) = snapshot.get("navigation") else {
+        return Ok(Vec::new());
+    };
+    let site = hug_render::Site {
+        navigation: serde_json::from_value(value.clone()).map_err(|_| INVALID)?,
+        ..Default::default()
+    };
+    site.validate().map_err(|_| INVALID)?;
+    if site
+        .navigation
+        .iter()
+        .any(|(_, path)| !bindings.contains_key(&("page".into(), path.clone())))
+    {
+        return Err(INVALID.into());
+    }
+    Ok(site.navigation)
+}
+
 pub(super) fn compare(
     before: &Value,
     after: &Value,
@@ -405,6 +424,16 @@ pub(super) fn compare(
     let (old, old_lifespans) = parse(before)?;
     let (new, new_lifespans) = parse(after)?;
     let mut report = Report::default();
+    let previous = navigation(before, &old)?;
+    let current = navigation(after, &new)?;
+    if previous != current {
+        let message = format!(
+            "navigation changed ({} to {} links), review visible labels, order and destinations",
+            previous.len(),
+            current.len()
+        );
+        report.add("navigation", None, &message, true);
+    }
     if old_lifespans != new_lifespans {
         let message = format!(
             "lifespan count changed from {old_lifespans} to {new_lifespans}, review startup and cleanup"

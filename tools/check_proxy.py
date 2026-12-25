@@ -217,6 +217,69 @@ def load(request, path):
     return cookie.split(";")[0], token
 
 
+def run_site_trial():
+    with tempfile.TemporaryDirectory(dir=ROOT) as folder:
+        root = Path(folder)
+        uds = root / "web.sock"
+        (root / "library.py").write_text("""import hug
+from pathlib import Path
+
+@hug.get("/rows")
+def rows(*, _actor):
+    with Path("reads").open("a") as file:
+        print(_actor, file=file)
+    return [{"note": "Trial notebook for " + _actor}]
+""")
+        (root / "app.py").write_text("""import hug
+from library import rows
+
+hug.site(navigation=[("Home", "/"), ("Archive", "/archive")],
+         accent="#245c90", font="serif-headings", spacing="spacious")
+
+def identify(request):
+    if request.authorization != "Trial Ada":
+        raise PermissionError
+    return "Ada"
+
+@hug.page("/")
+def home():
+    return hug.heading("Notes")
+
+@hug.page("/archive", provide={"_actor": identify})
+def archive(*, _actor):
+    return hug.table(rows, columns=["note"])
+""")
+        reads = root / "reads"
+        with proxy(root, uds) as (origin, request), worker(root, origin, uds):
+            # The proxy grants entry to the trial. The app still checks identity.
+            status, _, denied = request("/archive")
+            assert status == 403 and "Trial notebook" not in denied
+            status, _, home = request()
+            assert status == 200 and "#245c90" in home and "Trial notebook" not in home
+            links = re.findall(r'<a href="([^"]+)"[^>]*>([^<]+)</a>', home)
+            assert links == [("/", "Home"), ("/archive", "Archive")]
+            destination = links[1][0]
+            status, _, denied = request(destination, Referer=origin + "/")
+            assert status == 403 and "Trial notebook" not in denied
+            status, _, missing = request("/rows", Authorization="Trial Ada")
+            assert status == 404 and "Trial notebook" not in missing
+            assert not reads.exists()
+            status, headers, archive = request(destination, Authorization="Trial Ada")
+            assert status == 200 and "Trial notebook for Ada" in archive
+            assert "#245c90" in archive and "no-store" in headers["Cache-Control"]
+            cookie = headers["Set-Cookie"].split(";")[0]
+            status, _, denied = request(destination, Cookie=cookie)
+            assert status == 403 and "Trial notebook" not in denied
+            status, _, denied = request(
+                destination, Cookie=cookie, **{"X-Hug-Table": "rows"}
+            )
+            assert status == 403 and "Trial notebook" not in denied
+            assert reads.read_text().splitlines() == ["Ada"]
+            print(
+                "Site HTTPS themed links, guarded reads, imported route 404", flush=True
+            )
+
+
 def run_trial(name):
     with tempfile.TemporaryDirectory(dir=ROOT) as folder:
         root = Path(folder)
@@ -307,3 +370,4 @@ if __name__ == "__main__":
     os.umask(0o077)
     for example in ["timer", "board"]:
         run_trial(example)
+    run_site_trial()

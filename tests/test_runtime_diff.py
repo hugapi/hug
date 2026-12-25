@@ -439,3 +439,32 @@ def lookup(parcel: Parcel, key: int = 314159, public_key: int = 271828, count: i
             self.assertIn("42", view)
             for number in ["161803", "314159", "271828"]:
                 self.assertNotIn(number, view)
+
+    def test_navigation_requires_review_even_when_registrations_are_unchanged(self):
+        app = (
+            APP
+            + """
+@hug.page("/")
+def home():
+    Path("called").touch()
+    return hug.heading("Home")
+
+@hug.page("/logs")
+def logs():
+    return hug.text("Earlier notes")
+"""
+        )
+        original = self.export(app)
+        links = [["Home", "/"], ["private-marker", "/logs"]]
+        menu = self.export(app + f"\nhug.site(navigation={links!r})")
+        self.assertEqual(menu["navigation"], links)
+        for before, after in [
+            (original, menu),
+            (menu, original),
+            (menu, menu | {"navigation": links[::-1]}),
+            (menu, menu | {"navigation": [links[0], ["Journal", "/logs"]]}),
+        ]:
+            changes = self.compare(before, after, status=1)["changes"]
+            self.assertIn("navigation", [c["kind"] for c in changes])
+        for invalid in [None, "bad", [["x", "/users"]], links * 2, [["x", "//other"]]]:
+            self.compare(menu, menu | {"navigation": invalid}, status=2)

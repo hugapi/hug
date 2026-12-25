@@ -770,3 +770,26 @@ settings in runtime checks and JSON inspection. The tutorial served
 both pages with the expected active link. Chromium exercised keyboard
 navigation at 320 pixels with and without scripting. Manual assistive
 technology testing and the integrated designer workflow remain open.
+
+### Repeated readers, navigation review and local HTTPS
+
+The generator assigns keys to repeated tables in new layouts. Three
+installed checks verified independent cursors, success refreshes and
+account revocation. [Movement](docs/movement.md) preserves provider,
+key and event bindings across sibling groups. The nine movement cases
+include the guarded board. Reordering across namespaces is refused.
+
+Full runtime exports now include explicit menu labels and paths.
+Strict diff reports changes without printing label text. Function-only
+exports omit the menu. The local [Caddy trial](docs/proxy.md) verified
+that a link to a guarded page did not grant access to its rows. A
+session cookie alone also failed to authorize a fragment refresh.
+
+The protocol 13 browser run executed 34 cases per engine. Chromium and
+Firefox each skipped the WebKit-only probe. WebKit reproduced the known
+[fragment caret issue](research/webkit-fragments.md). The separate
+keyboard recovery test preserved the draft on all three engines.
+Linux local wheel upgrades from protocol 6 to 13 passed on CPython
+3.11.15, 3.12.16, 3.13.18, 3.14.10 and 3.15.2. Hosted Windows on
+c94d690d reported a denied test file replacement. The fixture now
+retries transient Windows denials for up to 300 ms of added delay.

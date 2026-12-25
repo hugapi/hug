@@ -75,7 +75,7 @@ fn insert(
             .extend(node.binding.iter().chain(&node.target).cloned());
         stack.extend(&node.children);
     }
-    let value = draft.component(component, parent.len() + 2)?;
+    let value = draft.layout(component, parent.len() + 2)?;
     for event in &draft.events {
         if !existing.contains(event.as_str()) && !draft.bindings.contains_key(event) {
             return Err("Choose a named form on this page for the success link.".into());
@@ -162,7 +162,7 @@ fn insert(
 
 // Anchor at the reference inside the group, never the defining assignment.
 // Keep a trailing annotation with the child it describes.
-fn placement(
+pub(crate) fn placement(
     source: &str,
     anchor: hug_source::ByteSpan,
     append: bool,

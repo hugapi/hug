@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | HOPE 313 and 325 | Shared site tokens and previews, browser matrix and release checks |
-| Source | Project overlay | Diagnose inherited socket latency and verify corrected SQLite pairs |
-| Forms | Authored routes | Site inspection, proposals and safe route changes |
-| Packaging | Runtime integration | Site navigation, keyboard use and installed worker validation |
+| Lead | HOPE 313 and 325 | Repeated controls, source review, corrected benchmark and CI |
+| Source | Project overlay | Static diagnostics for component keys and namespace collisions |
+| Forms | Authored routes | Explicit placement keys and preservation of events and access |
+| Packaging | Runtime integration | Installed generated application and editor checks on CI |
 | GuiBuilder team | Separate designer branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
 
 ## Ready to assign

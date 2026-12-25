@@ -27,7 +27,17 @@ the trial credential. The board rejected a wrong origin and a bad form
 token. An invalid email left storage untouched. A valid submission
 redirected to the board and showed the escaped message to a second client
 without the email. After a restart the message remained and the old form was rejected.
-All three workers exited cleanly on SIGTERM. Temporary files including
+
+The [themed site](site-authoring.md) trial shows Home and Archive to
+everyone admitted by the proxy. **A menu link reveals its label and path.**
+The app checks access separately. Both a direct request to `/archive`
+and a request following the link returned 403 without a trial identity.
+Only the authorized request read the fictional notebook. Reusing its
+session cookie without that identity failed for both the page and a table
+refresh. Importing the table reader from a sibling module left that
+module's own `/rows` route unregistered (404).
+
+All four workers exited cleanly on SIGTERM. Temporary files including
 the key and database are removed when the check exits normally.
 
 ## How to connect a test worker

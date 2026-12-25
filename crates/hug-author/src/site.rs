@@ -115,18 +115,44 @@ impl<'a> Visitor<'a> for Review {
     }
 }
 
-/// A route edit must not strand a link or remove the only page using a site.
+/// A route edit must neither activate a stale link nor strand an existing one.
 /// Avoid applying site-specific source restrictions to unrelated applications.
-pub(crate) fn validate_existing(files: &Workspace, path: &str, text: &str) -> Result<(), String> {
-    let parsed = ruff_python_parser::parse_module(text)
-        .map_err(|_| "Review the proposed application syntax.")?;
-    let mut review = Review::default();
-    // No authorized call offset yet, so any site reference sets unknown.
-    review.visit_body(&parsed.syntax().body);
-    if review.unknown {
-        inspect(files, path, text)?;
+pub(crate) fn validate_edit(
+    files: &Workspace,
+    path: &str,
+    before: &str,
+    after: &str,
+) -> Result<(), String> {
+    if let Some(original) = existing_in(files, path, before)? {
+        if inspect(files, path, after)?.site.as_ref() != Some(&original) {
+            return Err("Review site settings separately from route changes.".into());
+        }
     }
     Ok(())
+}
+
+/// Read settings for display without imposing authoring restrictions on
+/// applications that have no site declaration. Never guess on dynamic calls.
+pub fn existing_site(files: &Workspace, path: &str) -> Result<Option<Site>, String> {
+    let text = files
+        .get(path)
+        .ok_or("Supply the current application source.")?;
+    if text.len() > 16 * 1024 * 1024 {
+        return Err("Keep the application source within 16 MiB.".into());
+    }
+    existing_in(files, path, text)
+}
+
+fn existing_in(files: &Workspace, path: &str, text: &str) -> Result<Option<Site>, String> {
+    let parsed =
+        ruff_python_parser::parse_module(text).map_err(|_| "Review the application syntax.")?;
+    let mut review = Review::default();
+    review.visit_body(&parsed.syntax().body);
+    if !review.unknown {
+        return Ok(None);
+    }
+    source(files, path)?;
+    Ok(inspect(files, path, text)?.site)
 }
 
 struct Inspection {
@@ -135,9 +161,20 @@ struct Inspection {
     edit: Option<Range<usize>>,
     pages: Vec<PageLayout>,
     guarded: BTreeSet<String>,
+    missing_link: bool,
 }
 
 fn inspect(files: &Workspace, path: &str, source: &str) -> Result<Inspection, String> {
+    let current = read_for_repair(files, path, source)?;
+    if current.missing_link {
+        return Err("Review hug.site navigation. Remove or replace missing destinations before changing routes.".into());
+    }
+    Ok(current)
+}
+
+// Only an explicit replacement of the entire declaration may start with a
+// missing destination. Keep every other validation, including ambiguous routes.
+fn read_for_repair(files: &Workspace, path: &str, source: &str) -> Result<Inspection, String> {
     check_lines(source)?;
     let parsed =
         ruff_python_parser::parse_module(source).map_err(|_| "Check the site's Python syntax.")?;
@@ -206,6 +243,7 @@ fn inspect(files: &Workspace, path: &str, source: &str) -> Result<Inspection, St
     let claims = routes::inspect(path, source)?;
     let pages = pages_in_workspace(Path::new(path), source, files)?;
     let mut guarded = BTreeSet::new();
+    let mut missing_link = false;
     if let Some(site) = &site {
         let assets: Vec<_> = claims.iter().filter(|r| r.asset_prefix).cloned().collect();
         let mut destinations = BTreeMap::new();
@@ -228,7 +266,10 @@ fn inspect(files: &Workspace, path: &str, source: &str) -> Result<Inspection, St
             let mut matches = claims.iter().filter(|r| r.path == *link);
             let invalid =
                 "Review hug.site navigation. Remove links before moving their destinations and link only to unambiguous literal composed pages.";
-            let route = matches.next().ok_or(invalid)?;
+            let Some(route) = matches.next() else {
+                missing_link = true;
+                continue;
+            };
             let protected = destinations.get(&route.name).ok_or(invalid)?;
             if matches.next().is_some()
                 || !pages
@@ -247,6 +288,7 @@ fn inspect(files: &Workspace, path: &str, source: &str) -> Result<Inspection, St
         edit,
         pages,
         guarded,
+        missing_link,
     })
 }
 
@@ -312,7 +354,7 @@ pub fn set_site(
 
 fn change(files: &Workspace, path: &str, site: Option<&Site>) -> Result<Proposal, String> {
     let source = source(files, path)?;
-    let before = inspect(files, path, source)?;
+    let before = read_for_repair(files, path, source)?;
     if before.site.as_ref() == site {
         return Err("The site settings already match.".into());
     }
@@ -342,6 +384,9 @@ fn change(files: &Workspace, path: &str, site: Option<&Site>) -> Result<Proposal
     let mut review = vec![
         "Review navigation labels, destinations and styling on every composed page. No permissions change.".into(),
     ];
+    if before.missing_link {
+        review.push("The original navigation had missing destinations. Review the complete replacement against the intended menu.".into());
+    }
     for link in after.guarded {
         review.push(format!("The link to {link} is visible to all visitors. The destination still checks its request provider."));
     }
