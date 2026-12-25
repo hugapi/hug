@@ -9,7 +9,7 @@ use axum::{
     Router,
 };
 use hug_core::{Inputs, Source};
-use hug_render::{form, FormState};
+use hug_render::{expired, form_at, FormState};
 use pyo3::{types::PyAnyMethods, Python};
 use std::{
     collections::BTreeMap,
@@ -26,6 +26,7 @@ type Shared = Arc<Site>;
 struct Site {
     app: App,
     host: String,
+    path: String,
     cookie: String,
     sessions: Mutex<BTreeMap<String, (Instant, String)>>,
     capacity: Arc<Semaphore>,
@@ -99,7 +100,7 @@ async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response
     };
     let token = sessions[&id].1.clone();
     drop(sessions);
-    let html = form(
+    let html = form_at(
         &site.app.plan,
         &FormState {
             token: &token,
@@ -107,6 +108,7 @@ async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response
             errors: &Fields::new(),
             result: None,
         },
+        &site.path,
     );
     Ok((
         [(
@@ -148,7 +150,7 @@ async fn submit(
             start.elapsed() < LIFETIME && bool::from(expected.as_bytes().ct_eq(token.as_bytes()))
         });
     if !valid {
-        return Ok((StatusCode::FORBIDDEN,Html(r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Form expired</title><main><h1>Form expired or invalid</h1><p>Nothing was submitted. <a href="/">Open a fresh form</a> to continue.</p></main></html>"#)).into_response());
+        return Ok((StatusCode::FORBIDDEN, Html(expired(&site.path))).into_response());
     }
     let inputs: Inputs = values
         .iter()
@@ -185,7 +187,7 @@ async fn submit(
             }
         },
     };
-    let html = form(
+    let html = form_at(
         &site.app.plan,
         &FormState {
             token: &token,
@@ -193,6 +195,7 @@ async fn submit(
             errors: &errors,
             result: result.as_deref(),
         },
+        &site.path,
     );
     Ok((status, Html(html)).into_response())
 }
@@ -218,6 +221,15 @@ async fn invoke(site: &Shared, args: Inputs) -> Result<serde_json::Value, Status
 }
 
 pub fn serve(app: App, api: bool, open: bool) -> io::Result<()> {
+    let (kind, path) = if api {
+        ("post", format!("/{}", app.plan.name.replace('_', "-")))
+    } else {
+        ("ui", "/".into())
+    };
+    listen(vec![(kind.into(), path, app)], api, open)
+}
+
+pub fn listen(routes: Vec<(String, String, App)>, api: bool, open: bool) -> io::Result<()> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
@@ -225,26 +237,44 @@ pub fn serve(app: App, api: bool, open: bool) -> io::Result<()> {
             let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
             let host = listener.local_addr()?.to_string();
             let url = format!("http://{host}/");
-            let site = Arc::new(Site {
-                app,
-                cookie: format!("hug_session_{}=", listener.local_addr()?.port()),
-                host,
-                sessions: Mutex::new(BTreeMap::new()),
-                capacity: Arc::new(Semaphore::new(16)),
-            });
-            let router = if api {
-                let path = format!("/{}", site.app.plan.name.replace('_', "-"));
-                let schema = axum::Json(super::api::schema(&site.app.plan, &path));
-                eprintln!("POST {path} · GET /openapi.json");
-                Router::new()
-                    .route(&path, axum::routing::post(operation))
-                    .route("/openapi.json", get(move || async move { schema }))
-            } else {
-                Router::new().route("/", get(show).post(submit))
+            let mut router = Router::new();
+            let capacity = Arc::new(Semaphore::new(16));
+            for (index, (kind, path, app)) in routes.into_iter().enumerate() {
+                let site = Arc::new(Site {
+                    app,
+                    cookie: format!("hug_session_{}_{index}=", listener.local_addr()?.port()),
+                    host: host.clone(),
+                    path: path.clone(),
+                    sessions: Mutex::new(BTreeMap::new()),
+                    capacity: capacity.clone(),
+                });
+                let (methods, endpoint) = match kind.as_str() {
+                    "ui" => ("GET POST", get(show).post(submit)),
+                    "post" => ("POST", axum::routing::post(operation)),
+                    "get" => (
+                        "GET",
+                        get(query).head(|| async { StatusCode::METHOD_NOT_ALLOWED }),
+                    ),
+                    _ => return Err(io::Error::other("Unrecognized binding")),
+                };
+                eprintln!("{methods} {path}");
+                router = router.route(
+                    &path,
+                    endpoint
+                        .layer(middleware::from_fn_with_state(site.clone(), protect))
+                        .with_state(site.clone()),
+                );
+                if api {
+                    let schema = axum::Json(super::api::schema(&site.app.plan, &path));
+                    eprintln!("GET /openapi.json");
+                    router = router.route(
+                        "/openapi.json",
+                        get(move || async move { schema })
+                            .layer(middleware::from_fn_with_state(site, protect)),
+                    );
+                }
             }
-            .layer(DefaultBodyLimit::max(BODY_LIMIT))
-            .layer(middleware::from_fn_with_state(site.clone(), protect))
-            .with_state(site);
+            let router = router.layer(DefaultBodyLimit::max(BODY_LIMIT));
             println!("{url}");
             io::stdout().flush()?;
             if open {
@@ -288,7 +318,31 @@ async fn operation(
         )
             .into_response());
     };
-    match site.app.plan.bind(&input, Source::Json) {
+    json_response(site, input, Source::Json).await
+}
+
+async fn query(
+    State(site): State<Shared>,
+    axum::extract::RawQuery(raw): axum::extract::RawQuery,
+) -> Result<Response, StatusCode> {
+    let mut input = Inputs::new();
+    for (name, value) in form_urlencoded::parse(raw.as_deref().unwrap_or_default().as_bytes()) {
+        if input
+            .insert(name.into_owned(), value.into_owned().into())
+            .is_some()
+        {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+    }
+    json_response(site, input, Source::Query).await
+}
+
+async fn json_response(
+    site: Shared,
+    input: Inputs,
+    source: Source,
+) -> Result<Response, StatusCode> {
+    match site.app.plan.bind(&input, source) {
         Ok(args) => Ok(axum::Json(invoke(&site, args).await?).into_response()),
         Err(errors) => Ok((
             StatusCode::BAD_REQUEST,

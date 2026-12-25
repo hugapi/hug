@@ -1,5 +1,6 @@
 use crate::{source, StaticField, Symbol};
-use ruff_python_ast::{Expr, Parameter, Stmt, StmtFunctionDef};
+use ruff_python_ast::{Expr, ModModule, Parameter, Stmt, StmtFunctionDef};
+use ruff_python_parser::Parsed;
 use ruff_text_size::Ranged;
 use std::path::Path;
 
@@ -9,17 +10,31 @@ mod script;
 pub use checks::{check, Diagnostic, Span};
 pub use script::ScriptMetadata;
 
-pub(super) fn module(path: &Path, local: bool) -> Result<Vec<Symbol>, String> {
-    let text = source::read(path)?;
-    let parsed = ruff_python_parser::parse_module(&text).map_err(|error| {
+fn parse_source(
+    path: &Path,
+    text: &str,
+) -> Result<(Parsed<ModModule>, Option<ScriptMetadata>), String> {
+    let parsed = ruff_python_parser::parse_module(text).map_err(|error| {
         let line = 1 + newlines(&text[..error.location.start().to_usize()]);
         format!("{}:{line}: {}", path.display(), error.error)
     })?;
-    let body = &parsed.syntax().body;
-    let script = script::read(&text, parsed.tokens()).map_err(|issue| {
+    let script = script::read(text, parsed.tokens()).map_err(|issue| {
         let line = 1 + newlines(&text[..issue.range.start().to_usize()]);
         format!("{}:{line}: {}", path.display(), issue.reason)
     })?;
+    Ok((parsed, script))
+}
+
+/// Validate a selected script even when it only registers imported handlers.
+pub fn script_metadata(file: &Path) -> Result<Option<ScriptMetadata>, String> {
+    let text = source::read(file)?;
+    parse_source(file, &text).map(|(_, script)| script)
+}
+
+pub(super) fn module(path: &Path, local: bool) -> Result<Vec<Symbol>, String> {
+    let text = source::read(path)?;
+    let (parsed, script) = parse_source(path, &text)?;
+    let body = &parsed.syntax().body;
     let exports =
         exports::read(body).map_err(|err| format!("{}: {}", path.display(), err.reason))?;
     // A file picker must never offer two different line numbers that would
@@ -56,6 +71,12 @@ pub(super) fn module(path: &Path, local: bool) -> Result<Vec<Symbol>, String> {
             name: name.to_owned(),
             doc: summary(&function.body).to_owned(),
             signature,
+            evidence: "source",
+            public: exports.includes(name),
+            return_type: function
+                .returns
+                .as_deref()
+                .map(|r| annotation(r).unwrap_or_else(|| "?".into())),
             is_async: function.is_async,
             fields,
             warnings,
@@ -88,16 +109,28 @@ fn signature(function: &StmtFunctionDef) -> (String, Vec<StaticField>) {
     let mut parts = vec![];
     let mut fields = vec![];
     for arg in &parameters.posonlyargs {
-        parameter(&arg.parameter, arg.default(), "", &mut parts, &mut fields);
+        parameter(
+            &arg.parameter,
+            arg.default(),
+            "positional_only",
+            &mut parts,
+            &mut fields,
+        );
     }
     if !parts.is_empty() {
         parts.push("/".into());
     }
     for arg in &parameters.args {
-        parameter(&arg.parameter, arg.default(), "", &mut parts, &mut fields);
+        parameter(
+            &arg.parameter,
+            arg.default(),
+            "positional_or_keyword",
+            &mut parts,
+            &mut fields,
+        );
     }
     if let Some(arg) = &parameters.vararg {
-        parameter(arg, None, "*", &mut parts, &mut fields);
+        parameter(arg, None, "var_positional", &mut parts, &mut fields);
     }
     if !parameters
         .vararg
@@ -111,10 +144,16 @@ fn signature(function: &StmtFunctionDef) -> (String, Vec<StaticField>) {
         parts.push("*".into());
     }
     for arg in &parameters.kwonlyargs {
-        parameter(&arg.parameter, arg.default(), "", &mut parts, &mut fields);
+        parameter(
+            &arg.parameter,
+            arg.default(),
+            "keyword_only",
+            &mut parts,
+            &mut fields,
+        );
     }
     if let Some(arg) = &parameters.kwarg {
-        parameter(arg, None, "**", &mut parts, &mut fields);
+        parameter(arg, None, "var_keyword", &mut parts, &mut fields);
     }
     let mut signature = format!("({})", parts.join(", "));
     if let Some(result) = &function.returns {
@@ -127,7 +166,7 @@ fn signature(function: &StmtFunctionDef) -> (String, Vec<StaticField>) {
 fn parameter(
     arg: &Parameter,
     default: Option<&Expr>,
-    prefix: &str,
+    binding: &'static str,
     parts: &mut Vec<String>,
     fields: &mut Vec<StaticField>,
 ) {
@@ -163,18 +202,29 @@ fn parameter(
             annotation(expr)
         }
     });
+    let choices = if redact {
+        vec![]
+    } else {
+        arg.annotation()
+            .and_then(literal_choices)
+            .unwrap_or_default()
+    };
+    let prefix = match binding {
+        "var_positional" => "*",
+        "var_keyword" => "**",
+        _ => "",
+    };
     let mut display = format!("{prefix}{name}");
     if arg.annotation.is_some() {
         display.push_str(": ");
         display.push_str(hint.as_deref().unwrap_or("?"));
     }
-    if let Some(default) = default {
+    let safe_default = default
+        .filter(|_| !redact)
+        .and_then(|expr| default_display(expr, &choices));
+    if default.is_some() {
         display.push_str(" = ");
-        if redact {
-            display.push_str("...");
-        } else {
-            display.push_str(&default_display(default));
-        }
+        display.push_str(safe_default.as_deref().unwrap_or("..."));
     }
     parts.push(display);
 
@@ -213,6 +263,9 @@ fn parameter(
     fields.push(StaticField {
         name: name.into(),
         annotation: kind,
+        binding,
+        choices,
+        default: safe_default,
         required,
         reason,
         control,
@@ -228,33 +281,41 @@ fn annotation(expr: &Expr) -> Option<String> {
         {
             Some(lit.value.to_string())
         }
-        Expr::Subscript(sub) if matches!(sub.value.as_ref(), Expr::Name(n) if n.id == "Literal") => {
-            let elts = match sub.slice.as_ref() {
-                Expr::Tuple(tuple) => tuple.elts.as_slice(),
-                single => std::slice::from_ref(single),
-            };
-            let values = elts
-                .iter()
-                .map(|e| match e {
-                    Expr::StringLiteral(lit) => Some(format!("{:?}", lit.value.to_str())),
-                    _ => None,
-                })
-                .collect::<Option<Vec<_>>>()?;
-            Some(format!("Literal[{}]", values.join(", ")))
-        }
-        _ => None,
+        _ => literal_choices(expr).map(|values| format!("Literal{values:?}")),
     }
 }
 
-fn default_display(expr: &Expr) -> String {
-    match expr {
+fn literal_choices(expr: &Expr) -> Option<Vec<String>> {
+    let Expr::Subscript(sub) = expr else {
+        return None;
+    };
+    if !matches!(sub.value.as_ref(), Expr::Name(n) if n.id == "Literal") {
+        return None;
+    }
+    let elts = match sub.slice.as_ref() {
+        Expr::Tuple(tuple) => tuple.elts.as_slice(),
+        single => std::slice::from_ref(single),
+    };
+    elts.iter()
+        .map(|e| match e {
+            Expr::StringLiteral(lit) => Some(lit.value.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn default_display(expr: &Expr, choices: &[String]) -> Option<String> {
+    Some(match expr {
         Expr::BooleanLiteral(b) => if b.value { "True" } else { "False" }.into(),
         Expr::NoneLiteral(_) => "None".into(),
         Expr::NumberLiteral(n) => match &n.value {
             ruff_python_ast::Number::Int(i) => i.to_string(),
             ruff_python_ast::Number::Float(f) if f.is_finite() => format!("{f:?}"),
-            _ => "...".into(),
+            _ => return None,
         },
-        _ => "...".into(),
-    }
+        Expr::StringLiteral(lit) if choices.iter().any(|s| s == lit.value.to_str()) => {
+            format!("{:?}", lit.value.to_str())
+        }
+        _ => return None,
+    })
 }

@@ -20,9 +20,11 @@ FIXTURE = Path(__file__).resolve().parents[1] / "examples/shipping/file.py"
 
 
 @contextmanager
-def server(root, target, *, api=False):
+def server(root, target, *, api=False, dev=False):
     child = subprocess.Popen(
-        [HUG, "serve", target] if api else [HUG, "ui", "--no-open", target],
+        [HUG, "dev", target]
+        if dev
+        else ([HUG, "serve", target] if api else [HUG, "ui", "--no-open", target]),
         cwd=root,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -52,14 +54,14 @@ def server(root, target, *, api=False):
         child.communicate(timeout=5)
 
 
-def request(host, values=None, **headers):
+def request(host, values=None, *, path="/", **headers):
     conn = HTTPConnection(host, timeout=5)
     try:
         if values is None:
-            conn.request("GET", "/", headers=headers)
+            conn.request("GET", path, headers=headers)
         else:
             headers["Content-Type"] = "application/x-www-form-urlencoded"
-            conn.request("POST", "/", urlencode(values), headers)
+            conn.request("POST", path, urlencode(values), headers)
         response = conn.getresponse()
         return (
             response.status,
@@ -276,6 +278,83 @@ class RuntimeTests(unittest.TestCase):
             finally:
                 if child.poll() is None:
                     child.kill()
+
+    def test_registered_timer(self):
+        source = (FIXTURE.parents[1] / "timer/timer.py").read_text()
+        self.script.write_text(
+            source.replace("@hug.cli()", '@hug.cli(defaults={"extra":5})')
+            + "\ndef unrelated(): raise RuntimeError()\n"
+        )
+
+        def inspect_live():
+            return subprocess.check_output(
+                [HUG, "inspect", "--runtime", "file.py", "seconds"],
+                cwd=self.root,
+                env=dict(os.environ, HUG_PYTHON=sys.executable),
+                text=True,
+                timeout=5,
+            )
+
+        report = inspect_live()
+        for text in (
+            "GET /seconds",
+            "CLI seconds",
+            "GET POST /timer",
+            "default 5",
+            "default 0",
+        ):
+            self.assertIn(text, report)
+        self.assertEqual(self.cli("file.py", "seconds", "2").stdout, "125\n")
+        self.assertEqual(
+            self.cli("file.py", "seconds", "2", "--extra", "0").stdout, "120\n"
+        )
+        self.assertIn("authored bindings", self.cli("seconds", "2", code=2).stderr)
+        self.assertIn("No matching", self.cli("file.py", "unrelated", code=2).stderr)
+        with server(self.root, "file.py", dev=True) as host:
+            self.assertEqual(api_request(host, "/unrelated")[0], 404)
+            self.assertEqual(api_request(host, "/seconds?minutes=2"), (200, b"120"))
+            self.assertEqual(
+                api_request(host, "/seconds?minutes=2&extra=5"), (200, b"125")
+            )
+            self.assertEqual(api_request(host, "/seconds?minutes=2&minutes=3")[0], 400)
+            self.assertEqual(api_request(host, "/seconds?minutes=2", "{}")[0], 405)
+            self.assertEqual(
+                api_request(host, "/seconds?minutes=2", Origin="https://foreign.test")[
+                    0
+                ],
+                403,
+            )
+            status, cookie, html = request(host, path="/timer")
+            self.assertEqual(status, 200)
+            self.assertIn('action="/timer"', html)
+            token = re.search(r'name="_hug_csrf" value="([^"]+)"', html)[1]
+            for extra, expected in (({}, 120), ({"extra": 5}, 125)):
+                values = {"minutes": 2, "_hug_csrf": token, **extra}
+                status, _, html = request(
+                    host, values, path="/timer", Cookie=cookie.split(";")[0]
+                )
+                self.assertEqual(status, 200)
+                self.assertIn(f'<pre id="hug-result">{expected}</pre>', html)
+
+    def test_external_bindings_and_public_selection(self):
+        (self.root / "reports.py").write_text(
+            "from dataclasses import dataclass\n"
+            "@dataclass\nclass Employee:\n    name: str\n    salary: int\n"
+            "async def employees() -> list[Employee]: return [Employee('Ada',1234)]\n"
+            "def settings(): return 'text'\n"
+        )
+        self.script.write_text(
+            "import hug\nfrom reports import employees,settings\n"
+            "hug.get('/directory',include=['name'])(employees)\n"
+            "hug.post('/anonymous',include=[])(employees)\n"
+            "hug.cli(output='json')(settings)\n"
+        )
+        self.assertEqual(self.cli("file.py", "settings").stdout, '"text"\n')
+        with server(self.root, "file.py", dev=True) as host:
+            self.assertEqual(
+                api_request(host, "/directory"), (200, b'[{"name":"Ada"}]')
+            )
+            self.assertEqual(api_request(host, "/anonymous", "{}"), (200, b"[{}]"))
 
     def test_parameter_kinds(self):
         self.script.write_text(

@@ -38,6 +38,7 @@ pub struct FieldError {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Source {
     Form,
+    Query,
     Command,
     Json,
 }

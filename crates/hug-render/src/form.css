@@ -99,6 +99,14 @@
 .hug #hug-errors { background: #fff3f1; border-radius: .65rem; padding: 1rem; }
 .hug #hug-errors ul { padding-inline-start: 1.25rem; margin-top: .3rem; }
 .hug a { color: inherit; text-underline-offset: .2em; }
+.hug .recover {
+  display: block;
+  width: fit-content;
+  margin: .75rem var(--hug-space) var(--hug-space);
+  padding: .75rem 0;
+  color: var(--hug-accent);
+  font-weight: 630;
+}
 .hug .result {
   margin: 1.5rem var(--hug-space) 0;
   background: #eaf8f0;

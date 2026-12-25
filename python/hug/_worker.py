@@ -34,7 +34,7 @@ def _load(path: Path):
     return module
 
 
-def _fields(signature):
+def _fields(signature, overrides):
     empty = inspect.Parameter.empty
     for name, param in signature.parameters.items():
         if param.kind not in (
@@ -47,6 +47,8 @@ def _fields(signature):
             if param.default is empty:
                 raise ValueError(f"{name}: private inputs need a default or provider")
             continue
+        if name in overrides:
+            param = param.replace(default=overrides[name])
         annotation = param.annotation
         if annotation is empty and param.default is not empty:
             annotation = type(param.default)
@@ -123,85 +125,194 @@ def main():
             print(f"{filename}:{metadata['line']}: {exc}", file=sys.stderr)
             return 2
         print(f"Script requirements verified with {sys.executable}", file=sys.stderr)
-    target = _load(Path(filename))
-    function = getattr(target, name)
-    if getattr(inspect.unwrap(function), "__module__", None) != target.__name__:
-        sys.exit(f"{name} no longer matches its declaration in {filename}")
-    if action in ("ui", "serve", "test") and name not in getattr(
-        target, "__all__", [name]
-    ):
-        sys.exit(f"{name} is not exported by {filename}")
-    if action == "test":
-        return _examples(target, function, name)
     try:
-        signature = inspect.signature(function, eval_str=True)
-        fields = list(_fields(signature))
-        project = compile_result(signature.return_annotation)
-        for field, _, choices, *_ in fields:
-            lower = field.lower()
-            parts = lower.split("_")
-            sensitive = any(
-                word in lower
-                for word in (
-                    "password",
-                    "token",
-                    "secret",
-                    "credential",
-                    "api_key",
-                    "apikey",
-                    "passphrase",
-                    "passcode",
-                    "passwd",
-                )
-            ) or any(word in parts for word in ("pin", "otp", "pwd"))
-            if (sensitive and (action != "run" or choices)) or (
-                choices and "key" in parts
-            ):
-                raise ValueError(f"{field}: secret values require a custom interface")
-    except (TypeError, ValueError, NameError) as exc:
-        print(f"{name}: {exc}", file=sys.stderr)
-        if action == "ui":
-            print("Try hug ui --help for a typed wrapper example.", file=sys.stderr)
+        target = _load(Path(filename))
+        selected = _select(target, action, name)
+        if action == "test":
+            return _examples(target, selected[0][0], name)
+        if action == "runtime":
+            return _inspect(selected)
+    except (ValueError, TypeError, AttributeError) as exc:
+        print(f"{filename}: {exc}", file=sys.stderr)
         return 2
-    doc = inspect.getdoc(function) or ""
-    positional = tuple(
-        (p.name, p.default)
-        for p in signature.parameters.values()
-        if p.kind == p.POSITIONAL_ONLY
-    )
 
-    def invoke(**kwargs):
-        values = [kwargs.pop(key, default) for key, default in positional]
-        return function(*values, **kwargs)
-
-    call = invoke if positional else function
-
-    def execute(handler):
-        def invoke_public(**kwargs):
-            return project(handler(**kwargs))
-
-        return _native.execute(action, invoke_public, name, doc, fields, args)
+    def execute(await_result=None):
+        try:
+            signatures = {}
+            plans = []
+            for function, registration in selected:
+                if id(function) not in signatures:
+                    signatures[id(function)] = inspect.signature(
+                        function, eval_str=True
+                    )
+                plan = _handler(
+                    function,
+                    signatures[id(function)],
+                    action,
+                    registration,
+                    await_result,
+                )
+                plans.append((registration, plan))
+        except (TypeError, ValueError, NameError) as exc:
+            print(f"{function.__name__}: {exc}", file=sys.stderr)
+            if action == "ui":
+                print("Try hug ui --help for a typed wrapper example.", file=sys.stderr)
+            return 2
+        if action == "dev":
+            _native.dev([(binding.kind, binding.name, plan) for binding, plan in plans])
+            return 0
+        binding, plan = plans[0]
+        return _native.execute(
+            "run" if action == "command" else action,
+            plan,
+            args,
+            bool(binding and binding.output == "json"),
+        )
 
     try:
-        if inspect.iscoroutinefunction(function):
-            return _async_worker(call, execute)
-        return execute(call)
+        if any(inspect.iscoroutinefunction(fn) for fn, _ in selected):
+            return _async_worker(execute)
+        return execute()
     except KeyboardInterrupt:
-        return 0 if action in ("ui", "serve") else 130
+        return 0 if action in ("dev", "ui", "serve") else 130
     except ProjectionError as exc:
         print(f"{name}: {exc}", file=sys.stderr)
         return 1
 
 
-def _async_worker(function, execute):
+def _select(target, action, name):
+    from ._registry import bindings
+
+    entries = bindings(target)
+    if action in ("runtime", "dev", "command"):
+        if action == "command":
+            entries = [
+                item for item in entries if item.kind == "cli" and item.name == name
+            ]
+        elif action == "dev":
+            entries = [item for item in entries if item.kind != "cli"]
+        elif name:
+            entries = [item for item in entries if item.function.__name__ == name]
+        if not entries:
+            raise ValueError(
+                f"No matching registration for {name or action}. Try hug --help."
+            )
+        return [(item.function, item) for item in entries]
+
+    function = getattr(target, name)
+    if getattr(inspect.unwrap(function), "__module__", None) != target.__name__:
+        raise ValueError(f"{name} no longer matches its declaration")
+    if action in ("ui", "serve", "test") and name not in getattr(
+        target, "__all__", [name]
+    ):
+        raise ValueError(f"{name} is not exported")
+    if action != "test" and any(item.function is function for item in entries):
+        raise ValueError(
+            f"{name} has authored bindings. Use hug inspect --runtime {Path(target.__file__).name} to select one."
+        )
+    return [(function, None)]
+
+
+def _inspect(selected):
+    for function, entry in selected:
+        methods = {"ui": "GET POST", "cli": "CLI", "get": "GET", "post": "POST"}
+        print(
+            f"{function.__name__}    {methods[entry.kind]} {entry.name} (line {entry.line})"
+        )
+        if doc := inspect.getdoc(function):
+            print("  " + doc.splitlines()[0])
+        for p in inspect.signature(function, eval_str=False).parameters.values():
+            if p.name.startswith("_"):
+                continue
+            kind = p.annotation
+            label = (
+                kind.__name__
+                if kind is str or kind is bool or kind is float or kind is int
+                else "unresolved"
+            )
+            default = entry.defaults.get(p.name, p.default)
+            state = "required" if default is p.empty else "default (hidden)"
+            if type(default) in (int, float, bool) and not _sensitive(p.name):
+                state = f"default {default}"
+            print(f"  {p.name}   {label}   {state}")
+        if entry.include is not None:
+            print(f"  Public selection: {', '.join(entry.include) or '(empty)'}")
+    print("Effects and access rules unknown. No handlers invoked.")
+    return 0
+
+
+def _sensitive(name):
+    lower = name.lower()
+    return any(
+        word in lower
+        for word in (
+            "password",
+            "token",
+            "secret",
+            "credential",
+            "api_key",
+            "apikey",
+            "passphrase",
+            "passcode",
+            "passwd",
+        )
+    ) or any(word in lower.split("_") for word in ("pin", "otp", "pwd"))
+
+
+def _handler(function, signature, action, binding, await_result):
+    overrides = binding.defaults if binding else {}
+    include = binding.include if binding else None
+    if binding and binding.kind != "cli":
+        import re
+
+        if (
+            not re.fullmatch(r"/[A-Za-z0-9_./-]*", binding.name)
+            or "//" in binding.name
+            or set(binding.name.split("/")) & {".", ".."}
+        ):
+            raise ValueError("Use a literal local route such as /timer.")
+    unknown = set(overrides) - {
+        k for k in signature.parameters if not k.startswith("_")
+    }
+    if unknown:
+        raise ValueError(f"Unknown default for {min(unknown)}")
+    fields = list(_fields(signature, overrides))
+    project = compile_result(signature.return_annotation, include=include)
+    for field, _, choices, *_ in fields:
+        if (_sensitive(field) and (action not in ("run", "command") or choices)) or (
+            choices and "key" in field.lower().split("_")
+        ):
+            raise ValueError(f"{field}: secret values require a custom interface")
+    positional = tuple(
+        (p.name, p.default)
+        for p in signature.parameters.values()
+        if p.kind == p.POSITIONAL_ONLY
+    )
+    asynchronous = inspect.iscoroutinefunction(function)
+
+    def invoke(**kwargs):
+        if overrides:
+            kwargs = {**overrides, **kwargs}
+        if positional:
+            values = [kwargs.pop(key, default) for key, default in positional]
+            result = function(*values, **kwargs)
+        else:
+            result = function(**kwargs)
+        return project(await_result(result) if asynchronous else result)
+
+    name = binding.name if binding and binding.kind == "cli" else function.__name__
+    return invoke, name, inspect.getdoc(function) or "", fields
+
+
+def _async_worker(execute):
     """Share one event loop per generation. Never block the network executor."""
     import asyncio
     from threading import Thread
 
     loop = asyncio.new_event_loop()
 
-    def invoke(**kwargs):
-        return asyncio.run_coroutine_threadsafe(function(**kwargs), loop).result()
+    def invoke(coroutine):
+        return asyncio.run_coroutine_threadsafe(coroutine, loop).result()
 
     thread = Thread(target=loop.run_forever, name="hug-async")
     thread.start()

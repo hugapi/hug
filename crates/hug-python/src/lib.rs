@@ -83,16 +83,9 @@ fn display(value: Value) -> String {
     }
 }
 
-#[pyfunction]
-fn execute(
-    py: Python<'_>,
-    action: &str,
-    function: Py<PyAny>,
-    name: String,
-    doc: String,
-    fields: Vec<Description>,
-    args: Vec<String>,
-) -> PyResult<u8> {
+type Handler = (Py<PyAny>, String, String, Vec<Description>);
+
+fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<App> {
     let fields = fields
         .into_iter()
         .map(|(name, ty, choices, default, keyword_only)| {
@@ -117,10 +110,30 @@ fn execute(
             })
         })
         .collect::<PyResult<_>>()?;
-    let app = App {
+    Ok(App {
         plan: Plan { name, doc, fields },
         function,
-    };
+    })
+}
+
+#[pyfunction]
+fn dev(py: Python<'_>, routes: Vec<(String, String, Handler)>) -> PyResult<()> {
+    let routes = routes
+        .into_iter()
+        .map(|(kind, path, handler)| Ok((kind, path, compile(py, handler)?)))
+        .collect::<PyResult<Vec<_>>>()?;
+    Ok(py.detach(move || web::listen(routes, false, false))?)
+}
+
+#[pyfunction]
+fn execute(
+    py: Python<'_>,
+    action: &str,
+    handler: Handler,
+    args: Vec<String>,
+    json: bool,
+) -> PyResult<u8> {
+    let app = compile(py, handler)?;
     match action {
         "run" => {
             if let Err(error) = app.plan.check_flags() {
@@ -146,7 +159,17 @@ fn execute(
                 return Ok(0);
             }
             match app.plan.command(&args) {
-                Ok(inputs) => println!("{}", display(app.call(py, inputs)?)),
+                Ok(inputs) => {
+                    let value = app.call(py, inputs)?;
+                    println!(
+                        "{}",
+                        if json {
+                            value.to_string()
+                        } else {
+                            display(value)
+                        }
+                    );
+                }
                 Err(error) => {
                     eprintln!("{}: {error}", app.plan.name);
                     return Ok(2);
@@ -163,5 +186,6 @@ fn execute(
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(version, module)?)?;
+    module.add_function(wrap_pyfunction!(dev, module)?)?;
     module.add_function(wrap_pyfunction!(execute, module)?)
 }

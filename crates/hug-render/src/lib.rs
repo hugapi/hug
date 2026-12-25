@@ -63,22 +63,59 @@ fn message(name: &str, error: &str, summary: bool) -> String {
     }
 }
 
-/// Return a complete, standalone document. The form always posts to the
-/// standalone UI endpoint. No handler code runs while rendering.
-pub fn form(plan: &Plan, state: &FormState<'_>) -> String {
+fn page_start(heading: &str, status: &str) -> String {
     let css = include_str!("form.css");
     let illustration = include_str!("masthead.svg");
-    let heading = humanize(&plan.name);
-    let title = Escape(&heading);
-    let result = state.result.filter(|_| state.errors.is_empty());
-    let status = if result.is_some() { "Result · " } else { "" };
-    let mut html = format!(
+    let title = Escape(heading);
+    format!(
         r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{status}{title} · hug</title><style>{css}</style></head>
 <body class="hug"><main><header>{illustration}<h1>{title}</h1>"#
-    );
+    )
+}
+
+// Escaping an HTML attribute doesn't constrain the destination of a URL.
+// Never post data or offer recovery through an off-site action.
+fn local_path(action: &str) -> bool {
+    action.starts_with('/')
+        && !action.starts_with("//")
+        && !action.contains('\\')
+        && !action.chars().any(char::is_control)
+}
+
+/// Render a safe way to start over after session validation fails.
+pub fn expired(action: &str) -> String {
+    let mut html = page_start("Form expired or invalid", "");
+    html.push_str("<p>Nothing was submitted.</p></header>");
+    if local_path(action) {
+        write!(
+            html,
+            r#"<a class="recover" href="{}">Open a fresh form</a>"#,
+            Escape(action)
+        )
+        .unwrap();
+    }
+    html.push_str("</main></body></html>");
+    html
+}
+
+/// Render a standalone UI served at the root.
+pub fn form(plan: &Plan, state: &FormState<'_>) -> String {
+    form_at(plan, state, "/")
+}
+
+/// Render a form for a registered root-relative UI route.
+pub fn form_at(plan: &Plan, state: &FormState<'_>, action: &str) -> String {
+    if !local_path(action) {
+        return expired(action);
+    }
+    let heading = humanize(&plan.name);
+    let title = Escape(&heading);
+    let result = state.result.filter(|_| state.errors.is_empty());
+    let status = if result.is_some() { "Result · " } else { "" };
+    let mut html = page_start(&heading, status);
     let description = plan
         .doc
         .trim()
@@ -98,8 +135,9 @@ pub fn form(plan: &Plan, state: &FormState<'_>) -> String {
     }
     write!(
         html,
-        r#"<form method="post" action="/" novalidate>
+        r#"<form method="post" action="{}" novalidate>
 <input type="hidden" name="_hug_csrf" value="{}">"#,
+        Escape(action),
         Escape(state.token)
     )
     .unwrap();

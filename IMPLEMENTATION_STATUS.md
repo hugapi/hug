@@ -161,3 +161,21 @@ All gates are open. No deferrals have been approved.
 - Local Linux verification with packaging 26.4 and CPython 3.12 passed
   52 installed tests, 23 Rust tests and both browser tests. No sign-off
   yet on permanent APIs, artifact portability or production use.
+
+### The registered timer and offline comparison
+
+- M2/3/6/304/306. examples/timer/timer.py and tests/test_runtime.py cover
+  explicit GET, form and CLI registration, an imported function, a CLI-only
+  default, a JSON command, async handlers, hidden helpers, invalid queries
+  and a narrower public result. Runtime inspection imports trusted code
+  and reports bindings. Temporary adapters refuse to replace authored
+  interfaces. Provider lifetimes, access rules, streaming, per-route schemas
+  and reload are outstanding.
+- M2/317. Top-level include selections, including empty lists, and fixed
+  tuples now have projection tests. CPython 3.12 parse_hex_char can now
+  project its typed tuple. This is not a repeat of the full utility trial.
+- M3/319. tests/test_diff.py compares single-function source snapshots,
+  ignores line moves and reports opaque values. Strict mode does not cover
+  registered apps, nested output shapes or changes in permissions yet.
+- Rebuilt Linux wheel passed 69 installed tests and both Chromium tests.
+  Rust passed 26 tests, formatting and clippy. Ruff passed locally.

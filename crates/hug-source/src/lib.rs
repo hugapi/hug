@@ -5,7 +5,7 @@
 
 mod parse;
 mod source;
-pub use parse::{check, Diagnostic, ScriptMetadata, Span};
+pub use parse::{check, script_metadata, Diagnostic, ScriptMetadata, Span};
 
 use serde::Serialize;
 use std::fs;
@@ -21,6 +21,9 @@ pub struct Symbol {
     pub line: usize,
     pub doc: String,
     pub signature: String,
+    pub evidence: &'static str,
+    pub public: bool,
+    pub return_type: Option<String>,
     pub is_async: bool,
     pub fields: Vec<StaticField>,
     pub warnings: Vec<String>,
@@ -34,6 +37,11 @@ pub struct StaticField {
     #[serde(rename = "type")]
     pub annotation: Option<String>,
     pub control: Option<&'static str>,
+    pub binding: &'static str,
+    /// Python display text, only for known safe defaults. An optional
+    /// parameter with no value here has a redacted or computed default.
+    pub default: Option<String>,
+    pub choices: Vec<String>,
     pub required: bool,
     pub reason: String,
 }

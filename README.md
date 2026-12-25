@@ -130,3 +130,34 @@ with Pillow the answer is 255. Hug never installs script dependencies.
 Set `HUG_PYTHON` to a prepared Python executable containing the matching
 Hug wheel. Direct URLs and dependency extras are unsupported. Hug reports
 an unclosed script block as an error to avoid launching with missing requirements.
+
+## Bind more than one interface
+
+In [examples/timer](examples/timer/timer.py) one function has three explicit
+registrations. From that directory try the following.
+
+```sh
+hug inspect --runtime timer.py
+hug run timer.py seconds 2 --extra 5
+hug dev timer.py
+```
+
+Open `/timer` at the printed address or request `/seconds?minutes=2&extra=5`.
+Both return 125. The dev server only serves declared web routes. Imported
+functions can also be bound with `hug.cli()(function)`. A change to
+`@hug.cli(defaults={"extra": 5})` affects only the command. For a declared
+dataclass result, `@hug.get("/directory", include=["name"])` narrows its
+public fields. An empty selection exposes no fields.
+
+## Review the next edit
+
+```sh
+hug inspect calculate_shipping --json > before.json
+# Edit the function, then review the change without importing the file.
+hug inspect calculate_shipping --against before.json
+hug inspect calculate_shipping --json > after.json
+hug diff --strict before.json after.json
+```
+
+Strict mode exits 1 for new exposure or uncertainty in the compared source
+facts. It cannot establish access rules, nested output changes or business effects.

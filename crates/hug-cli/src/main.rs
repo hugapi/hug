@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod diff;
 mod static_tools;
 use hug_source::{self as source, Symbol};
 use std::{
@@ -13,6 +14,9 @@ const HELP: &str = "Hug · turn a Python function into a tool
 
 Usage: hug <command> [options] <name | file.py:name | module.name>
 
+  diff       Compare two saved function descriptions offline
+  dev        Run explicitly registered routes from an app file
+  inspect --runtime FILE.py [FUNCTION]   Import and list live bindings
   serve      Serve a local JSON POST endpoint and /openapi.json
   list       Find public functions without importing the project
   check      Check a Python file for interface mistakes (--strict, --json)
@@ -136,10 +140,12 @@ fn dispatch() -> Result<u8, String> {
             println!("hug {VERSION}");
             return Ok(0);
         }
+        "diff" => return diff::run(args),
         "check" | "list" => return static_tools::run(&action, args),
-        "inspect" | "docs" | "run" | "ui" | "serve" | "test" => {}
+        "inspect" | "docs" | "run" | "ui" | "serve" | "test" | "dev" => {}
         _ => return Err(format!("Unknown command {action:?}. Try hug --help.")),
     }
+    let runtime = action == "inspect" && args.next_if(|a| a == "--runtime").is_some();
     let mut no_open = action == "ui" && args.next_if(|a| a == "--no-open").is_some();
     let target = args
         .next()
@@ -154,7 +160,56 @@ fn dispatch() -> Result<u8, String> {
     if action == "ui" && !no_open {
         no_open = args.next_if(|a| a == "--no-open").is_some();
     }
-    let json = action == "inspect" && args.next_if(|a| a == "--json").is_some();
+    if runtime || action == "dev" || (action == "run" && target.ends_with(".py")) {
+        if !target.ends_with(".py") {
+            return Err("Select an application file ending in .py".into());
+        }
+        let path = Path::new(&target)
+            .canonicalize()
+            .map_err(|e| format!("{target}: {e}"))?;
+        let metadata = source::script_metadata(&path)?;
+        let selector = match action.as_str() {
+            "dev" => String::new(),
+            "run" => args
+                .next()
+                .ok_or("Select a command. Try hug inspect --runtime FILE.py")?,
+            _ => args.next().unwrap_or_default(),
+        };
+        if action != "run" && args.peek().is_some() {
+            return Err("Unexpected argument. Try hug --help.".into());
+        }
+        return worker(
+            if runtime {
+                "runtime"
+            } else if action == "run" {
+                "command"
+            } else {
+                "dev"
+            },
+            &path,
+            &selector,
+            metadata.as_ref(),
+            args,
+        );
+    }
+    let mut json = false;
+    let mut against = None;
+    let mut strict = false;
+    if action == "inspect" {
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "--json" if !json => json = true,
+                "--strict" if !strict => strict = true,
+                "--against" if against.is_none() => {
+                    against = Some(args.next().ok_or("Missing baseline file")?)
+                }
+                _ => return Err(format!("Unexpected argument {arg}. Try hug --help.")),
+            }
+        }
+        if strict && against.is_none() {
+            return Err("Use --strict with --against BASELINE.json".into());
+        }
+    }
     if action != "run" && args.peek().is_some() {
         return Err("Unexpected argument. Try hug --help.".into());
     }
@@ -162,6 +217,9 @@ fn dispatch() -> Result<u8, String> {
         .and_then(|p| p.canonicalize())
         .map_err(|e| e.to_string())?;
     if action == "inspect" && (target == "." || target.ends_with(".py")) {
+        if against.is_some() {
+            return Err("Compare one function at a time.".into());
+        }
         return static_tools::list(&root, &target, json);
     }
     let s = match action.as_str() {
@@ -170,10 +228,13 @@ fn dispatch() -> Result<u8, String> {
         _ => source::resolve_local(&root, &target)?,
     };
     let label = location(&root, &s);
-    if json {
+    if json || against.is_some() {
         let mut output = serde_json::to_value(&s).map_err(|e| e.to_string())?;
         output["target"] = label.into();
         output["version"] = 1.into();
+        if let Some(before) = against {
+            return diff::against(Path::new(&before), &output, strict, json);
+        }
         println!("{output}");
         return Ok(0);
     }
@@ -201,21 +262,37 @@ fn dispatch() -> Result<u8, String> {
     if action == "ui" {
         eprintln!("{label} (line {})", s.line)
     }
+    worker(
+        &action,
+        &s.path,
+        &s.name,
+        s.script.as_ref(),
+        no_open
+            .then(|| "--no-open".to_owned())
+            .into_iter()
+            .chain(args),
+    )
+}
+
+fn worker(
+    action: &str,
+    path: &Path,
+    name: &str,
+    metadata: Option<&source::ScriptMetadata>,
+    args: impl Iterator<Item = String>,
+) -> Result<u8, String> {
     let python = interpreter()?;
     let mut cmd = Command::new(&python);
-    cmd.args(["-I", "-B", "-m", "hug._worker", VERSION, &action])
-        .arg(s.path)
-        .arg(s.name);
-    if let Some(script) = &s.script {
+    cmd.args(["-I", "-B", "-m", "hug._worker", VERSION, action])
+        .arg(path)
+        .arg(name);
+    if let Some(script) = metadata {
         cmd.env(
             "HUG_INTERNAL_SCRIPT",
             serde_json::to_string(script).map_err(|e| e.to_string())?,
         );
     } else {
         cmd.env_remove("HUG_INTERNAL_SCRIPT");
-    }
-    if no_open {
-        cmd.arg("--no-open");
     }
     cmd.args(args);
     #[cfg(unix)]

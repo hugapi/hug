@@ -1,0 +1,267 @@
+//! Compare source facts from two single-function snapshots. Do not load either project.
+use serde_json::{json, Value};
+use std::{collections::BTreeMap, fs, path::Path};
+
+const HELP: &str = "Usage: hug diff [--strict] [--json] BEFORE.json AFTER.json
+Save each snapshot with hug inspect TARGET --json. Compares source facts offline.
+--strict exits 1 for expanded public exposure or incomplete comparisons.";
+const INVALID: &str = "Invalid function snapshot. Export it with hug inspect TARGET --json.";
+const SCOPE: &str = "Source only. Runtime registrations, access rules, output fields and business behavior are unverified.";
+
+pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
+    let (mut strict, mut json) = (false, false);
+    let mut files = Vec::new();
+    for arg in args {
+        match arg.as_str() {
+            "-h" | "--help" => {
+                println!("{HELP}");
+                return Ok(0);
+            }
+            "--json" if !json => json = true,
+            "--strict" if !strict => strict = true,
+            s if !s.starts_with('-') => files.push(arg),
+            _ => return Err(HELP.into()),
+        }
+    }
+    let [before, after] = files.as_slice() else {
+        return Err(HELP.into());
+    };
+    against(Path::new(before), &read(Path::new(after))?, strict, json)
+}
+
+fn read(path: &Path) -> Result<Value, String> {
+    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    serde_json::from_slice(&bytes).map_err(|_| format!("{}: {INVALID}", path.display()))
+}
+
+type Fields<'a> = BTreeMap<&'a str, &'a Value>;
+
+fn fields(snapshot: &Value) -> Result<Fields<'_>, String> {
+    if snapshot["version"] != 1 {
+        return Err(
+            "Unsupported snapshot version. Export both snapshots with the same Hug version.".into(),
+        );
+    }
+    if snapshot["evidence"] != "source" {
+        return Err(
+            "Expected source evidence. Export both snapshots with hug inspect TARGET --json."
+                .into(),
+        );
+    }
+    if !snapshot["target"]
+        .as_str()
+        .is_some_and(|s| s.contains(".py:"))
+        || !snapshot["public"].is_boolean()
+        || !snapshot["is_async"].is_boolean()
+        || !snapshot["warnings"].is_array()
+        || !snapshot
+            .get("return_type")
+            .is_some_and(|v| v.is_string() || v.is_null())
+    {
+        return Err(INVALID.into());
+    }
+    let mut result = Fields::new();
+    for field in snapshot["fields"].as_array().ok_or(INVALID)? {
+        let name = field["name"].as_str().ok_or(INVALID)?;
+        if name.is_empty()
+            || name.starts_with('_')
+            || name.chars().any(char::is_control)
+            || result.insert(name, field).is_some()
+            || !field["binding"].is_string()
+            || !field["required"].is_boolean()
+            || !field["choices"]
+                .as_array()
+                .is_some_and(|items| items.iter().all(Value::is_string))
+            || ["type", "control", "default"]
+                .iter()
+                .any(|k| !field.get(k).is_some_and(|v| v.is_null() || v.is_string()))
+        {
+            return Err(INVALID.into());
+        }
+    }
+    Ok(result)
+}
+
+#[derive(Default)]
+struct Report {
+    changes: Vec<Value>,
+    review: bool,
+}
+
+impl Report {
+    // Snapshot values may be opaque or sensitive. Only report the public
+    // parameter name and what changed, never raw defaults or expressions.
+    fn add(&mut self, kind: &str, field: Option<&str>, message: &str, review: bool) {
+        self.review |= review;
+        self.changes
+            .push(json!({"kind":kind,"field":field,"message":message,"review":review}));
+    }
+
+    fn compare(&mut self, name: &str, old: &Value, new: &Value) {
+        let field = Some(name);
+        for key in ["binding", "required", "control"] {
+            if old[key] != new[key] {
+                let message = match key {
+                    "binding" => "parameter binding changed",
+                    "required" if new[key] == true => "now required",
+                    "required" => "now optional",
+                    _ => "inferred control changed",
+                };
+                self.add(key, field, message, false);
+            }
+        }
+        let before = old["choices"].as_array().unwrap();
+        let after = new["choices"].as_array().unwrap();
+        if before.is_empty() || after.is_empty() {
+            if old["type"] != new["type"] {
+                self.add("type", field, "input type changed", !before.is_empty());
+            }
+        } else if before != after {
+            let removed = before.iter().any(|v| !after.contains(v));
+            let added = after.iter().any(|v| !before.contains(v));
+            if removed {
+                self.add("choices_removed", field, "previous choices removed", false);
+            }
+            if added {
+                self.add("choices_added", field, "new choices accepted", true);
+            }
+            if !removed && !added {
+                self.add("choices_order", field, "choice order changed", false);
+            }
+        }
+        if !old["default"].is_null()
+            && !new["default"].is_null()
+            && old["default"] != new["default"]
+        {
+            self.add(
+                "default",
+                field,
+                "default changed for callers omitting this input",
+                false,
+            );
+        }
+    }
+}
+
+fn unknown(field: &Value) -> bool {
+    field["control"].is_null()
+        || field["type"].is_null()
+        || (field["required"] == false && field["default"].is_null())
+}
+
+fn addition(name: &str, field: &Value) -> String {
+    let mut message = if field["required"] == true {
+        "required input added".to_string()
+    } else {
+        format!("optional input added (--{})", name.replace('_', "-"))
+    };
+    match field["control"].as_str() {
+        Some("select") => message.push_str(", selector"),
+        Some("checkbox") => message.push_str(", checkbox"),
+        Some("number") => message.push_str(", number input"),
+        Some("text") => message.push_str(", text input"),
+        _ => {}
+    }
+    if let Some(choices) = field["choices"].as_array().filter(|v| !v.is_empty()) {
+        message.push_str(&format!(" with {} choices", choices.len()));
+    }
+    message
+}
+
+pub fn against(before: &Path, after: &Value, strict: bool, json: bool) -> Result<u8, String> {
+    let before = read(before)?;
+    let old = fields(&before)?;
+    let new = fields(after)?;
+    if before["target"] != after["target"] {
+        return Err(
+            "Different snapshot targets. Select the same file and function for both snapshots."
+                .into(),
+        );
+    }
+    let mut report = Report::default();
+    if before["public"] != after["public"] {
+        let exposed = after["public"] == true;
+        report.add(
+            "visibility",
+            None,
+            if exposed {
+                "function became public"
+            } else {
+                "function no longer public"
+            },
+            exposed,
+        );
+    }
+    if before["return_type"] != after["return_type"] {
+        report.add(
+            "return_type",
+            None,
+            "return annotation changed, review output exposure",
+            true,
+        );
+    }
+    if before["is_async"] != after["is_async"] {
+        report.add("async", None, "async declaration changed", false);
+    }
+    if [&before, after].iter().any(|s| {
+        let unresolved = s["return_type"].as_str().is_some_and(|ty| {
+            !matches!(ty, "bool" | "float" | "int" | "str" | "None") && !ty.starts_with("Literal[")
+        });
+        unresolved || !s["warnings"].as_array().unwrap().is_empty()
+    }) {
+        report.add(
+            "unknown",
+            None,
+            "unresolved return annotation or discovery warnings",
+            true,
+        );
+    }
+
+    for name in old.keys().filter(|name| !new.contains_key(**name)) {
+        report.add("removed", Some(name), "input removed", false);
+    }
+    for (name, current) in &new {
+        if let Some(previous) = old.get(name) {
+            report.compare(name, previous, current);
+        } else {
+            report.add("added", Some(name), &addition(name, current), true);
+        }
+        if unknown(current) || old.get(name).is_some_and(|v| unknown(v)) {
+            report.add(
+                "unknown",
+                Some(name),
+                "type, control or default unresolved or redacted",
+                true,
+            );
+        }
+    }
+    let common = |snapshot: &Value| {
+        snapshot["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|f| f["name"].as_str())
+            .filter(|n| old.contains_key(n) && new.contains_key(n))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    if common(&before) != common(after) {
+        report.add("order", None, "input order changed", false);
+    }
+    if json {
+        println!(
+            "{}",
+            json!({"version":1,"evidence":"source","scope":SCOPE,"review":report.review,"changes":report.changes})
+        );
+    } else {
+        println!("{SCOPE}");
+        if report.changes.is_empty() {
+            println!("No changes detected in compared source facts.")
+        }
+        for item in report.changes {
+            let name = item["field"].as_str().unwrap_or("function");
+            println!("{name}: {}", item["message"].as_str().unwrap());
+        }
+    }
+    Ok(u8::from(strict && report.review))
+}

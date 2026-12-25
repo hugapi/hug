@@ -152,9 +152,88 @@ class ProjectionTests(unittest.TestCase):
             self.dynamic(value)
 
     def test_invalid_container_annotations_are_rejected_at_compile_time(self):
-        for hint in (dict[str], dict[int, str], list[int, str], tuple[int, str]):
+        for hint in (dict[str], dict[int, str], list[int, str], tuple[..., int]):
             with self.assertRaisesRegex(ValueError, "result"):
                 compile_result(hint)
+
+    def test_fixed_tuples_project_each_position_and_require_exact_length(self):
+        project = compile_result(tuple[int, str])
+        self.assertEqual(project((2, "a")), [2, "a"])
+        for value in ((2,), (2, "a", SECRET), [2, "a"]):
+            with self.assertRaisesRegex(ValueError, "tuple of length 2"):
+                project(value)
+        with self.assertRaisesRegex(ValueError, r"result\[1\]"):
+            project((2, 3))
+        self.assertEqual(
+            compile_result(tuple[int, Person])((1, self.employee)),
+            [1, {"name": "Ada"}],
+        )
+        self.assertEqual(compile_result(tuple[()])(()), [])
+        with self.assertRaisesRegex(ValueError, "length 0"):
+            compile_result(tuple[()])((1,))
+
+    def test_include_narrows_declared_records_and_freezes_the_selection(self):
+        selected = ["name"]
+        project = compile_result(list[Employee], include=selected)
+        selected.append("salary")
+        self.assertEqual(project([self.employee]), [{"name": "Ada"}])
+        self.assertEqual(compile_result(Employee, include=[])(self.employee), {})
+        self.assertEqual(
+            compile_result(list[Employee], include=[])([self.employee]), [{}]
+        )
+        self.assertEqual(
+            compile_result(Employee, include=("salary",))(self.employee),
+            {"salary": 150},
+        )
+        self.assertEqual(
+            compile_result(Employee)(self.employee), {"name": "Ada", "salary": 150}
+        )
+
+    def test_excluded_fields_are_neither_resolved_nor_read(self):
+        @dataclass(slots=True)
+        class Row:
+            name: str
+            metadata: UnavailableAtRuntime  # noqa: F821
+            salary: int
+
+        row = object.__new__(Row)
+        row.name = "Ada"
+        self.assertEqual(compile_result(Row, include=["name"])(row), {"name": "Ada"})
+
+    def test_include_stops_at_the_top_level_even_for_a_recursive_class(self):
+        tree = Category("root", [Category("leaf")])
+        project = compile_result(list[Category], include=["children"])
+        self.assertEqual(
+            project([tree]), [{"children": [{"name": "leaf", "children": []}]}]
+        )
+
+    def test_include_rejects_unknown_private_or_unsupported_selections(self):
+        for selection in (
+            ["salary"],
+            ["name", "name"],
+            ["_payroll_id"],
+            ["organization"],
+            ["initial"],
+            ["details"],
+            [1],
+            "name",
+            {"name"},
+            False,
+        ):
+            with self.assertRaisesRegex(ValueError, "include"):
+                compile_result(Person, include=selection)
+        for annotation in (
+            inspect.Signature.empty,
+            Any,
+            int,
+            list,
+            list[Any],
+            dict[str, Employee],
+            tuple[Person, ...],
+            list[list[Person]],
+        ):
+            with self.assertRaisesRegex(ValueError, "include"):
+                compile_result(annotation, include=[])
 
     def test_scalar_contract(self):
         for value in (None, True, False, -(2**63), 2**63 - 1, 1.5, "", "α"):

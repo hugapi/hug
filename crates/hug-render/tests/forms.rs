@@ -1,5 +1,5 @@
 use hug_core::{Field, Kind, Plan};
-use hug_render::{form, FormState};
+use hug_render::{expired, form, form_at, FormState};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -191,4 +191,49 @@ fn binding_errors_include_a_single_readable_name() {
     );
     assert!(page.contains(">Weight must be a finite number.</a>"));
     assert!(page.contains(">Weight must be a finite number.</p>"));
+}
+
+#[test]
+fn registered_form_and_recovery_return_to_the_same_escaped_route() {
+    let state = FormState {
+        token: "session-token",
+        values: &BTreeMap::new(),
+        errors: &BTreeMap::new(),
+        result: None,
+    };
+    assert_eq!(form_at(&shipping(), &state, "/"), form(&shipping(), &state));
+    let action = r#"/tools/shipping/"<&'"#;
+    let page = form_at(&shipping(), &state, action);
+    assert!(page.contains(
+        r#"<form method="post" action="/tools/shipping/&quot;&lt;&amp;&#39;" novalidate>"#
+    ));
+    let recovery = expired(action);
+    assert!(
+        recovery.contains(r#"href="/tools/shipping/&quot;&lt;&amp;&#39;">Open a fresh form</a>"#)
+    );
+    assert!(!recovery.contains("session-token"));
+    assert!(!recovery.contains("<form"));
+    assert!(!recovery.contains("autofocus"));
+}
+
+#[test]
+fn invalid_route_never_creates_a_form_or_recovery_destination() {
+    let state = FormState {
+        token: "session-token",
+        values: &BTreeMap::new(),
+        errors: &BTreeMap::new(),
+        result: None,
+    };
+    for action in [
+        "",
+        "https://example.org",
+        "//example.org",
+        "/\\example.org",
+        "/\n/example.org",
+    ] {
+        let page = form_at(&shipping(), &state, action);
+        assert!(!page.contains("<form"));
+        assert!(!page.contains("session-token"));
+        assert!(!expired(action).contains("href="));
+    }
 }

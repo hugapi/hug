@@ -1,7 +1,23 @@
-use hug_source::{check, discover, resolve};
+use hug_source::{check, discover, resolve, script_metadata};
 use serde_json::json;
 use std::fs;
 use tempfile::tempdir;
+
+#[test]
+fn script_metadata_does_not_need_a_local_function() {
+    let project = tempdir().unwrap();
+    let file = project.path().join("app.py");
+    fs::write(
+        &file,
+        "# /// script\n# dependencies=['pillow']\n# ///\nfrom elsewhere import f",
+    )
+    .unwrap();
+    assert_eq!(
+        script_metadata(&file).unwrap().unwrap().dependencies,
+        ["pillow"]
+    );
+    assert!(discover(project.path()).unwrap().is_empty());
+}
 
 #[test]
 fn declaration_is_file_scoped_and_offline() {

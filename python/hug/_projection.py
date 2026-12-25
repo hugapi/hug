@@ -37,7 +37,7 @@ def _read(record, name, path):
         raise ProjectionError(f"{path}: missing declared field") from None
 
 
-def _public_hints(cls, path):
+def _public_hints(cls, path, selection):
     # get_type_hints(cls) would also evaluate private annotations, even
     # ones that exist only for a type checker. Resolve only public fields
     # using the module of their declaring class, including inherited ones.
@@ -48,7 +48,9 @@ def _public_hints(cls, path):
         for field in fields(base)
     }
     for field in fields(cls):
-        if field.name.startswith("_"):
+        if field.name.startswith("_") or (
+            selection is not None and field.name not in selection
+        ):
             continue
         owner = owners[field]
         annotation = SimpleNamespace(__annotations__={field.name: field.type})
@@ -63,7 +65,31 @@ def _public_hints(cls, path):
         yield field.name, hints[field.name]
 
 
-def compile_result(annotation):
+def _selection(annotation, include):
+    if include is None:
+        return None
+    if type(include) not in (list, tuple) or any(
+        type(name) is not str for name in include
+    ):
+        raise ProjectionError("result: include must be a list of public field names")
+    record = annotation
+    if get_origin(record) is list and len(get_args(record)) == 1:
+        record = get_args(record)[0]
+    if not isinstance(record, type) or not is_dataclass(record):
+        raise ProjectionError(
+            "result: include requires a declared dataclass or list of dataclasses"
+        )
+    if any(name.startswith("_") for name in include):
+        raise ProjectionError("result: include cannot select private fields")
+    selected = frozenset(include)
+    if len(selected) != len(include):
+        raise ProjectionError("result: duplicate field in include")
+    if selected.difference(field.name for field in fields(record)):
+        raise ProjectionError("result: unknown field in include")
+    return selected
+
+
+def compile_result(annotation, include=None):
     """Compile one trusted runtime annotation into a reusable result filter.
 
     The return value accepts one result. Each invocation owns its cycle
@@ -71,9 +97,11 @@ def compile_result(annotation):
     """
     dynamic_records = {}
 
-    def record_plan(cls, path, records):
-        if cls in records:
-            return records[cls]
+    def record_plan(cls, path, records, selection=None):
+        # A nested record of the same class has its own public shape.
+        key = cls, selection
+        if key in records:
+            return records[key]
 
         public = {}
 
@@ -87,10 +115,10 @@ def compile_result(annotation):
             return result
 
         # Register before descending to support recursive record annotations.
-        records[cls] = guarded(record)
-        for name, hint in _public_hints(cls, path):
+        records[key] = guarded(record)
+        for name, hint in _public_hints(cls, path, selection):
             public[name] = build(hint, f"{path}.{name}", records)
-        return records[cls]
+        return records[key]
 
     def guarded(project):
         def check(value, path, active):
@@ -131,7 +159,7 @@ def compile_result(annotation):
             return plan(value, path, active)
         raise ProjectionError(f"{path}: convert unsupported result to plain data")
 
-    def build(hint, path, records):
+    def build(hint, path, records, selection=None):
         if hint is inspect.Signature.empty or hint is Any:
             return dynamic
         if hint is None:
@@ -173,14 +201,31 @@ def compile_result(annotation):
                 return result
 
             return mapping
+        if (
+            origin is tuple
+            and getattr(hint, "__args__", None) is not None
+            and not (len(args) == 2 and args[1] is Ellipsis)
+        ):
+            positions = [
+                build(child, f"{path}[{i}]", records) for i, child in enumerate(args)
+            ]
+
+            @guarded
+            def fixed_tuple(value, location, active):
+                if type(value) is not tuple or len(value) != len(positions):
+                    raise ProjectionError(
+                        f"{location}: expected tuple of length {len(positions)}"
+                    )
+                return [
+                    project(value[i], f"{location}[{i}]", active)
+                    for i, project in enumerate(positions)
+                ]
+
+            return fixed_tuple
         if kind in (list, tuple):
             if kind is list and len(args) > 1:
                 raise ProjectionError(f"{path}: use list[T] with one item type")
-            if kind is tuple and args and not (len(args) == 2 and args[1] is Ellipsis):
-                raise ProjectionError(
-                    f"{path}: use a homogeneous tuple[T, ...] or list[T]"
-                )
-            item = build(args[0], path + "[]", records) if args else dynamic
+            item = build(args[0], path + "[]", records, selection) if args else dynamic
 
             @guarded
             def sequence(value, location, active):
@@ -193,9 +238,9 @@ def compile_result(annotation):
 
             return sequence
         if isinstance(hint, type) and is_dataclass(hint):
-            return record_plan(hint, path, records)
+            return record_plan(hint, path, records, selection)
         raise ProjectionError(f"{path}: use a plain dataclass, list, dict or scalar")
 
     containers = {kind: build(kind, "result", {}) for kind in (list, tuple, dict)}
-    project = build(annotation, "result", {})
+    project = build(annotation, "result", {}, _selection(annotation, include))
     return lambda value: project(value, "result", set())
