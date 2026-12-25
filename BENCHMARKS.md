@@ -66,3 +66,11 @@ Wheel SHA-256 `7b2806b193a68cc10e3d53ea1a9e30140f835171fdd1e4696da16ddb4afbc691`
 This build includes the provider changes from 7c847e62 before final lint
 edits. The uncompressed report SHA-256 is
 `ef4528a886b58ade7a990b30aec68c3fb3a73ca5809fe5e4cc1b308370f6817f`.
+
+## Packaging comparison
+
+[Method and Linux results](benchmarks/packaging.md) · [Raw observations](benchmarks/results/linux-packaging-alpha1.json)
+
+The two layouts contained identical native payloads. All six single-wheel
+uninstalls removed the executable. All six split installs required a
+second uninstall to do that. Keep the combined distribution.
