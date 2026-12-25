@@ -199,6 +199,7 @@ def check(wheels, previous):
             "test_manage_runtime.py",
             "test_jump_runtime.py",
             "test_stub_runtime.py",
+            "test_actor_runtime.py",
         ):
             subprocess.run(
                 [both, "-IB", DESIGNER / "tests" / suite, "-v"],

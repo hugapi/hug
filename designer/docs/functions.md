@@ -1,0 +1,68 @@
+# Start with a form and finish the function in Python
+
+Use an empty disposable folder and a matching [installed pair](../tools/README.md).
+If you want **Open in …**, configure your [editor](jump.md) before starting.
+This example uses the real Hug renderer with sample inputs. It cannot calculate
+a price until you implement the function.
+
+```sh
+mkdir quotes
+cd quotes
+hug design
+```
+
+1. Choose **New function**. In a project with several functions, use that
+   command in the project picker. The starting example proposes `actions.py`
+   and a function named `calculate_shipping`.
+2. Review the inputs. **Weight** has type `float` and is required.
+   **International** has type `bool` and defaults to false. Clear a name
+   to try an invalid signature. Restore it and inspect the preview.
+3. Use **Review function**. Check the complete diff and the placeholder.
+   The generated module has no route. Only **Save function** writes it.
+4. Choose **View source details**. Copy the file and line or explicitly
+   launch your configured editor. Replace `raise NotImplementedError`
+   with the calculation below. Keep the rest of the signature intact.
+
+```python
+def calculate_shipping(
+    *,
+    weight: float,
+    international: bool = False,
+) -> float:
+    return weight * (4.50 if international else 1.25)
+```
+
+5. Save in your editor. Return to GuiBuilder to see the active function
+   reload. The preview still uses synthetic values. Review the trusted
+   [run workflow](run.md) and try 10 with International unchecked.
+   Expect 12.5. Stop the local process.
+6. Close GuiBuilder. In the same folder run
+   `hug ui actions.py:calculate_shipping` with Hug alone. Check the box
+   this time. A weight of 10 should return 45.0.
+
+## Change the inputs
+
+Each input gets a Python name and type. The available types are `str`,
+`int`, `float`, `bool` and `list[str]`. The return annotation is optional.
+**Allow None** permits a null argument. An input stays required unless
+you choose a default. A blank text default, the text `None` and Python
+`None` have different meanings. A list cannot use a shared mutable default.
+
+For a menu, add a text input named `delivery`. Enter `regular` and
+`express` on separate lines under **Choices**. Keep these values public.
+Choose one of them as the default or require the caller to select one.
+Check the ordered `Literal` annotation and the `typing` import in your diff.
+If you add a delivery option, decide how it changes the calculation in Python.
+
+## Undo and maintenance
+
+Before implementing the function you can review **Undo function creation**
+to remove the complete new module and **Redo function creation** to restore it.
+The editor checks that the file is untouched. After you implement it, manage
+the Python with your normal editor and version control. Check other clients,
+dynamic imports and uses outside the selected folder before removing any
+module. Changes to presentation in the ordinary form editor still use
+the sibling TOML file.
+
+See the [installed checks](../tests/test_stub_runtime.py) and
+[browser exercises](../tests/test_signature_runtime.py).

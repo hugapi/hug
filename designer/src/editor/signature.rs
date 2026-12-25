@@ -48,6 +48,8 @@ struct Input {
     kind: Type,
     nullable: bool,
     initial: Initial,
+    #[serde(default)]
+    choices: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -103,10 +105,17 @@ pub(super) fn generate(signature: &Signature) -> Result<Stub, String> {
         .enumerate()
         .map(|(i, input)| input.field().map_err(|e| format!("Input {}. {e}", i + 1)))
         .collect::<Result<Vec<_>, _>>()?;
-    match signature.result {
-        Some(kind) => stubs::generate_typed(&signature.name, &fields, kind.into()),
-        None => stubs::generate(&signature.name, &fields),
-    }
+    let choices = signature
+        .fields
+        .iter()
+        .filter_map(|field| Some((field.name.clone(), field.choices.clone()?)))
+        .collect();
+    stubs::generate_with_choices(
+        &signature.name,
+        &fields,
+        signature.result.map(Into::into),
+        &choices,
+    )
 }
 
 pub(super) fn describe(signature: &Signature, stub: &Stub) -> Result<Value, String> {

@@ -24,11 +24,29 @@ const UNKNOWN: &str = "Select public functions in Python modules beside the new 
 const INVALID: &str = "Check the proposed Python module and route.";
 const REVIEW: &str = "Review the exact file and acknowledge its imports and access before saving.";
 
+// Preserve the public page receipt format while binding a provider to
+// every subsequent preview, review, undo and redo of a guarded page.
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(super) enum Draft {
+    Public(Intent),
+    Guarded {
+        intent: Intent,
+        actor: hug_author::Target,
+    },
+}
+impl Draft {
+    fn page(&self) -> &Intent {
+        match self {
+            Self::Public(intent) | Self::Guarded { intent, .. } => intent,
+        }
+    }
+}
 pub struct History {
     inverse: Transaction,
     pub target: usize,
     removing: bool,
-    intent: Intent,
+    intent: Draft,
     remember: bool,
     reviewed: Option<String>,
 }
@@ -45,7 +63,7 @@ impl History {
             let record = project
                 .store()?
                 .ok_or(STALE)?
-                .load::<Intent>()?
+                .load::<Draft>()?
                 .ok_or(STALE)?;
             record.verify(&fresh)?;
         }
@@ -110,9 +128,56 @@ fn diff(tx: &Transaction) -> Result<String, String> {
 }
 
 impl Project {
-    fn workspace(&self, root: &Component) -> Result<(Workspace, Vec<Dependency>), String> {
+    // Limit discovery to visible, directly selectable sibling functions.
+    // Revalidate the current binding and body shape with the shared planner.
+    pub(super) fn actors(&self) -> Result<Value, String> {
+        let targets = self.targets.lock().map_err(|_| STALE)?.clone();
+        let mut files = std::collections::BTreeMap::new();
+        let mut actors = Vec::new();
+        for (target, t) in targets.iter().enumerate() {
+            if t.removed.load(Ordering::Relaxed)
+                || t.source.parent() != Some(&self.root)
+                || t.fields != ["request"]
+                || !t.surfaces.is_empty()
+            {
+                continue;
+            }
+            let Some(file) = t.source.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !files.contains_key(file) {
+                let Ok(source) = Snapshot::read(&t.source)
+                    .and_then(|s| s.source_bytes())
+                    .and_then(|b| String::from_utf8(b).map_err(|_| UNKNOWN.into()))
+                else {
+                    continue;
+                };
+                let Ok(symbols) = hug_source::symbols_from_text(Path::new(file), &source) else {
+                    continue;
+                };
+                let eligible = symbols
+                    .iter()
+                    .filter(|s| hug_author::actor_candidate(&source, s))
+                    .map(|s| (s.name.clone(), s.line))
+                    .collect::<std::collections::BTreeMap<_, _>>();
+                files.insert(file, eligible);
+            }
+            if let Some(line) = files[file].get(&t.name) {
+                actors.push(json!({"target":target,"file":file,"name":t.name,"line":line}));
+            }
+        }
+        Ok(json!({"actors":actors}))
+    }
+    fn workspace(
+        &self,
+        root: &Component,
+        draft: &Draft,
+    ) -> Result<(Workspace, Vec<Dependency>), String> {
         let mut names = BTreeSet::new();
         sources(root, &mut names);
+        if let Draft::Guarded { actor, .. } = draft {
+            names.insert((actor.path.clone(), actor.name.clone()));
+        }
         let mut inputs = Workspace::new();
         let mut dependencies = Vec::new();
         let targets = self.targets.lock().map_err(|_| STALE)?;
@@ -156,13 +221,14 @@ impl Project {
 
     fn candidate(
         &self,
-        intent: &Intent,
+        intent: &Draft,
         removing: bool,
     ) -> Result<(hug_author::Proposal, Transaction), String> {
         let Intent::CreatePage {
             path, name, root, ..
-        } = intent;
-        let (inputs, deps) = self.workspace(root)?;
+        } = intent.page();
+        let (inputs, deps) = self.workspace(root, intent)?;
+        editor::check_imports(&self.root, &inputs)?;
         // Do not follow project links or inspect package contents. Local
         // modules or packages can otherwise shadow the proposed imports.
         for entry in std::fs::read_dir(&self.root).map_err(|_| STALE)? {
@@ -180,7 +246,11 @@ impl Project {
                 return Err("Choose a standalone project and a new, unambiguous file name. Check for an existing module, package or local copy of hug.".into());
             }
         }
-        let proposal = hug_author::plan(&inputs, intent).map_err(|errors| errors.join(" "))?;
+        let proposal = match intent {
+            Draft::Guarded { intent, actor } => hug_author::plan_with_actor(&inputs, intent, actor),
+            Draft::Public(intent) => hug_author::plan(&inputs, intent),
+        }
+        .map_err(|errors| errors.join(" "))?;
         let [page] = proposal.pages.as_slice() else {
             return Err(INVALID.into());
         };
@@ -200,15 +270,15 @@ impl Project {
         Ok((proposal, tx))
     }
 
-    pub fn create(
+    pub(super) fn create(
         &self,
-        intent: Intent,
+        intent: Draft,
         mode: Mode,
         digest: Option<String>,
         acknowledged: bool,
         remember: bool,
     ) -> Result<Value, String> {
-        let Intent::CreatePage { path, name, .. } = &intent;
+        let Intent::CreatePage { path, name, .. } = intent.page();
         let (proposal, tx) = self.candidate(&intent, false)?;
         let [page] = proposal.pages.as_slice() else {
             return Err(INVALID.into());
@@ -268,7 +338,7 @@ impl Project {
             let Some(store) = self.store()? else {
                 return Ok(json!({}));
             };
-            let Some(receipt) = store.load::<Intent>()? else {
+            let Some(receipt) = store.load::<Draft>()? else {
                 return Ok(json!({}));
             };
             let removing = receipt.direction == Direction::Undo;
@@ -278,7 +348,7 @@ impl Project {
                 .candidate(&receipt.intent, removing)
                 .map_err(|_| STALE)?;
             receipt.verify(&inverse)?;
-            let Intent::CreatePage { path, name, .. } = &receipt.intent;
+            let Intent::CreatePage { path, name, .. } = receipt.intent.page();
             let source = self.root.join(path);
             let mut targets = self.targets.lock().map_err(|_| STALE)?;
             let target = if let Some(id) = targets

@@ -65,7 +65,8 @@ uncaught browser error or incorrect state fails the batch.
 ## Regression checks
 
 Run the single-sample command on each wheel pair. Besides the behavior
-checks, a complete trial must make two project requests, two opens, five
+checks, a complete trial must make two history lookups (one per launch),
+two project requests, two opens, five
 draft previews, one review and one save. This catches extra round trips,
 even on a noisy machine. Periodic disk status checks depend on elapsed
 time and are excluded. If an optimization changes expected work, verify

@@ -618,6 +618,48 @@ def home():
             expect(p.locator("#saved-history")).to_be_hidden()
             self.assertFalse((self.project / "app.py").exists())
 
+    def test_choose_identity_and_inspect_repeated_actions_after_save(self):
+        from test_actor_runtime import AUTH, TASKS
+
+        self.source.write_bytes(TASKS)
+        (self.project / "auth.py").write_bytes(AUTH)
+        self.start(".")
+        p = self.page
+        p.get_by_role("dialog").get_by_role("button", name="New page").click()
+        providers = p.get_by_label("Page access")
+        expect(providers).to_have_value("")
+        expect(p.locator(".choose-access")).to_contain_text("Anyone who can reach")
+        providers.select_option(index=1)
+        expect(p.locator(".choose-access")).to_contain_text("PermissionError")
+        p.get_by_role("button", name="Create draft").click()
+        p.get_by_role("button", name="Add form · save in file.py").click()
+        p.locator("#prop-button").fill("Save above")
+        expect(self.preview.locator(".outline h2")).to_have_text("Save above")
+        p.get_by_role("button", name="Duplicate", exact=True).click()
+        expect(self.preview.locator(".outline h2")).to_have_count(2)
+        p.locator("#prop-button").fill("Save below")
+        self.review()
+        expect(p.locator("#body pre")).to_contain_text('provide={"_actor": identify}')
+        expect(p.locator("#body pre")).to_contain_text('key="save_form_2"')
+        expect(p.locator(".review-block")).to_contain_text("PermissionError")
+        p.locator(".ack input").check()
+        self.save()
+        expect(p.locator("#properties")).to_contain_text("auth.py:5")
+        expect(p.get_by_role("button", name="Edit layout")).to_have_count(0)
+        expect(self.preview.locator(".outline h2")).to_have_text(
+            ["Save above", "Save below"]
+        )
+        expect(self.preview.locator("body")).not_to_contain_text("_actor")
+        self.preview.locator('[data-hug-node="0.1"]').click()
+        expect(p.locator("#properties")).to_contain_text("Passed as _actor")
+        self.assertFalse((self.project / "imported").exists())
+        self.assertFalse((self.project / "read").exists())
+        self.assertFalse((self.project / "entries").exists())
+        p.locator("#saved-history").click()
+        p.get_by_role("button", name="Remove created file").click()
+        expect(p.locator("#empty")).to_contain_text("Page creation undone")
+        self.assertFalse((self.project / "app.py").exists())
+
     def test_brand_stays_with_the_editor(self):
         self.start()
         expect(self.page.locator(".brand")).to_have_text("GuiBuilder")

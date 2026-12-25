@@ -132,6 +132,19 @@ fn proposal(
     let path = &signature.path;
     let deps = dependencies(root, path, removing)?;
     let stub = signature::generate(signature)?;
+    if stub.source.starts_with("from typing import ")
+        && (path.eq_ignore_ascii_case("typing.py")
+            || fs::read_dir(root).map_err(|_| STALE)?.any(|entry| {
+                entry
+                    .map(|item| {
+                        let key = item.file_name().to_string_lossy().to_ascii_lowercase();
+                        key == "typing" || key.starts_with("typing.")
+                    })
+                    .unwrap_or(true)
+            }))
+    {
+        return Err("Rename the local typing module before importing Literal.".into());
+    }
     let mut response = signature::describe(signature, &stub)?;
     let (before, after) = if removing {
         (Some(stub.source.into_bytes()), None)

@@ -6,7 +6,6 @@ use crate::{
     storage::Snapshot,
     transaction::{Change, Transaction},
 };
-use hug_render::preview;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
@@ -128,10 +127,11 @@ impl Project {
                 .chain_update(tx.digest())
                 .finalize()
         );
-        let response = json!({
-            "settings":path,"diff":diff,"digest":digest,"review":review,
-            "redo":entry.redo,"html":page.map(preview::page),"page":page
-        });
+        let mut response = management::preview_page(&files, path, next, page)?;
+        response["diff"] = json!(diff);
+        response["digest"] = json!(digest);
+        response["review"] = json!(review);
+        response["redo"] = json!(entry.redo);
         entry.reviewed = Some(digest);
         Ok(response)
     }
@@ -315,5 +315,166 @@ def archive():
             .contains("from other import calculate"));
         reverse(&all, &saved);
         assert_eq!(fs::read_to_string(&file).unwrap(), PAGES);
+    }
+
+    fn review(project: &Project, id: usize, value: Value) -> Result<Value, String> {
+        project.manage(
+            id,
+            &revision(project, id),
+            serde_json::from_value(value).unwrap(),
+            Mode::Review,
+            None,
+            false,
+        )
+    }
+
+    #[test]
+    fn rename_changes_only_the_declaration_and_restores_each_target_slot() {
+        let (_dir, file) = fixture();
+        let project = Project::one(&file, "home").unwrap();
+        let op = json!({"kind":"rename","name":"start"});
+        let link = file.with_file_name("consumer.py");
+        fs::write(&link, "from app import home\n").unwrap();
+        assert!(review(&project, 0, op.clone()).is_err());
+        fs::write(&link, "").unwrap();
+        assert!(review(&project, 0, json!({"kind":"rename","name":"archive"})).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), PAGES);
+        let saved = change(&project, 0, op);
+        let expected = PAGES.replace("def home(", "def start(");
+        assert_eq!(saved["target"], 1);
+        assert!(project.target(0).is_err());
+        assert_eq!(project.target(1).unwrap().name, "start");
+        assert_eq!(fs::read_to_string(&file).unwrap(), expected);
+        let undo = reverse(&project, &saved);
+        assert_eq!(undo["target"], 0);
+        assert_eq!(project.target(0).unwrap().name, "home");
+        assert!(project.target(1).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), PAGES);
+        let redo = reverse(&project, &undo);
+        assert_eq!(redo["target"], 1);
+        assert!(project.target(0).is_err());
+        assert_eq!(project.targets.lock().unwrap().len(), 2);
+        assert_eq!(fs::read_to_string(&file).unwrap(), expected);
+    }
+
+    const AUTH: &str = "# policy\r\ndef member(request) -> str:\r\n    raise PermissionError('private-canary')\r\n";
+
+    #[test]
+    fn guarded_attach_needs_a_visible_current_provider_and_retains_its_source() {
+        let (_dir, file) = fixture();
+        let auth = file.with_file_name("policy.py");
+        fs::write(&auth, AUTH).unwrap();
+        let op = json!({"kind":"attach","actor":{"path":"policy.py","name":"member"},
+            "intent":{"kind":"create_page","path":"app.py","name":"inbox","route":"/inbox",
+            "root":{"kind":"text","text":"Inbox"}}});
+        let scoped = Project::file(&file).unwrap();
+        assert!(review(&scoped, 1, op.clone()).is_err());
+        let project = Project::discover(file.parent().unwrap()).unwrap();
+        let check = review(&project, 1, op.clone()).unwrap();
+        assert_eq!(
+            check["actor"],
+            json!({"path":"policy.py","name":"member","line":2})
+        );
+        assert!(!check.to_string().contains("private-canary"));
+        fs::write(&auth, AUTH.replace("request", "user")).unwrap();
+        assert!(review(&project, 1, op.clone()).is_err());
+        fs::write(&auth, format!("{AUTH}\n# new policy\n")).unwrap();
+        assert!(project
+            .manage(
+                1,
+                &revision(&project, 1),
+                serde_json::from_value(op.clone()).unwrap(),
+                Mode::Save,
+                Some(check["digest"].as_str().unwrap().into()),
+                true
+            )
+            .is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), PAGES);
+        fs::write(&auth, AUTH).unwrap();
+        let saved = change(&project, 1, op);
+        let after = fs::read_to_string(&file).unwrap();
+        assert!(after.contains("from policy import member"));
+        assert!(after.contains(r#"provide={"_actor": member}"#));
+        let undo = reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), PAGES);
+        reverse(&project, &undo);
+        assert_eq!(fs::read_to_string(&file).unwrap(), after);
+        assert_eq!(fs::read_to_string(&auth).unwrap(), AUTH);
+    }
+
+    const BOARD: &str = r#"import hug
+from policy import member
+
+def save(text: str, *, _actor: str):
+    raise RuntimeError("private-canary")
+
+def rows():
+    return []
+
+@hug.page("/", provide={"_actor": member})
+def home(*, _actor):
+    composer = hug.form(save)
+    return hug.column(composer, hug.table(rows))
+"#;
+
+    #[test]
+    fn guarded_connection_uses_verified_provider_for_review_save_and_reverse() {
+        let (_dir, file) = fixture();
+        let auth = file.with_file_name("policy.py");
+        fs::write(&file, BOARD).unwrap();
+        fs::write(&auth, AUTH).unwrap();
+        let project = Project::one(&file, "home").unwrap();
+        let op = json!({"kind":"connect","path":[1],"binding":"composer"});
+        let check = review(&project, 0, op.clone()).unwrap();
+        assert_eq!(check["page"]["root"]["kind"], "column");
+        assert_eq!(
+            check["actor"],
+            json!({"path":"policy.py","name":"member","line":2})
+        );
+        assert!(!check.to_string().contains("private-canary"));
+        let saved = change(&project, 0, op);
+        let after = BOARD.replace("table(rows)", "table(rows, refresh_on=composer.success)");
+        assert_eq!(fs::read_to_string(&file).unwrap(), after);
+        let token = saved["reverse"].as_str().unwrap();
+        let undo_review = project.reverse(token, None, false).unwrap();
+        assert_eq!(undo_review["actor"], check["actor"]);
+        assert_eq!(undo_review["page"]["root"]["kind"], "column");
+        let undo = reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), BOARD);
+        let redo = reverse(&project, &undo);
+        assert_eq!(fs::read_to_string(&file).unwrap(), after);
+        assert_eq!(fs::read_to_string(&auth).unwrap(), AUTH);
+        fs::write(&auth, format!("{AUTH}\n# external\n")).unwrap();
+        assert!(project
+            .reverse(redo["reverse"].as_str().unwrap(), None, false)
+            .is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), after);
+    }
+
+    #[test]
+    fn missing_computed_or_shadowed_authority_never_falls_back_to_public_connect() {
+        let (_dir, file) = fixture();
+        fs::write(&file, BOARD).unwrap();
+        let auth = file.with_file_name("policy.py");
+        let project = Project::one(&file, "home").unwrap();
+        let op = json!({"kind":"connect","path":[1],"binding":"composer"});
+        let denied = || {
+            let error = review(&project, 0, op.clone()).unwrap_err();
+            assert!(!error.contains("private-canary"));
+        };
+        denied();
+        fs::write(&auth, format!("{AUTH}\nmember = other\n")).unwrap();
+        denied();
+        fs::write(&auth, AUTH).unwrap();
+        fs::write(
+            &file,
+            BOARD.replace(r#"{"_actor": member}"#, "configuration()"),
+        )
+        .unwrap();
+        denied();
+        fs::write(&file, BOARD).unwrap();
+        fs::create_dir(file.with_file_name("policy")).unwrap();
+        denied();
+        assert_eq!(fs::read_to_string(&file).unwrap(), BOARD);
     }
 }

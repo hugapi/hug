@@ -68,12 +68,13 @@ function send(mode, data) {
       mode,
       digest: data.digest,
       acknowledged: data.acknowledged,
-      operation: { kind: "attach", intent: data.overrides },
+      operation: { kind: "attach", intent: data.overrides, actor: model.actor },
     });
   if (model.create)
     return api("create", {
       mode,
       intent: data.overrides,
+      actor: model.actor,
       digest: data.digest,
       acknowledged: data.acknowledged,
       remember: data.remember,
@@ -495,6 +496,7 @@ function inspector() {
     $("reset").onclick = null;
     return compose.properties({
       intent: draft,
+      actor: model.actor,
       selection,
       tree,
       block,
@@ -1605,19 +1607,23 @@ function newPage(attach = false) {
   }
   dialog(attachment ? "Add page to " + model.settings : "New page");
   const read = compose.createForm(body, attachment ? model.settings : null);
+  const access = el("div", "choose-access");
+  body.append(access);
+  let readActor;
   const create = button(
     "Create draft",
     async () => {
       const intent = read();
       create.disabled = true;
       try {
+        const actor = readActor();
         const result = attachment
           ? await api("manage", {
               ...attachment,
               mode: "preview",
-              operation: { kind: "attach", intent },
+              operation: { kind: "attach", intent, actor },
             })
-          : await api("create", { mode: "preview", intent });
+          : await api("create", { mode: "preview", intent, actor });
         if (!result.page)
           throw Error(
             "Check the new route and component references before creating this page.",
@@ -1632,6 +1638,7 @@ function newPage(attach = false) {
           ...result,
           create: true,
           overrides: intent,
+          actor,
           attachment,
           previous,
         });
@@ -1644,7 +1651,17 @@ function newPage(attach = false) {
     },
     "primary",
   );
+  create.disabled = true;
   buttons.append(button("Cancel", close, "secondary"), create);
+  api("actors")
+    .then(({ actors }) => {
+      if (!create.isConnected) return;
+      readActor = compose.access(access, actors);
+      create.disabled = false;
+    })
+    .catch((e) => {
+      if (create.isConnected) failure(e.message);
+    });
 }
 $("new").onclick = newPage;
 function insert({ kind, fn }, atKey = null) {

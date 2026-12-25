@@ -179,7 +179,9 @@ def trial(browser, fields):
             }:
                 raise ValueError("Expected exactly one saved label change.")
     operations.pop("status", None)  # Periodic disk checks depend on elapsed time.
-    if operations != Counter(project=2, open=2, preview=5, review=1, save=1):
+    if operations != Counter(
+        historyinfo=2, project=2, open=2, preview=5, review=1, save=1
+    ):
         raise ValueError(f"Unexpected API work {operations}")
     return row
 

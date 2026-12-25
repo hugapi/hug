@@ -152,6 +152,39 @@ class NewFunction(unittest.TestCase):
         self.propose("save", digest=digest, acknowledged=True, status=409)
         self.assertEqual(self.path.read_text(), "# Keep me\n")
 
+    def test_literal_choices_keep_declared_order_and_refuse_local_shadow(self):
+        fields = [
+            {
+                "name": "size",
+                "kind": "str",
+                "nullable": False,
+                "initial": {"kind": "value", "value": "small"},
+                "choices": ["small", "large"],
+            }
+        ]
+        signature = dict(SIGNATURE, fields=fields)
+        review = self.propose(signature=signature)
+        self.assertIn('Literal["small", "large"]', review["source"])
+        self.assertIn("<select", review["html"])
+        self.assertLess(review["html"].index("small"), review["html"].index("large"))
+        self.propose(
+            signature=dict(
+                signature, fields=[dict(fields[0], choices=["small", "small"])]
+            ),
+            status=409,
+        )
+        (self.root / "typing.py").write_text(
+            "raise AssertionError('unexpected import')\n"
+        )
+        self.propose(
+            "save",
+            signature=signature,
+            acknowledged=True,
+            digest=review["digest"],
+            status=409,
+        )
+        self.assertFalse(self.path.exists())
+
     def test_literal_defaults_keep_their_meanings(self):
         text = 'Hello "there"\n# literal text'
         fields = [

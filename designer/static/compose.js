@@ -23,6 +23,32 @@ function input(parent, label, value, id, options = null) {
   parent.append(group);
   return control;
 }
+export function access(parent, providers) {
+  const select = input(parent, "Page access", "", "new-actor", [
+    ["", "No access provider"],
+    ...providers.map((p) => [
+      String(p.target),
+      p.name + " · " + p.file + ":" + p.line,
+    ]),
+  ]);
+  const hint = el("p", "note");
+  parent.append(hint);
+  select.onchange = () => {
+    hint.textContent = select.value
+      ? "Check that the provider authenticates each request and raises PermissionError on denial. Verify access to every action and reader."
+      : "Anyone who can reach this page may submit its forms and read its tables." +
+        (providers.length
+          ? ""
+          : " No matching identity function was found in the selection.");
+  };
+  select.onchange();
+  return () => {
+    if (select.value === "") return undefined;
+    const selected = providers.find((p) => String(p.target) === select.value);
+    if (!selected) throw Error("Choose the identity provider again.");
+    return { path: selected.file, name: selected.name };
+  };
+}
 export function createForm(parent, entry = null) {
   const heading = input(parent, "Page heading", "Welcome", "new-heading");
   const file = input(
@@ -225,6 +251,7 @@ function pointerDrag(button, choice) {
 // Controls change structured choices only. Hug validates every proposal.
 export function properties({
   intent,
+  actor,
   selection,
   tree,
   block,
@@ -418,6 +445,10 @@ export function properties({
     el("h3", "", "New page"),
     row("File", intent.path),
     row("Route", intent.route),
-    el("p", "note", "Draft only. Review the new Python module before saving."),
+    row(
+      "Page access",
+      actor ? actor.path + " · " + actor.name : "No access provider",
+    ),
+    el("p", "note", "Review the proposed Python and access before saving."),
   );
 }

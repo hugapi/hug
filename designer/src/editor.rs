@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 mod creation;
 mod management;
+pub(crate) use management::check_imports;
 mod reversal;
 mod signature;
 mod stub_save;
@@ -30,8 +31,10 @@ pub enum Action {
         #[serde(default)]
         acknowledged: bool,
     },
+    Actors,
     Create {
         intent: hug_author::Intent,
+        actor: Option<hug_author::Target>,
         mode: pages::Mode,
         digest: Option<String>,
         #[serde(default)]
@@ -275,8 +278,10 @@ impl Project {
                 };
                 return self.stub(signature, mode, digest, acknowledged);
             }
+            Action::Actors => return self.actors(),
             Action::Create {
                 intent,
+                actor,
                 mode,
                 digest,
                 acknowledged,
@@ -287,7 +292,11 @@ impl Project {
                 } else {
                     None
                 };
-                return self.create(intent, mode, digest, acknowledged, remember);
+                let draft = match actor {
+                    Some(actor) => creation::Draft::Guarded { intent, actor },
+                    None => creation::Draft::Public(intent),
+                };
+                return self.create(draft, mode, digest, acknowledged, remember);
             }
             Action::Reverse {
                 token,

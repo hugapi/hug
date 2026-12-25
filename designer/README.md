@@ -6,6 +6,14 @@ relationships between a form and its readers. GuiBuilder is an optional
 local editor under development. See [what works](IMPLEMENTATION_STATUS.md)
 and [known limitations](BACKLOG.md) before using it on a project.
 
+## Start in an empty folder
+
+With the matching development pair installed, run `hug design`. Choose
+**New function** to define inputs and preview the resulting form. Review
+the generated Python before saving. Use your editor to replace the
+placeholder. Follow [the typed function tutorial](docs/functions.md)
+through a real submission in an installation with Hug alone.
+
 ## Try the shipping calculator
 
 Build the two wheels from the same complete checkout using the
@@ -89,7 +97,8 @@ For a saved literal page, **Manage page** offers route changes, copying,
 removal, adding another page and changing a table's refresh connection.
 These operations can change who can reach the same underlying data. Check
 callers, links and access before saving. See the
-[creation exercise](research/acceptance/creation.md), [source navigation](docs/jump.md),
+[board creation tutorial](docs/creation.md), [page management guide](docs/manage.md),
+[source navigation](docs/jump.md),
 [optional creation history](docs/history.md) and [trusted local run](docs/run.md).
 Use **Run locally** only after reviewing the application and its environment.
 

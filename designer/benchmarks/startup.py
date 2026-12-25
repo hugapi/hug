@@ -88,6 +88,8 @@ def launch(root, target, count, mode, files):
     ) as url:
         ready = perf_counter_ns()
         fetch_assets(url, files)
+        if api(url, "historyinfo") != {}:
+            raise ValueError("Unexpected prior history in the temporary project.")
         project = api(url, "project")
         listed = perf_counter_ns()
         targets = project["targets"]

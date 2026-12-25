@@ -1026,6 +1026,7 @@ fieldset input[type="checkbox"],
   margin: 0;
 }
 .signature input,
+.signature textarea,
 .signature select {
   font-size: 14px;
   font-weight: 430;
@@ -1072,7 +1073,8 @@ fieldset input[type="checkbox"],
   color: var(--primary);
   font-weight: 650;
 }
-.sig-inputs .sig-grid {
+.sig-inputs .sig-grid,
+.signature .sig-choices {
   margin-top: 8px;
 }
 .sig-widget {
@@ -1093,6 +1095,9 @@ fieldset input[type="checkbox"],
   .signature .sig-grid {
     grid-template-columns: 1fr 1.2fr minmax(104px, 0.82fr);
   }
+  .signature > .sig-grid {
+    grid-template-columns: 1fr 1.3fr minmax(158px, 1fr);
+  }
   .signature > .sig-grid > :last-child,
   .sig-allow {
     grid-column: auto;
@@ -1111,6 +1116,13 @@ fieldset input[type="checkbox"],
   .sig-widget {
     width: 100%;
   }
+}
+.choose-access {
+  display: grid;
+  gap: 8px;
+}
+.choose-access select {
+  max-width: 100%;
 }
 .function-workspace {
   display: grid;

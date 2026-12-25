@@ -23,6 +23,7 @@ struct Sources {
     files: std::collections::BTreeMap<String, String>,
     dependencies: Vec<crate::transaction::Dependency>,
     revision: String,
+    ambiguous: bool,
 }
 impl Sources {
     fn load(path: &Path, snapshot: &Snapshot, source: &str) -> Result<Self, String> {
@@ -56,6 +57,10 @@ impl Sources {
             dependencies.push((input.with_extension("hug.toml"), sibling.companion_bytes()));
             dependencies.push((input, Some(bytes)));
         }
+        let ambiguous = !files.is_empty() && crate::editor::check_imports(root, &files).is_err();
+        if ambiguous {
+            hash.update(b"ambiguous imports");
+        }
         let revision = if dependencies.is_empty() {
             snapshot.revision().to_string()
         } else {
@@ -65,6 +70,7 @@ impl Sources {
             files,
             dependencies,
             revision,
+            ambiguous,
         })
     }
 }
@@ -97,6 +103,53 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
     };
     let inputs = Sources::load(path, snapshot, text)?;
     let name_only = local_name(path)?;
+    if inputs.ambiguous {
+        let reason = "Resolve conflicting sibling modules or packages before inspecting this page.";
+        if page.root.kind == "opaque" {
+            return Ok(Some(document(
+                path,
+                &inputs.revision,
+                &page,
+                Some(reason.into()),
+            )));
+        }
+        return Err(reason.into());
+    }
+    // Ordinary inspection keeps guarded factories opaque. Opt in only
+    // when the framework can prove the literal provider binding and tree.
+    if page.root.kind == "opaque" {
+        if let Some(known) =
+            hug_source::pages_with_actor_in_workspace(name_only, text, &inputs.files)?
+                .into_iter()
+                .find(|p| p.layout.name == name)
+        {
+            let provider = known.actor;
+            let line_at = |path: &str, offset: usize| -> Result<usize, String> {
+                let source = if Path::new(path) == name_only {
+                    text
+                } else {
+                    inputs
+                        .files
+                        .get(path)
+                        .ok_or("Reopen this page to review the binding.")?
+                };
+                let prefix = source
+                    .get(..offset)
+                    .ok_or("Binding changed. Reopen this page.")?;
+                Ok(1 + prefix.bytes().filter(|c| *c == b'\n').count())
+            };
+            let line = line_at(&provider.path, provider.definition.start)?;
+            let mut result=document(path,&inputs.revision,&known.layout,Some("Guarded page. Its layout is read-only. Review the identity provider and every action in Python.".into()));
+            result["actor"] = json!({"path":provider.path,"name":provider.name,"line":line});
+            let mut controls = Vec::new();
+            for control in known.controls {
+                let line = line_at(&control.path, control.definition.start)?;
+                controls.push(json!({"node":control.node,"kind":control.kind,"binding":control.binding,"target":control.target,"path":control.path,"line":line,"receives_actor":control.receives_actor}));
+            }
+            result["controls"] = Value::Array(controls);
+            return Ok(Some(result));
+        }
+    }
     let page = if inputs.files.is_empty() {
         page
     } else {
@@ -130,7 +183,7 @@ pub fn change(
     let original =
         String::from_utf8(snapshot.source_bytes()?).map_err(|_| "Page edits require UTF-8.")?;
     let sources = Sources::load(path, &snapshot, &original)?;
-    if sources.revision != revision {
+    if sources.ambiguous || sources.revision != revision {
         return Err(
             "The page or companion changed. Reopen it and review your layout edits.".into(),
         );

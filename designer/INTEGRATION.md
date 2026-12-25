@@ -1,6 +1,6 @@
 # GuiBuilder and Hug
 
-[Hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/04c5137174a2a4afa5461b415a9c76f57b759d62/all) · [Evidence](IMPLEMENTATION_STATUS.md)
+[Hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/c4e2656c4eead57498eeb45c6279a0d5a858b627/all) · [Evidence](IMPLEMENTATION_STATUS.md)
 
 ## Agreed on 25 December 2026
 
@@ -30,7 +30,7 @@ committed revisions. Do not copy changes out of another checkout.
 
 - `9419e295` integrates the launcher, project discovery and inert form
   API. `4f264394` adds UTF-8 page spans, file mode and an inert tree.
-  The [HOPE 313 scope](https://github.com/hugapi/HOPE/blob/04c5137174a2a4afa5461b415a9c76f57b759d62/all/HOPE-313--Visual-Interface-Authoring.md)
+  The [HOPE 313 scope](https://github.com/hugapi/HOPE/blob/c4e2656c4eead57498eeb45c6279a0d5a858b627/all/HOPE-313--Visual-Interface-Authoring.md)
   covers reviewed display changes within a selected literal page.
 - `1be1b99c` matches the blue application and page previews and read-only
   success metadata. The brand stays in GuiBuilder. [Packaging evidence](docs/runtime.md)
@@ -50,9 +50,18 @@ committed revisions. Do not copy changes out of another checkout.
   The editor's [status](IMPLEMENTATION_STATUS.md) distinguishes integrated
   features from APIs available only in Hug.
 
+- `34cb702b` adds ordered Literal choices to typed stubs and an opt-in
+  guarded projection. `3e292eb2` distinguishes shared and account-scoped
+  readers and identifies every placement, the supplying function and
+  whether it receives an account. Review the named provider and each
+  recipient. An opaque layout provides no evidence of public access.
+  HOPE revision `c4e2656` requires the executable app to remain
+  unavailable while a live edit is invalid. A retained preview must
+  be marked stale.
+
 ## Application authoring
 
-[HOPE 325](https://github.com/hugapi/HOPE/blob/04c5137174a2a4afa5461b415a9c76f57b759d62/all/HOPE-325--Application-Authoring.md) and the amendment to HOPE 313 authorize full page creation, registration and reactive authoring.
+[HOPE 325](https://github.com/hugapi/HOPE/blob/c4e2656c4eead57498eeb45c6279a0d5a858b627/all/HOPE-325--Application-Authoring.md) and the amendment to HOPE 313 authorize full page creation, registration and reactive authoring.
 Hug owns the shared `hug-author` plan, type proposals, Python projection,
 source diagnostics and runtime behavior. GuiBuilder owns the structured
 intent, canvas, review, guarded writes and undo, explicit run and editor

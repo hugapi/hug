@@ -4,10 +4,10 @@ import { el, button } from "./controls.js";
 
 const types = [
   ["str", "str · Text"],
-  ["int", "int · Whole number"],
+  ["int", "int · Integer"],
   ["float", "float · Decimal"],
-  ["bool", "bool · True or false"],
-  ["list[str]", "list[str] · Text list"],
+  ["bool", "bool · Yes/no"],
+  ["list[str]", "list[str] · Items"],
 ];
 
 function control(parent, label, value, choices = null) {
@@ -72,7 +72,7 @@ export function signatureForm(parent, update) {
     el(
       "p",
       "note",
-      "Defaults appear in the saved file. Keep private values out of the form.",
+      "Defaults and choices appear in the saved file. Keep private values out of the form.",
     ),
   );
   parent.append(panel);
@@ -102,6 +102,15 @@ export function signatureForm(parent, update) {
     allow.append(nullable, "Allow None");
     options.append(allow);
 
+    const menu = el("label", "sig-control sig-choices");
+    const lines = el("textarea");
+    lines.rows = 2;
+    lines.spellcheck = false;
+    menu.append(
+      el("span", "", "Choices"),
+      lines,
+      el("span", "sig-hint", "One choice per line. Leave blank for free text."),
+    );
     const mode = control(
       initial,
       "Default",
@@ -117,17 +126,33 @@ export function signatureForm(parent, update) {
       ["false", "False"],
       ["true", "True"],
     ]);
+    const choice = control(initial, "Default value", "", []);
     const hint = el("span", "sig-hint");
     initial.append(hint);
 
+    function choices() {
+      if (kind.value !== "str" || !lines.value) return;
+      // Allow the final line ending from pasted text. Preserve meaningful spaces.
+      return lines.value.replace(/\n$/, "").split("\n");
+    }
+
     function refresh() {
+      const items = choices();
+      menu.hidden = kind.value !== "str";
+      if (items && mode.value === "value") {
+        const selected = choice.value || value.value;
+        choice.replaceChildren(new Option("Select a choice", ""));
+        for (const item of items) choice.add(new Option(item, item));
+        choice.value = items.includes(selected) ? selected : "";
+      }
       const list = kind.value === "list[str]";
       const boolean = kind.value === "bool";
       mode.options[1].disabled = list;
       mode.options[2].disabled = !nullable.checked;
       if (mode.selectedOptions[0].disabled) mode.value = "required";
       const fixed = mode.value === "value";
-      value.parentElement.hidden = !fixed || boolean;
+      value.parentElement.hidden = !fixed || boolean || !!items;
+      choice.parentElement.hidden = !fixed || !items;
       flag.parentElement.hidden = !fixed || !boolean;
       value.inputMode = kind.value === "str" ? "text" : "decimal";
       hint.hidden = fixed;
@@ -138,7 +163,7 @@ export function signatureForm(parent, update) {
             ? "Lists cannot have a shared default."
             : "The caller must supply this argument.";
       const widget = {
-        str: "Text box",
+        str: items ? "Choice menu" : "Text box",
         int: "Whole number",
         float: "Number",
         bool: mode.value === "required" ? "Yes or no menu" : "Checkbox",
@@ -148,14 +173,20 @@ export function signatureForm(parent, update) {
     }
 
     function read() {
+      const items = choices();
       const initial = { kind: mode.value };
       if (mode.value === "value") {
-        initial.value = kind.value === "bool" ? flag.value : value.value;
+        initial.value = items
+          ? choice.value
+          : kind.value === "bool"
+            ? flag.value
+            : value.value;
       }
       return {
         name: name.value,
         kind: kind.value,
         nullable: nullable.checked,
+        choices: items,
         initial,
       };
     }
@@ -187,10 +218,15 @@ export function signatureForm(parent, update) {
     const field = { name, group, legend, up, down, read };
     fields.push(field);
     bar.append(label, up, down, action("Remove", remove));
-    group.append(legend, bar, options, initial);
+    group.append(legend, bar, options, menu, initial);
     inputs.append(group);
-    name.oninput = value.oninput = flag.onchange = () => update();
-    kind.onchange =
+    name.oninput =
+      value.oninput =
+      flag.onchange =
+      choice.onchange =
+        () => update();
+    lines.oninput =
+      kind.onchange =
       nullable.onchange =
       mode.onchange =
         () => {

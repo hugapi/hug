@@ -70,6 +70,25 @@ export function inspectPage({
   );
   header.append(icon(kind, 20), summary);
   info.append(header);
+  const sourceControl = model.controls?.find(
+    (c) => c.node.join(".") === path.join("."),
+  );
+  if (sourceControl) {
+    info.append(
+      row("Python", sourceControl.path + ":" + sourceControl.line),
+      row(
+        "Account",
+        sourceControl.receives_actor ? "Passed as _actor" : "Shared function",
+      ),
+      el(
+        "p",
+        "note",
+        sourceControl.receives_actor
+          ? "Check how this function uses the account to limit access."
+          : "This function receives no account. Check that its data is appropriate for everyone admitted to this page.",
+      ),
+    );
+  }
   if (model.readonly) {
     info.append(el("p", "warning", model.readonly));
   } else if (!editing) {
@@ -256,6 +275,16 @@ export function inspectPage({
     row("Defined in", model.settings + ":" + model.line),
     row("Route", model.page.route ?? "Unknown"),
   );
+  if (model.actor)
+    source.append(
+      row("Identity provider", model.actor.name),
+      row("Provider source", model.actor.path + ":" + model.actor.line),
+      el(
+        "p",
+        "note",
+        "Check the provider’s denial path and the access checks in each action.",
+      ),
+    );
   if (parent)
     source.append(
       button("Select parent", () => choose(parent), "secondary", "up"),

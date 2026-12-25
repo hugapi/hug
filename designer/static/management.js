@@ -83,7 +83,24 @@ export function managePage({
       "close",
     );
     const add = button("Add page to this file", attach, "secondary", "plus");
-    body.append(route, duplicate, add);
+    const rename = button(
+      "Rename page function",
+      () =>
+        ask("rename", "Rename page function", (panel) => {
+          const name = input(panel, "New page function", model.name);
+          panel.append(
+            el(
+              "p",
+              "note",
+              "The route stays the same. Check imports and callers outside this directory.",
+            ),
+          );
+          return () => ({ name: name.value });
+        }),
+      "secondary",
+      "code",
+    );
+    body.append(route, rename, duplicate, add);
     const tables = [...tree.values()].filter((t) => t.node.kind === "table");
     if (tables.length)
       body.append(

@@ -21,7 +21,17 @@ export function startFunction({
   const sketch = el("iframe", "function-example");
   sketch.title = "Proposed function preview";
   sketch.setAttribute("sandbox", "");
-  preview.append(el("h3", "", "Python"), output, status, sketch);
+  preview.append(
+    el("h3", "", "Python"),
+    output,
+    status,
+    el(
+      "p",
+      "note",
+      "The preview uses sample values. Check the Python above for defaults.",
+    ),
+    sketch,
+  );
   const read = signatureForm(inputs, update);
   inputs.append(preview);
   const review = button("Review function", requestReview, "primary", "diff");

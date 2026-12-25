@@ -23,6 +23,20 @@ automation run is evidence for its specific inputs and environment.
 | M4 · HOPE 325 | [Management](src/editor/management.rs) and [runtime checks](tests/test_manage_runtime.py) exercise attachment, copying, removal, route changes and table connections. | Reference checks beyond sibling Python files, broader application editing and navigation |
 | M5 · HOPE 313 | [Editor launch](tests/test_jump_runtime.py), [trusted run](tests/test_run_runtime.py), [reviewed undo](src/editor/reversal.rs) and [optional history](tests/test_history_runtime.py) | Real editor integrations, recovery across operation types, remote filesystems and multi-platform evidence |
 
+- [New function](docs/functions.md) uses the [typed generator](src/editor/signature.rs),
+  [guarded write](src/editor/stub_save.rs) and [signature editor](static/signature.js).
+  With Hug `9a4aa648` and editor wheel
+  `f5953583de3a5c0a5e97b706a0b71cc31a2a64922a7c51abb4f4d57d14d95496`,
+  59 Rust tests and 70 installed checks passed. A separate run passed
+  21 editor and four new-function tests on each of Chromium, Firefox
+  and WebKit before Literal support. An externally implemented shipping
+  function survived a refused undo and returned 12.5 for 10 in Hug alone.
+- [Protected pages](tests/test_actor_runtime.py) cover two accounts,
+  access revocation, scoped readers, repeated placements, attachment,
+  refresh changes and renaming. The inspector shows the provider's file
+  and line and which controls receive the account. General editing of
+  guarded source remains restricted.
+
 ## Reproduction log
 
 - `cf09ae89` with Hug `1be1b99c`. Eleven Chromium tests passed including
@@ -55,3 +69,17 @@ automation run is evidence for its specific inputs and environment.
 For future runs record the two commits or exact artifact digests, machine,
 browser and interpreter, command, skips and failures. Keep logs free of
 private session links and source. See [open work](BACKLOG.md).
+
+## Guarded authoring check
+
+At Hug `3e292eb2` the Linux pair below passed 63 Rust tests and 84
+installed checks, including Chromium and the scoped reader scenario.
+These checks used CPython 3.12, `cargo test --locked` and
+`python -IB -m unittest discover -s tests -v` with a separate Hug-only
+interpreter and an axe script. Static checks passed. This was a
+development build and does not establish platform or release readiness.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| Hug | `bf97b26ed3b7075e9118d12db96b9022455026ac6e2154fc41820f38401b2fe5` |
+| GuiBuilder | `30c3e01b61a92e6357cb641234aaad9e761ad75851a7e99470ea17669f29661e` |
