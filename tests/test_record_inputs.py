@@ -172,3 +172,60 @@ class RecordInputs(unittest.TestCase):
             )
             self.assertIn(message, self.cli(*action, status=2))
         self.assertFalse(self.constructed.exists())
+
+    def test_reused_metadata_runs_once_in_the_public_plan(self):
+        self.source.write_text("""from __future__ import annotations
+from dataclasses import dataclass
+from typing import Annotated
+from pathlib import Path
+import hug
+
+def checked():
+    with Path("checks").open("a") as out:
+        out.write("X")
+    return hug.NonEmpty()
+
+@dataclass
+class Line:
+    title: Annotated[str, checked()]
+
+@hug.post("/second")
+@hug.post("/first")
+def choose(a: Line, b: Line) -> Line:
+    raise AssertionError
+""")
+        self.cli("inspect", "--runtime", "file.py", "--json")
+        self.assertEqual((self.root / "checks").read_text(), "X")
+
+    def test_rejects_invalid_defaults_and_incompatible_initializers(self):
+        self.source.write_text(
+            SOURCE
+            + """
+@dataclass
+class Bad:
+    title: str = "default"
+    def __init__(self, title):
+        raise AssertionError
+
+def first(item: Bad): pass
+
+def second(text: Annotated[str, hug.NonEmpty()] = "   "):
+    raise AssertionError
+"""
+        )
+        for function, reason in (
+            ("first", "item: unsupported"),
+            ("second", "Invalid default"),
+        ):
+            issue = self.cli("run", function, status=2)
+            self.assertIn(reason, issue)
+            self.assertNotIn("Traceback", issue)
+
+    def test_bound_total_expansion(self):
+        source = SOURCE + "\n@dataclass\nclass R0:\n    value: int\n"
+        for index in range(1, 7):
+            source += f"@dataclass\nclass R{index}:\n" + "".join(
+                f"    {name}: R{index - 1}\n" for name in "abc"
+            )
+        self.source.write_text(source + "def expand(root: R6): pass\n")
+        self.assertIn("512", self.cli("run", "expand", "--help", status=2))

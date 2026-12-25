@@ -1,9 +1,12 @@
 """Immutable page descriptions. Describing a component never executes its action."""
 
-import inspect
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
+from types import FunctionType
 from typing import Generic, TypeVar
+
+from ._signatures import shape
 
 T = TypeVar("T")
 
@@ -120,6 +123,23 @@ def _names(values, option):
     return tuple(values)
 
 
+def stable_function(function):
+    return (
+        type(function) is FunctionType
+        and function.__globals__.get(function.__name__) is function
+        and "<locals>" not in function.__qualname__
+    )
+
+
+def _names_for_form(function):
+    return tuple(
+        name for name in shape(function).parameters if not name.startswith("_")
+    )
+
+
+_cached_names = lru_cache(maxsize=256)(_names_for_form)
+
+
 def form(
     function: Callable,
     *,
@@ -140,7 +160,8 @@ def form(
         else _names((focus_on_success,), "focus_on_success")
     )
     if clear or focus:
-        parameters = inspect.signature(function).parameters
+        names = _cached_names if stable_function(function) else _names_for_form
+        parameters = names(function)
         for option, fields in (
             ("clear_on_success", clear),
             ("focus_on_success", focus),

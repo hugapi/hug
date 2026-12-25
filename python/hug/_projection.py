@@ -3,6 +3,8 @@
 import inspect
 import math
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import fields, is_dataclass
 from datetime import datetime
 from types import MemberDescriptorType, NoneType, SimpleNamespace, UnionType
@@ -44,7 +46,25 @@ def _read(record, name, path):
         raise ProjectionError(f"{path}: missing declared field") from None
 
 
-def _public_hints(cls, path, selection, *, extras=False):
+_resolved = ContextVar("hug_record_hints", default=None)
+
+
+@contextmanager
+def planning():
+    """Reuse selected fields only while compiling the current application's plans."""
+    if _resolved.get() is not None:
+        yield
+        return
+    cache = {}
+    token = _resolved.set(cache)
+    try:
+        yield
+    finally:
+        cache.clear()
+        _resolved.reset(token)
+
+
+def _public_hints(cls, path, selection):
     # get_type_hints(cls) would also evaluate private annotations, even
     # ones that exist only for a type checker. Resolve only public fields
     # using the module of their declaring class, including inherited ones.
@@ -59,6 +79,10 @@ def _public_hints(cls, path, selection, *, extras=False):
             selection is not None and field.name not in selection
         ):
             continue
+        cache = _resolved.get()
+        if cache is not None and field in cache:
+            yield field.name, cache[field]
+            continue
         owner = owners[field]
         annotation = SimpleNamespace(__annotations__={field.name: field.type})
         try:
@@ -66,12 +90,14 @@ def _public_hints(cls, path, selection, *, extras=False):
                 annotation,
                 vars(sys.modules[owner.__module__]),
                 vars(owner),
-                include_extras=extras,
+                include_extras=True,
             )
         except (NameError, TypeError, KeyError, SyntaxError):
             raise ProjectionError(
                 f"{path}.{field.name}: cannot resolve annotation"
             ) from None
+        if cache is not None:
+            cache[field] = hints[field.name]
         yield field.name, hints[field.name]
 
 

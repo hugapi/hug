@@ -87,6 +87,14 @@ impl Field {
         self.keyword_only || self.default.is_some() || self.nullable || self.kind == Kind::Strings
     }
 
+    pub fn validate_default(&self) -> Result<(), String> {
+        if let Some(value) = &self.default {
+            self.parse(value, Source::Json)
+                .map_err(|e| format!("Invalid default. {}", e.message))?;
+        }
+        Ok(())
+    }
+
     fn parse(&self, raw: &Value, source: Source) -> Result<Value, FieldError> {
         if self.nullable && raw.is_null() {
             return Ok(Value::Null);

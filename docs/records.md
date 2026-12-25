@@ -97,3 +97,11 @@ validation. Look for `parcel.weight` in the error response. Check
 - The worker imports the trusted module to inspect and construct these
   classes. Keep construction free of writes and external calls. Choose
   the result separately. This function returns only a short message.
+
+Keep an input plan within 512 expanded fields, 512 nested records and
+16 record levels. These initial limits bound the work of expanding
+repeated types. Dataclass initializers must accept all public fields and
+also work when callers omit defaulted fields. Hug checks the call shape
+without invoking the constructor. Python can execute annotation code
+during trusted runtime inspection, including deferred annotations in
+Python 3.14 and later. Use source-only commands on unfamiliar projects.

@@ -10,6 +10,8 @@ use pyo3::{
 };
 use serde_json::Value;
 
+pyo3::create_exception!(_native, PlanError, PyValueError);
+
 #[pyfunction]
 fn cancelled() -> bool {
     web::cancelled()
@@ -152,13 +154,15 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
                 } else {
                     default.map(|x| scalar(x.bind(py))).transpose()?
                 };
-                Ok(Field {
+                let field = Field {
                     name,
                     kind,
                     keyword_only,
                     nullable,
                     default,
-                })
+                };
+                field.validate_default().map_err(PlanError::new_err)?;
+                Ok(field)
             },
         )
         .collect::<PyResult<_>>()?;
@@ -291,7 +295,8 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "1")?;
+    module.add("PROTOCOL", "2")?;
+    module.add("PlanError", module.py().get_type::<PlanError>())?;
     module.add_function(wrap_pyfunction!(version, module)?)?;
     module.add_function(wrap_pyfunction!(cancelled, module)?)?;
     module.add_function(wrap_pyfunction!(dev, module)?)?;

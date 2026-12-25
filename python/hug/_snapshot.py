@@ -1,6 +1,5 @@
 """Export a trusted runtime registry without invoking any application handlers."""
 
-import inspect
 import json
 import os
 import sys
@@ -10,7 +9,8 @@ from datetime import datetime
 from types import NoneType, UnionType
 from typing import Annotated, Union, get_args, get_origin
 
-from ._projection import _public_hints, _selection
+from ._projection import _public_hints, _selection, planning
+from ._signatures import signature as resolved_signature
 
 
 def _shape(annotation, include):
@@ -49,7 +49,7 @@ def _shape(annotation, include):
 
 
 def _describe(fn, entry, handler, sensitive):
-    signature = inspect.signature(fn, eval_str=True)
+    signature = resolved_signature(fn)
     _, _, _, fields = handler(
         fn, signature, "command" if entry.kind == "cli" else "dev", entry, None
     )
@@ -89,6 +89,7 @@ def _describe(fn, entry, handler, sensitive):
     }
 
 
+@planning()
 def export(path, name, load, select, handler, sensitive):
     try:
         with open(os.devnull, "w") as sink, redirect_stdout(sink):

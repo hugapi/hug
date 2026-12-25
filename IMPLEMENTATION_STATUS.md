@@ -399,3 +399,20 @@ All gates are open. No deferrals have been approved.
   public factories, nullable records and recursive types are unsupported.
 - [Hosted CI for 0a592ab8](https://github.com/hugapi/hug/actions/runs/51746260256)
   passed all six jobs including macOS and Windows. This precedes records.
+
+### Runtime plan review
+
+- M2/305/317. Private slot aliases now fail before reading their value.
+  tests/test_projection.py covers projections with and without selections.
+  tests/test_record_inputs.py checks bounded expansion, constructor shape,
+  rejected invalid defaults and repeated annotation reuse. tests/test_signatures.py
+  covers private annotation names and public resolution. Python 3.14+
+  deferred annotation code can still run during trusted runtime inspection.
+- M4. tests/test_page_plans.py verifies repeated reset and focus options
+  reuse the public parameter names of stable functions. The compiled
+  action checks them again. Closures and bound objects remain uncached.
+- M7. Windows reported a connection abort on the missing-route POST in
+  test_json_denials_do_not_invoke in run 51746921657. Unknown routes now
+  use the same bounded body drain as rejected origins. Local wheel suite
+  ran 251 tests with three conditional skips and 16 Chromium tests passed.
+  Windows confirmation pending.

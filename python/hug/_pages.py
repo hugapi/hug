@@ -4,8 +4,9 @@ import inspect
 from functools import lru_cache
 from types import FunctionType
 
-from ._components import Page, flatten
+from ._components import Page, flatten, stable_function
 from ._projection import compile_result
+from ._signatures import signature as resolved_signature
 
 
 class HTML(str):
@@ -19,19 +20,10 @@ def describe(factory, await_result, handler):
 
     from . import _native
 
-    def stable(function):
-        # Function equality is identity. Never retain a bound reader, a
-        # request-created closure or a callable with user-defined equality.
-        return (
-            type(function) is FunctionType
-            and function.__globals__.get(function.__name__) is function
-            and "<locals>" not in function.__qualname__
-        )
-
     def action(function, protected):
         if type(function) is not FunctionType or "<locals>" in function.__qualname__:
             raise ValueError("Use a module-level Python function for a form action")
-        signature = inspect.signature(function, eval_str=True)
+        signature = resolved_signature(function)
         inject = protected and "_actor" in signature.parameters
         if inject:
             if signature.parameters["_actor"].kind not in (
@@ -60,7 +52,7 @@ def describe(factory, await_result, handler):
         )
 
     def reader(function):
-        signature = inspect.signature(function, eval_str=True)
+        signature = resolved_signature(function)
         paged = {"cursor", "limit"}.issubset(signature.parameters)
         if paged:
             signature.bind(cursor=None, limit=1)
@@ -122,7 +114,9 @@ def describe(factory, await_result, handler):
                 return (kind, [adapt(child) for child in node[1]])
             _, key, component = node
             if kind == "form":
-                prepare = cached_action if stable(component.function) else action
+                prepare = (
+                    cached_action if stable_function(component.function) else action
+                )
                 plan, names = prepare(component.function, "_actor" in kwargs)
                 for name in (*component.clear_on_success, component.focus_on_success):
                     if name is not None and name not in names:
@@ -139,7 +133,7 @@ def describe(factory, await_result, handler):
             return (
                 kind,
                 key,
-                (cached_reader if stable(component.reader) else reader)(
+                (cached_reader if stable_function(component.reader) else reader)(
                     component.reader
                 ),
                 component.columns,

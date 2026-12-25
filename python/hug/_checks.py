@@ -1,13 +1,14 @@
 """Check a trusted import's final registrations without starting a server."""
 
-import inspect
 import json
 import os
 import sys
 from contextlib import redirect_stdout
 
 from . import _native
+from ._projection import planning
 from ._registry import bindings
+from ._signatures import signature as resolved_signature
 
 SCOPE = (
     "Runtime check of registered bindings. Import can execute code. "
@@ -63,7 +64,7 @@ def _validate(path, load, handler):
         )
     for entry in entries:
         try:
-            signature = inspect.signature(entry.function, eval_str=True)
+            signature = resolved_signature(entry.function)
             plan = handler(
                 entry.function,
                 signature,
@@ -94,6 +95,7 @@ def _validate(path, load, handler):
             )
 
 
+@planning()
 def report(path, args, load, handler):
     with open(os.devnull, "w") as sink, redirect_stdout(sink):
         diagnostics = list(_validate(path, load, handler))

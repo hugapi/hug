@@ -4,6 +4,7 @@ import inspect
 from dataclasses import MISSING, fields, is_dataclass
 
 from ._projection import _public_hints
+from ._signatures import shape
 
 
 def describe(cls, path, scalar_fields, converters, records, parents=()):
@@ -12,6 +13,8 @@ def describe(cls, path, scalar_fields, converters, records, parents=()):
     if not cls.__dataclass_params__.init:
         raise ValueError(f"{path}: expected a dataclass with an initializer")
 
+    if len(records) >= 512:
+        raise ValueError(f"{path}: at most 512 nested records")
     members = []
     declared = [f for f in fields(cls) if f.init]
     for field in declared:
@@ -25,10 +28,15 @@ def describe(cls, path, scalar_fields, converters, records, parents=()):
     if not selected:
         raise ValueError(f"{path}: expected public constructor fields")
     try:
-        inspect.signature(cls).bind(**dict.fromkeys(selected))
+        constructor = shape(cls)
+        constructor.bind(**dict.fromkeys(selected))
+        required = {
+            f.name for f in declared if f.name in selected and f.default is MISSING
+        }
+        constructor.bind(**dict.fromkeys(required))
     except (ValueError, TypeError):
         raise ValueError(f"{path}: unsupported dataclass constructor") from None
-    hints = dict(_public_hints(cls, path, selected, extras=True))
+    hints = dict(_public_hints(cls, path, selected))
     for field in declared:
         name = field.name
         if name not in selected:

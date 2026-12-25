@@ -88,3 +88,19 @@ class PagePlans(unittest.TestCase):
         self.assertNotIn("oversized", page)
         self.assertIn("Saved. The result was too large", page)
         self.assertEqual(self.events().count("Ada"), 1)
+
+    def test_reset_and_focus_do_not_repeat_reflection(self):
+        app = APP.replace(
+            "hug.form(send)",
+            'hug.form(send, clear_on_success=["note"], focus_on_success="note")',
+        )
+        with tempfile.TemporaryDirectory() as project:
+            root = Path(project)
+            (root / "other.py").write_text(app)
+            with server(root, "other.py", dev=True) as host:
+                for _ in range(4):
+                    self.assertEqual(request(host)[0], 200)
+                events = (root / "log").read_text().splitlines()
+                # One check of reset/focus names, one compiled action.
+                self.assertEqual(events.count("send signature"), 2)
+                self.assertEqual(events.count("compile"), 1)

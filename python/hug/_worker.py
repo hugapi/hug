@@ -11,7 +11,9 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Annotated, Literal, Union, get_args, get_origin
 
-from ._projection import ProjectionError, compile_result
+from ._projection import ProjectionError, compile_result, planning
+from ._signatures import shape
+from ._signatures import signature as resolved_signature
 
 try:
     from . import _native
@@ -21,7 +23,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.1"
-_PROTOCOL = "1"
+_PROTOCOL = "2"
 
 
 def _handshake(tag):
@@ -275,21 +277,20 @@ def main():
         try:
             if profile:
                 before_plans = perf_counter_ns()
-            signatures = {}
-            plans = []
-            for function, registration in selected:
-                if id(function) not in signatures:
-                    signatures[id(function)] = inspect.signature(
-                        function, eval_str=True
+            with planning():
+                signatures = {}
+                plans = []
+                for function, registration in selected:
+                    if id(function) not in signatures:
+                        signatures[id(function)] = resolved_signature(function)
+                    plan = _handler(
+                        function,
+                        signatures[id(function)],
+                        action,
+                        registration,
+                        await_result,
                     )
-                plan = _handler(
-                    function,
-                    signatures[id(function)],
-                    action,
-                    registration,
-                    await_result,
-                )
-                plans.append((registration, plan))
+                    plans.append((registration, plan))
         except (TypeError, ValueError, NameError) as exc:
             print(f"{function.__name__}: {exc}", file=sys.stderr)
             if action == "ui":
@@ -341,6 +342,9 @@ def main():
         return _async_worker(execute)
     except KeyboardInterrupt:
         return 0 if action in ("dev", "ui", "serve") else 130
+    except _native.PlanError as exc:
+        print(f"{filename}: {exc}", file=sys.stderr)
+        return 2
     except ProjectionError as exc:
         print(f"{name}: {exc}", file=sys.stderr)
         return 1
@@ -379,6 +383,7 @@ def _select(target, action, name):
     return [(function, None)]
 
 
+@planning()
 def _inspect(selected):
     for function, entry in selected:
         methods = {
@@ -393,7 +398,7 @@ def _inspect(selected):
         )
         if doc := inspect.getdoc(function):
             print("  " + doc.splitlines()[0])
-        signature = inspect.signature(function, eval_str=True)
+        signature = resolved_signature(function)
         for p in signature.parameters.values():
             if p.name.startswith("_"):
                 continue
@@ -444,7 +449,7 @@ def _handler(function, signature, action, binding, await_result):
         for key, provider in providers.items():
             if inspect.iscoroutinefunction(provider):
                 raise TypeError("Expected a synchronous provider.")
-            inspect.signature(provider).bind(object())
+            shape(provider).bind(object())
             param = signature.parameters.get(key)
             if param is None or param.kind not in (
                 param.POSITIONAL_OR_KEYWORD,
@@ -465,6 +470,7 @@ def _handler(function, signature, action, binding, await_result):
     return bind(handler, providers, page=page), name, doc, fields
 
 
+@planning()
 def _adapter(function, signature, action, binding, await_result):
     overrides = binding.defaults if binding else {}
     include = binding.include if binding else None
@@ -509,7 +515,11 @@ def _adapter(function, signature, action, binding, await_result):
         raise ValueError(f"Unknown default for {min(unknown)}")
     converters = {}
     records = []
-    fields = list(_fields(signature, overrides, converters, records))
+    fields = []
+    for field in _fields(signature, overrides, converters, records):
+        if len(fields) >= 512:
+            raise ValueError(f"{field[0]}: at most 512 expanded input fields")
+        fields.append(field)
     project = compile_result(signature.return_annotation, include=include)
     for field, _, choices, *_ in fields:
         if (_sensitive(field) and (action not in ("run", "command") or choices)) or (
@@ -547,7 +557,7 @@ def fixture_ui(function, exercise):
     def execute(await_result=None):
         plan = _handler(
             function,
-            inspect.signature(function, eval_str=True),
+            resolved_signature(function),
             "ui",
             None,
             await_result,
@@ -561,7 +571,7 @@ def fixture_http(function, body: str) -> tuple[int, str, str]:
     def execute(await_result=None):
         plan = _handler(
             function,
-            inspect.signature(function, eval_str=True),
+            resolved_signature(function),
             "serve",
             None,
             await_result,
