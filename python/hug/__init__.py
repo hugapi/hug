@@ -17,12 +17,13 @@ from ._components import (
     table,
     text,
 )
-from ._errors import InputError
+from ._errors import Busy, InputError
 from ._lifespan import lifespan
 from ._pages import HTML as html
 from ._registry import assets, cli, get, page, post, site, stream, ui
 
 __all__ = [
+    "Busy",
     "Email",
     "File",
     "InputError",

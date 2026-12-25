@@ -81,13 +81,17 @@ it. Re-exporting identical opaque evidence cannot establish equivalence.
 A changed known default, reordered arguments, removals or narrower choices
 can still affect clients even if strict review passes.
 
-Provider counts cannot establish who has access. A provider might acquire
-a database connection, check a permission or do both. For each matching
-registration with the same nonzero count, Hug reports `providers_unknown`
-and strict mode exits 1, even for identical snapshots. A new baseline cannot
-resolve this warning. Review the provider and handler code and test real
-requests, including refusals. Without providers, changes inside a handler
-can still alter access without a difference in the report.
+The `actor` flag records whether a registration requests an actor.
+Replacing an account check with a resource provider can leave the count
+at one. With the same provider count, look for `actor_removed` or
+`actor_added`. A count change reports the actor change in its message.
+
+An unchanged declaration with a positive count still reports
+`providers_unknown` and strict mode exits 1. The same applies to older
+snapshots that count providers without identifying an actor. Review the
+provider and handler code and test real requests, including refusals.
+Without providers, changes inside a handler can still alter access
+without a difference in the report.
 
 ## Review an approval change
 

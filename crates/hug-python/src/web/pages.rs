@@ -534,6 +534,12 @@ impl Request {
                             }
                             data.errors.insert(String::new(),"No result was available. Check the outcome before submitting again.".into());
                         }
+                        Ok(crate::Outcome::Busy) => {
+                            status = StatusCode::SERVICE_UNAVAILABLE;
+                            data.codes.insert(String::new(), "busy");
+                            data.errors
+                                .insert(String::new(), crate::BUSY_MESSAGE.into());
+                        }
                         Ok(crate::Outcome::Rejected(error)) => {
                             status = StatusCode::BAD_REQUEST;
                             data.codes.insert(error.field.clone(), error.code);
@@ -625,7 +631,9 @@ impl Request {
             table_state: &table_state,
             token: &self.token,
             feedback: &data,
-            partial: self.form.is_some(),
+            // A writer may have refused because the database is occupied.
+            // Do not block the correction on another read of the same store.
+            partial: self.form.is_some() || status == StatusCode::SERVICE_UNAVAILABLE,
         };
         if let Some(key) = self.table {
             // Never merge a new account's rows into an earlier form. A standalone

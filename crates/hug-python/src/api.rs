@@ -186,7 +186,7 @@ pub fn operation(
         "description":plan.doc,
         "responses":{
             "200":{"description":"Function result","content":{"application/json":{"schema":result}}},
-            "503":{"description":"All execution slots occupied"}
+            "503":{"description":"Capacity exhausted or operation explicitly declined before effects"}
         }
     });
     // Registered paths and their field types are checked before export.

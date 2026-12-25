@@ -447,7 +447,12 @@ fn render_fields<'a>(
         html.push_str(r#"<button type="submit" hidden>Submit</button>"#);
     }
     if !state.errors.is_empty() {
-        write!(html, r#"<section id="{prefix}-errors" class="errors" aria-labelledby="{prefix}-error-title" tabindex="-1" autofocus><h2 id="{prefix}-error-title">Check your submission</h2><ul>"#).unwrap();
+        let heading = if state.codes.get("") == Some(&"busy") {
+            "Temporarily unavailable"
+        } else {
+            "Check your submission"
+        };
+        write!(html, r#"<section id="{prefix}-errors" class="errors" aria-labelledby="{prefix}-error-title" tabindex="-1" autofocus><h2 id="{prefix}-error-title">{heading}</h2><ul>"#).unwrap();
         for (name, error) in state.errors {
             if plan.fields.iter().any(|field| field.name == *name) {
                 write!(

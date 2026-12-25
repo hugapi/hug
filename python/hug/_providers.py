@@ -117,7 +117,7 @@ def bind(handler, providers, *, page=False, asynchronous=None, bridge=None):
         request = Request(authorization)
         try:
             return execute(request, context, kwargs)
-        except PermissionError:
+        except (PermissionError, _native._BusyRefusal):
             raise
         except Exception:  # noqa: BLE001 - keep untrusted exception text out of logs
             raise RuntimeError("Protected operation failed") from None
