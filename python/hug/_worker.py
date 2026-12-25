@@ -453,7 +453,14 @@ def _application(filename, name, action, args, profile, proxy, source=None):
                 with resources(registered(target), await_result):
                     return _desktop.launch_page(roots[0].function, await_result)
 
-            return _async_worker(show_page)
+            try:
+                return _async_worker(show_page)
+            except PermissionError:
+                print(
+                    "Access required. Use hug dev with an authorized page.",
+                    file=sys.stderr,
+                )
+                return 2
         selected = _select(target, action, name)
         site = prepare_site(target) if action in ("runtime", "dev") else None
         if action == "test":

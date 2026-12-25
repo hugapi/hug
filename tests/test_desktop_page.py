@@ -11,6 +11,7 @@ import unittest
 from contextlib import chdir
 from functools import partial
 from pathlib import Path
+from typing import Literal
 from unittest.mock import patch
 
 import hug
@@ -227,6 +228,105 @@ def home():
         self.until(lambda: widget.rows.rowCount())
         self.assertEqual(widget.rows.item(0, 0).text(), "restored")
         self.assertTrue(widget.timer.isActive())
+
+    def test_only_apply_commits_choices_and_resets_one_cursor(self):
+        calls = []
+
+        def books(
+            *,
+            category: Literal["tools", "all"] = "all",
+            kind: Literal["loan", "return"] = "loan",
+        ):
+            calls.append((category, kind))
+            return [{"item": f"{category} {kind} {i}"} for i in range(2)]
+
+        def shelf(key):
+            return hug.table(
+                books,
+                key=key,
+                columns=["item"],
+                page_size=1,
+                filters=["category", "kind"],
+            )
+
+        window = self.show(lambda: hug.column(shelf("desk"), shelf("archive")))
+        desk = window.findChild(self.qt.QTableWidget, "desk").parentWidget()
+        archive = window.findChild(self.qt.QTableWidget, "archive").parentWidget()
+        self.until(lambda: desk.older.isEnabled() and archive.older.isEnabled())
+        desk.older.click()
+        archive.older.click()
+        self.until(lambda: desk.newest.isEnabled() and archive.newest.isEnabled())
+        category = window.findChild(self.qt.QComboBox, "filter.desk.category")
+        kind = window.findChild(self.qt.QComboBox, "filter.desk.kind")
+        apply = window.findChild(self.qt.QPushButton, "desk.apply")
+        self.assertEqual(category.currentText(), "all")
+        self.assertIn("Desk", category.accessibleName())
+        self.assertFalse(apply.isEnabled())
+        category.setCurrentText("tools")
+        kind.setCurrentText("return")
+        self.assertTrue(apply.isEnabled())
+        self.assertEqual(len(calls), 4)
+        desk.poll()
+        self.until(lambda: not desk.loading)
+        self.assertEqual(calls, [("all", "loan")] * 5)
+        self.assertEqual(desk.rows.item(0, 0).text(), "all loan 1")
+        self.assertEqual(category.currentText(), "tools")
+        apply.click()
+        self.until(lambda: not desk.loading)
+        self.assertEqual(calls[5:], [("tools", "return")])
+        self.assertFalse(apply.isEnabled())
+        self.assertFalse(desk.newest.isEnabled())
+        self.assertEqual(desk.rows.item(0, 0).text(), "tools return 0")
+        self.assertEqual(archive.rows.item(0, 0).text(), "all loan 1")
+        self.assertTrue(archive.newest.isEnabled())
+        desk.older.click()
+        self.until(lambda: desk.newest.isEnabled())
+        self.assertEqual(desk.rows.item(0, 0).text(), "tools return 1")
+
+    def test_filter_supersedes_pending_data_but_never_a_denial(self):
+        calls = []
+        jobs = []
+
+        def records(*, category: Literal["first", "second", "third"] = "first"):
+            calls.append(category)
+            if category == "third":
+                raise PermissionError
+            return [{"label": category}]
+
+        def delay(parent, work, done):
+            jobs.append(lambda: done(work()))
+
+        with patch.object(self.desktop._desktop, "run_task", delay):
+            table = self.show(
+                lambda: hug.table(
+                    records, columns=["label"], filters=["category"], refresh_every=30
+                )
+            )
+            self.until(lambda: jobs)
+            choice = table.findChild(self.qt.QComboBox, "filter.records.category")
+            apply = table.findChild(self.qt.QPushButton, "records.apply")
+            choice.setCurrentText("second")
+            apply.click()
+            self.assertEqual(len(jobs), 1)
+            jobs.pop()()
+            self.assertEqual(calls, ["first"])
+            self.assertEqual(table.rows.rowCount(), 0)
+            self.assertEqual(len(jobs), 1)
+            jobs.pop()()
+            self.assertEqual(table.rows.item(0, 0).text(), "second")
+            choice.setCurrentText("third")
+            apply.click()
+            choice.setCurrentText("first")
+            apply.click()
+            jobs.pop()()
+            self.assertEqual(calls, ["first", "second", "third"])
+            self.assertFalse(jobs)
+            self.assertFalse(table.timer.isActive())
+            self.assertIn("denied", table.status.text())
+            self.assertEqual(table.rows.rowCount(), 0)
+            table.reload.click()
+            jobs.pop()()
+            self.assertEqual(table.rows.item(0, 0).text(), "first")
 
     def test_pending_save_refresh_replaces_an_older_read_once(self):
         data = "before"

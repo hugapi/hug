@@ -78,7 +78,7 @@ def _describe(name, doc, fields, settings):
     for key, kind, choices, default, _, nullable, required in fields:
         options = settings.get("fields", {}).get(key, {})
         rows = options.get("rows")
-        if rows is not None and kind not in ("str", "nonempty"):
+        if rows is not None and (choices or kind not in ("str", "nonempty")):
             raise ValueError(f"{key}: use rows only with a plain text field.")
         if kind in ("textarea", "nonempty_textarea"):
             rows = int(choices[0])
@@ -138,6 +138,7 @@ def _control(field):
         widget = StringList(field.get("label") or _title(field["name"]), default or [])
     elif kind == "textarea":
         widget = QPlainTextEdit()
+        widget.setTabChangesFocus(True)
         widget.setPlainText(initial)
         widget.setFixedHeight(
             (field.get("rows") or 4) * widget.fontMetrics().lineSpacing() + 18
@@ -175,7 +176,7 @@ def _value(control):
     if isinstance(control, QComboBox):
         return control.currentText() if control.currentIndex() >= 0 else None
     if isinstance(control, QPlainTextEdit):
-        return control.toPlainText()
+        return control.document().toRawText().replace("\u2029", "\n")
     return control.text()
 
 
@@ -250,6 +251,7 @@ def form_widget(
     result.setObjectName("result")
     result.setAccessibleName(description.get("result_label") or "Result")
     result.setReadOnly(True)
+    result.setTabChangesFocus(True)
     result.setFixedHeight(result.fontMetrics().lineSpacing() * 3 + 15)
     if description.get("wrap_result") is False:
         result.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
@@ -260,6 +262,11 @@ def form_widget(
         form.setEnabled(False)
         return form
 
+    def focus_target(key):
+        if key in nulls and nulls[key].isChecked():
+            return nulls[key]
+        return controls[key]
+
     def finish(reply):
         form.setEnabled(True)
         if not reply or reply["status"] != "ok":
@@ -269,9 +276,9 @@ def form_widget(
                 if key in controls:
                     errors[key].setText(message)
                     errors[key].show()
-                    controls[key].setAccessibleDescription(message)
+                    focus_target(key).setAccessibleDescription(message)
                     if first is None:
-                        first = controls[key]
+                        first = focus_target(key)
             if first is not None:
                 first.setFocus()
             status.setText(
@@ -303,7 +310,7 @@ def form_widget(
             else:
                 control.clear()
         if focus_on_success:
-            controls[focus_on_success].setFocus()
+            focus_target(focus_on_success).setFocus()
         if on_success:
             on_success()
 
@@ -315,6 +322,8 @@ def form_widget(
             key = field["name"]
             errors[key].hide()
             controls[key].setAccessibleDescription(field.get("hint") or "")
+            if key in nulls:
+                nulls[key].setAccessibleDescription("")
             if key in nulls and nulls[key].isChecked():
                 values["_hug_null." + key] = "true"
                 continue
