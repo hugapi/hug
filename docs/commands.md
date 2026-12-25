@@ -381,8 +381,12 @@ for this shell. The command prints the function for inspection and
 does not change your shell startup files.
 
 With the shipping example in the current directory, type `hug ui calc`
-and press Tab. Then try `hug run calculate_shipping 10 --int` and press
-Tab. For a function with a literal speed choice, try completing
+and press Tab. Try `hug ui --web calc` or `hug design --web calc` for
+the browser. Completing `hug ui --native --` suggests only compatible
+options. Type the path after `--page` yourself. Completion does not
+enumerate routes.
+
+Try `hug run calculate_shipping 10 --int` and press Tab. For a function with a literal speed choice, try completing
 `--speed=e` to see matching choices. Suggestions read saved Python source without starting Python.
 They skip private names and ambiguous functions. Use `hug list` to see
 qualified targets. A syntax error can prevent a complete index.
