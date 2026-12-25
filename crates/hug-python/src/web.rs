@@ -46,9 +46,11 @@ struct Site {
     cookie: String,
     sessions: Mutex<BTreeMap<String, Session>>,
     capacity: Arc<Semaphore>,
-    profile: Option<profile::Route>,
+    profile: Option<Arc<profile::Route>>,
     shutdown: cancel::Flag,
 }
+
+type Slot = (Option<profile::Active>, tokio::sync::OwnedSemaphorePermit);
 
 impl Site {
     fn measure<T>(&self, method: &str, stage: &'static str, operation: impl FnOnce() -> T) -> T {
@@ -61,17 +63,21 @@ impl Site {
         result
     }
 
-    fn admit(&self, method: &str) -> Result<tokio::sync::OwnedSemaphorePermit, StatusCode> {
+    fn admit(&self, method: &'static str) -> Result<(Slot, Option<profile::Awaiting>), StatusCode> {
         self.measure(method, "admission", || {
             // An already accepted connection can finish reading its body
             // during shutdown. Do not let it start another application call.
             if self.shutdown.load(Ordering::Acquire) {
                 return Err(StatusCode::SERVICE_UNAVAILABLE);
             }
-            self.capacity
-                .clone()
-                .try_acquire_owned()
-                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
+            let permit = self.capacity.clone().try_acquire_owned().map_err(|_| {
+                if let Some(profile) = &self.profile {
+                    profile.full(method);
+                }
+                StatusCode::SERVICE_UNAVAILABLE
+            })?;
+            let (active, waiting) = self.profile.as_ref().map(|p| p.admit(method)).unzip();
+            Ok(((active, permit), waiting))
         })
     }
 }
@@ -335,7 +341,7 @@ async fn invoke(
     auth: Option<String>,
     method: &'static str,
 ) -> Result<serde_json::Value, StatusCode> {
-    let permit = site.admit(method)?;
+    let (permit, waiting) = site.admit(method)?;
     let worker = site.clone();
     let deadline = site.app.timeout.map(|budget| Instant::now() + budget);
     let callback = cancel::blocking(site.shutdown.clone(), move || {
@@ -355,16 +361,16 @@ async fn invoke(
         })
     });
     let result = if let Some(end) = deadline {
-        let result = tokio::time::timeout_at(end.into(), callback)
-            .await
-            .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?;
-        if Instant::now() >= end {
-            return Err(StatusCode::GATEWAY_TIMEOUT);
+        match tokio::time::timeout_at(end.into(), callback).await {
+            Ok(value) if Instant::now() < end => value,
+            _ => Ok(Err(StatusCode::GATEWAY_TIMEOUT)),
         }
-        result
     } else {
         callback.await
     };
+    if let Some(observation) = waiting {
+        observation.finish(matches!(result, Ok(Err(StatusCode::GATEWAY_TIMEOUT))));
+    }
     result.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
 }
 
@@ -623,7 +629,7 @@ fn build_router(
             sessions: Mutex::new(BTreeMap::new()),
             capacity: capacity.clone(),
             shutdown: shutdown.clone(),
-            profile: profile.then(|| profile::Route::new(path.clone())),
+            profile: profile.then(|| Arc::new(profile::Route::new(path.clone()))),
         });
         // Axum ordinarily lets HEAD execute GET. Avoid starting arbitrary
         // Python callbacks and advertise only the methods we actually serve.

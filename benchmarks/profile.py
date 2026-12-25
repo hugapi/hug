@@ -1,0 +1,251 @@
+"""Measure warm loopback HTTP latency with and without local profiling (POSIX)."""
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import platform
+import re
+import select
+import signal
+import subprocess
+import sys
+import sysconfig
+import tempfile
+from importlib import metadata
+from pathlib import Path
+from statistics import median
+from time import perf_counter_ns
+from urllib.parse import urlsplit
+
+# Avoid benchmarks/http.py shadowing the standard library.
+if __name__ == "__main__" and not sys.flags.safe_path:
+    sys.path.pop(0)
+
+from http.client import HTTPConnection
+
+from hug import _native
+
+HUG = Path(sysconfig.get_path("scripts")) / "hug"
+APP = """import hug
+
+@hug.post("/quote")
+def quote(weight: float, international: bool = False) -> float:
+    return weight * (4.50 if international else 1.25)
+"""
+CASES = (
+    (b'{"weight":10,"international":true}', b"45.0"),
+    (b'{"weight":20,"international":true}', b"90.0"),
+)
+MODES = ("dev", "profile")
+
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def fingerprints():
+    extension = Path(_native.__file__).resolve()
+    package = extension.parent
+    files = {
+        path.relative_to(package).as_posix(): digest(path)
+        for path in sorted(package.rglob("*"))
+        if path.is_file() and "__pycache__" not in path.parts
+    }
+    direct = metadata.distribution("hug").read_text("direct_url.json")
+    archive = json.loads(direct or "{}").get("archive_info", {})
+    return {
+        "wheel": archive.get("hashes", {}).get("sha256"),
+        "binary": digest(HUG),
+        "extension": digest(extension),
+        "installed_files": files,
+        "package_manifest": hashlib.sha256(
+            json.dumps(files, sort_keys=True).encode()
+        ).hexdigest(),
+        "fixture": hashlib.sha256(APP.encode()).hexdigest(),
+        "driver": digest(__file__),
+    }
+
+
+def environment():
+    def read(name):
+        try:
+            return Path(name).read_text().strip()
+        except OSError:
+            return ""
+
+    cpu = next(
+        (
+            line.split(":", 1)[1].strip()
+            for line in read("/proc/cpuinfo").splitlines()
+            if line.startswith("model name")
+        ),
+        platform.processor(),
+    )
+    return {
+        "python": sys.version,
+        "platform": platform.platform(),
+        "hug": metadata.version("hug"),
+        "protocol": _native.PROTOCOL,
+        "cpu": cpu,
+        "logical_cpus": os.cpu_count(),
+        "affinity": sorted(os.sched_getaffinity(0))
+        if hasattr(os, "sched_getaffinity")
+        else None,
+        "cpu_max": read("/sys/fs/cgroup/cpu.max") or None,
+        "memory_max": read("/sys/fs/cgroup/memory.max") or None,
+        "commands": {mode: ["hug", mode, "app.py"] for mode in MODES},
+    }
+
+
+def measure(host, warmup, samples):
+    conn = HTTPConnection(host, timeout=5)
+    try:
+        conn.connect()
+        sock = conn.sock
+        latencies = []
+        headers = {"Content-Type": "application/json"}
+        for i in range(warmup + samples):
+            payload, expected = CASES[i % len(CASES)]
+            start = perf_counter_ns()
+            conn.request("POST", "/quote", payload, headers)
+            with conn.getresponse() as response:
+                body = response.read()
+                elapsed = perf_counter_ns() - start
+                if (
+                    response.status != 200
+                    or response.getheader("Content-Type") != "application/json"
+                    or body != expected
+                    or conn.sock is not sock
+                ):
+                    raise RuntimeError(
+                        f"Invalid response or lost connection at request {i + 1}"
+                    )
+            if i >= warmup:
+                latencies.append(elapsed)
+        return latencies
+    finally:
+        conn.close()
+
+
+def verify_log(mode, log, count):
+    if mode == "dev":
+        if "hug profile" in log:
+            raise RuntimeError("Profiling unexpectedly enabled in dev")
+        return []
+    reports = [
+        line for line in log.splitlines() if line.startswith("hug profile POST /quote ")
+    ]
+    expected = [1 << i for i in range(count.bit_length())]
+    if expected[-1] != count:
+        expected.append(count)
+    if len(reports) != len(expected):
+        raise RuntimeError("Missing or duplicate profile reports")
+    for line, n in zip(reports, expected, strict=True):
+        if f" requests={n} refused=0 " not in line or any(
+            f" {stage}[n={n} " not in line
+            for stage in ("total", "binding", "callback", "admission", "serialization")
+        ):
+            raise RuntimeError(f"Unexpected counters at request {n}")
+    return reports
+
+
+def trial(root, mode, args):
+    # A real file accepts every diagnostic without pipe backpressure or a
+    # reader thread on the timed client's interpreter.
+    with tempfile.TemporaryFile() as diagnostics:
+        proc = subprocess.Popen(
+            [HUG, mode, "app.py"],
+            cwd=root,
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=diagnostics,
+            start_new_session=True,
+        )
+        try:
+            if not select.select([proc.stdout], [], [], 15)[0]:
+                raise RuntimeError(f"{mode} startup timed out")
+            url = proc.stdout.readline().decode().strip()
+            if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]+/", url):
+                raise RuntimeError(f"{mode} did not announce a loopback address")
+            latencies = measure(urlsplit(url).netloc, args.warmup, args.samples)
+        finally:
+            proc.send_signal(signal.SIGINT)
+            try:
+                rest, _ = proc.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.communicate()
+                raise
+        if proc.returncode or rest:
+            raise RuntimeError(f"{mode} exited abnormally or reloaded")
+        diagnostics.seek(0)
+        log = diagnostics.read()
+    reports = verify_log(mode, log.decode(), args.warmup + args.samples)
+    ordered = sorted(latencies)
+    return {
+        "mode": mode,
+        "latencies_ns": latencies,
+        "latency_ns": {
+            f"p{p}": ordered[math.ceil(args.samples * p / 100) - 1]
+            for p in (50, 95, 99)
+            if args.samples >= 100 / (100 - p)
+        },
+        "reports": reports,
+        "stderr_bytes": len(log),
+    }
+
+
+def pair(root, number, args):
+    order = MODES if number % 2 else MODES[::-1]
+    load = os.getloadavg()
+    runs = [trial(root, mode, args) for mode in order]
+    values = {run["mode"]: run["latency_ns"] for run in runs}
+    return {
+        "pair": number,
+        "loadavg_before": load,
+        "runs": runs,
+        "delta_ns": {p: values["profile"][p] - v for p, v in values["dev"].items()},
+        "delta_percent": {
+            p: 100 * (values["profile"][p] / v - 1) for p, v in values["dev"].items()
+        },
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pairs", type=int, default=12)
+    parser.add_argument("--samples", type=int, default=5000)
+    parser.add_argument("--warmup", type=int, default=1024)
+    args = parser.parse_args()
+    if os.name != "posix" or args.pairs < 1 or args.samples < 2 or args.warmup < 1:
+        parser.error("Use POSIX, at least one pair, one warmup and two samples")
+    before = fingerprints()
+    env = environment()
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        (root / "app.py").write_bytes(APP.encode())
+        pairs = [pair(root, i + 1, args) for i in range(args.pairs)]
+    if before != fingerprints():
+        raise RuntimeError("Build or driver changed during benchmark")
+    summary = {
+        metric: {p: median(row[metric][p] for row in pairs) for p in pairs[0][metric]}
+        for metric in ("delta_ns", "delta_percent")
+    }
+    print(
+        json.dumps(
+            {
+                "environment": env,
+                "sha256": before,
+                "options": vars(args),
+                "median_paired": summary,
+                "pairs": pairs,
+            }
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()

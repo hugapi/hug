@@ -495,3 +495,16 @@ All gates are open. No deferrals have been approved.
   original PyO3 pin. The updated lock with PyO3 0.29.3 passed cargo audit
   with warnings denied. Rebuild wheels when changing native dependencies.
   Python extras and browser advisory reviews are still needed.
+
+### Pressure and interruption measurements
+
+- M6/323. docs/profile.md tracks outstanding and peak calls, interrupted
+  responses, timeouts, possible lost POST outcomes and time to readmission
+  per registered method. The two lifetimes are tested separately in the
+  standalone Rust recorder and together in tests/test_profile.py. See
+  benchmarks/profile.md and BENCHMARKS.md for two sets of 12 paired runs.
+  The shared machine gives inconclusive cost evidence. Export remains open.
+- M7. packaging/python-audit.md covers CI and optional package metadata.
+  Playwright 1.66.1 with matching Chromium passed all 17 browser tests.
+  The Pillow ImageMath advisory remains open. The PNG example uses PIL.Image
+  only. Pillow is separate from the core wheel and all extras.

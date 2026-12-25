@@ -187,3 +187,17 @@ byte, including order. Medians include connection setup and client checks.
 
 There is no simulated application I/O. This checks incremental delivery
 and complete draining. It cannot establish capacity under concurrent load.
+
+## What local profiling costs
+
+[Driver and method](benchmarks/profile.md) · [Original counters](benchmarks/results/linux-profile-ab111304.json.gz) · [Added capacity and cancellation counters](benchmarks/results/linux-profile-metrics.json.gz)
+
+Each run paired 12 development and profiling servers on the same shared
+Linux workstation. Each server handled 1,024 warm-ups and 5,000 timed JSON
+requests. All responses and aggregate counts matched. Warm median latency
+rose in six pairs and fell in six in both runs. The median paired change
+was −0.186 µs before adding capacity counters and −0.306 µs afterward.
+With the additional counters, median paired p95 rose by 5.330 µs and
+p99 by 7.700 µs. The earlier run had decreases at both percentiles.
+Repeat on an isolated host before drawing a conclusion about tail cost.
+These runs include the dev file watcher and exclude any external exporter.

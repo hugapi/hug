@@ -104,6 +104,7 @@ impl Emit {
 
 struct Records {
     _guard: cancel::Disconnect,
+    waiting: Option<super::profile::Awaiting>,
     rx: mpsc::Receiver<Bytes>,
     task: JoinHandle<Result<(), StatusCode>>,
     first: Option<Bytes>,
@@ -127,7 +128,12 @@ impl Records {
             Poll::Ready(Some(line)) => Poll::Ready(Ok(Some(line))),
             Poll::Pending => Poll::Pending,
             Poll::Ready(None) => match self.end {
-                Some(result) => Poll::Ready(result.map(|_| None)),
+                Some(result) => {
+                    if let Some(observation) = self.waiting.take() {
+                        observation.finish(false);
+                    }
+                    Poll::Ready(result.map(|_| None))
+                }
                 None => Poll::Pending,
             },
         }
@@ -164,7 +170,7 @@ pub(super) async fn serve(
                 .into_response())
         }
     };
-    let permit = site.admit("GET")?;
+    let (permit, waiting) = site.admit("GET")?;
     let (tx, rx) = mpsc::channel(2);
     let emit = Emit {
         tx,
@@ -184,6 +190,7 @@ pub(super) async fn serve(
     });
     let mut records = Records {
         _guard: guard,
+        waiting,
         rx,
         task,
         first: None,

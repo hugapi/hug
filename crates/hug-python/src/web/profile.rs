@@ -2,8 +2,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
 use std::io::{self, Write};
-use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 const WINDOW: usize = 1024;
 
@@ -50,6 +50,11 @@ struct Stats {
     total: Distribution,
     stages: BTreeMap<&'static str, Distribution>,
     refused: u64,
+    active: u64,
+    peak: u64,
+    abandoned: u64,
+    deadlines: u64,
+    first_refusal: Option<Instant>,
     pending: bool,
 }
 
@@ -71,6 +76,16 @@ impl Stats {
         let mut line = format!(
             "hug profile {method} {path} requests={} refused={}",
             self.total.count, self.refused
+        );
+        let unknown = if method == "POST" {
+            self.deadlines.saturating_add(self.abandoned)
+        } else {
+            0
+        };
+        let _ = write!(
+            line,
+            " active={} peak={} abandoned={} deadlines={} unknown_writes={unknown}",
+            self.active, self.peak, self.abandoned, self.deadlines
         );
         self.total.describe(&mut line, "total");
         for (stage, distribution) in &self.stages {
@@ -106,11 +121,45 @@ impl Route {
         }
     }
 
-    pub(crate) fn sample(&self, method: &str, stage: &'static str, elapsed: Duration) {
+    fn update(&self, method: &str, apply: impl FnOnce(&mut Stats)) {
         let mut methods = self.methods.lock().unwrap_or_else(|e| e.into_inner());
         let stats = methods.entry(method_key(method)).or_default();
-        stats.stages.entry(stage).or_default().push(elapsed);
+        apply(stats);
         stats.pending = true;
+    }
+
+    pub(crate) fn full(&self, method: &str) {
+        self.update(method, |stats| {
+            stats.first_refusal.get_or_insert_with(Instant::now);
+        });
+    }
+
+    pub(crate) fn admit(self: &Arc<Self>, method: &'static str) -> (Active, Awaiting) {
+        self.update(method, |stats| {
+            stats.active += 1;
+            stats.peak = stats.peak.max(stats.active);
+            if let Some(start) = stats.first_refusal.take() {
+                stats
+                    .stages
+                    .entry("recovery")
+                    .or_default()
+                    .push(start.elapsed());
+            }
+        });
+        (
+            Active(self.clone(), method),
+            Awaiting {
+                route: self.clone(),
+                method,
+                finished: false,
+            },
+        )
+    }
+
+    pub(crate) fn sample(&self, method: &str, stage: &'static str, elapsed: Duration) {
+        self.update(method, |stats| {
+            stats.stages.entry(stage).or_default().push(elapsed)
+        });
     }
 
     pub(crate) fn finish(&self, method: &str, status: u16, elapsed: Duration) {
@@ -123,6 +172,39 @@ impl Route {
             if let Some(line) = line {
                 emit(&line);
             }
+        }
+    }
+}
+
+// A callback can outlive its HTTP future. Track them independently.
+pub(crate) struct Active(Arc<Route>, &'static str);
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.0.update(self.1, |stats| stats.active -= 1);
+    }
+}
+
+pub(crate) struct Awaiting {
+    route: Arc<Route>,
+    method: &'static str,
+    finished: bool,
+}
+impl Awaiting {
+    pub(crate) fn finish(mut self, expired: bool) {
+        self.finished = true;
+        if expired {
+            self.route.update(self.method, |stats| {
+                stats.deadlines = stats.deadlines.saturating_add(1)
+            });
+        }
+    }
+}
+impl Drop for Awaiting {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.route.update(self.method, |stats| {
+                stats.abandoned = stats.abandoned.saturating_add(1)
+            });
         }
     }
 }
@@ -140,6 +222,33 @@ impl Drop for Route {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disconnect_and_deadline_leave_work_active_until_cleanup() {
+        let route = Arc::new(Route::new("/write".into()));
+        let (one, abandoned) = route.admit("POST");
+        let (two, expired) = route.admit("POST");
+        drop(abandoned);
+        expired.finish(true);
+        route.full("POST");
+        route.full("POST");
+        let line = route
+            .methods
+            .lock()
+            .unwrap()
+            .get_mut("POST")
+            .unwrap()
+            .report("POST", "/write")
+            .unwrap();
+        assert!(line.contains("active=2 peak=2 abandoned=1 deadlines=1 unknown_writes=2"));
+        drop((one, two));
+        let (active, ordinary) = route.admit("POST");
+        ordinary.finish(false);
+        drop(active);
+        let methods = route.methods.lock().unwrap();
+        assert_eq!(methods["POST"].active, 0);
+        assert_eq!(methods["POST"].stages["recovery"].count, 1);
+    }
 
     #[test]
     fn percentile_thresholds_and_nearest_ranks() {
@@ -193,7 +302,7 @@ mod tests {
         assert!(stats
             .report("GET", "/")
             .unwrap()
-            .starts_with("hug profile GET / requests=11 refused=6 total[n=11 window=11"));
+            .starts_with("hug profile GET / requests=11 refused=6 active=0 peak=0"));
         assert!(stats.report("GET", "/").is_none());
     }
 

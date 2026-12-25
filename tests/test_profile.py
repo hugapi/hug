@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from test_runtime import HUG, api_request
 
 APP = """
+import asyncio
 import hug
 
 @hug.post("/quote")
@@ -21,6 +22,10 @@ def quote(weight: float, note: str = ""):
 @hug.get("/read")
 def read(note: str):
     return note
+
+@hug.post("/reserve", timeout_ms=200)
+async def reserve():
+    await asyncio.sleep(60)
 """
 
 
@@ -59,6 +64,7 @@ class ProfileTests(unittest.TestCase):
                 )
                 self.assertEqual(api_request(host, "/read?note=private-query")[0], 200)
                 self.assertEqual(api_request(host, "/private-path")[0], 404)
+                self.assertEqual(api_request(host, "/reserve", "{}")[0], 504)
             finally:
                 if process.poll() is None:
                     if os.name == "nt":
@@ -82,6 +88,13 @@ class ProfileTests(unittest.TestCase):
             line = next(
                 line for line in log.splitlines() if "POST /quote requests=2" in line
             )
+            self.assertIn(
+                "active=0 peak=1 abandoned=0 deadlines=0 unknown_writes=0", line
+            )
+            timeout = next(
+                line for line in log.splitlines() if "POST /reserve requests=1" in line
+            )
+            self.assertIn("deadlines=1 unknown_writes=1", timeout)
             self.assertIn("binding[n=2", line)
             self.assertIn("callback[n=1", line)
             self.assertIn("admission[n=1", line)

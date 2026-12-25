@@ -17,7 +17,7 @@ Admission measures the immediate capacity decision. Callback includes
 interpreter attachment, providers, invocation and public result projection.
 Serialization measures creating a successful JSON response. For component
 pages the page stage includes the entire blocking task, from interpreter
-attachment through rendering. Routing latency, cancellation and per-child
+attachment through rendering. Routing latency and per-child
 render timings are still unmeasured.
 
 Hug's opt-in local profiler writes a summary to standard error for each
@@ -25,7 +25,7 @@ registered route and method. For example, two completed requests to a
 shipping endpoint might produce this line.
 
 ```text
-hug profile POST /calculate-shipping requests=2 refused=1 total[n=2 window=2 p50=94.000us] callback[n=1 window=1 last=230.000us]
+hug profile POST /calculate-shipping requests=2 refused=1 active=0 peak=1 abandoned=0 deadlines=0 unknown_writes=0 total[n=2 window=2 p50=94.000us] callback[n=1 window=1 last=230.000us]
 ```
 
 One request returned HTTP 503. Only one callback was measured. The median
@@ -38,6 +38,19 @@ callback. Check refusals and counts before interpreting latency.
   errors. `refused` counts all HTTP 503 responses among them. A 503 alone
   does not identify its cause. A disconnected client may leave an unfinished
   request even if application code went on to commit a write.
+- `active` counts held execution slots for this method and route, including
+  outstanding cleanup after a timeout. `peak` is the maximum seen. The
+  worker shares 16 slots across routes and has no admission queue.
+  `recovery` measures elapsed time from the first refusal for lack of
+  capacity until the next admission for the same method and route.
+  It includes any idle gap until someone tries again.
+- `abandoned` counts admitted response futures dropped before completion,
+  including stream readers lost before the end of the body. It cannot
+  distinguish a client disconnect from server-side cancellation.
+  `deadlines` counts [callback timeouts](deadlines.md).
+  `unknown_writes` is the sum of those two counts on POST routes. It
+  marks requests to investigate. A POST can be read-only, and losing a
+  response after Hug has returned it to the HTTP server is invisible here.
 - `total` measures elapsed time at the server's request boundary. Network
   delivery to the client and browser rendering are outside this measurement.
   A `callback` measures the instrumented callback boundary and can include
@@ -71,6 +84,11 @@ bookkeeping. Reporting sorts a temporary copy of one window at a time.
 Profiling adds locking, timing and output costs. A slow stderr consumer
 can delay a reporting thread. Measure normal performance with profiling off.
 
+For [streaming responses](streams.md), `total` ends when the response
+is ready, usually after the first record. The `callback` sample spans
+production, including waits for a slow reader. It can finish much later.
+A failure after headers cannot change the initial HTTP status.
+
 ## Check the recorder in isolation
 
 The recorder uses only the Rust standard library. Run these commands from
@@ -80,8 +98,3 @@ the repository root without loading the Python extension.
 rustc --edition 2021 --test crates/hug-python/src/web/profile.rs -o /tmp/hug-profile-tests
 /tmp/hug-profile-tests
 ```
-
-For [streaming responses](streams.md), `total` ends when the response
-is ready, usually after the first record. The `callback` sample spans
-production, including waits for a slow reader. It can finish much later.
-A failure after headers cannot change the initial HTTP status.

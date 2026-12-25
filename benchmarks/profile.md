@@ -1,0 +1,78 @@
+# Cost of local request profiling
+
+How much does a caller wait for a warm JSON response with the
+[local recorder](../docs/profile.md) enabled? This experiment compares
+`hug dev app.py` and `hug profile app.py` on a shared machine. Both serve the
+same registered Python shipping function on loopback.
+
+## Reproduce
+
+Use a POSIX machine and an isolated environment containing one release
+wheel. The [driver](profile.py) needs only Hug and the Python standard
+library. These commands assume one matching wheel in `wheelhouse`.
+
+```sh
+python3.12 -m venv /tmp/hug-profile
+/tmp/hug-profile/bin/python -m pip install --no-index wheelhouse/hug-3*.whl
+/tmp/hug-profile/bin/python -I benchmarks/profile.py --pairs 2 --warmup 10 --samples 20 > smoke.json
+/tmp/hug-profile/bin/python -I benchmarks/profile.py > profile.json
+gzip -n -c profile.json > profile.json.gz
+```
+
+The default run launches 12 pairs of fresh processes. Odd pairs start with
+`dev`, even pairs with `profile`. One server runs at a time. Each gets
+1,024 warm-up requests followed by 5,000 timed requests on the same open
+HTTP/1.1 connection. The client alternates international package weights of
+10 and 20, expecting the exact JSON bodies `45.0` and `90.0`.
+
+Each sample spans `HTTPConnection.request` through the last response byte,
+measured with `perf_counter_ns`. Process startup, connection setup, warm-up
+and result comparisons fall outside the timer. Every response must have status
+200, the expected JSON content type and body, and the original socket.
+A failure aborts the run. The client never retries a request.
+
+Both commands send stderr directly to a temporary file. After closing the
+connection the driver sends SIGINT, waits for graceful shutdown and reads
+the complete file. The driver checks that profiling was off for `dev`.
+For `profile` it checks every power-of-two report and the final count,
+including zero refusals and matching totals for admission, binding,
+callback and serialization. Counters include warm-up. The server's last
+1,024 observations are separate from the full timed client sample.
+
+## Shared workstation sample at ab111304
+
+On Linux x86-64, AMD Ryzen AI Max+ 395, CPython 3.12.16 and Hug 3.0.0a1
+(protocol 6), all 120,000 timed responses and 24,576 warm-ups passed.
+Each profiled worker emitted 14 request reports ending at 6,024 requests.
+The wheel's SHA-256 was
+`226d2f41fd36b22afa8021a607ac09e7e4e6ae417781481e167f6aca04af65a1`.
+
+| Client percentile | Dev median (µs) | Profile median (µs) | Median paired change (µs) | Median paired change (%) | Profile slower |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| p50 | 59.674 | 60.469 | −0.186 | −0.28 | 6 of 12 |
+| p95 | 105.688 | 103.038 | −3.075 | −2.88 | 4 of 12 |
+| p99 | 164.441 | 158.537 | −5.455 | −3.41 | 4 of 12 |
+
+Compute nearest-rank percentiles separately within each run. For each
+pair subtract the dev percentile from the profile percentile, then take
+the median of these differences. For percentages divide each difference
+by its paired dev value before taking the median. The two standalone
+columns summarize each command separately, so subtracting them can give
+a different sign.
+
+The paired p50 change ranged from −4.921 to +4.659 µs. Six pairs went
+each way. **This run could not distinguish a consistent profiling cost
+from variation between runs.** The negative differences do not demonstrate
+a speedup. The client shares a host with the worker and ongoing development.
+CPU placement and frequency were uncontrolled. The dev supervisor watches
+the file while profile runs a fixed worker. This comparison includes that
+difference, Python client overhead and local transport. It cannot isolate
+recorder CPU time, quantify saturated throughput, predict a slow terminal's
+impact or measure external export costs.
+
+The JSON includes the ordered client samples, request reports, starting
+load averages and SHA-256 digests of the driver, generated app, CLI,
+extension and installed package files excluding bytecode caches. The
+package manifest digest covers the sorted JSON mapping of paths to hashes.
+The driver checks these fingerprints again after measurement. Wheel
+identity comes from installation metadata when available.
