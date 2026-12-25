@@ -11,12 +11,12 @@ Keep isolated build directories and environments for parallel verification.
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
 | Lead | HOPE 326 native CLI and forms | Install protocol 24, run native and web interfaces, verify missing dependencies and handoff |
-| Access | Native page rendering | Board submission, paging, refresh, data projection and denial |
-| Binding | Rust desktop bridge and repeated controls | Preserve independent items and null, reject invalid forms before invocation |
-| Performance | Release comparison and native shipping | Record alternating workloads, run offscreen keyboard tests from the installed CLI |
+| Access | Native page navigation | Visit public pages, preserve drafts, pause hidden tables, keep unselected routes closed |
+| Binding | Input parity | Exercise defaults, choices and nulls across native and web |
+| Performance | Qt packaging | Measure optional extra installation and verify a clean environment |
 | hug studio team | Native workspace and browser editor | Share inert widgets, review, save, rollback, run and verify both interfaces |
 
-Next native gates include guarded identities, file controls, routing, accessible
+Next native gates include navigation, site styling, accessible
 desktop navigation, platform packaging, and paired edit-to-run tests. Require
 explicit support before enabling a composition. Keep unsupported pages closed.
 

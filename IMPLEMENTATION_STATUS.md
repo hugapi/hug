@@ -64,8 +64,15 @@ have been recorded. Code review and automated verification continue.
   Wheel SHA-256 `197692dadc4492ad76299b8639364cd78e790de6566ce890530e24bf6b09d427`.
   CPython 3.12 base and web tests ran 855 cases with 48 skips and no
   failures, including the local proxy interruption exercise. Native tests
-  run separately on 3.15 with system Qt. Later native file selection and
+  run separately on 3.15 with system Qt. Browser runs each discovered
+  101 tests. Chromium skipped one, Firefox four and WebKit three,
+  with one [expected WebKit failure](research/webkit-fragments.md). Later native file selection and
   confirmation work needs its own distribution checks.
+- M4–7/326. The [native accessibility review](research/native-accessibility.md)
+  and [fresh launch timings](benchmarks/native_startup.md) cover shipping
+  and keyboard use. See `tests/test_desktop_signin.py` for a session changing
+  account during use. The tests exercise a masked prompt and the application
+  provider. A Qt offscreen event is insufficient evidence of spoken feedback.
 - M6/315. See [the fixed-rate trial](benchmarks/release-review.md) for
   shipping and [the reload review](research/reload-availability.md) for
   availability gaps. These results predate the desktop work.

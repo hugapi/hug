@@ -114,7 +114,7 @@ class DesktopPage(unittest.TestCase):
         self.assertEqual(email.text(), "writer@example.org")
         self.assertEqual(text.text(), "")
         self.assertTrue(text.hasFocus())
-        self.assertFalse(email.accessibleDescription())
+        self.assertEqual(email.accessibleDescription(), "Required.")
         self.assertEqual(len(board.recent_posts(limit=100).items), limit + 1)
 
         older = window.findChild(self.qt.QPushButton, "recent_posts.older")

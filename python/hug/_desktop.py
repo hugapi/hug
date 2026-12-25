@@ -3,6 +3,7 @@
 import json
 
 from PySide6.QtCore import QObject, Qt, QThreadPool, Signal, Slot
+from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -12,7 +13,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
-    QScrollArea,
     QTableWidget,
     QVBoxLayout,
     QWidget,
@@ -217,6 +217,7 @@ def form_widget(
     if description.get("description"):
         stack.addWidget(label(description["description"]))
     controls = {}
+    descriptions = {}
     errors = {}
     nulls = {}
     for field in description["fields"]:
@@ -230,6 +231,7 @@ def form_widget(
         caption = label(
             control.accessibleName() + (" (required)" if field.get("required") else "")
         )
+        caption.setBuddy(control)
         row.addWidget(caption)
         row.addWidget(control)
         if field.get("nullable"):
@@ -244,7 +246,8 @@ def form_widget(
         hint = field.get("hint")
         if hint:
             row.addWidget(label(hint))
-            control.setAccessibleDescription(hint)
+        descriptions[key] = hint or ("Required." if field.get("required") else "")
+        control.setAccessibleDescription(descriptions[key])
         error = label("")
         error.hide()
         errors[key] = error
@@ -289,6 +292,7 @@ def form_widget(
         return controls[key]
 
     def finish(reply):
+        form.setProperty("hugPending", False)
         form.setEnabled(True)
         if not reply or reply["status"] != "ok":
             messages = (reply or {}).get("errors", {})
@@ -300,8 +304,7 @@ def form_widget(
                     focus_target(key).setAccessibleDescription(message)
                     if first is None:
                         first = focus_target(key)
-            if first is not None:
-                first.setFocus()
+            (first if first is not None else button).setFocus()
             status.setText(
                 {
                     "invalid": "Check your submission.",
@@ -311,6 +314,9 @@ def form_widget(
                     (reply or {}).get("status"),
                     "Check the outcome before submitting again.",
                 )
+            )
+            QAccessible.updateAccessibility(
+                QAccessibleAnnouncementEvent(form, status.text())
             )
             return
         value = reply["value"]
@@ -332,6 +338,13 @@ def form_widget(
                 control.clear()
         if focus_on_success:
             focus_target(focus_on_success).setFocus()
+        elif value is not None:
+            result.setFocus()
+        else:
+            button.setFocus()
+        QAccessible.updateAccessibility(
+            QAccessibleAnnouncementEvent(form, status.text())
+        )
         if on_success:
             on_success()
 
@@ -342,7 +355,7 @@ def form_widget(
         for field in description["fields"]:
             key = field["name"]
             errors[key].hide()
-            controls[key].setAccessibleDescription(field.get("hint") or "")
+            controls[key].setAccessibleDescription(descriptions[key])
             if key in nulls:
                 nulls[key].setAccessibleDescription("")
             if key in nulls and nulls[key].isChecked():
@@ -368,6 +381,7 @@ def form_widget(
                     values.pop(key, None)
 
         if not confirm:
+            form.setProperty("hugPending", True)
             run_task(form, submit_once, finish)
             return
 
@@ -380,6 +394,7 @@ def form_widget(
             decided = True
             if accepted:
                 status.setText("Working…")
+                form.setProperty("hugPending", True)
                 run_task(form, submit_once, finish)
             else:
                 form.setEnabled(True)
@@ -458,17 +473,25 @@ def action_widget(
 
 def _show(build):
     app = QApplication.instance() or QApplication([])
-    window = QScrollArea()
+    from ._desktop_window import Window
+
+    window = Window()
+    window.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     window.setWidgetResizable(True)
     body = build()
+    if body is None:
+        return 0
     window.setWidget(body)
     window.setWindowTitle(body.windowTitle())
+    body.windowTitleChanged.connect(window.setWindowTitle)
     window.resize(580, min(760, body.sizeHint().height() + 40))
     window.show()
     try:
         return app.exec()
     finally:
         QThreadPool.globalInstance().waitForDone()
+        if hasattr(body, "end_session"):
+            body.end_session()
 
 
 def launch(plan, settings):
@@ -479,7 +502,18 @@ def launch(plan, settings):
     return _show(lambda: form_widget(description, submit=prepared.submit))
 
 
-def launch_page(factory, await_result):
+def launch_page(factory, await_result, *, provider=None, title=None):
     from ._desktop_page import build_page
 
-    return _show(lambda: build_page(factory, await_result))
+    def build():
+        if provider is None:
+            body = build_page(factory, await_result)
+        else:
+            from ._desktop_guard import protected_page
+
+            body = protected_page(factory, await_result, provider)
+        if body is not None and title:
+            body.setWindowTitle(title)
+        return body
+
+    return _show(build)

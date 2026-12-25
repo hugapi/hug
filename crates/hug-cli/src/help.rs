@@ -80,6 +80,8 @@ Try hug docs . --build site to export into a new directory."
         "ui" => {
             "Usage: hug ui [--preview] [--no-open] TARGET [--web | --native]
 Use --native for a desktop window with hug[native]. --web is the default.
+For a protected root page use hug ui --native --sign-in FILE.py.
+Supply authorization only in the window.
 Build a local form. Use --no-open to print the URL without opening a browser.
 --preview uses source and sample data without importing or submitting.
 Otherwise the target must be trusted. A valid submission calls it.

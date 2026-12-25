@@ -171,8 +171,10 @@ fn dispatch() -> Result<u8, String> {
     let mut no_open = false;
     let mut preview_only = false;
     let mut native = None;
+    let mut sign_in = false;
     let mut ui_option = |flag: &str| -> Result<(), String> {
         match flag {
+            "--sign-in" if !sign_in => sign_in = true,
             "--web" | "--native" if native.is_none() => native = Some(flag == "--native"),
             "--preview" if !preview_only => preview_only = true,
             "--no-open" if !no_open => no_open = true,
@@ -181,9 +183,12 @@ fn dispatch() -> Result<u8, String> {
         Ok(())
     };
     if action == "ui" {
-        while let Some(flag) =
-            args.next_if(|a| matches!(a.as_str(), "--web" | "--native" | "--preview" | "--no-open"))
-        {
+        while let Some(flag) = args.next_if(|a| {
+            matches!(
+                a.as_str(),
+                "--web" | "--native" | "--preview" | "--no-open" | "--sign-in"
+            )
+        }) {
             ui_option(&flag)?;
         }
     }
@@ -207,12 +212,21 @@ fn dispatch() -> Result<u8, String> {
         if native == Some(true) && (no_open || preview_only) {
             return Err("Use --web for --preview or --no-open.".into());
         }
+        if sign_in && !(native == Some(true) && target.ends_with(".py")) {
+            return Err("Use --sign-in with hug ui --native FILE.py only.".into());
+        }
         if native == Some(true) && target.ends_with(".py") {
             let path = Path::new(&target)
                 .canonicalize()
                 .map_err(|e| format!("{target}: {e}"))?;
             let metadata = source::script_metadata(&path)?;
-            return worker("desktop", &path, "", metadata.as_ref(), std::iter::empty());
+            return worker(
+                "desktop",
+                &path,
+                "",
+                metadata.as_ref(),
+                sign_in.then(|| "--sign-in".to_owned()).into_iter(),
+            );
         }
     }
     if runtime

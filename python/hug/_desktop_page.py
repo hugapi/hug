@@ -71,6 +71,7 @@ class _Table(QGroupBox):
             self.add_filters(layout, filters, key)
         self.rows = QTableWidget(0, len(columns))
         self.rows.setObjectName(key)
+        self.rows.setTabKeyNavigation(False)
         self.rows.setAccessibleName(title)
         self.rows.setHorizontalHeaderLabels(
             [c.replace("_", " ").title() for c in columns]
@@ -228,11 +229,12 @@ class _Table(QGroupBox):
             self.timer.start()
 
 
-def build_page(factory, await_result):
-    """Build one selected public page. Registration is checked by the launcher."""
-    if isinstance(factory, partial) or shape(factory).parameters:
+def build_page(factory, await_result, *, session=None):
+    """Build one selected page. Registration is checked by the launcher."""
+    if isinstance(factory, partial) or (session is None and shape(factory).parameters):
         raise ValueError("Use a public page without parameters on desktop.")
-    root = describe(factory, await_result, _handler, desktop=True)()
+    build = describe(factory, await_result, _handler, desktop=True, session=session)
+    root = build() if session is None else build(_actor=session.actor)
     listeners = {}
     title = None
 
