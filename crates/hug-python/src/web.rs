@@ -102,6 +102,21 @@ fn application_error(py: Python<'_>, error: pyo3::PyErr) -> StatusCode {
     }
 }
 
+// Windows may reset a connection closed with unread request data. Drain
+// small rejected bodies without parsing them or waiting indefinitely.
+async fn drain_rejected(request: axum::extract::Request) {
+    let _ = tokio::time::timeout(
+        Duration::from_millis(500),
+        axum::body::to_bytes(request.into_body(), BODY_LIMIT),
+    )
+    .await;
+}
+
+async fn unknown_route(request: axum::extract::Request) -> StatusCode {
+    drain_rejected(request).await;
+    StatusCode::NOT_FOUND
+}
+
 async fn protect(
     State(site): State<Shared>,
     request: axum::extract::Request,
@@ -114,13 +129,7 @@ async fn protect(
         || (headers.contains_key("origin")
             && header_value(headers, "origin") != Some(&format!("http://{}", site.host)))
     {
-        // Closing a socket with unread data can reset the connection on Windows.
-        // Drain small denied requests without parsing them or waiting indefinitely.
-        let _ = tokio::time::timeout(
-            Duration::from_millis(500),
-            axum::body::to_bytes(request.into_body(), BODY_LIMIT),
-        )
-        .await;
+        drain_rejected(request).await;
         return StatusCode::FORBIDDEN.into_response();
     }
     let sample = site
@@ -592,7 +601,9 @@ fn build_router(
             );
         }
     }
-    Ok(router.layer(DefaultBodyLimit::max(BODY_LIMIT)))
+    Ok(router
+        .fallback(unknown_route)
+        .layer(DefaultBodyLimit::max(BODY_LIMIT)))
 }
 
 mod fixture;
