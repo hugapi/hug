@@ -73,3 +73,42 @@ fields. Rerun the check and [test the repaired board](repair.md).
 If the checker reports `HUG-FORM-002`, review the
 [limits of sibling checks](troubleshooting.md#my-form-uses-a-function-from-another-file)
 before changing a field.
+
+## Place the same reader twice
+
+Give both tables stable, distinct keys so they can keep separate page
+positions. The key describes where a table appears. The reader still
+controls which rows are available.
+
+```python
+import hug
+from board import recent_posts
+
+@hug.page("/")
+def home():
+    return hug.row(
+        hug.table(recent_posts, key="summary", columns=["text"], page_size=3),
+        hug.table(recent_posts, key="history", columns=["created", "text"]),
+    )
+```
+
+Run `hug check --strict app.py` after changing the layout. Removing either
+key produces `HUG-KEY-003`. Giving both tables the same key produces
+`HUG-KEY-002` with a related location for the first placement.
+
+- `HUG-KEY-001` flags an invalid literal key. Use a nonempty string of
+  letters, numbers, underscores or hyphens.
+- `HUG-KEY-002` flags two components claiming the same key. A keyed row
+  or column claims a key in its parent and starts a new namespace for
+  its children. An unkeyed group shares its parent's namespace.
+- `HUG-KEY-003` requires explicit keys on every use of the same handler
+  in a namespace. Create separate form instances even across namespaces
+  so each form has its own success event.
+- `HUG-KEY-004` marks a computed key as unresolved. It fails strict
+  checks. Verify runtime values or use a literal.
+
+The checker follows literal rows and columns returned by a composed
+`@hug.page` and simple local form and table assignments. It can compare
+a literal key with the implicit name of a uniquely declared, undecorated
+local function. Imported names, aliases, computed layouts and conditional
+placements can hide collisions. Check those cases in the running app.

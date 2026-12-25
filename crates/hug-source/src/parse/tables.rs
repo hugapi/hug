@@ -102,7 +102,7 @@ impl<'a> Visitor<'a> for Tables<'_, 'a> {
     }
 }
 
-fn literal(value: &Expr) -> bool {
+pub(super) fn literal(value: &Expr) -> bool {
     value.is_literal_expr()
         || matches!(
             value,

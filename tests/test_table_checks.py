@@ -144,3 +144,82 @@ def library(lend, active, history):
         ]:
             with self.subTest(source=source):
                 self.assertEqual(self.check(source), [])
+
+    def test_generated_board_repeats_one_reader_with_distinct_keys(self):
+        source = """import hug
+from board import create_post, recent_posts
+
+@hug.page("/")
+def home():
+    composer = hug.form(create_post)
+    return hug.column(
+        composer,
+        hug.table(recent_posts, key="recent_posts_1", columns=["text"], page_size=20, refresh_on=composer.success),
+        hug.row(
+            hug.table(recent_posts, key="recent_posts_2", columns=["text"], page_size=10),
+        ),
+    )
+"""
+        self.assertEqual(self.check(source), [])
+        for old, new, code in (
+            ('"recent_posts_2"', '"recent_posts_1"', "002"),
+            ('key="recent_posts_1", ', "", "003"),
+            ('key="recent_posts_2", ', "", "003"),
+        ):
+            with self.subTest(old=old):
+                (item,) = self.check(source.replace(old, new), 1, strict=False)
+                self.assertEqual(item["code"], "HUG-KEY-" + code)
+                self.assertEqual(item["severity"], "error")
+                self.assertEqual((item["line"], item["related"]["line"]), (11, 9))
+
+    def test_component_keys_match_keyed_namespaces_and_form_identity(self):
+        def board(tree):
+            return f"""import hug
+def rows(): return []
+def save(text: str): pass
+@hug.page("/")
+def home():
+    editor = hug.form(save, key="_email")
+    listing = hug.table(rows)
+    return {tree}
+"""
+
+        for tree in (
+            'hug.row(hug.column(listing, key="one"),hug.column(listing, key="two"))',
+            'hug.row(hug.table(rows, key="café-1"), hug.table(reader=rows, key="café-2"))',
+            'hug.row(hug.column(editor, key="one"),hug.column(hug.form(save, key="_email"), key="two"))',
+            'hug.row(hug.table(rows,key="one") if open_now else hug.table(rows,key="one"))',
+            "hug.row(*(hug.table(rows,key=k) for k in keys))",
+        ):
+            with self.subTest(tree=tree):
+                self.assertEqual(self.check(board(tree)), [])
+        for tree, code in (
+            ('hug.row(editor,hug.table(rows,key="_email"))', "002"),
+            ('hug.row(hug.column(key="rows"),listing)', "002"),
+            ('hug.row(hug.column(key="x"),hug.row(key="x"))', "002"),
+            ("hug.row(listing,hug.table(reader=rows,key=None))", "003"),
+            ('hug.row(hug.form(rows),hug.table(rows,key="other"))', "003"),
+            ('hug.row(hug.column(editor,key="a"),hug.column(editor,key="b"))', "003"),
+        ):
+            with self.subTest(tree=tree):
+                (issue,) = self.check(board(tree), 1)
+                self.assertEqual(issue["code"], "HUG-KEY-" + code)
+                self.assertIsNotNone(issue["related"])
+
+    def test_dynamic_keys_and_bad_literals_never_leak_values(self):
+        source = """import hug
+@hug.page("/")
+def home():
+    table = hug.table(rows, key=KEY)
+    return hug.row(hug.column(table,key="a"),hug.column(table,key="b"))
+"""
+        for literal in ('""', '"_email.hidden"', '"a b"', "12", "True", "[]"):
+            with self.subTest(literal=literal):
+                (issue,) = self.check(source.replace("KEY", literal), 1, strict=False)
+                self.assertEqual(issue["code"], "HUG-KEY-001")
+                self.assertEqual(issue["line"], 4)
+        computed = source.replace("KEY", "get_key()")
+        (issue,) = self.check(computed, strict=False)
+        self.assertEqual(issue["code"], "HUG-KEY-004")
+        self.assertEqual(issue["severity"], "unresolved")
+        self.assertEqual([issue], self.check(computed, 1))
