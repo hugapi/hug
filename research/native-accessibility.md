@@ -93,6 +93,41 @@ font stayed 17 logical pixels high throughout. Setting the application
 font to 13, 16 and 20 points in separate processes produced heights
 of 23, 28 and 37 logical pixels. All six checks passed at each size.
 
+## Reading the selected option
+
+A 70-character delivery filter on a 320-pixel window originally added
+185 pixels of horizontal scrolling in the table preview. The bounded
+form control avoided this but clipped the selected suffix. F4 opened
+the native popup, which could still hide middle characters at a
+400-pixel logical screen width.
+
+[Forms](../python/hug/_desktop.py) and
+[table filters](../python/hug/_desktop_page.py) now use the same native
+combo box. Qt lays out the selected caption as plain text, wrapping at
+words and splitting a single word if necessary. The style draws the
+control, including its focus state and colors. The option, submitted
+value and accessibility value stay unchanged. Short choices keep the
+usual native height. Wrapping applies only to the selected caption.
+
+The caption uses up to four lines, shortening the middle of the last
+line if needed. Nonprintable strings and strings longer than 1,024
+characters use Qt’s ordinary single-line display. For such choices a
+sighted keyboard user may still be unable to distinguish options
+visually. Prefer short, distinctive names.
+
+On Linux with wheel SHA-256
+`f814f42d42ba6ee1b69aa1aed1dfc8d9efe0968ea73ecc442d68a887295cba7e`,
+the 70-character filter fit at 320 pixels, in three lines with zero
+horizontal scrolling. [Keyboard checks](../tests/test_desktop_page.py)
+moved between West and East, back to All and then East again. Focus
+and a yellow-on-black application palette stayed intact. Only Apply
+caused a second read. [Disabled preview checks](../tests/test_desktop_theme.py)
+covered resizing from 320 to 1,000 and back, increasing the font,
+literal markup, emoji, an unbroken token and the length limits. The
+page and theme suites passed at 2× scale under both Fusion and Qt’s
+Windows style on Linux. Actual Windows, macOS and OS high-contrast
+mode still need verification.
+
 ## What still needs a person and a real desktop
 
 1. Test a screen reader and a keyboard on each supported desktop. Check

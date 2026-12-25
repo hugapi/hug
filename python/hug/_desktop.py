@@ -2,8 +2,14 @@
 
 import json
 
-from PySide6.QtCore import QObject, Qt, QThreadPool, QTimer, Signal, Slot
-from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent, QFontDatabase
+from PySide6.QtCore import QEvent, QObject, Qt, QThreadPool, QTimer, Signal, Slot
+from PySide6.QtGui import (
+    QAccessible,
+    QAccessibleAnnouncementEvent,
+    QFontDatabase,
+    QTextCursor,
+    QTextDocument,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -14,6 +20,8 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QSizePolicy,
+    QStyle,
+    QStyleOptionComboBox,
     QTableWidget,
     QVBoxLayout,
     QWidget,
@@ -151,6 +159,88 @@ def _describe(name, doc, fields, settings):
     }
 
 
+class Choice(QComboBox):
+    """Let Qt paint a wrapped caption without changing the actual option."""
+
+    _wrapped = None
+
+    def __init__(self):
+        super().__init__()
+        self.setSizeAdjustPolicy(
+            self.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.currentTextChanged.connect(self._fit)
+
+    def initStyleOption(self, option):
+        super().initStyleOption(option)
+        if self._wrapped is not None:
+            option.currentText = self._wrapped
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self._fit()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width():
+            QTimer.singleShot(0, self, self._fit)
+
+    def _fit(self):
+        self._wrapped = self._wrapped_text()
+        extra = self._wrapped.count("\n") if self._wrapped else 0
+        self.setMinimumHeight(
+            self.sizeHint().height() + extra * self.fontMetrics().height()
+            if extra
+            else 0
+        )
+        self.update()
+
+    def _wrapped_text(self):
+        text = self.currentText()
+        if not text or len(text) > 1024 or not text.isprintable():
+            return None
+        option = QStyleOptionComboBox()
+        super().initStyleOption(option)
+        area = self.style().subControlRect(
+            QStyle.ComplexControl.CC_ComboBox,
+            option,
+            QStyle.SubControl.SC_ComboBoxEditField,
+            self,
+        )
+        width = area.width() - 4
+        if width <= 0 or self.fontMetrics().horizontalAdvance(text) <= width:
+            return None
+
+        # Qt handles word boundaries, unbroken words and Unicode cursor positions.
+        doc = QTextDocument()
+        doc.setDefaultFont(self.font())
+        doc.setDocumentMargin(0)
+        doc.setPlainText(text)
+        doc.setTextWidth(width)
+        doc.size()  # Resolve line breaks before inspecting the layout.
+        lines = doc.firstBlock().layout()
+        cursor = QTextCursor(doc)
+        # Bound the control to four lines, even for an unusually long label.
+        offsets = [
+            lines.lineAt(i).textStart() for i in range(1, min(4, lines.lineCount()))
+        ]
+        if lines.lineCount() > 4:
+            cursor.setPosition(offsets[-1])
+            cursor.movePosition(
+                QTextCursor.MoveOperation.End, QTextCursor.MoveMode.KeepAnchor
+            )
+            cursor.insertText(
+                self.fontMetrics().elidedText(
+                    cursor.selectedText(), Qt.TextElideMode.ElideMiddle, width
+                )
+            )
+        for start in reversed(offsets):
+            cursor.setPosition(start)
+            cursor.insertText("\n")
+        return doc.toPlainText()
+
+
 def _control(field):
     kind = field["control"]
     default = field.get("default")
@@ -159,11 +249,7 @@ def _control(field):
         widget = QCheckBox()
         widget.setChecked(default is True)
     elif kind == "select":
-        widget = QComboBox()
-        # Keep a long choice from forcing every field wider than the window.
-        widget.setSizeAdjustPolicy(
-            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
-        )
+        widget = Choice()
         widget.setPlaceholderText("Choose an option")
         if field.get("boolean"):
             widget.addItem("Yes", "true")

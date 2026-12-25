@@ -5,7 +5,6 @@ from functools import partial
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QComboBox,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -54,7 +53,7 @@ def _filter_controls(layout, filters, key, table_title):
     choices = {}
     for name, options, default in filters:
         title = name.replace("_", " ").title()
-        choice = QComboBox()
+        choice = _desktop.Choice()
         choice.setObjectName(f"filter.{key}.{name}")
         choice.setAccessibleName(f"{title} · {table_title}")
         choice.addItems(options)

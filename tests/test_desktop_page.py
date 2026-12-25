@@ -328,6 +328,53 @@ def home():
         self.assertEqual(widget.rows.item(0, 0).text(), "restored")
         self.assertTrue(widget.timer.isActive())
 
+    def test_long_filter_wraps_in_place_until_keyboard_apply(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QAccessible, QColor, QPalette
+        from PySide6.QtTest import QTest
+
+        calls = []
+        west = "Express delivery to the regional distribution center, loading dock West"
+        east = west.replace("West", "East")
+
+        def routes(*, area: Literal["All", west, east] = "All"):
+            calls.append(area)
+            return [{"dock": area}]
+
+        table = self.show(lambda: hug.table(routes, columns=["dock"], filters=["area"]))
+        table.resize(320, 420)
+        self.until(lambda: table.rows.rowCount() == 1)
+        choice = table.choices["area"]
+        self.assertEqual(table.width(), 320)
+        short = choice.height()
+        palette = choice.palette()
+        palette.setColor(QPalette.ColorRole.ButtonText, QColor("yellow"))
+        palette.setColor(QPalette.ColorRole.Button, QColor("black"))
+        choice.setPalette(palette)
+        choice.setFocus()
+        for key, value in ((Qt.Key.Key_Down, west), (Qt.Key.Key_End, east)):
+            QTest.keyClick(choice, key)
+            self.until(lambda: choice.height() > short)
+            option = self.qt.QStyleOptionComboBox()
+            choice.initStyleOption(option)
+            self.assertEqual(option.currentText.replace("\n", ""), value)
+            self.assertEqual(option.currentText.split(), value.split())
+            self.assertEqual(option.palette.buttonText().color(), QColor("yellow"))
+            self.assertTrue(option.state & self.qt.QStyle.StateFlag.State_HasFocus)
+            interface = QAccessible.queryAccessibleInterface(choice)
+            self.assertEqual(interface.text(QAccessible.Text.Value), value)
+            self.assertEqual(calls, ["All"])
+        QTest.keyClick(choice, Qt.Key.Key_Home)
+        self.until(lambda: choice.height() == short)
+        QTest.keyClick(choice, Qt.Key.Key_End)
+        QTest.keyClick(choice, Qt.Key.Key_Tab)
+        apply = table.findChild(self.qt.QPushButton, "routes.apply")
+        self.assertTrue(apply.hasFocus())
+        QTest.keyClick(apply, Qt.Key.Key_Space)
+        self.until(lambda: not table.loading)
+        self.assertEqual(calls, ["All", east])
+        self.assertEqual(table.rows.item(0, 0).text(), east)
+
     def test_only_apply_commits_choices_and_resets_one_cursor(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
