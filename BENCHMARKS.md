@@ -31,3 +31,10 @@ Release wheel SHA-256 `6da6ebce17976b7f75a38b13a782a7ad7875a87fb39e39dee822518cc
 
 This is one workstation run with warm filesystem caches. There was no CPU
 isolation or peer comparison. It cannot establish production performance.
+
+## Fresh command comparison
+
+[Method and results](benchmarks/README.md) · [Raw launches](benchmarks/results/linux-cli-alpha1.json)
+with the local environment path replaced by `<venv>`. The 500 launches
+per tool measure a single international shipping quote including process
+startup. They do not measure server throughput or developer productivity.
