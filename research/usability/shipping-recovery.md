@@ -57,3 +57,34 @@ with international delivery overflows the result. The CLI reports a
 non-finite result and the browser shows a generic HTTP 500. If the
 exercise needs realistic package limits, make them explicit in the
 application. The card currently supplies no such rule.
+
+## Protocol 25 owner kit replay
+
+This automated replay used the [solo kit](solo.py), a fresh Linux
+CPython 3.12 environment and the instructions in its README. The wheel
+was `hug-3.0.0a2-cp311-abi3-linux_x86_64.whl`, SHA-256
+`906714e5b040b23720854271581c7eb88f58be48de3ee560ab7270e78c382a42`.
+The project started empty. The two shipping functions used in sequence
+came from **First steps** in the exported manual. The browser checks
+used headless Chromium from a separate Playwright environment.
+
+- **A** gave 12.5 and 45.0 for weight 10.
+- **B** offered standard and express. Submitting a blank weight kept
+  international and express selected. Correcting the weight to 10 gave
+  53.0. Returning to domestic standard gave 12.5.
+- **C** rejected `--speed overnight` with exit 2, both valid choices and
+  no result on stdout. The international express CLI result matched the
+  linked browser calculator at 53.0.
+
+The earlier quickstart registered a standalone form and linked to it
+from a page. `hug dev app.py` serves both. With `hug ui --web app.py`
+the home page loaded but following the link returned 404. The revised
+[clock example](quickstart.md#link-to-the-same-calculation) declares both
+pages. For C, the replay kept that structure, imported the new function
+and changed the label and destination. The [clock regression](../../tests/test_web_application.py)
+checks that the CLI, JSON endpoint and linked form each return 125.
+
+The [help checks](../../tests/test_command_docs.py) distinguish a default
+drawn from public choices from a free-text value. The exported guide now
+matches the choice help. The same build passed the [board replay](board-walkthrough.md).
+These results describe worked examples and automated checks only.

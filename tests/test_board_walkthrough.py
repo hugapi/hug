@@ -139,25 +139,29 @@ class BoardWalkthrough(unittest.TestCase):
         ]
         for step, edit in enumerate(edits, 1):
             self.edit(*edit)
-            if step not in (2, 5, 9, 10):
-                continue
             with (
                 self.subTest(step=step),
                 server(self.root, "board.py", dev=True) as host,
             ):
                 page, headers, form = self.session(host)
                 self.assertIn(f'<textarea rows="{5 if step < 8 else 7}"', page)
-                if step >= 5:
-                    self.assertIn("Dispatches", page)
+                title = "Dispatches" if step >= 3 else "Post board"
+                self.assertIn(f"<title>{title}</title>", page)
+                if step >= 4:
                     self.assertIn(">Share</button>", page)
-                if step >= 9:
-                    self.assertIn("Use fictional data.", page)
+                if step >= 7:
+                    self.assertLess(
+                        page.index("Use fictional data."), page.index("<form")
+                    )
                 table = request(host, **{"X-Hug-Table": "recent_posts"})[2]
                 self.assertNotIn("ada@example.org", table)
-                self.assertEqual(re.findall(r"<td>(Post \d+)</td>", table), newest[:10])
+                size = 20 if step == 1 else 10
+                self.assertEqual(
+                    re.findall(r"<td>(Post \d+)</td>", table), newest[:size]
+                )
                 self.assertEqual(
                     re.findall(r'<th scope="col">([^<]+)</th>', table),
-                    ["Created", "Text"] if step == 2 else ["Text", "Created"],
+                    ["Created", "Text"] if step < 5 else ["Text", "Created"],
                 )
                 self.assertIn('data-refresh-on="create_post"', table)
                 limit = 20 if step < 9 else 5

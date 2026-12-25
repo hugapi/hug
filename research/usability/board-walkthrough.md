@@ -71,6 +71,24 @@ These checks exercise server responses, including polling attributes
 and autofocus. Browser focus, timers, other tabs and reload behavior
 need their own browser tests.
 
+## Protocol 25 follow-up
+
+The [owner kit replay](shipping-recovery.md#protocol-25-owner-kit-replay)
+also exercised D and F. The installed walkthrough now starts the board
+and reads the actual page, table and CLI after **every** edit. This caught
+the distinction between the table's page size and the reader's default
+immediately. After the first edit the table still showed 20 messages.
+After the second it showed 10 while the command continued to return 20.
+On later edits the browser title, submit label and position of the
+fictional-data note were checked alongside the existing checkpoints.
+
+The six separate [Chromium checks](../../browser_tests/test_board.py)
+passed against the same installed wheel. They include two sessions,
+draft retention, manual updates without scripts and retrying a failed
+read after a save without sending the write again. Those fixtures use
+one row per page and faster polling. The installed walkthrough uses 21
+posts to check the real page sizes. Neither run measures human task time.
+
 ## Repeating the checks
 
 Copy [test_board_walkthrough.py](../../tests/test_board_walkthrough.py)

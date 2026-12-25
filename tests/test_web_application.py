@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from test_preview import preview
-from test_runtime import FIXTURE, HUG, request, server_process
+from test_runtime import FIXTURE, HUG, api_request, request, server, server_process
 
 APP = """
 from pathlib import Path
@@ -117,6 +117,44 @@ class WebApplication(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(page.count(fields["text"]), 1)
         self.assertNotIn(fields["email"], page)
+
+    def test_quickstart_link_leads_to_the_same_calculation(self):
+        guide = Path(__file__).resolve().parents[1] / "research/usability/quickstart.md"
+        text = guide.read_text(encoding="utf-8")
+        clock, app = re.findall(r"```python\n(.*?)```", text, re.DOTALL)
+        (self.root / "clock.py").write_text(clock, encoding="utf-8")
+        (self.root / "app.py").write_text(app, encoding="utf-8")
+        self.assertIn("`hug ui --web app.py`", text)
+        command = re.search(r"`hug run (minutes [0-9]+ --extra [0-9]+)`", text)[1]
+        value = subprocess.check_output(
+            [HUG, "run", *command.split()],
+            cwd=self.root,
+            env=self.env,
+            timeout=10,
+            text=True,
+        ).strip()
+        self.assertEqual(value, "125")
+        with server(self.root, "minutes", api=True) as api:
+            status, response = api_request(api, "/minutes", '{"hours":2,"extra":5}')
+            self.assertEqual(status, 200)
+            self.assertEqual(response.decode().strip(), value)
+        host = self.launch("app.py")
+        status, _, home = request(host)
+        self.assertEqual(status, 200)
+        self.assertIn('href="/clock"', home)
+        status, cookie, page = request(host, path="/clock")
+        self.assertEqual(status, 200)
+        hidden = dict(
+            re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', page)
+        )
+        session = cookie.split(";")[0]
+        status, _, _ = request(
+            host, dict(hidden, hours=2, extra=5), path="/clock", Cookie=session
+        )
+        self.assertEqual(status, 303)
+        status, _, page = request(host, path="/clock", Cookie=session)
+        self.assertEqual(status, 200)
+        self.assertIn(f"<pre>{value}</pre>", page)
 
     def test_only_registered_pages_and_explicit_assets(self):
         self.file.write_text(APP, encoding="utf-8")

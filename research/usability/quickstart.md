@@ -29,29 +29,40 @@ def minutes(hours: int, extra: int = 0):
 | Accept JSON locally | `hug serve minutes` |
 | Run a file with registered routes | `hug dev app.py` |
 
-If more than one file defines your function, use `clock.py:minutes` as
-the target. Servers print their local address. Use Ctrl+C to stop them
-and restart after edits. With the JSON server running, send
+The command returns 125. If more than one file defines your function,
+use `clock.py:minutes` as the target. Use only trusted code for commands
+that import Python, including `hug run minutes --help`. Servers print
+their local address. Use Ctrl+C to stop them before starting another.
+With the JSON server running, send
 `{"hours":2,"extra":5}` as an application/json POST to `/minutes`
 at its printed address. See `/openapi.json` for the request schema.
 
-For an authored site, explore `help(hug.ui)`, `help(hug.page)` and
-`help(hug.html)` after `import hug` in a Python shell. Only use trusted
-literal HTML with `hug.html`. Use fictional inputs throughout.
+A switch can use `enabled: bool = False`. Pass `--enabled` by itself to
+turn it on. Limit choices with `typing.Literal["one", "two"]`. Use
+fictional inputs throughout.
 
-A switch can use `enabled: bool = False`. Limit values with
-`typing.Literal["one", "two"]`. In an authored site,
-`hug.ui("/clock")(minutes)` and `hug.post("/minutes")(minutes)` can
-register an imported function. A home page can link to the form.
+## Link to the same calculation
+
+Keep `clock.py` as it is. Save this beside it as `app.py`.
 
 ```python
-import hug
 from clock import minutes
 
-hug.ui("/clock")(minutes)
+import hug
 
 
 @hug.page("/")
 def home():
-    return hug.html('<a href="/clock">Clock</a>')
+    return hug.link("Clock", "/clock")
+
+
+@hug.page("/clock")
+def calculator():
+    return hug.form(minutes)
 ```
+
+Run `hug ui --web app.py` and follow **Clock**. Enter 2 hours and 5 extra
+minutes. Check that the result is still 125. Use `hug dev app.py` instead
+to reload after edits or include other web routes. To explore the pieces
+in a Python shell, run `import hug`, then `help(hug.link)`,
+`help(hug.page)` or `help(hug.form)`.
