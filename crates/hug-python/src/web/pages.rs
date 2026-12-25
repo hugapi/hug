@@ -312,6 +312,7 @@ struct Request {
 
 impl Request {
     fn handle(mut self, site: &Shared, py: Python<'_>) -> Result<Response, StatusCode> {
+        let method = if self.values.is_some() { "POST" } else { "GET" };
         let Query {
             args,
             filters,
@@ -492,7 +493,9 @@ impl Request {
             let Some(Node::Table(t)) = root.find(&key) else {
                 return Err(StatusCode::NOT_FOUND);
             };
-            return Ok(Html(t.render(py, &view)?).into_response());
+            return Ok(
+                Html(site.measure(method, "render", || t.render(py, &view))?).into_response(),
+            );
         }
         let nonce = nonce().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         let policy=format!("default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
@@ -503,13 +506,10 @@ impl Request {
             .lines()
             .next()
             .unwrap_or(&site.app.plan.name);
-        let html = ui::page(
-            title,
-            &location,
-            &self.token,
-            &root.render(py, &view)?,
-            &nonce,
-        );
+        let content = site.measure(method, "render", || root.render(py, &view))?;
+        let html = site.measure(method, "document", || {
+            ui::page(title, &location, &self.token, &content, &nonce)
+        });
         let cookie = format!(
             "{}{}; Path=/; HttpOnly; SameSite=Strict",
             site.cookie, self.id

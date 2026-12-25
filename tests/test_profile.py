@@ -15,6 +15,14 @@ APP = """
 import asyncio
 import hug
 
+@hug.page("/home")
+def home():
+    return hug.heading("private-heading")
+
+@hug.ui("/calculate")
+def calculate(amount: int):
+    return amount
+
 @hug.post("/quote")
 def quote(weight: float, note: str = ""):
     return "private-result"
@@ -64,6 +72,8 @@ class ProfileTests(unittest.TestCase):
                 )
                 self.assertEqual(api_request(host, "/read?note=private-query")[0], 200)
                 self.assertEqual(api_request(host, "/private-path")[0], 404)
+                self.assertEqual(api_request(host, "/home")[0], 200)
+                self.assertEqual(api_request(host, "/calculate")[0], 200)
                 self.assertEqual(api_request(host, "/reserve", "{}")[0], 504)
             finally:
                 if process.poll() is None:
@@ -95,6 +105,15 @@ class ProfileTests(unittest.TestCase):
                 line for line in log.splitlines() if "POST /reserve requests=1" in line
             )
             self.assertIn("deadlines=1 unknown_writes=1", timeout)
+            self.assertIn("routing[n=2", line)
+            for route in ("/home", "/calculate"):
+                page = next(
+                    row for row in log.splitlines() if f"GET {route} requests=1" in row
+                )
+                self.assertIn("routing[n=1", page)
+                self.assertIn("render[n=1", page)
+                if route == "/home":
+                    self.assertIn("document[n=1", page)
             self.assertIn("binding[n=2", line)
             self.assertIn("callback[n=1", line)
             self.assertIn("admission[n=1", line)

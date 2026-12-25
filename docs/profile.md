@@ -12,13 +12,19 @@ plan construction and router setup. The launch estimate spans processes
 using the system clock. Other stages use monotonic clocks. Gaps include
 requirement checks, selection, event-loop setup and network startup.
 
+The routing stage runs from service entry through route selection and
+host and origin checks on accepted routes. Unknown paths and rejected
+origins do not contribute samples. Routing is included in total time.
+
 For JSON routes, binding measures typed field conversion after parsing.
 Admission measures the immediate capacity decision. Callback includes
 interpreter attachment, providers, invocation and public result projection.
 Serialization measures creating a successful JSON response. For component
 pages the page stage includes the entire blocking task, from interpreter
-attachment through rendering. Routing latency and per-child
-render timings are still unmeasured.
+attachment through rendering. On a generated form, `render` times HTML generation.
+On a component page it covers the requested tree or table, including
+table reads. The `document` stage wraps that content in the full page.
+Both stages sit inside `page`. Individual child times remain unmeasured.
 
 Hug's opt-in local profiler writes a summary to standard error for each
 registered route and method. For example, two completed requests to a

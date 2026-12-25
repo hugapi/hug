@@ -4,6 +4,7 @@ import re
 import tempfile
 import unittest
 from html import unescape
+from http.client import HTTPConnection
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -121,3 +122,16 @@ class PageQuery(unittest.TestCase):
         self.assertEqual(
             query(unescape(re.search(r'href="([^"]+)"', expired)[1])), query(URL)
         )
+
+    def test_head_does_not_run_page_or_provider(self):
+        conn = HTTPConnection(self.host, timeout=5)
+        self.addCleanup(conn.close)
+        conn.request("HEAD", URL)
+        with conn.getresponse() as response:
+            self.assertEqual(response.status, 405)
+            self.assertEqual(
+                {item.strip() for item in response.getheader("Allow").split(",")},
+                {"GET", "POST"},
+            )
+            self.assertIsNone(response.getheader("Set-Cookie"))
+        self.assertFalse((self.root / "identified").exists())

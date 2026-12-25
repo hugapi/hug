@@ -145,7 +145,14 @@ def verify_log(mode, log, count):
     for line, n in zip(reports, expected, strict=True):
         if f" requests={n} refused=0 " not in line or any(
             f" {stage}[n={n} " not in line
-            for stage in ("total", "binding", "callback", "admission", "serialization")
+            for stage in (
+                "total",
+                "routing",
+                "binding",
+                "callback",
+                "admission",
+                "serialization",
+            )
         ):
             raise RuntimeError(f"Unexpected counters at request {n}")
     return reports

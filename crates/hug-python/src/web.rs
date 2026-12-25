@@ -133,6 +133,9 @@ async fn unknown_route(request: axum::extract::Request) -> StatusCode {
     StatusCode::NOT_FOUND
 }
 
+#[derive(Clone, Copy)]
+struct BeforeRouting(Instant);
+
 async fn protect(
     State(site): State<Shared>,
     request: axum::extract::Request,
@@ -148,10 +151,19 @@ async fn protect(
         drain_rejected(request).await;
         return StatusCode::FORBIDDEN.into_response();
     }
-    let sample = site
-        .profile
-        .as_ref()
-        .map(|p| (p, request.method().clone(), Instant::now()));
+    let sample = site.profile.as_ref().map(|p| {
+        let routing = request.extensions().get::<BeforeRouting>().copied();
+        let now = Instant::now();
+        let start = routing.map_or(now, |stamp| stamp.0);
+        if routing.is_some() {
+            p.sample(
+                request.method().as_str(),
+                "routing",
+                now.duration_since(start),
+            );
+        }
+        (p, request.method().clone(), start)
+    });
     let mut response = next.run(request).await;
     if let Some((profile, method, started)) = sample {
         profile.finish(
@@ -210,19 +222,21 @@ fn session(site: &Site, headers: &HeaderMap) -> Result<(String, String), StatusC
 
 async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response, StatusCode> {
     let (id, token) = session(&site, &headers)?;
-    let html = presented_form(
-        &site.app.plan,
-        &FormState {
-            token: &token,
-            values: &Inputs::new(),
-            edit: None,
-            errors: &Fields::new(),
-            codes: &BTreeMap::new(),
-            result: None,
-        },
-        &site.path,
-        &site.app.presentation,
-    );
+    let html = site.measure("GET", "render", || {
+        presented_form(
+            &site.app.plan,
+            &FormState {
+                token: &token,
+                values: &Inputs::new(),
+                edit: None,
+                errors: &Fields::new(),
+                codes: &BTreeMap::new(),
+                result: None,
+            },
+            &site.path,
+            &site.app.presentation,
+        )
+    });
     Ok((
         [(
             header::SET_COOKIE,
@@ -319,19 +333,21 @@ async fn submit(
             }
         },
     };
-    let html = presented_form(
-        &site.app.plan,
-        &FormState {
-            token: &token,
-            values: &values,
-            edit: edit.as_ref(),
-            errors: &errors,
-            codes: &codes,
-            result: result.as_deref(),
-        },
-        &site.path,
-        &site.app.presentation,
-    );
+    let html = site.measure("POST", "render", || {
+        presented_form(
+            &site.app.plan,
+            &FormState {
+                token: &token,
+                values: &values,
+                edit: edit.as_ref(),
+                errors: &errors,
+                codes: &codes,
+                result: result.as_deref(),
+            },
+            &site.path,
+            &site.app.presentation,
+        )
+    });
     Ok((status, Html(html)).into_response())
 }
 
@@ -441,27 +457,44 @@ pub fn listen(
                     })
                 });
             }
-            axum::serve(listener, router)
-                .with_graceful_shutdown(async move {
-                    if port.is_some() {
-                        #[cfg(unix)]
-                        if let Some(channel) = channel {
-                            control::wait_for_close(channel).await;
-                        }
-                        #[cfg(not(unix))]
-                        {
-                            // EOF on the supervisor pipe also covers unexpected parent exit.
-                            let _ = tokio::task::spawn_blocking(|| {
-                                std::io::Read::read(&mut std::io::stdin(), &mut [0u8])
-                            })
-                            .await;
-                        }
-                    } else {
-                        let _ = tokio::signal::ctrl_c().await;
+            let stop = async move {
+                if port.is_some() {
+                    #[cfg(unix)]
+                    if let Some(channel) = channel {
+                        control::wait_for_close(channel).await;
                     }
-                    shutdown.store(true, Ordering::Release);
-                })
-                .await
+                    #[cfg(not(unix))]
+                    {
+                        // EOF on the supervisor pipe also covers unexpected parent exit.
+                        let _ = tokio::task::spawn_blocking(|| {
+                            std::io::Read::read(&mut std::io::stdin(), &mut [0u8])
+                        })
+                        .await;
+                    }
+                } else {
+                    let _ = tokio::signal::ctrl_c().await;
+                }
+                shutdown.store(true, Ordering::Release);
+            };
+            if profile {
+                // Router layers run after dispatch. Stamp at the service entrance.
+                use axum::ServiceExt;
+                let measured = tower::ServiceBuilder::new()
+                    .map_request(|mut request: axum::extract::Request| {
+                        request
+                            .extensions_mut()
+                            .insert(BeforeRouting(Instant::now()));
+                        request
+                    })
+                    .service(router);
+                axum::serve(listener, measured.into_make_service())
+                    .with_graceful_shutdown(stop)
+                    .await
+            } else {
+                axum::serve(listener, router)
+                    .with_graceful_shutdown(stop)
+                    .await
+            }
         })
 }
 
@@ -633,7 +666,7 @@ fn build_router(
         });
         // Axum ordinarily lets HEAD execute GET. Avoid starting arbitrary
         // Python callbacks and advertise only the methods we actually serve.
-        let allow = if posts.contains(&path) {
+        let allow = if posts.contains(&path) || matches!(kind.as_str(), "page" | "ui") {
             "GET, POST"
         } else {
             "GET"
@@ -643,10 +676,19 @@ fn build_router(
             (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, allow)])
         };
         let (methods, endpoint) = match kind.as_str() {
-            "template" => ("GET", get(template)),
+            "template" => ("GET", get(template).head(rejected).fallback(rejected)),
             "stream" => ("GET", get(stream::serve).head(rejected).fallback(rejected)),
-            "page" => ("GET POST", get(pages::get).post(pages::post)),
-            "ui" => ("GET POST", get(show).post(submit)),
+            "page" => (
+                "GET POST",
+                get(pages::get)
+                    .post(pages::post)
+                    .head(rejected)
+                    .fallback(rejected),
+            ),
+            "ui" => (
+                "GET POST",
+                get(show).post(submit).head(rejected).fallback(rejected),
+            ),
             "post" => ("POST", axum::routing::post(operation)),
             "get" => ("GET", get(query).head(rejected).fallback(rejected)),
             _ => return Err(io::Error::other("Unrecognized binding")),
