@@ -43,6 +43,12 @@ checks across 19 installed suites. They include [refreshing the project](tests/q
 [repairing saved input references](tests/qt_repair.py), two-page undo,
 offscreen Qt pointer moves and a function repair projection that matches
 the reopened settings. These checks do not measure physical pointer use.
+The desktop development wheels `7690abcd` (studio) and `c1c85f83`
+(hug, including an experimental Qt choice widget) passed 165 tests
+in 21 suites on Linux. These include [standalone form repair](tests/qt_presentation_repair.py),
+a narrow 18-input dialog, [layer settings](tests/qt_layer_settings.py)
+and [inert choices and filters](tests/qt_options.py). The development
+wheel differs from the committed core. Recheck the final pair.
 Native workflow coverage, platform evidence, accessibility and timing
 remain open across the release gates.
 

@@ -364,11 +364,11 @@ fn model(
                 .filter(|u| u.page == name)
                 .map(|u| json!({"page":u.page,"path":u.path}))
                 .collect();
-            (!uses.is_empty()).then(|| json!({"name":s.name, "root":s.root, "uses":uses}))
+            (!uses.is_empty())
+                .then(|| json!({"name":s.name, "root":pages::section_model(&s.root), "uses":uses}))
         })
         .collect::<Vec<_>>();
-    let mut result =
-        json!({"page":page,"site":site,"sections":sections,"guarded":guarded.is_some()});
+    let mut result = json!({"page":pages::page_model(page),"site":site,"sections":sections,"guarded":guarded.is_some()});
     let html = preview::page_from_table_catalog(
         catalog,
         site.unwrap_or(&hug_render::Site::default()),

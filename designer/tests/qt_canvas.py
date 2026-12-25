@@ -175,7 +175,7 @@ class CanvasTest(unittest.TestCase):
             self.assertFalse(control.isEnabled())
             self.assertTrue(control.isVisible())
             self.assertEqual(control.accessibleName(), name)
-            self.assertEqual(control.accessibleDescription(), "Check units")
+            self.assertEqual(control.accessibleDescription(), "Required. Check units")
         self.render(opened, "weight", {"order": ["international", "weight"]})
         fresh = self.handles()
         self.assertLess(fresh["international"].y(), fresh["weight"].y())

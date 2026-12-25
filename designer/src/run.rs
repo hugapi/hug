@@ -121,7 +121,13 @@ impl Review {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            cmd.env("SystemRoot", system_root()?).creation_flags(0x200); // CREATE_NEW_PROCESS_GROUP
+            let root = system_root()?;
+            if self.kind == "native" {
+                // PySide6 prepends its DLL directory to an existing PATH on
+                // Windows. Start from System32 only, never the project or caller.
+                cmd.env("PATH", root.join("System32"));
+            }
+            cmd.env("SystemRoot", root).creation_flags(0x200); // CREATE_NEW_PROCESS_GROUP
         }
         Ok(cmd)
     }

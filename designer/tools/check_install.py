@@ -90,6 +90,8 @@ def verify_editor(wheel):
                 "desktop",
                 "canvas",
                 "new_page",
+                "presentation_repair",
+                "layer_settings",
                 "repair",
                 "chooser",
                 "section_edit",

@@ -24,8 +24,8 @@ def _caption(name):
     return " ".join(part[:1].upper() + part[1:] for part in name.split("_"))
 
 
-def _form(opened, overrides):
-    """Build the same inert description for a draft or a reopened form."""
+def _input(field, label, hint, rows, index):
+    name = field["name"]
     # Source defaults can be computed or redacted. Never evaluate or copy them.
     samples = {
         "integer": 10,
@@ -39,6 +39,50 @@ def _form(opened, overrides):
         "datetime-local": "2026-01-15T10:30",
         "strings": ["Example"],
     }
+    kind = field["control"]
+    control = kind.removeprefix("nullable_")
+    if control == "text" and rows:
+        control = "textarea"
+    elif control == "number" and (
+        field.get("integer") or (field.get("type") or "").startswith("int")
+    ):
+        control = "integer"
+    elif control == "repeatable_text":
+        control = "strings"
+    choices = field.get("choices", [])
+    if control == "select" and not choices:
+        choices = ["true", "false"]
+    item = {
+        "name": name,
+        "label": label,
+        "hint": hint,
+        "control": control,
+        "nullable": kind.startswith("nullable_"),
+        "required": field["required"],
+        "choices": choices,
+    }
+    if rows:
+        item["rows"] = rows
+    if control == "file" and field.get("file"):
+        item["max_bytes"] = field["file"]["max_bytes"]
+        item["accept"] = field["file"].get("accept")
+    if choices:
+        if field.get("choices"):
+            item["default"] = (
+                choices[index]
+                if type(index) is int and 0 <= index < len(choices)
+                else choices[0]
+            )
+        else:
+            item["boolean"] = True
+            item["default"] = "No"
+    elif control in samples:
+        item["default"] = samples[control]
+    return item
+
+
+def _form(opened, overrides):
+    """Build the same inert description for a draft or a reopened form."""
     defaults = opened["defaults"]
     title = defaults["button"]["value"]
     fields = {field["name"]: field for field in opened["fields"]}
@@ -49,45 +93,13 @@ def _form(opened, overrides):
         field = fields[name]
         props = overrides.get("fields", {}).get(name, {})
         inferred = defaults["fields"][name]
-        kind = field["control"]
-        rows = props.get("rows", opened.get("preview_rows", {}).get(name))
-        control = kind.removeprefix("nullable_")
-        if control == "text" and rows:
-            control = "textarea"
-        elif control == "number" and (field.get("type") or "").startswith("int"):
-            control = "integer"
-        elif control == "repeatable_text":
-            control = "strings"
-        choices = field.get("choices", [])
-        if control == "select" and not choices:
-            choices = ["true", "false"]
-        item = {
-            "name": name,
-            "label": props.get("label", inferred["label"]["value"]),
-            "hint": props.get("hint", inferred["hint"]["value"]) or "",
-            "control": control,
-            "nullable": kind.startswith("nullable_"),
-            "required": field["required"],
-            "choices": choices,
-        }
-        if rows:
-            item["rows"] = rows
-        if control == "file" and field.get("file"):
-            item["max_bytes"] = field["file"]["max_bytes"]
-            item["accept"] = field["file"].get("accept")
-        if choices:
-            index = opened.get("preview_choices", {}).get(name)
-            if field.get("choices"):
-                item["default"] = (
-                    choices[index]
-                    if type(index) is int and 0 <= index < len(choices)
-                    else choices[0]
-                )
-            else:
-                item["boolean"] = True
-                item["default"] = "No"
-        elif control in samples:
-            item["default"] = samples[control]
+        item = _input(
+            field,
+            props.get("label", inferred["label"]["value"]),
+            props.get("hint", inferred["hint"]["value"]) or "",
+            props.get("rows", opened.get("preview_rows", {}).get(name)),
+            opened.get("preview_choices", {}).get(name),
+        )
         inputs.append(item)
     return {
         "title": overrides.get("title", title),
@@ -130,22 +142,33 @@ def _page(node, labels, key="0", placements=None, arguments=None):
             return {
                 "kind": kind,
                 "text": target,
+                "title": target,
+                "filters": node.get("preview_filters", []),
                 "columns": [_caption(k) for k in names],
             }
-        # Composed forms expose public input names only. Don't infer live types.
+        inputs = []
+        unsupported = []
+        for field in node.get("preview_inputs", []):
+            name = field["name"]
+            if name not in names:
+                continue
+            if not field.get("control"):
+                unsupported.append(name)
+                continue
+            inputs.append(
+                _input(
+                    field, _caption(name), "", field.get("rows"), field.get("selected")
+                )
+            )
+        if "preview_inputs" not in node:
+            unsupported = names
         form = {
             "title": target,
-            "description": "",
+            "description": "Check input types in Python · " + ", ".join(unsupported)
+            if unsupported
+            else "",
             "button": props.get("button", target),
-            "fields": [
-                {
-                    "name": name,
-                    "label": _caption(name),
-                    "control": "text",
-                    "required": False,
-                }
-                for name in names
-            ],
+            "fields": inputs,
         }
         labels[key] = form["button"]
         return {"kind": kind, "form": form}

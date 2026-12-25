@@ -103,11 +103,13 @@ jobs:
           python -IB designer/tests/qt_recovery.py -v
           python -IB designer/tests/qt_insert.py -v
           python -IB designer/tests/qt_options.py -v
+          python -IB designer/tests/qt_layer_settings.py -v
           python -IB designer/tests/qt_site.py -v
           python -IB designer/tests/qt_sections.py -v
           python -IB designer/tests/qt_section_edit.py -v
           python -IB designer/tests/qt_chooser.py -v
           python -IB designer/tests/qt_repair.py -v
+          python -IB designer/tests/qt_presentation_repair.py -v
           python -IB designer/tests/qt_page_lifecycle.py -v
           python -IB designer/tests/qt_page_conflict.py -v
           python -IB designer/tests/test_native_run_runtime.py -v

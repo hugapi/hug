@@ -41,7 +41,7 @@ fn local_x11(display: &str) -> bool {
 }
 
 /// Preserve the local display only. Never inherit Qt plugin paths, platform
-/// arguments, Python settings, PATH or the whole parent environment.
+/// arguments, Python settings, the parent PATH or the whole environment.
 pub(super) fn display(cmd: &mut Command) -> Result<(), String> {
     let platform = env::var("QT_QPA_PLATFORM").unwrap_or_default();
     if platform == "offscreen" {

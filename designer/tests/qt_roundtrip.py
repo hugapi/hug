@@ -232,6 +232,37 @@ class Board(unittest.TestCase):
         self.assertEqual(source.read_bytes(), STYLED)
         self.assertEqual({p.name for p in root.iterdir()}, {"app.py", "auth.py"})
 
+    def test_repair_after_renaming_an_input_reopens_the_same_form(self):
+        from qt_presentation_repair import CHANGED, NAME, PYTHON, SAVED
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        source = root / "file.py"
+        settings = root / "file.hug.toml"
+        source.write_bytes(PYTHON)
+        settings.write_bytes(SAVED)
+        with self.native("--source", source_argument(source), "--function", NAME) as w:
+            self.wait(lambda: w.draft and not w.pending)
+            source.write_bytes(CHANGED)
+            w.poll()
+            self.wait(w.fix_settings.isVisible)
+            w.fix_settings.click()
+            dialog = self.app.activeModalWidget()
+            field = dialog.fields["weight"]
+            field.setCurrentIndex(field.findData("mass"))
+            dialog.order.setCurrentIndex(dialog.order.findData("remap"))
+            dialog.primary.click()
+            self.wait(lambda: dialog.steps.currentIndex() == 1)
+            self.assertEqual(settings.read_bytes(), SAVED)
+            self.assertTrue(dialog.tabs.isTabVisible(1))
+            dialog.primary.click()
+            self.wait(lambda: not w.fix_settings.isVisible() and not w.pending)
+            self.assertEqual(w.rows["mass"].text(0), "Mass (kg)")
+            self.assertEqual(source.read_bytes(), CHANGED)
+            self.assertIn(b"[calculate_shipping.fields.mass]", settings.read_bytes())
+            self.assertEqual(
+                {p.name for p in root.iterdir()}, {"file.py", "file.hug.toml"}
+            )
+
     def test_grouped_repair_preserves_external_implementation(self):
         from PySide6.QtWidgets import QComboBox, QLineEdit
         from qt_repair import EDITED, ORIGINAL, PAGE, REPLY, expected

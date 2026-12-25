@@ -395,6 +395,7 @@ class Studio(QMainWindow):
             ("edit_section", "Edit section text"),
             ("repair", "Repair form inputs"),
             ("options", "Form or table options"),
+            ("settings", "Layer settings"),
             ("move_component", "Move layer"),
             ("copy_component", "Copy layer"),
             ("remove_component", "Remove layer"),
@@ -467,6 +468,31 @@ class Studio(QMainWindow):
         self.tree.setHeaderHidden(True)
         self.tree.currentItemChanged.connect(self.chosen)
         layout.addWidget(self.tree)
+        self.tree.setContextMenuPolicy(Qt.ActionsContextMenu)
+        self.layer_actions = {}
+        for kind in (
+            "options",
+            "settings",
+            "edit_section",
+            "repair",
+            "insert",
+            "section",
+            "move_component",
+            "copy_component",
+            "remove_component",
+        ):
+            command = self.commands[kind]
+            self.tree.addAction(command)
+            if kind in ("options", "settings", "edit_section", "repair", "insert"):
+                button = QPushButton(command.text())
+                button.setObjectName("layer-" + kind)
+                button.clicked.connect(command.trigger)
+                layout.addWidget(button)
+                self.layer_actions[kind] = button
+        self.commands["insert"].setShortcut("Ctrl+I")
+        self.fix_settings = QPushButton("Repair form settings")
+        self.fix_settings.clicked.connect(self.repair_settings)
+        layout.addWidget(self.fix_settings)
         split.addWidget(left)
         self.canvas = Canvas(movable=True)
         self.canvas.place.connect(self.place)
@@ -531,7 +557,25 @@ class Studio(QMainWindow):
         self.reload_action.setEnabled(self.target is not None and idle)
         self.choose_action.setEnabled(idle)
         self.inspector.setEnabled(editable)
+        self.fix_settings.setVisible(
+            bool(self.draft and self.draft.opened.get("repair"))
+        )
+        self.fix_settings.setEnabled(clean)
         self.page_controls()
+
+    def repair_settings(self):
+        from .presentation_repair import PresentationRepair
+
+        if (
+            not self.draft
+            or not self.draft.opened.get("repair")
+            or not self.fix_settings.isEnabled()
+        ):
+            return
+        dialog = PresentationRepair(self, self.target, self.draft.opened)
+        dialog.accepted.connect(lambda: self.install(dialog.saved))
+        dialog.finished.connect(dialog.deleteLater)
+        dialog.open()
 
     def editable(self):
         doc = self.draft.opened
@@ -749,6 +793,10 @@ class Studio(QMainWindow):
             from .site import SiteDialog
 
             form = SiteDialog(self, self.draft.opened)
+        elif kind == "settings":
+            from .layer_settings import LayerSettings
+
+            form = LayerSettings(self, self.draft.opened, self.selection)
         elif kind == "options":
             from .options import options_for
 
@@ -796,6 +844,7 @@ class Studio(QMainWindow):
         enabled = self.can_manage()
         doc = self.draft.opened if self.draft else {}
         node = self.nodes.get(self.selection, {}) if enabled else {}
+        from .layer_settings import can_configure
         from .repair import can_repair
         from .section_edit import can_edit
         from .sections import can_place
@@ -820,6 +869,20 @@ class Studio(QMainWindow):
                 allowed = allowed and any(
                     r["name"] == doc.get("name") for r in doc.get("site_routes", [])
                 )
+            if kind == "settings":
+                allowed = (
+                    allowed
+                    and node.get("kind") in ("form", "table", "link", "image")
+                    and can_configure(doc, self.selection)
+                )
+                action.setText(
+                    {
+                        "form": "Form key",
+                        "table": "Table key and filters",
+                        "link": "Edit link",
+                        "image": "Edit image",
+                    }.get(node.get("kind"), "Layer settings")
+                )
             if kind == "options":
                 allowed = allowed and node.get("kind") in ("table", "form")
             if kind.endswith("_component"):
@@ -829,6 +892,10 @@ class Studio(QMainWindow):
                     and node.get("kind") not in (None, "opaque")
                 )
             action.setEnabled(allowed)
+            if kind in self.layer_actions:
+                button = self.layer_actions[kind]
+                button.setText(action.text())
+                button.setVisible(allowed)
 
     def manage(self, operation, dialog=None):
         self.page_review(
@@ -990,8 +1057,14 @@ class Studio(QMainWindow):
             if data.get("page"):
                 split.addWidget(PagePreviews(data))
             details = QSplitter(Qt.Orientation.Vertical)
+            review_notes = list(data["review"])
+            if actor := data.get("actor"):
+                review_notes.insert(
+                    0,
+                    f"Page provider · {actor['name']} from {actor['path']}. Check who can see the page and perform each action.",
+                )
             for title, value in [
-                ("Access and effects", "\n\n".join(data["review"])),
+                ("Access and effects", "\n\n".join(review_notes)),
                 ("Python changes", data["diff"]),
             ]:
                 area = QPlainTextEdit()
@@ -1132,7 +1205,7 @@ class Studio(QMainWindow):
         self.message(
             doc.get("source_only")
             or (
-                "Review field changes in hug design --web."
+                "Inputs changed. Choose Repair form settings to review the saved labels and order."
                 if doc.get("repair")
                 else doc.get("readonly") or "Up to date"
             )

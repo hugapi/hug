@@ -34,6 +34,12 @@ Refresh list after adding or renaming a Python function. If you have a
 draft, returning to the same function keeps your changes and Undo history.
 When a source file disappears, check the path before reloading.
 
+For a renamed input on a standalone function, choose Repair form settings.
+Review which label and hint to transfer or discard. Choose what to do
+with field order separately. Review the TOML diff and switch to the form
+preview before saving. If the project opened with invalid settings, the
+editor has no verified old field list and will ask you to check the file.
+
 ## Change a saved page
 
 Open the whole Python file to work on links between its pages. To add
@@ -46,6 +52,16 @@ select a form or table and open its options in the Page menu. Choose the
 fields to clear or focus after success. For a table, review the visible
 column order, row count, refresh event and polling interval. Polling
 invokes the reader repeatedly when the app is running.
+
+Choose a table and use Table key and filters to adjust its URL key or
+choose the public filters offered to visitors. Review each change
+separately. Filter choices can appear in browser history and server logs.
+Choose a link to edit its label and local destination. For an image,
+choose a mounted path and write alternative text or mark it decorative.
+The desktop preview uses verified public input types and shows only
+the filters a page selects. Unknown field types need inspection in
+Python. No preview fetches media. Right-click a layer or open Page for the list
+of commands.
 
 Use Page to insert content, change the address, or copy or move a layer.
 Drag on the canvas or in Layers. Escape cancels a canvas drag.
@@ -101,7 +117,10 @@ trust. A guarded root opens a sign-in prompt. Canceling that prompt
 does not call the identity provider. A started process does not mean
 the window is ready. Look for the application window and check for a
 startup error if it closes. The editor does not relay private console
-output or automatically retry.
+output or automatically retry. Use a virtual environment with Python
+and hug installed together. On Windows the native launcher starts with
+only the system directory on the executable search path. Qt may add its
+own library directory.
 
 Use the application's own close command after pending work finishes.
 Stop app can force termination, interrupt writes and leave external

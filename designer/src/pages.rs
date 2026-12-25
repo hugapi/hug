@@ -359,7 +359,7 @@ fn include_site(
                         }
                         param
                     }).collect();
-                    let mut item = json!({"name":s.name,"line":s.line,"root":s.root,"uses":uses,"parameters":parameters});
+                    let mut item = json!({"name":s.name,"line":s.line,"root":section_model(&s.root),"uses":uses,"parameters":parameters});
                     if let Some((role,control)) = evidence {
                         let line = files.get(&control.path).and_then(|t| t.get(..control.definition.start))
                             .map(|prefix| 1 + prefix.bytes().filter(|c| *c == b'\n').count());
@@ -396,6 +396,51 @@ fn include_site(
     Ok(())
 }
 
+// Keep executable defaults, annotations and unselected filters out of
+// the page model. The public control vocabulary comes from hug-source.
+fn controls(node: &hug_source::LayoutNode, model: &mut Value) {
+    if node.kind == "form" {
+        model["preview_inputs"] = node
+            .form_fields()
+            .iter()
+            .map(|f| {
+                let Some(kind) = f.control.filter(|_| !f.has_file_hint()) else {
+                    return json!({"name":f.name});
+                };
+                json!({"name":f.name,"control":kind,"required":f.required,
+                "integer": f.annotation.as_deref().is_some_and(|a| a.starts_with("int")),
+                "choices":f.choices,"selected":f.default_choice,"rows":f.rows})
+            })
+            .collect();
+    } else if node.kind == "table" {
+        let filters: Vec<_> = node
+            .selected_filters()
+            .filter_map(|f| {
+                let selected = f.choices.get(f.default_choice?)?;
+                Some(json!({"name":f.name,"choices":f.choices,"default":selected}))
+            })
+            .collect();
+        if !filters.is_empty() {
+            model["preview_filters"] = Value::Array(filters);
+        }
+    }
+    for (index, child) in node.children.iter().enumerate() {
+        controls(child, &mut model["children"][index]);
+    }
+}
+
+pub(crate) fn section_model(root: &hug_source::LayoutNode) -> Value {
+    let mut model = json!(root);
+    controls(root, &mut model);
+    model
+}
+
+pub(crate) fn page_model(page: &PageLayout) -> Value {
+    let mut model = json!(page);
+    controls(&page.root, &mut model["root"]);
+    model
+}
+
 fn document(path: &Path, revision: &str, page: &PageLayout, readonly: Option<String>) -> Value {
     // Keep picker eligibility separate from the public page projection. A
     // parameter can describe a group rather than an individual form control.
@@ -430,7 +475,7 @@ fn document(path: &Path, revision: &str, page: &PageLayout, readonly: Option<Str
         "success_inputs":fields,"available_filters":filters,
         "revision":revision, "name":page.name, "line":page.line,
         "settings":path.file_name().unwrap_or_default().to_string_lossy(),
-        "html": preview::page(page), "page":page, "readonly":readonly,
+        "html": preview::page(page), "page":page_model(page), "readonly":readonly,
         "overrides":{"edits":[]}
     })
 }
@@ -479,7 +524,7 @@ pub fn change(
         }
     };
     if matches!(mode, Mode::Preview) {
-        return Ok(json!({"page":layout,"html":html}));
+        return Ok(json!({"page":page_model(&layout),"html":html}));
     }
     let expected = format!(
         "{:x}",
@@ -496,7 +541,7 @@ pub fn change(
             .unified_diff()
             .context_radius(0)
             .to_string();
-        return Ok(json!({"page":layout,"html":html,"diff":diff,"digest":expected}));
+        return Ok(json!({"page":page_model(&layout),"html":html,"diff":diff,"digest":expected}));
     }
     if digest.as_deref() != Some(&expected) {
         return Err("Review this exact Python change before saving.".into());

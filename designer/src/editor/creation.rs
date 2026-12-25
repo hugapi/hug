@@ -395,7 +395,7 @@ impl Project {
             *history = Some(entry);
             return Ok(response);
         }
-        let mut response = json!({"page":page,"html":preview::page(page),"settings":path,"name":name,"line":page.line});
+        let mut response = json!({"page":crate::pages::page_model(page),"html":preview::page(page),"settings":path,"name":name,"line":page.line});
         if matches!(mode, Mode::Review) {
             response["history_available"] = json!(matches!(self.store(), Ok(Some(_))));
             response["review"] = json!(proposal.review);

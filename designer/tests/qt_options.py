@@ -129,6 +129,61 @@ class Options(unittest.TestCase):
             self.assertIn("identify", str(result["review"]))
         return result["diff"]
 
+    def test_typed_inputs_and_selected_filters_are_inert(self):
+        from PySide6.QtWidgets import QCheckBox, QComboBox, QPushButton, QTableWidget
+
+        from hug_studio.canvas import Canvas
+
+        self.project(b"""import hug
+from typing import Literal
+from pathlib import Path
+
+Path(__file__).with_name("imported").touch()
+
+def reserve(name: str, size: Literal["S", "M", "L"]="M", notify: bool=False, note: str="hidden-default"):
+    raise AssertionError("writer")
+
+def stock(*, category: Literal["All", "Books"]="Books", mode: Literal["All", "New"]="All"):
+    raise AssertionError("reader")
+
+@hug.page("/")
+def home():
+    return hug.column(
+        hug.form(reserve),
+        hug.table(stock, columns=["title"], filters=["category"]),
+    )
+""")
+        canvas = Canvas()
+        self.addCleanup(canvas.close)
+        for data in (
+            self.doc,
+            self.session.request(
+                "manage",
+                target=self.target,
+                revision=self.doc["revision"],
+                mode="review",
+                operation={"kind": "route", "route": "/library"},
+            ),
+        ):
+            self.assertNotIn("hidden-default", str(data["page"]))
+            self.assertNotIn("mode", str(data["page"]))
+            canvas.show_model(data, {}, data, "0")
+            self.assertEqual(canvas.findChild(QComboBox, "size").currentText(), "M")
+            self.assertIsNotNone(canvas.findChild(QCheckBox, "notify"))
+            self.assertEqual(
+                canvas.findChild(QComboBox, "filter.0.1.category").currentText(),
+                "Books",
+            )
+            self.assertEqual(len(canvas.findChildren(QComboBox)), 2)
+            self.assertEqual(canvas.findChild(QTableWidget).rowCount(), 0)
+            for widget in (
+                canvas.findChildren(QPushButton)
+                + canvas.findChildren(QComboBox)
+                + canvas.findChildren(QCheckBox)
+            ):
+                if widget.objectName() != "canvasLayer":
+                    self.assertFalse(widget.isEnabled(), widget.objectName())
+
     def test_guarded_success_preserves_order_placement_and_keyboard_focus(self):
         self.project()
         d = self.dialog("0.0")

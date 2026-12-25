@@ -35,6 +35,12 @@ if os.getenv("QT_QPA_PLATFORM") != "offscreen":
     raise RuntimeError("Expected an isolated offscreen test")
 if any(k in os.environ for k in ("STUDIO_TEST_SECRET", "QT_PLUGIN_PATH", "PYTHONPATH", "BROWSER")):
     Path("leaked").touch()
+if os.name == "nt":
+    # Qt may already have prepended its own DLL directory in hug._worker.
+    search = os.environ.get("PATH", "").split(os.pathsep)
+    if (str(Path(os.environ["SystemRoot"]) / "System32") not in search
+            or "studio-parent-path-canary" in search):
+        Path("leaked").touch()
 from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import QTimer
 
@@ -133,6 +139,9 @@ class NativeRun(Project):
                 os.environ,
                 QT_QPA_PLATFORM="offscreen",
                 STUDIO_TEST_SECRET="private",
+                PATH=os.environ.get("PATH", "")
+                + os.pathsep
+                + "studio-parent-path-canary",
                 QT_PLUGIN_PATH="unused",
                 PYTHONPATH="unused",
                 BROWSER="unused",
