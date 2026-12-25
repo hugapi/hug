@@ -1,12 +1,42 @@
 //! Add or remove a single declaration. Leave shared handlers and storage alone.
 use crate::{
-    change_route::{references, select, Selected},
+    change_route::{references as links, select, Selected},
     identifier, quoted, routes, Proposal, Workspace,
 };
 use hug_source::{pages_in_workspace, LayoutNode};
-use ruff_python_ast::{helpers::any_over_body, token::TokenKind, Expr, Stmt, StmtFunctionDef};
+use ruff_python_ast::{Expr, Stmt, StmtFunctionDef};
 use ruff_text_size::Ranged;
-use std::path::Path;
+use std::{borrow::Cow, path::Path};
+
+mod references;
+pub use references::PageReference;
+
+#[derive(Clone, Copy)]
+enum Edit<'a> {
+    Duplicate(&'a str, &'a str),
+    Rename(&'a str),
+    Remove,
+}
+
+/// Locations in the original UTF-8 Python buffers, excluding the selected declaration name.
+pub fn page_references(
+    files: &Workspace,
+    path: &str,
+    page: &str,
+) -> Result<Vec<PageReference>, Vec<String>> {
+    let selected = select(files, path, page).map_err(|e| vec![e])?;
+    references::workspace(files, path, selected.source, page, None).map_err(|e| vec![e])
+}
+
+/// Rename a Python declaration only. No route changes or edits to other references.
+pub fn rename_page(
+    files: &Workspace,
+    path: &str,
+    page: &str,
+    new_name: &str,
+) -> Result<Proposal, Vec<String>> {
+    propose(files, path, page, Edit::Rename(new_name)).map_err(|e| vec![e])
+}
 
 /// Copy a literal page under another binding and address in the same entry file.
 pub fn duplicate_page(
@@ -16,12 +46,12 @@ pub fn duplicate_page(
     new_name: &str,
     new_route: &str,
 ) -> Result<Proposal, Vec<String>> {
-    propose(files, path, page, Some((new_name, new_route))).map_err(|e| vec![e])
+    propose(files, path, page, Edit::Duplicate(new_name, new_route)).map_err(|e| vec![e])
 }
 
 /// Remove a self-contained page only if the supplied sources have no known dependencies on it.
 pub fn remove_page(files: &Workspace, path: &str, page: &str) -> Result<Proposal, Vec<String>> {
-    propose(files, path, page, None).map_err(|e| vec![e])
+    propose(files, path, page, Edit::Remove).map_err(|e| vec![e])
 }
 
 fn literal(node: &LayoutNode) -> bool {
@@ -84,56 +114,55 @@ fn check_body(
     Ok(())
 }
 
-fn dependencies(
+fn require_unreferenced(
     files: &Workspace,
     path: &str,
-    updated: &str,
+    source: &str,
     page: &str,
-    old: &str,
+    old: Option<&str>,
 ) -> Result<(), String> {
-    let mut links = Vec::new();
-    references(files, path, updated, old, &mut links);
-    if !links.is_empty() {
-        return Err(format!(
-            "Resolve links to {old} before removing this page. {}",
-            links.join(" ")
-        ));
-    }
-    for (file, text) in files {
-        if !file.ends_with(".py") {
-            continue;
+    let mut checked = Cow::Borrowed(files);
+    if let Some(old) = old {
+        // Siblings can have their own entry points. Their declarations are
+        // not links. Keep every other occurrence in the reference check.
+        for (file, text) in files {
+            if file == path || !file.ends_with(".py") || !text.contains(old) {
+                continue;
+            }
+            for layout in hug_source::pages_from_text(Path::new(file), text)?
+                .into_iter()
+                .rev()
+            {
+                if layout.route.as_deref() == Some(old) {
+                    if let Some(span) = layout.route_span {
+                        checked
+                            .to_mut()
+                            .get_mut(file)
+                            .unwrap()
+                            .replace_range(span.start..span.end, "''");
+                    }
+                }
+            }
         }
-        let source = if file == path { updated } else { text };
-        let parsed = ruff_python_parser::parse_module(source)
-            .map_err(|_| format!("Check Python syntax in {file} before removing a page."))?;
-        let body = &parsed.syntax().body;
-        if parsed
-            .tokens()
-            .iter()
-            .any(|t| t.kind() == TokenKind::Identifier && &source[t.range()] == page)
-            || any_over_body(body, |e| {
-                matches!(e, Expr::StringLiteral(s)
-                    if s.value.to_str() == page || s.value.to_str() == old)
-            })
-            || body.iter().any(|stmt| {
-                matches!(stmt, Stmt::ImportFrom(i)
-                    if i.names.iter().any(|n| n.name.as_str() == "*"))
-            })
-        {
+        let mut warnings = Vec::new();
+        links(&checked, path, source, old, &mut warnings);
+        if !warnings.is_empty() {
             return Err(format!(
-                "Review possible references to {page} in {file} before removal."
+                "Resolve links to {old} before removing this page. {}",
+                warnings.join(" ")
             ));
         }
+    }
+    if let Some(first) = references::workspace(&checked, path, source, page, old)?.first() {
+        return Err(format!(
+            "Review possible references to {page} at {}:{} before this edit.",
+            first.path, first.line
+        ));
     }
     Ok(())
 }
 
-fn propose(
-    files: &Workspace,
-    path: &str,
-    page: &str,
-    copy: Option<(&str, &str)>,
-) -> Result<Proposal, String> {
+fn propose(files: &Workspace, path: &str, page: &str, edit: Edit<'_>) -> Result<Proposal, String> {
     let selected = select(files, path, page)?;
     let source = selected.source;
     let parsed = ruff_python_parser::parse_module(source).map_err(|_| "Check Python syntax.")?;
@@ -153,16 +182,27 @@ fn propose(
     let mut claims = selected.others;
     let mut updated = source.to_owned();
     let mut review = Vec::new();
-    if let Some((name, route)) = copy {
+    let target = match edit {
+        Edit::Duplicate(name, route) => Some((name, route)),
+        Edit::Rename(name) => Some((name, old.as_str())),
+        Edit::Remove => None,
+    };
+    if let Some((name, _)) = target {
         if !identifier(name)
             || name == "hug"
-            || parsed
-                .tokens()
-                .iter()
-                .any(|t| t.kind() == TokenKind::Identifier && &source[t.range()] == name)
+            || !references::scan(path, source, name, false, None)?.is_empty()
         {
-            return Err("Choose an unused public Python name for the copy.".into());
+            return Err("Choose an unused public Python name for the page.".into());
         }
+    }
+    if let Edit::Rename(name) = edit {
+        require_unreferenced(files, path, source, page, None)?;
+        updated.replace_range(f.name.start().to_usize()..f.name.end().to_usize(), name);
+        let mut renamed = selected.route.clone();
+        renamed.name = name.into();
+        claims.insert(selected.index, renamed);
+        review.push(format!("Rename {page} to {name} in {path}. The address stays {old}. Check callers outside this workspace."));
+    } else if let Edit::Duplicate(name, route) = edit {
         routes::check_page(route, &claims)?;
         if route == old {
             return Err("Choose a new address for the copy.".into());
@@ -201,7 +241,7 @@ fn propose(
         });
         let mut masked = source.to_owned();
         masked.replace_range(selected.span.start..selected.span.end, "");
-        references(files, path, &masked, old, &mut review);
+        links(files, path, &masked, old, &mut review);
     } else {
         if claims.iter().all(|r| r.asset_prefix) {
             return Err("Keep at least one HTTP registration in the entry file.".into());
@@ -212,7 +252,7 @@ fn propose(
             .filter(|c| matches!(c, '\r' | '\n'))
             .collect();
         updated.replace_range(start..end, &breaks);
-        dependencies(files, path, &updated, page, old)?;
+        require_unreferenced(files, path, &updated, page, Some(old))?;
         updated.replace_range(start..start + breaks.len(), "");
         review.push(format!("Remove only {page} at {old}. Check external clients, dynamic links and bookmarks. Handlers and stored records remain."));
     }
@@ -225,7 +265,7 @@ fn propose(
         return Err("The proposed edit would affect another route.".into());
     }
     let pages = pages_in_workspace(Path::new(path), &updated, files)?;
-    if let Some((name, route)) = copy {
+    if let Some((name, route)) = target {
         if !pages
             .iter()
             .any(|p| p.name == name && p.route.as_deref() == Some(route) && p.route_span.is_some())
@@ -266,6 +306,68 @@ def archive(*, _actor):
 
     fn app(text: &str) -> Workspace {
         Workspace::from([("app.py".into(), text.to_owned())])
+    }
+
+    #[test]
+    fn rename_changes_only_the_binding_and_keeps_url_links_and_guard() {
+        let source = format!("{BASE}{ARCHIVE}\nlink = '/archive'\n");
+        let mut files = app(&source);
+        files.insert("index.html".into(), "<a href='/archive'>History</a>".into());
+        let proposal = rename_page(&files, "app.py", "archive", "history").unwrap();
+        assert_eq!(proposal.files.len(), 1);
+        assert_eq!(
+            proposal.files["app.py"],
+            source.replace("def archive(", "def history(")
+        );
+        assert_eq!(proposal.pages[1].route.as_deref(), Some("/archive"));
+        assert!(page_references(&files, "app.py", "archive")
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn identifiers_use_python_normalization_but_keep_exact_utf8_locations() {
+        let mut files = app(&format!("{BASE}{ARCHIVE}\nprint(Key)\n"));
+        assert!(rename_page(&files, "app.py", "archive", "Key").is_err());
+        assert!(duplicate_page(&files, "app.py", "archive", "Key", "/copy").is_err());
+        let client = "# Café 📦\r\nfrom app import ａrchive as view\r\napp.archive()\r\ngetattr(app, 'archive')";
+        files.insert("client.py".into(), client.into());
+        let uses = page_references(&files, "app.py", "archive").unwrap();
+        let actual = uses
+            .iter()
+            .map(|r| {
+                assert_eq!(r.path, "client.py");
+                (r.line, r.kind, &client[r.span.start..r.span.end])
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            actual,
+            [
+                (2, "identifier", "ａrchive"),
+                (3, "identifier", "archive"),
+                (4, "literal", "'archive'")
+            ]
+        );
+        let errors = rename_page(&files, "app.py", "archive", "history").unwrap_err();
+        assert!(errors[0].contains("client.py:2"));
+    }
+
+    #[test]
+    fn dynamic_lookups_and_exports_block_rename() {
+        for (code, kind) in [
+            ("getattr(app, selected)", "dynamic"),
+            ("from app import *", "wildcard"),
+            ("app.__dict__[field]", "dynamic"),
+            ("run = archive", "identifier"),
+            ("__all__ = ['archive']", "literal"),
+        ] {
+            let mut files = app(&format!("{BASE}{ARCHIVE}"));
+            files.insert("user.py".into(), code.into());
+            let uses = page_references(&files, "app.py", "archive").unwrap();
+            assert_eq!(uses[0].kind, kind);
+            assert!(rename_page(&files, "app.py", "archive", "history").is_err());
+            assert!(remove_page(&files, "app.py", "archive").is_err());
+        }
     }
 
     #[test]

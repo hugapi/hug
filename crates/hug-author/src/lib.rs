@@ -54,14 +54,25 @@ fn quoted(value: &str) -> String {
 }
 
 mod entry;
+mod origin;
 mod page;
-pub use page::{attach_page, plan, Component, Intent, Proposal, Target, Workspace};
+pub use page::{
+    attach_page, attach_with_actor, plan, plan_with_actor, Component, Intent, Proposal, Target,
+    Workspace,
+};
 mod change_route;
 mod target;
 pub use change_route::change_route;
+pub use target::actor_candidate;
 
 mod connect;
 pub use connect::connect;
 
 mod manage;
-pub use manage::{duplicate_page, remove_page};
+pub use manage::{duplicate_page, page_references, remove_page, rename_page, PageReference};
+
+mod reconcile;
+pub use reconcile::{reconcile, Impact, ImpactKind, Report};
+
+mod propose;
+pub use propose::{propose, Batch};
