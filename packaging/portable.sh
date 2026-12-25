@@ -18,7 +18,7 @@ if (( $# == 2 )); then
 fi
 # Stage only build inputs. Never relabel the checkout or mount credentials.
 cp -R --parents Cargo.toml Cargo.lock MANIFEST.in LICENSE README.md pyproject.toml setup.cfg setup.py \
-    crates python/hug docs examples research tests/test_*.py \
+    crates python/hug docs examples research tests/test_*.py benchmarks/*.py \
     tools/check_wheel.py tools/check_docs.py tools/check_proxy.py \
     packaging/build-manylinux.sh "$work/source"
 "$engine" run --rm -v "$work/source:/source:ro,Z" -v "$work/output:/output:Z" \
