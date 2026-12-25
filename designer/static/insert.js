@@ -431,61 +431,102 @@ export function repairField({
   reviewOperation,
 }) {
   const panel = el("div", "insert-panel");
-  const previous = field(
-    panel,
-    "Previous input",
-    model.field_repairs.map((item, i) => [
-      String(i),
-      item.binding + " · " + item.old,
-    ]),
-  );
-  const replacement = field(panel, "Replacement input", []);
-  const note = el("p", "note");
-  panel.append(note);
+  const batch = model.field_batch;
+  const items = batch?.items ?? model.field_repairs;
   const review = button(
     "Review repair",
     () => {
-      const { binding, baseline, old } =
-        model.field_repairs[Number(previous.value)];
-      if (replacement.value)
-        reviewOperation({
-          kind: "repair_field",
-          binding,
-          baseline,
-          old,
-          new: replacement.value,
-        });
+      if (!complete()) return;
+      const { binding, baseline, old } = items[0];
+      reviewOperation(
+        batch
+          ? {
+              kind: "repair_fields",
+              baseline: batch.baseline,
+              choices: replacements.map((input, i) => ({
+                id: items[i].id,
+                new: input.value,
+              })),
+            }
+          : {
+              kind: "repair_field",
+              binding,
+              baseline,
+              old,
+              new: replacements[0].value,
+            },
+        null,
+        show,
+        "Back to inputs",
+      );
     },
     "primary",
     "diff",
   );
-  previous.onchange = () => {
-    const item = model.field_repairs[Number(previous.value)];
-    replacement.replaceChildren(new Option("Choose the matching input", ""));
-    for (const name of item.choices) replacement.add(new Option(name, name));
+  const status = el("p", "note");
+  status.setAttribute("role", "status");
+  panel.append(
+    el(
+      "p",
+      "note",
+      "Choose a replacement with the same purpose for each missing input. This updates what clears or receives focus after success. The functions and stored data stay unchanged.",
+    ),
+  );
+  const replacements = items.map((item, i) => {
+    const group = el("div", "repair-entry");
+    const heading = el(
+      "h3",
+      "",
+      batch
+        ? item.file + " · " + item.page
+        : model.settings + " · " + model.name,
+    );
     const properties = [
       item.clear && "clear_on_success",
       item.focus && "focus_on_success",
     ].filter(Boolean);
-    note.textContent =
-      "Confirm the new input has the same purpose. This changes " +
-      properties.join(" and ") +
-      " on " +
+    const details = el(
+      "p",
+      "note",
       item.binding +
-      ". The function " +
-      item.function +
-      " and its stored data stay unchanged.";
-    review.disabled = true;
-  };
-  previous.onchange();
-  replacement.onchange = () => {
-    review.disabled = !replacement.value;
-  };
-  dialog(
-    "Repair form references",
-    row("Page", model.name + " · " + model.settings),
-    panel,
-  );
-  buttons.append(button("Cancel", close, "secondary"), review);
-  previous.focus();
+        " calls " +
+        item.function +
+        " · " +
+        properties.join(" and "),
+    );
+    group.append(heading, details);
+    const input = field(
+      group,
+      "Replacement input for " + item.binding + "." + item.old,
+      [
+        ["", "Choose the matching input"],
+        ...item.choices.map((name) => [name, name]),
+      ],
+    );
+    heading.id = "repair-use-" + i;
+    details.id = heading.id + "-options";
+    input.setAttribute("aria-describedby", heading.id + " " + details.id);
+    input.onchange = refresh;
+    panel.append(group);
+    return input;
+  });
+  function complete() {
+    return replacements.every((input) => input.value);
+  }
+  function refresh() {
+    review.disabled = !complete();
+    if (batch)
+      status.textContent =
+        replacements.filter((input) => input.value).length +
+        " of " +
+        items.length +
+        " chosen";
+  }
+  function show() {
+    dialog("Repair form references", panel);
+    buttons.append(status, button("Cancel", close, "secondary"), review);
+    refresh();
+    (replacements.find((input) => !input.value) ?? replacements[0]).focus();
+  }
+  show();
 }

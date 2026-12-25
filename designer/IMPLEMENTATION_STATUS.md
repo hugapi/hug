@@ -213,3 +213,18 @@ case even for acronyms. Both issues are with the Hug team.
 | --- | --- |
 | Hug | `165aa9c19796c5dc0573aa0113091e0a8d2e21ac946b7efa6eb82146fef524b9` |
 | GuiBuilder | `f6630cb0aaa6714b8896d43981ca54f18f7a0c43e758d414a0e73786e468d367` |
+
+## Repair input references on multiple pages
+
+On Hug `ebbfefe2` and Linux x86-64, GuiBuilder wheel SHA-256
+`39785e9b547076c3fb1793cf7301385a06bf56c6a6487126b37f9b4981ac1746`
+passed 105 Rust tests, Clippy, 164 installed tests, and separate single
+and multi-file browser cases in Chromium, Firefox and WebKit. The
+[repair guide](docs/page-repair.md) describes the limited scope of the
+previously inspected sources. Using two pages named home exposed the
+need for filenames in the preview selector. An early check started
+against the previous wheel and found no repair entries. The new pair
+showed both choices, preserved them on returning from review and
+restored the exact LF and CRLF page files on undo. The Python rename
+stayed in place. Chromium axe checks found no violations in the choice
+dialog and in desktop and 320 CSS pixel review dialogs.

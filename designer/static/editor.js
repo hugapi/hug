@@ -647,7 +647,14 @@ function inspector() {
       const repair = block();
       repair.append(
         el("h3", "", "Input changed"),
-        el("p", "note", "Success settings still refer to a missing input."),
+        el(
+          "p",
+          "note",
+          model.field_batch
+            ? model.field_batch.items.length +
+                " form references need review after a Python change."
+            : "Success settings still refer to a missing input.",
+        ),
         button(
           "Repair form references",
           () => repairField(pageActions()),

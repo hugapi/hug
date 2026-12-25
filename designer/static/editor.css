@@ -1239,6 +1239,16 @@ fieldset input[type="checkbox"],
   padding-top: 16px;
   border-top: 1px solid var(--line);
 }
+.repair-entry {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.repair-entry .note {
+  margin: 4px 0 12px;
+}
 .insert-panel label {
   display: grid;
   gap: 5px;

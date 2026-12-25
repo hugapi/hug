@@ -1100,6 +1100,89 @@ def home():
         self.assertFalse((self.project / "imported").exists())
         self.assertFalse((self.project / "read").exists())
 
+    def test_repair_across_pages_requires_each_choice_and_reverses_both(self):
+        page = b"""import hug
+from posts import send
+
+@hug.page("/")
+def home():
+    editor = hug.form(send, clear_on_success=["text"], focus_on_success="text")  # text stays
+    return hug.column(hug.heading("Compose a message"), editor)
+"""
+        sibling = (
+            page.replace(b'"/"', b'"/reply"')
+            .replace(b"Compose a message", b"Write a reply")
+            .replace(b"\n", b"\r\n")
+        )
+        reply = self.project / "reply.py"
+        action = self.project / "posts.py"
+        self.source.write_bytes(page)
+        reply.write_bytes(sibling)
+        action.write_bytes(
+            b"def send(text: str): raise RuntimeError('private-canary')\n"
+        )
+        self.start(".")
+        p = self.page
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_role("button", name="home").filter(has_text="file.py").click()
+        expect(self.preview.locator("h1")).to_have_text("Compose a message")
+        changed = b"def send(message: str, title: str): raise RuntimeError('private-canary')\n"
+        action.write_bytes(changed)
+        p.locator("#properties").get_by_role(
+            "button", name="Repair form references"
+        ).click()
+        expect(dialog).not_to_contain_text("private-canary")
+        entries = dialog.locator(".repair-entry")
+        expect(entries.locator("h3")).to_have_text(
+            ["file.py · home", "reply.py · home"]
+        )
+        choices = entries.get_by_role("combobox")
+        expect(choices.first).to_be_focused()
+        check = dialog.get_by_role("button", name="Review repair")
+        expect(check).to_be_disabled()
+        choices.first.select_option("message")
+        expect(check).to_be_disabled()
+        choices.last.select_option("title")
+        check.press("Enter")
+        files = dialog.locator(".proposed-file")
+        expect(files.locator("h3")).to_have_text(["file.py", "reply.py"])
+        expect(files.locator("pre").first).to_contain_text('focus_on_success="message"')
+        expect(files.locator("pre").last).to_contain_text('focus_on_success="title"')
+        dialog.get_by_role("button", name="Back to inputs").click()
+        expect(choices.first).to_have_value("message")
+        expect(choices.last).to_have_value("title")
+        choices.last.select_option("message")
+        check.click()
+        expect(files.locator("pre").last).to_contain_text('focus_on_success="message"')
+        toggle = dialog.get_by_label("Preview affected page")
+        expect(toggle.locator("option")).to_have_text(
+            ["file.py · home", "reply.py · home"]
+        )
+        toggle.select_option("1")
+        sample = dialog.frame_locator("iframe[title='Proposed page layout']")
+        expect(sample.locator("h1")).to_have_text("Write a reply")
+        expect(sample.locator("script,form")).to_have_count(0)
+        self.assertEqual(self.source.read_bytes(), page)
+        self.assertEqual(reply.read_bytes(), sibling)
+
+        def save(label):
+            submit = dialog.get_by_role("button", name=label)
+            expect(submit).to_be_disabled()
+            dialog.get_by_role("checkbox").check()
+            submit.click()
+            expect(dialog).to_be_hidden()
+
+        save("Save page change")
+        for path, old in [(self.source, page), (reply, sibling)]:
+            self.assertEqual(path.read_bytes(), old.replace(b'"text"', b'"message"'))
+        p.locator("#reverse").click()
+        expect(files.locator("pre")).to_have_count(2)
+        expect(toggle.locator("option")).to_have_count(2)
+        save("Undo page change")
+        self.assertEqual(self.source.read_bytes(), page)
+        self.assertEqual(reply.read_bytes(), sibling)
+        self.assertEqual(action.read_bytes(), changed)
+
     def test_confirm_renamed_input_updates_success_options_only(self):
         p = self.open_board()
         after = BOARD.replace(b"text: Annotated", b"body: Annotated").replace(

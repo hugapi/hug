@@ -2,10 +2,7 @@
 //! the token held by other tabs. Nothing here is a persisted instruction.
 
 use super::{management, Project, Target, STALE};
-use crate::{
-    storage::Snapshot,
-    transaction::{Change, Transaction},
-};
+use crate::{storage::Snapshot, transaction::Transaction};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
@@ -18,7 +15,7 @@ pub(super) struct Reversal {
     focus: Option<String>,
     previous: Option<String>,
     original_review: Vec<String>,
-    affected: Vec<String>,
+    affected: Vec<(String, String)>,
     redo: bool,
     token: String,
     reviewed: Option<String>,
@@ -31,13 +28,27 @@ pub(super) fn nonce() -> Result<String, String> {
 }
 
 impl Project {
+    fn refresh_siblings(
+        &self,
+        source: &std::path::Path,
+        group: &Transaction,
+    ) -> Result<(), String> {
+        for change in group.changes() {
+            let file = source.with_file_name(&change.path);
+            if file != source {
+                self.refresh_module(&file, None)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn commit_management(
         &self,
         selected: &Target,
         focus: Option<&str>,
         tx: Transaction,
         review: Vec<String>,
-        affected: Vec<String>,
+        affected: Vec<(String, String)>,
     ) -> Result<Value, String> {
         let token = nonce()?;
         let mut slot = self.reversal.lock().map_err(|_| STALE)?;
@@ -53,7 +64,9 @@ impl Project {
             token: token.clone(),
             reviewed: None,
         });
-        let mut response = self.refresh_module(&selected.source, focus)?;
+        let source = &selected.source;
+        self.refresh_siblings(source, &slot.as_ref().ok_or(STALE)?.inverse)?;
+        let mut response = self.refresh_module(source, focus)?;
         response["reverse"] = json!(token);
         response["redo"] = json!(false);
         Ok(response)
@@ -67,33 +80,36 @@ impl Project {
     ) -> Result<Value, String> {
         let mut slot = self.reversal.lock().map_err(|_| STALE)?;
         let entry = slot.as_mut().filter(|e| e.token == token).ok_or(STALE)?;
-        let [change] = entry.inverse.changes() else {
-            return Err(STALE.into());
-        };
+
         // Re-enumerate all sibling modules on review and again on save. A
         // newly appearing reference would be missing from the old snapshot.
         let snapshot = Snapshot::read(&entry.source)?;
         let (mut files, deps) = management::inputs(&entry.source, &snapshot)?;
-        let path = change.path.to_str().ok_or(STALE)?;
-        let current = files.get(path).ok_or(STALE)?;
-        let next = std::str::from_utf8(change.after.as_deref().ok_or(STALE)?).map_err(|_| STALE)?;
-        let tx = Transaction::prepare(
+        let path = entry
+            .source
+            .file_name()
+            .and_then(|f| f.to_str())
+            .ok_or(STALE)?;
+        let updates = entry
+            .inverse
+            .changes()
+            .iter()
+            .map(|change| {
+                let file = change.path.to_str().ok_or(STALE)?.to_owned();
+                let text = std::str::from_utf8(change.after.as_deref().ok_or(STALE)?)
+                    .map_err(|_| STALE)?;
+                Ok((file, text.to_owned()))
+            })
+            .collect::<Result<Vec<_>, &str>>()?;
+        let tx = management::group(
             entry.source.parent().ok_or(STALE)?,
-            vec![Change {
-                path: change.path.clone(),
-                before: Some(current.as_bytes().to_vec()),
-                after: change.after.clone(),
-            }],
+            &mut files,
             deps,
+            updates.into_iter(),
         )?;
         if tx.digest() != entry.inverse.digest() {
             return Err(STALE.into());
         }
-        let diff = similar::TextDiff::from_lines(current.as_str(), next)
-            .unified_diff()
-            .context_radius(0)
-            .to_string();
-        files.insert(path.to_owned(), next.to_owned());
         // Only an exact, reviewed inverse may restore the original, broken
         // declaration. Keep it out of the otherwise validated preview.
         let (site, missing) = match super::existing_site(&files, path) {
@@ -125,6 +141,7 @@ impl Project {
             entry.token = token;
             entry.redo = !entry.redo;
             std::mem::swap(&mut entry.focus, &mut entry.previous);
+            self.refresh_siblings(&entry.source, &entry.inverse)?;
             let mut response = self.refresh_module(&entry.source, entry.previous.as_deref())?;
             response["reverse"] = json!(entry.token);
             response["redo"] = json!(entry.redo);
@@ -160,7 +177,8 @@ impl Project {
         if missing {
             review.insert(0, "Undo restores missing navigation destinations. The app may refuse to start until you repair them. The preview omits the menu.".into());
         }
-        response["diff"] = json!(diff);
+        management::diffs(&mut response, &tx)?;
+        response["name"] = json!(entry.focus);
         response["digest"] = json!(digest);
         response["review"] = json!(review);
         response["redo"] = json!(entry.redo);

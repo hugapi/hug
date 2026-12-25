@@ -8,7 +8,7 @@ use crate::{
 };
 use hug_author::{Component, Intent, Workspace};
 use hug_render::preview;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -16,6 +16,9 @@ use std::{
     path::Path,
     sync::{atomic::Ordering, Arc},
 };
+
+mod fields;
+pub(super) use fields::Baseline;
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -47,6 +50,10 @@ pub enum Operation {
     SetComponentKey {
         path: Vec<usize>,
         key: String,
+    },
+    RepairFields {
+        baseline: String,
+        choices: Vec<fields::Selection>,
     },
     RepairField {
         baseline: String,
@@ -274,7 +281,7 @@ pub(super) fn preview_page(
     path: &str,
     focus: Option<&str>,
     site: Option<&hug_render::Site>,
-    affected: &[String],
+    affected: &[(String, String)],
 ) -> Result<Value, String> {
     let Some(name) = focus else {
         return Ok(json!({"page":null,"html":null,"settings":path, "site":site}));
@@ -300,8 +307,24 @@ pub(super) fn preview_page(
     };
     let html = render(name)?;
     let mut others = Vec::new();
-    for name in affected {
-        others.push(json!({"name":name, "html":render(name)?}));
+    for (file, name) in affected.iter().filter(|(file, _)| file == path) {
+        others.push(json!({"name":name,"file":file, "html":render(name)?}));
+    }
+    for group in affected.chunk_by(|a, b| a.0 == b.0) {
+        let file = &group[0].0;
+        if file == path {
+            continue;
+        }
+        let other =
+            hug_source::section_catalog(Path::new(file), files.get(file).ok_or(CHECK)?, files)?;
+        let other_site = super::existing_site(files, file)?.unwrap_or_default();
+        for (_, name) in group {
+            let html = preview::page_from_catalog(&other, &other_site, name, None)?;
+            budget = budget.checked_sub(html.len()).ok_or(
+                "The affected pages exceed 16 MiB of previews. Review the changes in Python.",
+            )?;
+            others.push(json!({"name":name,"file":file,"html":html}));
+        }
     }
     let mut value =
         json!({"page":page,"html":html,"settings":path, "site":site, "affected":others});
@@ -317,106 +340,6 @@ pub(super) fn preview_page(
         value["actor"] = json!({"path":actor.path,"name":actor.name,"line":line});
     }
     Ok(value)
-}
-
-// One page per editor session. Keep source bytes in memory only. A catalog
-// refresh replaces the Arc, invalidating a stale browser's selection.
-pub(super) struct Baseline {
-    target: Arc<Target>,
-    revision: String,
-    files: Workspace,
-    issued: Option<(String, Vec<Repair>)>,
-    review: Option<String>,
-}
-
-#[derive(Serialize)]
-struct Repair {
-    baseline: String,
-    binding: String,
-    function: String,
-    old: String,
-    choices: BTreeSet<String>,
-    clear: bool,
-    focus: bool,
-}
-
-impl Baseline {
-    fn choices(&self, current: &Workspace) -> Result<Vec<Repair>, String> {
-        use hug_author::ImpactKind::*;
-        let path = name(&self.target.source)?;
-        let page = &self.target.name;
-        let report = hug_author::reconcile(&self.files, current);
-        let relevant = report
-            .impacts
-            .iter()
-            .filter(|impact| impact.path == path && impact.page.as_ref() == Some(page));
-        if relevant.clone().any(|impact| impact.kind == Review)
-            || !relevant
-                .clone()
-                .any(|impact| matches!(impact.kind, StaleFocus | StaleClear))
-        {
-            return Ok(vec![]);
-        }
-        // Impact names refer to actions. A form binding distinguishes two
-        // placements of the same action, each with its own success options.
-        let previous =
-            hug_source::pages_in_workspace(Path::new(path), &self.files[path], &self.files)?
-                .into_iter()
-                .find(|p| &p.name == page)
-                .ok_or(STALE)?;
-        let mut nodes = vec![&previous.root];
-        let mut result = Vec::new();
-        while let Some(node) = nodes.pop() {
-            nodes.extend(node.children.iter().rev());
-            let (Some(binding), Some(function)) = (&node.binding, &node.target) else {
-                continue;
-            };
-            if node.kind != "form" {
-                continue;
-            }
-            let action = relevant
-                .clone()
-                .filter(|i| i.function.as_ref() == Some(function));
-            let fields = |added: bool| {
-                action
-                    .clone()
-                    .filter(|i| {
-                        if added {
-                            matches!(i.kind, Added { .. })
-                        } else {
-                            i.kind == Removed
-                        }
-                    })
-                    .filter_map(|i| i.input.clone())
-                    .collect::<BTreeSet<_>>()
-            };
-            let choices = fields(true);
-            if choices.is_empty() {
-                continue;
-            }
-            for old in fields(false) {
-                let uses = |property| {
-                    node.properties
-                        .get(property)
-                        .is_some_and(|p| p.value.split(", ").any(|field| field == old))
-                };
-                let clear = uses("clear_on_success");
-                let focus = uses("focus_on_success");
-                if clear || focus {
-                    result.push(Repair {
-                        baseline: self.revision.clone(),
-                        binding: binding.clone(),
-                        function: function.clone(),
-                        old,
-                        choices: choices.clone(),
-                        clear,
-                        focus,
-                    });
-                }
-            }
-        }
-        Ok(result)
-    }
 }
 
 impl Project {
@@ -483,7 +406,7 @@ impl Project {
             return Ok(document);
         }
         let snapshot = Snapshot::read(&target.source)?;
-        let Ok((revision, files)) = pages::workspace(&target.source, &snapshot) else {
+        let Ok((revision, mut files)) = pages::workspace(&target.source, &snapshot) else {
             return Ok(document);
         };
         if document["revision"] != revision {
@@ -495,11 +418,10 @@ impl Project {
             return Ok(document);
         }
         if let Some(mut prior) = previous.filter(|b| b.revision != revision) {
-            let choices = prior.choices(&files)?;
-            if !choices.is_empty() {
-                document["field_repairs"] = json!(choices);
-                prior.issued = Some((revision, choices));
-                prior.review = None;
+            if prior
+                .present(self, &mut files, &revision, &mut document)
+                .unwrap_or(false)
+            {
                 *slot = Some(prior);
                 return Ok(document);
             }
@@ -513,13 +435,7 @@ impl Project {
                     document["connection_hints"] = json!(hints);
                 }
             }
-            *slot = Some(Baseline {
-                target,
-                revision,
-                files,
-                issued: None,
-                review: None,
-            });
+            *slot = Baseline::capture(self, target, revision, files);
         }
         Ok(document)
     }
@@ -551,7 +467,10 @@ impl Project {
         let mut affected = Vec::new();
         // Hold the active repair selection through commit. Opening another
         // target in a second window must retire any earlier review.
-        let mut slot = if matches!(op, Operation::RepairField { .. }) {
+        let mut slot = if matches!(
+            op,
+            Operation::RepairField { .. } | Operation::RepairFields { .. }
+        ) {
             Some(self.page_baseline.lock().map_err(|_| STALE)?)
         } else {
             None
@@ -568,20 +487,10 @@ impl Project {
                 check_route(&files, path, layout)?;
                 hug_author::change_route(&files, path, page, route)
             }
-            Operation::RepairField { baseline, binding, old, new } => {
+            Operation::RepairField { .. } | Operation::RepairFields { .. } => {
                 let prior = slot.as_deref().and_then(Option::as_ref)
-                    .filter(|b| Arc::ptr_eq(&b.target, &selected) && b.revision == *baseline).ok_or(STALE)?;
-                let (issued, choices) = prior.issued.as_ref().ok_or(STALE)?;
-                if issued != revision || !choices.iter().any(|choice| {
-                    choice.binding == *binding && choice.old == *old && choice.choices.contains(new)
-                }) {
-                    return Err(STALE.into());
-                }
-                let (current, direct) = pages::workspace(&selected.source, &snapshot)?;
-                if current != revision || direct.iter().any(|(key,value)| files.get(key) != Some(value)) {
-                    return Err(STALE.into());
-                }
-                hug_author::repair_field(&prior.files, &direct, path, page, binding, old, new)
+                    .filter(|b| Arc::ptr_eq(&b.target, &selected)).ok_or(STALE)?;
+                Ok(prior.propose(self,revision,&files,&op,&mut affected)?)
             }
             Operation::Rename { name } => {
                 focus = Some(name);
@@ -618,7 +527,7 @@ impl Project {
                 {
                     return Err("Reopen the module and review every page that uses this section.".into());
                 }
-                affected.extend(users.into_iter().filter(|name| name != page));
+                affected.extend(users.into_iter().filter(|name| name != page).map(|name|(path.to_owned(),name)));
                 hug_author::set_section_text(&files, path, section, indices, value)
             }
             Operation::SetComponentKey { path: indices, key } => {
@@ -690,29 +599,30 @@ impl Project {
             }
         }
         .map_err(|e| e.join(" "))?;
-        if proposal.files.len() != 1 {
+        if !proposal.files.contains_key(path)
+            || (proposal.files.len() != 1 && !matches!(op, Operation::RepairFields { .. }))
+        {
             return Err(CHECK.into());
         }
-        let after = proposal.files.get(path).ok_or(CHECK)?;
         // A shorter replacement can fit while the original exceeds the
         // combined preview limit. Verify the inverse before offering a save.
-        if matches!(op, Operation::SetSectionText { .. }) && !matches!(mode, Mode::Preview) {
+        if matches!(
+            op,
+            Operation::SetSectionText { .. } | Operation::RepairFields { .. }
+        ) && !matches!(mode, Mode::Preview)
+        {
             let prior = super::existing_site(&files, path)?;
             preview_page(&files, path, focus, prior.as_ref(), &affected)?;
         }
         // Check the proposed source, including when another operation removes
         // or moves a page that an existing navigation link still names.
-        let before = files.insert(path.to_owned(), after.clone()).ok_or(CHECK)?;
-        let site = super::existing_site(&files, path)?;
-        let tx = Transaction::prepare(
+        let tx = group(
             directory,
-            vec![Change {
-                path: path.into(),
-                before: Some(before.as_bytes().to_vec()),
-                after: Some(after.as_bytes().to_vec()),
-            }],
+            &mut files,
             dependencies,
+            proposal.files.into_iter(),
         )?;
+        let site = super::existing_site(&files, path)?;
         let expected = if let Some(prior) = slot.as_deref_mut().and_then(Option::as_mut) {
             // A second review retires the previous confirmation even after
             // another window restores identical old and current file bytes.
@@ -759,7 +669,10 @@ impl Project {
             if digest.as_deref() != Some(&expected) || !acknowledged {
                 return Err(CHECK.into());
             }
-            if matches!(op, Operation::SetSectionText { .. }) {
+            if matches!(
+                op,
+                Operation::SetSectionText { .. } | Operation::RepairFields { .. }
+            ) {
                 preview_page(&files, path, focus, site.as_ref(), &affected)?;
             }
             return self.commit_management(&selected, focus, tx, proposal.review, affected);
@@ -768,10 +681,7 @@ impl Project {
         response["name"] = json!(focus);
         if matches!(mode, Mode::Review) {
             response["review"] = json!(proposal.review);
-            response["diff"] = json!(similar::TextDiff::from_lines(&before, after)
-                .unified_diff()
-                .context_radius(0)
-                .to_string());
+            diffs(&mut response, &tx)?;
             response["digest"] = json!(expected);
         }
         Ok(response)
@@ -814,4 +724,51 @@ impl Project {
         }
         Ok(json!({"target":next}))
     }
+}
+
+/// Rebuild the same ordered dependency set at review, save, undo and redo.
+/// A participating source is a change. Its companion remains a dependency.
+pub(super) fn group(
+    directory: &Path,
+    files: &mut Workspace,
+    mut deps: Vec<Dependency>,
+    updates: impl Iterator<Item = (String, String)>,
+) -> Result<Transaction, String> {
+    let mut changes = Vec::new();
+    for (file, next) in updates {
+        let before = files.insert(file.clone(), next.clone()).ok_or(CHECK)?;
+        changes.push(Change {
+            path: file.into(),
+            before: Some(before.into_bytes()),
+            after: Some(next.into_bytes()),
+        });
+    }
+    deps.retain(|(path, _)| !changes.iter().any(|change| *path == change.path));
+    Transaction::prepare(directory, changes, deps)
+}
+
+pub(super) fn diffs(response: &mut Value, tx: &Transaction) -> Result<(), String> {
+    let mut combined = String::new();
+    let mut files = Vec::new();
+    let multiple = tx.changes().len() > 1;
+    for edit in tx.changes() {
+        let path = edit.path.to_str().ok_or(CHECK)?;
+        fn text(bytes: &Option<Vec<u8>>) -> Result<&str, String> {
+            std::str::from_utf8(bytes.as_deref().ok_or(CHECK)?).map_err(|_| CHECK.into())
+        }
+        let diff = similar::TextDiff::from_lines(text(&edit.before)?, text(&edit.after)?);
+        let mut unified = diff.unified_diff();
+        unified.context_radius(0);
+        if multiple {
+            unified.header(path, path);
+        }
+        let value = unified.to_string();
+        combined.push_str(&value);
+        files.push(json!({"path":path,"diff":value}));
+    }
+    response["diff"] = json!(combined);
+    if multiple {
+        response["files"] = Value::Array(files);
+    }
+    Ok(())
 }

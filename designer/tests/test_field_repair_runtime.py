@@ -339,6 +339,168 @@ class FieldRepairRuntime(unittest.TestCase):
             )
             self.assertEqual(self.files(), current)
 
+    def batch(self, url):
+        draft = self.rename(url)
+        stale = api(url, "open", target=draft["target"])
+        batch = stale["field_batch"]
+        top, other = batch["items"]
+        for row in (top, other):
+            self.assertEqual(row["choices"], ["body", "note"])
+            self.assertEqual(row["old"], "text")
+        self.assertEqual(top["file"], "app.py")
+        self.assertEqual(other["file"], "reply.py")
+        self.assertEqual(other["page"], "reply")
+        self.assertNotIn("private-canary", json.dumps(batch))
+        api(url, "manage", mode="review", status=409, **draft)
+        return draft | {
+            "operation": {
+                "kind": "repair_fields",
+                "baseline": batch["baseline"],
+                "choices": [
+                    {"id": top["id"], "new": "body"},
+                    {"id": other["id"], "new": "note"},
+                ],
+            }
+        }
+
+    def sibling(self):
+        unpublished = PROTECTED.replace(b"home(", b"guarded(").replace(
+            b"about(", b"protected_info("
+        )
+        (self.root / "private.py").write_bytes(unpublished)
+        source = (
+            PAGE.replace(b"home(", b"reply(")
+            .replace(b"about(", b"more(")
+            .replace(b'heading("text")', b'heading("Reply")')
+        )
+        (self.root / "reply.py").write_bytes(source)
+        return source
+
+    def test_repair_two_modules_and_reverse_the_group_without_reverting_python(self):
+        sibling = self.sibling()
+        with self.editor() as url:
+            draft = self.batch(url)
+            hand_edited = self.files()
+            preview = api(url, "manage", mode="preview", **draft)
+            review = api(url, "manage", mode="review", **draft)
+            self.assertEqual(preview["html"], review["html"])
+            self.assertEqual(preview["affected"], review["affected"])
+            [other] = review["affected"]
+            self.assertEqual((other["file"], other["name"]), ("reply.py", "reply"))
+            self.assertIn("Reply", other["html"])
+            self.assertEqual(
+                [row["path"] for row in review["files"]], ["app.py", "reply.py"]
+            )
+            self.assertIn("body", review["files"][0]["diff"])
+            self.assertIn("note", review["files"][1]["diff"])
+            self.assertNotIn("private-canary", json.dumps(review))
+            self.assertEqual(self.files(), hand_edited)
+            saved = api(
+                url,
+                "manage",
+                mode="save",
+                digest=review["digest"],
+                acknowledged=True,
+                **draft,
+            )
+            repaired = hand_edited | {
+                "app.py": expected(PAGE),
+                "reply.py": expected(sibling).replace(b"body", b"note"),
+            }
+            self.assertEqual(self.files(), repaired)
+            opened = api(url, "open", target=self.target(url, "reply"))
+            self.assertEqual(opened["html"], other["html"])
+            undo = api(url, "reverse", token=saved["reverse"])
+            self.assertEqual(len(undo["files"]), 2)
+            self.assertEqual(undo["settings"], "app.py")
+            self.assertEqual(undo["name"], "home")
+            self.assertEqual(undo["affected"][0]["file"], "reply.py")
+            undone = self.reverse(url, saved)
+            self.assertEqual(self.files(), hand_edited)
+            self.reverse(url, undone)
+            self.assertEqual(self.files(), repaired)
+        self.assertEqual(self.action.read_bytes(), EDITED)
+        self.assertFalse((self.root / "imported").exists())
+        self.assertFalse((self.root / "called").exists())
+
+    def test_incomplete_or_substituted_batch_and_newer_tab_cannot_save(self):
+        self.sibling()
+        with self.editor() as url:
+            draft = self.batch(url)
+            before = self.files()
+            op = draft["operation"]
+            first, last = op["choices"]
+            for choices in (
+                [first],
+                [first, first],
+                [first, last | {"id": 7}],
+                [first, last | {"new": "_actor"}],
+            ):
+                bad = draft | {"operation": op | {"choices": choices}}
+                api(url, "manage", mode="review", status=409, **bad)
+            prior = api(url, "manage", mode="review", **draft)
+            tab = api(url, "open", target=draft["target"])
+            self.assertNotEqual(tab["field_batch"]["baseline"], op["baseline"])
+            api(
+                url,
+                "manage",
+                mode="save",
+                digest=prior["digest"],
+                acknowledged=True,
+                status=409,
+                **draft,
+            )
+            self.assertEqual(self.files(), before)
+
+    def test_appearance_of_sibling_companion_blocks_reviewed_group(self):
+        self.sibling()
+        with self.editor() as url:
+            draft = self.batch(url)
+            review = api(url, "manage", mode="review", **draft)
+            (self.root / "reply.hug.toml").write_bytes(b"# Other editor\n")
+            current = self.files()
+            api(
+                url,
+                "manage",
+                mode="save",
+                digest=review["digest"],
+                acknowledged=True,
+                status=409,
+                **draft,
+            )
+            self.assertEqual(self.files(), current)
+
+    def test_repeated_forms_can_choose_different_replacements_on_one_page(self):
+        source = PAGE.replace(b'focus_on_success="subject"', b'focus_on_success="text"')
+        self.page.write_bytes(source)
+        with self.editor() as url:
+            target = self.target(url, "home")
+            api(url, "open", target=target)
+            self.action.write_bytes(EDITED)
+            opened = api(url, "open", target=target)
+            batch = opened["field_batch"]
+            self.assertEqual(
+                [row["binding"] for row in batch["items"]], ["first", "last"]
+            )
+            draft = {
+                "target": target,
+                "revision": opened["revision"],
+                "operation": {
+                    "kind": "repair_fields",
+                    "baseline": batch["baseline"],
+                    "choices": [{"id": 1, "new": "note"}, {"id": 0, "new": "body"}],
+                },
+            }
+            saved = self.commit(url, draft)
+            self.assertEqual(
+                self.page.read_bytes(),
+                expected(source).replace(
+                    b'focus_on_success="text"', b'focus_on_success="note"'
+                ),
+            )
+            self.reverse(url, saved)
+            self.assertEqual(self.page.read_bytes(), source)
+
 
 if __name__ == "__main__":
     unittest.main()
