@@ -227,13 +227,16 @@ pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
         "<h2>Inferred usage</h2><p>Based on source only. Runtime bindings are unverified.</p>",
     );
     let file = s.fields.iter().any(|field| field.has_file_hint());
+    let authored = !s.authored_surfaces.is_empty();
+    let unresolved = s.fields.iter().find(|field| field.control.is_none());
+    let inspect = authored || unresolved.is_some();
     if file {
-        if let Some(field) = s.fields.iter().find(|field| field.control.is_none()) {
+        if let Some(field) = unresolved {
             write!(html, "<p>{}</p>", escape(&field.reason)).unwrap();
-        } else {
+        } else if !authored {
             write!(
                 html,
-                "<p>{}</p><p>Preview without importing application code or selecting a file.</p>\
+                "<p>{}</p><p>Preview from the project source directory without importing application code or selecting a file.</p>\
                  <pre><code>hug ui --preview {target}</code></pre>\
                  <p>Run the live form only with trusted code.</p>\
                  <pre><code>hug ui {target}</code></pre>",
@@ -243,16 +246,38 @@ pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
             .unwrap();
             keywords.push_str(" hug ui file picker");
         }
+    } else if inspect {
+        // A known registration disallows a temporary CLI. Unresolved fields
+        // also cannot establish that a command will accept these inputs.
+        write!(
+            html,
+            "<p>Inspect from the project source directory without importing application code.</p>\
+             <pre><code>hug inspect {}</code></pre>",
+            escape(&target)
+        )
+        .unwrap();
+        if authored {
+            html.push_str("<p>For trusted code, use <code>hug inspect --runtime</code> with the module file to list registered interfaces.</p>");
+        } else {
+            html.push_str("<p>Some inputs could not be resolved from source. Check their annotations before using a generated command.</p>");
+        }
     } else {
         write!(
             html,
-            "<pre><code>hug run {} --help</code></pre>",
+            "<p>Run from the project source directory only with trusted code. Help imports the module.</p>\
+             <pre><code>hug run {} --help</code></pre>",
             escape(&target)
         )
         .unwrap();
     }
     if !s.fields.is_empty() {
-        let heading = if file { "Form control" } else { "CLI" };
+        let heading = if file {
+            "Form control"
+        } else if inspect {
+            "Python binding"
+        } else {
+            "CLI"
+        };
         write!(html, r#"<div class="parameters" role="region" aria-label="Parameters" tabindex="0"><table><thead><tr><th>Parameter</th><th>Type</th><th>Required or default</th><th>{heading}</th></tr></thead><tbody>"#).unwrap();
         for f in &s.fields {
             let default = if f.required {
@@ -262,6 +287,8 @@ pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
             };
             let usage = if file {
                 f.control.unwrap_or("unresolved").to_string()
+            } else if inspect {
+                f.binding.replace('_', " ")
             } else if !f.named() {
                 f.name.clone()
             } else {
