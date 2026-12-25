@@ -71,6 +71,27 @@ def write(): pass
             [],
         )
 
+    def test_invalid_literal_routes_are_errors_without_importing_or_echoing(self):
+        for kind in ("page", "ui", "get", "post", "stream"):
+            for path in (
+                "relative",
+                "/hello/{person}",
+                "/a//b",
+                "/x/..",
+                "/./x",
+                "/?private-value",
+                "/é",
+            ):
+                with self.subTest(kind=kind, path=path):
+                    source = f"@hug.{kind}(path={path!r})\ndef app(): pass"
+                    (item,) = self.check(source, 1, strict=False)
+                    self.assertEqual(
+                        (item["severity"], item["code"]), ("error", "HUG-ROUTE-003")
+                    )
+                    self.assertIn("Start with /", item["correction"])
+        for path in ("/", "/v2.0/team-a_1/", "/.well-known"):
+            self.assertEqual(self.check(f"hug.page({path!r})(home)"), [])
+
     def test_selection_shape_and_duplicates(self):
         for kind in ("get", "post", "stream"):
             for argument in [

@@ -21,13 +21,7 @@ pub struct Route {
 
 /// Match the literal application path accepted by the Python worker.
 pub fn validate_path(path: &str) -> Result<(), String> {
-    if !path.starts_with('/')
-        || !path
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"_./-".contains(&c))
-        || path.contains("//")
-        || path.split('/').any(|part| matches!(part, "." | ".."))
-    {
+    if !hug_source::literal_route(path) {
         return Err("Use a literal local route such as /timer.".into());
     }
     Ok(())

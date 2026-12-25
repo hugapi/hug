@@ -149,6 +149,17 @@ impl<'a> Checks<'a> {
             );
             return;
         };
+        if !crate::literal_route(path.value.to_str()) {
+            self.report(
+                "HUG-ROUTE-003",
+                "error",
+                path.range(),
+                None,
+                "The route must be a literal local path.",
+                "Start with / and use ASCII letters, digits, underscores, periods, hyphens and single slashes. Avoid . and .. segments.",
+            );
+            return;
+        }
         for method in methods {
             let key = (*method, path.value.to_str());
             if let Some(first) = self.routes.get(&key) {

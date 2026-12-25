@@ -18,6 +18,16 @@ use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// Literal path grammar shared with the Python worker's route registrations.
+pub fn literal_route(path: &str) -> bool {
+    path.starts_with('/')
+        && !path.contains("//")
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/_.-".contains(&b))
+        && !path.split('/').any(|part| matches!(part, "." | ".."))
+}
+
 /// One component key segment, following Python's str.isalnum() plus "_" and "-".
 /// Rust's char::is_alphanumeric() also accepts some combining marks.
 /// Newly assigned letters can still be unknown to an older Python runtime.
