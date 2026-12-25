@@ -407,6 +407,7 @@ name = "hug-author"
 version = "3.0.0-alpha.2"
 dependencies = [
  "hug-core",
+ "hug-render",
  "hug-source",
  "ruff_python_ast",
  "ruff_python_parser",

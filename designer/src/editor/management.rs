@@ -1,6 +1,6 @@
 //! Explicit application operations have a separate review path. Their
 //! destinations and current text come only from a selected discovered page.
-use super::{Project, Target, STALE};
+use super::{site, Project, Target, STALE};
 use crate::{
     pages::{self, Mode},
     storage::Snapshot,
@@ -20,6 +20,10 @@ use std::{
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
+    Site {
+        #[serde(deserialize_with = "Option::deserialize")]
+        site: Option<hug_render::Site>,
+    },
     Route {
         route: String,
     },
@@ -224,13 +228,20 @@ pub(super) fn preview_page(
     path: &str,
     text: &str,
     page: Option<&hug_source::PageLayout>,
+    site: Option<&hug_render::Site>,
 ) -> Result<Value, String> {
     let resolved = page
         .map(|p| guarded(files, path, text, &p.name))
         .transpose()?
         .flatten();
     let page = resolved.as_ref().map(|p| &p.layout).or(page);
-    let mut value = json!({"page":page,"html":page.map(preview::page),"settings":path});
+    let html = match site {
+        Some(site) => page
+            .map(|page| preview::page_with_site(page, site))
+            .transpose()?,
+        None => page.map(preview::page),
+    };
+    let mut value = json!({"page":page,"html":html,"settings":path, "site":site});
     if let Some(guarded) = resolved {
         let actor = guarded.actor;
         let source = if actor.path == path {
@@ -348,7 +359,28 @@ impl Baseline {
 impl Project {
     pub(super) fn open_target(&self, id: usize) -> Result<Value, String> {
         let target = self.target(id)?;
-        let mut document = target.open()?;
+        let document = target.open()?;
+        self.present_target(target, document)
+    }
+
+    // A layout save returns an opened document too. Keep the same selection
+    // scope and revision evidence whichever path supplied the document.
+    pub(super) fn present_target(
+        &self,
+        target: Arc<Target>,
+        mut document: Value,
+    ) -> Result<Value, String> {
+        if let Some(routes) = document
+            .get_mut("site_routes")
+            .and_then(Value::as_array_mut)
+        {
+            let visible = self.visible_pages(&target)?;
+            routes.retain(|row| {
+                row["name"]
+                    .as_str()
+                    .is_some_and(|name| visible.contains(name))
+            });
+        }
         let mut slot = self.page_baseline.lock().map_err(|_| STALE)?;
         let previous = slot.take().filter(|b| Arc::ptr_eq(&b.target, &target));
         if document.get("page").is_none() || document.get("actor").is_some() {
@@ -412,7 +444,7 @@ impl Project {
         if pages::revision(&selected.source, &snapshot)? != revision {
             return Err(STALE.into());
         }
-        let (files, dependencies) = inputs(&selected.source, &snapshot)?;
+        let (mut files, dependencies) = inputs(&selected.source, &snapshot)?;
         let page = &selected.name;
         if !hug_source::pages_in_workspace(Path::new(path), &files[path], &files)?
             .iter()
@@ -429,6 +461,7 @@ impl Project {
         };
         let mut focus = Some(page.as_str());
         let proposal = match &op {
+            Operation::Site { site } => self.edit_site(&selected, &files, path, site.as_ref()),
             Operation::Route { route } => hug_author::change_route(&files, path, page, route),
             Operation::RepairField { baseline, binding, old, new } => {
                 let prior = slot.as_deref().and_then(Option::as_ref)
@@ -517,11 +550,15 @@ impl Project {
             return Err(CHECK.into());
         }
         let after = proposal.files.get(path).ok_or(CHECK)?;
+        // Check the proposed source, including when another operation removes
+        // or moves a page that an existing navigation link still names.
+        let before = files.insert(path.to_owned(), after.clone()).ok_or(CHECK)?;
+        let site = site::inspect(&files, path)?;
         let tx = Transaction::prepare(
             directory,
             vec![Change {
                 path: path.into(),
-                before: Some(files[path].as_bytes().to_vec()),
+                before: Some(before.as_bytes().to_vec()),
                 after: Some(after.as_bytes().to_vec()),
             }],
             dependencies,
@@ -545,6 +582,19 @@ impl Project {
                     .chain_update(prior.review.as_deref().unwrap_or_default())
                     .finalize()
             )
+        } else if matches!(op, Operation::Site { .. }) {
+            // A site edit can produce identical module bytes when reviewed
+            // through two different pages. Bind approval to the chosen page.
+            format!(
+                "{:x}",
+                Sha256::new()
+                    .chain_update(b"site")
+                    .chain_update(page)
+                    .chain_update([0])
+                    .chain_update(revision)
+                    .chain_update(tx.digest())
+                    .finalize()
+            )
         } else {
             tx.digest().to_owned()
         };
@@ -555,11 +605,11 @@ impl Project {
             return self.commit_management(&selected, focus, tx, proposal.review);
         }
         let next = focus.and_then(|name| proposal.pages.iter().find(|p| p.name == name));
-        let mut response = preview_page(&files, path, after, next)?;
+        let mut response = preview_page(&files, path, after, next, site.as_ref())?;
         response["name"] = json!(focus);
         if matches!(mode, Mode::Review) {
             response["review"] = json!(proposal.review);
-            response["diff"] = json!(similar::TextDiff::from_lines(&files[path], after)
+            response["diff"] = json!(similar::TextDiff::from_lines(&before, after)
                 .unified_diff()
                 .context_radius(0)
                 .to_string());

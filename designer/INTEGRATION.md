@@ -88,3 +88,10 @@ candidate bytes and observed dependency set. Check the updated proposal pin with
   bounded in-memory snapshot for reconciliation. A previous review
   expires on another repair review or a change to the page or provider.
   The framework retains sole ownership of binding and permission semantics.
+- `c94d690d` and `3c538cea` add removal, provider indexing and exact
+  checks of surviving controls. The [guarded caption](docs/guarded-display.md)
+  and [removal](docs/remove.md) exercises record the matched wheel hashes.
+- `c4e77a8c` changes the worker protocol to 13. Install both sides of Hug
+  from the same wheel. [Site settings](../docs/site-authoring.md) use
+  explicit local links, validated colors and named fonts and spacing.
+  A theme alone adds no navigation or framework banner.

@@ -91,6 +91,7 @@ impl Project {
             .context_radius(0)
             .to_string();
         files.insert(path.to_owned(), next.to_owned());
+        let site = super::existing_site(&files, path)?;
         let pages =
             hug_source::pages_in_workspace(&change.path, next, &files).map_err(|_| STALE)?;
         let page = entry
@@ -115,6 +116,19 @@ impl Project {
         }
         let mut review = entry.original_review.clone();
         if !entry.redo {
+            // Clearing a menu has no new destinations to flag on initial
+            // review. Undo can make guarded destinations visible again.
+            if let Some(site) = &site {
+                let routes = super::site_routes(&files, path)?;
+                for (_, link) in &site.navigation {
+                    if routes
+                        .iter()
+                        .any(|route| route.route == *link && route.guarded)
+                    {
+                        review.push(format!("After undo, every visitor can see the link to {link}. The destination still checks its request provider."));
+                    }
+                }
+            }
             review.insert(
                 0,
                 "Undo the change below. Check restored routes, access rules and actions. Stored records stay unchanged.".into(),
@@ -127,7 +141,7 @@ impl Project {
                 .chain_update(tx.digest())
                 .finalize()
         );
-        let mut response = management::preview_page(&files, path, next, page)?;
+        let mut response = management::preview_page(&files, path, next, page, site.as_ref())?;
         response["diff"] = json!(diff);
         response["digest"] = json!(digest);
         response["review"] = json!(review);
@@ -758,5 +772,189 @@ def home():
         fs::write(&file, &commented).unwrap();
         assert!(review(&project, 0, removal(&[0])).is_err());
         assert_eq!(fs::read_to_string(&file).unwrap(), commented);
+    }
+
+    fn navigation() -> Value {
+        json!({"kind":"site","site":{"navigation":[["Start","/"],["History","/archive"]],
+          "accent":"#225e98","font":"serif-headings","spacing":"compact"}})
+    }
+
+    #[test]
+    fn site_review_save_and_reverse_use_the_candidate_on_every_page() {
+        let (_dir, file) = fixture();
+        let project = Project::file(&file).unwrap();
+        let op = navigation();
+        let initial = project.open_target(1).unwrap();
+        let preview = review(&project, 1, op.clone()).unwrap();
+        assert_eq!(preview["site"]["navigation"], op["site"]["navigation"]);
+        assert!(preview["html"].as_str().unwrap().contains("History"));
+        assert!(!preview.to_string().contains("private-canary"));
+        let html = preview["html"].as_str().unwrap();
+        assert!(html.contains("#225e98") && html.contains(r#"aria-current="page""#));
+        assert!(!html.contains("href="));
+        assert_eq!(fs::read_to_string(&file).unwrap(), PAGES);
+        let saved = change(&project, 1, op);
+        let after = fs::read(&file).unwrap();
+        let opened = project.open_target(1).unwrap();
+        assert_eq!(opened["html"], preview["html"]);
+        assert_eq!(project.open_target(2).unwrap()["site"], opened["site"]);
+        let undo_review = project
+            .reverse(saved["reverse"].as_str().unwrap(), None, false)
+            .unwrap();
+        assert_eq!(undo_review["html"], initial["html"]);
+        let undone = reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), PAGES);
+        let redo_review = project
+            .reverse(undone["reverse"].as_str().unwrap(), None, false)
+            .unwrap();
+        assert_eq!(redo_review["site"], opened["site"]);
+        assert_eq!(redo_review["html"], preview["html"]);
+        reverse(&project, &undone);
+        assert_eq!(fs::read(&file).unwrap(), after);
+        let rename = change(&project, 2, json!({"kind":"rename","name":"past"}));
+        let renamed = project
+            .open_target(rename["target"].as_u64().unwrap() as usize)
+            .unwrap();
+        assert_eq!(renamed["site"], opened["site"]);
+        let undo = project
+            .reverse(rename["reverse"].as_str().unwrap(), None, false)
+            .unwrap();
+        assert_eq!(undo["site"], opened["site"]);
+        reverse(&project, &rename);
+        assert_eq!(fs::read(&file).unwrap(), after);
+        let cleared = change(&project, 1, json!({"kind":"site","site":null}));
+        assert!(project.open_target(1).unwrap()["site"].is_null());
+        reverse(&project, &cleared);
+        assert_eq!(fs::read(&file).unwrap(), after);
+    }
+
+    #[test]
+    fn navigation_needs_visible_routes_and_explicit_removal() {
+        let (_dir, file) = fixture();
+        assert!(serde_json::from_value::<Operation>(json!({"kind":"site"})).is_err());
+        let one = Project::one(&file, "home").unwrap();
+        assert!(review(&one, 0, navigation()).is_err());
+        let project = Project::file(&file).unwrap();
+        for link in [
+            "https://other.invalid",
+            "/missing",
+            "//example",
+            "/../private",
+        ] {
+            let operation = json!({"kind":"site","site":{"navigation":[["Unexpected",link]]}});
+            assert!(review(&project, 1, operation).is_err());
+        }
+        for style in [
+            json!({"font":"url(evil)"}),
+            json!({"spacing":"-1"}),
+            json!({"accent":"#ffffff"}),
+        ] {
+            let op = json!({"kind":"site","site":style});
+            assert!(review(&project, 1, op).is_err());
+        }
+        assert_eq!(fs::read_to_string(&file).unwrap(), PAGES);
+        change(&project, 1, navigation());
+        let after = fs::read(&file).unwrap();
+        let one = Project::one(&file, "home").unwrap();
+        let visible = one.open_target(0).unwrap();
+        assert_eq!(
+            visible["site_routes"],
+            json!([{"name":"home","route":"/","guarded":false}])
+        );
+        assert!(review(&one, 0, json!({"kind":"site","site":null})).is_err());
+        assert!(review(&project, 2, json!({"kind":"route","route":"/moved"})).is_err());
+        assert!(review(&project, 2, json!({"kind":"remove"})).is_err());
+        assert_eq!(fs::read(&file).unwrap(), after);
+    }
+
+    #[test]
+    fn protected_navigation_needs_the_current_provider_and_an_unchanged_review() {
+        let (_dir, file) = fixture();
+        let auth = file.with_file_name("policy.py");
+        let before = PAGES
+            .replace("import hug", "import hug\nfrom policy import member")
+            .replace(
+                "@hug.page(\"/archive\")\ndef archive():",
+                "@hug.page(\"/archive\", provide={'_actor':member})\ndef archive(*, _actor):",
+            );
+        fs::write(&file, &before).unwrap();
+        fs::write(&auth, AUTH).unwrap();
+        let project = Project::file(&file).unwrap();
+        let opened = project.open_target(1).unwrap();
+        assert_eq!(
+            opened["site_routes"][1],
+            json!({"name":"archive","route":"/archive","guarded":true})
+        );
+        let proposal = review(&project, 1, navigation()).unwrap();
+        assert!(proposal["review"]
+            .to_string()
+            .contains("visible to all visitors"));
+        let commit = |target: usize| {
+            project.manage(
+                target,
+                &revision(&project, target),
+                serde_json::from_value(navigation()).unwrap(),
+                Mode::Save,
+                Some(proposal["digest"].as_str().unwrap().into()),
+                true,
+            )
+        };
+        assert!(commit(2).is_err());
+        fs::write(&auth, format!("{AUTH}# policy changed\n")).unwrap();
+        assert!(commit(1).is_err());
+        fs::write(&auth, AUTH.replace("member(request)", "member(actor)")).unwrap();
+        assert!(review(&project, 1, navigation()).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), before);
+        fs::write(&auth, AUTH).unwrap();
+        let saved = change(&project, 2, navigation());
+        let current = project.open_target(2).unwrap();
+        assert_eq!(current["actor"]["name"], "member");
+        assert!(current["html"].as_str().unwrap().contains("Start"));
+        assert_eq!(fs::read_to_string(&auth).unwrap(), AUTH);
+        reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), before);
+        change(&project, 1, navigation());
+        let clear = change(&project, 1, json!({"kind":"site","site":null}));
+        let restore = project
+            .reverse(clear["reverse"].as_str().unwrap(), None, false)
+            .unwrap();
+        assert!(restore["review"]
+            .to_string()
+            .contains("every visitor can see the link to /archive"));
+        assert!(!restore.to_string().contains("private-canary"));
+        reverse(&project, &clear);
+    }
+
+    #[test]
+    fn saved_layout_returns_only_launch_visible_pages_and_refreshes_the_repair_baseline() {
+        let (_dir, file) = fixture();
+        fs::write(&file,format!("{WRITER}\n@hug.page('/archive')\ndef archive(): return hug.text('Private project page')\n")).unwrap();
+        let action = file.with_file_name("posts.py");
+        fs::write(&action, ORIGINAL).unwrap();
+        let project = Project::one(&file, "home").unwrap();
+        let runner = std::sync::Mutex::new(crate::run::Runner::new(&file));
+        let request = |body| {
+            project
+                .handle(serde_json::from_value(body).unwrap(), &runner)
+                .unwrap()
+        };
+        let initial = request(json!({"op":"open","target":0}));
+        let mut draft = json!({
+            "op":"layout","target":0,"revision":initial["revision"],"mode":"review",
+            "edits":[{"op":"text","path":[0],"value":"New heading"}]
+        });
+        let reviewed = request(draft.clone());
+        draft["digest"] = reviewed["digest"].clone();
+        draft["mode"] = json!("save");
+        let saved = request(draft);
+        assert_eq!(
+            initial["site_routes"],
+            json!([{"name":"home","route":"/","guarded":false}])
+        );
+        assert_eq!(saved["site_routes"], initial["site_routes"]);
+        assert_ne!(saved["revision"], initial["revision"]);
+        fs::write(action, REVISED).unwrap();
+        let reopened = request(json!({"op":"open","target":0}));
+        assert_eq!(reopened["field_repairs"][0]["baseline"], saved["revision"]);
     }
 }

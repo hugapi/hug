@@ -233,7 +233,11 @@ class Editor(Project):
         def layer(key):
             return p.locator(f'#tree [data-key="{key}"]')
 
+        # Keep the original writer and replace its reader with the copied pair.
+        # The copied table must now follow the new binding, even after undo.
         layer("0.1").press("Control+c")
+        layer("0.1.1").press("Delete")
+        expect(layer("0.1.1")).to_have_count(0)
         layer("0").press("Control+v")
         expect(layer("0.2.1")).to_be_visible()
         layer("0.2.1").press("Enter")
@@ -247,9 +251,9 @@ class Editor(Project):
         layer("0.0").press("Enter")
         p.get_by_label("Move into", exact=True).select_option("0.1")
         p.get_by_role("button", name="Move to end").click()
-        expect(layer("0.0.2")).to_be_focused()
-        expect(layer("0.0.2")).to_have_text("Welcome")
-        layer("0.0.2").drag_to(layer("0.1"))
+        expect(layer("0.0.1")).to_be_focused()
+        expect(layer("0.0.1")).to_have_text("Welcome")
+        layer("0.0.1").drag_to(layer("0.1"))
         expect(layer("0.1.2")).to_have_text("Welcome")
         layer("0.1.2").press("Control+d")
         expect(layer("0.1.3")).to_have_text("Welcome")
@@ -259,7 +263,8 @@ class Editor(Project):
         source = dialog.locator("pre")
         for form in ("create_post_form", "create_post_form_2"):
             expect(source).to_contain_text(f'key="{form}"')
-            expect(source).to_contain_text(f"refresh_on={form}.success")
+        expect(source).to_contain_text("refresh_on=create_post_form_2.success")
+        expect(source).not_to_contain_text("refresh_on=create_post_form.success")
         self.assertFalse((self.project / "app.py").exists())
         self.assertEqual(self.source.read_bytes(), actions)
         self.assertFalse((self.project / "board.sqlite3").exists())
@@ -870,6 +875,119 @@ def home():
         p.keyboard.press("Escape")
         self.assertFalse((self.project / "board.sqlite3").exists())
         self.assertEqual(self.source.read_bytes(), source)
+
+    def test_classic_blue_site_review_inert_preview_and_live_navigation(self):
+        source = b"""import hug
+
+@hug.page("/")
+def home():
+    return hug.column(
+        hug.heading("Field notes"),
+        hug.text("Observations from the north coast."),
+        hug.heading("December", level=2),
+        hug.text("Sandpipers gather near the tide pools at dusk."),
+    )
+
+@hug.page("/archive")
+def archive():
+    return hug.column(hug.heading("Archive"), hug.text("November"))
+"""
+        self.source.write_bytes(source)
+        self.start(".")
+        p = self.page
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_role("button", name="home").click()
+        self.manage("Site appearance")
+        sample = p.frame_locator("iframe[title='Site preview']")
+        review = dialog.get_by_role("button", name="Review site changes")
+        expect(review).to_be_disabled()
+        dialog.get_by_label("Accent color").fill("#efefef")
+        expect(dialog.locator(".warning")).to_contain_text("darker")
+        expect(review).to_be_disabled()
+        dialog.get_by_role("button", name="Classic blue").click()
+        expect(review).to_be_enabled()
+        expect(sample.locator("h1")).to_have_css(
+            "font-family", "ui-serif, Georgia, serif"
+        )
+        expect(sample.locator("header, nav, [href], form, script")).to_have_count(0)
+        self.assertEqual(self.source.read_bytes(), source)
+        review.click()
+        expect(dialog.locator("pre")).to_contain_text('accent="#245c90"')
+        expect(dialog.locator("pre")).not_to_contain_text("navigation")
+        dialog.get_by_role("button", name="Back to appearance").click()
+        expect(dialog.get_by_label("Typography")).to_have_value("serif-headings")
+        dialog.get_by_label("Spacing").select_option("spacious")
+        for path, label in (("/archive", "Archive"), ("/", "Field notes")):
+            dialog.get_by_label("Page to link").select_option(path)
+            dialog.get_by_role("button", name="Add link").click()
+            dialog.get_by_label("Label for " + path, exact=True).fill(label)
+        dialog.get_by_role("button", name="Move / up", exact=True).click()
+        expect(review).to_be_enabled()
+        expect(sample.locator("nav span")).to_have_text(["Field notes", "Archive"])
+        expect(sample.locator("[href], form, script")).to_have_count(0)
+        for width in (320, 1440):
+            p.set_viewport_size({"width": width, "height": 870})
+            self.assertTrue(
+                dialog.evaluate("(dialog)=>dialog.scrollWidth<=dialog.clientWidth")
+            )
+        review.click()
+        expect(dialog.locator("pre")).to_contain_text('("Archive", "/archive")')
+        self.assertEqual(self.source.read_bytes(), source)
+        self.approve()
+        styled = self.source.read_bytes()
+        self.assertIn(b'font="serif-headings"', styled)
+        self.assertIn(b'spacing="spacious"', styled)
+        expect(self.preview.locator("nav span")).to_have_text(
+            ["Field notes", "Archive"]
+        )
+        expect(self.preview.locator("[href]")).to_have_count(0)
+        p.locator("#reverse").click()
+        self.approve("Undo page change")
+        self.assertEqual(self.source.read_bytes(), source)
+        expect(self.preview.locator("nav")).to_have_count(0)
+        p.locator("#reverse").click()
+        self.approve("Redo page change")
+        self.assertEqual(self.source.read_bytes(), styled)
+        p.reload()
+        dialog.get_by_role("button", name="home").click()
+        self.preview.locator('[data-hug-node="0.0"]').click()
+        p.get_by_role("button", name="Edit layout").click()
+        p.locator("#prop-text").fill("Coastal diary")
+        expect(self.preview.locator("h1")).to_have_text("Coastal diary")
+        expect(self.preview.locator("nav span")).to_have_text(
+            ["Field notes", "Archive"]
+        )
+        expect(self.preview.locator("h1")).to_have_css(
+            "font-family", "ui-serif, Georgia, serif"
+        )
+        self.review()
+        self.save()
+        self.assertEqual(
+            self.source.read_bytes(),
+            styled.replace(b'heading("Field notes")', b'heading("Coastal diary")'),
+        )
+        p.locator("#run").click()
+        p.get_by_role("button", name="Trust and run").click()
+        with p.context.expect_page() as opened:
+            p.get_by_role("link", name="Open running app").click()
+        live = opened.value
+        live.set_viewport_size({"width": 320, "height": 740})
+        expect(live.locator("h1")).to_have_text("Coastal diary")
+        expect(live.locator("header")).to_have_count(0)
+        expect(live).to_have_title("Coastal diary")
+        expect(live.locator("h1")).to_have_css(
+            "font-family", "ui-serif, Georgia, serif"
+        )
+        expect(live.locator("nav a")).to_have_text(["Field notes", "Archive"])
+        archive = live.get_by_role("link", name="Archive")
+        expect(archive).to_have_css("color", "rgb(36, 92, 144)")
+        archive.press("Enter")
+        expect(live.locator("h1")).to_have_text("Archive")
+        expect(archive).to_have_attribute("aria-current", "page")
+        expect(live.locator("body")).not_to_contain_text("Hug")
+        live.close()
+        p.get_by_role("button", name="Stop app").click()
+        expect(p.locator("#run")).to_have_text("Run locally")
 
     def test_brand_stays_with_the_editor(self):
         self.start()

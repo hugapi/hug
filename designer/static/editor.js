@@ -48,7 +48,8 @@ let trying = false,
 let tree,
   clipboard,
   editing = false,
-  arranging = false;
+  arranging = false,
+  layoutAttempt = 0;
 const field = (key) => model.fields?.find((f) => f.name === key);
 const order = () => draft.order ?? model.defaults.order.value;
 const label = (k) =>
@@ -193,13 +194,16 @@ function redraw(rebuild) {
     else syncOrigins();
   }
   const request = ++epoch;
+  const attempt = layoutAttempt;
   clearTimeout(timer);
   timer = setTimeout(
     async () => {
       try {
         const result = await send("preview", payload());
         if (request !== epoch) return;
-        notice();
+        // A queued property preview can still refresh the canvas after a
+        // failed structural edit. Keep the more recent denial visible.
+        if (attempt === layoutAttempt) notice();
         if (model.page) {
           const focus = document.activeElement.id;
           projectPage(result);
@@ -236,6 +240,7 @@ async function changeLayout(
   group = null;
   const before = draft,
     original = model;
+  ++layoutAttempt;
   const next = candidate ?? { edits: [...draft.edits, op] };
   arranging = true;
   controls();
@@ -246,6 +251,7 @@ async function changeLayout(
     ++epoch;
     clearTimeout(timer);
     undo.push(remember());
+    if (undo.length > 150) undo.shift();
     redo = [];
     draft = next;
     selection = nextSelection;
@@ -2235,13 +2241,41 @@ async function compare() {
   }
 }
 $("compare").onclick = compare;
+// A short burst follows a change. Back off between unchanged reads. One
+// outstanding chain per tab, including checks requested on return to the tab.
+const activeDelay = 150,
+  idleDelay = 1600;
+let delay = activeDelay,
+  checkTimer,
+  checking = false,
+  queued = false,
+  failed;
+function wake() {
+  clearTimeout(checkTimer);
+  if (document.hidden) return;
+  delay = activeDelay;
+  if (checking) queued = true;
+  else checkTimer = setTimeout(watch, 0);
+}
 async function watch() {
-  if (!model || model.create || document.hidden || modal.open || saving) return;
-  const original = model;
+  checking = true;
+  const original = model,
+    id = target;
+  const current = () =>
+    model === original &&
+    target === id &&
+    !document.hidden &&
+    !modal.open &&
+    !saving &&
+    !arranging;
+  let revision;
+  delay = Math.min(idleDelay, delay * 2);
   try {
-    const state = await api("status", { target });
-    if (model !== original || modal.open || saving) return;
-    if (state.revision === original.revision) {
+    if (!original || original.create || !current()) return;
+    ({ revision } = await api("status", { target: id }));
+    if (!current()) return;
+    if (revision === original.revision) {
+      failed = null;
       if (conflict) {
         conflict = false;
         notice();
@@ -2250,8 +2284,19 @@ async function watch() {
       return;
     }
     if (!dirty()) {
-      const fresh = await api("open", { target });
-      if (model === original && !dirty() && !modal.open && !saving) {
+      // Continue checking for repairs without parsing the same invalid
+      // document on every short poll. Transient read failures still retry.
+      if (
+        failed?.target === id &&
+        failed.revision === revision &&
+        performance.now() < failed.retryAt
+      )
+        return;
+      const fresh = await api("open", { target: id });
+      if (!current()) return;
+      if (!dirty()) {
+        failed = null;
+        delay = activeDelay;
         preserved.clear();
         sample = "";
         apply(fresh);
@@ -2259,17 +2304,29 @@ async function watch() {
         return;
       }
     }
-    if (original === model)
+    if (!conflict) {
+      delay = activeDelay;
       notice(
         "Files changed outside GuiBuilder. Your draft is preserved.",
         true,
       );
+    }
   } catch (e) {
-    if (original === model) notice("Preview out of date. " + e.message, true);
+    if (current()) {
+      if (!conflict || failed?.revision !== revision) delay = activeDelay;
+      failed = { target: id, revision, retryAt: performance.now() + idleDelay };
+      notice("Preview out of date. " + e.message, true);
+    }
+  } finally {
+    checking = false;
+    if (!document.hidden) checkTimer = setTimeout(watch, queued ? 0 : delay);
+    queued = false;
   }
 }
-setInterval(watch, 1600);
-window.addEventListener("focus", watch);
+checkTimer = setTimeout(watch, activeDelay);
+window.addEventListener("focus", wake);
+document.addEventListener("visibilitychange", wake);
+modal.addEventListener("close", wake);
 try {
   const receipt = await api("historyinfo").catch((e) => ({ error: e.message }));
   const data = await api("project");

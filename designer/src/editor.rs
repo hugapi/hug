@@ -13,6 +13,9 @@ mod management;
 pub(crate) use management::check_imports;
 mod reversal;
 mod signature;
+mod site;
+pub(crate) use site::inspect as existing_site;
+pub(crate) use site::site_routes;
 mod stub_save;
 
 const INVALID: &str = "Saved settings do not match this form. Check the sibling .hug.toml file for stale field names, unsupported properties and syntax errors.";
@@ -137,6 +140,7 @@ pub struct Project {
     reversal: Mutex<Option<reversal::Reversal>>,
     stub_reversal: Mutex<Option<stub_save::Reversal>>,
     page_baseline: Mutex<Option<management::Baseline>>,
+    watch: Mutex<pages::Watch>,
 }
 
 struct Target {
@@ -180,6 +184,7 @@ impl Project {
             reversal: Mutex::default(),
             stub_reversal: Mutex::default(),
             page_baseline: Mutex::default(),
+            watch: Mutex::default(),
         })
     }
 
@@ -204,6 +209,7 @@ impl Project {
             reversal: Mutex::default(),
             stub_reversal: Mutex::default(),
             page_baseline: Mutex::default(),
+            watch: Mutex::default(),
         })
     }
 
@@ -221,6 +227,7 @@ impl Project {
             reversal: Mutex::default(),
             stub_reversal: Mutex::default(),
             page_baseline: Mutex::default(),
+            watch: Mutex::default(),
         })
     }
 
@@ -385,12 +392,9 @@ impl Project {
                 digest,
             } => {
                 let t = self.target(target)?;
-                let _guard = if matches!(mode, pages::Mode::Save) {
-                    Some(grouped()?)
-                } else {
-                    None
-                };
-                return pages::change(
+                let saving = matches!(mode, pages::Mode::Save);
+                let _guard = if saving { Some(grouped()?) } else { None };
+                let result = pages::change(
                     &t.source,
                     &t.name,
                     &revision,
@@ -398,7 +402,12 @@ impl Project {
                     actor.as_ref(),
                     mode,
                     digest,
-                );
+                )?;
+                return if saving {
+                    self.present_target(t, result)
+                } else {
+                    Ok(result)
+                };
             }
             Action::Repair {
                 target,
@@ -411,11 +420,16 @@ impl Project {
             }
             Action::Status { target } => {
                 let t = self.target(target)?;
-                let baseline = t.baseline.lock().map_err(|_| STALE)?;
                 let snapshot = Snapshot::read(&t.source)?;
                 if t.surfaces.contains(&"page") {
-                    return Ok(json!({"revision":pages::revision(&t.source,&snapshot)?}));
+                    let revision = self
+                        .watch
+                        .lock()
+                        .map_err(|_| STALE)?
+                        .revision(&t.source, &snapshot)?;
+                    return Ok(json!({"revision": revision}));
                 }
+                let baseline = t.baseline.lock().map_err(|_| STALE)?;
                 let revision = baseline
                     .as_ref()
                     .and_then(|b| b.issued_revision(&snapshot))

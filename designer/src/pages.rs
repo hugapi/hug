@@ -7,7 +7,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use similar::TextDiff;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+mod watch;
+pub(crate) use watch::Watch;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -27,21 +30,33 @@ struct Sources {
 }
 impl Sources {
     fn load(path: &Path, snapshot: &Snapshot, source: &str) -> Result<Self, String> {
+        let imports = hug_source::local_imports(source, local_name(path)?)?;
+        Self::with_imports(path, snapshot, &imports)
+    }
+    fn with_imports(path: &Path, snapshot: &Snapshot, imports: &[PathBuf]) -> Result<Self, String> {
         let module = local_name(path)?;
         let root = path.parent().ok_or("Missing project directory.")?;
         let mut files = std::collections::BTreeMap::new();
         let mut dependencies = Vec::new();
         let mut hash = Sha256::new().chain_update(snapshot.revision());
         let mut remaining = 16usize * 1024 * 1024;
-        for input in hug_source::local_imports(source, module)? {
+        let mut ambiguous = false;
+        for input in imports {
             if input.components().count() != 1 || input == module {
                 continue;
             }
-            let full = root.join(&input);
+            let full = root.join(input);
             if !full
                 .try_exists()
                 .map_err(|_| "Check sibling permissions.")?
             {
+                // A new package or namespace directory can shadow a previously
+                // missing direct module even when there are no other siblings.
+                match full.with_extension("").symlink_metadata() {
+                    Ok(info) => ambiguous |= !info.is_file(),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(_) => return Err("Check sibling permissions.".into()),
+                }
                 continue;
             }
             let sibling = Snapshot::read(&full)?;
@@ -55,13 +70,13 @@ impl Sources {
                 files.insert(name, contents.to_string());
             }
             dependencies.push((input.with_extension("hug.toml"), sibling.companion_bytes()));
-            dependencies.push((input, Some(bytes)));
+            dependencies.push((input.clone(), Some(bytes)));
         }
-        let ambiguous = !files.is_empty() && crate::editor::check_imports(root, &files).is_err();
+        ambiguous |= !files.is_empty() && crate::editor::check_imports(root, &files).is_err();
         if ambiguous {
             hash.update(b"ambiguous imports");
         }
-        let revision = if dependencies.is_empty() {
+        let revision = if dependencies.is_empty() && !ambiguous {
             snapshot.revision().to_string()
         } else {
             format!("{:x}", hash.finalize())
@@ -177,6 +192,7 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
                 controls.push(json!({"node":control.node,"kind":control.kind,"binding":control.binding,"target":control.target,"path":control.path,"line":line,"receives_actor":control.receives_actor}));
             }
             result["controls"] = Value::Array(controls);
+            include_site(&mut result, name_only, text, inputs.files, &known.layout)?;
             return Ok(Some(result));
         }
     }
@@ -190,12 +206,40 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
         .position(|p| p.name == name)
         .ok_or("Page changed. Reopen the module.")?;
     let readonly = layout::editable(&resolved, index, text).err();
-    Ok(Some(document(
-        path,
-        &inputs.revision,
-        &resolved[index],
-        readonly,
-    )))
+    let mut result = document(path, &inputs.revision, &resolved[index], readonly);
+    if resolved[index].root.kind != "opaque" {
+        include_site(&mut result, name_only, text, inputs.files, &resolved[index])?;
+    }
+    Ok(Some(result))
+}
+
+// Keep one exact in-memory snapshot for both site inspection and route choices.
+// During project open, visible choices are further scoped to the launch target.
+fn include_site(
+    result: &mut Value,
+    path: &Path,
+    source: &str,
+    mut files: hug_author::Workspace,
+    page: &PageLayout,
+) -> Result<(), String> {
+    let name = path.to_str().ok_or("Use a UTF-8 module name.")?;
+    files.insert(name.to_owned(), source.to_owned());
+    match hug_author::inspect_site(&files, name) {
+        Ok(site) => {
+            if let Some(site) = site {
+                result["html"] = json!(preview::page_with_site(page, &site)?);
+                result["site"] = json!(site);
+            }
+            match crate::editor::site_routes(&files, name) {
+                Ok(routes) => result["site_routes"] = json!(routes),
+                Err(reason) => result["site_error"] = json!(reason),
+            }
+        }
+        Err(_) => {
+            result["site_error"]=json!("Cannot verify site settings for this module. Review the Python source. The preview shows only the page layout.");
+        }
+    }
+    Ok(())
 }
 
 fn document(path: &Path, revision: &str, page: &PageLayout, readonly: Option<String>) -> Value {
@@ -231,7 +275,18 @@ pub fn change(
     }
     let (candidate, layout) =
         layout::apply_in(&sources.files, module, &original, name, edits, actor)?;
-    let html = preview::page(&layout);
+    let mut files = sources.files;
+    let file = module.to_str().ok_or("Use a UTF-8 module name.")?;
+    files.insert(file.to_owned(), candidate.clone());
+    let html = match crate::editor::existing_site(&files, file) {
+        Ok(Some(site)) => preview::page_with_site(&layout, &site)?,
+        Ok(None) => preview::page(&layout),
+        Err(_) => {
+            return Err(
+                "Check the site declaration and local links before editing the page.".into(),
+            )
+        }
+    };
     if matches!(mode, Mode::Preview) {
         return Ok(json!({"page":layout,"html":html}));
     }

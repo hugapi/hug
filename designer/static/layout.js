@@ -91,6 +91,7 @@ export function inspectPage({
       ),
     );
   }
+  if (model.site_error) info.append(el("p", "note", model.site_error));
   if (model.readonly) {
     info.append(el("p", "warning", model.readonly));
     if (model.edit_display && !editing)

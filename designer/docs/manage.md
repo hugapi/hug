@@ -67,7 +67,8 @@ after a successful submission. Check that it can be called again safely.
 With [repeated forms](../../docs/repeated-forms.md), choose the specific
 form's success event. Check that the other instance keeps independent
 feedback. A [guarded page](creation.md#protect-a-different-page) can show
-its provider in a read-only layout. After changing an event, renaming or
+its provider and permit [display edits](guarded-display.md) while keeping the
+access rules in Python. After changing an event, renaming or
 copying, compare the provider name and source with the original. Check
 access with allowed and denied requests. Leave custom logic and computed
 permissions in Python.
