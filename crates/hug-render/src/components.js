@@ -62,12 +62,18 @@
     const seconds = Number(table.dataset.seconds);
     const link = table.querySelector('[data-page="refresh"]');
     if (!seconds || !link || !table.isConnected) return;
-    const delay = Math.min(seconds * 1000 * 2 ** Math.min(5, failures), 2147483647);
-    timers.set(table, setTimeout(() => {
-      if (!table.isConnected) return;
-      if (document.hidden) schedule(table, failures);
-      else read(table, link, true, failures);
-    }, delay));
+    // A browser timer accepts at most a signed 32-bit number of milliseconds.
+    // Keep the remaining interval, including backoff, on the same table.
+    function wait(remaining) {
+      const delay = Math.min(remaining, 2147483647);
+      timers.set(table, setTimeout(() => {
+        if (!table.isConnected) return;
+        if (remaining > delay) wait(remaining - delay);
+        else if (document.hidden) schedule(table, failures);
+        else read(table, link, true, failures);
+      }, delay));
+    }
+    wait(seconds * 1000 * 2 ** Math.min(5, failures));
   }
   function install(table, next, failures) {
     clearTimeout(timers.get(table));

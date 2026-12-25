@@ -37,6 +37,32 @@ def home(*, _actor):
 
 
 class RevocationTests(DevServerTests):
+    def test_long_interval_does_not_poll_at_the_browser_timer_limit(self):
+        self.start_dev(
+            APP
+            + '    return hug.table(entries, columns=["title"], refresh_every=2148000)\n'
+        )
+        page = self.browser.new_page()
+        page.clock.install()
+        page.goto(self.url)
+        expect(page.get_by_role("table")).to_contain_text("restricted note")
+        # Count fetch calls synchronously, before the network can race the check.
+        page.evaluate("""() => {
+            const send = window.fetch;
+            window.polls = 0;
+            window.fetch = (...args) => { window.polls++; return send(...args); };
+        }""")
+        page.clock.fast_forward(2_147_483_647)
+        self.assertEqual(page.evaluate("window.polls"), 0)
+        page.clock.fast_forward(500_000)
+        self.assertEqual(page.evaluate("window.polls"), 0)
+        with page.expect_response(
+            lambda r: r.request.headers.get("x-hug-table") == "entries", timeout=5000
+        ):
+            page.clock.fast_forward(16_353)
+        self.assertEqual(page.evaluate("window.polls"), 1)
+        self.assertEqual((self.root / "reads").read_text().splitlines(), ["read"] * 2)
+
     def test_poll_revokes_the_table_without_another_read(self):
         self.start_dev(
             APP + '    return hug.table(entries, columns=["title"], refresh_every=30)\n'
