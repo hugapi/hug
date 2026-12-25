@@ -53,6 +53,14 @@ pub fn script_metadata(file: &Path) -> Result<Option<ScriptMetadata>, String> {
     parse_source(file, &text).map(|(_, script)| script)
 }
 
+/// Recognize direct page registrations on local functions, including private
+/// and unexported ones. This selects an application launch, without claiming
+/// a usable root route, inspecting the page body or exposing its name.
+pub fn has_page_declaration(path: &Path) -> Result<bool, String> {
+    let (parsed, _) = parse_source(path, &source::read(path)?)?;
+    Ok(surfaces::has_page(&parsed.syntax().body))
+}
+
 pub(super) fn module(path: &Path, local: bool) -> Result<Vec<Symbol>, String> {
     select(path, local, |_| true)
 }

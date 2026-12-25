@@ -35,12 +35,39 @@ fn binding(stmt: &Stmt) -> Option<(&str, &'static str)> {
 }
 
 pub(super) fn collect<'a>(body: &'a [Stmt], bindings: &mut Option<Names<'a>>) -> Surfaces<'a> {
+    registrations(body, bindings, false)
+}
+
+/// A lifespan may use globals() while the module still declares pages.
+/// This selects a launch mode only. Leave validation to the worker.
+pub(super) fn has_page(body: &[Stmt]) -> bool {
+    registrations(body, &mut None, true)
+        .values()
+        .any(|kinds| kinds.contains(&"page"))
+}
+
+fn registrations<'a>(
+    body: &'a [Stmt],
+    bindings: &mut Option<Names<'a>>,
+    launch_only: bool,
+) -> Surfaces<'a> {
     let mut result = Surfaces::new();
-    let Some(import) = body.iter().position(|stmt| {
-        matches!(stmt, Stmt::Import(i) if i.names.iter().any(|a| a.name.as_str()=="hug" && a.asname.is_none()))
-    }) else { return result };
+    // Repeating a plain module import need not hide a previous registration.
+    // Every binding must still be accounted for by a direct top-level import.
+    let mut first = None;
+    let mut count = 0;
+    for (index, stmt) in body.iter().enumerate() {
+        let Stmt::Import(i) = stmt else { continue };
+        for alias in &i.names {
+            if alias.name.as_str() == "hug" && alias.asname.is_none() {
+                first.get_or_insert(index);
+                count += 1;
+            }
+        }
+    }
+    let Some(import) = first else { return result };
     let names = bindings.get_or_insert_with(|| Names::collect(body));
-    if names.dynamic || !names.unique("hug") {
+    if (names.dynamic && !launch_only) || !names.bound_exactly("hug", count) {
         return result;
     }
     for (index, stmt) in body.iter().enumerate() {

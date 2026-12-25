@@ -259,7 +259,7 @@ fn dispatch() -> Result<u8, String> {
         native = Some(desktop);
         if !preview_only
             && target.ends_with(".py")
-            && (explicit_app || (desktop && !source::pages(Path::new(&target))?.is_empty()))
+            && (explicit_app || (desktop && source::has_page_declaration(Path::new(&target))?))
         {
             let path = Path::new(&target)
                 .canonicalize()

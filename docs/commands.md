@@ -189,8 +189,9 @@ Existing page providers still apply. Stop with Ctrl+C.
 A bare `hug ui file.py` opens a native application when source inspection
 finds page declarations. Otherwise it selects a function or offers a
 chooser. Explicit `--native FILE.py` and `--web FILE.py` request a registered
-application. A file with `__all__ = []`
-can have no public functions and still register pages. If you trust the
+application. To print its address without opening a browser, combine
+`--web --no-open`. On its own, `--no-open` selects a browser form.
+Even a file with `__all__ = []` can register pages. If you trust the
 file and it registers `@hug.page("/")`, use `hug ui --web file.py` to open
 the application. To choose a single function in either renderer use
 `file.py:calculate_shipping`. A source preview never starts the registered
