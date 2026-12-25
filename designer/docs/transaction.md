@@ -21,6 +21,31 @@ undo provides the corresponding redo proposal. Callers must retain
 these proposals in memory to offer them again. Closing the process
 discards that history.
 
+## Create a function and a page together
+
+When starting [a shipping function](functions.md), you can include a new
+page in the same review. For example, choose `actions.py` for the function
+and `app.py` for a page called `home` at `/shipping`. The page imports
+`calculate_shipping` and places its form below the heading. Both files
+must be new. Check both diffs, including every import and default.
+
+**This creates a public route.** Anyone who reaches the page can submit
+the form. There is no access provider. The stub raises
+`NotImplementedError` until you implement it. Review the return value,
+data access, validation and side effects before running your application.
+
+One confirmation installs the function first and its importing page
+second. The operation checks the other Python modules in this folder and
+their companion files. Reviewers should check callers outside that scope,
+including dynamic imports, nested modules and other projects.
+
+In the same session, review undo to remove the page first and then the
+function. Redo offers both creations again. The editor refuses the whole
+operation if either file has changed, a companion appeared or another
+consumer was added. This protects a manual implementation from an older
+undo request. The [restart history](history.md) option for a single
+new page does not apply to this pair.
+
 ## If a save stops partway through
 
 GuiBuilder checks for interrupted saves before writing or running an
@@ -65,6 +90,24 @@ the prior shipping code in `0.old` and the proposed page in `1.new`.
 Check whether someone has since written a new `home.py` before considering
 any action. GuiBuilder never treats an on-disk recovery record as
 permission to write or run code.
+
+### Rehearse an interrupted pair
+
+Run the following in `designer/` in a development checkout.
+
+```sh
+cargo test --locked editor::stub_save::tests::interrupted_pair_requires_review_after_restart_and_preserves_manual_work
+```
+
+The test stops a child process after the first file of a creation and
+again after the first file of an undo. In both cases `actions.py` remains
+and `app.py` is missing. The parent verifies the staged or displaced bytes
+and opens the incomplete project again. It simulates a hand edit to the
+function and corrupts the review record. The reopened editor reports the
+interruption and refuses a save or run. To model a deliberate manual
+recovery, the test backs up the work and adds only the missing page from
+a separately regenerated, checked example. The implemented function stays
+intact. A real recovery may require a different decision.
 
 ## Guarantees and limits
 

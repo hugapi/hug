@@ -29,6 +29,7 @@ pub enum Action {
     Project,
     Stub {
         signature: signature::Signature,
+        page: Option<stub_save::Page>,
         mode: pages::Mode,
         digest: Option<String>,
         #[serde(default)]
@@ -292,6 +293,7 @@ impl Project {
             Action::Stop { id } => return control()?.stop(&id),
             Action::Stub {
                 signature,
+                page,
                 mode,
                 digest,
                 acknowledged,
@@ -301,7 +303,7 @@ impl Project {
                 } else {
                     None
                 };
-                return self.stub(signature, mode, digest, acknowledged);
+                return self.stub(signature, page, mode, digest, acknowledged);
             }
             Action::Actors => return self.actors(),
             Action::Suggest {

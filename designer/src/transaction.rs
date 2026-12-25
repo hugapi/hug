@@ -173,6 +173,17 @@ impl Transaction {
         self.commit_with(|_| Ok(()))
     }
 
+    #[cfg(test)]
+    pub(crate) fn interrupt_after_first_file(self) -> ! {
+        let _ = self.commit_with(|index| {
+            if index == 1 {
+                std::process::exit(62);
+            }
+            Ok(())
+        });
+        panic!("did not reach the first publication")
+    }
+
     fn commit_with(
         mut self,
         mut between: impl FnMut(usize) -> Result<(), String>,
@@ -227,6 +238,11 @@ impl Transaction {
             std::mem::swap(&mut change.before, &mut change.after);
             self.original[i] = slots[i].identity.take();
         }
+        // The caller installs dependencies before importers. Withdraw
+        // importers first on undo. Redo restores the original order.
+        self.changes.reverse();
+        self.executable.reverse();
+        self.original.reverse();
         self.digest = self.seal(&dir).map_err(|_| {
             "Changes saved. Reopen the project because another edit prevented undo."
         })?;

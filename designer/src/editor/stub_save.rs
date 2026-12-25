@@ -1,4 +1,4 @@
-//! A blank canvas can create one missing module. Only Hug emits Python.
+//! Create an unfinished function and, optionally, one new page that imports it.
 //! A subsequent implementation or a new consumer retires the old undo.
 use super::{
     signature::{self, Signature},
@@ -9,6 +9,8 @@ use crate::{
     storage::Snapshot,
     transaction::{Change, Dependency, Transaction},
 };
+use hug_author::{Component, Intent, Workspace};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, fs, path::Path, sync::atomic::Ordering};
@@ -22,9 +24,55 @@ const IMPORT: &str =
 const REVIEW: &str = "Review and acknowledge the exact change to the unfinished function.";
 const UNFINISHED: &str = "The function raises NotImplementedError until you implement it. Review its inputs, return type and defaults.";
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Page {
+    path: String,
+    name: String,
+    route: String,
+    heading: String,
+}
+
+impl Page {
+    fn plan(&self, signature: &Signature, source: &str) -> Result<hug_author::Proposal, String> {
+        // Keep the binding distinct even if the page or action is called form.
+        let binding = ["form", "entry", "submit_form"]
+            .into_iter()
+            .find(|n| *n != signature.name && *n != self.name)
+            .ok_or(NAME)?;
+        let intent = Intent::CreatePage {
+            path: self.path.clone(),
+            name: self.name.clone(),
+            route: self.route.clone(),
+            root: Component::Column {
+                children: vec![
+                    Component::Heading {
+                        text: self.heading.clone(),
+                        level: 1,
+                    },
+                    Component::Form {
+                        target: hug_author::Target {
+                            path: signature.path.clone(),
+                            name: signature.name.clone(),
+                        },
+                        binding: binding.into(),
+                        button: None,
+                        clear_on_success: vec![],
+                        focus_on_success: None,
+                    },
+                ],
+            },
+        };
+        let workspace = Workspace::from([(signature.path.clone(), source.to_owned())]);
+        hug_author::plan(&workspace, &intent).map_err(|e| e.join(" "))
+    }
+}
+
 pub(super) struct Reversal {
     signature: Signature,
+    page: Option<Page>,
     target: usize,
+    page_target: Option<usize>,
     redo: bool,
     token: String,
     expected: String,
@@ -60,29 +108,26 @@ fn module(path: &str) -> Result<&str, String> {
 
 // Include the current sibling set even when the generated function itself
 // has no imports. An undo must not strand a newly connected form or caller.
-fn dependencies(root: &Path, path: &str, removing: bool) -> Result<Vec<Dependency>, String> {
-    let stem = module(path)?;
-    let side = format!("{stem}.hug.toml");
-    let prefix = format!("{}.", stem.to_ascii_lowercase());
-    let mut siblings = BTreeSet::new();
-    for entry in fs::read_dir(root).map_err(|_| STALE)? {
-        let item = entry.map_err(|_| STALE)?;
-        let name = item.file_name();
-        let file = name.to_string_lossy();
-        if removing && file == path {
-            continue;
-        }
-        if ["hug", "hug.py", "__init__.py", stem, path, &side]
-            .iter()
-            .any(|key| file.eq_ignore_ascii_case(key))
-        {
+fn dependencies(root: &Path, paths: &[&str], removing: bool) -> Result<Vec<Dependency>, String> {
+    let mut stems = BTreeSet::new();
+    for path in paths {
+        if !stems.insert(module(path)?.to_ascii_lowercase()) {
             return Err(OCCUPIED.into());
         }
+    }
+    let mut siblings = BTreeSet::new();
+    for entry in fs::read_dir(root).map_err(|_| STALE)? {
+        let name = entry.map_err(|_| STALE)?.file_name();
+        let file = name.to_string_lossy();
+        if removing && paths.contains(&file.as_ref()) {
+            continue;
+        }
         let folded = file.to_ascii_lowercase();
-        if folded.starts_with(&prefix)
-            && [".pyc", ".pyd", ".pyi", ".so"]
-                .iter()
-                .any(|ext| folded.ends_with(ext))
+        let (stem, ext) = folded.split_once('.').unwrap_or((&folded, ""));
+        if folded == "__init__.py"
+            || ((stem == "hug" || stems.contains(stem))
+                && (matches!(ext, "" | "py" | "hug.toml")
+                    || matches!(ext.rsplit('.').next(), Some("pyc" | "pyd" | "pyi" | "so"))))
         {
             return Err(OCCUPIED.into());
         }
@@ -110,7 +155,7 @@ fn dependencies(root: &Path, path: &str, removing: bool) -> Result<Vec<Dependenc
             .iter()
             .any(|item| {
                 item.to_str()
-                    .is_some_and(|name| name.eq_ignore_ascii_case(path))
+                    .is_some_and(|name| paths.iter().any(|path| name.eq_ignore_ascii_case(path)))
             })
         {
             return Err(IMPORT.into());
@@ -127,13 +172,17 @@ fn dependencies(root: &Path, path: &str, removing: bool) -> Result<Vec<Dependenc
 fn proposal(
     root: &Path,
     signature: &Signature,
+    page: Option<&Page>,
     removing: bool,
 ) -> Result<(Transaction, Value), String> {
-    let path = &signature.path;
-    let deps = dependencies(root, path, removing)?;
+    let mut paths = vec![signature.path.as_str()];
+    if let Some(page) = page {
+        paths.push(&page.path);
+    }
+    let mut deps = dependencies(root, &paths, removing)?;
     let stub = signature::generate(signature)?;
     if stub.source.starts_with("from typing import ")
-        && (path.eq_ignore_ascii_case("typing.py")
+        && (paths.iter().any(|p| p.eq_ignore_ascii_case("typing.py"))
             || fs::read_dir(root).map_err(|_| STALE)?.any(|entry| {
                 entry
                     .map(|item| {
@@ -146,22 +195,55 @@ fn proposal(
         return Err("Rename the local typing module before importing Literal.".into());
     }
     let mut response = signature::describe(signature, &stub)?;
-    let (before, after) = if removing {
-        (Some(stub.source.into_bytes()), None)
-    } else {
-        (None, Some(stub.source.into_bytes()))
-    };
-    let tx = Transaction::prepare(
-        root,
-        vec![Change {
+    response["settings"] = json!(signature.path);
+    let mut changes = Vec::new();
+    for path in &paths {
+        // Fixed dependency order in both directions. A companion added to
+        // either module invalidates the whole plan.
+        deps.push((Path::new(path).with_extension("hug.toml"), None));
+    }
+    let mut change = |path: &str, source: String| {
+        let data = Some(source.into_bytes());
+        let (before, after) = if removing { (data, None) } else { (None, data) };
+        changes.push(Change {
             path: path.into(),
             before,
             after,
-        }],
-        deps,
-    )?;
-    response["settings"] = json!(path);
-    Ok((tx, response))
+        });
+    };
+    change(&signature.path, stub.source.clone());
+    if let Some(entry) = page {
+        let mut proposal = entry.plan(signature, &stub.source)?;
+        let [layout] = proposal.pages.as_slice() else {
+            return Err(REVIEW.into());
+        };
+        if proposal.files.len() != 1
+            || layout.name != entry.name
+            || layout.route.as_ref() != Some(&entry.route)
+        {
+            return Err(REVIEW.into());
+        }
+        let code = proposal.files.remove(&entry.path).ok_or(REVIEW)?;
+        let mut review = vec![UNFINISHED.to_owned()];
+        for (path, text) in [(&signature.path, &stub.source), (&entry.path, &code)] {
+            for import in text
+                .lines()
+                .filter(|s| s.starts_with("import ") || s.starts_with("from "))
+            {
+                review.push(format!("{path} runs {import} when loaded."));
+            }
+        }
+        review.append(&mut proposal.review);
+        response["review"] = json!(review);
+        response["page_file"] = json!(entry.path);
+        response["page"] = json!(layout);
+        response["html"] = json!(hug_render::preview::page(layout));
+        change(&entry.path, code);
+    }
+    if removing {
+        changes.reverse();
+    }
+    Ok((Transaction::prepare(root, changes, deps)?, response))
 }
 
 fn review(
@@ -170,27 +252,38 @@ fn review(
     removing: bool,
     digest: &str,
 ) -> Result<(), String> {
-    let [edit] = tx.changes() else {
-        return Err(STALE.into());
-    };
-    let path = edit.path.to_str().ok_or(STALE)?;
-    let body = response["source"].as_str().ok_or(STALE)?;
-    let (from, to, old, new) = if removing {
-        (path, "/dev/null", body, "")
+    let mut files = Vec::new();
+    let mut combined = String::new();
+    for edit in tx.changes() {
+        let path = edit.path.to_str().ok_or(STALE)?;
+        let body = std::str::from_utf8(edit.before.as_ref().or(edit.after.as_ref()).ok_or(STALE)?)
+            .map_err(|_| STALE)?;
+        let (from, to, old, new) = if removing {
+            (path, "/dev/null", body, "")
+        } else {
+            ("/dev/null", path, "", body)
+        };
+        let diff = similar::TextDiff::from_lines(old, new)
+            .unified_diff()
+            .header(from, to)
+            .to_string();
+        combined.push_str(&diff);
+        files.push(json!({"path":path,"diff":diff}));
+    }
+    if files.len() > 1 {
+        response["files"] = Value::Array(files);
+        if removing {
+            response["review"].as_array_mut().ok_or(STALE)?.insert(0,json!("Remove both unchanged modules and withdraw the route below. Check for external callers, links and dynamic imports first."));
+        }
     } else {
-        ("/dev/null", path, "", body)
-    };
-    let diff = similar::TextDiff::from_lines(old, new)
-        .unified_diff()
-        .header(from, to)
-        .to_string();
-    response["diff"] = json!(diff);
+        response["review"] = json!([if removing {
+            "Remove the complete, unchanged module. Check for callers, including dynamic imports and uses outside this project."
+        } else {
+            UNFINISHED
+        }]);
+    }
+    response["diff"] = json!(combined);
     response["digest"] = json!(digest);
-    response["review"] = json!([if removing {
-        "Remove the complete, unchanged module. Check for callers, including dynamic imports and uses outside this project."
-    } else {
-        UNFINISHED
-    }]);
     if removing {
         response["html"] = Value::Null;
     }
@@ -201,11 +294,12 @@ impl Project {
     pub fn stub(
         &self,
         signature: Signature,
+        page: Option<Page>,
         mode: Mode,
         digest: Option<String>,
         acknowledged: bool,
     ) -> Result<Value, String> {
-        let (tx, mut response) = proposal(&self.root, &signature, false)?;
+        let (tx, mut response) = proposal(&self.root, &signature, page.as_ref(), false)?;
         if matches!(mode, Mode::Preview) {
             return Ok(response);
         }
@@ -222,12 +316,23 @@ impl Project {
         let source = self.root.join(&signature.path);
         let mut saved = self.refresh_module(&source, Some(&signature.name))?;
         let target = saved["target"].as_u64().ok_or(STALE)? as usize;
+        let page_target = if let Some(page) = &page {
+            let opened = self.refresh_module(&self.root.join(&page.path), Some(&page.name))?;
+            let index = opened["target"].as_u64().ok_or(STALE)? as usize;
+            saved["function_target"] = json!(target);
+            saved["target"] = json!(index);
+            Some(index)
+        } else {
+            None
+        };
         saved["reverse"] = json!(token);
         saved["redo"] = json!(false);
         saved["body_line"] = response["body_line"].take();
         *slot = Some(Reversal {
             signature,
+            page,
             target,
+            page_target,
             redo: false,
             token,
             expected: inverse.digest().to_owned(),
@@ -248,7 +353,8 @@ impl Project {
             .filter(|state| state.token == key)
             .ok_or(STALE)?;
         let removing = !entry.redo;
-        let (tx, mut response) = proposal(&self.root, &entry.signature, removing)?;
+        let (tx, mut response) =
+            proposal(&self.root, &entry.signature, entry.page.as_ref(), removing)?;
         if tx.digest() != entry.expected {
             return Err(STALE.into());
         }
@@ -269,27 +375,39 @@ impl Project {
             return Err(REVIEW.into());
         }
         let next = token()?;
-        let target = self
-            .targets
-            .lock()
-            .map_err(|_| STALE)?
-            .get(entry.target)
-            .cloned()
-            .ok_or(STALE)?;
-        if target.source != self.root.join(&entry.signature.path)
-            || target.name != entry.signature.name
-        {
-            return Err(STALE.into());
-        }
+        let targets = self.targets.lock().map_err(|_| STALE)?;
+        let matched = |index: usize, path: &str, name: &str| {
+            targets
+                .get(index)
+                .filter(|t| {
+                    t.source == self.root.join(path)
+                        && t.name == name
+                        && t.removed.load(Ordering::Relaxed) == entry.redo
+                })
+                .ok_or(STALE)
+        };
+        let function = matched(entry.target, &entry.signature.path, &entry.signature.name)?;
+        let page = entry
+            .page
+            .as_ref()
+            .map(|p| matched(entry.page_target.ok_or(STALE)?, &p.path, &p.name))
+            .transpose()?;
         entry.reviewed = None;
         let inverse = tx.commit()?;
-        target.removed.store(removing, Ordering::Relaxed);
+        function.removed.store(removing, Ordering::Relaxed);
+        if let Some(t) = page {
+            t.removed.store(removing, Ordering::Relaxed);
+        }
         entry.expected = inverse.digest().to_owned();
         entry.redo = removing;
         entry.token = next;
-        Ok(
-            json!({"target":(!removing).then_some(entry.target),"reverse":entry.token,"redo":entry.redo}),
-        )
+        let selected = entry.page_target.unwrap_or(entry.target);
+        let mut saved = json!({"target":(!removing).then_some(selected),"reverse":entry.token,"redo":entry.redo});
+        if entry.page.is_some() {
+            saved["function_target"] = json!((!removing).then_some(entry.target));
+            saved["body_line"] = response["body_line"].take();
+        }
+        Ok(saved)
     }
 }
 
@@ -317,10 +435,10 @@ mod tests {
 
     fn review(project: &Project) -> String {
         let draft = project
-            .stub(signature("actions.py"), Mode::Preview, None, false)
+            .stub(signature("actions.py"), None, Mode::Preview, None, false)
             .unwrap();
         let review = project
-            .stub(signature("actions.py"), Mode::Review, None, false)
+            .stub(signature("actions.py"), None, Mode::Review, None, false)
             .unwrap();
         assert_eq!(draft["source"], SOURCE);
         assert_eq!(draft["html"], review["html"]);
@@ -338,6 +456,7 @@ mod tests {
         assert!(project
             .stub(
                 signature("actions.py"),
+                None,
                 Mode::Save,
                 Some(digest.clone()),
                 false
@@ -346,13 +465,20 @@ mod tests {
         assert!(project
             .stub(
                 signature("different.py"),
+                None,
                 Mode::Save,
                 Some(digest.clone()),
                 true
             )
             .is_err());
         let saved = project
-            .stub(signature("actions.py"), Mode::Save, Some(digest), true)
+            .stub(
+                signature("actions.py"),
+                None,
+                Mode::Save,
+                Some(digest),
+                true,
+            )
             .unwrap();
         assert_eq!(
             fs::read_to_string(project.root.join("actions.py")).unwrap(),
@@ -450,7 +576,13 @@ mod tests {
             }
             assert!(
                 project
-                    .stub(signature("actions.py"), Mode::Save, Some(digest), true)
+                    .stub(
+                        signature("actions.py"),
+                        None,
+                        Mode::Save,
+                        Some(digest),
+                        true
+                    )
                     .is_err(),
                 "{path}"
             );
@@ -466,7 +598,7 @@ mod tests {
         )
         .unwrap();
         assert!(project
-            .stub(signature("actions.py"), Mode::Review, None, false)
+            .stub(signature("actions.py"), None, Mode::Review, None, false)
             .is_err());
         assert!(!project.root.join("actions.py").exists());
     }
@@ -493,11 +625,287 @@ mod tests {
         ] {
             assert!(
                 project
-                    .stub(signature(path), Mode::Review, None, false)
+                    .stub(signature(path), None, Mode::Review, None, false)
                     .is_err(),
                 "{path}"
             );
         }
         assert_eq!(fs::read_dir(&project.root).unwrap().count(), 0);
+    }
+
+    fn page() -> Page {
+        Page {
+            path: "app.py".into(),
+            name: "home".into(),
+            route: "/shipping".into(),
+            heading: "Shipping <quote>".into(),
+        }
+    }
+
+    fn paired(project: &Project, mode: Mode, digest: Option<String>) -> Result<Value, String> {
+        project.stub(signature("actions.py"), Some(page()), mode, digest, true)
+    }
+
+    fn prepare_pair(project: &Project) -> String {
+        let plan = paired(project, Mode::Review, None).unwrap();
+        assert_eq!(plan["page"]["name"], "home");
+        assert_eq!(plan["files"][0]["path"], "actions.py");
+        assert_eq!(plan["files"][1]["path"], "app.py");
+        let html = plan["html"].as_str().unwrap();
+        assert!(html.contains("Shipping &lt;quote&gt;") && !html.contains("<form"));
+        let warnings = plan["review"].to_string();
+        for required in [
+            "GET and POST /shipping",
+            "No access provider",
+            "import hug",
+            "from actions import calculate_shipping",
+            "weight",
+            "international",
+            "NotImplementedError",
+        ] {
+            assert!(warnings.contains(required), "{required}: {warnings}");
+        }
+        let diff = plan["diff"].as_str().unwrap();
+        assert!(diff.contains("+++ app.py") && diff.contains("+++ actions.py"));
+        assert!(!project.root.join("app.py").exists());
+        assert!(!project.root.join("actions.py").exists());
+        plan["digest"].as_str().unwrap().into()
+    }
+
+    #[test]
+    fn creation_and_inverse_review_both_modules_in_dependency_order() {
+        let (_dir, project) = empty();
+        let preview = paired(&project, Mode::Preview, None).unwrap();
+        assert!(preview["digest"].is_null());
+        let digest = prepare_pair(&project);
+        let mut altered = page();
+        altered.route = "/public".into();
+        assert!(project
+            .stub(
+                signature("actions.py"),
+                Some(altered),
+                Mode::Save,
+                Some(digest.clone()),
+                true
+            )
+            .is_err());
+        assert!(project
+            .stub(
+                signature("actions.py"),
+                None,
+                Mode::Save,
+                Some(digest.clone()),
+                true
+            )
+            .is_err());
+        assert!(project
+            .stub(
+                signature("actions.py"),
+                Some(page()),
+                Mode::Save,
+                Some(digest.clone()),
+                false
+            )
+            .is_err());
+        let mut saved = paired(&project, Mode::Save, Some(digest)).unwrap();
+        assert_eq!(saved["target"], 1);
+        assert_eq!(saved["function_target"], 0);
+        assert_eq!(saved["body_line"], 6);
+        assert_eq!(project.open_target(1).unwrap()["html"], preview["html"]);
+        assert_eq!(
+            fs::read_to_string(project.root.join("actions.py")).unwrap(),
+            SOURCE
+        );
+        let original = fs::read(project.root.join("app.py")).unwrap();
+        for deleting in [true, false] {
+            let key = saved["reverse"].as_str().unwrap();
+            let review = project.reverse_stub(key, None, false).unwrap();
+            let paths = if deleting {
+                ["app.py", "actions.py"]
+            } else {
+                ["actions.py", "app.py"]
+            };
+            for (file, path) in review["files"].as_array().unwrap().iter().zip(paths) {
+                assert_eq!(file["path"], path);
+                assert!(file["diff"].as_str().unwrap().contains(path));
+            }
+            assert_eq!(review["html"].is_null(), deleting);
+            let digest = review["digest"].as_str().unwrap().to_owned();
+            let next = project.reverse_stub(key, Some(digest), true).unwrap();
+            assert!(project.reverse_stub(key, None, false).is_err());
+            saved = next;
+            assert_eq!(saved["target"].is_null(), deleting);
+            assert_eq!(saved["function_target"].is_null(), deleting);
+            for id in 0..2 {
+                assert_eq!(project.target(id).is_err(), deleting);
+            }
+            for path in paths {
+                assert_ne!(project.root.join(path).exists(), deleting);
+            }
+        }
+        assert_eq!(saved["target"], 1);
+        assert_eq!(saved["function_target"], 0);
+        assert_eq!(fs::read(project.root.join("app.py")).unwrap(), original);
+        assert_eq!(
+            fs::read_to_string(project.root.join("actions.py")).unwrap(),
+            SOURCE
+        );
+    }
+
+    #[test]
+    fn paired_save_and_removal_refuse_either_collision_or_a_new_consumer() {
+        for target in [
+            "actions.py",
+            "app.py",
+            "actions.hug.toml",
+            "app.hug.toml",
+            "links.py",
+            "App.abi3.so",
+            "app.pyi",
+            "hug.so",
+        ] {
+            for undo in [false, true] {
+                let (_dir, project) = empty();
+                let digest = prepare_pair(&project);
+                let undo = undo.then(|| {
+                    let saved = paired(&project, Mode::Save, Some(digest.clone())).unwrap();
+                    let key = saved["reverse"].as_str().unwrap().to_owned();
+                    let review = project.reverse_stub(&key, None, false).unwrap();
+                    (key, review["digest"].as_str().unwrap().to_owned())
+                });
+                let external = b"from app import home\n# hand edit\n";
+                fs::write(project.root.join(target), external).unwrap();
+                let remaining =
+                    ["actions.py", "app.py"].map(|f| fs::read(project.root.join(f)).ok());
+                if let Some((key, id)) = undo {
+                    assert!(
+                        project.reverse_stub(&key, Some(id), true).is_err(),
+                        "{target}"
+                    );
+                } else {
+                    assert!(
+                        paired(&project, Mode::Save, Some(digest)).is_err(),
+                        "{target}"
+                    );
+                }
+                assert_eq!(fs::read(project.root.join(target)).unwrap(), external);
+                assert_eq!(
+                    remaining,
+                    ["actions.py", "app.py"].map(|f| fs::read(project.root.join(f)).ok())
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn paired_plan_rejects_confusing_paths_and_reports_typing_import() {
+        let (_dir, project) = empty();
+        let sig = || {
+            serde_json::from_value(json!({"path":"actions.py","name":"ship","fields":[
+            {"name":"delivery","kind":"str","nullable":false,"initial":{"kind":"required"},"choices":["normal","express"]}
+        ]})).unwrap()
+        };
+        for path in [
+            "../app.py",
+            "HUG.py",
+            "ACTIONS.py",
+            "typing.py",
+            "__init__.py",
+            "sitecustomize.py",
+        ] {
+            let mut draft = page();
+            draft.path = path.into();
+            assert!(
+                project
+                    .stub(sig(), Some(draft), Mode::Review, None, false)
+                    .is_err(),
+                "{path}"
+            );
+        }
+        let plan = project
+            .stub(sig(), Some(page()), Mode::Review, None, false)
+            .unwrap();
+        assert!(plan["review"]
+            .to_string()
+            .contains("from typing import Literal"));
+        assert_eq!(fs::read_dir(&project.root).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn interrupted_pair_requires_review_after_restart_and_preserves_manual_work() {
+        const CHILD: &str = "GUIBUILDER_INTERRUPTED_PAIR_TEST";
+        if let Some(direction) = std::env::var_os(CHILD) {
+            let root = std::env::current_dir().unwrap().canonicalize().unwrap();
+            assert!(root.starts_with(std::env::temp_dir().canonicalize().unwrap()));
+            let (tx, _) = proposal(&root, &signature("actions.py"), Some(&page()), false).unwrap();
+            let tx = if direction == "undo" {
+                tx.commit().unwrap()
+            } else {
+                tx
+            };
+            tx.interrupt_after_first_file();
+        }
+        for direction in ["create", "undo"] {
+            let (dir, project) = empty();
+            let status=std::process::Command::new(std::env::current_exe().unwrap())
+                .current_dir(dir.path()).env(CHILD,direction)
+                .arg("editor::stub_save::tests::interrupted_pair_requires_review_after_restart_and_preserves_manual_work")
+                .status().unwrap();
+            assert_eq!(status.code(), Some(62));
+            let root = &project.root;
+            assert_eq!(fs::read_to_string(root.join("actions.py")).unwrap(), SOURCE);
+            assert!(!root.join("app.py").exists());
+            let restart = Project::discover(root).unwrap();
+            let runner = std::sync::Mutex::new(crate::run::Runner::new(&root.join("unused")));
+            let catalog = restart
+                .handle(crate::editor::Action::Project, &runner)
+                .unwrap();
+            let folders = catalog["recovery"].as_array().unwrap();
+            assert_eq!(folders.len(), 1);
+            let folder = root.join(folders[0].as_str().unwrap());
+            // Inspect only a fixture. Regenerate independently from trusted
+            // choices in another project. Never install a file from the journal.
+            let (_other, clean) = empty();
+            let check = prepare_pair(&clean);
+            paired(&clean, Mode::Save, Some(check)).unwrap();
+            let expected = fs::read(clean.root.join("app.py")).unwrap();
+            let slot = if direction == "undo" {
+                "0.old"
+            } else {
+                "1.new"
+            };
+            assert_eq!(fs::read(folder.join(slot)).unwrap(), expected);
+            let implemented = SOURCE.replace("raise NotImplementedError", "return weight * 1.25");
+            fs::write(root.join("actions.py"), &implemented).unwrap();
+            fs::write(folder.join("review.json"), b"../forged").unwrap();
+            for action in [
+                json!({"op":"run","target":0,"revision":"stale","approval":"none","trust":false}),
+                json!({"op":"save","target":0,"revision":"stale","digest":"none","overrides":{}}),
+            ] {
+                assert_eq!(
+                    restart
+                        .handle(serde_json::from_value(action).unwrap(), &runner)
+                        .unwrap_err(),
+                    crate::transaction::RECOVERY
+                );
+            }
+            let backup = tempfile::tempdir().unwrap();
+            fs::copy(root.join("actions.py"), backup.path().join("actions.py")).unwrap();
+            fs::rename(&folder, backup.path().join(folder.file_name().unwrap())).unwrap();
+            // Simulate a person's decision to keep the implementation and
+            // add only the missing, independently verified page.
+            use std::io::Write;
+            fs::File::create_new(root.join("app.py"))
+                .unwrap()
+                .write_all(&expected)
+                .unwrap();
+            let repaired = Project::discover(root).unwrap();
+            assert_eq!(repaired.open_target(1).unwrap()["page"]["name"], "home");
+            assert_eq!(
+                fs::read_to_string(root.join("actions.py")).unwrap(),
+                implemented
+            );
+            assert!(crate::transaction::pending(root, true).unwrap().is_empty());
+        }
     }
 }
