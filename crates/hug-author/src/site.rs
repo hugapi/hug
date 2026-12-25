@@ -6,7 +6,7 @@ use crate::{
     routes, Proposal, Workspace,
 };
 use hug_render::Site;
-use hug_source::{section_catalog, PageLayout};
+use hug_source::{table_section_catalog, PageLayout};
 use ruff_python_ast::{
     token::TokenKind,
     visitor::{self, Visitor},
@@ -256,7 +256,7 @@ fn read_for_repair(files: &Workspace, path: &str, source: &str) -> Result<Inspec
         return Err(SHAPE.into());
     }
     let claims = routes::inspect(path, source)?;
-    let catalog = section_catalog(Path::new(path), source, files)?;
+    let catalog = table_section_catalog(Path::new(path), source, files)?;
     let pages = catalog.pages;
     let mut guarded = BTreeSet::new();
     let mut missing_link = false;

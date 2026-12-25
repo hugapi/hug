@@ -148,3 +148,27 @@ fn edit_display_call_beside_an_account_bound_reader() {
         }
     }
 }
+
+#[test]
+fn navigation_keeps_account_requirement_for_pages_with_shared_reads() {
+    let added = add(APP, "desk", Some(&actor())).unwrap();
+    let site = hug_render::Site {
+        navigation: vec![("Queue".into(), "/desk".into())],
+        ..Default::default()
+    };
+    let proposal = hug_author::set_site(&added.files, "app.py", Some(&site)).unwrap();
+    assert_eq!(
+        hug_author::inspect_site(&proposal.files, "app.py").unwrap(),
+        Some(site.clone())
+    );
+    let candidates = hug_author::site_routes(&proposal.files, "app.py").unwrap();
+    assert!(candidates.iter().any(|r| r.route == "/desk" && r.guarded));
+    let broken =
+        added.files["app.py"].replace("inventory(title=\"Tools\")", "inventory(title=unknown())");
+    assert!(hug_author::set_site(
+        &Workspace::from([("app.py".into(), broken)]),
+        "app.py",
+        Some(&site)
+    )
+    .is_err());
+}
