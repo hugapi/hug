@@ -76,3 +76,6 @@ pub use reconcile::{reconcile, Impact, ImpactKind, Report};
 
 mod propose;
 pub use propose::{propose, Batch};
+
+mod repair;
+pub use repair::repair_field;
