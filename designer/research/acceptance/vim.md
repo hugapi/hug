@@ -33,7 +33,7 @@ launcher to open it.
    the heading changes. The exercise creates no database or import
    marker.
 
-The page workflow requires a deliberate reopen before redoing a change.
+When the same heading changes on disk, the page workflow requires a deliberate reopen. For unchanged layouts, see [reapplying captions](../../docs/watch.md#keep-a-caption-while-editing-python).
 For a separate shipping form the presentation settings live in TOML.
 The other cases distinguish those operations.
 

@@ -20,6 +20,28 @@ A running application is a separate process. Follow [Run locally](run.md)
 for the distinction between a temporary form and a development server.
 The editor never retries an application action or submission.
 
+## Keep a caption while editing Python
+
+In the [board](layout.md), change **Post board** to **Dispatches** in
+the inspector. While the draft is open, add a comment at the top of
+the module in your Python editor and save there. Choose **Compare**,
+then **Reapply and review**. Inspect the new Python diff. Save retains
+the comment. Escape keeps the draft and lets you undo the reapplied
+changes together.
+
+This option covers wording, submit captions and heading levels on
+editable, unguarded layouts of rows, columns, headings, text, forms and
+tables. The route, layer structure, properties, fields, filter choices
+and rendered preview must still match. Byte positions can move.
+The editor checks the newer revision again before applying the draft.
+A second external edit during comparison requires another comparison.
+
+If a heading changed in both places, a refresh interval changed, or
+the draft moves a layer, keep the draft for reference or discard it
+and reopen. Guarded and shared layouts still require that choice.
+A matching preview cannot establish what the Python code will do.
+Review handler and permission changes separately before running it.
+
 ## Scheduling and correctness
 
 The first scheduled check is 150 ms after setup. A successful external

@@ -3048,6 +3048,85 @@ function merge(base, local, disk, path = "", collisions = []) {
   collisions.push(path);
   return local;
 }
+// Only reuse display edits on an unchanged public projection. The server
+// resolves paths on the new source and requires a fresh reviewed diff.
+function canReapplyPage(current) {
+  if (
+    !model.page ||
+    !current.page ||
+    model.create ||
+    model.actor ||
+    current.actor ||
+    model.readonly ||
+    current.readonly ||
+    model.shared ||
+    current.shared ||
+    model.name !== current.name ||
+    model.settings !== current.settings ||
+    model.page.route !== current.page.route ||
+    model.html !== current.html ||
+    !equal(model.success_inputs, current.success_inputs) ||
+    !equal(model.available_filters, current.available_filters) ||
+    !draft.edits?.length ||
+    !draft.edits.every(({ op }) => ["text", "level", "button"].includes(op))
+  )
+    return false;
+  // Lines and byte offsets may shift when editing a different function.
+  function same(a, b) {
+    return (
+      ["column", "row", "heading", "text", "form", "table"].includes(a.kind) &&
+      a.kind === b.kind &&
+      a.target === b.target &&
+      a.binding === b.binding &&
+      Boolean(a.reference) === Boolean(b.reference) &&
+      equal(a.fields, b.fields) &&
+      Object.keys(a.properties).length === Object.keys(b.properties).length &&
+      Object.entries(a.properties).every(
+        ([key, prop]) =>
+          Object.hasOwn(b.properties, key) &&
+          prop.value === b.properties[key].value,
+      ) &&
+      a.children.length === b.children.length &&
+      a.children.every((child, i) => same(child, b.children[i]))
+    );
+  }
+  return same(model.page.root, current.page.root);
+}
+function reapplyButton(current, overrides) {
+  const previous = draft;
+  const reapply = button(
+    "Reapply and review",
+    async () => {
+      reapply.disabled = true;
+      const selected = selection;
+      try {
+        await send("preview", {
+          target,
+          revision: current.revision,
+          overrides,
+        });
+        if (!modal.open || !reapply.isConnected || draft !== previous) return;
+        apply(current);
+        if (current.page) {
+          editing = true;
+          selection = selected;
+        }
+        edit((next) => {
+          for (const key in next) delete next[key];
+          Object.assign(next, overrides);
+        });
+        close();
+        review();
+      } catch (e) {
+        if (modal.open && reapply.isConnected) failure(e.message);
+      } finally {
+        reapply.disabled = false;
+      }
+    },
+    "primary",
+  );
+  return reapply;
+}
 async function compare() {
   if (targets[target]?.removed) {
     dialog(
@@ -3073,10 +3152,11 @@ async function compare() {
     );
     return;
   }
-  dialog("Compare with disk", el("p", "", "Reading current files…"));
+  const loading = el("p", "", "Reading current files…");
+  dialog("Compare with disk", loading);
   try {
     const current = await api("open", { target });
-    if (!modal.open) return;
+    if (!modal.open || !loading.isConnected) return;
     if (
       model.page ||
       current.page ||
@@ -3085,14 +3165,17 @@ async function compare() {
       current.source_only ||
       model.source_only
     ) {
+      const canReapply = canReapplyPage(current);
       body.replaceChildren(
         el(
           "p",
           "warning",
-          current.source_only ??
-            (model.repair || current.repair
-              ? "Field names changed. Review these drafts before reopening."
-              : "The layout may have moved. Reopen the current file before redoing your changes."),
+          canReapply
+            ? "The visible layout still matches. Python behavior may have changed. Check the source before running the app. Reapply your wording and heading levels to review a new diff."
+            : (current.source_only ??
+                (model.repair || current.repair
+                  ? "Field names changed. Review these drafts before reopening."
+                  : "The layout may have moved. Reopen the current file before redoing your changes.")),
         ),
         el("h3", "", "Current source on disk"),
         el(
@@ -3116,9 +3199,10 @@ async function compare() {
             apply(current);
             close();
           },
-          "primary",
+          canReapply ? "secondary" : "primary",
         ),
       );
+      if (canReapply) buttons.append(reapplyButton(current, draft));
       return;
     }
     const conflicts = [];
@@ -3155,30 +3239,10 @@ async function compare() {
         },
         "secondary",
       ),
-      button(
-        "Reapply and review",
-        async () => {
-          try {
-            await api("preview", {
-              target,
-              revision: current.revision,
-              overrides: merged,
-            });
-            apply(current);
-            edit((next) => {
-              for (const k in next) delete next[k];
-              Object.assign(next, merged);
-            });
-            close();
-            review();
-          } catch (e) {
-            failure(e.message);
-          }
-        },
-        "primary",
-      ),
+      reapplyButton(current, merged),
     );
   } catch (e) {
+    if (!modal.open || !loading.isConnected) return;
     body.replaceChildren();
     failure(e.message + " Fix the source or settings, then compare again.");
     body.append(el("pre", "", JSON.stringify(draft, null, 2)));

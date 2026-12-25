@@ -118,6 +118,40 @@ class Watch(Project):
         p.keyboard.press("Escape")
         expect(self.label).to_have_value("Mass in kilograms")
 
+    def test_canceled_reapply_keeps_the_conflict_and_new_dialog(self):
+        p = self.page
+        self.label.fill("Mass in kilograms")
+        expect(
+            p.frame_locator("#preview")
+            .get_by_text("Mass in kilograms", exact=False)
+            .first
+        ).to_be_visible()
+        self.source.write_bytes(b"# edited elsewhere\n" + TRIPWIRE)
+        self.wake()
+        p.locator("#compare").click()
+        modal = p.get_by_role("dialog")
+        p.evaluate("window.hold = 'preview'")
+        modal.get_by_role("button", name="Reapply and review").click()
+        p.wait_for_function("() => typeof window.resume === 'function'")
+        p.keyboard.press("Escape")
+        p.locator("#project").click()
+        search = modal.get_by_role("searchbox")
+        search.fill("shipping")
+        with p.expect_response(
+            lambda r: (
+                r.url.endswith("/api") and '"preview"' in (r.request.post_data or "")
+            )
+        ) as response:
+            p.evaluate("window.resume()")
+        self.assertTrue(response.value.ok)
+        response.value.finished()
+        p.evaluate("() => new Promise(resolve => requestAnimationFrame(resolve))")
+        expect(search).to_be_focused()
+        expect(search).to_have_value("shipping")
+        p.keyboard.press("Escape")
+        expect(p.locator("#compare")).to_be_visible()
+        expect(self.label).to_have_value("Mass in kilograms")
+
     def test_escape_during_rescan_keeps_later_picker_usable(self):
         p = self.page
         self.label.fill("Mass in kilograms")
