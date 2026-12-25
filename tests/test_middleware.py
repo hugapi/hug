@@ -181,3 +181,35 @@ def test_cors_origin_policy(hug_api, method, origins, credentials, expected_orig
         assert "Origin" in headers["vary"]
     assert headers.get("access-control-allow-origin") == expected_origin
     assert headers.get("access-control-allow-credentials") == expected_credentials
+
+
+def test_cors_extended_routes(hug_api):
+    child = hug.API("cors_extended")
+    hug_api.http.add_middleware(CORSMiddleware(hug_api, max_age=0))
+
+    @hug.get("/", api=child)
+    def root():
+        return "ok"
+
+    @hug.post("/{item}", api=child)
+    def create(item):
+        return item
+
+    hug_api.http.extend(child.http, route="/extended", base_url="/api")
+    for path, method in (("/api/extended/", "GET"), ("/api/extended/new", "POST")):
+        response = hug.test.options(hug_api, path)
+        assert set(response.headers_dict["allow"].split(", ")) == {method, "OPTIONS"}
+        assert response.headers_dict["access-control-max-age"] == "0"
+
+
+def test_cors_sink_and_missing_route(hug_api):
+    hug_api.http.add_middleware(CORSMiddleware(hug_api))
+
+    @hug.sink("/sink", api=hug_api)
+    def sink(path):
+        return path
+
+    for path in ("/sink/item", "/missing"):
+        response = hug.test.options(hug_api, path)
+        assert response.headers_dict["allow"] == "OPTIONS"
+    assert response.status.startswith("404")

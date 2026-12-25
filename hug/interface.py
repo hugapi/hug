@@ -923,20 +923,14 @@ class HTTP(Interface):
             self.cleanup_parameters(input_parameters, exception=exception)
             self.api.delete_context(context, exception=exception)
             handler = None
-            exception_type = type(exception)
-            if exception_type in exception_types:
-                handler = self.api.http.exception_handlers(api_version)[exception_type][0]
-            else:
-                for match_exception_type, exception_handlers in tuple(
-                    self.api.http.exception_handlers(api_version).items()
-                )[::-1]:
-                    if isinstance(exception, match_exception_type):
-                        for potential_handler in exception_handlers:
-                            if hasattr(potential_handler, "exclude") and isinstance(exception, potential_handler.exclude):
-                                continue
-
-                            handler = potential_handler
-                            break
+            handlers = self.api.http.exception_handlers(api_version)
+            for exception_type in type(exception).__mro__:
+                for candidate in handlers.get(exception_type, ()):
+                    if not isinstance(exception, getattr(candidate, "exclude", ())):
+                        handler = candidate
+                        break
+                if handler is not None:
+                    break
 
             if not handler:
                 raise exception

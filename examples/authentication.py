@@ -60,8 +60,8 @@ def basic_auth_api_call(user: hug.directives.user):
 def token_verify(token):
     secret_key = "super-secret-key-please-change"
     try:
-        return jwt.decode(token, secret_key, algorithm="HS256")
-    except jwt.DecodeError:
+        return jwt.decode(token, secret_key, algorithms=["HS256"])
+    except jwt.InvalidTokenError:
         return False
 
 

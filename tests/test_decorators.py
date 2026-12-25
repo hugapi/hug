@@ -46,7 +46,7 @@ __hug__ = __hug__  # noqa
 __hug_wsgi__ = __hug_wsgi__  # noqa
 
 
-MARSHMALLOW_MAJOR_VERSION = marshmallow.__version_info__[0]
+MARSHMALLOW_MAJOR_VERSION = hug.types.MARSHMALLOW_MAJOR_VERSION
 
 
 def test_basic_call():

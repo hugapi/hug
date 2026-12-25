@@ -98,6 +98,22 @@ hug provides a large catalog of built-in output formats, which can be used to bu
  - `hug.output_format.suffix(handlers={suffix: output_format}, default=None)`: Dynamically changes the output format based on a suffix at the end of the requested path.
  - `hug.output_format.prefix(handlers={suffix: output_format}, default=None)`: Dynamically changes the output format based on a prefix at the beginning of the requested path.
 
+Choosing a download filename
+===================
+
+Use the response object to set the filename a browser suggests when saving a file.
+The path returned by the handler identifies the file on the server.
+
+```python
+import hug
+
+
+@hug.get("/report", output=hug.output_format.file)
+def report(response):
+    response.set_header("Content-Disposition", 'attachment; filename="sales.xlsx"')
+    return "reports/latest.xlsx"
+```
+
 Creating a custom output format
 ===================
 

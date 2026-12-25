@@ -11,6 +11,20 @@ Ideally, within a virtual environment.
 
 Changelog
 =========
+### 2.6.3 - December 24, 2026
+- Restore compatibility with NumPy 2 and Marshmallow 3. Remove runtime imports of
+  distutils and install legacy-cgi on Python 3.13 and newer for hug and Falcon 2.
+- Fix CORS preflight handling for extended routes, sinks and missing URLs. Preserve
+  the origin and credential restrictions introduced in 2.6.2.
+- Select the most specific eligible exception handler, including plain functions
+  registered through the HTTP API.
+- Show concise subcommand help, preserve ports in generated documentation examples,
+  and honor HUG_USE_UJSON=0.
+- Refresh examples, development dependencies, and API and routing test coverage.
+
+Thanks to the contributors to #876, #909, #913, #921, #925, #926, #927, #930,
+and #932, and to everyone who reported issues and proposed fixes.
+
 ### 2.6.2 - December 24, 2026
 - Fixed credentialed cross-origin access in `CORSMiddleware`. The default now allows no
   cross-origin reads. Set `allow_origins=["https://app.example"]` for a trusted client.
@@ -21,6 +35,7 @@ Changelog
 Thanks to Nuryudi BREAKDOWN (bakayaroww) for reporting both security issues.
 
 ### 2.6.1 - February 6, 2020
+- Added Python 3.8 to the test matrix.
 - Fixed issue #834: Bug in some cases when introspecting local documentation.
 
 ### 2.6.0 - August 29, 2019

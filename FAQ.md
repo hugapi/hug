@@ -71,19 +71,27 @@ For more information, check out the ROUTING.md file within the `hug/documentatio
 Q: *How can I enable CORS*
 
 A: There are many solutions depending on the specifics of your application.
-For most applications, you can use the included cors middleware:
+By default, the CORS middleware allows no cross-origin reads. List trusted origins
+explicitly to allow credentialed requests. For public responses, use
+`allow_origins=["*"]`, which omits credential permission.
 
 ```
 import hug
 
 api = hug.API(__name__)
-api.http.add_middleware(hug.middleware.CORSMiddleware(api, max_age=10))
+api.http.add_middleware(
+    hug.middleware.CORSMiddleware(api, allow_origins=["https://app.example"], max_age=10)
+)
 
 
 @hug.get("/demo")
 def get_demo():
     return {"result": "Hello World"}
 ```
-For cases that are more complex then the middleware handles
+
+The middleware sets response headers after routing. A browser can send an
+`OPTIONS` preflight before the actual request. Register operations that change
+data for a specific method such as `@hug.post` and keep any explicit `OPTIONS`
+handler free of side effects.
 
 [This comment](https://github.com/hugapi/hug/issues/114#issuecomment-342493165) (and the discussion around it) give a good starting off point.

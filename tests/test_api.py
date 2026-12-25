@@ -129,3 +129,27 @@ def test_cli_interface_api_without_exit_codes():
 
     api.cli(args=[None, "true"])
     api.cli(args=[None, "false"])
+
+
+def test_nested_cli_help(hug_api):
+    assert "Available Commands" in str(hug_api.cli)
+    child = hug.API("nested_help", doc="Manage users")
+    hug_api.cli.extend(child.cli, sub_command="users")
+    help_text = str(hug_api.cli)
+    assert "Manage users" in help_text
+    assert help_text.count("Available Commands") == 1
+
+
+@pytest.mark.parametrize("headers, prefix", [
+    ({"Host": "example.org:8000"}, "http://example.org:8000"),
+    ({"X-Forwarded-Host": "proxy.example:8443", "X-Forwarded-Proto": "https"},
+     "https://proxy.example:8443"),
+])
+def test_documentation_port(hug_api, headers, prefix):
+    @hug.get("/hello", api=hug_api, examples="name=hug")
+    def hello(name):
+        return name
+
+    response = hug.test.get(hug_api, "/", headers=headers, query_string="other=value")
+    examples = response.data["documentation"]["handlers"]["/hello"]["GET"]["examples"]
+    assert examples == [prefix + "/hello?name=hug"]

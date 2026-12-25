@@ -24,9 +24,20 @@ from __future__ import absolute_import
 import asyncio
 import sys
 from collections import OrderedDict, namedtuple
+from functools import partial
+from itertools import chain
+from types import ModuleType
+from wsgiref.simple_server import make_server
 
-# Own implementation of distutils.util.strtobool
-# See PEP632 for more info.
+import falcon
+from falcon import HTTP_METHODS
+
+import hug.defaults
+import hug.output_format
+from hug import introspect
+from hug._version import current
+
+
 def strtobool(val) -> bool:
     """Convert a string representation of truth to True or False.
 
@@ -42,18 +53,6 @@ def strtobool(val) -> bool:
     else:
         raise ValueError("invalid truth value %r" % (val,))
 
-from functools import partial
-from itertools import chain
-from types import ModuleType
-from wsgiref.simple_server import make_server
-
-import falcon
-from falcon import HTTP_METHODS
-
-import hug.defaults
-import hug.output_format
-from hug import introspect
-from hug._version import current
 
 INTRO = """
 /#######################################################################\\
@@ -336,9 +335,12 @@ class HTTPInterfaceAPI(InterfaceAPI):
         base_url = self.base_url if base_url is None else base_url
 
         def handle_404(request, response, *args, **kwargs):
-            url_prefix = request.forwarded_uri[:-1]
-            if request.path and request.path != "/":
-                url_prefix = request.forwarded_uri.split(request.path)[0]
+            # Falcon 2 strips the port from forwarded_host on direct requests.
+            url_prefix = request.prefix
+            if any(request.get_header(name) for name in (
+                "Forwarded", "X-Forwarded-Host", "X-Forwarded-Proto"
+            )):
+                url_prefix = request.forwarded_prefix
 
             to_return = OrderedDict()
             to_return["404"] = (
@@ -487,10 +489,10 @@ class CLIInterfaceAPI(InterfaceAPI):
 
     def __str__(self):
         output = "{0}\n\nAvailable Commands:\n\n".format(self.api.doc or self.api.name)
-        max_length = max((len(command_name) for command_name in self.commands))
+        max_length = max(map(len, self.commands), default=0)
         for command_name, command in self.commands.items():
             command_string = " - {}{}".format(
-                command_name.ljust(max_length+3), str(command).split('\n')[0] if str(command) else ""
+                command_name.ljust(max_length + 3), str(command).partition("\n")[0]
             )
             output += command_string[:77] + "..." if len(command_string) > 80 else command_string
             output += "\n"

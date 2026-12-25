@@ -164,19 +164,28 @@ class CORSMiddleware(object):
         self.allow_credentials = allow_credentials
         self.max_age = max_age
 
-    def match_route(self, reqpath):
-        """Match a request with parameter to it's corresponding route"""
-        route_dicts = [routes for _, routes in self.api.http.routes.items()][0]
-        routes = [route for route, _ in route_dicts.items()]
-        if reqpath not in routes:
-            for route in routes:  # replace params in route with regex
-                reqpath = re.sub(r"^(/v\d*/?)", "/", reqpath)
-                base_url = getattr(self.api.http, "base_url", "")
-                reqpath = reqpath.replace(base_url, "", 1) if base_url else reqpath
-                if re.match(re.sub(r"/{[^{}]+}", ".+", route) + "$", reqpath, re.DOTALL):
-                    return route
+    def _match_methods(self, reqpath):
+        """Resolve preflights even when Falcon has no resource for a versioned URL."""
+        path = reqpath.rstrip("/") or "/"
+        for base, routes in self.api.http.routes.items():
+            if base and path != base and not path.startswith(base + "/"):
+                continue
+            relative = path[len(base):] or "/"
+            unversioned = re.sub(r"^/v[0-9]+(?=/|$)", "", relative) or "/"
+            for candidate in (relative, unversioned) if relative != unversioned else (relative,):
+                for route in sorted(routes, key=lambda key: "{" in key):
+                    template = route.rstrip("/") or "/"
+                    parts = re.split(r"({[^{}]+})", template)
+                    pattern = "".join(
+                        "[^/]+" if i % 2 else re.escape(part) for i, part in enumerate(parts)
+                    )
+                    if re.fullmatch(pattern, candidate):
+                        return route, routes[route]
+        return None, {}
 
-        return reqpath
+    def match_route(self, reqpath):
+        """Return the registered route template matching the request path."""
+        return self._match_methods(reqpath)[0]
 
     def process_response(self, request, response, resource, req_succeeded):
         """Add CORS headers to the response"""
@@ -191,11 +200,12 @@ class CORSMiddleware(object):
                 response.set_header("Access-Control-Allow-Credentials", "true")
 
         if request.method == "OPTIONS":  # check if we are handling a preflight request
-            allowed_methods = set(
-                method
-                for _, routes in self.api.http.routes.items()
-                for method, _ in routes[self.match_route(request.path)].items()
-            )
+            if resource is not None and hasattr(resource, "_fields"):
+                allowed_methods = {
+                    name[3:].upper() for name in resource._fields if name.startswith("on_")
+                }
+            else:
+                allowed_methods = set(self._match_methods(request.path)[1])
             allowed_methods.add("OPTIONS")
 
             # return allowed methods
@@ -207,5 +217,5 @@ class CORSMiddleware(object):
             response.set_header("Access-Control-Allow-Headers", requested_headers or "")
 
             # return valid caching time
-            if self.max_age:
-                response.set_header("Access-Control-Max-Age", self.max_age)
+            if self.max_age is not None:
+                response.set_header("Access-Control-Max-Age", str(self.max_age))
