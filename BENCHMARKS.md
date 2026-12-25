@@ -295,3 +295,14 @@ per worker, with and without a growing application history. Both returned
 to 12 file descriptors on every drain. A single pair cannot establish a
 long-term bound. [Local profiling](benchmarks/profile.md) includes a
 24-block comparison with optional export and separate CPU sets.
+
+## Existing applications and editor feedback
+
+The [SQLite board experiment](benchmarks/board.md) includes the corrected
+TCP launch and raw samples for five pairs at 200 reads per second.
+Discard the earlier inherited-descriptor comparison. This workload reads
+twenty posts at a time. It does not measure writes or saturated capacity.
+
+The [editor exercise](benchmarks/editor.md) measures stale, syntactically
+broken and repaired unsaved buffers. It verifies hover, completion and
+navigation on the same inputs. These timings exclude editor UI work.

@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at c4e2656](https://github.com/hugapi/HOPE/tree/c4e2656c4eead57498eeb45c6279a0d5a858b627/all).
+Source of truth for the specifications is [HOPE at 087fbe4](https://github.com/hugapi/HOPE/tree/087fbe4c9665e737840cbda24aefd98b1ce7b3f0/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 All gates are open. No deferrals have been approved.
