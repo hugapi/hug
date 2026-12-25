@@ -1,6 +1,6 @@
 //! One explicitly selected literal page. All offsets come from Hug's source
 //! inspection of the current draft, never from an editor or browser.
-use hug_source::{pages_in_workspace, ByteSpan, LayoutNode, PageLayout};
+use hug_source::{ByteSpan, LayoutNode, PageLayout, Section};
 use serde::Deserialize;
 use std::{collections::BTreeMap, ops::Range, path::Path};
 
@@ -52,7 +52,7 @@ pub enum Edit {
 /// No file access, project import, handler evaluation or source regeneration.
 #[cfg(test)]
 fn apply(path: &Path, original: &str, page: &str, edits: &[Edit]) -> Result<String, String> {
-    apply_in(&BTreeMap::new(), path, original, page, edits, None).map(|(source, _)| source)
+    apply_in(&BTreeMap::new(), path, original, page, edits, None).map(|(source, _, _)| source)
 }
 
 pub fn apply_in(
@@ -62,22 +62,25 @@ pub fn apply_in(
     page: &str,
     edits: &[Edit],
     actor: Option<&hug_author::Target>,
-) -> Result<(String, PageLayout), String> {
+) -> Result<(String, PageLayout, Vec<Section>), String> {
     // Bound repeated reparsing and growth from repeated duplicate operations.
     if edits.len() > 128 {
         return Err("Review and save a smaller set of page changes.".into());
     }
     let mut source = original.to_owned();
-    let (mut layout, mut evidence) = inspect_in(files, path, &source, page, actor)?;
+    let (mut layout, mut evidence, mut sections) = inspect_in(files, path, &source, page, actor)?;
+    let shared = sections
+        .iter()
+        .any(|s| s.uses.iter().any(|u| u.page == page));
     for edit in edits {
-        if actor.is_some()
+        if (actor.is_some() || shared)
             && !matches!(
                 edit,
                 Edit::Text { .. } | Edit::Level { .. } | Edit::Button { .. }
             )
         {
             return Err(
-                "On a guarded page, edit only text, heading levels and button captions.".into(),
+                "On pages with guards or shared sections, edit only local text, heading levels and button captions.".into(),
             );
         }
         let (span, replacement) = change(&source, &layout.root, edit)?;
@@ -89,7 +92,7 @@ pub fn apply_in(
             guard.translate(path, &span, replacement.len())?;
         }
         source.replace_range(span, &replacement);
-        let (next, verified) = inspect_in(files, path, &source, page, actor)?;
+        let (next, verified, updated) = inspect_in(files, path, &source, page, actor)?;
         if evidence != verified {
             return Err(BEHAVIOR.into());
         }
@@ -97,8 +100,9 @@ pub fn apply_in(
             return Err(BEHAVIOR.into());
         }
         layout = next;
+        sections = updated;
     }
-    Ok((source, layout))
+    Ok((source, layout, sections))
 }
 
 // Re-parsing must prove the same local provider reference and definitions,
@@ -143,7 +147,7 @@ impl Evidence {
 /// Return the exact layout accepted by the editor, or a read-only reason.
 #[cfg(test)]
 fn inspect(path: &Path, source: &str, page: &str) -> Result<PageLayout, String> {
-    inspect_in(&BTreeMap::new(), path, source, page, None).map(|(layout, _)| layout)
+    inspect_in(&BTreeMap::new(), path, source, page, None).map(|(layout, _, _)| layout)
 }
 fn inspect_in(
     files: &BTreeMap<String, String>,
@@ -151,15 +155,19 @@ fn inspect_in(
     source: &str,
     page: &str,
     actor: Option<&hug_author::Target>,
-) -> Result<(PageLayout, Option<Evidence>), String> {
-    let mut pages = pages_in_workspace(path, source, files).map_err(|_| {
+) -> Result<(PageLayout, Option<Evidence>, Vec<Section>), String> {
+    // A single parse owns all offsets in this revision. Never resolve a helper
+    // by name from another version after a preceding literal changed length.
+    let hug_source::SectionCatalog {
+        mut pages,
+        guarded,
+        sections,
+    } = hug_source::section_catalog(path, source, files).map_err(|_| {
         "Check Python syntax, public names and source encoding before editing this page."
     })?;
     let index = pages.iter().position(|p| p.name == page).ok_or(UNKNOWN)?;
     if let Some(target) = actor {
-        let mut matches = hug_source::pages_with_actor_in_workspace(path, source, files)?
-            .into_iter()
-            .filter(|p| p.layout.name == page);
+        let mut matches = guarded.into_iter().filter(|p| p.layout.name == page);
         let guarded = matches.next().ok_or(OPAQUE)?;
         let provider = guarded.actor;
         if matches.next().is_some() || target.name != provider.name || target.path != provider.path
@@ -175,10 +183,11 @@ fn inspect_in(
                 definition: provider.definition,
                 controls: guarded.controls,
             }),
+            sections,
         ));
     }
     editable(&pages, index, source)?;
-    Ok((pages.swap_remove(index), None))
+    Ok((pages.swap_remove(index), None, sections))
 }
 
 pub(super) fn editable(pages: &[PageLayout], index: usize, source: &str) -> Result<(), String> {
@@ -206,7 +215,7 @@ pub(super) fn display_eligible(
     while let Some(node) = pending.pop() {
         if !matches!(
             node.kind.as_str(),
-            "row" | "column" | "heading" | "text" | "form" | "table"
+            "row" | "column" | "heading" | "text" | "form" | "table" | "section"
         ) {
             return Err(OPAQUE.into());
         }
@@ -243,7 +252,9 @@ fn protected(root: &LayoutNode) -> Vec<Identity<'_>> {
     let mut result = Vec::new();
     let mut pending = vec![root];
     while let Some(node) = pending.pop() {
-        if matches!(node.kind.as_str(), "form" | "table") || node.properties.contains_key("key") {
+        if matches!(node.kind.as_str(), "form" | "table" | "section")
+            || node.properties.contains_key("key")
+        {
             result.push(Identity {
                 kind: &node.kind,
                 binding: node.binding.as_deref(),
@@ -555,7 +566,7 @@ def save(text: str, *, _actor: str):
             Some(&actor)
         )
         .is_err());
-        let (candidate, _) = apply(
+        let (candidate, _, _) = apply(
             vec![
                 change(),
                 Edit::Text {

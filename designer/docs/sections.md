@@ -65,6 +65,20 @@ layer, with the definition's filename and line in Properties. Follow the
    `/` and `/classes`. Each starts with its own title. To offer a menu,
    [choose links explicitly](site.md).
 
+## Change just the home page
+
+Select **Coastal print studio**, choose **Edit display text** and enter
+**Oregon coast print studio**. Check that the hours still appear below
+the local heading. Use **Review changes** and confirm the only changed
+line belongs to `home`. Saving leaves the helper and the class page alone.
+
+On pages with shared sections, this local mode edits headings, levels,
+text and button captions. Save or undo your draft before changing a
+shared definition. The editor checks the helper calls again after every
+change, including when the bytes before a call shift. On guarded pages
+it checks the identity provider and controls again before saving. If a
+provider changes on disk, reopen the page and review access again.
+
 ## What can be shared
 
 Use a public function in the same module with no arguments, annotations

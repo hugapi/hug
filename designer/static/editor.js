@@ -306,6 +306,7 @@ function move(key, index) {
     }
     if (
       model.actor ||
+      model.shared ||
       !entry?.movable ||
       index < 0 ||
       index === entry.index ||
@@ -380,7 +381,8 @@ function outline() {
         entry.parent &&
         tree.get(entry.parent).node.children.length > 1) ||
       (editing &&
-        ((!model.actor && entry?.movable) || (model.create && entry?.parent)))
+        ((!model.actor && !model.shared && entry?.movable) ||
+          (model.create && entry?.parent)))
     ) {
       b.draggable = true;
       b.append(icon("grip", 14));
@@ -395,7 +397,9 @@ function outline() {
     }
     if (
       field(key) ||
-      (editing && (!model.actor || model.create) && entry?.parent) ||
+      (editing &&
+        ((!model.actor && !model.shared) || model.create) &&
+        entry?.parent) ||
       (model.create && entry) ||
       saved
     ) {
@@ -682,6 +686,7 @@ function inspector() {
       tree,
       selection,
       editing,
+      pending: dirty(),
       enable: () => {
         editing = true;
         outline();

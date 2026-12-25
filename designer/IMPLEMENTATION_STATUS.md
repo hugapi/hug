@@ -228,3 +228,31 @@ showed both choices, preserved them on returning from review and
 restored the exact LF and CRLF page files on undo. The Python rename
 stayed in place. Chromium axe checks found no violations in the choice
 dialog and in desktop and 320 CSS pixel review dialogs.
+
+## Local display changes beside shared content
+
+The [section exercise](docs/sections.md) now includes editing a local
+heading while keeping the notice on both pages. The guarded API case
+verifies unchanged controls, denies edits inside the shared call and
+rejects a save after a provider change. The [text exercise](docs/text.md)
+uses a custom heading, browser title and guidance. The shipping check
+submits the saved form with JavaScript disabled and checks that markup
+in the guidance stays plain text. The CSV preview now shows the declared
+tab choice without changing the menu.
+
+On Linux x86-64 with CPython 3.12.16 and Hug `7e9ca7d8`, 105 Rust tests
+and 166 installed checks passed. The initial installed run was interrupted
+by a host restart. The numbers refer to the fresh run after rebuilding
+the Hug wheel. The shared and local heading workflow and shipping title
+passed in Chromium, Firefox and WebKit. The local heading, shared selection
+and diff in Chromium had no automated axe findings.
+
+The hosted run for `25ac88ae` passed Linux and macOS. Windows passed the
+native tests and installed both wheels before a Python subprocess rejected
+a path object in its environment. The direct installer suite passed five
+checks locally after the fix. Repeat on Windows before claiming support.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| Hug | `bfc8e90cfcabdaedfade5b50f4103127acfb9288e2a2ec190633c2d6da900462` |
+| GuiBuilder | `501ccf51fa17522d7720369c1fec01968c1ffae2df3903989fb0563942c74e7b` |

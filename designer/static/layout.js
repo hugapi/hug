@@ -48,6 +48,7 @@ export function inspectPage({
   tree,
   selection,
   editing,
+  pending,
   insert,
   relocate,
   changeKey,
@@ -110,7 +111,15 @@ export function inspectPage({
     );
     if (definition) {
       info.append(row("Definition", model.settings + ":" + definition.line));
-      if (!definition.partial && !model.site_repair)
+      if (pending)
+        info.append(
+          el(
+            "p",
+            "note",
+            "Save or undo local edits before changing shared text.",
+          ),
+        );
+      else if (!definition.partial && !model.site_repair)
         info.append(
           button(
             "Edit shared text",
@@ -136,6 +145,7 @@ export function inspectPage({
         const title = use.page + " · " + key;
         if (use.page === model.name && key === selection)
           uses.append(row("Here", title));
+        else if (pending) uses.append(row("Also used in", title));
         else
           uses.append(
             button(
@@ -157,10 +167,11 @@ export function inspectPage({
   }
   if (model.site_error) info.append(el("p", "note", model.site_error));
   if (model.readonly) {
-    info.append(el("p", "warning", model.readonly));
-    if (model.edit_display && !editing)
+    if (kind !== "section" || !model.shared)
+      info.append(el("p", model.shared ? "note" : "warning", model.readonly));
+    if (model.edit_display && !editing && kind !== "section")
       info.append(button("Edit display text", enable, "primary", "code"));
-    else if (editing)
+    else if (editing && kind !== "section")
       info.append(
         el(
           "p",
@@ -301,7 +312,7 @@ export function inspectPage({
     if (kind === "heading")
       info.append(row("Level", get(node, "level") ?? "1"));
   }
-  if (editing && !model.actor && (container(node) || parent)) {
+  if (editing && !model.actor && !model.shared && (container(node) || parent)) {
     const group = container(node) ? selection : parent;
     const total = tree.get(group).node.children.length;
     const insert = block();
@@ -333,7 +344,7 @@ export function inspectPage({
       actions,
     );
   }
-  if (editing && !model.actor && movable(node)) {
+  if (editing && !model.actor && !model.shared && movable(node)) {
     const layout = block();
     layout.append(el("h3", "", "Arrange"));
     if (parent) {

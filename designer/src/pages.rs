@@ -297,6 +297,12 @@ fn include_site(
     }
     if shared {
         result["shared"] = json!(true);
+        if result.get("actor").is_none() {
+            result["edit_display"] = json!(result["readonly"].is_null());
+        }
+        if result.get("site_error").is_some() {
+            result["edit_display"] = json!(false);
+        }
         result["readonly"] = json!(
             "This layout uses shared content. Select a shared section to inspect where it appears."
         );
@@ -342,12 +348,19 @@ pub fn change(
     if actor.is_some() && sources.dependencies.len() != 2 * sources.files.len() {
         return Err("Check the encoding of each imported module before editing this page.".into());
     }
-    let (candidate, layout) =
+    let (candidate, layout, sections) =
         layout::apply_in(&sources.files, module, &original, name, edits, actor)?;
     let mut files = sources.files;
     let file = module.to_str().ok_or("Use a UTF-8 module name.")?;
     files.insert(file.to_owned(), candidate.clone());
     let html = match crate::editor::existing_site(&files, file) {
+        Ok(style)
+            if sections
+                .iter()
+                .any(|s| s.uses.iter().any(|u| u.page == name)) =>
+        {
+            preview::page_with_sections(&layout, &style.unwrap_or_default(), &sections)?
+        }
         Ok(Some(site)) => preview::page_with_site(&layout, &site)?,
         Ok(None) => preview::page(&layout),
         Err(_) => {

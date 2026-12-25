@@ -1362,6 +1362,29 @@ def classes():
         self.approve("Undo page change")
         self.assertEqual(self.source.read_bytes(), inserted)
         expect(use).to_contain_text("Saturday, 10 am")
+        frame.locator("h1").click()
+        p.get_by_role("button", name="Edit display text").click()
+        expect(p.locator("#tree [draggable=true]")).to_have_count(0)
+        expect(p.get_by_label("Insert position")).to_have_count(0)
+        edit = p.locator("#prop-text")
+        edit.fill("Oregon coast print studio")
+        expect(frame.locator("h1")).to_have_text("Oregon coast print studio")
+        expect(use).to_contain_text("Saturday, 10 am")
+        use.get_by_text("Visit the studio").click()
+        expect(p.get_by_role("button", name="Edit shared text")).to_have_count(0)
+        expect(p.locator("#properties")).to_contain_text("Save or undo local edits")
+        self.review()
+        expect(dialog.locator("pre")).to_contain_text("Oregon coast print studio")
+        expect(dialog.locator("pre")).not_to_contain_text("Saturday")
+        self.assertEqual(self.source.read_bytes(), inserted)
+        self.save()
+        self.assertEqual(
+            self.source.read_bytes(),
+            inserted.replace(b"Coastal print studio", b"Oregon coast print studio"),
+        )
+        expect(use).to_contain_text("Saturday, 10 am")
+        use.get_by_text("Visit the studio").click()
+        expect(p.get_by_role("button", name="Edit shared text")).to_be_visible()
 
     def test_replace_missing_navigation_preserves_label_and_theme(self):
         source = b"""import hug

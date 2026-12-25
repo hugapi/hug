@@ -435,6 +435,59 @@ def home():
             api(url, "layout", mode="save", digest=review["digest"], **text)
             self.check(moved.replace(b"Our website", b"Our new website"))
 
+    def test_guarded_local_edit_preserves_shared_content_and_rechecks_authority(self):
+        self.app.write_bytes(WITH_SECTION)
+        with self.editor() as url:
+            page, studio = self.select(url, "studio")
+            self.assertTrue(page["edit_display"])
+            self.assertTrue(page["shared"])
+            draft = dict(
+                studio,
+                actor=PROVIDER,
+                edits=[{"op": "text", "path": [0], "value": "Proofs · winter show"}],
+            )
+            for edit in [
+                {"op": "text", "path": [2], "value": "Replace call"},
+                {"op": "text", "path": [2, 1], "value": "Change definition"},
+                {"op": "move", "path": [0], "to": 2},
+                {"op": "duplicate", "path": [0]},
+                {"op": "remove", "path": [2]},
+            ]:
+                api(
+                    url,
+                    "layout",
+                    mode="review",
+                    status=409,
+                    **dict(draft, edits=[edit]),
+                )
+            api(url, "layout", mode="review", status=409, **dict(draft, actor=None))
+            preview = api(url, "layout", mode="preview", **draft)
+            review = api(url, "layout", mode="review", **draft)
+            self.assertEqual(preview["html"], review["html"])
+            self.assertIn(OLD, review["html"])
+            self.assertIn("Proofs · winter show", review["html"])
+            self.assertNotIn("colophon", review["diff"])
+            self.check(WITH_SECTION)
+            self.auth.write_bytes(AUTH + b"# changed\n")
+            api(
+                url, "layout", mode="save", digest=review["digest"], status=409, **draft
+            )
+            self.check(WITH_SECTION, AUTH + b"# changed\n")
+            self.auth.write_bytes(AUTH)
+            page, studio = self.select(url, "studio")
+            draft.update(studio)
+            reviewed = api(url, "layout", mode="review", **draft)
+            api(url, "layout", mode="save", digest=reviewed["digest"], **draft)
+            self.check(
+                WITH_SECTION.replace(
+                    b"Review your proofs", "Proofs · winter show".encode()
+                )
+            )
+            fresh, _ = self.select(url, "studio")
+            self.assertEqual(fresh["actor"], page["actor"])
+            self.assertEqual(fresh["controls"], page["controls"])
+            self.assertIn(OLD, fresh["html"])
+
     def test_one_caption_on_two_public_prints_and_a_guarded_studio(self):
         self.app.write_bytes(STYLED)
         with self.editor() as url:

@@ -9,7 +9,7 @@ through the [Hug integration agreement](INTEGRATION.md).
 | Owner | Deliverable | Evidence to collect |
 | --- | --- | --- |
 | Hug authoring | Provider-aware editing, signature checks, reusable components and semantic styling | Denial on identity change, stale actions, unsupported bodies and component preservation |
-| Editor | Edit local siblings of shared sections and review grouped function creation | Verified keys, independent refreshes and focus, no handler activity or inferred access |
+| Editor | Author a custom component with per-use properties and review keyboard navigation | Verified keys, independent refreshes and focus, no handler activity or inferred access |
 | Storage | Extend verified inverses across multiple modules and source edits | Concurrent writers, changed source and companion, link substitution, interrupted install and recovery |
 | Workflow | Exercise editor jumps and live synchronization with more complex changes | Trusted editor setup, failed starts, stale signatures, multi-window reconciliation |
 | Acceptance | Build and maintain applications through the editor and compare with code | Traceable tasks, private fields, invalid data, onboarding, rollback and independent use |
