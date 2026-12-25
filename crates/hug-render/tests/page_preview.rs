@@ -44,7 +44,9 @@ fn real_board_uses_only_public_labels_and_child_indices() {
     assert_eq!(html.matches("data-hug-node=").count(), 4);
     let (form, table) = html.split_once(r#"data-hug-node="0.2""#).unwrap();
     assert!(form.contains(r#"data-hug-node="0.1""#));
-    assert!(form.contains("<h2>Create Post</h2>"));
+    assert!(form.contains("Form · Create Post</p>"));
+    assert!(form.contains(r#"<span class="submit-caption">Create Post</span>"#));
+    assert!(!form.contains("<h2>"));
     assert!(form.contains("<li>Email</li><li>Text</li>"));
     assert!(table.contains("<h2>Recent Posts</h2>"));
     assert!(table.contains("<li>Created</li><li>Text</li>"));
@@ -77,7 +79,9 @@ def home():
     assert!(html.contains(r#"<p data-hug-node="0.1.0">&lt;/p&gt;&lt;script&gt;"#));
     assert!(html.contains(r#"data-hug-node="0.1.1"><strong>Read-only section"#));
     assert!(html.contains(r#"<h2 data-hug-node="0.2">Mail</h2>"#));
-    assert!(html.contains("Send &lt;now&gt;"));
+    assert!(html.contains("Form · Send</p>"));
+    assert!(!html.contains("<h2>Send"));
+    assert!(html.contains(r#"</ul><span class="submit-caption">Send &lt;now&gt;</span>"#));
     assert!(html.contains("<li>Message</li>"));
     for value in ["secret", "private default", "_token", "/never-link"] {
         assert!(!html.contains(value));
