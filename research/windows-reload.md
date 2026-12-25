@@ -21,6 +21,11 @@ import-time writes. The grant governs permission to serve requests.
 - All 18 tests passed on Linux x86-64 with CPython 3.12 and a local
   protocol 17 debug build. Linux uses the existing Unix socket handoff.
 
+- [Windows CPython 3.12 on a616f64d](https://github.com/hugapi/hug/actions/runs/51830813965/job/160238978564)
+  passed all 16 applicable reload tests. The two symlink cases skipped.
+  The installed run completed 662 tests including 110 skips. This was
+  a hosted headless runner. The test log did not supply a wheel digest.
+
 ## Windows runner check
 
 The [wheel job](../.github/workflows/hug3.yml) runs the full suite on
