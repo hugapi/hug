@@ -79,54 +79,95 @@ impl<'a> Checks<'a> {
         });
     }
 
-    fn routes(&mut self, function: &'a StmtFunctionDef) {
-        for decorator in &function.decorator_list {
-            let Expr::Call(call) = &decorator.expression else {
-                continue;
-            };
-            let methods: &[&'static str] = match member(call) {
-                Some("get" | "stream") => &["GET"],
-                Some("post") => &["POST"],
-                Some("put") => &["PUT"],
-                Some("delete") => &["DELETE"],
-                Some("patch") => &["PATCH"],
-                Some("ui") => &["GET", "POST"],
-                _ => continue,
-            };
-            if let Some(include) = call.arguments.find_keyword("include") {
-                self.selection(&include.value);
-            }
-            let path = call
-                .arguments
-                .args
-                .first()
-                .or_else(|| call.arguments.find_keyword("path").map(|k| &k.value));
-            let Some(Expr::StringLiteral(path)) = path else {
+    fn route(&mut self, call: &'a ExprCall, range: TextRange) {
+        let Some(kind) = member(call) else { return };
+        let methods: &[&'static str] = match kind {
+            "get" | "stream" => &["GET"],
+            "post" => &["POST"],
+            "put" => &["PUT"],
+            "delete" => &["DELETE"],
+            "patch" => &["PATCH"],
+            "ui" | "page" => &["GET", "POST"],
+            _ => return,
+        };
+        let keyword = call.arguments.find_keyword("include");
+        let positional = call.arguments.find_positional(1);
+        if matches!(kind, "ui" | "page") {
+            if let Some(include) = keyword.map(|k| &k.value).or(positional) {
                 self.report(
-                    "HUG-ROUTE-002",
-                    "unresolved",
-                    decorator.range(),
+                    "HUG-OUTPUT-001",
+                    "error",
+                    include.range(),
                     None,
-                    "The route path is unknown from source.",
-                    "Use a literal path to check for duplicates.",
+                    "This registration only accepts the path as a positional argument and cannot use include.",
+                    "Remove include and pass any page options by keyword.",
                 );
-                continue;
-            };
-            for method in methods {
-                let key = (*method, path.value.to_str());
-                if let Some(first) = self.routes.get(&key) {
-                    self.report(
-                        "HUG-ROUTE-001",
-                        "error",
-                        decorator.range(),
-                        Some(*first),
-                        format!("{method} {:?} is already declared.", key.1),
-                        "Give the handlers distinct routes or remove the duplicate.",
-                    );
-                } else {
-                    self.routes.insert(key, decorator.range());
-                }
             }
+        } else if let (Some(value), Some(option)) = (positional, keyword) {
+            self.report(
+                "HUG-OUTPUT-001",
+                "error",
+                option.range(),
+                Some(value.range()),
+                "The public field selection is supplied twice.",
+                "Provide include either by position or by keyword.",
+            );
+        } else if let Some(value) = positional.or_else(|| keyword.map(|k| &k.value)) {
+            self.selection(value);
+        }
+        let path = call.arguments.find_argument_value("path", 0);
+        let Some(Expr::StringLiteral(path)) = path else {
+            self.report(
+                "HUG-ROUTE-002",
+                "unresolved",
+                range,
+                None,
+                "The route path is unknown from source.",
+                "Use a literal path to check for duplicates.",
+            );
+            return;
+        };
+        for method in methods {
+            let key = (*method, path.value.to_str());
+            if let Some(first) = self.routes.get(&key) {
+                self.report(
+                    "HUG-ROUTE-001",
+                    "error",
+                    range,
+                    Some(*first),
+                    format!("{method} {:?} is already declared.", key.1),
+                    "Give the handlers distinct routes or remove the duplicate.",
+                );
+            } else {
+                self.routes.insert(key, range);
+            }
+        }
+    }
+
+    fn invalid_selection(&mut self, value: &Expr) {
+        if value.is_literal_expr()
+            || matches!(
+                value,
+                Expr::Dict(_) | Expr::Set(_) | Expr::List(_) | Expr::Tuple(_)
+            )
+        {
+            self.report(
+                "HUG-OUTPUT-001",
+                "error",
+                value.range(),
+                None,
+                "Invalid public field selection.",
+                "Use None or a list or tuple of nonempty public field names for include.",
+            );
+        } else {
+            self.report(
+                "HUG-OUTPUT-002",
+                "unresolved",
+                value.range(),
+                None,
+                "The public field selection is computed.",
+                "Use a literal list to check for private or duplicate names.",
+            );
         }
     }
 
@@ -134,22 +175,20 @@ impl<'a> Checks<'a> {
         let fields: &[Expr] = match include {
             Expr::List(list) => &list.elts,
             Expr::Tuple(tuple) => &tuple.elts,
-            value => std::slice::from_ref(value),
+            Expr::NoneLiteral(_) => return,
+            value => return self.invalid_selection(value),
         };
         let mut seen = BTreeMap::new();
         for field in fields {
             let Expr::StringLiteral(literal) = field else {
-                self.report(
-                    "HUG-OUTPUT-002",
-                    "unresolved",
-                    field.range(),
-                    None,
-                    "The public field selection is computed.",
-                    "Use a literal list to check for private or duplicate names.",
-                );
+                self.invalid_selection(field);
                 continue;
             };
             let name = literal.value.to_str();
+            if name.is_empty() {
+                self.invalid_selection(field);
+                continue;
+            }
             if name.starts_with('_') {
                 self.report(
                     "HUG-OUTPUT-001",
@@ -381,7 +420,25 @@ fn analyze(
                     "Give the functions distinct names.",
                 );
             }
-            checks.routes(function);
+            for decorator in &function.decorator_list {
+                if let Expr::Call(call) = &decorator.expression {
+                    checks.route(call, decorator.range());
+                }
+            }
+        } else {
+            // Imported functions can also be bound directly at module scope,
+            // e.g. hug.get("/reports")(reports). A factory alone binds nothing.
+            let value = match stmt {
+                Stmt::Expr(statement) => Some(statement.value.as_ref()),
+                Stmt::Assign(statement) => Some(statement.value.as_ref()),
+                Stmt::AnnAssign(statement) => statement.value.as_deref(),
+                _ => None,
+            };
+            if let Some(Expr::Call(outer)) = value {
+                if let Expr::Call(route) = outer.func.as_ref() {
+                    checks.route(route, outer.range());
+                }
+            }
         }
     }
     for stmt in body {
@@ -391,4 +448,48 @@ fn analyze(
         .findings
         .sort_by_key(|d| (d.span.line, d.span.column));
     checks.findings
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registration_calls_and_decorators_share_route_identity() {
+        let text = r#"from board import home, send
+factory = hug.get("/board")
+hug.page("/board")(home)
+@hug.stream("/board")
+def events(): pass
+saved = hug.post(path="/board")(send)
+"#;
+        let report = analyze_editor(text);
+        let findings = &report.diagnostics;
+        assert_eq!(findings.len(), 2);
+        for (index, method) in ["GET", "POST"].iter().enumerate() {
+            let item = &findings[index];
+            assert_eq!(item.code, "HUG-ROUTE-001");
+            assert!(item.reason.contains(method));
+            assert_eq!(item.span.line, 4 + 2 * index);
+            assert_eq!(item.related.as_ref().unwrap().line, 3);
+        }
+    }
+
+    #[test]
+    fn positional_selection_literals_are_checked_without_evaluating_names() {
+        let text = r#"@hug.get("/all", None)
+@hug.post("/default", include=None)
+@hug.stream("/private", ("valid", "_secret", selected, "valid"))
+@hug.get("/unresolved", include=load())
+def show(): pass
+"#;
+        let findings = check_text(Path::new("sample.py"), text);
+        assert_eq!(
+            findings.iter().map(|d| d.severity).collect::<Vec<_>>(),
+            ["error", "unresolved", "error", "unresolved"]
+        );
+        assert!(!findings[0].reason.contains("_secret"));
+        assert_eq!(findings[2].related.as_ref().unwrap().line, 3);
+        assert!(findings[2].related.as_ref().unwrap().column < findings[2].span.column);
+    }
 }

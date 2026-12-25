@@ -42,6 +42,7 @@ jobs:
         run: |
           cargo +1.100.0 build --locked -p hug-cli --features experimental-lsp
           python -I -m unittest discover -s tests -p test_lsp.py -v
+          python -I -m unittest discover -s tests -p test_route_checks.py -v
 
   wheel:
     # Preserve the previous macOS run through long hosted runner queues.
