@@ -79,12 +79,21 @@ class StringList(QWidget):
             item = self._at(index)
             name = f"{self.accessibleName()} {index + 1}"
             item.editor.setAccessibleName(name)
+            item.editor.setAccessibleDescription(
+                self.accessibleDescription() if index == 0 else ""
+            )
             item.insert.setAccessibleName(f"Insert before {name}")
             item.remove.setAccessibleName(f"Remove {name}")
             item.insert.setEnabled(room)
             for widget in (item.editor, item.insert, item.remove):
                 QWidget.setTabOrder(previous, widget)
                 previous = widget
+
+    def setAccessibleDescription(self, description):
+        super().setAccessibleDescription(description)
+        self._add.setAccessibleDescription(description)
+        if self._rows.count():
+            self._at(0).editor.setAccessibleDescription(description)
 
     def setFocus(self, *args):
         # A proxy to the first editor would skip Add when tabbing into the list.

@@ -50,10 +50,12 @@ class DesktopList(unittest.TestCase):
 
     def test_keyboard_insert_remove_and_clear_without_losing_order(self):
         control = self.show(self.desktop.StringList("Tags"))
+        control.setAccessibleDescription("Check the tags.")
         control.setFocus()
         self.assertEqual(control.values(), [])
         add = self.child(control, "Add item to Tags")
         self.assertTrue(add.hasFocus())
+        self.assertEqual(add.accessibleDescription(), "Check the tags.")
         self.press(self.key.Key_Space)
         self.assertEqual(control.values(), [""])
         first = self.child(control, "Tags 1")
@@ -64,6 +66,10 @@ class DesktopList(unittest.TestCase):
         self.press(self.key.Key_Space)
         new = self.child(control, "Tags 1")
         self.assertTrue(new.hasFocus())
+        self.assertEqual(new.accessibleDescription(), "Check the tags.")
+        self.assertEqual(first.accessibleDescription(), "")
+        control.setAccessibleDescription("Required.")
+        self.assertEqual(new.accessibleDescription(), "Required.")
         self.test.keyClicks(new, "added")
         self.press(self.key.Key_Tab)
         self.press(self.key.Key_Tab)
