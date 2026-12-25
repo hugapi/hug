@@ -106,3 +106,18 @@ includes `version-ranges` 0.1.3 under MPL-2.0 and packages with Unicode
 and BSD declarations. Check the actual redistributed dependencies,
 notices and source availability for every candidate and platform before
 release. This metadata inventory cannot determine which code was linked.
+
+## Protocol 23 source rehearsal
+
+On Linux x86-64, the verified source archive at `e5265e00` passed 128
+native tests in its unpacked directory. An offline wheel built from that
+archive passed 154 installed checks on each of CPython 3.12.16 and 3.15.2,
+including removal. The paired hug wheel came from `743e187a`. Keep the
+test harness and source revision together. A previous run with an older
+archive and newer tests failed on a subsequently added undo warning.
+
+| Local artifact | SHA-256 |
+| --- | --- |
+| hug-studio source | `2e29e684abab1c466d6ada10e0fb80e72a70282b2400616b14f1b03e9756a79a` |
+| hug-studio wheel from archive | `02ccec4cb018bc5b723ea368aa1f9e1fb59a6a5c03b57e0295782cc166c36e94` |
+| hug wheel | `59aa84b6978eb5810191cdbce23e96854e75f23a638fdea37955fd8902d30dfe` |

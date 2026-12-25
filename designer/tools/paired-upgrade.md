@@ -159,3 +159,29 @@ versions. Keep both files from each pair together.
 | --- | --- | --- |
 | 22 | `80b1c43ae7d13c1c8c23aa5d74cb34c2a73bbe4796ec34a7201e1d227bcd6fb1` | `e829bddfbd3a43bdbc33eec5215dd92be2571b3ed9d7a99eb592d015bc8d31d1` |
 | 23 | `7d4c588718022bc100152fbc260e23b1d0d551ace907e82c02f74198ddb78a49` | `06361cf81b496ed6b43ea9b8bb1d96f80b17bdb44c331f1d7b8ec83a86355dd2` |
+
+## Replacing hug-designer with hug-studio
+
+Run this check with trusted protocol 23 wheel directories containing
+only the corresponding hug and editor wheels. Use a disposable build
+environment with the [check dependencies](README.md).
+
+```sh
+python -IB designer/tools/paired_upgrade.py "$OLD" "$NEW" --rename --python python3.12
+```
+
+The check edits a function and a page, removes the old distribution,
+installs the replacement using `hug[studio]` offline, compares both
+installed commands to their wheel bytes and verifies the worker protocol.
+It reopens the same project, makes further edits, removes hug-studio and
+runs the shipping fixture with hug alone. Finally it restores the earlier
+pair and checks the latest edits again. See the [migration instructions](README.md#moving-from-the-earlier-editor-name).
+
+On Linux x86-64 this passed with CPython 3.11.15, 3.12.16, 3.14.10 and
+3.15.2. This covers a development rename within the same protocol.
+It gives no evidence of migration between released versions.
+
+| Pair | hug SHA-256 | Editor SHA-256 |
+| --- | --- | --- |
+| Earlier | `651fe43de5c456830c2f7528424257b08854ef5062d68b6939e6a48f696f4193` | `7b16ce9e464860134abf641df95c874db1de6fec662b754b9d38a0721b64a6d3` |
+| Replacement | `59aa84b6978eb5810191cdbce23e96854e75f23a638fdea37955fd8902d30dfe` | `68799e0d1a40a701c9d97b478914c1eed4eefc79e9a64286c031b1ab61215e4d` |

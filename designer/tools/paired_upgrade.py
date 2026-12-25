@@ -39,13 +39,15 @@ FILTERED = SHELF.replace(
 )
 
 
-def pair(directory):
+def pair(directory, *, studio=False):
     try:
         (core,) = directory.glob("hug-*.whl")
-        (editor,) = directory.glob("hug_designer-*.whl")
+        (editor,) = directory.glob(
+            "hug_studio-*.whl" if studio else "hug_designer-*.whl"
+        )
     except ValueError:
         raise ValueError(
-            "Choose exactly one hug and one hug designer wheel per directory."
+            "Choose one hug wheel and the matching editor wheel per directory."
         ) from None
     for wheel in (core, editor):
         name, version, _, _ = parse_wheel_filename(wheel.name)
@@ -57,7 +59,7 @@ def pair(directory):
 
 
 def install(venv, wheels, protocol):
-    python, env, pip = venv
+    _, _, pip = venv
     pip(
         "install",
         "--no-index",
@@ -67,7 +69,12 @@ def install(venv, wheels, protocol):
         *wheels,
     )
     pip("check")
-    for wheel, name in zip(wheels, ("hug", "hug-designer"), strict=True):
+    verify_install(venv, wheels, protocol, "hug-designer")
+
+
+def verify_install(venv, wheels, protocol, editor):
+    python, env, _ = venv
+    for wheel, name in zip(wheels, ("hug", editor), strict=True):
         command = python.with_name(name + SUFFIX)
         with zipfile.ZipFile(wheel) as archive:
             (script,) = [
@@ -168,8 +175,10 @@ def runtime(venv, root, design, expected):
         raise ValueError("Running the shipping fixture changed the project.")
 
 
-def reopen(venv, root, protocol, design, heading, expected):
-    title = "GuiBuilder" if protocol == 14 else "hug designer"
+def reopen(venv, root, protocol, design, heading, expected, *, studio=False):
+    title = (
+        "hug studio" if studio else ("GuiBuilder" if protocol == 14 else "hug designer")
+    )
     with designer(venv, root, NAME) as url:
         if (
             f"<title>{title}</title>" not in request(url)[0]
@@ -356,6 +365,59 @@ def rehearse(before, after, interpreter, *, protocols=(14, 16), guarded=True):
                 )
 
 
+def rename(before, after, interpreter):
+    """Replace the old distribution at the same framework version and protocol."""
+    with tempfile.TemporaryDirectory(prefix="studio migration ") as folder:
+        root = Path(folder).resolve(strict=True)
+        current = environment(root / "combined", interpreter)
+        python, env, pip = current
+        project = root / "shared files"
+        project.mkdir()
+        (project / "file.py").write_bytes(SHIPPING)
+        (project / "board.py").write_bytes(BOARD)
+        with patch.dict(os.environ, env, clear=True):
+            install(current, before, 23)
+            first = edit(current, project, {}, FIRST, "Dispatches")
+            pip("uninstall", "-y", "hug-designer")
+            pip(
+                "install",
+                "--no-index",
+                "--only-binary=:all:",
+                "--find-links",
+                after[0].parent,
+                "--pre",
+                "--force-reinstall",
+                "hug[studio]",
+            )
+            pip("check")
+            verify_install(current, after, 23, "hug-studio")
+            if python.with_name("hug-designer" + SUFFIX).exists():
+                raise ValueError("The old command remained installed.")
+            subprocess.run(
+                [
+                    python,
+                    "-IB",
+                    "-c",
+                    "import hug_studio, importlib.util; assert importlib.util.find_spec('hug_designer') is None",
+                ],
+                env=env,
+                check=True,
+                timeout=10,
+            )
+            reopen(current, project, 23, FIRST, "Dispatches", first, studio=True)
+            second = edit(current, project, FIRST, SECOND, "Notices")
+            pip("uninstall", "-y", "hug-studio")
+            pip("check")
+            if "hug[studio]" not in command(
+                current, project, "design", NAME, "--no-open", status=2
+            ):
+                raise ValueError("Expected the missing extra diagnostic.")
+            runtime(current, project, SECOND, second)
+            install(current, before, 23)
+            reopen(current, project, 23, SECOND, "Notices", second)
+            print("Rename, reopen, removal and rollback passed.", flush=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path, help="Trusted earlier wheel directory.")
@@ -363,7 +425,6 @@ if __name__ == "__main__":
     parser.add_argument(
         "--protocols",
         choices=PROTOCOLS,
-        default="14-16",
         help="Choose the earlier and replacement protocols (default 14-16).",
     )
     parser.add_argument(
@@ -374,12 +435,24 @@ if __name__ == "__main__":
         type=Path,
         help="Also reproduce incompatible launches with an earlier, unguarded protocol 16 pair.",
     )
+    parser.add_argument(
+        "--rename",
+        action="store_true",
+        help="Migrate a protocol 23 hug-designer pair to hug[studio].",
+    )
     args = parser.parse_args()
-    protocols = PROTOCOLS[args.protocols]
-    if args.compare and args.protocols != "14-16":
+    if args.rename and (args.compare or args.protocols):
+        parser.error("Use --rename without --compare or --protocols.")
+    protocols = PROTOCOLS[args.protocols or "14-16"]
+    if args.compare and args.protocols not in (None, "14-16"):
         parser.error("--compare only applies to the 14-16 rehearsal.")
     before = pair(args.before.resolve(strict=True))
-    after = pair(args.after.resolve(strict=True))
+    after = pair(args.after.resolve(strict=True), studio=args.rename)
+    if args.rename:
+        for interpreter in args.python or [sys.executable]:
+            subprocess.run([interpreter, "-I", "--version"], check=True, timeout=10)
+            rename(before, after, interpreter)
+        sys.exit(0)
     if any(
         parse_wheel_filename(a.name)[:2] != parse_wheel_filename(b.name)[:2]
         for a, b in zip(before, after, strict=True)

@@ -13,6 +13,13 @@ accepts only direct children of that directory. A missing file differs
 from an empty file. The sibling `.hug.toml` must be absent unless the
 caller supplied its exact contents for review.
 
+For page management, the editor checks the sibling module names and
+ambiguous imports again under the directory lock before and during
+publication. Undo and redo carry this check forward. A new conflicting
+module can force a rollback even when the edited file still matches.
+Independent tools can change files after the final check. Stop other
+writers before saving a group.
+
 A successful save returns a proposal to undo all the changes together.
 Undoing a creation removes the created module. Review this deletion just
 as carefully as a creation. If you have implemented a function since

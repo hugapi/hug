@@ -540,3 +540,16 @@ The [installed checks](tests/test_form_section_runtime.py) verified
 restricted launches, changed provider rejection, exact source and undo.
 [Keyboard and live behavior](tests/test_shared_action.py) passed on all
 three engines, including clearing and focusing one input after submission.
+
+## Protocol 23 save and migration checks
+
+At `e5265e00` on Linux x86-64, the checkout wheel passed 284 installed
+checks and 30 scripted application checks under CPython 3.12.16.
+The extracted walkthrough passed both studio exercises in Chromium,
+Firefox and WebKit. ZIP SHA-256
+`32bebe825ccdb1b3baaa35ad83a7369fef61e282e10017456337ce167d3eec00`.
+See the [source build](tools/source.md#protocol-23-source-rehearsal)
+and [four-interpreter rename and rollback](tools/paired-upgrade.md#replacing-hug-designer-with-hug-studio)
+for the distinct wheel hashes. [Grouped save checks](docs/transaction.md)
+cover new import conflicts under lock. Undo warns before restoring a
+stale input after a shared writer repair.
