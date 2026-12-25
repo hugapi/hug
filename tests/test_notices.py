@@ -137,3 +137,33 @@ class NoticeTests(unittest.TestCase):
                 graph[product + "-dep", "1.0.0"],
                 {(product, target) for target in TOOL["TARGETS"]},
             )
+
+    def test_separate_product_uses_its_own_lock_root_and_heading(self):
+        dependency = self.add("dep", {"LICENSE": "Terms"})
+        studio = {"name": "hug-studio", "version": "0.1.0"}
+        products = ("hug-studio",)
+        tree = subprocess.CompletedProcess([], 0, "hug-studio v0.1.0\ndep v1.0.0\n")
+        with patch.object(subprocess, "run", return_value=tree) as run:
+            graph = TOOL["graph"](root=self.cache, products=products)
+        self.assertEqual(run.call_count, len(TOOL["TARGETS"]))
+        for call in run.call_args_list:
+            self.assertEqual(call.kwargs["cwd"], self.cache)
+            self.assertIn("hug-studio", call.args[0])
+        lock = {"package": [dependency, studio]}
+        text = TOOL["generate"](
+            lock,
+            graph,
+            self.cache,
+            products=products,
+            title="Studio",
+            description="Editor dependencies",
+        )
+        self.assertTrue(text.startswith(b"Studio\n======\n\nEditor dependencies\n"))
+        self.assertIn(b"hug-studio: aarch64-apple-darwin", text)
+        self.assertNotIn(b"hug-cli", text)
+        with self.assertRaisesRegex(ValueError, "unexpected product"):
+            TOOL["generate"](lock, graph, self.cache)
+        lock["package"].append({"name": "other", "version": "1"})
+        graph["other", "1"] = {("hug-studio", "linux")}
+        with self.assertRaisesRegex(ValueError, "non-registry"):
+            TOOL["generate"](lock, graph, self.cache, products=products)
