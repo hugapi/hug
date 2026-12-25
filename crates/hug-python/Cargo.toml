@@ -11,7 +11,7 @@ serde.workspace = true
 serde_json.workspace = true
 hug-core = { path = "../hug-core" }
 pyo3 = { version = "0.29", features = ["abi3-py311", "extension-module"] }
-axum = "0.8"
+axum = { version = "0.8", features = ["multipart"] }
 futures-core = "0.3"
 tower = { version = "0.5", features = ["util"] }
 tokio = { version = "1", features = ["rt-multi-thread","net","signal","macros","sync","time"] }
