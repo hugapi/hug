@@ -2,7 +2,12 @@
 use super::{
     entry, guarded, module, project, Component, Draft, LayoutNode, Proposal, Target, Workspace,
 };
-use crate::{change_route::select, connect::check_controls, routes};
+use crate::{
+    change_route::select,
+    connect::check_controls,
+    remove::{check_lines, leading_comment, same},
+    routes,
+};
 use ruff_python_ast::Stmt;
 use ruff_text_size::Ranged;
 
@@ -41,6 +46,7 @@ fn insert(
 ) -> Result<Proposal, String> {
     let selected = select(files, path, page)?;
     let source = selected.source;
+    check_lines(source)?;
     let root = match actor {
         Some(provider) => guarded(files, path, source, page, provider)?.root,
         None => selected.root,
@@ -94,6 +100,13 @@ fn insert(
     let reference = |n: &LayoutNode| n.reference.unwrap_or(n.span);
     if wrap {
         let span = reference(container);
+        if source[span.end..]
+            .lines()
+            .next()
+            .is_some_and(|tail| tail.contains('#'))
+        {
+            return Err("Move the trailing comment before wrapping the root component.".into());
+        }
         let old = &source[span.start..span.end];
         let (a, b) = if index == 0 {
             (value.as_str(), old)
@@ -119,8 +132,18 @@ fn insert(
         .find(|p| p.name == page && p.route_span.is_some())
         .ok_or("Cannot resolve the updated page.")?;
     check_controls(&revised.root)?;
-    if group(&revised.root, parent)?.children.len() != count + 1 {
+    let changed = group(&revised.root, parent)?;
+    if changed.children.len() != count + 1 {
         return Err("Cannot verify the requested component placement.".into());
+    }
+    let preserved = if wrap {
+        changed.kind == "column" && same(&root, &changed.children[1 - index], None)
+    } else {
+        let inserted = reference(&changed.children[index]);
+        same(&root, &revised.root, Some(inserted))
+    };
+    if !preserved {
+        return Err("Cannot verify the surviving components and event links.".into());
     }
     let before = routes::inspect(path, source)?;
     let mut after = routes::inspect(path, &updated)?;
@@ -149,13 +172,7 @@ fn placement(
     let line = source[..anchor.start].rfind('\n').map_or(0, |n| n + 1);
     let prefix = &source[line..anchor.start];
     let multiline = prefix.trim().is_empty();
-    if !append
-        && multiline
-        && source[..line]
-            .lines()
-            .next_back()
-            .is_some_and(|s| s.trim_start().starts_with('#'))
-    {
+    if !append && multiline && leading_comment(&source[..line]) {
         return Err("Choose a gap without a leading comment on the next component.".into());
     }
     if append {
@@ -210,5 +227,9 @@ fn return_line(source: &str, page: &str) -> Result<usize, String> {
     if !matches!(stmt, Stmt::Return(_)) || indent != "    " {
         return Err(message.into());
     }
-    Ok(prefix.len() - indent.len())
+    let start = prefix.len() - indent.len();
+    if leading_comment(&source[..start]) {
+        return Err("Move the comment above the return before adding a named form.".into());
+    }
+    Ok(start)
 }

@@ -62,6 +62,23 @@ Before writing, verify the sources still match the reviewed revision.
 Stop [editor-managed runs before grouped changes](designer.md).
 Run trusted code only after reviewing the result.
 
+## Source and layout boundaries
+
+Use UTF-8 without a byte-order mark and LF or CRLF line endings.
+Insertion and [removal](remove.md) reject a bare carriage return. A named
+form needs space for its assignment immediately before a `return` on its
+own line with four spaces of indentation. If a nearby comment might move
+to a different component, the planner can ask you to clarify its placement
+in Python. An extra pair of parentheses around a child can also make the
+argument boundary unclear.
+
+The planner reparses the draft and checks the surviving layout, including
+form bindings and table events. Adding a child shifts later child indices.
+Select the next gap from the new layout. An insertion may add up to 512
+components, counting the inserted group itself. Existing siblings do not
+consume that budget. Nesting does count the enclosing groups, with the
+root at level 1 and generated components allowed through level 32.
+
 ## Remove a writer while keeping the table
 
 Suppose the task board should now allow reads only. In the example above

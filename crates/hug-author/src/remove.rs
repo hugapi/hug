@@ -26,6 +26,22 @@ pub fn remove_component(
     remove(files, path, page, node, actor).map_err(|reason| vec![reason])
 }
 
+// Line-based insertion and deletion require a common line boundary.
+pub(crate) fn check_lines(source: &str) -> Result<(), String> {
+    if source.lines().any(|line| line.contains('\r')) {
+        return Err("Use LF or CRLF line endings before editing a component.".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn leading_comment(before: &str) -> bool {
+    before
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .is_some_and(|line| line.trim_start().starts_with('#'))
+}
+
 fn placement(node: &LayoutNode) -> ByteSpan {
     node.reference.unwrap_or(node.span)
 }
@@ -89,12 +105,7 @@ fn assignment(source: &str, body: &[Stmt], node: &LayoutNode) -> Result<Range<us
         .ok_or("Cannot verify the component assignment.")?;
     let range =
         lines(source, &(stmt.start().to_usize()..stmt.end().to_usize())).ok_or(UNCERTAIN)?;
-    if source[..range.start]
-        .lines()
-        .rev()
-        .find(|line| !line.trim().is_empty())
-        .is_some_and(|line| line.trim_start().starts_with('#'))
-    {
+    if leading_comment(&source[..range.start]) {
         return Err(UNCERTAIN.into());
     }
     Ok(range)
@@ -127,7 +138,13 @@ fn linked(root: &LayoutNode, removed: &LayoutNode) -> bool {
 }
 
 // Source offsets naturally move. Compare the remaining layout decisions.
-fn same(a: &LayoutNode, b: &LayoutNode) -> bool {
+// An inserted component has a unique placement span in the revised tree.
+// Ignore just that child when verifying a proposed insertion.
+pub(crate) fn same(a: &LayoutNode, b: &LayoutNode, inserted: Option<ByteSpan>) -> bool {
+    let mut children = b
+        .children
+        .iter()
+        .filter(|child| Some(placement(child)) != inserted);
     a.kind == b.kind
         && a.binding == b.binding
         && a.target == b.target
@@ -136,8 +153,12 @@ fn same(a: &LayoutNode, b: &LayoutNode) -> bool {
             .iter()
             .map(|(k, v)| (k, &v.value))
             .eq(b.properties.iter().map(|(k, v)| (k, &v.value)))
-        && a.children.len() == b.children.len()
-        && a.children.iter().zip(&b.children).all(|(a, b)| same(a, b))
+        && a.children.iter().all(|child| {
+            children
+                .next()
+                .is_some_and(|next| same(child, next, inserted))
+        })
+        && children.next().is_none()
 }
 
 fn remove(
@@ -149,6 +170,7 @@ fn remove(
 ) -> Result<Proposal, String> {
     let selected = select(files, path, page)?;
     let source = selected.source;
+    check_lines(source)?;
     let mut root = match actor {
         Some(provider) => guarded(files, path, source, page, provider)?.root,
         None => selected.root,
@@ -205,7 +227,7 @@ fn remove(
         .find(|p| p.name == page && p.route_span.is_some())
         .ok_or(POSITION)?;
     check_controls(&revised.root)?;
-    if revised.route.as_ref() != Some(&selected.route.path) || !same(&root, &revised.root) {
+    if revised.route.as_ref() != Some(&selected.route.path) || !same(&root, &revised.root, None) {
         return Err("Cannot verify the surviving components and event links.".into());
     }
     let review = vec![
