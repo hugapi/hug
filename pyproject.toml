@@ -18,6 +18,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+studio = ["hug-studio==0.1.0a1"]
 scripts = ["packaging>=24.2"]
 templates = ["Jinja2>=3.1.6"]
 browser = ["playwright>=1.49"]

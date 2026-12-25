@@ -14,7 +14,7 @@ Keep isolated build directories and environments for parallel verification.
 | Applications | Shared form field repair | Review every caller and deny opaque usage before changing the helper |
 | Source | Worker migration | Rehearse a same-version upgrade, both crossed installations and rollback |
 | Storage | Concurrent SQLite adds | Measure a bounded writer queue against unchanged durability and contention controls |
-| hug designer team | Separate designer branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
+| hug studio team | Separate designer branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
 
 ## Ready to assign
 

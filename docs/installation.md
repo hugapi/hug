@@ -63,7 +63,7 @@ to exercise the pages and templates in a browser.
 
 Playwright's `python -m playwright install chromium` downloads the browser.
 Prepare it before going offline or use an existing compatible browser
-cache. The [hug designer](designer.md) is a separate installation.
+cache. The [hug studio](designer.md) is a separate installation.
 Neither a browser fixture nor the editor is required to open an ordinary form.
 
 ## Read the manual offline

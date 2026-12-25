@@ -24,7 +24,7 @@ const HELP: &str = "Hug · turn a Python function into a tool
 Usage: hug <command> [options] <name | file.py:name | module.name>
 
   completion Print Bash suggestions for commands, targets and options
-  design     Open hug designer for a function or project
+  design     Open hug studio for a function or project
   diff       Compare two saved function descriptions offline
   dev        Run explicitly registered routes from an app file
   inspect --runtime FILE.py [FUNCTION] [--json | --openapi]   Import and list live bindings
@@ -51,7 +51,7 @@ Try this in file.py:
 
 Only run or open trusted files. Importing them can execute Python code.
 Use HUG_PYTHON to select an interpreter with Hug installed.
-Use hug --protocol to check compatibility with hug designer.";
+Use hug --protocol to check compatibility with hug studio.";
 
 fn location(root: &Path, s: &Symbol) -> String {
     format!(

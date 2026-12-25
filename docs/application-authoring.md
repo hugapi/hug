@@ -1,9 +1,9 @@
 # From Python functions to a page
 
 The experimental `hug-author` Rust crate plans a page without importing
-the application. hug designer owns selection, review, saving and trusted
+the application. hug studio owns selection, review, saving and trusted
 execution. The examples below exercise the shared planner directly.
-The normal Python worker runs its output without hug designer.
+The normal Python worker runs its output without hug studio.
 
 ## Try both directions
 

@@ -1,4 +1,4 @@
-//! Source-only preview shared by the Hug CLI and optional hug designer.
+//! Source-only preview shared by the Hug CLI and optional hug studio.
 //! No filesystem reads, application imports, handlers or live defaults.
 use crate::Presentation;
 use hug_core::{Field, Inputs, Kind, Plan};

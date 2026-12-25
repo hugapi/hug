@@ -25,7 +25,7 @@ sys.exit(int(os.environ.get("MOCK_EXIT", "0")))
 
 class DesignerLaunchTests(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory(prefix="hug designer ")
+        tmp = tempfile.TemporaryDirectory(prefix="hug studio ")
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name) / "project"
         self.root.mkdir()
@@ -50,7 +50,7 @@ class DesignerLaunchTests(unittest.TestCase):
             self.adapter,
             ignore=shutil.ignore_patterns("__pycache__"),
         )
-        self.package = Path(site) / "hug_designer"
+        self.package = Path(site) / "hug_studio"
         self.package.mkdir()
         self.marker = self.package / "__init__.py"
         self.marker.write_text("PROTOCOL_HANDOFF = 1")
@@ -72,7 +72,7 @@ class DesignerLaunchTests(unittest.TestCase):
             + "def hidden(): pass\n"
             + "def _private(): pass\n"
         )
-        (self.root / "hug_designer.py").write_text(trap)
+        (self.root / "hug_studio.py").write_text(trap)
 
     def launch(self, *args, code=0):
         result = subprocess.run(
@@ -201,8 +201,8 @@ class DesignerLaunchTests(unittest.TestCase):
     def test_missing_editor_ignores_project_shadow(self):
         self.package.rename(self.package.with_name("absent"))
         result = self.launch("quote", code=2)
-        self.assertIn("hug designer", result.stderr)
-        self.assertIn("hug_designer", result.stderr)
+        self.assertIn("hug studio", result.stderr)
+        self.assertIn("hug_studio", result.stderr)
         self.assertIn("HUG_PYTHON", result.stderr)
         self.assertIn("hug ui --preview", result.stderr)
         self.assertNotIn("Traceback", result.stderr)

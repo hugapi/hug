@@ -1,4 +1,4 @@
-//! Hand public source identities to the separately installed hug designer.
+//! Hand public source identities to the separately installed hug studio.
 use crate::{help, interpreter, source};
 use std::{
     env,
@@ -141,21 +141,21 @@ def fail(message):
     print(f"hug: {message} Interpreter: {sys.executable}. Check HUG_PYTHON.", file=sys.stderr)
     sys.exit(2)
 
-if find_spec("hug_designer") is None:
-    fail("hug designer is optional. Install hug-designer separately for the hug_designer module. For a read-only preview, try hug ui --preview TARGET.")
+if find_spec("hug_studio") is None:
+    fail("hug studio is optional. Install hug[studio] with the matching hug-studio wheel for the hug_studio module. For a read-only preview, try hug ui --preview TARGET.")
 try:
     from hug import _worker
 except ImportError:
-    fail("Reinstall the matching hug and hug-designer wheels together.")
+    fail("Reinstall the matching hug and hug-studio wheels together.")
 expected = sys.argv.pop(1)
 if not hasattr(_worker, "_handshake"):
-    fail("This Python adapter cannot check compatibility. Reinstall matching hug and hug-designer wheels.")
+    fail("This Python adapter cannot check compatibility. Reinstall matching hug and hug-studio wheels.")
 try:
     _worker._handshake(expected)
 except SystemExit as error:
     fail(str(error))
-import hug_designer
-if getattr(hug_designer, "PROTOCOL_HANDOFF", None) != 1:
-    fail("This hug designer lacks the protocol check. Reinstall matching hug and hug-designer wheels.")
-runpy.run_module("hug_designer", run_name="__main__", alter_sys=True)
+import hug_studio
+if getattr(hug_studio, "PROTOCOL_HANDOFF", None) != 1:
+    fail("This hug studio lacks the protocol check. Reinstall matching hug and hug-studio wheels.")
+runpy.run_module("hug_studio", run_name="__main__", alter_sys=True)
 "#;

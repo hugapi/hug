@@ -28,7 +28,7 @@ notes non-sensitive, including lines the editor ignores.
 
 ## Read the hints
 
-An integration such as hug designer can use
+An integration such as hug studio can use
 `section.designer_help()` and `section.parameter_help("location")` on a
 [section catalog](sections.md#inspect-without-executing-python) entry.
 These Rust methods return borrowed text or `None`. Display it as plain

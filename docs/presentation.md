@@ -77,7 +77,7 @@ For working examples, see `research/authoring` in the checkout. The
 fixtures cover delivery options, spreadsheet text and the board's
 standalone composer. They change labels, hints and order. The spreadsheet
 editor height stays in its Python annotation. The optional
-[hug designer launcher](designer.md) can open a separately installed editor.
+[hug studio launcher](designer.md) can open a separately installed editor.
 An authored [page layout](page-preview.md) has a different preview that
 shows labels without editable inputs.
 

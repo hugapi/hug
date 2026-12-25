@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at 4ad5d04](https://github.com/hugapi/HOPE/tree/4ad5d040b866c6be3c486ad10b88fdcb096eb5a2/all).
+Source of truth for the specifications is [HOPE at 74fd454](https://github.com/hugapi/HOPE/tree/74fd4541ac1914c38a2d1edd415e8ce2ed7aad39/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 The [owner walkthrough](research/usability/owner.md) supersedes earlier
@@ -35,7 +35,7 @@ have been recorded. Code review and automated verification continue.
 | 310 | M4 updates | No-script lifecycle, stale results, lost writes, separate browsers |
 | 311 | M1/M4 design | Responsive and keyboard tests, reading order, screen reader and custom controls |
 | 312 | M4 storage | Memory + SQLite adapter tests, insertion during paging, restart, serialization and failure guide |
-| 313 | M5 design | Ship optional hug designer with safe previews and explicit saves. Gate capabilities on evidence. |
+| 313 | M5 design | Ship optional hug studio with safe previews and explicit saves. Gate capabilities on evidence. |
 | 314 | M3/M7 docs | Guides plus deterministic search/export, rollback on bad edits, build Hug site |
 | 315 | M0/M6 performance | BENCHMARKS.md, per-workload traces, raw comparison samples and correctness assertions |
 | 316 | M4/M7 board | Timed local and authorized deployment exercises, follow-up changes and control comparisons |
@@ -307,7 +307,7 @@ have been recorded. Code review and automated verification continue.
   tests/test_preview.py and browser_tests/test_shipping.py check synthetic
   previews without Python, recovery after edits, and keyboard interaction
   without a submission. Evidence of repeated layout work on larger pages
-  remains open. See the updated hug designer scope below.
+  remains open. See the updated hug studio scope below.
 
 ### Reviewable runtime changes
 
@@ -645,7 +645,7 @@ have been recorded. Code review and automated verification continue.
   after success. Source-only checks defer exact member validation to
   the page plan. Private members and record groups cannot be targeted.
 
-### Optional hug designer integration
+### Optional hug studio integration
 
 - M5/313. [Launcher contract](docs/designer.md), tests/test_designer_launch.py
   and tests/test_designer_packaging.py cover isolated launch, public target
@@ -676,7 +676,7 @@ have been recorded. Code review and automated verification continue.
 - M5/313. The [page sketch](docs/page-preview.md) uses the literal
   layout tree in hug-source and the optional preview renderer. Rust
   layout_safety and page_preview tests cover conservative boundaries,
-  exact source spans, read-only nodes and the board. hug designer's team
+  exact source spans, read-only nodes and the board. hug studio's team
   reports installed function launcher integration at Hug 9419e295 with
   designer b9f78362. File selection and page editing need fresh tests
   across the two branches.
@@ -707,7 +707,7 @@ actor fixture checks spoofing, account changes, denial and revocation.
 The repeated form fixture checks independent feedback and success links.
 These are automated exercises with fictional data.
 
-hug designer separately reported a browser exercise with the planner at
+hug studio separately reported a browser exercise with the planner at
 df46f06c. It created a board from two functions, saved and ran it, posted
 a row, retained email, cleared and focused text, then undid and redid the
 save. This does not establish first-use timing, human comprehension or
@@ -730,7 +730,7 @@ separate. See [the guarded projection](docs/guarded-layouts.md) and
 ### Reopening a page (HOPEs 309, 310, 313, 318, 325)
 
 The editor team reports 63 Rust tests and 84 installed checks for
-hug designer 4ecc1e91 with Hug 3e292eb2. Framework integration tests
+hug studio 4ecc1e91 with Hug 3e292eb2. Framework integration tests
 separately exercise [adding a form and a scoped table](docs/insert.md)
 and [repairing stale field references](docs/repair.md) after a rename.
 The stale page returned HTTP 500 and no form. Earlier sessions could
@@ -873,7 +873,7 @@ The planner checks the selected provider before and after a proposed
 change. Six installed tests include a protected and public placement,
 an equal-length edit, denial, provider mismatch and stale layout checks.
 A local source, authoring and preview run passed 280 tests. Computed
-calls stay opaque. Integration into hug designer remains a separate check.
+calls stay opaque. Integration into hug studio remains a separate check.
 
 ### Offline reference search (HOPE 314)
 
@@ -944,7 +944,7 @@ or violations. Keyboard tests passed across Chromium, Firefox and WebKit.
 Manual assistive technology and human file-transfer comprehension still
 need separate evidence.
 
-### hug designer and browser launch (HOPE 306, 313, 321)
+### hug studio and browser launch (HOPE 306, 313, 321)
 
 The user-facing editor name is now lowercase. The module, package and
 recovery file names stay stable. A fresh offline CPython 3.12 environment
