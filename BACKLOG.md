@@ -33,12 +33,12 @@ reviews for reproductions. Never infer access from a provider count.
    client misses and real file-backed commits alongside memory controls.
 5. Verify exact wheel and upgrade evidence for current Windows, Linux and
    macOS builds. Preserve the platform limits in the release checklist.
-6. Recheck the WebKit keyboard issue and independent screen reader review.
-   Qualify tooling with real developers using only offline help.
+6. Recheck the WebKit keyboard issue and screen reader behavior.
+   Track owner feedback on offline help and follow-up changes.
 
-## Requires outside evidence
+## Requires owner input
 
-Real first-exposure sessions, independent comprehension reviews, manual
-screen-reader trials and an authorized provider deployment remain open.
+The [owner walkthrough](research/usability/owner.md), manual
+screen-reader checks and an authorized provider deployment remain open.
 Keep preparatory work separate from outcomes. No release, public service,
-external participant invitations or material spending without authorization.
+or material spending without authorization. Do not recruit participants.

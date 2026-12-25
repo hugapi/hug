@@ -1,4 +1,9 @@
-# Offline usability trial · facilitator copy
+# Release walkthrough
+
+Use the [solo exercise](owner.md) for 3.0. The original study design below
+is archived. No recruitment, participant scores or cohort target apply.
+
+## Offline usability trial · facilitator copy
 
 This is a protocol for HOPEs 300, 301 and 316. No participants or results
 are represented. Give out the [quickstart](quickstart.md) and only the

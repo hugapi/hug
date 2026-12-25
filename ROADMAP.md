@@ -1,6 +1,6 @@
 # Hug 3 delivery plan
 
-[Accepted HOPEs at 7c64c52](https://github.com/hugapi/HOPE/tree/7c64c5257dd0f3733f42559e3e50207e262f5f7d/all)
+[Accepted HOPEs at 83496eb](https://github.com/hugapi/HOPE/tree/83496eb907cc0449d49e40c6311e66297c0ebd13/all)
 define the scope. [Implementation status](IMPLEMENTATION_STATUS.md) tracks evidence.
 The [engineering queue](BACKLOG.md) records parallel ownership and next work.
 The roadmap is an ordered set of gates. Advance independent work in parallel.
@@ -52,12 +52,10 @@ in HOPE 300, 301, 315 and 316. Never represent targets as results.
 
 ## Human evaluation
 
-Use the [offline exercises](research/usability/README.md) with five Python
-developers new to Hug. Record prior API and scripting experience. Separate
-the first attempt, second edit, board build and return visit. Use the
-[blinded expense reviews](research/review/README.md) to measure whether
-readers predict permission, stale-write and disclosure behavior. Verify
-equivalent conventional-stack tasks before drawing comparisons.
+Use the [solo walkthrough](research/usability/owner.md). The project owner
+is the sole human tester for 3.0. Record friction, failed predictions,
+assistance and repeat attempts separately. Automated checks and code review
+continue independently. Newcomer success rates remain unknown.
 
 ## First deployment trial
 
@@ -77,7 +75,7 @@ exercise real shipping, CSV and board tasks across revisions. Gate individual
 editing capabilities on review, accessibility, safety and repeated use.
 Keep the ordinary CLI and application fully usable without an editor.
 
-Deliver both directions of [application authoring](https://github.com/hugapi/HOPE/blob/7c64c5257dd0f3733f42559e3e50207e262f5f7d/all/HOPE-325--Application-Authoring.md).
+Deliver both directions of [application authoring](https://github.com/hugapi/HOPE/blob/83496eb907cc0449d49e40c6311e66297c0ebd13/all/HOPE-325--Application-Authoring.md).
 From ordinary functions, compose, register, save and run a working page.
 From a canvas, generate typed stubs, open a preferred editor and reload
 the implementation. Support creating, moving, copying, editing and removing
