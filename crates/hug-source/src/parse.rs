@@ -6,6 +6,8 @@ use ruff_python_parser::Parsed;
 use ruff_text_size::Ranged;
 use std::path::Path;
 
+mod aliases;
+mod bindings;
 mod checks;
 mod exports;
 mod hover;
@@ -55,6 +57,7 @@ pub(super) fn select(
         exports::read(body).map_err(|err| format!("{}: {}", path.display(), err.reason))?;
     // A file picker must never offer two different line numbers that would
     // both resolve to the last Python binding after import.
+    let mut aliases = None;
     let mut lines = std::collections::BTreeMap::new();
     let mut result = Vec::new();
     let mut offset = 0;
@@ -81,7 +84,8 @@ pub(super) fn select(
         if !wanted(name) {
             continue;
         }
-        let (signature, fields) = signature(function);
+        let hints = aliases.get_or_insert_with(|| aliases::collect(body, &exports));
+        let (signature, fields) = signature_with_aliases(function, hints);
         let mut warnings = exports.warnings.clone();
         if !function.decorator_list.is_empty() {
             warnings.push("Decorators may change the signature at runtime.".into());
@@ -128,6 +132,13 @@ fn documentation(body: &[Stmt]) -> &str {
 // Render only supported facts. Copying an entire signature from source would
 // expose private arguments, inline comments and executable default expressions.
 fn signature(function: &StmtFunctionDef) -> (String, Vec<StaticField>) {
+    signature_with_aliases(function, &aliases::Aliases::new())
+}
+
+fn signature_with_aliases(
+    function: &StmtFunctionDef,
+    aliases: &aliases::Aliases<'_>,
+) -> (String, Vec<StaticField>) {
     let parameters = &function.parameters;
     let mut parts = vec![];
     let mut fields = vec![];
@@ -136,6 +147,7 @@ fn signature(function: &StmtFunctionDef) -> (String, Vec<StaticField>) {
             &arg.parameter,
             arg.default(),
             "positional_only",
+            aliases,
             &mut parts,
             &mut fields,
         );
@@ -148,12 +160,20 @@ fn signature(function: &StmtFunctionDef) -> (String, Vec<StaticField>) {
             &arg.parameter,
             arg.default(),
             "positional_or_keyword",
+            aliases,
             &mut parts,
             &mut fields,
         );
     }
     if let Some(arg) = &parameters.vararg {
-        parameter(arg, None, "var_positional", &mut parts, &mut fields);
+        parameter(
+            arg,
+            None,
+            "var_positional",
+            aliases,
+            &mut parts,
+            &mut fields,
+        );
     }
     if !parameters
         .vararg
@@ -171,12 +191,13 @@ fn signature(function: &StmtFunctionDef) -> (String, Vec<StaticField>) {
             &arg.parameter,
             arg.default(),
             "keyword_only",
+            aliases,
             &mut parts,
             &mut fields,
         );
     }
     if let Some(arg) = &parameters.kwarg {
-        parameter(arg, None, "var_keyword", &mut parts, &mut fields);
+        parameter(arg, None, "var_keyword", aliases, &mut parts, &mut fields);
     }
     let mut signature = format!("({})", parts.join(", "));
     if let Some(result) = &function.returns {
@@ -186,19 +207,7 @@ fn signature(function: &StmtFunctionDef) -> (String, Vec<StaticField>) {
     (signature, fields)
 }
 
-fn parameter(
-    arg: &Parameter,
-    default: Option<&Expr>,
-    binding: &'static str,
-    parts: &mut Vec<String>,
-    fields: &mut Vec<StaticField>,
-) {
-    let name = arg.name.as_str();
-    if name.starts_with('_') {
-        return;
-    }
-    // A Literal may repeat a secret default. Redact before deriving the
-    // signature, field description or explanation from the annotation.
+fn redaction(name: &str) -> (bool, bool) {
     let lower = name.to_lowercase();
     let blocked = [
         "password",
@@ -218,6 +227,24 @@ fn parameter(
             .any(|word| matches!(word, "pin" | "otp" | "pwd"));
     // A generic key remains usable as an input, but omit its values.
     let redact = blocked || lower.split('_').any(|word| word == "key");
+    (blocked, redact)
+}
+
+fn parameter(
+    arg: &Parameter,
+    default: Option<&Expr>,
+    binding: &'static str,
+    aliases: &aliases::Aliases<'_>,
+    parts: &mut Vec<String>,
+    fields: &mut Vec<StaticField>,
+) {
+    let name = arg.name.as_str();
+    if name.starts_with('_') {
+        return;
+    }
+    // A Literal may repeat a secret default. Redact before deriving the
+    // signature, field description or explanation from the annotation.
+    let (blocked, redact) = redaction(name);
     let nullable = arg.annotation().and_then(nullable_member);
     let base = nullable.or_else(|| arg.annotation());
     let text = base
@@ -229,7 +256,7 @@ fn parameter(
             }
             text
         });
-    let hint = arg.annotation().and_then(|expr| {
+    let mut hint = arg.annotation().and_then(|expr| {
         if text.is_some() {
             let name = if nullable.is_some() {
                 "str | None"
@@ -243,10 +270,27 @@ fn parameter(
             annotation(expr)
         }
     });
-    let choices = base
+    let alias = match base {
+        Some(Expr::Name(n)) if !redact => aliases
+            .get(n.id.as_str())
+            .copied()
+            .filter(|value| value.end() < arg.start()),
+        _ => None,
+    };
+    let choices = alias
+        .or(base)
         .filter(|_| !redact)
         .and_then(literal_choices)
         .unwrap_or_default();
+    let resolved = if alias.is_some() && !choices.is_empty() {
+        let suffix = if nullable.is_some() { " | None" } else { "" };
+        if let Some(Expr::Name(name)) = base {
+            hint = Some(format!("{}{suffix}", name.id));
+        }
+        Some(format!("Literal{choices:?}{suffix}"))
+    } else {
+        None
+    };
     let prefix = match binding {
         "var_positional" => "*",
         "var_keyword" => "**",
@@ -259,6 +303,7 @@ fn parameter(
             text.as_ref()
                 .map(|t| t.display.as_str())
                 .or(hint.as_deref())
+                .or(resolved.as_deref())
                 .unwrap_or("?"),
         );
     }
@@ -282,7 +327,7 @@ fn parameter(
             _ => None,
         }
     } else {
-        hint
+        resolved.or(hint)
     };
     let control = if prefix.is_empty() && !blocked {
         match kind.as_deref() {

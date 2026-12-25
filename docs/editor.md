@@ -103,7 +103,26 @@ two-member `Union[T, None]` around supported input types. It also
 recognizes direct `typing.` spellings for these wrappers, `Literal` and
 `Annotated`. Inspection normalizes equivalent spellings to `T | None`.
 These are source hints. Hug cannot verify the bindings of imported names.
-Aliases, computed metadata and more complex unions can stay unresolved.
+
+For a reusable set of choices, define a public string `Literal` alias
+before the function in the same file.
+
+```python
+from typing import Literal
+
+Tool = Literal["Bike pump", "Fruit picker", "Tile cutter"]
+
+def lend(tool: Tool, slip: int):
+    return f"Slip {slip} reserves {tool}"
+```
+
+Hover over `tool` to see a select control. After saving, run
+`hug inspect lend --json` to check the choices or `hug ui --preview lend`
+to view the disabled dropdown. Neither command imports the file.
+The qualified spelling `import typing` with `Tool = typing.Literal[...]`
+also works. Keep the assignment unconditional and unique. If you set
+`__all__`, include both `Tool` and `lend`. Private, imported, computed,
+or rebound aliases can stay unresolved. Hover omits the values.
 
 ### Protocol details
 

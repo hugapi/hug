@@ -34,14 +34,19 @@ class AsyncBridge:
         self._lock = allocate_lock()
         self._loop = None
         self._thread = None
+        self._stopping = False
 
     def __enter__(self):
         return self
 
     def __exit__(self, *exc):
         if self._loop is not None:
-            self._loop.call_soon_threadsafe(self._loop.stop)
+            self._loop.call_soon_threadsafe(self._stop)
             self._thread.join()
+
+    def _stop(self):
+        self._stopping = True
+        self._loop.stop()
 
     def _start(self):
         import asyncio
@@ -57,7 +62,16 @@ class AsyncBridge:
                 with asyncio.Runner() as runner:
                     loop = runner.get_loop()
                     ready.set_result(loop)
-                    loop.run_forever()
+                    while not self._stopping:
+                        try:
+                            loop.run_forever()
+                            break
+                        except (SystemExit, KeyboardInterrupt):
+                            # asyncio records these on the task and also raises
+                            # them out of the loop. Resume on this dedicated
+                            # thread to deliver the exception to the caller and
+                            # keep sibling requests and lifespans running.
+                            continue
             except BaseException as exc:
                 if ready.done():
                     raise

@@ -63,3 +63,15 @@ A crash or a forced stop can interrupt cleanup. On reload, the development
 supervisor gives the old worker two seconds in total, including the
 [one-second window for HTTP connections to finish](drain.md). Use durable
 storage for changes that must survive an interruption.
+
+## Request failures and shutdown
+
+If a JSON handler raises `SystemExit` or `KeyboardInterrupt`, Hug returns
+HTTP 500 for that request. The worker keeps its async loop and shared
+resources available for other requests. This also applies when the
+exception reaches the handler through an awaited task. Keep work within
+the request scope and await its completion so cleanup can run.
+
+Use Ctrl+C to stop the local server. The private Unix worker also handles
+SIGTERM. Standalone `hug run` commands keep their own exit codes, including
+an explicit integer passed to `SystemExit`.

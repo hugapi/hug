@@ -2,12 +2,16 @@
 //! A span locates syntax in one exact byte sequence. It grants no write access.
 use super::{checks, exports, parse_source, signature, source};
 use ruff_python_ast::{
+    helpers::any_over_expr,
     visitor::{self, Visitor},
     Expr, ExprCall, ExprContext, Stmt, StmtFunctionDef,
 };
 use ruff_text_size::Ranged;
 use serde::Serialize;
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct ByteSpan {
@@ -98,10 +102,11 @@ pub fn pages_from_text(path: &Path, text: &str) -> Result<Vec<PageLayout>, Strin
         }
     }
     let mut changes = BindingChanges {
-        functions: &functions,
+        names: functions.keys().copied().chain(["hug"]).collect(),
         uncertain: false,
         in_page: false,
     };
+    changes.collect_aliases(body);
     changes.visit_body(body);
     let trusted_spelling = direct_import(body) && !changes.uncertain;
     let mut pages = Vec::new();
@@ -154,36 +159,79 @@ pub fn pages_from_text(path: &Path, text: &str) -> Result<Vec<PageLayout>, Strin
 // refers to. Decline the module on visible writes to these identities.
 // This is source evidence only. Arbitrary Python effects remain unknown.
 struct BindingChanges<'a> {
-    functions: &'a BTreeMap<&'a str, &'a StmtFunctionDef>,
+    names: BTreeSet<&'a str>,
     uncertain: bool,
     in_page: bool,
 }
 
-impl BindingChanges<'_> {
-    fn tracked(&self, name: &str) -> bool {
-        name == "hug" || self.functions.contains_key(name)
+impl<'a> BindingChanges<'a> {
+    // A helper can mutate a module alias declared after its own definition.
+    // Follow only direct assignments and imports, never infer call results.
+    fn collect_aliases(&mut self, body: &'a [Stmt]) -> Vec<&'a str> {
+        let mut added = Vec::new();
+        let mut track = |names: &mut BTreeSet<&'a str>, name: &'a str| {
+            if names.insert(name) {
+                added.push(name);
+            }
+        };
+        for stmt in body {
+            match stmt {
+                Stmt::Import(i) => {
+                    for alias in &i.names {
+                        if alias.name.as_str() == "hug" {
+                            if let Some(name) = &alias.asname {
+                                track(&mut self.names, name.as_str());
+                            }
+                        }
+                    }
+                }
+                Stmt::Assign(a) if self.target(&a.value) => {
+                    for target in &a.targets {
+                        if let Expr::Name(name) = target {
+                            track(&mut self.names, name.id.as_str());
+                        }
+                    }
+                }
+                Stmt::AnnAssign(a) if a.value.as_deref().is_some_and(|v| self.target(v)) => {
+                    if let Expr::Name(name) = a.target.as_ref() {
+                        track(&mut self.names, name.id.as_str());
+                    }
+                }
+                _ => {}
+            }
+        }
+        added
     }
 
     fn target(&self, expr: &Expr) -> bool {
-        matches!(expr, Expr::Name(n) if self.tracked(&n.id))
+        matches!(expr, Expr::Name(n) if self.names.contains(n.id.as_str()))
     }
 }
 
-impl<'a> Visitor<'a> for BindingChanges<'_> {
+impl<'a> Visitor<'a> for BindingChanges<'a> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         let previous = self.in_page;
+        let mut local = Vec::new();
         match stmt {
             Stmt::FunctionDef(f) => {
+                local = self.collect_aliases(&f.body);
                 self.in_page |= f.decorator_list.iter().any(
                     |d| matches!(&d.expression, Expr::Call(c) if checks::member(c) == Some("page")),
                 );
             }
-            Stmt::Global(g) if g.names.iter().any(|name| self.tracked(name)) => {
+            Stmt::Global(g)
+                if g.names
+                    .iter()
+                    .any(|name| self.names.contains(name.as_str())) =>
+            {
                 self.uncertain = true;
             }
             _ => {}
         }
         visitor::walk_stmt(self, stmt);
+        for name in local {
+            self.names.remove(name);
+        }
         self.in_page = previous;
     }
 
@@ -292,7 +340,7 @@ impl Scope<'_> {
         }
         let Stmt::Return(ret) = last else { return None };
         let root = self.node(ret.value.as_deref()?, 0)?;
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = BTreeSet::new();
         let mut nodes = vec![&root];
         while let Some(node) = nodes.pop() {
             if let Some(binding) = &node.binding {
@@ -326,10 +374,19 @@ impl Scope<'_> {
                     return None;
                 }
                 for child in args {
-                    node.children.push(
-                        self.node(child, depth + 1)
-                            .unwrap_or_else(|| LayoutNode::opaque(child)),
-                    );
+                    if let Some(known) = self.node(child, depth + 1) {
+                        node.children.push(known);
+                    } else {
+                        // Opaque code may use the same control a second time.
+                        // A recognized table's form.success link is handled above.
+                        if any_over_expr(
+                            child,
+                            |e| matches!(e, Expr::Name(n) if self.locals.contains_key(n.id.as_str())),
+                        ) {
+                            return None;
+                        }
+                        node.children.push(LayoutNode::opaque(child));
+                    }
                 }
             }
             "heading" | "text" => {

@@ -20,6 +20,12 @@ def identify(request):
     return "ada"
 
 
+def leave():
+    with Path("writes").open("a") as log:
+        log.write("left\\n")
+    Path("revoked").touch()
+
+
 @hug.page("/", provide={"_actor": identify})
 def home(*, _actor):
     def entries():
@@ -27,13 +33,14 @@ def home(*, _actor):
             log.write("read\\n")
         return [{"title": f"{_actor}'s restricted note"}]
 
-    return hug.table(entries, columns=["title"], refresh_every=30)
 """
 
 
 class RevocationTests(DevServerTests):
     def test_poll_revokes_the_table_without_another_read(self):
-        self.start_dev(APP)
+        self.start_dev(
+            APP + '    return hug.table(entries, columns=["title"], refresh_every=30)\n'
+        )
         page = self.browser.new_page(viewport={"width": 320, "height": 640})
         page.clock.install()
         polls = []
@@ -71,3 +78,33 @@ class RevocationTests(DevServerTests):
         self.assertEqual(direct.status, 403)
         self.assertNotIn(b"restricted note", direct.body())
         self.assertEqual((self.root / "reads").read_text().splitlines(), ["read"])
+
+
+class RevocationAfterWrite(DevServerTests):
+    def test_denied_redirect_removes_stale_rows_and_stops_polls(self):
+        app = (
+            APP
+            + """
+    action = hug.form(leave)
+    return hug.column(
+        action,
+        hug.table(entries, key="main", columns=["title"], refresh_on=action.success),
+        hug.table(entries, key="other", columns=["title"], refresh_every=30),
+    )
+"""
+        )
+        self.start_dev(app)
+        page = self.browser.new_page()
+        page.clock.install()
+        requests = []
+        page.on("request", lambda request: requests.append(request.method))
+        page.goto(self.url)
+        expect(page.get_by_role("table")).to_have_count(2)
+        page.get_by_role("button", name="Leave").click()
+        expect(page.get_by_text("Check the outcome", exact=False)).to_be_visible()
+        expect(page.get_by_role("table")).to_have_count(0)
+        self.assertNotIn("restricted note", page.content())
+        page.clock.fast_forward(60_000)
+        self.assertEqual(requests, ["GET", "POST", "GET"])
+        self.assertEqual((self.root / "writes").read_text().splitlines(), ["left"])
+        self.assertEqual((self.root / "reads").read_text().splitlines(), ["read"] * 2)

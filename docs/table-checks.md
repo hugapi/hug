@@ -38,8 +38,9 @@ its first occurrence. A private name stays out of the diagnostic text.
 The first four codes report errors. An unresolved finding also fails
 `--strict`. Computed arguments, unpacked keywords and indirect event
 references may be valid at runtime. For direct event checks, assign
-`hug.form(...)` to a local name and put that name beside the table in
-the same `hug.column` or `hug.row`. The checker does not follow aliases,
+`hug.form(...)` to a local name and place it once in the same layout
+as the table. They can occupy separate columns in a `hug.row`. The
+checker follows literal `hug.column` and `hug.row` children and stops at aliases,
 branches or bindings in other functions.
 
 A clean source check cannot verify which fields a reader actually

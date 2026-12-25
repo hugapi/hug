@@ -38,6 +38,14 @@
   // replacement invalidates its predecessor, even for the same table key.
   const reads = new WeakMap();
   const timers = new WeakMap();
+  function retire(table) {
+    clearTimeout(timers.get(table));
+    reads.get(table)?.abort();
+    reads.delete(table);
+    table.removeAttribute("aria-busy");
+    table.removeAttribute("data-hug-table");
+    table.replaceChildren("This table is no longer available.");
+  }
   function schedule(table, failures = 0) {
     clearTimeout(timers.get(table));
     const seconds = Number(table.dataset.seconds);
@@ -83,9 +91,7 @@
       });
       if (!current()) return;
       if ([401, 403, 404].includes(response.status)) {
-        table.removeAttribute("aria-busy");
-        table.removeAttribute("data-hug-table");
-        table.replaceChildren("This table is no longer available.");
+        retire(table);
         return;
       }
       const next = match(await html(response), "table", key);
@@ -179,8 +185,12 @@
       const response = await fetch(form.getAttribute("action"), {
         method: "POST", body, mode: "same-origin", headers: { "X-Hug-Form": key },
       });
-      if ([401, 403, 409].includes(response.status)) {
-        failure("Form unavailable. Reload the page to start again.");
+      if ([401, 403, 409].includes(response.status) || (response.redirected && response.status === 404)) {
+        // A denial can be for the page after a committed POST. Discard
+        // stale rows, including readers unrelated to this form's success.
+        for (const table of tables()) retire(table);
+        failure(edit ? "Form unavailable. Reload the page to start again."
+          : "Form unavailable. Check the outcome before submitting again.");
         return;
       }
       const doc = await html(response);

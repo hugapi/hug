@@ -1,4 +1,4 @@
-//! Literal table options and direct form siblings. Never execute a reader.
+//! Literal table options and form events in literal layouts. Never execute a reader.
 use super::{member, Checks};
 use ruff_python_ast::{
     visitor::{self, Visitor},
@@ -19,7 +19,33 @@ pub(super) fn check<'a>(checks: &mut Checks<'a>, body: &'a [Stmt]) {
 struct Tables<'c, 'a> {
     checks: &'c mut Checks<'a>,
     forms: BTreeSet<&'a str>,
-    layout: Option<&'a ExprCall>,
+    layout: Option<Layout<'a>>,
+}
+
+// Index each literal layout once, even when many readers share one form.
+// Only positional children of rows and columns establish membership.
+#[derive(Default)]
+struct Layout<'a> {
+    names: BTreeMap<&'a str, usize>,
+    tables: BTreeSet<ruff_text_size::TextSize>,
+}
+
+impl<'a> Layout<'a> {
+    fn collect(&mut self, group: &'a ExprCall) {
+        for child in &group.arguments.args {
+            match child {
+                Expr::Name(name) => *self.names.entry(name.id.as_str()).or_default() += 1,
+                Expr::Call(call) => match member(call) {
+                    Some("row" | "column") => self.collect(call),
+                    Some("table") => {
+                        self.tables.insert(call.start());
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+    }
 }
 
 impl<'a> Visitor<'a> for Tables<'_, 'a> {
@@ -55,10 +81,14 @@ impl<'a> Visitor<'a> for Tables<'_, 'a> {
             | Expr::ListComp(_)
             | Expr::DictComp(_)
             | Expr::SetComp(_) => self.forms.clear(),
-            Expr::Call(call) if matches!(member(call), Some("column" | "row")) => {
-                let outer = self.layout.replace(call);
+            Expr::Call(call)
+                if self.layout.is_none() && matches!(member(call), Some("column" | "row")) =>
+            {
+                let mut layout = Layout::default();
+                layout.collect(call);
+                self.layout = Some(layout);
                 visitor::walk_expr(self, expr);
-                self.layout = outer;
+                self.layout = None;
                 return;
             }
             _ => {}
@@ -127,7 +157,7 @@ impl Tables<'_, '_> {
                         self.unresolved(
                             value,
                             name,
-                            "Place a local hug.form beside the table and use its .success event.",
+                            "Place one named form in the same row or column tree and use its .success event.",
                         );
                     }
                 }
@@ -148,16 +178,13 @@ impl Tables<'_, '_> {
         let Expr::Name(name) = &*attr.value else {
             return false;
         };
-        let Some(layout) = self.layout else {
+        let Some(layout) = &self.layout else {
             return false;
         };
-        let children = &layout.arguments.args;
         attr.attr.as_str() == "success"
             && self.forms.contains(name.id.as_str())
-            && children.iter().any(|arg| arg.range() == table.range())
-            && children
-                .iter()
-                .any(|arg| matches!(arg, Expr::Name(child) if child.id == name.id))
+            && layout.tables.contains(&table.start())
+            && layout.names.get(name.id.as_str()) == Some(&1)
     }
 
     fn columns(&mut self, value: &Expr) {

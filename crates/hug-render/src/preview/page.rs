@@ -109,7 +109,7 @@ pub fn page(layout: &PageLayout) -> String {
 <title>Preview · {}</title>
 <style>{forms}{components}{STYLE}</style></head>
 <body class="hug composed"><main><div class="sketch">{fallback}{body}</div></main>
-<footer class="preview-notice"><strong>Preview only.</strong> Read-only layout. No application code runs.</footer></body></html>"#,
+<footer class="preview-notice"><strong>Preview only.</strong> No live data. No application code runs.</footer></body></html>"#,
         Escape(&name)
     )
 }

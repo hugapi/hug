@@ -27,6 +27,7 @@ fn render(source: &str) -> String {
     }
     assert!(html.contains("form-action 'none'"));
     assert!(html.contains("Preview only."));
+    assert!(html.contains("No live data."));
     assert!(!html.contains("<svg"));
     assert!(!html.contains(" · hug</title>"));
     assert!(html.find("</main>").unwrap() < html.find("Preview only.").unwrap());
