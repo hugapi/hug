@@ -12,30 +12,29 @@ presentation companion.
 
 The code-only path applied each change with a known, unique source
 replacement. On the other path Chromium kept the saved page open in
-GuiBuilder. Three edits used the visual inspector. Seven edited Python
-and waited for GuiBuilder to reload the changed source. Each visual
-edit went through preview, review and a separate **Save changes**.
+GuiBuilder. **Seven edits used the visual inspector.** Three edited
+`posts.py` and waited for GuiBuilder to reload the changed source.
+The editor path reviewed each proposed diff before saving.
 
 | Step | Change | Where the editor path changed it |
 | --- | --- | --- |
 | 1 | Give the message five visible lines. | `posts.py`, add `hug.TextArea(rows=5)` |
-| 2 | Show ten posts on a page. | `app.py`, change `page_size` |
+| 2 | Show ten posts on a page. | **Table options** → **Rows per page** |
 | 3 | Rename the heading to **Dispatches**. | **Edit layout** → heading |
 | 4 | Rename the button **Share**. | **Edit layout** → form → **Button caption** |
-| 5 | Show Text before Created. | `app.py`, reorder `columns` |
-| 6 | Poll every 15 seconds. | `app.py`, change `refresh_every` |
+| 5 | Show Text before Created. | **Table options** → **Move text up** |
+| 6 | Poll every 15 seconds. | **Table options** → **Refresh interval in seconds** |
 | 7 | Remind people to use fictional data. | **Edit layout** → heading → insert **Text** after it |
 | 8 | Increase the message to seven lines. | `posts.py`, change the text area hint |
 | 9 | Limit the CLI reader to five posts by default. | `posts.py`, change the reader's `limit` default |
-| 10 | Keep manual and success refresh. Stop scheduled reads. | `app.py`, remove `refresh_every` |
+| 10 | Keep manual and success refresh. Stop scheduled reads. | **Table options** → clear **Automatic refresh** |
 
-On this build the initial draft can set columns, page size and polling.
-After save, the table inspector shows those choices. The study edited
-the existing arguments in source to preserve the binding, placement
-and unrelated options. **Changing the saved table in place is the main
-gap across these checkpoints.** A standalone form's **Visible rows**
-setting would affect a different interface. The composed board's
-message uses the Python declaration.
+The [saved table controls](../../docs/table.md) handled all four table
+changes. Step 7 moves the
+table down a position. The next table review checks the same
+`create_post_form.success` connection there before disabling polling.
+A standalone form's **Visible rows** setting would affect a different
+interface. The composed board's message uses the Python declaration.
 
 ## How parity was checked
 
@@ -59,13 +58,36 @@ These are cumulative line differences. Replacing and then removing
 `refresh_every` leaves one deletion. For a real timed read at the
 original interval, see the [two-browser board](board-watch.md).
 
-## Five scripted runs
+## Five runs with saved table controls
 
-All five paired runs completed all ten changes. The first workflow
+All five paired runs completed all ten changes. The workflow run first
 alternated by edit, starting with Python. Numbers below are medians
 in milliseconds with observed minima and maxima in parentheses.
 Each step total includes its verification. The cumulative total
 includes earlier steps and checks for the same path.
+
+| Step | Python step | Editor path step | Python cumulative | Editor path cumulative |
+| --- | ---: | ---: | ---: | ---: |
+| 2 | 260 (259–286) | 399 (380–493) | 262 (261–288) | 540 (513–640) |
+| 5 | 267 (228–287) | 353 (320–364) | 542 (493–558) | 1,146 (1,114–1,231) |
+| 6 | 270 (241–277) | 357 (317–385) | 812 (735–829) | 1,506 (1,430–1,615) |
+| 10 | 352 (327–373) | 458 (412–480) | 1,162 (1,091–1,173) | 2,705 (2,294–2,807) |
+
+For steps 2, 5, 6 and 10, selecting the table, changing one option,
+reviewing, saving and checking the source took medians of 115, 89, 82
+and 88 ms. The corresponding direct replacements and checks took 1, 2,
+1 and 1 ms. Running each application took most of the time in the
+table above. Among the three Python edits, the editor path spent the
+most time at step 8, when it waited for the changed field hint to
+reload. That step varied from 14 to 315 ms.
+
+### Earlier build
+
+In the original study at `db273549`, only steps 3, 4 and 7 used visual
+controls. The other seven edits used Python with editor reload.
+The saved table inspector showed its settings but could not change
+them in place. For comparison, these are the five-run measurements
+from that study, in the same units.
 
 | Step | Python step | Editor path step | Python cumulative | Editor path cumulative |
 | --- | ---: | ---: | ---: | ---: |
@@ -77,12 +99,16 @@ The three visual changes took median times of 240, 93 and 279 ms
 for steps 3, 4 and 7 respectively, including source checks. A direct
 replacement took 1 ms at each median. Both scripts knew the exact
 edits in advance. The editor path also selected controls, waited for
-browser updates and inspected the proposed diff. All three highlighted
-checkpoints used Python on **both** paths. Waiting for the editor to
+browser updates and inspected the proposed diff. All three checkpoints in this earlier
+table used Python on **both** paths. Waiting for the editor to
 notice and reflect each change is part of the editor measurement.
 
+### Limits
+
 These measurements describe automation and synchronization costs.
-They exclude installation, startup, finding a setting, learning a
+The builds and CPU assignments changed between studies. Differences
+in time cannot be attributed to a single feature.
+The timings exclude installation, editor startup, finding a setting, learning a
 concept, author judgment and time between visits. They cannot establish
 which workflow a person would complete faster. The machine was shared.
 The sample is too small to set a regression threshold. Use the
@@ -142,8 +168,11 @@ done
 
 Recorded on 25 December 2026 on Linux x86-64, CPython 3.12.16,
 Playwright 1.66.1 and Chromium 161.0.8219.4, pinned to four logical CPUs.
+The first study used 4, 5, 20 and 21. The second used 6, 7, 22 and 23.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug 3.0.0a2 at `7e9ca7d8` | `bfc8e90cfcabdaedfade5b50f4103127acfb9288e2a2ec190633c2d6da900462` |
-| hug-designer 0.1.0a1 | `ae7d127eba97ae5cabdb1d9ee05952dc5a483d7770c2608c23fef78a6e9bd8da` |
+| Saved table controls, Hug 3.0.0a2 at `fbf18fb8` | `6fe06a48b042f36b79c3a204a20395ca1359636a08c9ca96a44a38d6b26f692d` |
+| Saved table controls, hug-designer 0.1.0a1 | `d095dfb1aa80de3eb532b34f4685d034ee3fd016ec4917620381c71e2b0761c9` |
+| Original, Hug 3.0.0a2 at `7e9ca7d8` | `bfc8e90cfcabdaedfade5b50f4103127acfb9288e2a2ec190633c2d6da900462` |
+| Original, hug-designer 0.1.0a1 | `ae7d127eba97ae5cabdb1d9ee05952dc5a483d7770c2608c23fef78a6e9bd8da` |

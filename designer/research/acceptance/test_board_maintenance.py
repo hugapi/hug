@@ -28,8 +28,8 @@ STEPS = EDITS.copy()
 STEPS[2] = ('"Neighborhood board"', '"Dispatches"')
 STEPS[3] = ('button="Share a post"', 'button="Share"')
 STEPS[6] = tuple(part.replace("composer,", "create_post_form,") for part in STEPS[6])
-VISUAL = {3: "Dispatches", 4: "Share", 7: "Please use fictional data."}
-CHECKPOINTS = (2, 5, 6, 10)
+LAYOUT = {3: "Dispatches", 4: "Share", 7: "Please use fictional data."}
+TABLE = (2, 5, 6, 10)
 
 
 def source(root):
@@ -99,19 +99,25 @@ class Maintenance(unittest.TestCase):
             for step, (old, new) in enumerate(STEPS, 1):
                 module = "posts.py" if step in (1, 8, 9) else "app.py"
                 expected[module] = edit(expected[module], old, new)
-                row = {"step": step, "file": module, "visual": step in VISUAL}
+                row = {
+                    "step": step,
+                    "file": module,
+                    "visual": step in LAYOUT or step in TABLE,
+                }
                 pair = [("python", code, None), ("editor", studio, page)]
                 # Alternate which side goes first. Each gets the same checks.
                 for arm, root, editor in pair[:: 1 if step % 2 else -1]:
                     start = time.perf_counter()
-                    if editor and step in VISUAL:
-                        self.visual(editor, step)
+                    if editor and step in LAYOUT:
+                        self.layout(editor, step)
+                    elif editor and step in TABLE:
+                        self.table_options(editor, step)
                     else:
-                        self.write(root / module, old, new, editor, step)
+                        self.write(root / module, old, new, editor)
                     self.assertEqual(source(root), expected)
                     command(root, self.worker, "check", "--strict", module)
                     changed = time.perf_counter()
-                    if step in CHECKPOINTS:
+                    if step in TABLE:
                         self.exercise(source(root), step)
                     end = time.perf_counter()
                     elapsed[arm] += end - start
@@ -125,14 +131,14 @@ class Maintenance(unittest.TestCase):
                 print(json.dumps(row | changes(expected)), flush=True)
         self.assertEqual(source(studio), source(code))
 
-    def visual(self, page, step):
+    def layout(self, page, step):
         layer = 1 if step == 4 else 0
         page.locator(f'#tree [data-key="0.{layer}"]').press("Enter")
         page.get_by_role("button", name="Edit layout").press("Enter")
         if step == 7:
             page.get_by_role("button", name="Text", exact=True).press("Enter")
             expect(page.locator("#prop-text")).to_have_value("New text")
-        value = VISUAL[step]
+        value = LAYOUT[step]
         field = "#prop-button" if step == 4 else "#prop-text"
         page.locator(field).fill(value)
         expect(page.frame_locator("#preview").locator("body")).to_contain_text(value)
@@ -142,16 +148,35 @@ class Maintenance(unittest.TestCase):
         dialog.get_by_role("button", name="Save changes").press("Enter")
         expect(page.locator("#status")).to_have_text("Saved")
 
-    def write(self, path, old, new, page, step):
+    def table_options(self, page, step):
+        # Step 7 inserts the reminder above the form and its table.
+        index = 3 if step == 10 else 2
+        page.locator(f'#tree [data-key="0.{index}"]').press("Enter")
+        page.get_by_role("button", name="Table options", exact=True).press("Enter")
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_contain_text("create_post_form.success")
+        if step == 2:
+            dialog.get_by_label("Rows per page").fill("10")
+        elif step == 5:
+            dialog.get_by_role("button", name="Move text up", exact=True).press("Enter")
+        elif step == 6:
+            dialog.get_by_label("Refresh interval in seconds").fill("15")
+        else:
+            dialog.get_by_role("checkbox", name="Automatic refresh").press("Space")
+        dialog.get_by_role("button", name="Review table").press("Enter")
+        old, new = STEPS[step - 1]
+        expect(dialog.locator("pre")).to_contain_text((new or old).strip())
+        dialog.get_by_role("checkbox").press("Space")
+        dialog.get_by_role("button", name="Save page change").press("Enter")
+        expect(dialog).to_be_hidden()
+        expect(page.locator("#status")).to_have_text("Saved")
+
+    def write(self, path, old, new, page):
         # A Python edit, whether the visual inspector is open or not.
         data = edit(path.read_bytes().decode(), old, new).encode()
         if page is None:
             path.write_bytes(data)
             return
-        if step in (2, 5, 6, 10):
-            index = 3 if step == 10 else 2
-            page.locator(f'#tree [data-key="0.{index}"]').press("Enter")
-            expect(page.locator("#properties")).to_contain_text("Rows per page")
 
         def reload(response):
             req = response.request
@@ -198,7 +223,7 @@ class Maintenance(unittest.TestCase):
             if step == 10:
                 self.assertIsNone(table.get_attribute("data-seconds"))
                 self.assertLess(
-                    page.content().index(VISUAL[7]), page.content().index("<form")
+                    page.content().index(LAYOUT[7]), page.content().index("<form")
                 )
                 reader = stack.enter_context(self.browser.new_page())
                 reader.goto(url.geturl())
