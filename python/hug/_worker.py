@@ -24,7 +24,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.1"
-_PROTOCOL = "3"
+_PROTOCOL = "4"
 
 
 def _handshake(tag):
@@ -324,17 +324,13 @@ def main():
         binding, plan = plans[0]
         presentation = None
         if action == "ui":
-            from ._presentation import load
-
             try:
-                settings = load(Path(filename), name, [field[0] for field in plan[3]])
-            except (ValueError, OSError) as exc:
+                presentation = _native.presentation(
+                    Path(filename), name, [field[0] for field in plan[3]]
+                )
+            except ValueError as exc:
                 print(str(exc), file=sys.stderr)
                 return 2
-            if settings:
-                import json
-
-                presentation = json.dumps(settings)
         return _native.execute(
             "run" if action == "command" else action,
             plan,

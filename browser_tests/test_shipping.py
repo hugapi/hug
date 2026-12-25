@@ -24,7 +24,7 @@ def shipping_server():
 
 
 @contextmanager
-def ui_server(folder):
+def ui_server(folder, *options):
     """Run the installed UI for the current version of calculate_shipping."""
     binary = shutil.which("hug")
     if not binary:
@@ -33,7 +33,7 @@ def ui_server(folder):
         out, err = Path(log_dir) / "url", Path(log_dir) / "errors"
         with out.open("wb") as stdout, err.open("wb") as stderr:
             process = subprocess.Popen(
-                [binary, "ui", "--no-open", "calculate_shipping"],
+                [binary, "ui", "--no-open", *options, "calculate_shipping"],
                 cwd=folder,
                 stdin=subprocess.DEVNULL,
                 stdout=stdout,
@@ -149,6 +149,67 @@ class ShippingBrowserTests(unittest.TestCase):
             page.emulate_media(forced_colors="active")
             page.evaluate("document.documentElement.style.fontSize = '200%'")
             check_layout("large-text")
+
+
+class SyntheticPreviewTests(unittest.TestCase):
+    def test_preview_stays_local_even_with_enter(self):
+        docs = Path(__file__).resolve().parents[1] / "docs/presentation.md"
+        sample = (
+            docs.read_text(encoding="utf-8").split("```toml\n", 1)[1].split("```", 1)[0]
+        )
+        with tempfile.TemporaryDirectory() as folder, sync_playwright() as playwright:
+            project = Path(folder)
+            (project / "file.py").write_text(
+                'raise AssertionError("preview must not import")\n'
+                "def calculate_shipping(weight: float, international: bool = False):\n"
+                '    """Calculate the cost of shipping a package."""\n'
+                '    raise AssertionError("preview must not invoke")\n'
+            )
+            settings = project / "file.hug.toml"
+            settings.write_text(sample)
+            browser = playwright.chromium.launch()
+            try:
+                with ui_server(project, "--preview") as url:
+                    for width in (960, 320):
+                        page = browser.new_page(
+                            viewport={"width": width, "height": 800},
+                            java_script_enabled=False,
+                        )
+                        try:
+                            requests = []
+                            page.on(
+                                "request", lambda r, log=requests: log.append(r.method)
+                            )
+                            self.assertEqual(page.goto(url).status, 200)
+                            expect(
+                                page.get_by_text("Example result", exact=True)
+                            ).to_be_visible()
+                            expect(
+                                page.get_by_role("button", name="Get quote")
+                            ).to_be_disabled()
+                            self.assertLessEqual(
+                                page.locator("body").evaluate("b => b.scrollWidth"),
+                                width,
+                            )
+                            shot = os.getenv("HUG_PREVIEW_CAPTURE")
+                            if shot:
+                                page.screenshot(
+                                    path=f"{shot}-{width}.png", full_page=True
+                                )
+                            page.keyboard.press("Tab")
+                            expect(page.get_by_role("checkbox")).to_be_focused()
+                            page.keyboard.press("Tab")
+                            weight = page.get_by_role("spinbutton")
+                            expect(weight).to_be_focused()
+                            expect(weight).to_have_value("10")
+                            weight.fill("17")
+                            page.keyboard.press("Enter")
+                            expect(weight).to_have_value("17")
+                            self.assertEqual(requests, ["GET"])
+                        finally:
+                            page.close()
+            finally:
+                browser.close()
 
 
 if __name__ == "__main__":

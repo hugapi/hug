@@ -10,6 +10,7 @@ failed, see [troubleshooting](troubleshooting.md).
 | Review an interface change | `hug diff`, `hug inspect TARGET --against FILE` | No |
 | Read or build documentation | `hug docs` | No |
 | Execute a function or its tests | `hug run`, `hug test` | Yes |
+| Preview with sample data | `hug ui --preview TARGET` | No |
 | Try a form or JSON endpoint | `hug ui`, `hug serve` | Yes |
 | Serve a registered application | `hug dev`, `hug profile` | Yes |
 
@@ -131,6 +132,11 @@ Follow [the interface fixture guide](fixtures.md) to supply cases. Only
 run trusted tests. A disposable copy does not isolate external effects.
 
 ## hug ui
+
+Use `hug inspect TARGET --presentation [--json]` to see the source of
+each label, hint, button and field order. For an interactive preview
+without imports or submission, run `hug ui --preview [--no-open] TARGET`.
+Refresh to pick up source and presentation edits.
 
 `hug ui [--no-open] TARGET` starts a local form and normally opens a browser.
 Try `hug ui --no-open calculate_shipping` and visit the printed address.

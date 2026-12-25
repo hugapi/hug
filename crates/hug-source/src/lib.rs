@@ -40,6 +40,8 @@ pub struct StaticField {
     pub name: String,
     #[serde(rename = "type")]
     pub annotation: Option<String>,
+    #[serde(skip)]
+    pub rows: Option<u16>,
     pub control: Option<&'static str>,
     pub binding: &'static str,
     /// Python display text, only for known safe defaults. An optional

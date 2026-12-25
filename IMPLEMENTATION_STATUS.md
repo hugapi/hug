@@ -299,10 +299,12 @@ All gates are open. No deferrals have been approved.
 - M5/313. docs/presentation.md and tests/test_presentation.py demonstrate
   hand-authored sibling TOML for temporary forms. Reopening, removal,
   escaped labels, accessible hints and unchanged CLI, Python and JSON
-  behavior passed locally. Preview with no handler calls was checked
-  on GET and invalid input. A valid submission still executes Python.
-  Inspection of effective settings, a synthetic preview, evidence of
-  repetitive layout work and editor demand remain open.
+  behavior passed locally. Live submission executes Python.
+  Static inspection with `--presentation` reports each setting's source.
+  tests/test_preview.py and browser_tests/test_shipping.py check synthetic
+  previews without Python, recovery after edits, and keyboard interaction
+  without a submission. Evidence of repeated layout work on larger pages
+  and demand for an editor remain open.
 
 ### Reviewable runtime changes
 

@@ -377,7 +377,9 @@ name = "hug-cli"
 version = "3.0.0-alpha.1"
 dependencies = [
  "axum",
+ "hug-core",
  "hug-reload",
+ "hug-render",
  "hug-source",
  "hyper",
  "hyper-util",
@@ -429,8 +431,12 @@ name = "hug-render"
 version = "3.0.0-alpha.1"
 dependencies = [
  "hug-core",
+ "rustix",
  "serde",
  "serde_json",
+ "tempfile",
+ "toml",
+ "unicode-ident",
 ]
 
 [[package]]

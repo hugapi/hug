@@ -110,6 +110,14 @@ async fn page(
 
 fn preview(root: PathBuf, open: bool) -> Result<(), String> {
     let files = Mutex::new(docs::build(&root)?);
+    serve(open, |host| {
+        Router::new()
+            .fallback(get(page))
+            .with_state(Arc::new(Preview { host, root, files }))
+    })
+}
+
+pub(super) fn serve(open: bool, build: impl FnOnce(String) -> Router) -> Result<(), String> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -118,9 +126,7 @@ fn preview(root: PathBuf, open: bool) -> Result<(), String> {
             let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
             let host = listener.local_addr()?.to_string();
             let url = format!("http://{host}/");
-            let router = Router::new()
-                .fallback(get(page))
-                .with_state(Arc::new(Preview { host, root, files }));
+            let router = build(host);
             println!("{url}");
             io::stdout().flush()?;
             if open {

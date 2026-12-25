@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 
 pub mod components;
+mod settings;
+pub use settings::load_presentation;
 
 use hug_core::{Field, Kind, Plan};
 use serde_json::Value;
@@ -14,7 +16,7 @@ use std::fmt::{self, Display, Write};
 #[serde(default, deny_unknown_fields)]
 pub struct Presentation {
     button: Option<String>,
-    order: Vec<String>,
+    order: Option<Vec<String>>,
     fields: BTreeMap<String, Caption>,
 }
 
@@ -44,6 +46,45 @@ impl Presentation {
         label.push_str(&self.label(name));
         label
     }
+}
+
+/// Resolve the source of each visible choice without reading any field values.
+pub fn describe_presentation(
+    names: &[String],
+    function: &str,
+    presentation: &Presentation,
+    filename: &str,
+) -> Value {
+    use serde_json::json;
+
+    let source = |saved| if saved { filename } else { "inferred" };
+    let mut fields = serde_json::Map::new();
+    for name in names {
+        let caption = presentation.fields.get(name);
+        let hint = caption.and_then(|c| c.hint.as_deref());
+        fields.insert(
+            name.clone(),
+            json!({
+                "label": {
+                    "value": presentation.label(name),
+                    "source": source(caption.is_some_and(|c| c.label.is_some())),
+                },
+                "hint": {"value": hint, "source": source(hint.is_some())},
+            }),
+        );
+    }
+    let heading = humanize(function);
+    json!({
+        "button": {
+            "value": presentation.button.as_deref().unwrap_or(&heading),
+            "source": source(presentation.button.is_some()),
+        },
+        "order": {
+            "value": presentation.order.as_deref().unwrap_or(names),
+            "source": source(presentation.order.is_some()),
+        },
+        "fields": fields,
+    })
 }
 
 /// Per-request content. The caller supplies public values only, and formats
@@ -161,11 +202,40 @@ pub fn presented_form(
     if !local_path(action) {
         return expired(action);
     }
+    standalone(plan, state, Some(action), presentation)
+}
+
+/// Local, synthetic inspection. Inputs have no form owner, so even pressing
+/// Enter cannot submit values or navigate to a handler.
+pub fn preview_form(plan: &Plan, values: &hug_core::Inputs, presentation: &Presentation) -> String {
+    let state = FormState {
+        token: "",
+        values,
+        edit: None,
+        errors: &BTreeMap::new(),
+        codes: &BTreeMap::new(),
+        result: None,
+    };
+    standalone(plan, &state, None, presentation)
+}
+
+fn standalone(
+    plan: &Plan,
+    state: &FormState<'_>,
+    action: Option<&str>,
+    presentation: &Presentation,
+) -> String {
     let heading = humanize(&plan.name);
     let title = Escape(presentation.button.as_deref().unwrap_or(&heading));
-    let result = state.result.filter(|_| state.errors.is_empty());
-    let status = if result.is_some() { "Result · " } else { "" };
+    let (status, result) = match action {
+        None => ("Preview · ", Some("Example result")),
+        Some(_) if state.errors.is_empty() && state.result.is_some() => ("Result · ", state.result),
+        Some(_) => ("", None),
+    };
     let mut html = page_start(&heading, status);
+    if action.is_none() {
+        html.push_str(r#"<p class="preview-notice"><strong>Preview only.</strong> No application code runs. Inputs stay on this page.</p>"#);
+    }
     let description = plan
         .doc
         .trim()
@@ -183,17 +253,26 @@ pub fn presented_form(
         // A full navigation can announce its title before any live region.
         write!(html, r#"<section class="result" aria-labelledby="hug-result-title" aria-live="polite"><h2 id="hug-result-title">Result</h2><pre id="hug-result">{}</pre></section>"#, Escape(value)).unwrap();
     }
-    write!(
-        html,
-        r#"<form method="post" action="{}" novalidate>
+    if let Some(action) = action {
+        write!(
+            html,
+            r#"<form method="post" action="{}" novalidate>
 <input type="hidden" name="_hug_csrf" value="{}">"#,
-        Escape(action),
-        Escape(state.token)
-    )
-    .unwrap();
-
-    fields(&mut html, plan, state, "hug", None, presentation);
-    write!(html, r#"<button type="submit">{title}</button></form>"#).unwrap();
+            Escape(action),
+            Escape(state.token)
+        )
+        .unwrap();
+        fields(&mut html, plan, state, "hug", None, presentation);
+        write!(html, r#"<button type="submit">{title}</button></form>"#).unwrap();
+    } else {
+        html.push_str(r#"<div class="preview-fields">"#);
+        render_fields(&mut html, plan, state, "hug", None, presentation, true);
+        write!(
+            html,
+            r#"<button type="button" disabled>{title}</button></div>"#
+        )
+        .unwrap();
+    }
     html.push_str("</main></body></html>");
     html
 }
@@ -224,15 +303,27 @@ fn change_groups(html: &mut String, previous: &str, next: &str) {
     }
 }
 
-fn fields<'a>(
+fn fields(
+    html: &mut String,
+    plan: &Plan,
+    state: &FormState<'_>,
+    prefix: &str,
+    focus: Option<&str>,
+    presentation: &Presentation,
+) {
+    render_fields(html, plan, state, prefix, focus, presentation, false);
+}
+
+fn render_fields<'a>(
     html: &mut String,
     plan: &'a Plan,
     state: &FormState<'_>,
     prefix: &str,
     focus: Option<&str>,
     presentation: &Presentation,
+    preview: bool,
 ) {
-    if plan.fields.iter().any(|f| f.kind == Kind::Strings) {
+    if !preview && plan.fields.iter().any(|f| f.kind == Kind::Strings) {
         html.push_str(r#"<button type="submit" hidden>Submit</button>"#);
     }
     if !state.errors.is_empty() {
@@ -269,22 +360,18 @@ fn fields<'a>(
             prefix,
             focus == Some(&field.name),
             presentation,
+            preview,
         )
     };
-    if presentation.order.is_empty() {
-        for field in &plan.fields {
+    if let Some(order) = &presentation.order {
+        // A malformed order must never remove a required input.
+        let mut ordered: Vec<_> = plan.fields.iter().collect();
+        ordered.sort_by_key(|field| order.iter().position(|name| name == &field.name));
+        for field in ordered {
             draw(html, field);
         }
     } else {
-        // A malformed order must never remove a required input.
-        let mut ordered: Vec<_> = plan.fields.iter().collect();
-        ordered.sort_by_key(|field| {
-            presentation
-                .order
-                .iter()
-                .position(|name| name == &field.name)
-        });
-        for field in ordered {
+        for field in &plan.fields {
             draw(html, field);
         }
     }
@@ -314,6 +401,7 @@ fn control(
     prefix: &str,
     focus: bool,
     presentation: &Presentation,
+    preview: bool,
 ) {
     let name = Escape(&field.name);
     let id = format!("{prefix}-field-{name}");
@@ -356,7 +444,24 @@ fn control(
             .and_then(Value::as_array)
             .map(Vec::as_slice)
             .unwrap_or(&initial);
-        write!(html,r#"<fieldset class="items"><legend>{}</legend><input type="hidden" name="_hug_list.{name}" value="true">"#,Escape(&label)).unwrap();
+        write!(
+            html,
+            r#"<fieldset class="items"><legend>{}</legend>"#,
+            Escape(&label)
+        )
+        .unwrap();
+        if !preview {
+            write!(
+                html,
+                r#"<input type="hidden" name="_hug_list.{name}" value="true">"#
+            )
+            .unwrap();
+        }
+        let edit_button = if preview {
+            r#"type="button" disabled"#
+        } else {
+            r#"type="submit" name="_hug_edit" formnovalidate"#
+        };
         let edited = state
             .edit
             .filter(|(key, _)| key == &field.name)
@@ -372,7 +477,7 @@ fn control(
             } else {
                 ""
             };
-            write!(html,r#"<label for="{item_id}">{} {}</label><div class="item"><input id="{item_id}" name="{name}" type="text" value="{}"{autofocus}{feedback}><button type="submit" name="_hug_edit" value="remove:{name}:{i}" aria-label="Remove {} {}" formnovalidate>Remove</button></div>"#,Escape(&label),i+1,Escape(item.as_str().unwrap_or_default()),Escape(&label),i+1).unwrap();
+            write!(html,r#"<label for="{item_id}">{} {}</label><div class="item"><input id="{item_id}" name="{name}" type="text" value="{}"{autofocus}{feedback}><button {edit_button} value="remove:{name}:{i}" aria-label="Remove {} {}">Remove</button></div>"#,Escape(&label),i+1,Escape(item.as_str().unwrap_or_default()),Escape(&label),i+1).unwrap();
         }
         if items.len() < hug_core::MAX_ITEMS {
             // An empty collection has no text box. Make Add the target of the
@@ -388,7 +493,12 @@ fn control(
                 } else {
                     ""
                 };
-            write!(html,r#"<button type="submit" name="_hug_edit" value="add:{name}" formnovalidate{target}{autofocus}>Add {}</button>"#,Escape(&label)).unwrap();
+            write!(
+                html,
+                r#"<button {edit_button} value="add:{name}"{target}{autofocus}>Add {}</button>"#,
+                Escape(&label)
+            )
+            .unwrap();
         }
         write!(
             html,

@@ -230,6 +230,13 @@ fn check_plan(py: Python<'_>, handler: Handler, cli: bool) -> PyResult<Option<St
 }
 
 #[pyfunction]
+fn presentation(source: std::path::PathBuf, name: &str, fields: Vec<String>) -> PyResult<String> {
+    hug_render::load_presentation(&source, name, &fields)
+        .map(|v| v.to_string())
+        .map_err(PyValueError::new_err)
+}
+
+#[pyfunction]
 fn execute(
     py: Python<'_>,
     action: &str,
@@ -301,7 +308,7 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "3")?;
+    module.add("PROTOCOL", "4")?;
     #[cfg(unix)]
     module.add_function(wrap_pyfunction!(prepare_dev, module)?)?;
     module.add("PlanError", module.py().get_type::<PlanError>())?;
@@ -312,5 +319,6 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(prepare_form, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_http, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_ui, module)?)?;
+    module.add_function(wrap_pyfunction!(presentation, module)?)?;
     module.add_function(wrap_pyfunction!(execute, module)?)
 }

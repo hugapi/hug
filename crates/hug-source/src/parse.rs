@@ -306,6 +306,7 @@ fn parameter(
         default: safe_default,
         required,
         reason,
+        rows: text.and_then(|metadata| metadata.rows),
         control,
     });
 }
@@ -354,6 +355,7 @@ fn annotation(expr: &Expr) -> Option<String> {
 }
 
 struct TextMetadata {
+    rows: Option<u16>,
     display: String,
     control: &'static str,
 }
@@ -406,7 +408,11 @@ fn text_metadata(expr: &Expr) -> Option<TextMetadata> {
         display.push_str(&format!(", hug.TextArea(rows={rows})"));
     }
     display.push(']');
-    Some(TextMetadata { display, control })
+    Some(TextMetadata {
+        display,
+        control,
+        rows,
+    })
 }
 
 fn textarea_rows(arguments: &Arguments) -> Option<u16> {

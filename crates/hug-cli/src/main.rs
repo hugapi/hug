@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod design;
 mod diff;
 mod docs;
 mod lsp;
@@ -16,7 +17,7 @@ use std::{
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 // Keep the protocol in the version argument so older workers reject this
 // launcher even when both artifacts report the same release.
-const WORKER_TAG: &str = concat!(env!("CARGO_PKG_VERSION"), "+protocol.3");
+const WORKER_TAG: &str = concat!(env!("CARGO_PKG_VERSION"), "+protocol.4");
 const HELP: &str = "Hug · turn a Python function into a tool
 
 Usage: hug <command> [options] <name | file.py:name | module.name>
@@ -32,7 +33,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   docs       Print Markdown for a function, preview . or export . --build DIR
   test       Run doctests or explicit disposable cases (TARGET --interfaces)
   run        Run a command with positional arguments and named options
-  ui         Open a local form (--no-open to print the URL only)
+  ui         Open a local form (--preview for synthetic data, --no-open for URL only)
 
 Try this in file.py:
 
@@ -156,22 +157,38 @@ fn dispatch() -> Result<u8, String> {
         _ => return Err(format!("Unknown command {action:?}. Try hug --help.")),
     }
     let runtime = action == "inspect" && args.next_if(|a| a == "--runtime").is_some();
-    let mut no_open = action == "ui" && args.next_if(|a| a == "--no-open").is_some();
+    let mut no_open = false;
+    let mut preview_only = false;
+    if action == "ui" {
+        while let Some(flag) = args.next_if(|a| a == "--no-open" || a == "--preview") {
+            if flag == "--no-open" {
+                no_open = true;
+            } else {
+                preview_only = true;
+            }
+        }
+    }
     let target = args
         .next()
         .ok_or_else(|| format!("Missing function. Try hug {action} file.py:double"))?;
     if target == "--help" || target == "-h" {
         println!("{HELP}");
         if action == "ui" {
-            println!("\nUsage: hug ui [--no-open] TARGET\nFor an untyped helper, write a typed wrapper such as:\n\n  def clean(text: str):\n      return helper(text)");
+            println!("\nUsage: hug ui [--preview] [--no-open] TARGET\nPreview uses source and sample data. No project import or submission.\nFor an untyped helper, write a typed wrapper such as:\n\n  def clean(text: str):\n      return helper(text)");
         }
         return Ok(0);
     }
     if action == "docs" && Path::new(&target).is_dir() {
         return preview::run(Path::new(&target), args);
     }
-    if action == "ui" && !no_open {
-        no_open = args.next_if(|a| a == "--no-open").is_some();
+    if action == "ui" {
+        for flag in args.by_ref() {
+            match flag.as_str() {
+                "--preview" if !preview_only => preview_only = true,
+                "--no-open" if !no_open => no_open = true,
+                _ => return Err("Unexpected argument. Try hug ui --help.".into()),
+            }
+        }
     }
     if runtime
         || action == "dev"
@@ -236,16 +253,21 @@ fn dispatch() -> Result<u8, String> {
     let mut json = false;
     let mut against = None;
     let mut strict = false;
+    let mut presentation = false;
     if action == "inspect" {
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--json" if !json => json = true,
+                "--presentation" if !presentation => presentation = true,
                 "--strict" if !strict => strict = true,
                 "--against" if against.is_none() => {
                     against = Some(args.next().ok_or("Missing baseline file")?)
                 }
                 _ => return Err(format!("Unexpected argument {arg}. Try hug --help.")),
             }
+        }
+        if presentation && (against.is_some() || target == "." || target.ends_with(".py")) {
+            return Err("Use hug inspect FUNCTION --presentation [--json].".into());
         }
         if strict && against.is_none() {
             return Err("Use --strict with --against BASELINE.json".into());
@@ -270,8 +292,14 @@ fn dispatch() -> Result<u8, String> {
         _ => source::resolve_local(&root, &target)?,
     };
     let label = location(&root, &s);
+    if preview_only {
+        return design::preview(s, !no_open);
+    }
     if json || against.is_some() {
         let mut output = serde_json::to_value(&s).map_err(|e| e.to_string())?;
+        if presentation {
+            output["presentation"] = design::explain(&s)?;
+        }
         output["target"] = label.into();
         output["version"] = 1.into();
         if let Some(before) = against {
@@ -291,6 +319,9 @@ fn dispatch() -> Result<u8, String> {
         }
         println!("{}{}\n{}", s.name, s.signature, s.doc);
         requirements(&s);
+        if presentation {
+            design::print_settings(&s)?;
+        }
         for f in &s.fields {
             println!(
                 "  {}   {}   {}",

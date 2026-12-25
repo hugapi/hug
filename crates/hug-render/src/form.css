@@ -41,7 +41,7 @@
   letter-spacing: -.035em;
 }
 .hug header p { color: var(--hug-muted); margin-top: .5rem; }
-.hug form {
+.hug form, .hug .preview-fields {
   display: grid;
   gap: 1.25rem;
   padding: 1.875rem var(--hug-space) var(--hug-space);
@@ -115,7 +115,7 @@
   border-radius: .75rem;
 }
 .hug .result h2 { color: var(--hug-accent); font-size: .9375rem; }
-.hug .result + form { padding-top: 1.25rem; }
+.hug .result + form, .hug .result + .preview-fields { padding-top: 1.25rem; }
 .hug pre { white-space: pre-wrap; font: 1.125rem/1.5 ui-monospace, monospace; }
 @media (forced-colors: active) {
   .hug button { border-color: ButtonText; }
@@ -149,3 +149,18 @@
 }
 .hug .record .record > legend { padding: 0; }
 .hug.composed .record .items button { min-width: 0; }
+
+.hug .preview-notice {
+  margin-top: 1rem;
+  padding: .75rem 1rem;
+  border-left: .25rem solid #b8651b;
+  background: #fff0d7;
+  color: #693508;
+}
+.hug .preview-fields button:disabled {
+  cursor: default;
+  background: #e8efeb;
+  border-color: #bdcfc8;
+  color: #435d56;
+  filter: none;
+}

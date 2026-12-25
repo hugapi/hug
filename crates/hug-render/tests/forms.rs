@@ -344,3 +344,119 @@ fn empty_nested_list_error_links_to_an_accessible_add_button() {
     assert!(html.contains(r#"id="hug-field-parcel.tags" aria-invalid="true" aria-describedby="hug-field-parcel.tags-error">Add Tags</button>"#));
     assert_eq!(html.matches(" autofocus").count(), 1);
 }
+
+#[test]
+fn preview_uses_saved_settings_without_an_endpoint_or_enabled_actions() {
+    let mut plan = shipping();
+    plan.fields.push(field("tags", Kind::Strings, None));
+    let settings = serde_json::from_value(json!({
+        "button": "Get <quote>",
+        "order": ["international", "weight", "tags"],
+        "fields": {"weight": {"label":"Weight (kg)", "hint":"Include <packaging>."}}
+    }))
+    .unwrap();
+    let values = BTreeMap::from([
+        ("weight".into(), json!("10")),
+        ("international".into(), json!("true")),
+        ("tags".into(), json!(["chips", "<script>"])),
+    ]);
+    let html = hug_render::preview_form(&plan, &values, &settings);
+    assert!(html.contains("Preview only."));
+    assert!(html.contains("No application code runs."));
+    assert!(html.contains(r#"<pre id="hug-result">Example result</pre>"#));
+    assert!(html.contains(r#"type="button" disabled>Get &lt;quote&gt;</button>"#));
+    assert!(html.contains(r#"value="true" checked>International"#));
+    assert!(html.contains(r#"value="10""#));
+    assert!(html.contains(r#"value="&lt;script&gt;""#));
+    assert!(html.find(">International").unwrap() < html.find(">Weight (kg)").unwrap());
+    assert!(html.contains("Include &lt;packaging&gt;."));
+    assert_eq!(html.matches("<button ").count(), 4);
+    assert_eq!(html.matches(r#"<button type="button" disabled"#).count(), 4);
+    for forbidden in [
+        "<form",
+        "action=",
+        "_hug_csrf",
+        "_hug_edit",
+        "type=\"submit\"",
+        "type=\"hidden\"",
+        "<script",
+        " src=",
+        " href=",
+    ] {
+        assert!(!html.contains(forbidden), "unexpected {forbidden}");
+    }
+}
+
+#[test]
+fn inspection_tracks_each_saved_or_inferred_property_independently() {
+    let names = ["parcel.weight".to_string(), "international".to_string()];
+    let inferred = hug_render::describe_presentation(
+        &names,
+        "calculate_shipping",
+        &Default::default(),
+        "file.hug.toml",
+    );
+    assert_eq!(
+        inferred["button"],
+        json!({"value":"Calculate Shipping","source":"inferred"})
+    );
+    assert_eq!(
+        inferred["order"],
+        json!({"value":names,"source":"inferred"})
+    );
+    assert_eq!(
+        inferred["fields"]["parcel.weight"]["label"]["value"],
+        "Weight"
+    );
+    let settings = serde_json::from_value(json!({
+        "button": "Get quote",
+        "order": ["international","parcel.weight"],
+        "fields": {
+            "parcel.weight": {"label": "Weight (kg)"},
+            "international": {"hint": "Outside the country."},
+        }
+    }))
+    .unwrap();
+    let report =
+        hug_render::describe_presentation(&names, "calculate_shipping", &settings, "file.hug.toml");
+    assert_eq!(
+        report,
+        json!({
+            "button":{"value":"Get quote","source":"file.hug.toml"},
+            "order":{"value":["international","parcel.weight"],"source":"file.hug.toml"},
+            "fields":{
+                "parcel.weight":{
+                    "label":{"value":"Weight (kg)","source":"file.hug.toml"},
+                    "hint":{"value":null,"source":"inferred"}
+                },
+                "international":{
+                    "label":{"value":"International","source":"inferred"},
+                    "hint":{"value":"Outside the country.","source":"file.hug.toml"}
+                }
+            }
+        })
+    );
+}
+
+#[test]
+fn synthetic_answer_keeps_initial_control_defaults() {
+    let mut plan = shipping();
+    plan.fields[1].default = Some(json!(true));
+    plan.fields.push(Field {
+        nullable: true,
+        ..field("note", Kind::Text, Some(Value::Null))
+    });
+    let html = hug_render::preview_form(&plan, &BTreeMap::new(), &Default::default());
+    assert!(html.contains("checked>International"));
+    assert!(html.contains("checked>Use null for Note"));
+}
+
+#[test]
+fn explicit_empty_order_for_no_arguments_still_has_a_source() {
+    let settings = serde_json::from_value(json!({"order": []})).unwrap();
+    let report = hug_render::describe_presentation(&[], "status", &settings, "file.hug.toml");
+    assert_eq!(
+        report["order"],
+        json!({"value":[],"source":"file.hug.toml"})
+    );
+}

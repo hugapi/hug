@@ -9,3 +9,11 @@ publish.workspace = true
 hug-core = { path = "../hug-core" }
 serde.workspace = true
 serde_json.workspace = true
+unicode-ident = "1"
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[dev-dependencies]
+tempfile = "3"

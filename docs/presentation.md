@@ -17,6 +17,27 @@ label = "Weight (kg)"
 hint = "Include packaging."
 ```
 
+## Preview without running Python
+
+```sh
+hug inspect calculate_shipping --presentation
+hug ui --preview calculate_shipping
+```
+
+Inspection shows whether each setting comes from the source filename's
+TOML companion or Hug's defaults. Add `--json` for structured output.
+Preview fills the controls with example values. You can edit these locally.
+The button is disabled and pressing Enter never submits. The result is
+illustrative. Hug reads the source and TOML without importing the module
+or evaluating Python defaults. If a control needs runtime information,
+preview reports the unresolved field.
+
+Refresh to see saved changes to the selected file or its settings. If
+an edit breaks the preview, fix the reported issue and refresh again.
+Stop with Ctrl+C. Add `--no-open` to print the URL only.
+
+## Try a real quote
+
 Run `hug ui calculate_shipping`. Tab through the form. International comes
 first, then Weight (kg) with its hint, then Get quote. Opening the form
 imports the trusted module. It does not call the shipping function.
@@ -34,11 +55,9 @@ unchecked still returns 12.5. Labelling the unit never converts a number.
   Hug escapes the text as HTML. All copy is visible to users. Keep secrets
   out of it. Settings for handlers, credentials, permissions, field types,
   defaults and validation are rejected.
-- Restart `hug ui` to read changes. Delete the file and restart to restore
+- Restart a live `hug ui` to read changes. Delete the file and restart to restore
   inferred settings. Hug never writes the TOML or Python file.
 
 This experiment applies only to temporary forms. Authored pages and routes,
 Python calls, command options and the HTTP schema keep their own definitions.
-Static inspection shows the inferred controls and does not yet report the
-winning source for each display setting. There is no visual editor or
-isolated synthetic preview. Use a harmless local example when trying forms.
+A visual editor is still under consideration.

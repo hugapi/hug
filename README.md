@@ -25,8 +25,10 @@ International and submit again. Expect 12.5 and 45.0. Use
 `hug ui --no-open calculate_shipping` to print the local URL without opening
 a browser. Stop it with Ctrl+C. Name a specific file with `file.py:calculate_shipping`.
 
-Static inspection and `hug docs calculate_shipping` read source without
-importing it. The run, serve and ui commands load real project code. Use trusted files
+Try `hug ui --preview calculate_shipping` to explore the form with sample
+values and submission disabled. Preview, static inspection and `hug docs
+calculate_shipping` read source without importing it. Live forms, run and
+serve load real project code. Use trusted files
 and non-sensitive test data. The current form is for local development.
 Each submission invokes the function. Do not use it for consequential writes.
 
