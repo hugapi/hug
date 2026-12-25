@@ -175,7 +175,8 @@ def verify_source_paths(data: bytes, checkout: Path):
 def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
     """Catch stale builds and unexpected files before executing any wheel code."""
     with (checkout / "pyproject.toml").open("rb") as project:
-        version = tomllib.load(project)["project"]["version"]
+        config = tomllib.load(project)["project"]
+        version = config["version"]
     if (
         not wheel.name.startswith(f"hug-{version}-cp311-abi3-")
         or wheel.suffix != ".whl"
@@ -190,7 +191,14 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
         for path in (checkout / "python/hug").rglob("*")
         if path.suffix in (".py", ".pyi") or path.name == "py.typed"
     }
-    sources[f"{info}/licenses/LICENSE"] = checkout / "LICENSE"
+    # Historical upgrade baselines have only the project license.
+    licenses = ["LICENSE"]
+    if (checkout / "THIRD_PARTY_NOTICES.txt").is_file():
+        licenses.append("THIRD_PARTY_NOTICES.txt")
+    if config.get("license-files", ["LICENSE"]) != licenses:
+        raise ValueError("Review the declared wheel license files.")
+    for name in licenses:
+        sources[f"{info}/licenses/{name}"] = checkout / name
     executable = "hug.exe" if os.name == "nt" else "hug"
     script = f"hug-{version}.data/scripts/{executable}"
     expected = set(sources) | {
@@ -244,6 +252,9 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "Cargo.toml",
             "Cargo.lock",
             "LICENSE",
+            "THIRD_PARTY_NOTICES.txt",
+            "packaging/notices/ruff-LICENSE",
+            "tools/check_notices.py",
             "README.md",
             "MANIFEST.in",
             "pyproject.toml",

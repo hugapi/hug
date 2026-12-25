@@ -17,11 +17,11 @@ if (( $# == 2 )); then
     cp -R "$(python -I -c 'import packaging; print(packaging.__path__[0])')" "$work/upgrade/packaging"
 fi
 # Stage only build inputs. Never relabel the checkout or mount credentials.
-cp -R --parents Cargo.toml Cargo.lock MANIFEST.in LICENSE README.md pyproject.toml setup.cfg setup.py \
+cp -R --parents Cargo.toml Cargo.lock MANIFEST.in LICENSE THIRD_PARTY_NOTICES.txt README.md pyproject.toml setup.cfg setup.py \
     crates python/hug docs examples research tests/test_*.py benchmarks/*.py \
     benchmarks/html_control.html benchmarks/html-requirements.txt \
     tools/check_wheel.py tools/check_upgrade.py tools/check_docs.py tools/check_proxy.py tools/check_interruption.py tools/compare_wheels.py \
-    packaging/build-manylinux.sh "$work/source"
+    tools/check_notices.py packaging/notices/ruff-LICENSE packaging/build-manylinux.sh "$work/source"
 "$engine" run --rm -v "$work/source:/source:ro,Z" -v "$work/output:/output:Z" \
     "$image" bash /source/packaging/build-manylinux.sh
 "$engine" run --rm --network none -v "$work/source:/source:ro,Z" -v "$work/upgrade:/upgrade:ro,Z" \

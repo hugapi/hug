@@ -22,7 +22,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def stage(work: Path) -> None:
     """Make an isolated source copy without cached build or egg metadata."""
-    for name in ("Cargo.toml", "Cargo.lock", "README.md", "LICENSE", "setup.cfg"):
+    for name in (
+        "Cargo.toml",
+        "Cargo.lock",
+        "README.md",
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.txt",
+        "setup.cfg",
+    ):
         shutil.copy(ROOT / name, work)
     # The CLI embeds the manual at compile time. Stage its Markdown guides
     # and reference modules without copying example databases or build output.

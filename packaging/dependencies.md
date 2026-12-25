@@ -4,6 +4,10 @@ Use the exact candidate lockfile and wheel. Recheck both after dependency
 changes and again before a release. An advisory database can change even
 when the build inputs stay the same.
 
+[Dependency notices](notices.md) track the native sources and licenses
+distributed with later wheels. Recheck that inventory separately from
+vulnerability reports.
+
 ## Rust lockfile
 
 On 2026-12-25 UTC, cargo-audit 0.23.0 checked all 182 entries in the
@@ -102,6 +106,11 @@ those environments only. Chromium is installed separately for browser
 fixtures. Pillow 13.0.0 is a requirement of the image test environment
 and has an [open advisory](python-audit.md). Source builds
 declare `setuptools>=77` and `setuptools-rust>=1.12` and require Rust.
+
+Subsequent [offline pairing](../research/studio-pair.md) verified a fourth
+extra, `hug[studio]`, which requires `hug-studio==0.1.0a1`. Its separate
+native binary needs its own inventory. The earlier digest above predates
+this extra.
 
 Repeat in each candidate environment with the wheel installed.
 

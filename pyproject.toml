@@ -9,7 +9,7 @@ description = "Turn ordinary Python functions into commands, web forms and APIs.
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.txt"]
 authors = [{ name = "Timothy Crosley" }]
 classifiers = [
     "Development Status :: 3 - Alpha",

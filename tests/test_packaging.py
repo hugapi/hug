@@ -17,6 +17,21 @@ class InstalledPackageTests(unittest.TestCase):
         scripts = Path(sysconfig.get_path("scripts"))
         self.hug = scripts / ("hug.exe" if os.name == "nt" else "hug")
 
+    def test_dependency_notices_are_available_offline(self):
+        distribution = importlib.metadata.distribution("hug")
+        licenses = distribution.metadata.get_all("License-File", [])
+        self.assertCountEqual(licenses, ["LICENSE", "THIRD_PARTY_NOTICES.txt"])
+        files = [
+            p
+            for p in distribution.files or ()
+            if p.as_posix().endswith(".dist-info/licenses/THIRD_PARTY_NOTICES.txt")
+        ]
+        self.assertEqual(len(files), 1)
+        text = files[0].read_text(encoding="utf-8")
+        self.assertIn("Hug native dependency notices", text)
+        self.assertIn("ruff_python_parser ", text)
+        self.assertIn("pyo3 ", text)
+
     def test_native_and_python_version_agree(self):
         from hug import _worker
 

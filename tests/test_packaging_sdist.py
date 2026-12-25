@@ -41,6 +41,9 @@ class SourceExercises(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.archive = self.root / "hug-3.0.0a2.tar.gz"
         self.files = [
+            "THIRD_PARTY_NOTICES.txt",
+            "tools/check_notices.py",
+            "packaging/notices/ruff-LICENSE",
             "Cargo.lock",
             "Cargo.toml",
             "setup.cfg",
