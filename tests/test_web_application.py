@@ -1,6 +1,7 @@
 """An explicit browser application opens the pages a developer registered."""
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -94,6 +95,28 @@ class WebApplication(unittest.TestCase):
         self.assertIn("Shipping calculator", home)
         self.assertIn('href="/packing"', home)
         self.assertIn("Packing guide", request(host, path="/packing")[2])
+
+    def test_board_command_from_the_guide_saves_a_public_message(self):
+        project = Path(__file__).resolve().parents[1]
+        guide = (project / "docs/commands.md").read_text(encoding="utf-8")
+        self.assertIn("`hug ui --web board.py`", guide)
+        shutil.copy(project / "examples/board/board.py", self.root)
+        host = self.launch("board.py")
+        status, cookie, page = request(host)
+        self.assertEqual(status, 200)
+        self.assertIn("Post board", page)
+        fields = {
+            "_hug_form": "create_post",
+            "_hug_csrf": re.search(r'name="_hug_csrf" value="([^"]+)"', page)[1],
+            "email": "ada@example.org",
+            "text": "Bring the library books",
+        }
+        self.assertEqual(request(host, fields, Cookie=cookie.split(";")[0])[0], 303)
+        # A fresh browser sees the public row without the author's retained email.
+        status, _, page = request(host)
+        self.assertEqual(status, 200)
+        self.assertEqual(page.count(fields["text"]), 1)
+        self.assertNotIn(fields["email"], page)
 
     def test_only_registered_pages_and_explicit_assets(self):
         self.file.write_text(APP, encoding="utf-8")

@@ -93,6 +93,10 @@ class DesktopDestinations(unittest.TestCase):
         self.assertTrue(button.isEnabled())
         button.setFocus()
         self.keys.keyClick(button, self.key.Key_Space)
+        if not self.window.isEnabled():
+            self.assertTrue(self.pool.waitForDone(5000))
+            self.app.processEvents()
+            self.assertTrue(self.window.isEnabled())
         return button
 
     def title(self):

@@ -5,7 +5,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-import hug
+from hug import _native
 
 TREE = {
     "kind": "column",
@@ -34,7 +34,7 @@ class DesktopTheme(unittest.TestCase):
         palette = self.app.palette()
         role = QPalette.ColorRole.Accent
         site = ((), "#245c90", "serif-headings", "compact")
-        hug._native.prepare_site(["/"], *site)
+        _native.prepare_site(["/"], *site)
         with patch.object(_desktop_theme, "_platform_contrast", return_value=False):
             page = _desktop.page_widget(TREE, site=site)
         self.addCleanup(page.deleteLater)
@@ -57,4 +57,34 @@ class DesktopTheme(unittest.TestCase):
 
     def test_invalid_accent_is_rejected_before_rendering(self):
         with self.assertRaisesRegex(ValueError, "darker accent"):
-            hug._native.prepare_site(["/"], [], "#ffffff", None, None)
+            _native.prepare_site(["/"], [], "#ffffff", None, None)
+
+    def test_page_preview_only_renders_selected_filters_and_no_live_rows(self):
+        from PySide6.QtWidgets import QComboBox, QPushButton, QTableWidget
+
+        from hug import _desktop
+
+        table = {"kind": "table", "columns": ["Book"]}
+        node = {
+            **table,
+            "title": "Shelf",
+            "filters": [
+                {"name": "category", "choices": ["All", "Books"], "default": "Books"}
+            ],
+        }
+        page = _desktop.page_widget({"kind": "row", "children": [node, table]})
+        self.addCleanup(page.deleteLater)
+        (choice,) = page.findChildren(QComboBox)
+        self.assertEqual(choice.currentText(), "Books")
+        self.assertEqual(choice.accessibleName(), "Category · Shelf")
+        self.assertFalse(choice.isEnabled())
+        (apply,) = page.findChildren(QPushButton)
+        self.assertEqual(apply.text(), "Apply")
+        self.assertFalse(apply.isEnabled())
+        left, right = page.findChildren(QTableWidget)
+        self.assertEqual(left.parent().property("hugKey"), "0.0")
+        self.assertIsNone(left.property("hugKey"))
+        self.assertEqual(right.property("hugKey"), "0.1")
+        for grid in (left, right):
+            self.assertFalse(grid.isEnabled())
+            self.assertEqual(grid.rowCount(), 0)

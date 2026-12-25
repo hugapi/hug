@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | Guarded desktop navigation | Recheck access and current content before showing page history |
-| Access | Guarded page review | Time provider checks, preserve drafts and prevent stale displays |
-| Parity | Bound controls | Exercise private identifiers, access revocation and diagnostic output |
-| Examples | Library | Exercise typed destinations, partial actions and independent access on desktop and web |
+| Lead | Mixed HTTP load and platform checks | Separate load generator delays, handler delays and slow-reader effects |
+| Access | Native public page transitions | Keep Qt responsive during page creation, check failure and cancellation |
+| Parity | Recovery on the protocol 25 kit | Recheck interrupted writes, identity loss and restoration |
+| Numbers | Independent timing review | Recompute latency, losses, overlap and stream progress from raw samples |
 | hug studio team | Native workspace and browser editor | Share inert widgets, review, save, rollback, run and verify both interfaces |
 
 Next native gates include desktop accessibility on each platform,
@@ -36,8 +36,8 @@ command output.
 See [core](research/core-readiness.md) and [application](research/application-readiness.md)
 reviews for reproductions. Never infer access from a provider count.
 
-1. Capture the combined release digest, embedded manual and offline owner
-   walkthrough for the next paired build.
+1. Extend the [release evidence](research/release-evidence.md) from the local
+   protocol 25 kit to repaired wheel and cross-platform artifact identities.
 2. Verify exact wheel and upgrade evidence for Windows, Linux and macOS.
    Preserve platform limits in the release checklist.
 3. Recheck the WebKit keyboard issue and screen reader behavior.

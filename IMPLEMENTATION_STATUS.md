@@ -54,7 +54,16 @@ have been recorded. Code review and automated verification continue.
 
 ### Desktop and web · 25 December 2026
 
-- M4–7/313/325/326. An [offline owner kit](research/studio-pair.md)
+- M4–7/313/321/325/326. The [protocol 25 owner kit](research/studio-pair.md)
+  pairs `c36c5871` with hug studio `60406956`. Its [release record](research/release-evidence.md)
+  identifies both wheels. The embedded manual matches all 76 exported files.
+  The studio team reported 103 Linux offscreen and pipe checks including
+  board round trip, conflict and recovery. The owner exercise remains open.
+- M1/311/326. [Native focus tests](research/native-accessibility.md) cover
+  layout changes on submission, including a 320 × 190 viewport. The input
+  stays in place in a tall window. Keyboard focus reveals the result when
+  space is limited.
+- M4–7/313/325/326. An earlier [offline owner kit](research/studio-pair.md)
   pairs the Linux x86-64 source build at `06c5737c` with hug studio.
   The exact wheels opened the inert shipping project on the web and in
   Qt Widgets without importing its Python. Qt is supplied separately.

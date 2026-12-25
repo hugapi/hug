@@ -1,0 +1,96 @@
+# M6 and M7 release evidence
+
+**Hold the release candidate.** This 25 December 2026 review covers
+`c36c5871` against the [roadmap](../ROADMAP.md) and
+[accepted HOPEs through 326 at f488691](https://github.com/hugapi/HOPE/tree/f488691924e21f4afa7265550ded2b1d96ee46e2/all).
+The corrected protocol 25 wheel passed
+offline manual export and both Studio previews. The candidate platform matrix and
+performance checks remain open. Keep earlier results attached to the builds that earned them.
+
+## What can be run
+
+| Artifact or gate | Verified scope | Remaining boundary |
+| --- | --- | --- |
+| Frozen `c36c5871`, Hug 3.0.0a2 | Linux x86-64 wheel built through the source archive. Clean CPython 3.12.16 install reports `3.0.0-alpha.2+protocol.25`. Digests below. | This is a local development wheel. The rebuilt manual passed the checks below. |
+| Packaging and migration, 321 | [Hosted wheel tests at 9a390ecb](https://github.com/hugapi/hug/actions/runs/51845787164) passed on Windows, both Mac architectures and Linux. [Portable Linux at 4fcfcd49](https://github.com/hugapi/hug/actions/runs/51842890805) passed. [Local protocol 24 → 25 → 24](protocol25.md) covered four interpreters and two development builds. | Recheck the rebuilt candidate against the [wheel](../.github/workflows/hug3.yml), [portable](../.github/workflows/portable.yml), [protocol](../.github/workflows/protocol-upgrade.yml) and [earlier alpha](../.github/workflows/portable-upgrade.yml) matrices. The local host wheel carries no manylinux portability claim. |
+| Installation boundaries | [Base installation](../docs/installation.md) uses standard CPython and needs neither Studio nor Qt. [Native installation](native-install.md) needs Qt Essentials, shiboken6 and platform libraries. | Exclude [free-threaded Python](../packaging/free-threaded.md) from the standard ABI claim. Linux ARM and musl lack this [portable build](../packaging/README.md). No Qt redistribution in the [owner kit](studio-pair.md). |
+| Applications, 309–312 and 326 | [Shipping](native-shipping.md), [CSV](native-csv.md), [board coexistence](native-coexistence.md) and [guarded library](../examples/library/README.md) exercise ordinary Python in two interfaces. The library tests compare [desktop](../tests/test_desktop_library.py) and [web](../browser_tests/test_library.py) saves, permissions and refreshed rows. | Earlier development builds. Browser sessions share the catalog. Each desktop launch starts fresh. [Images and typed links](native-destinations.md) need the newer runtime. Native templates and arbitrary web styling are outside the adapter. |
+| Studio, 313, 325 and 326 | The [protocol 25 kit](studio-pair.md) opened both shipping previews offline and passed 12 partner runtime tests. [New preflight](protocol25.md) rejected two older Studio wheels in both modes. | Preview readiness does not exercise edit, conflict, recovery or a trusted run. Pair the exact core and editor wheels by digest. |
+| Accessibility and operations, 311 and 323 | [Qt accessible tree](native-accessibility.md), [browser keyboard correction](webkit-fragments.md), [proxy interruption](interruptions.md) and [tracker recovery](issue-recovery.md) have local evidence. | WebKit still needs a keyboard workaround. Recheck operations on the release binaries. Offscreen checks cannot establish spoken output. |
+| Performance, 315 and 326 | [Nine local targets](../benchmarks/release-review.md) on an earlier build, [native startup](../benchmarks/native_startup.md) and [overload recovery](../benchmarks/sustained.md) answer separate questions. | No candidate throughput ceiling, matched cross-platform baseline or proof of responsiveness under mixed async and slow-client traffic. |
+| Dependencies and reproducibility | [Rust audit](../packaging/dependencies.md), [notices](../packaging/notices.md) and [Linux rebuild](../packaging/reproducibility.md) have prior evidence. The lockfile gained four dependency edges since `a012a71a`. | Refresh the exact lock, Studio and resolved extras inventory. Recheck the [Pillow finding](../packaging/python-audit.md) for the optional image exercise. Keep advisory review separate from license inventory. |
+
+### Frozen artifact identity and documentation retest
+
+The first two files came from `target/trial-c36c5871/dist/`. SHA-256 identifies
+the bytes even when another artifact has the same name and protocol.
+
+- `hug-3.0.0a2.tar.gz` — `e61c7d7ccc8758a0a774f4a7ce5e8d0b3db42087f5b5a54aad28e13c4bf7d524`
+- `hug-3.0.0a2-cp311-abi3-linux_x86_64.whl` — `04df2dd4abf6f52b911f4b22c7c1095388c0092145f3e4e4e122e03d069b1f33`
+- `hug_studio-0.1.0a1-py3-none-linux_x86_64.whl` — `2b05a0643bdbf0b0c7464fe8216cfac26b64a530529036e1789696fe99115658`
+
+On CPython 3.12.16 the [offline pair check](../tools/verify_pair.py)
+installed these exact two wheels with [Qt Essentials and shiboken6
+6.12.1](native-install.md). It verified a real loopback preview response
+and visible, disabled controls in offscreen Qt. Neither preview imported
+or changed the shipping project.
+
+The previous wheel from `3c0635de` exited 2 on a broken link in
+`docs/routes.md:238`. After `ff097f63` corrected the [guide](../docs/routes.md)
+and `c36c5871` added a [workspace check](../crates/hug-cli/src/docs/manual.rs),
+the rebuilt wheel exported 76 files with `HUG_PYTHON=missing`.
+The [site checker](../tools/check_docs.py) passed all 72 pages, local assets,
+anchors and search. Both [manual tests](../tests/test_manual.py) and four
+[reference tests](../tests/test_docs_release.py) passed against the frozen
+source. The embedded and source sites matched byte for byte. This is a
+local export. No public site was deployed.
+
+## Installed checks on the same Linux wheel
+
+The first installed suite found a test wrapper that still called
+`_native.dev` with five arguments. The new sixth argument controls opening
+a browser. With the [wrapper corrected](../tests/test_reload_plans.py) and
+a [board launch exercise](../tests/test_web_application.py) added, 883
+tests passed and 76 skipped on CPython 3.12 with Qt available. No runtime
+code changed for the rerun. Later CLI guidance for a file containing a
+single page and later desktop navigation changes require a newer build.
+
+Each browser discovered 102 cases against the frozen checkout. Chromium
+skipped one, Firefox skipped four and WebKit skipped three. WebKit also
+reproduced the [expected failure](webkit-fragments.md) typing immediately
+after a script-free anchor jump. All other cases passed. The studio team
+reported 103 passing Linux offscreen and pipe checks on the exact pair
+with `60406956`, including board round trip, conflict and recovery.
+
+The [local proxy replay](interruptions.md) checked lost access, interrupted
+submissions and graceful restart. The [tracker restore](issue-recovery.md)
+kept the revoked account out. The two exercises used separate projects.
+
+## Next engineering work in priority order
+
+1. **Tie the platform results to the distributed files.** Record the
+   commit, sdist, wheel, Studio and site digests alongside each environment
+   and test result. Install the same bytes for clean, upgrade and rollback
+   checks. Require base-only operation without Qt, optional-extra checks
+   with Qt, stale-worker refusal, manual parity and clean removal. Repeat
+   after Linux wheel repair. Reject accidental same-name replacements and
+   flag missing or skipped platform evidence.
+2. **Automate a round trip across both Studio interfaces.** Extend the
+   [pair verification](../tools/verify_pair.py) with a separate trusted
+   authoring exercise. Create a board in each editor, reopen in the other,
+   change and review one binding, reject a stale save, restore and undo.
+   Compare the resulting Python and behavior. Run without Studio installed,
+   verify a saved post and private email projection, and check that preview
+   never ran the handler. Keep the stale-pair refusal tests.
+3. **Measure whether unrelated work keeps moving.** Mix a controlled
+   10 ms async wait with cheap shipping calls under scheduled load, then
+   repeat with slow and disconnected [stream consumers](../benchmarks/streams.md).
+   Preserve intended send times, correct replies, refusals, skipped work,
+   CPU and process-tree memory through cooldown. Require reconciled counts,
+   released streams and no automatic write retries. Report the first load
+   that breaks the [latency budgets](../benchmarks/release-review.md) and
+   separately identify any client saturation.
+
+The [owner walkthrough](usability/owner.md), human review, screen-reader
+observations and authorized deployment remain separate release gates.
+No hosted service or public distribution is implied by these local checks.

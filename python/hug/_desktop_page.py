@@ -48,6 +48,30 @@ def _confirm(action, form, decide):
     dialog.open()
 
 
+def _filter_controls(layout, filters, key, table_title):
+    form = QFormLayout()
+    layout.addLayout(form)
+    choices = {}
+    for name, options, default in filters:
+        title = name.replace("_", " ").title()
+        choice = QComboBox()
+        choice.setObjectName(f"filter.{key}.{name}")
+        choice.setAccessibleName(f"{title} · {table_title}")
+        choice.addItems(options)
+        choice.setCurrentText(default)
+        choices[name] = choice
+        caption = _desktop.label(title)
+        caption.setBuddy(choice)
+        form.addRow(caption, choice)
+
+    apply = QPushButton("Apply")
+    apply.setObjectName(f"{key}.apply")
+    apply.setAccessibleName(f"Apply filters · {table_title}")
+    form.addRow(apply)
+
+    return choices, apply
+
+
 class _Table(QGroupBox):
     def __init__(self, node):
         _, key, read, columns, limit, interval, _, invalidate, filters = node
@@ -111,25 +135,7 @@ class _Table(QGroupBox):
             self.timer.timeout.connect(self.poll)
 
     def add_filters(self, layout, filters, key):
-        form = QFormLayout()
-        layout.addLayout(form)
-        self.choices = {}
-        for name, options, default in filters:
-            title = name.replace("_", " ").title()
-            choice = QComboBox()
-            choice.setObjectName(f"filter.{key}.{name}")
-            choice.setAccessibleName(f"{title} · {self.title()}")
-            choice.addItems(options)
-            choice.setCurrentText(default)
-            self.choices[name] = choice
-            caption = _desktop.label(title)
-            caption.setBuddy(choice)
-            form.addRow(caption, choice)
-
-        apply = QPushButton("Apply")
-        apply.setObjectName(f"{key}.apply")
-        apply.setAccessibleName(f"Apply filters · {self.title()}")
-        form.addRow(apply)
+        self.choices, apply = _filter_controls(layout, filters, key, self.title())
 
         def draft():
             return {name: box.currentText() for name, box in self.choices.items()}
@@ -257,17 +263,16 @@ class _Table(QGroupBox):
             self.timer.start()
 
 
-def build_page(
-    factory,
-    await_result,
-    *,
-    session=None,
-    navigate=None,
-    images=None,
-    destinations=(),
-    arguments=None,
+def build_page(factory, await_result, *, session=None, images=None):
+    """Build one standalone page without navigation."""
+    root = prepare_page(factory, await_result, session=session)
+    return render_page(root, session=session, images=images)
+
+
+def prepare_page(
+    factory, await_result, *, session=None, destinations=(), arguments=None
 ):
-    """Build one selected page. Registration is checked by the launcher."""
+    """Evaluate the selected factory and prepare its bindings without touching Qt."""
     arguments = arguments or {}
     if isinstance(factory, partial) or (
         session is None and shape(factory).parameters.keys() != arguments.keys()
@@ -283,7 +288,11 @@ def build_page(
         session=session,
         destinations=destinations,
     )
-    root = build(**arguments) if session is None else build(_actor=session.actor)
+    return build(**arguments) if session is None else build(_actor=session.actor)
+
+
+def render_page(root, *, session=None, navigate=None, images=None):
+    """Create widgets only on the Qt thread."""
     listeners = {}
     title = None
 

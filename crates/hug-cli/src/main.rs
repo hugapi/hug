@@ -79,30 +79,31 @@ fn pick(root: &Path, target: &str, preview_only: bool) -> Result<Symbol, String>
         f if f.ends_with(".py") => source::discover_file(root, Path::new(f))?,
         _ => source::candidates(root, target)?,
     };
-    if options.len() == 1 {
-        return Ok(options.remove(0));
-    }
-    let mut message = String::from(if options.is_empty() {
-        "No public functions found."
-    } else {
-        "Choose a function:"
-    });
-    for (i, s) in options.iter().enumerate() {
-        message.push_str(&format!(
-            "\n  {}  {} (line {})",
-            i + 1,
-            location(root, s),
-            s.line
-        ));
-    }
     // A module can register pages even if __all__ exports no functions.
-    if !preview_only
+    let page_hint = !preview_only
         && target.ends_with(".py")
         && (options.is_empty()
             || options
                 .iter()
-                .any(|s| s.authored_surfaces.contains(&"page")))
-    {
+                .any(|s| s.authored_surfaces.contains(&"page")));
+    let mut message = match options.len() {
+        0 => String::from("No public functions found."),
+        1 if page_hint => String::from("The only public function declares a page."),
+        1 => return Ok(options.remove(0)),
+        _ => {
+            let mut choices = String::from("Choose a function:");
+            for (i, s) in options.iter().enumerate() {
+                choices.push_str(&format!(
+                    "\n  {}  {} (line {})",
+                    i + 1,
+                    location(root, s),
+                    s.line
+                ));
+            }
+            choices
+        }
+    };
+    if page_hint {
         let file = if !target.starts_with('-')
             && target
                 .bytes()
@@ -116,7 +117,7 @@ fn pick(root: &Path, target: &str, preview_only: bool) -> Result<Symbol, String>
             "\nIf you trust this file and it registers @hug.page(\"/\"), open the application with:\n  hug ui --web {file}"
         ));
     }
-    if options.is_empty() || !io::stdin().is_terminal() {
+    if options.len() < 2 || !io::stdin().is_terminal() {
         return Err(message);
     }
     eprint!("{message}\nNumber (Enter to cancel): ");
