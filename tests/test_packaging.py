@@ -27,6 +27,9 @@ class InstalledPackageTests(unittest.TestCase):
             importlib.metadata.version("hug"), version.replace("-alpha.", "a")
         )
         self.assertEqual(self.native("--version").strip(), f"hug {version}")
+        self.assertEqual(
+            self.native("--protocol").strip(), f"{version}+protocol.{_native.PROTOCOL}"
+        )
 
     def test_incompatible_worker_stops_before_import(self):
         version = _native.version()

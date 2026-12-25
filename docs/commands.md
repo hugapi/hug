@@ -20,10 +20,12 @@ for automatic opening and manual fallback.
 ```sh
 hug --help
 hug --version
+hug --protocol
 ```
 
 `hug`, `hug help` and `hug -h` also show the command list. Use `hug -V`
-for the native version. A command's own help can import code. For example,
+for the native version. Use `hug --protocol` to check the exact
+[editor handoff](designer.md#if-the-installed-versions-disagree) tag. A command's own help can import code. For example,
 `hug run calculate_shipping --help` reads the live function signature.
 
 ## Choose a target

@@ -2,13 +2,18 @@
 
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
 import venv
 from pathlib import Path
 
+import hug
+from hug import _native
 from test_runtime import HUG
+
+TAG = f"{_native.version()}+protocol.{_native.PROTOCOL}"
 
 EDITOR = """import json, os, sys
 assert sys.flags.isolated
@@ -39,7 +44,17 @@ class DesignerLaunchTests(unittest.TestCase):
             ],
             text=True,
         ).strip()
-        self.editor = Path(site) / "hug_designer.py"
+        self.adapter = Path(site) / "hug"
+        shutil.copytree(
+            Path(hug.__file__).parent,
+            self.adapter,
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+        self.package = Path(site) / "hug_designer"
+        self.package.mkdir()
+        self.marker = self.package / "__init__.py"
+        self.marker.write_text("PROTOCOL_HANDOFF = 1")
+        self.editor = self.package / "__main__.py"
         self.editor.write_text(EDITOR)
         self.env = dict(
             os.environ,
@@ -87,7 +102,7 @@ class DesignerLaunchTests(unittest.TestCase):
                 self.assert_path(args[1], self.source)
                 self.assertEqual(args[2:5], ["--function", "quote", "--hug"])
                 self.assert_path(args[5], HUG)
-                self.assertEqual(args[6:], ["--no-open"])
+                self.assertEqual(args[6:], ["--hug-protocol", TAG, "--no-open"])
 
     def test_project_uses_active_environment_without_a_function(self):
         del self.env["HUG_PYTHON"]
@@ -100,8 +115,9 @@ class DesignerLaunchTests(unittest.TestCase):
                 self.assert_path(args[1], self.root)
                 self.assertEqual(args[2], "--hug")
                 self.assert_path(args[3], HUG)
+                self.assertEqual(args[4:6], ["--hug-protocol", TAG])
                 self.assertEqual(
-                    args[4:], ["--no-open"] if "--no-open" in options else []
+                    args[6:], ["--no-open"] if "--no-open" in options else []
                 )
 
     def test_file_picker_uses_only_the_selected_file(self):
@@ -122,7 +138,7 @@ class DesignerLaunchTests(unittest.TestCase):
                 self.assert_path(args[1], selected)
                 self.assertEqual(args[2], "--hug")
                 self.assert_path(args[3], HUG)
-                self.assertEqual(args[4:], ["--no-open"])
+                self.assertEqual(args[4:], ["--hug-protocol", TAG, "--no-open"])
         self.assertEqual(source.read_text(), original)
         self.assertEqual(list(folder.iterdir()), [source])
 
@@ -164,8 +180,26 @@ class DesignerLaunchTests(unittest.TestCase):
         self.assert_rejected_file(self.root.resolve() / "linked.py")
         self.assert_rejected_file(self.root.resolve() / "alias" / "quote.py")
 
+    def test_rejects_old_designer_before_entry_point(self):
+        self.marker.write_text("")
+        result = self.launch("quote", code=2)
+        self.assertFalse(result.stdout)
+        self.assertIn("Reinstall matching", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_wrong_adapter_protocol_stops_before_importing_editor(self):
+        self.marker.write_text('open("imported", "w").close()')
+        worker = self.adapter / "_worker.py"
+        with worker.open("a", encoding="utf-8") as stream:
+            stream.write('\n_PROTOCOL = "0"\n')
+        result = self.launch(".", code=2)
+        self.assertFalse(result.stdout)
+        self.assertIn("protocol 0", result.stderr)
+        self.assertIn("HUG_PYTHON", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_missing_editor_ignores_project_shadow(self):
-        self.editor.unlink()
+        self.package.rename(self.package.with_name("absent"))
         result = self.launch("quote", code=2)
         self.assertIn("hug designer", result.stderr)
         self.assertIn("hug_designer", result.stderr)

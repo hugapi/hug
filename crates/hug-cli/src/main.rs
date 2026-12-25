@@ -9,6 +9,7 @@ mod lsp;
 mod preview;
 mod reload;
 mod static_tools;
+use hug_core::PROTOCOL_TAG;
 use hug_source::{self as source, Symbol};
 use std::{
     env,
@@ -18,9 +19,6 @@ use std::{
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-// Keep the protocol in the version argument so older workers reject this
-// launcher even when both artifacts report the same release.
-const WORKER_TAG: &str = concat!(env!("CARGO_PKG_VERSION"), "+protocol.16");
 const HELP: &str = "Hug · turn a Python function into a tool
 
 Usage: hug <command> [options] <name | file.py:name | module.name>
@@ -52,7 +50,8 @@ Try this in file.py:
   hug serve double
 
 Only run or open trusted files. Importing them can execute Python code.
-Use HUG_PYTHON to select an interpreter with Hug installed.";
+Use HUG_PYTHON to select an interpreter with Hug installed.
+Use hug --protocol to check compatibility with hug designer.";
 
 fn location(root: &Path, s: &Symbol) -> String {
     format!(
@@ -149,6 +148,10 @@ fn dispatch() -> Result<u8, String> {
     match action.as_str() {
         "" | "--help" | "-h" | "help" => {
             println!("{HELP}");
+            return Ok(0);
+        }
+        "--protocol" => {
+            println!("{PROTOCOL_TAG}");
             return Ok(0);
         }
         "--version" | "-V" => {
@@ -431,7 +434,7 @@ fn command(
             env::current_exe().map_err(|e| e.to_string())?,
         );
     }
-    cmd.args(["-I", "-B", "-m", "hug._worker", WORKER_TAG, action])
+    cmd.args(["-I", "-B", "-m", "hug._worker", PROTOCOL_TAG, action])
         .arg(path)
         .arg(name);
     if let Some(script) = metadata {
