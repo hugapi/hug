@@ -156,7 +156,10 @@ fn session(site: &Site, headers: &HeaderMap) -> Result<(String, String), StatusC
         .sessions
         .lock()
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    sessions.retain(|_, session| session.created.elapsed() < LIFETIME);
+    sessions.retain(|_, session| {
+        session.page.expire();
+        session.created.elapsed() < LIFETIME
+    });
     let id = match session_id(headers, &site.cookie).filter(|id| sessions.contains_key(*id)) {
         Some(id) => id.to_owned(),
         None => {

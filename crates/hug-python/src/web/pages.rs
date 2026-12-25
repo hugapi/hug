@@ -1,6 +1,6 @@
 //! Resolve actions only against the current server-authored tree.
 use super::{header, header_value, nonce, session, submission, Fields, Shared};
-use crate::{compile, display, projected, App};
+use crate::{display, projected, App, PreparedForm};
 use axum::{
     extract::{RawQuery, State as Extract},
     http::{HeaderMap, StatusCode},
@@ -22,6 +22,28 @@ pub(super) struct State {
     notices: BTreeMap<String, (Instant, Feedback)>,
 }
 
+// These are short-lived, one-read messages for POST/redirect/GET.
+// Bound per-session retention even if the client never follows a redirect.
+const RESULT_LIMIT: usize = 64 * 1024;
+const NOTICE_LIMIT: usize = 4;
+impl State {
+    pub(super) fn expire(&mut self) {
+        self.notices
+            .retain(|_, (time, _)| time.elapsed() < Duration::from_secs(60));
+    }
+
+    fn remember(&mut self, data: Feedback) {
+        self.expire();
+        if self.notices.len() >= NOTICE_LIMIT && !self.notices.contains_key(&data.key) {
+            if let Some((key, _)) = self.notices.iter().min_by_key(|(_, v)| v.0) {
+                self.notices.remove(&key.clone());
+            }
+        }
+        self.notices
+            .insert(data.key.clone(), (Instant::now(), data));
+    }
+}
+
 #[derive(Default)]
 struct Feedback {
     key: String,
@@ -36,7 +58,7 @@ struct Feedback {
 struct Form {
     target: Py<PyAny>,
     key: String,
-    app: App,
+    app: std::sync::Arc<App>,
     button: Option<String>,
     clear: Vec<String>,
     focus: Option<String>,
@@ -76,7 +98,11 @@ impl Node {
             "form" => Node::Form(Form {
                 target: node.get_item(6)?.unbind(),
                 key: value.extract()?,
-                app: compile(node.py(), node.get_item(2)?.extract()?)?,
+                app: node
+                    .get_item(2)?
+                    .extract::<PyRef<'_, PreparedForm>>()?
+                    .0
+                    .clone(),
                 button: node.get_item(3)?.extract()?,
                 clear: node.get_item(4)?.extract()?,
                 focus: node.get_item(5)?.extract()?,
@@ -320,7 +346,7 @@ impl Request {
                         data.codes = errors.iter().map(|e| (e.field.clone(), e.code)).collect();
                         data.errors = errors.into_iter().map(|e| (e.field, e.message)).collect();
                     }
-                    Ok(bound) => match form.app.call(py, bound, None) {
+                    Ok(bound) => match form.app.call(py, bound, actor.as_deref()) {
                         Err(e) => {
                             status = super::application_error(py, e);
                             if status == StatusCode::FORBIDDEN {
@@ -331,7 +357,12 @@ impl Request {
                         Ok(result) => {
                             data.success = true;
                             if !result.is_null() {
-                                data.result = Some(display(result));
+                                let text = display(result);
+                                data.result = Some(if text.len() > RESULT_LIMIT {
+                                    "Saved. The result was too large to display here.".into()
+                                } else {
+                                    text
+                                });
                             }
                             for key in &form.clear {
                                 data.values.remove(key);
@@ -340,10 +371,7 @@ impl Request {
                                 if state.actor != actor || *token != self.token {
                                     return;
                                 }
-                                state.notices.insert(
-                                    data.key.clone(),
-                                    (Instant::now(), std::mem::take(&mut data)),
-                                );
+                                state.remember(std::mem::take(&mut data));
                             })?;
                             return Ok(Redirect::to(&location).into_response());
                         }

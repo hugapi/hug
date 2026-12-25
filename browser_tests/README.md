@@ -27,3 +27,9 @@ in a 320 × 568 viewport.
 
 Set `HUG_SCREENSHOTS` to a directory outside the checkout to save full-page
 shipping screenshots. Manual screen reader review is still needed.
+
+To include offline accessibility checks, set `HUG_AXE_JS` to the absolute
+path of a trusted local copy of `axe-core@4.10.3/axe.min.js`. The tests
+load this file into the disposable browser and verify its version. Without
+it the focus, landmark and keyboard regressions still run. Check any
+incomplete findings manually, including content outside the viewport.

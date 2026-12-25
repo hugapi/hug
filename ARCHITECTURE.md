@@ -83,3 +83,20 @@ The worker loop owns shutdown of async generators and its default executor.
 A callback can ignore cancellation. A synchronous write can still commit
 after a client disconnects. A process killed during development reload may
 lose cleanup. Verify the outcome before retrying a consequential operation.
+
+## Page plans and feedback retention
+
+A page factory runs for each authorized request. Each factory keeps up to
+256 form plans and 256 reader adapters for Python functions still bound
+under their own name in module globals. A form plan holds an unbound
+function. The current account is passed only when the action runs. A
+callable instance, bound reader or local closure never enters this cache.
+Replacing a function changes its identity. Reload the worker after changing
+signatures or annotations in place.
+
+Each route holds up to 512 local sessions per worker generation. A session
+expires after 30 minutes. Each session retains at most four distinct form
+success messages. The next matching render consumes one, and session
+maintenance removes messages older than one minute. A displayed result
+above 64 KiB is replaced with a confirmation. This bounds retained feedback,
+while the application must still bound the cost of generating results.

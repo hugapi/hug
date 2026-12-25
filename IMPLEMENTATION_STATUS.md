@@ -345,3 +345,18 @@ All gates are open. No deferrals have been approved.
 - Linux passed 207 installed tests with two experimental skips and twelve
   browser tests. The local documentation build produced 20 files. Hosted
   verification of this specific revision is pending.
+
+### Component lifetime and accessibility
+
+- M4/304. tests/test_page_plans.py counts reflection and native compilation
+  alongside fresh provider calls, actions and table reads. A second account
+  shares the plan and receives its own identity. Feedback has count and
+  result limits. The limits and cache scope are in ARCHITECTURE.md.
+- M4/311. browser_tests/test_accessibility.py catches duplicate region names
+  and checks skip links. An independent Chromium sweep with axe-core 4.10.3
+  covered 13 page states at 320 and 1180 pixels. After fixing the board
+  region label, axe reported zero violations. Obscured docs content left
+  some contrast checks incomplete. Manual assistive technology review,
+  other engines and support for user preferences remain open.
+- [Hosted CI for d05bc8b0](https://github.com/hugapi/hug/actions/runs/51745006102)
+  passed the expanded Linux browser, editor, recorder and platform checks.

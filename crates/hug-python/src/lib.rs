@@ -191,6 +191,14 @@ fn fixture_ui(py: Python<'_>, handler: Handler) -> PyResult<web::Client> {
     Ok(web::Client::new(compile(py, handler)?, false)?)
 }
 
+#[pyclass(frozen)]
+struct PreparedForm(std::sync::Arc<App>);
+
+#[pyfunction]
+fn prepare_form(py: Python<'_>, handler: Handler) -> PyResult<PreparedForm> {
+    Ok(PreparedForm(std::sync::Arc::new(compile(py, handler)?)))
+}
+
 #[pyfunction]
 fn check_plan(py: Python<'_>, handler: Handler, cli: bool) -> PyResult<Option<String>> {
     let app = compile(py, handler)?;
@@ -274,6 +282,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(cancelled, module)?)?;
     module.add_function(wrap_pyfunction!(dev, module)?)?;
     module.add_function(wrap_pyfunction!(check_plan, module)?)?;
+    module.add_function(wrap_pyfunction!(prepare_form, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_http, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_ui, module)?)?;
     module.add_function(wrap_pyfunction!(execute, module)?)

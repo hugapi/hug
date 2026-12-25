@@ -157,7 +157,7 @@ pub fn table(options: TableOptions<'_>) -> String {
     } else if options.rows.is_empty() {
         html.push_str("<p>No entries yet.</p>");
     } else {
-        write!(html,r#"<div class="scroll" tabindex="0" role="region" aria-label="{name}"><table><thead><tr>"#).unwrap();
+        write!(html,r#"<div class="scroll" tabindex="0" role="region" aria-label="{name} rows"><table><thead><tr>"#).unwrap();
         for column in options.columns {
             write!(
                 html,
