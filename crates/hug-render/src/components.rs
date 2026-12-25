@@ -161,7 +161,21 @@ fn navigation(html: &mut String, which: &str, url: &str, label: &str) {
     }
 }
 
+pub struct TableFilter {
+    pub name: String,
+    pub choices: Vec<String>,
+    pub value: String,
+}
+
 pub fn table(options: TableOptions<'_>) -> String {
+    table_with_filters(options, &[], &[])
+}
+
+pub fn table_with_filters(
+    options: TableOptions<'_>,
+    filters: &[TableFilter],
+    query: &[(String, String)],
+) -> String {
     let title = humanize(options.key);
     let name = Escape(&title);
     let mut html = format!(
@@ -184,6 +198,9 @@ pub fn table(options: TableOptions<'_>) -> String {
         r#"><h2>{name}</h2><p class="feedback" role="status"></p>"#
     )
     .unwrap();
+    if !filters.is_empty() && local_path(options.refresh_url) {
+        render_filters(&mut html, &options, &title, filters, query);
+    }
     let failed = options.failed
         || options.columns.iter().any(|col| {
             col.starts_with('_') || options.rows.iter().any(|row| row.get(col).is_none())
@@ -238,4 +255,63 @@ pub fn table(options: TableOptions<'_>) -> String {
     }
     html.push_str("</nav></section>");
     html
+}
+
+fn render_filters(
+    html: &mut String,
+    options: &TableOptions<'_>,
+    title: &str,
+    filters: &[TableFilter],
+    query: &[(String, String)],
+) {
+    let path = options.refresh_url.split('?').next().unwrap_or_default();
+    write!(
+        html,
+        r#"<form class="filters" method="get" action="{}" aria-label="Filter {}">"#,
+        Escape(path),
+        Escape(title)
+    )
+    .unwrap();
+
+    // A native GET replaces the query. Carry only explicit page arguments
+    // and sibling state, including repeated values, in the original order.
+    let cursor = format!("cursor.{}", options.key);
+    let prefix = format!("filter.{}.", options.key);
+    for (key, value) in query {
+        if key == &cursor
+            || key
+                .strip_prefix(&prefix)
+                .is_some_and(|name| filters.iter().any(|field| field.name == name))
+        {
+            continue;
+        }
+        write!(
+            html,
+            r#"<input type="hidden" name="{}" value="{}">"#,
+            Escape(key),
+            Escape(value)
+        )
+        .unwrap();
+    }
+    for field in filters {
+        write!(
+            html,
+            r#"<label>{}<select name="{}{}">"#,
+            Escape(&humanize(&field.name)),
+            Escape(&prefix),
+            Escape(&field.name)
+        )
+        .unwrap();
+        for choice in &field.choices {
+            let selected = if choice == &field.value {
+                " selected"
+            } else {
+                ""
+            };
+            let text = Escape(choice);
+            write!(html, r#"<option value="{text}"{selected}>{text}</option>"#).unwrap();
+        }
+        html.push_str("</select></label>");
+    }
+    html.push_str(r#"<button type="submit">Apply</button></form>"#);
 }

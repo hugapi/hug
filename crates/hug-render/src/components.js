@@ -13,13 +13,17 @@
     document.querySelector(".announce").textContent = message;
   };
 
-  // Each table controls exactly one cursor. A response can predate a change
-  // to a sibling, so merge only this table's cursor into the current URL.
-  function withCursor(base, name, target) {
-    const url = new URL(base);
-    const cursor = new URL(target).searchParams.get(name);
-    if (cursor === null) url.searchParams.delete(name);
-    else url.searchParams.set(name, cursor);
+  const filters = table => Array.from(table.querySelectorAll(".filters select"));
+  // A response can predate a sibling change. Merge only this placement's
+  // cursor and exact filter names, never a prefix shared by another table.
+  function tableUrl(table, target) {
+    const url = new URL(location.href);
+    const params = new URL(target, location.href).searchParams;
+    const names = ["cursor." + table.dataset.hugTable, ...filters(table).map(field => field.name)];
+    for (const name of names) {
+      if (params.has(name)) url.searchParams.set(name, params.get(name));
+      else url.searchParams.delete(name);
+    }
     return url;
   }
   function syncLinks() {
@@ -27,9 +31,8 @@
       form.setAttribute("action", location.pathname + location.search);
     }
     for (const table of tables()) {
-      const name = "cursor." + table.dataset.hugTable;
       for (const link of table.querySelectorAll("a[data-page]")) {
-        link.href = withCursor(location.href, name, link.href);
+        link.href = tableUrl(table, link.href);
       }
     }
   }
@@ -41,7 +44,7 @@
   function retire(table, notify = false) {
     const focused = table.contains(document.activeElement);
     clearTimeout(timers.get(table));
-    reads.get(table)?.abort();
+    reads.get(table)?.request.abort();
     reads.delete(table);
     table.removeAttribute("aria-busy");
     table.removeAttribute("data-hug-table");
@@ -70,7 +73,7 @@
         if (!table.isConnected) return;
         if (remaining > delay) wait(remaining - delay);
         else if (document.hidden) schedule(table, failures);
-        else read(table, link, true, failures);
+        else read(table, link.href, { poll: true, failures });
       }, delay));
     }
     wait(seconds * 1000 * 2 ** Math.min(5, failures));
@@ -79,25 +82,39 @@
     clearTimeout(timers.get(table));
     const focused = table.contains(document.activeElement) && document.activeElement;
     const scroll = table.querySelector(".scroll")?.scrollLeft;
+    // Paging, polling and linked writes read the applied URL. Keep a
+    // selection the user has not applied yet, including edits during a read.
+    const previous = filters(table);
+    const controls = filters(next);
+    for (const field of controls) {
+      const old = previous.find(item => item.name === field.name);
+      if (old && Array.from(field.options).some(option => option.value === old.value)) {
+        field.value = old.value;
+      }
+    }
     table.replaceWith(next);
     syncLinks();
     if (scroll && next.querySelector(".scroll")) next.querySelector(".scroll").scrollLeft = scroll;
     if (focused) {
-      const control = focused.dataset.page
-        ? next.querySelector('[data-page="' + focused.dataset.page + '"]')
-        : next.querySelector(".scroll");
+      let control = next.querySelector(".scroll");
+      if (focused.dataset.page) {
+        control = next.querySelector('[data-page="' + focused.dataset.page + '"]');
+      } else if (focused.matches(".filters select")) {
+        control = controls.find(field => field.name === focused.name);
+      } else if (focused.matches(".filters button")) {
+        control = next.querySelector(".filters button");
+      }
       (control || next.querySelector("a"))?.focus({ preventScroll: true });
     }
     schedule(next, next.querySelector("[data-failed]") ? failures + 1 : 0);
   }
-  async function read(table, link, poll = false, failures = 0) {
+  async function read(table, target, { poll = false, failures = 0, apply = false } = {}) {
     clearTimeout(timers.get(table));
     const key = table.dataset.hugTable;
-    const target = link.href;
     const request = new AbortController();
-    reads.get(table)?.abort();
-    reads.set(table, request);
-    const current = () => table.isConnected && reads.get(table) === request;
+    reads.get(table)?.request.abort();
+    reads.set(table, { request, target, apply });
+    const current = () => table.isConnected && reads.get(table)?.request === request;
     if (!poll) {
       report(table, "Refreshing…");
       table.setAttribute("aria-busy", "true");
@@ -115,16 +132,19 @@
       if (!current()) return;
       if (!next) throw new Error();
       if (!poll) {
-        const url = withCursor(location.href, "cursor." + key, target);
-        history.replaceState(null, "", url);
-        announce(next.querySelector("[data-failed]") ? "Refresh failed." : "Table refreshed.");
+        history.replaceState(null, "", tableUrl(table, target));
+        const success = apply ? "Filters applied." : "Table refreshed.";
+        announce(next.querySelector("[data-failed]") ? "Refresh failed." : success);
       }
       install(table, next, failures);
     } catch {
       if (!current()) return;
       table.removeAttribute("aria-busy");
-      report(table, "Could not refresh. Use Refresh to try again.");
+      report(table, apply ? "Could not apply filters. Use Apply to try again."
+        : "Could not refresh. Use Refresh to try again.");
       schedule(table, failures + 1);
+    } finally {
+      if (reads.get(table)?.request === request) reads.delete(table);
     }
   }
   document.addEventListener("click", event => {
@@ -143,7 +163,7 @@
     const link = event.target.closest("a[data-page]");
     if (!link) return;
     event.preventDefault();
-    read(link.closest("[data-hug-table]"), link);
+    read(link.closest("[data-hug-table]"), link.href);
   });
   for (const table of tables()) schedule(table);
 
@@ -151,7 +171,7 @@
     for (const table of tables()) {
       if (table.dataset.invalidateOn === key) {
         clearTimeout(timers.get(table));
-        reads.get(table)?.abort();
+        reads.get(table)?.request.abort();
         reads.delete(table);
         table.removeAttribute("aria-busy");
         report(table, "New data available. Refresh to update.");
@@ -159,12 +179,15 @@
         const name = table.dataset.hugTable;
         const next = match(doc, "table", name);
         const url = next?.querySelector('[data-page="refresh"]')?.getAttribute("href");
-        const cursor = "cursor." + name;
-        if (url && new URL(url, location.href).searchParams.get(cursor)
-            === new URL(location.href).searchParams.get(cursor)) {
+        const pending = reads.get(table);
+        if (pending?.apply) {
+          // The linked response predates Apply. Re-read the requested
+          // selection after the write, without replaying that write.
+          read(table, tableUrl(table, pending.target), { apply: true });
+        } else if (url && tableUrl(table, url).href === tableUrl(table, location.href).href) {
           install(table, next, 0);
         } else {
-          read(table, table.querySelector('[data-page="refresh"]'));
+          read(table, table.querySelector('[data-page="refresh"]').href);
         }
       }
     }
@@ -172,6 +195,17 @@
 
   document.addEventListener("submit", async event => {
     const form = event.target;
+    // Page query names in hidden GET inputs can shadow form methods.
+    // Resolve the table without calling properties on the form.
+    const table = Element.prototype.closest.call(form, "[data-hug-table]");
+    if (table) {
+      event.preventDefault();
+      const url = new URL(location.href);
+      url.searchParams.delete("cursor." + table.dataset.hugTable);
+      for (const field of filters(table)) url.searchParams.set(field.name, field.value);
+      read(table, url, { apply: true });
+      return;
+    }
     if (!form.matches("[data-hug-form]")) return;
     const edit = event.submitter?.name === "_hug_edit";
     // A browser without submitter support must preserve the pressed button.

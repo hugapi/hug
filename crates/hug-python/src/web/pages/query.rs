@@ -1,4 +1,4 @@
-//! A page factory consumes typed query arguments. Table cursors stay in the
+//! A page factory consumes typed query arguments. Reader choices and cursors stay in the
 //! renderer and form values stay in the POST body.
 use super::Fields;
 use axum::http::StatusCode;
@@ -8,16 +8,25 @@ use serde_json::Value;
 pub(super) struct Query {
     pub args: Inputs,
     pub filters: String,
-    pub cursors: Fields,
+    pub table_state: Fields,
 }
 
 impl Query {
     /// Input has passed the ordinary query decoder and list normalization.
     pub(super) fn bind(plan: &Plan, input: Inputs) -> Result<Self, StatusCode> {
-        let mut cursors = Fields::new();
+        let mut table_state = Fields::new();
         let mut values = Inputs::new();
         let mut explicit = form_urlencoded::Serializer::new(String::new());
         for (name, value) in input {
+            // Only the page factory's own arguments define write scope.
+            // Table filters can never be passed into a page factory or form.
+            if name.starts_with("filter.") {
+                let Value::String(choice) = value else {
+                    return Err(StatusCode::BAD_REQUEST);
+                };
+                table_state.insert(name, choice);
+                continue;
+            }
             if let Some(key) = name.strip_prefix("cursor.") {
                 let Value::String(cursor) = value else {
                     return Err(StatusCode::BAD_REQUEST);
@@ -25,7 +34,7 @@ impl Query {
                 if key.is_empty() || cursor.len() > 1024 {
                     return Err(StatusCode::BAD_REQUEST);
                 }
-                cursors.insert(name, cursor);
+                table_state.insert(name, cursor);
                 continue;
             }
             // Stable key order, original list order. Never add Python defaults
@@ -45,17 +54,17 @@ impl Query {
         Ok(Self {
             args,
             filters: explicit.finish(),
-            cursors,
+            table_state,
         })
     }
 }
 
-pub(super) fn url(path: &str, filters: &str, cursors: &Fields) -> String {
-    if cursors.is_empty() && filters.is_empty() {
+pub(super) fn url(path: &str, filters: &str, table_state: &Fields) -> String {
+    if table_state.is_empty() && filters.is_empty() {
         return path.to_owned();
     }
     let query = form_urlencoded::Serializer::new(filters.to_owned())
-        .extend_pairs(cursors)
+        .extend_pairs(table_state)
         .finish();
     format!("{path}?{query}")
 }
@@ -98,7 +107,7 @@ mod tests {
         assert_eq!(request.args.len(), 1);
         assert_eq!(request.filters, "id=3");
         assert_eq!(
-            url("/board", &request.filters, &request.cursors),
+            url("/board", &request.filters, &request.table_state),
             "/board?id=3&cursor.notes=next%2B1"
         );
         assert_eq!(
@@ -119,7 +128,7 @@ mod tests {
     }
 
     #[test]
-    fn reject_invalid_query_fields_and_ambiguous_cursors() {
+    fn reject_invalid_query_fields_and_ambiguous_table_state() {
         for raw in [
             "",
             "id=bad",

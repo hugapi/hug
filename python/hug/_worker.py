@@ -26,7 +26,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "14"
+_PROTOCOL = "15"
 
 
 def _handshake(tag):
@@ -714,9 +714,9 @@ def _adapter(function, signature, action, binding, await_result, *, scoped=False
         else:
             from ._pages import describe
 
-            if any(field.startswith("cursor.") for field, *_ in fields):
+            if any(field.startswith(("cursor.", "filter.")) for field, *_ in fields):
                 raise ValueError(
-                    "Rename the cursor record. Pages reserve cursor.* for table navigation."
+                    "Rename the record. Pages reserve cursor.* and filter.* for tables."
                 )
             render = describe(call, await_result, _handler)
         return render, function.__name__, inspect.getdoc(function) or "", fields

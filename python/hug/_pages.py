@@ -4,7 +4,7 @@ import inspect
 from dataclasses import fields, is_dataclass
 from functools import lru_cache, partial
 from types import FunctionType
-from typing import Annotated, get_args, get_origin
+from typing import Annotated, Literal, get_args, get_origin
 
 from ._components import Page, flatten, stable_function
 from ._projection import compile_result
@@ -33,10 +33,43 @@ def _declared_columns(annotation):
     return None
 
 
-def _read_columns(read, declared, columns, cursor, limit):
+def _table_filters(signature, names):
+    """Only explicitly selected public choices can become query parameters."""
+    from ._worker import _hide_default
+
+    for name in names:
+        param = signature.parameters.get(name)
+        if (
+            name.startswith("_")
+            or _hide_default(name)
+            or name in ("cursor", "limit")
+            or param is None
+            or param.kind != inspect.Parameter.KEYWORD_ONLY
+            or get_origin(param.annotation) is not Literal
+        ):
+            raise ValueError(
+                "hug.table: choose a public keyword-only string Literal for each filter"
+            )
+        choices = get_args(param.annotation)
+        if (
+            not all(
+                type(value) is str and value.isprintable() and value.strip()
+                for value in choices
+            )
+            or type(param.default) is not str
+            or param.default not in choices
+        ):
+            raise ValueError(
+                f"hug.table: give {name} nonblank printable string Literal choices "
+                "and a default from them"
+            )
+        yield name, choices, param.default
+
+
+def _read_columns(read, declared, columns, cursor, limit, filters):
     # A reader can deny access. Check columns only after its own authorization
     # and public projection, without probing the reader a second time.
-    page = read(cursor, limit)
+    page = read(cursor, limit, filters)
     for index, name in enumerate(columns):
         if declared is not None:
             if name in declared:
@@ -90,8 +123,13 @@ def describe(factory, await_result, handler):
             field[0] for field in fields
         )
 
-    def reader(function):
-        signature = resolved_signature(function)
+    def reader(function, names):
+        inspect_reader = (
+            cached_signature if stable_function(function) else resolved_signature
+        )
+        signature = inspect_reader(function)
+        filters = tuple(_table_filters(signature, names)) if names else ()
+        allowed = {name: choices for name, choices, _ in filters}
         actor = signature.parameters.get("_actor")
         if actor is not None and (
             actor.kind not in (actor.KEYWORD_ONLY, actor.POSITIONAL_OR_KEYWORD)
@@ -107,7 +145,11 @@ def describe(factory, await_result, handler):
         signature.bind(**inputs)
         project = compile_result(signature.return_annotation)
 
-        def read(cursor, limit, **scope):
+        def read(cursor, limit, selections, **scope):
+            for name, value in selections.items():
+                if type(value) is not str or value not in allowed.get(name, ()):
+                    raise ValueError("hug.table: choose a declared filter and value")
+                scope[name] = value
             if paged:
                 value = call(function, cursor=cursor, limit=limit, **scope)
                 if not isinstance(value, Page) or len(value.items) > limit:
@@ -130,9 +172,13 @@ def describe(factory, await_result, handler):
                 "next_cursor": str(end) if end < len(values) else None,
             }
 
-        return read, _declared_columns(signature.return_annotation), actor is not None
+        declared = _declared_columns(signature.return_annotation)
+        return read, declared, actor is not None, filters
 
     cached_action = lru_cache(maxsize=256)(action)
+    # One reader can back several placements with different filter lists.
+    # Resolve its annotations once, independently of each placement's plan.
+    cached_signature = lru_cache(maxsize=256)(resolved_signature)
     cached_reader = lru_cache(maxsize=256)(reader)
 
     def build(**kwargs):
@@ -182,7 +228,9 @@ def describe(factory, await_result, handler):
                     component.destructive,
                 )
             prepare = cached_reader if stable_function(component.reader) else reader
-            read, declared, scoped = prepare(component.reader)
+            read, declared, scoped, filters = prepare(
+                component.reader, component.filters
+            )
             if scoped:
                 if "_actor" not in kwargs:
                     raise PermissionError
@@ -199,6 +247,7 @@ def describe(factory, await_result, handler):
                 component.refresh_every,
                 events.get(component.refresh_on),
                 events.get(component.invalidate_on),
+                [(name, list(choices), default) for name, choices, default in filters],
             )
 
         return adapt(root)
