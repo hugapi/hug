@@ -627,3 +627,11 @@ All gates are open. No deferrals have been approved.
 - M3/300/301. research/usability/score.py computes paired results from
   the five-person offline protocol. tests/test_usability_scores.py uses
   synthetic cases. The first human sessions remain unmeasured.
+- M6/323. The shared admission pool allows 16 active callbacks and
+  eight waits up to 5 ms. tests/test_queue.py and test_capacity.py
+  verify refusal before writes and subsequent recovery. Rust tests use
+  paused time for simultaneous permit and expiry. docs/profile.md covers
+  queue depth, delay, cancellations and expirations. benchmarks/bursts.md
+  compares old and new policies. Export and sustained memory remain open.
+- M7/321. [CI at 1badb91f](https://github.com/hugapi/hug/actions/runs/51756783486)
+  passed all six jobs including macOS binary and wheel tag verification.

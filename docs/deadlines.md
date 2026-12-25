@@ -30,7 +30,10 @@ a deadline for review.
   It includes interpreter access, providers, the function, public projection
   and cleanup. It excludes HTTP serialization and network delivery. Leave
   enough time for cleanup and set separate timeouts on underlying I/O.
-- A full worker refuses new calls immediately with 503. An admitted call
+- When all 16 callback slots are occupied, up to eight more requests
+  can wait for a slot. A full queue or a missed 5 ms admission deadline
+  returns 503 before invocation. The response itself can arrive later.
+  Waiting for a slot is separate from the callback budget. An admitted call
   that runs out of time returns 504. Hug signals cancellation, and the
   worker slot stays occupied until that call actually exits. Async code
   may observe cancellation at an await. Synchronous code can keep running.

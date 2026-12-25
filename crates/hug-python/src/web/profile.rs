@@ -54,6 +54,10 @@ struct Stats {
     peak: u64,
     abandoned: u64,
     deadlines: u64,
+    queued: u64,
+    queue_peak: u64,
+    queue_expired: u64,
+    queue_cancelled: u64,
     first_refusal: Option<Instant>,
     pending: bool,
 }
@@ -86,6 +90,11 @@ impl Stats {
             line,
             " active={} peak={} abandoned={} deadlines={} unknown_writes={unknown}",
             self.active, self.peak, self.abandoned, self.deadlines
+        );
+        let _ = write!(
+            line,
+            " queued={} queue_peak={} queue_expired={} queue_cancelled={}",
+            self.queued, self.queue_peak, self.queue_expired, self.queue_cancelled
         );
         self.total.describe(&mut line, "total");
         for (stage, distribution) in &self.stages {
@@ -134,6 +143,19 @@ impl Route {
         });
     }
 
+    pub(crate) fn enqueue(self: &Arc<Self>, method: &'static str) -> Queued {
+        self.update(method, |stats| {
+            stats.queued += 1;
+            stats.queue_peak = stats.queue_peak.max(stats.queued);
+        });
+        Queued {
+            route: self.clone(),
+            method,
+            start: Instant::now(),
+            exit: QueueExit::Cancelled,
+        }
+    }
+
     pub(crate) fn admit(self: &Arc<Self>, method: &'static str) -> (Active, Awaiting) {
         self.update(method, |stats| {
             stats.active += 1;
@@ -173,6 +195,47 @@ impl Route {
                 emit(&line);
             }
         }
+    }
+}
+
+// A request leaving the queue has yet to invoke application code.
+enum QueueExit {
+    Admitted,
+    Expired,
+    Cancelled,
+}
+
+pub(crate) struct Queued {
+    route: Arc<Route>,
+    method: &'static str,
+    start: Instant,
+    exit: QueueExit,
+}
+
+impl Queued {
+    pub(crate) fn finish(mut self, expired: bool) {
+        self.exit = if expired {
+            QueueExit::Expired
+        } else {
+            QueueExit::Admitted
+        };
+    }
+}
+
+impl Drop for Queued {
+    fn drop(&mut self) {
+        let elapsed = self.start.elapsed();
+        self.route.update(self.method, |stats| {
+            stats.queued -= 1;
+            stats.stages.entry("queue_wait").or_default().push(elapsed);
+            match self.exit {
+                QueueExit::Admitted => {}
+                QueueExit::Expired => stats.queue_expired = stats.queue_expired.saturating_add(1),
+                QueueExit::Cancelled => {
+                    stats.queue_cancelled = stats.queue_cancelled.saturating_add(1)
+                }
+            }
+        });
     }
 }
 
@@ -222,6 +285,53 @@ impl Drop for Route {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queue_exits_record_one_wait_each_without_unknown_writes() {
+        let route = Arc::new(Route::new("/write".into()));
+        let admitted = route.enqueue("POST");
+        let expired = route.enqueue("POST");
+        let cancelled = route.enqueue("POST");
+        admitted.finish(false);
+        {
+            let methods = route.methods.lock().unwrap();
+            let stats = &methods["POST"];
+            assert_eq!(stats.queued, 2);
+            assert_eq!(stats.stages["queue_wait"].count, 1);
+        }
+        expired.finish(true);
+        drop(cancelled);
+        let mut methods = route.methods.lock().unwrap();
+        let stats = methods.get_mut("POST").unwrap();
+        let line = stats.report("POST", "/write").unwrap();
+        assert!(line.contains("active=0 peak=0 abandoned=0 deadlines=0 unknown_writes=0"));
+        assert!(line.contains(" queued=0 queue_peak=3 queue_expired=1 queue_cancelled=1"));
+        assert!(line.contains(" queue_wait[n=3 window=3 "));
+    }
+
+    #[test]
+    fn queue_depth_and_pending_reports_are_per_method() {
+        let route = Arc::new(Route::new("/items".into()));
+        let read = route.enqueue("GET");
+        let write = route.enqueue("POST");
+        {
+            let mut methods = route.methods.lock().unwrap();
+            let stats = methods.get_mut("GET").unwrap();
+            let line = stats.report("GET", "/items").unwrap();
+            assert!(line.contains(" queued=1 queue_peak=1 "));
+            assert!(!line.contains("queue_wait"));
+        }
+        drop(read);
+        write.finish(false);
+        let mut methods = route.methods.lock().unwrap();
+        let stats = methods.get_mut("GET").unwrap();
+        assert!(stats
+            .report("GET", "/items")
+            .unwrap()
+            .contains("queue_cancelled=1"));
+        assert_eq!(methods["POST"].queue_cancelled, 0);
+        assert_eq!(methods["POST"].queued, 0);
+    }
 
     #[test]
     fn disconnect_and_deadline_leave_work_active_until_cleanup() {

@@ -2,6 +2,7 @@
 
 [Accepted HOPEs at 2cddfd3](https://github.com/hugapi/HOPE/tree/2cddfd3db087cd3232e805d48390c0f3b69cfc7b/all)
 define the scope. [Implementation status](IMPLEMENTATION_STATUS.md) tracks evidence.
+The [engineering queue](BACKLOG.md) records parallel ownership and next work.
 The roadmap is an ordered set of gates. Advance independent work in parallel.
 Never infer a passing gate from an API name, a build or an accepted design.
 

@@ -170,7 +170,7 @@ pub(super) async fn serve(
                 .into_response())
         }
     };
-    let (permit, waiting) = site.admit("GET")?;
+    let (permit, waiting) = site.admit("GET").await?;
     let (tx, rx) = mpsc::channel(2);
     let emit = Emit {
         tx,

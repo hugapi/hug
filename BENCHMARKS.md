@@ -282,3 +282,10 @@ The first successful shipping quote arrived within 0.678–0.959 ms
 of releasing each round's held callbacks. Worker resident memory rose
 372 KiB from the first to last audit. A longer run is needed to tell
 whether it levels off. This is one shared Linux host with I/O waits.
+
+## Bounded admission
+
+[Six paired burst trials](benchmarks/bursts.md) compare immediate refusal
+with eight waiting places and a 5 ms deadline. They include full-burst
+latency and refusals at two callback durations, plus a separate saturation
+audit covering assets, refused writes and recovery.

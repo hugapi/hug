@@ -72,6 +72,12 @@ policy. The developer controls application logging and exception contents.
 
 ## Disconnect and callback lifetime
 
+The worker admits 16 concurrent Python tasks across routes. Eight more
+can await permits for 5 ms. Expiry wins when a delayed poll observes
+both a permit and the deadline. A cancelled wait drops its place.
+HTTP 503 for lack of capacity precedes dispatch. Asset reads use a
+separate pool. These bounds cover callback admission only.
+
 The blocking task keeps its admission permit through result projection
 and provider cleanup. Dropping the HTTP future signals that task through
 a per-request flag. The async bridge starts an event loop only when a

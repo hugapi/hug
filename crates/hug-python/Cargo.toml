@@ -28,3 +28,6 @@ doctest = false
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }
 hug-reload = { path = "../hug-reload" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }

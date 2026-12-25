@@ -1,4 +1,5 @@
 //! One loopback listener for the selected function. Never expose sibling routes.
+mod admission;
 mod assets;
 mod cancel;
 #[cfg(unix)]
@@ -19,6 +20,7 @@ mod pages;
 mod profile;
 mod stream;
 use super::App;
+use admission::Capacity;
 use axum::{
     extract::{DefaultBodyLimit, State},
     http::{header, HeaderMap, StatusCode},
@@ -37,7 +39,6 @@ use std::{
     time::{Duration, Instant},
 };
 use subtle::ConstantTimeEq;
-use tokio::sync::Semaphore;
 
 const BODY_LIMIT: usize = 64 * 1024;
 type Fields = BTreeMap<String, String>;
@@ -53,7 +54,7 @@ struct Site {
     path: String,
     cookie: String,
     sessions: Mutex<BTreeMap<String, Session>>,
-    capacity: Arc<Semaphore>,
+    capacity: Arc<Capacity>,
     profile: Option<Arc<profile::Route>>,
     shutdown: cancel::Flag,
 }
@@ -77,24 +78,6 @@ impl Site {
         let result = operation();
         profile.sample(method, stage, start.elapsed());
         result
-    }
-
-    fn admit(&self, method: &'static str) -> Result<(Slot, Option<profile::Awaiting>), StatusCode> {
-        self.measure(method, "admission", || {
-            // An already accepted connection can finish reading its body
-            // during shutdown. Do not let it start another application call.
-            if self.shutdown.load(Ordering::Acquire) {
-                return Err(StatusCode::SERVICE_UNAVAILABLE);
-            }
-            let permit = self.capacity.clone().try_acquire_owned().map_err(|_| {
-                if let Some(profile) = &self.profile {
-                    profile.full(method);
-                }
-                StatusCode::SERVICE_UNAVAILABLE
-            })?;
-            let (active, waiting) = self.profile.as_ref().map(|p| p.admit(method)).unzip();
-            Ok(((active, permit), waiting))
-        })
     }
 }
 
@@ -366,7 +349,7 @@ async fn invoke(
     auth: Option<String>,
     method: &'static str,
 ) -> Result<serde_json::Value, StatusCode> {
-    let (permit, waiting) = site.admit(method)?;
+    let (permit, waiting) = site.admit(method).await?;
     let worker = site.clone();
     let deadline = site.app.timeout.map(|budget| Instant::now() + budget);
     let callback = cancel::blocking(site.shutdown.clone(), move || {
@@ -641,7 +624,7 @@ fn build_router(
     shutdown: cancel::Flag,
 ) -> io::Result<Router> {
     let mut router = Router::new();
-    let capacity = Arc::new(Semaphore::new(16));
+    let capacity = Arc::new(Capacity::worker());
     for (i, (prefix, root)) in mounts.iter().enumerate() {
         if routes
             .iter()

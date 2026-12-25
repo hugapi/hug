@@ -17,7 +17,7 @@ host and origin checks on accepted routes. Unknown paths and rejected
 origins do not contribute samples. Routing is included in total time.
 
 For JSON routes, binding measures typed field conversion after parsing.
-Admission measures the immediate capacity decision. Callback includes
+Admission includes time waiting for capacity. Callback includes
 interpreter attachment, providers, invocation and public result projection.
 Serialization measures creating a successful JSON response. For component
 pages the page stage includes the entire blocking task, from interpreter
@@ -31,7 +31,7 @@ registered route and method. For example, two completed requests to a
 shipping endpoint might produce this line.
 
 ```text
-hug profile POST /calculate-shipping requests=2 refused=1 active=0 peak=1 abandoned=0 deadlines=0 unknown_writes=0 total[n=2 window=2 p50=94.000us] callback[n=1 window=1 last=230.000us]
+hug profile POST /calculate-shipping requests=2 refused=1 active=0 peak=1 abandoned=0 deadlines=0 unknown_writes=0 queued=0 queue_peak=0 queue_expired=0 queue_cancelled=0 total[n=2 window=2 p50=94.000us] callback[n=1 window=1 last=230.000us]
 ```
 
 One request returned HTTP 503. Only one callback was measured. The median
@@ -46,10 +46,16 @@ callback. Check refusals and counts before interpreting latency.
   request even if application code went on to commit a write.
 - `active` counts held execution slots for this method and route, including
   outstanding cleanup after a timeout. `peak` is the maximum seen. The
-  worker shares 16 slots across routes and has no admission queue.
+  worker shares 16 slots and eight waiting places across routes.
   `recovery` measures elapsed time from the first refusal for lack of
   capacity until the next admission for the same method and route.
   It includes any idle gap until someone tries again.
+- `queued` and `queue_peak` count current and peak waiters for this
+  method and route. `queue_wait` samples only requests that entered
+  the queue. It includes successful waits, missed 5 ms admission
+  deadlines (`queue_expired`) and dropped waits (`queue_cancelled`).
+  A request refused because the queue was already full has no wait
+  sample. A cancelled wait cannot produce an unknown write.
 - `abandoned` counts admitted response futures dropped before completion,
   including stream readers lost before the end of the body. It cannot
   distinguish a client disconnect from server-side cancellation.

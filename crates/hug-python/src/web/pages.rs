@@ -538,7 +538,7 @@ async fn dispatch(site: Shared, request: Request) -> Result<Response, StatusCode
     } else {
         "GET"
     };
-    let (permit, waiting) = site.admit(method)?;
+    let (permit, waiting) = site.admit(method).await?;
     let result = super::cancel::blocking(site.shutdown.clone(), move || {
         let _permit = permit;
         site.measure(method, "page", || {
