@@ -87,6 +87,7 @@ jobs:
             git archive HEAD | tar -x -C "$repeat"
             (cd "$repeat" && umask 077 && python -m build --sdist)
             cmp dist/*.tar.gz "$repeat"/dist/*.tar.gz
+            HUG_TEST_SDIST=$(echo dist/*.tar.gz) python -IB -m unittest discover -s tests -p test_packaging_sdist.py -k SourceHeaders -v
           fi
         env:
           RUSTUP_TOOLCHAIN: "1.100.0"
