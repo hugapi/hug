@@ -95,6 +95,7 @@ def verify_editor(wheel):
         details = BytesHeaderParser().parsebytes(archive.read(f"{info}/WHEEL"))
         if (
             metadata["Name"] != name
+            or metadata.get_all("Summary") != [project["description"]]
             or metadata["Version"] != str(version)
             or metadata["Requires-Python"] != project["requires-python"]
             or tag.interpreter != "py3"

@@ -45,7 +45,10 @@ class SourcePackage(unittest.TestCase):
         self.assertEqual(first.read_bytes(), second.read_bytes())
         members = source.inspect_archive(first, self.files)
         self.assertIn("designer/Cargo.lock", members)
-        self.assertIn("designer/static/index.html", members)
+        self.assertIn(
+            b"<title>hug designer</title>", members["designer/static/index.html"]
+        )
+        self.assertTrue(members["README.md"].startswith(b"# hug designer for hug 3\n"))
         self.assertIn("examples/board/board.py", members)
         self.assertEqual(
             {name.split("/")[1] for name in members if name.startswith("crates/")},
@@ -56,6 +59,17 @@ class SourcePackage(unittest.TestCase):
             {"hug_designer/__main__.py", "hug_designer/__init__.py"},
         )
         self.assertFalse(any(name.startswith("python/") for name in members))
+
+    def test_distribution_description_matches_project(self):
+        mismatched = {
+            name: data.replace(b"Summary: hug designer,", b"Summary: different editor,")
+            if name.endswith("PKG-INFO")
+            else data
+            for name, data in self.members.items()
+        }
+        self.assertNotEqual(mismatched["PKG-INFO"], self.members["PKG-INFO"])
+        with self.assertRaises(ValueError):
+            source.inspect_archive(self.write(mismatched), self.files)
 
     def test_changes_missing_files_and_extra_payloads_fail(self):
         incomplete = self.members.copy()

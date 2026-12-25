@@ -190,6 +190,7 @@ def inspect_archive(archive, files, *, raw=False):
     info = BytesHeaderParser().parsebytes(members["PKG-INFO"])
     if (
         info["Name"] != project["name"]
+        or info.get_all("Summary") != [project["description"]]
         or info["Version"] != project["version"]
         or info["Requires-Python"] != project["requires-python"]
         or info.get_all("Requires-Dist") != project["dependencies"]

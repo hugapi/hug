@@ -86,6 +86,7 @@ class Installer(unittest.TestCase):
         script = f"{stem}.data/scripts/hug-designer.exe"
         metadata = [
             "Name: hug-designer",
+            "Summary: hug designer, a local visual editor for hug 3",
             f"Version: {version}",
             f"Requires-Python: {project['requires-python']}",
             *(f"Requires-Dist: {dep}" for dep in project["dependencies"]),
