@@ -9,7 +9,7 @@ use std::path::Path;
 mod checks;
 mod exports;
 mod script;
-pub use checks::{check, Diagnostic, Span};
+pub use checks::{check, check_text, Diagnostic, Span};
 pub use script::ScriptMetadata;
 
 fn parse_source(

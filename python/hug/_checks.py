@@ -1,0 +1,119 @@
+"""Check a trusted import's final registrations without starting a server."""
+
+import inspect
+import json
+import os
+import sys
+from contextlib import redirect_stdout
+
+from . import _native
+from ._registry import bindings
+
+SCOPE = (
+    "Runtime check of registered bindings. Import can execute code. "
+    "Hug does not invoke providers, page builders or handlers here. Access remains unknown."
+)
+
+
+def _diagnostic(path, line, code, reason, correction, severity="error"):
+    return {
+        "file": str(path),
+        "line": line,
+        "column": 1,
+        "end_line": line,
+        "end_column": 1,
+        "evidence": "runtime",
+        "code": code,
+        "reason": reason,
+        "correction": correction,
+        "severity": severity,
+        "related": None,
+    }
+
+
+def _validate(path, load, handler):
+    try:
+        module = load(path)
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 - isolate application failures
+        line = 1
+        frame = exc.__traceback__
+        while frame:
+            if frame.tb_frame.f_code.co_filename == str(path):
+                line = frame.tb_lineno
+            frame = frame.tb_next
+        if isinstance(exc, SyntaxError) and exc.filename == str(path):
+            line = exc.lineno or line
+        yield _diagnostic(
+            path,
+            line,
+            "HUG-IMPORT-001",
+            f"Import failed ({type(exc).__name__}).",
+            "Check imports, registration conflicts and the selected Python environment.",
+        )
+        return
+    entries = bindings(module)
+    if not entries:
+        yield _diagnostic(
+            path,
+            1,
+            "HUG-REGISTRY-001",
+            "No registered interfaces found.",
+            "Use hug check without --runtime for ordinary functions.",
+            "unresolved",
+        )
+    for entry in entries:
+        try:
+            signature = inspect.signature(entry.function, eval_str=True)
+            plan = handler(
+                entry.function,
+                signature,
+                "command" if entry.kind == "cli" else "dev",
+                entry,
+                None,
+            )
+            if conflict := _native.check_plan(plan, entry.kind == "cli"):
+                yield _diagnostic(
+                    path,
+                    entry.line,
+                    "HUG-FLAG-001",
+                    conflict,
+                    "Rename the option that collides with --help, --no- or --null-.",
+                )
+        except (Exception, SystemExit) as exc:  # noqa: BLE001 - isolate application failures
+            # User exceptions and annotation evaluation can contain secrets.
+            if entry.provide and isinstance(exc, TypeError):
+                advice = "Check that each synchronous provider accepts one request and binds a private parameter."
+            else:
+                advice = "Check parameter types, private bindings, defaults and generated flags."
+            yield _diagnostic(
+                path,
+                entry.line,
+                "HUG-PLAN-001",
+                f"Cannot compile {entry.kind} registration ({type(exc).__name__}).",
+                advice,
+            )
+
+
+def report(path, args, load, handler):
+    with open(os.devnull, "w") as sink, redirect_stdout(sink):
+        diagnostics = list(_validate(path, load, handler))
+    if "--json" in args:
+        print(
+            json.dumps(
+                {
+                    "version": 1,
+                    "evidence": "runtime",
+                    "scope": SCOPE,
+                    "diagnostics": diagnostics,
+                }
+            )
+        )
+    else:
+        for d in diagnostics:
+            print(
+                f"{path}:{d['line']}:1  {d['code']} {d['severity']}\n"
+                f"  {d['reason']}\n  {d['correction']}",
+                file=sys.stderr,
+            )
+        print(SCOPE, file=sys.stderr)
+    return int(any(d["severity"] == "error" or "--strict" in args for d in diagnostics))

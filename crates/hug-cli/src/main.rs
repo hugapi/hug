@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 mod diff;
 mod docs;
+mod lsp;
 mod preview;
 mod reload;
 mod static_tools;
@@ -25,7 +26,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   check      Check a Python file for interface mistakes (--strict, --json)
   inspect    Read a signature without importing the project (--json)
   docs       Print Markdown for a function, preview . or export . --build DIR
-  test       Run only examples written in the selected function's docstring
+  test       Run doctests or explicit disposable cases (TARGET --interfaces)
   run        Run a command with positional arguments and named options
   ui         Open a local form (--no-open to print the URL only)
 
@@ -143,6 +144,8 @@ fn dispatch() -> Result<u8, String> {
             println!("hug {VERSION}");
             return Ok(0);
         }
+        #[cfg(feature = "experimental-lsp")]
+        "lsp" => return lsp::run(args),
         "diff" => return diff::run(args),
         "check" | "list" => return static_tools::run(&action, args),
         "inspect" | "docs" | "run" | "ui" | "serve" | "test" | "dev" => {}
@@ -219,6 +222,7 @@ fn dispatch() -> Result<u8, String> {
             return Err("Use --strict with --against BASELINE.json".into());
         }
     }
+    let interfaces = action == "test" && args.next_if(|a| a == "--interfaces").is_some();
     if action != "run" && args.peek().is_some() {
         return Err("Unexpected argument. Try hug --help.".into());
     }
@@ -272,7 +276,7 @@ fn dispatch() -> Result<u8, String> {
         eprintln!("{label} (line {})", s.line)
     }
     worker(
-        &action,
+        if interfaces { "interfaces" } else { &action },
         &s.path,
         &s.name,
         s.script.as_ref(),
@@ -280,6 +284,21 @@ fn dispatch() -> Result<u8, String> {
             .then(|| "--no-open".to_owned())
             .into_iter()
             .chain(args),
+    )
+}
+
+fn runtime_check(file: &Path, strict: bool, json: bool) -> Result<u8, String> {
+    let path = file
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", file.display()))?;
+    let metadata = source::script_metadata(&path)?;
+    let flags = [strict.then_some("--strict"), json.then_some("--json")];
+    worker(
+        "check",
+        &path,
+        "",
+        metadata.as_ref(),
+        flags.into_iter().flatten().map(String::from),
     )
 }
 
@@ -292,6 +311,13 @@ fn command(
 ) -> Result<Command, String> {
     let mut cmd = Command::new(python);
     cmd.env_remove("HUG_INTERNAL_PORT");
+    cmd.env_remove("HUG_INTERNAL_CLI");
+    if action == "interfaces" {
+        cmd.env(
+            "HUG_INTERNAL_CLI",
+            env::current_exe().map_err(|e| e.to_string())?,
+        );
+    }
     cmd.args(["-I", "-B", "-m", "hug._worker", VERSION, action])
         .arg(path)
         .arg(name);

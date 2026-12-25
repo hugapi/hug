@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "docs": "Calculate the cost of shipping a package.",
+  "cases": [
+    {
+      "python": {"weight": 10.0},
+      "cli": ["10"],
+      "http": {"weight": 10},
+      "expect": 12.5
+    },
+    {
+      "python": {"weight": 10.0, "international": true},
+      "cli": ["10", "--international"],
+      "http": {"weight": 10, "international": true},
+      "expect": 45
+    },
+    {
+      "python": {"weight": 0.0, "international": false},
+      "cli": ["0", "--no-international"],
+      "http": {"weight": 0, "international": false},
+      "expect": 0
+    },
+    {
+      "cli": ["bad"],
+      "http": {"weight": "bad"},
+      "error": {"field": "weight", "code": "invalid_float"}
+    }
+  ]
+}

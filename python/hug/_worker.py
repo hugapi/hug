@@ -152,6 +152,14 @@ def main():
             print(f"{filename}:{metadata['line']}: {exc}", file=sys.stderr)
             return 2
         print(f"Script requirements verified with {sys.executable}", file=sys.stderr)
+    if action == "interfaces":
+        from ._fixtures import run
+
+        return run(Path(filename), name, Path(os.environ.pop("HUG_INTERNAL_CLI")))
+    if action == "check":
+        from ._checks import report
+
+        return report(Path(filename), args, _load, _handler)
     try:
         target = _load(Path(filename))
         selected = _select(target, action, name)
@@ -312,7 +320,10 @@ def _handler(function, signature, action, binding, await_result):
 
     providers = binding.provide if binding else {}
     if providers:
-        for key in providers:
+        for key, provider in providers.items():
+            if inspect.iscoroutinefunction(provider):
+                raise TypeError("Expected a synchronous provider.")
+            inspect.signature(provider).bind(object())
             param = signature.parameters.get(key)
             if param is None or param.kind not in (
                 param.POSITIONAL_OR_KEYWORD,
@@ -401,6 +412,22 @@ def _adapter(function, signature, action, binding, await_result):
 
     name = binding.name if binding and binding.kind == "cli" else function.__name__
     return invoke, name, inspect.getdoc(function) or "", fields
+
+
+def fixture_http(function, body: str) -> tuple[int, str, str]:
+    def execute(await_result=None):
+        plan = _handler(
+            function,
+            inspect.signature(function, eval_str=True),
+            "serve",
+            None,
+            await_result,
+        )
+        return _native.fixture_http(plan, body)
+
+    return (
+        _async_worker(execute) if inspect.iscoroutinefunction(function) else execute()
+    )
 
 
 def _async_worker(execute):

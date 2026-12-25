@@ -270,11 +270,24 @@ impl<'a> Visitor<'a> for Checks<'a> {
 /// Read once, parse once and return findings in source order. IO failures
 /// are distinct from check failures because no source evidence exists.
 pub fn check(path: &Path) -> Result<Vec<Diagnostic>, String> {
-    let text = source::read(path)?;
-    let parsed = ruff_python_parser::parse_module(&text);
+    Ok(check_text(path, &source::read(path)?))
+}
+
+/// Check a decoded Python document. The path is a diagnostic label only.
+/// This entry point never reads a file or evaluates project code.
+pub fn check_text(path: &Path, text: &str) -> Vec<Diagnostic> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let normalized;
+    let text = if text.contains('\r') {
+        normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+        &normalized
+    } else {
+        text
+    };
+    let parsed = ruff_python_parser::parse_module(text);
     let mut checks = Checks {
         path,
-        source: &text,
+        source: text,
         lines: std::iter::once(0)
             .chain(text.match_indices('\n').map(|(i, _)| i + 1))
             .collect(),
@@ -293,11 +306,11 @@ pub fn check(path: &Path) -> Result<Vec<Diagnostic>, String> {
                 error.error.to_string(),
                 "Correct the Python syntax and run check again.",
             );
-            return Ok(checks.findings);
+            return checks.findings;
         }
     };
     let body = &module.syntax().body;
-    if let Err(issue) = super::script::read(&text, module.tokens()) {
+    if let Err(issue) = super::script::read(text, module.tokens()) {
         checks.report(
             "HUG-SCRIPT-001",
             "error",
@@ -343,5 +356,5 @@ pub fn check(path: &Path) -> Result<Vec<Diagnostic>, String> {
     checks
         .findings
         .sort_by_key(|d| (d.span.line, d.span.column));
-    Ok(checks.findings)
+    checks.findings
 }

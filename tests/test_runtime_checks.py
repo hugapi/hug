@@ -1,0 +1,94 @@
+"""Trusted registration diagnostics never dispatch handlers."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_runtime import HUG
+
+
+class RuntimeChecks(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.file = self.root / "app.py"
+
+    def check(self, *args, status=0):
+        result = subprocess.run(
+            [HUG, "check", "--runtime", "app.py", *args],
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
+            cwd=self.root,
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, status, result)
+        self.assertNotIn("sensitive", result.stdout + result.stderr)
+        self.assertFalse((self.root / "called").exists())
+        if "--json" in args:
+            data = json.loads(result.stdout)
+            self.assertEqual(data["evidence"], "runtime")
+            return data["diagnostics"]
+        return result.stderr
+
+    def test_explicit_import_only(self):
+        self.file.write_text("""
+import hug
+from pathlib import Path
+print("sensitive")
+Path("imported").touch()
+def identity(request):
+    Path("called").touch()
+    return "user"
+
+@hug.page("/", provide={"_actor":identity})
+def home(*, _actor):
+    Path("called").touch()
+
+@hug.cli()
+@hug.post("/submit")
+def submit(amount:int):
+    Path("called").touch()
+""")
+        self.assertEqual(self.check("--json", "--strict"), [])
+        self.assertTrue((self.root / "imported").exists())
+
+    def test_bad_provider_and_reserved_flag(self):
+        self.file.write_text("""import hug
+@hug.cli()
+def show(help:bool=False): pass
+@hug.get("/a", provide={"_actor":lambda: None})
+def invalid(*, _actor): pass
+@hug.get("/b", provide={"_missing":lambda request: None})
+def absent(): pass
+""")
+        findings = self.check("--json", status=1)
+        self.assertEqual([d["line"] for d in findings], [2, 4, 6])
+        human = self.check(status=1)
+        self.assertIn("--help", human)
+        for item in findings:
+            self.assertIn(item["code"], human)
+            self.assertIn(item["correction"], human)
+
+    def test_missing_dependency_and_import_failure(self):
+        for statement in (
+            "import missing_hug_test_dependency",
+            'raise RuntimeError("sensitive")',
+            "raise SystemExit(0)",
+        ):
+            self.file.write_text("import hug\n" + statement)
+            (issue,) = self.check("--json", status=1)
+            self.assertEqual(issue["code"], "HUG-IMPORT-001")
+            self.assertEqual(issue["line"], 2)
+
+    def test_no_registration_is_unresolved(self):
+        self.file.write_text("def double(n:int): return 2*n")
+        (issue,) = self.check("--json")
+        self.assertEqual(issue["severity"], "unresolved")
+        self.check("--strict", status=1)

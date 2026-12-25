@@ -3,10 +3,11 @@ use hug_source as source;
 use serde_json::json;
 use std::{env, path::Path};
 
-const CHECK: &str = "Usage: hug check [--strict] [--json] FILE.py
+const CHECK: &str = "Usage: hug check [--strict] [--json] [--stdin | --runtime] FILE.py
 Check syntax, exports, duplicate functions, literal @hug routes and hug.form fields.
-Only direct hug.<name> declarations are recognized. Imports, final registrations
-and permissions are not verified. No application code runs.
+Source checks recognize direct hug.<name> declarations without running Python.
+--stdin reads unsaved UTF-8 source (up to 16 MiB). FILE.py is a label only.
+--runtime imports trusted code to check final registrations without invoking handlers.
 Exit 1 for errors, or for unresolved findings with --strict. Exit 2 for usage errors.";
 const LIST: &str = "Usage: hug list [--json] [FILE.py | .]
 List public functions without importing them. Defaults to the current tree.";
@@ -17,6 +18,8 @@ pub fn run(action: &str, args: impl Iterator<Item = String>) -> Result<u8, Strin
     let mut target = None;
     let mut json = false;
     let mut strict = false;
+    let mut stdin = false;
+    let mut runtime = false;
     for arg in args {
         match arg.as_str() {
             "-h" | "--help" => {
@@ -25,6 +28,8 @@ pub fn run(action: &str, args: impl Iterator<Item = String>) -> Result<u8, Strin
             }
             "--json" if !json => json = true,
             "--strict" if checking && !strict => strict = true,
+            "--stdin" if checking && !stdin => stdin = true,
+            "--runtime" if checking && !runtime => runtime = true,
             "." if !checking && target.is_none() => target = Some(arg),
             file if target.is_none() && !file.starts_with('-') && file.ends_with(".py") => {
                 target = Some(arg)
@@ -33,8 +38,21 @@ pub fn run(action: &str, args: impl Iterator<Item = String>) -> Result<u8, Strin
         }
     }
     if checking {
-        let file = target.ok_or(CHECK)?;
-        check(Path::new(&file), strict, json)
+        let file = Path::new(target.as_deref().ok_or(CHECK)?);
+        if runtime && stdin {
+            return Err(
+                "Choose either --stdin or --runtime. Unsaved code cannot be imported.".into(),
+            );
+        }
+        if runtime {
+            return super::runtime_check(file, strict, json);
+        }
+        let findings = if stdin {
+            super::lsp::check_stdin(file)?
+        } else {
+            source::check(file)?
+        };
+        report(findings, strict, json)
     } else {
         let root = env::current_dir()
             .and_then(|p| p.canonicalize())
@@ -79,8 +97,7 @@ pub fn list(root: &Path, target: &str, json: bool) -> Result<u8, String> {
     Ok(0)
 }
 
-fn check(file: &Path, strict: bool, json: bool) -> Result<u8, String> {
-    let findings = source::check(file)?;
+fn report(findings: Vec<source::Diagnostic>, strict: bool, json: bool) -> Result<u8, String> {
     let failed = findings
         .iter()
         .any(|d| d.severity == "error" || (strict && d.severity == "unresolved"));

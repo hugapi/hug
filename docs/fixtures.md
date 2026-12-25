@@ -1,0 +1,85 @@
+# Test a function across interfaces
+
+From `examples/shipping`, run the following command with the Hug 3
+development wheel installed.
+
+```sh
+hug test calculate_shipping --interfaces
+```
+
+The function in `file.py` has a companion file named
+`file.calculate_shipping.hug.json`. Hug looks beside the selected script
+for `<file stem>.<function name>.hug.json`. The companion file supplies
+each adapter's inputs and the answers you expect.
+
+```json
+{
+  "version": 1,
+  "docs": "Calculate the cost of shipping a package.",
+  "cases": [
+    {
+      "python": {"weight": 10.0},
+      "cli": ["10"],
+      "http": {"weight": 10},
+      "expect": 12.5
+    },
+    {
+      "cli": ["bad"],
+      "http": {"weight": "bad"},
+      "error": {"field": "weight", "code": "invalid_float"}
+    }
+  ]
+}
+```
+
+The full shipping fixture also checks international delivery and zero
+weight. Try changing the first expected amount in a disposable copy. The
+report identifies each failed adapter by case number and prints a command
+to reproduce the failure. It leaves input and result values out of the
+report.
+
+## What runs
+
+`hug test TARGET` continues to run only the selected function's authored
+doctests. Adding `--interfaces` requires a valid fixture before Hug imports
+the target. It runs the doctests in a disposable copy, then checks the
+explicitly selected adapters.
+
+- `python` supplies keyword arguments to the function. An empty object
+  explicitly requests a call with no arguments.
+- `cli` supplies individual argument strings to the installed `hug run`
+  command. Hug checks the exit code and printed answer.
+- `http` supplies a JSON object to the temporary POST route. The test runs
+  the HTTP router inside the worker, checks the status, JSON content type
+  and response, and never selects a running server or opens a listener.
+- Optional top-level `docs` matches one exact line of `hug docs` output.
+
+Use a scalar `expect` value for a successful case. Numbers such as 45
+and 45.0 compare equally. A boolean does not equal a number. For invalid
+external input, use `error` with a field and code instead. A matching CLI
+diagnostic must exit 2 and a matching HTTP correction must return 400.
+Python calls bypass adapter validation, so leave `python` out of error cases.
+
+Every case needs at least one adapter. Omitted adapters and absent doctests
+are reported as skipped. Browser checks are currently unavailable. A
+fixture that requires an unsupported adapter fails configuration.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | All requested checks passed |
+| 1 | A check failed, including a failed doctest, process error or timeout |
+| 2 | Missing or invalid fixture, including an empty case list |
+
+## Use disposable resources
+
+Use a trusted, self-contained script and fictional values. Each check
+gets a fresh process and a temporary directory containing only a copy of
+the selected script. Relative files and ordinary module state start fresh.
+Sibling modules and project data files are unavailable. Dependencies must
+already be installed in the selected environment. A check times out after
+ten seconds.
+
+This isolation is not a sandbox. Code can still use absolute paths,
+installed libraries and network services. Keep real credentials, live
+databases and consequential operations out of fixtures. CLI arguments may
+be visible to other local processes.

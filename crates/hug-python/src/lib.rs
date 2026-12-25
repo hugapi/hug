@@ -152,6 +152,22 @@ fn dev(
 }
 
 #[pyfunction]
+fn fixture_http(py: Python<'_>, handler: Handler, body: String) -> PyResult<(u16, String, String)> {
+    let app = compile(py, handler)?;
+    Ok(py.detach(move || web::fixture_http(app, body))?)
+}
+
+#[pyfunction]
+fn check_plan(py: Python<'_>, handler: Handler, cli: bool) -> PyResult<Option<String>> {
+    let app = compile(py, handler)?;
+    Ok(if cli {
+        app.plan.check_flags().err()
+    } else {
+        None
+    })
+}
+
+#[pyfunction]
 fn execute(
     py: Python<'_>,
     action: &str,
@@ -216,5 +232,7 @@ fn execute(
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(version, module)?)?;
     module.add_function(wrap_pyfunction!(dev, module)?)?;
+    module.add_function(wrap_pyfunction!(check_plan, module)?)?;
+    module.add_function(wrap_pyfunction!(fixture_http, module)?)?;
     module.add_function(wrap_pyfunction!(execute, module)?)
 }

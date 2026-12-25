@@ -241,3 +241,16 @@ def list_issues(*, _actor: str) -> list[_Issue]:
 
 The underscore keeps the argument out of client input. The provider checks
 the credential. The handler still decides which issues the user can read.
+
+## Check trusted registrations
+
+`hug check app.py` reads the file without importing it. Use
+`hug check --stdin app.py --json` to inspect an unsaved buffer.
+
+`hug check --runtime app.py` imports trusted code in the selected Python
+environment. It checks registered plans, provider signatures and generated
+command options without dispatching requests. Use `--json` for structured
+findings and `--strict` to fail on an empty registry. Static checks and
+runtime checks answer different questions. Run both when reviewing an app.
+Application imports and annotations can run arbitrary Python. A successful
+check leaves permissions and dynamic page content unverified.

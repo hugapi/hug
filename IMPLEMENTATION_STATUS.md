@@ -253,3 +253,25 @@ All gates are open. No deferrals have been approved.
 - Installed Linux CPython 3.12 wheel passed 154 tests and seven Chromium
   tests including browser_tests/test_revocation.py. Polling after revocation
   removed restricted rows and stopped future requests.
+
+### Diagnostics and disposable fixtures
+
+- M3/318. tests/test_runtime_checks.py covers import failures, secret
+  suppression, an empty registry, reserved options, unavailable providers
+  and a marker that distinguishes import from dispatch. Runtime findings
+  point to the decorator line. Detailed source spans, native stdout isolation
+  during imports and validation of a complete route and asset graph remain open.
+- M5/320. The shipping sidecar exercises independent Python, CLI and HTTP
+  inputs and rendered doc text. HTTP runs against the same native router
+  with an in-memory request. Browser fixture support, automatic no-call
+  counters and write fault injection remain open.
+- M5/324. docs/editor.md and tests/test_lsp.py cover unsaved source input
+  with no imports and parity with saved diagnostics. A separate Cargo
+  feature exercises versioned editor messages. It remains experimental
+  pending demand. Navigation, hover, suggestions and project invalidation
+  are open.
+- M6/323. tests/test_capacity.py holds 16 active calls, checks refusal
+  before execution, static file access, recovery and a disconnected write.
+  Linux ran 170 installed tests with the two experimental protocol tests
+  skipped, plus seven browser tests. The four editor tests passed separately
+  on an experimental build. Unbounded load and memory still need study.

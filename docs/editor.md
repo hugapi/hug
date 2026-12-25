@@ -1,0 +1,82 @@
+# Check an unsaved file
+
+An editor can send the current Python buffer to Hug over standard input.
+No editor extension, Python interpreter or saved copy of the file is required.
+Try an unfinished declaration in a terminal.
+
+```sh
+printf 'def calculate_shipping(\n' | hug check --stdin --json file.py
+```
+
+Hug reports `HUG-SOURCE-001` and exits with status 1. Correct the declaration
+and the diagnostics list clears.
+
+```sh
+printf 'def calculate_shipping(weight: float): return weight * 1.25\n' |
+  hug check --stdin --json file.py
+```
+
+## Connect a buffer
+
+1. Run `hug check --stdin --json FILE.py` for the current edit. Pass the
+   filename as an argument and the complete UTF-8 buffer on stdin, then
+   close stdin. The 16 MiB limit applies to the encoded input. Hug uses
+   the filename only to label diagnostics.
+2. Read the version 1 JSON report on stdout. Exit 0 means no errors,
+   exit 1 means findings and exit 2 indicates a usage or input failure.
+   Add `--strict` to count unresolved findings as errors.
+3. Match each `code` with its `reason`, `correction` and optional `related`
+   location. Lines and columns start at one, columns count Unicode scalar
+   values, and the end position is exclusive. The report version identifies
+   the format. Track your own buffer version and discard late reports.
+4. Replace previous findings for the buffer, including when the list is
+   empty. Show corrections for review. Hug never edits the buffer.
+
+The Rust checker runs the same single-file rules as `hug check FILE.py`.
+It reads neither the file nor its neighbors in stdin mode. Imports, final
+registrations, permissions and cross-file relationships remain unverified.
+The separate `--runtime` option imports trusted saved code. It cannot be
+combined with `--stdin`.
+
+## Optional protocol experiment
+
+For contributors testing [HOPE 324](https://github.com/hugapi/HOPE/blob/cc083ea9261392509ebd44629d0233ca5b509c37/all/HOPE-324--Editor-Integration.md),
+the Rust CLI has an opt-in [Language Server Protocol](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/)
+adapter. Build from the repository root in a POSIX shell.
+
+```sh
+cargo build --locked --release -p hug-cli --features experimental-lsp
+HUG_TEST_LSP=1 HUG_BIN="$PWD/target/release/hug" \
+  python -I -m unittest discover -s tests -p test_lsp.py
+```
+
+Configure the editor to launch that binary with the single argument
+`lsp` and connect over stdin and stdout. Normal builds omit this command.
+The server accepts Python documents with full-text synchronization. It
+publishes versioned diagnostics using zero-based UTF-16 positions, ignores
+older versions and clears diagnostics on close. Each message can carry
+up to 16 MiB of JSON. The server retains document identifiers and versions
+between requests. It treats URIs as identifiers and never opens them.
+
+The experiment covers one document at a time. Project-wide invalidation,
+hover, binding navigation and suggested edits are still open. No editor
+demand study has been conducted.
+
+## Local timing sample
+
+On Linux x86-64 with an AMD Ryzen AI Max+ 395, a CPython 3.12 driver sent
+the 174-byte `examples/shipping/file.py` to a release build. Each iteration
+ran a fresh CLI check followed by one full-text change on an initialized
+server. After five warm-ups, 100 pairs yielded these wall-clock times.
+
+| Operation | Median | 95th percentile |
+| --- | ---: | ---: |
+| Fresh `check --stdin --json file.py` process | 0.790 ms | 1.210 ms |
+| Existing server, change to diagnostics | 0.045 ms | 0.143 ms |
+
+Timing used `time.perf_counter_ns()` around request submission through JSON
+decoding and verification of zero findings. The 95th percentile is the
+95th sorted observation. Server startup and document open were excluded.
+This small, repeated input measures local transport overhead. It does not
+establish editor responsiveness on real projects or justify enabling the
+server by default.

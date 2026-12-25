@@ -308,61 +308,7 @@ pub fn listen(
             let listener = tokio::net::TcpListener::bind(("127.0.0.1", port.unwrap_or(0))).await?;
             let host = listener.local_addr()?.to_string();
             let url = format!("http://{host}/");
-            let mut router = Router::new();
-            let capacity = Arc::new(Semaphore::new(16));
-            for (i, (prefix, root)) in mounts.iter().enumerate() {
-                if routes
-                    .iter()
-                    .any(|(_, path, _)| assets::overlaps(prefix, path))
-                    || mounts[..i].iter().any(|(path, _)| {
-                        assets::overlaps(prefix, path) || assets::overlaps(path, prefix)
-                    })
-                {
-                    return Err(io::Error::other(format!(
-                        "Overlapping asset mount {prefix}"
-                    )));
-                }
-                router = assets::mount(router, &host, prefix, root.clone())?;
-                eprintln!("Assets {prefix}");
-            }
-            for (index, (kind, path, app)) in routes.into_iter().enumerate() {
-                let site = Arc::new(Site {
-                    app,
-                    cookie: format!("hug_session_{}_{index}=", listener.local_addr()?.port()),
-                    host: host.clone(),
-                    path: path.clone(),
-                    sessions: Mutex::new(BTreeMap::new()),
-                    capacity: capacity.clone(),
-                });
-                let (methods, endpoint) = match kind.as_str() {
-                    "template" => ("GET", get(template)),
-                    "page" => ("GET POST", get(pages::get).post(pages::post)),
-                    "ui" => ("GET POST", get(show).post(submit)),
-                    "post" => ("POST", axum::routing::post(operation)),
-                    "get" => (
-                        "GET",
-                        get(query).head(|| async { StatusCode::METHOD_NOT_ALLOWED }),
-                    ),
-                    _ => return Err(io::Error::other("Unrecognized binding")),
-                };
-                eprintln!("{methods} {path}");
-                router = router.route(
-                    &path,
-                    endpoint
-                        .layer(middleware::from_fn_with_state(site.clone(), protect))
-                        .with_state(site.clone()),
-                );
-                if api {
-                    let schema = axum::Json(super::api::schema(&site.app.plan, &path));
-                    eprintln!("GET /openapi.json");
-                    router = router.route(
-                        "/openapi.json",
-                        get(move || async move { schema })
-                            .layer(middleware::from_fn_with_state(site, protect)),
-                    );
-                }
-            }
-            let router = router.layer(DefaultBodyLimit::max(BODY_LIMIT));
+            let router = build_router(routes, api, mounts, host, listener.local_addr()?.port())?;
             println!("{url}");
             io::stdout().flush()?;
             if open {
@@ -474,4 +420,105 @@ async fn json_response(
         )
             .into_response()),
     }
+}
+
+fn build_router(
+    routes: Vec<(String, String, App)>,
+    api: bool,
+    mounts: Vec<(String, std::path::PathBuf)>,
+    host: String,
+    port: u16,
+) -> io::Result<Router> {
+    let mut router = Router::new();
+    let capacity = Arc::new(Semaphore::new(16));
+    for (i, (prefix, root)) in mounts.iter().enumerate() {
+        if routes
+            .iter()
+            .any(|(_, path, _)| assets::overlaps(prefix, path))
+            || mounts[..i]
+                .iter()
+                .any(|(path, _)| assets::overlaps(prefix, path) || assets::overlaps(path, prefix))
+        {
+            return Err(io::Error::other(format!(
+                "Overlapping asset mount {prefix}"
+            )));
+        }
+        router = assets::mount(router, &host, prefix, root.clone())?;
+        eprintln!("Assets {prefix}");
+    }
+    for (index, (kind, path, app)) in routes.into_iter().enumerate() {
+        let site = Arc::new(Site {
+            app,
+            cookie: format!("hug_session_{}_{index}=", port),
+            host: host.clone(),
+            path: path.clone(),
+            sessions: Mutex::new(BTreeMap::new()),
+            capacity: capacity.clone(),
+        });
+        let (methods, endpoint) = match kind.as_str() {
+            "template" => ("GET", get(template)),
+            "page" => ("GET POST", get(pages::get).post(pages::post)),
+            "ui" => ("GET POST", get(show).post(submit)),
+            "post" => ("POST", axum::routing::post(operation)),
+            "get" => (
+                "GET",
+                get(query).head(|| async { StatusCode::METHOD_NOT_ALLOWED }),
+            ),
+            _ => return Err(io::Error::other("Unrecognized binding")),
+        };
+        eprintln!("{methods} {path}");
+        router = router.route(
+            &path,
+            endpoint
+                .layer(middleware::from_fn_with_state(site.clone(), protect))
+                .with_state(site.clone()),
+        );
+        if api {
+            let schema = axum::Json(super::api::schema(&site.app.plan, &path));
+            eprintln!("GET /openapi.json");
+            router = router.route(
+                "/openapi.json",
+                get(move || async move { schema })
+                    .layer(middleware::from_fn_with_state(site, protect)),
+            );
+        }
+    }
+    Ok(router.layer(DefaultBodyLimit::max(BODY_LIMIT)))
+}
+
+// Use the normal middleware, extractor and handler without a listener or client.
+pub fn fixture_http(app: App, body: String) -> io::Result<(u16, String, String)> {
+    use tower::ServiceExt;
+    let host = "127.0.0.1:0";
+    let path = format!("/{}", app.plan.name.replace('_', "-"));
+    let request = axum::http::Request::post(&path)
+        .header(header::HOST, host)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(axum::body::Body::from(body))
+        .map_err(io::Error::other)?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let router = build_router(
+                vec![("post".into(), path, app)],
+                true,
+                vec![],
+                host.into(),
+                0,
+            )?;
+            let response = router.oneshot(request).await.expect("infallible router");
+            let status = response.status().as_u16();
+            let media = header_value(response.headers(), "content-type")
+                .unwrap_or_default()
+                .to_owned();
+            let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+                .await
+                .map_err(io::Error::other)?;
+            Ok((
+                status,
+                media,
+                String::from_utf8(bytes.to_vec()).map_err(io::Error::other)?,
+            ))
+        })
 }
