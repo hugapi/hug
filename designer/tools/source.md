@@ -121,3 +121,32 @@ archive and newer tests failed on a subsequently added undo warning.
 | hug-studio source | `2e29e684abab1c466d6ada10e0fb80e72a70282b2400616b14f1b03e9756a79a` |
 | hug-studio wheel from archive | `02ccec4cb018bc5b723ea368aa1f9e1fb59a6a5c03b57e0295782cc166c36e94` |
 | hug wheel | `59aa84b6978eb5810191cdbce23e96854e75f23a638fdea37955fd8902d30dfe` |
+
+## Check the editor's native dependency notices
+
+The editor links a different set of crates from the hug CLI and extension.
+Its wheel and source archive carry the project's [MIT license](../LICENSE)
+and the [editor notices](../THIRD_PARTY_NOTICES.txt). The Linux CI job
+checks the text against the editor lockfile. To reproduce from a complete
+checkout, start in `designer/` and populate the Cargo cache once.
+
+```sh
+cargo fetch --locked
+python -IB tools/studio_notices.py
+```
+
+After changing dependencies, review a candidate before replacing the file.
+
+```sh
+mkdir -p target
+python -IB tools/studio_notices.py --write target/THIRD_PARTY_NOTICES.txt
+git diff --no-index THIRD_PARTY_NOTICES.txt target/THIRD_PARTY_NOTICES.txt
+```
+
+The [editor command](studio_notices.py) uses the [shared notice collector](../../packaging/notices.md)
+with the editor workspace, product and Cargo.lock. It reads verified
+crate archives for Linux x86-64, Windows x86-64 and both Mac architectures.
+The first inventory covers 137 registry dependencies with 107 distinct
+texts. It describes normal build inputs, including alternative licenses.
+Binary contents, redistribution obligations and any platform libraries
+added during wheel repair still need separate release review.

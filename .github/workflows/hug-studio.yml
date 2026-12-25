@@ -13,6 +13,8 @@ on:
       - crates/hug-render/**
       - crates/hug-source/**
       - tools/check_wheel.py
+      - tools/check_notices.py
+      - packaging/notices/**
       - setup.py
       - pyproject.toml
       - Cargo.toml
@@ -53,6 +55,8 @@ jobs:
         working-directory: designer
         run: |
           cargo fmt --all --check
+          cargo fetch --locked
+          python -IB tools/studio_notices.py
           cargo clippy --locked --all-targets -- -D warnings
           ruff check .
           ruff format --check .

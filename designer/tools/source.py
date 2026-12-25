@@ -24,6 +24,7 @@ FILES = {
     "designer/Cargo.lock",
     "designer/setup.py",
     "designer/LICENSE",
+    "designer/THIRD_PARTY_NOTICES.txt",
     "designer/pyproject.toml",
     "designer/hug_studio/__init__.py",
     "designer/hug_studio/__main__.py",
@@ -75,6 +76,7 @@ def inputs(commit):
         paths["LICENSE"] != paths["designer/LICENSE"]
         or hug["license"] != editor["license"]
         or editor["license"] != "MIT"
+        or editor["license-files"] != ["LICENSE", "THIRD_PARTY_NOTICES.txt"]
         or metadata("Cargo.toml")["workspace"]["package"]["license"] != "MIT"
         or metadata("designer/Cargo.toml")["package"]["license"] != "MIT"
         or any(
@@ -86,6 +88,7 @@ def inputs(commit):
         raise ValueError("Review the shared hug and designer licenses.")
     for name in (
         "LICENSE",
+        "THIRD_PARTY_NOTICES.txt",
         "pyproject.toml",
         "hug_studio/__init__.py",
         "hug_studio/__main__.py",
@@ -195,7 +198,7 @@ def inspect_archive(archive, files, *, raw=False):
         or info["Requires-Python"] != project["requires-python"]
         or info.get_all("Requires-Dist") != project["dependencies"]
         or info["License-Expression"] != project["license"]
-        or info.get_all("License-File") != ["LICENSE"]
+        or info.get_all("License-File") != project["license-files"]
         or members[egg + "PKG-INFO"] != members["PKG-INFO"]
         or members[egg + "top_level.txt"].strip() != b"hug_studio"
         or members[egg + "requires.txt"].decode().splitlines()

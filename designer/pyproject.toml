@@ -12,7 +12,7 @@ version = "0.1.0a1"
 description = "hug studio, a local visual editor for hug 3"
 requires-python = ">=3.11"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.txt"]
 dependencies = ["hug==3.0.0a2"]
 
 [tool.setuptools]

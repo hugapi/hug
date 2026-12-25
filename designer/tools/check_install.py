@@ -85,6 +85,8 @@ def verify_editor(wheel):
         "hug_studio/__init__.py": DESIGNER / "hug_studio/__init__.py",
         "hug_studio/__main__.py": DESIGNER / "hug_studio/__main__.py",
         f"{info}/licenses/LICENSE": DESIGNER / "LICENSE",
+        f"{info}/licenses/THIRD_PARTY_NOTICES.txt": DESIGNER
+        / "THIRD_PARTY_NOTICES.txt",
     }
     expected = set(sources) | {script, record, f"{info}/METADATA", f"{info}/WHEEL"}
     with zipfile.ZipFile(wheel) as archive:
@@ -97,6 +99,8 @@ def verify_editor(wheel):
             metadata["Name"] != name
             or metadata.get_all("Summary") != [project["description"]]
             or metadata["Version"] != str(version)
+            or metadata.get_all("License-File") != project["license-files"]
+            or metadata["License-Expression"] != project["license"]
             or metadata["Requires-Python"] != project["requires-python"]
             or tag.interpreter != "py3"
             or tag.abi != "none"

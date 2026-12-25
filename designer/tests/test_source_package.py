@@ -45,6 +45,11 @@ class SourcePackage(unittest.TestCase):
         self.assertEqual(first.read_bytes(), second.read_bytes())
         members = source.inspect_archive(first, self.files)
         self.assertIn("designer/Cargo.lock", members)
+        self.assertTrue(
+            members["THIRD_PARTY_NOTICES.txt"].startswith(
+                b"hug studio native dependency notices"
+            )
+        )
         self.assertIn(
             b"<title>hug studio</title>", members["designer/static/index.html"]
         )
@@ -76,6 +81,7 @@ class SourcePackage(unittest.TestCase):
         incomplete.pop("designer/Cargo.lock")
         for label, members in (
             ("omission", incomplete),
+            ("notices", self.members | {"THIRD_PARTY_NOTICES.txt": b"changed"}),
             ("edit", self.members | {"designer/static/editor.js": b"changed"}),
             ("extra", self.members | {"designer/local.env": b"test"}),
             (

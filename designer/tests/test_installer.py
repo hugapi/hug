@@ -86,6 +86,9 @@ class Installer(unittest.TestCase):
         script = f"{stem}.data/scripts/hug-studio.exe"
         metadata = [
             "Name: hug-studio",
+            "License-Expression: MIT",
+            "License-File: LICENSE",
+            "License-File: THIRD_PARTY_NOTICES.txt",
             "Summary: hug studio, a local visual editor for hug 3",
             f"Version: {version}",
             f"Requires-Python: {project['requires-python']}",
@@ -104,6 +107,9 @@ class Installer(unittest.TestCase):
                 f"{info}/METADATA": "\n".join(metadata).encode(),
                 f"{info}/WHEEL": f"Root-Is-Purelib: false\nTag: {tag}\n".encode(),
                 f"{info}/licenses/LICENSE": (DESIGNER / "LICENSE").read_bytes(),
+                f"{info}/licenses/THIRD_PARTY_NOTICES.txt": (
+                    DESIGNER / "THIRD_PARTY_NOTICES.txt"
+                ).read_bytes(),
             }
             for name in ("hug_studio/__init__.py", "hug_studio/__main__.py"):
                 members[name] = (DESIGNER / name).read_bytes()
