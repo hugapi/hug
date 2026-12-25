@@ -201,3 +201,28 @@ With the additional counters, median paired p95 rose by 5.330 µs and
 p99 by 7.700 µs. The earlier run had decreases at both percentiles.
 Repeat on an isolated host before drawing a conclusion about tail cost.
 These runs include the dev file watcher and exclude any external exporter.
+
+## Sustained shipping comparison
+
+[Method](benchmarks/http.md) · [Raw requests and environment](benchmarks/results/linux-http-e87ea490.json.gz)
+
+On a shared Fedora x86-64 workstation (Ryzen AI Max+ 395, 32 logical CPUs,
+CPython 3.12.16), each stack ran five one-worker trials with eight loopback
+connections. Each received ten seconds of warm-up and 60 seconds at
+1,000 quotes per second followed by a 10,000-quote burst. All 1,200,000
+scheduled and burst requests returned the correct quote. All recovery
+probes passed. Startup uses 100 fresh processes per stack. The Hug wheel
+at e87ea490 predates the PyO3 upgrade and is historical evidence only.
+
+| Server | Median launch to first quote | Median run scheduled p99 | Range of scheduled p99 | Median burst quotes/s |
+| --- | ---: | ---: | ---: | ---: |
+| Hug 3.0.0a1 | 29.32 ms | 0.371 ms | 0.273–2.856 ms | 16,644 |
+| FastAPI 0.168.4 + Uvicorn 0.58.0 | 194.82 ms | 0.851 ms | 0.787–1.591 ms | 4,961 |
+| FastAPI 0.168.4 + Granian 2.8.10 | 261.94 ms | 1.226 ms | 0.764–128.871 ms | 4,862 |
+
+Hug missed the 2 ms scheduled p99 target once. During that trial the
+client's dispatch delay alone reached 1.622 ms at p99. The two highest
+Granian trials had dispatch p99s above 118 ms. Percentiles are independent
+and cannot be subtracted. Builds and other tests overlapped this run on
+an unpinned host. The large scheduling delays prevent attributing the
+observed differences to the servers. Bursts include client overhead.

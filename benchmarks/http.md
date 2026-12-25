@@ -84,3 +84,19 @@ errors or timeouts. Confirm generator headroom independently before claiming
 sustained capacity. The scheduler polls during the last millisecond and
 can occupy a core. Client and server share a host. External timings cannot
 isolate Python execution, queueing inside the server or transport cost.
+
+## Separate the client and server CPU sets
+
+On Linux select distinct physical cores after checking topology with
+`lscpu -e=CPU,CORE,SOCKET`. Adapt these IDs to the machine. Exclude
+simultaneous multithreading siblings of the client cores from the server.
+
+```sh
+taskset --cpu-list 1,2 python -I benchmarks/http.py --server-cpus 4 5 6 7 > pinned.json
+```
+
+The outer taskset pins the driver. Every server command is prefixed with
+`taskset --cpu-list 4,5,6,7`, including startup samples. Children inherit the
+server mask unless they change it. The report records the driver mask
+and requested server CPU IDs. These masks do not reserve cores. Inspect
+dispatch delay independently from request time before comparing tails.

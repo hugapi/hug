@@ -92,12 +92,14 @@ async def post(session, url, payload=PAYLOAD, expected=45):
 
 
 @asynccontextmanager
-async def server(name, cwd, connections, probe=False):
+async def server(name, cwd, connections, server_cpus, probe=False):
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
     command = COMMANDS[name].format(port=port).split()
     command[0] = str(COMMON["HUG"]) if name == "hug" else sys.executable
+    if server_cpus:
+        command[:0] = ["taskset", "--cpu-list", ",".join(map(str, server_cpus))]
     url = f"http://127.0.0.1:{port}{ROUTE}"
     async with aiohttp.ClientSession(
         connector=aiohttp.TCPConnector(limit=connections),
@@ -225,7 +227,12 @@ async def measure(root, args):
             (cwd / "app.py").write_text(ADAPTER)
         script = cwd / "file.py"
         script.write_text(marked)
-        async with server(name, cwd, 1, probe=True) as (_, session, url, _):
+        async with server(name, cwd, 1, args.server_cpus, probe=True) as (
+            _,
+            session,
+            url,
+            _,
+        ):
             marker = cwd / "called"
             if (
                 marker.exists()
@@ -239,14 +246,16 @@ async def measure(root, args):
     for i in range(args.launches):
         row = {}
         for name in order(i):
-            async with server(name, root / name, 1) as (elapsed, *_):
+            async with server(name, root / name, 1, args.server_cpus) as (elapsed, *_):
                 row[name] = elapsed
         launches.append(row)
     for i in range(args.repeat):
         row = {}
         for name in order(i):
             print(f"Run {i + 1}: {name}", file=sys.stderr)
-            async with server(name, root / name, args.connections) as (
+            async with server(
+                name, root / name, args.connections, args.server_cpus
+            ) as (
                 _,
                 session,
                 url,
@@ -280,8 +289,19 @@ def main():
         "burst": 10000,
     }.items():
         parser.add_argument("--" + key, default=default, type=int)
+    parser.add_argument(
+        "--server-cpus",
+        type=int,
+        nargs="+",
+        help="Linux CPU IDs for server processes only",
+    )
     args = parser.parse_args()
-    if min(vars(args).values()) < 1:
+    if args.server_cpus:
+        if not hasattr(os, "sched_getaffinity") or min(args.server_cpus) < 0:
+            parser.error("Use nonnegative CPU IDs on Linux")
+        if set(args.server_cpus) & os.sched_getaffinity(0):
+            parser.error("Pin the client to separate CPUs with taskset first")
+    if min(v for v in vars(args).values() if type(v) is int) < 1:
         parser.error("All options must be positive")
     for key in list(os.environ):
         if key.startswith(("UVICORN_", "GRANIAN_", "HUG_")) or key in {
