@@ -20,9 +20,9 @@ through the [hug integration agreement](INTEGRATION.md).
 - Identify authored interfaces for CLI-only and registered functions.
   Separate a synthetic temporary form from runtime eligibility. Show
   unresolved imports and missing data dependencies without guessing.
-- Extend the draft clipboard to
-  reviewed saved layouts and improve insertion indicators. Test focus,
-  keyboard equivalents, long names and deep trees.
+- Exercise the saved and draft clipboards and canvas moves with long
+  names, deep trees, offscreen destinations and touch input. Check
+  keyboard focus and screen reader announcements.
 - Handle renames, newly added and deleted functions, multiple editors,
   dropped sessions and reordered components. Compare draft, disk and base.
   Keep unsupported Python and comments intact. Evaluate local crash

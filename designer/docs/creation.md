@@ -90,8 +90,9 @@ edit. Ctrl+Shift+Z redoes it. Use Command on macOS.
 
 Select the form in **Layers** and choose **Wrap in row**. Select the
 table, choose the new row under **Move into**, then **Move to end**.
-You can also drag a layer onto a different row or column. A group
-always keeps at least one child.
+You can also drag a layer onto a different row or column in **Layers**
+or on the [design canvas](layout.md#move-a-layer-on-the-canvas).
+A group always keeps at least one child.
 
 Copy the row with Ctrl+C in **Layers**. Select the outer column and
 press Ctrl+V. You can also choose **Copy**, then choose a **Position**

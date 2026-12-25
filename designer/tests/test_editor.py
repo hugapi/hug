@@ -742,6 +742,95 @@ def convert(png: Annotated[bytes, hug.File(max_bytes=24000, accept="image/png")]
         self.assertEqual(app.read_bytes(), data)
         self.assertEqual(self.source.read_bytes(), BOARD.split(b"@hug.page")[0])
 
+    def test_canvas_field_move_cancel_and_keyboard_parity(self):
+        self.source.write_bytes(TRIPWIRE)
+        self.start()
+        p = self.page
+        p.locator("#zoom").select_option(".5")
+        weight = self.preview.locator('[data-key="weight"]')
+        check = self.preview.locator('[data-key="international"]')
+        first = self.preview.locator(".preview-fields > [data-key]").first
+        weight.hover()
+        p.mouse.down()
+        area = check.bounding_box()
+        p.mouse.move(
+            area["x"] + area["width"] / 2, area["y"] + area["height"] / 2, steps=6
+        )
+        expect(check).to_have_attribute("data-drop", "after")
+        p.keyboard.press("Escape")
+        p.mouse.up()
+        expect(self.preview.locator("[data-drop]")).to_have_count(0)
+        expect(p.locator("#undo")).to_be_disabled()
+        weight.drag_to(check)
+        expect(first).to_have_attribute("data-key", "international")
+        expect(p.locator('#tree [data-key="weight"]')).to_be_focused()
+        p.keyboard.press("Alt+ArrowUp")
+        expect(first).to_have_attribute("data-key", "weight")
+        p.keyboard.press("Control+z")
+        expect(first).to_have_attribute("data-key", "international")
+        self.review()
+        expect(p.locator("#body pre")).to_contain_text("order")
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
+    def test_canvas_saved_move_requires_review_and_current_source(self):
+        p = self.open_board()
+        p.locator("#zoom").select_option(".5")
+        heading = self.preview.locator("h1")
+        form = self.preview.locator('[data-hug-node="0.1"]')
+        dialog = p.get_by_role("dialog")
+        heading.drag_to(form)
+        expect(dialog).to_have_accessible_name(
+            "Move heading to position 2 in the outer column"
+        )
+        expect(dialog.locator("pre")).to_contain_text("composer")
+        p.locator(".ack input").check()
+        changed = BOARD + b"# From another editor\n"
+        self.source.write_bytes(changed)
+        p.get_by_role("button", name="Save page change").click()
+        expect(dialog.get_by_role("alert")).to_be_visible()
+        self.assertEqual(self.source.read_bytes(), changed)
+
+    def test_canvas_move_to_another_group_and_undo(self):
+        source = BOARD.replace(
+            b"        composer,", b'        hug.column(composer, hug.text("By email")),'
+        )
+        p = self.open_board(source)
+        p.locator("#zoom").select_option(".5")
+        heading = self.preview.locator("h1")
+        form = self.preview.locator('[data-hug-node="0.1.0"]')
+        heading.drag_to(form)
+        dialog = p.get_by_role("dialog")
+        expect(dialog).to_have_accessible_name(
+            "Move heading to position 3 in column 0.1"
+        )
+        expect(dialog.locator("pre")).to_contain_text("Post board")
+        self.assertEqual(self.source.read_bytes(), source)
+        self.approve()
+        expect(self.preview.locator('h1[data-hug-node="0.0.2"]')).to_have_text(
+            "Post board"
+        )
+        self.assertIn(b"refresh_on=composer.success", self.source.read_bytes())
+        p.locator("#reverse").click()
+        self.approve("Undo page change")
+        self.assertEqual(self.source.read_bytes(), source)
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
+    def test_canvas_layout_draft_move_and_undo(self):
+        p = self.open_board()
+        heading = self.preview.locator("h1")
+        form = self.preview.locator('[data-hug-node="0.1"]')
+        heading.drag_to(form)
+        expect(p.locator("#body pre")).to_contain_text("composer")
+        self.assertEqual(self.source.read_bytes(), BOARD)
+        p.keyboard.press("Escape")
+        p.get_by_role("button", name="Edit layout").click()
+        heading.drag_to(form)
+        expect(self.preview.locator('h1[data-hug-node="0.1"]')).to_be_visible()
+        p.keyboard.press("Control+z")
+        expect(self.preview.locator('h1[data-hug-node="0.0"]')).to_be_visible()
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+        self.assertEqual(self.source.read_bytes(), BOARD)
+
     def test_palette_drag_cancel_and_scaled_drop(self):
         self.start()
         p = self.page

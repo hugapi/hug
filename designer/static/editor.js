@@ -387,6 +387,57 @@ function updateFormRows() {
     buttons.get(selection)?.setAttribute("aria-current", "true");
   }
 }
+// Both Layers and the canvas use the same destinations and review paths.
+// A group receives an item at the end. A sibling takes its current slot.
+function draggableLayer(key) {
+  if (!model || model.repair) return false;
+  if (!model.page) return Boolean(field(key));
+  const entry = tree.get(key);
+  if (!entry?.parent || model.shared) return false;
+  if (editing) return model.create || (!model.actor && entry.movable);
+  return (
+    (!model.readonly || model.actor) &&
+    tree.get(entry.parent).node.children.length > 1
+  );
+}
+function layerDrop(from, to) {
+  if (
+    !from ||
+    from === to ||
+    !draggableLayer(from) ||
+    conflict ||
+    saving ||
+    arranging ||
+    trying ||
+    modal.open
+  )
+    return;
+  const entry = tree?.get(to);
+  if (model.page) {
+    if (!entry) return;
+    if ((model.create || !editing) && compose.canTransfer(tree, from, to))
+      return {
+        edge: "inside",
+        apply: () =>
+          model.create
+            ? arrange("transfer", to, from)
+            : reviewOperation({
+                kind: "move_component",
+                path: tree.get(from).path,
+                parent: entry.path,
+                index: entry.node.children.length,
+              }),
+      };
+    if (tree.get(from).parent !== entry.parent) return;
+  } else if (!field(to)) return;
+  const position = (key) =>
+    entry ? tree.get(key).index : order().indexOf(key);
+  const index = position(to);
+  return {
+    edge: position(from) < index ? "after" : "before",
+    apply: () => move(from, index),
+  };
+}
 function outline() {
   if (!model || model.repair) return;
   const list = $("tree"),
@@ -420,21 +471,11 @@ function outline() {
     labelRow(b, key, text);
     formRows?.buttons.set(key, b);
     b.setAttribute("aria-current", String(selection === key));
-    const saved =
-      entry && !model.shared && !editing && (!model.readonly || model.actor);
     if (entry) {
       b.style.setProperty("--depth", Math.min(5, entry.path.length));
       b.setAttribute("aria-label", text + " · " + kind);
     }
-    if (
-      field(key) ||
-      (saved &&
-        entry.parent &&
-        tree.get(entry.parent).node.children.length > 1) ||
-      (editing &&
-        ((!model.actor && !model.shared && entry?.movable) ||
-          (model.create && entry?.parent)))
-    ) {
+    if (draggableLayer(key)) {
       b.draggable = true;
       b.append(icon("grip", 14));
       b.ondragstart = (e) => {
@@ -446,45 +487,24 @@ function outline() {
         dragging = null;
       };
     }
-    if (
-      field(key) ||
-      (editing &&
-        ((!model.actor && !model.shared) || model.create) &&
-        entry?.parent) ||
-      (model.create && entry) ||
-      saved
-    ) {
-      const transfer = () =>
-        (model.create || saved) && compose.canTransfer(tree, dragging, key);
-      const accepts = () =>
-        dragging &&
-        (!entry || transfer() || tree.get(dragging)?.parent === entry.parent);
-      const position = (k) => (entry ? tree.get(k).index : order().indexOf(k));
+    if (entry || field(key)) {
+      const clear = () => b.classList.remove("dragging-over", "dragging-after");
       b.ondragover = (e) => {
-        if (accepts()) {
+        const drop = layerDrop(dragging, key);
+        if (drop) {
           e.preventDefault();
           b.classList.add(
-            transfer() || position(dragging) < position(key)
-              ? "dragging-after"
-              : "dragging-over",
+            drop.edge === "before" ? "dragging-over" : "dragging-after",
           );
         }
       };
-      b.ondragleave = () =>
-        b.classList.remove("dragging-over", "dragging-after");
+      b.ondragleave = clear;
       b.ondrop = (e) => {
-        if (accepts()) {
+        clear();
+        const drop = layerDrop(dragging, key);
+        if (drop) {
           e.preventDefault();
-          b.classList.remove("dragging-over", "dragging-after");
-          if (saved && transfer())
-            reviewOperation({
-              kind: "move_component",
-              path: tree.get(dragging).path,
-              parent: entry.path,
-              index: entry.node.children.length,
-            });
-          else if (transfer()) arrange("transfer", key, dragging);
-          else move(dragging, position(key));
+          drop.apply();
         }
       };
     }
@@ -1066,6 +1086,113 @@ $("checks").onclick = () => {
     },
   });
 };
+// Capture inside the preview so zoom, scrolling and hit testing use one
+// coordinate system. Never resolve an old address against a new snapshot.
+function canvasDrag(start, source) {
+  const doc = source.ownerDocument;
+  const from = source.dataset.key;
+  if (
+    !start.isTrusted ||
+    !start.isPrimary ||
+    start.button !== 0 ||
+    !draggableLayer(from) ||
+    draft !== shownDraft ||
+    !previewLoaded
+  )
+    return;
+  const snapshot = draft,
+    original = model;
+  const capture = doc.documentElement;
+  capture.setPointerCapture(start.pointerId);
+  const events = new AbortController();
+  const options = { signal: events.signal };
+  let marked,
+    moved = false;
+  function clear() {
+    marked?.removeAttribute("data-drop");
+    events.abort();
+  }
+  function destination(e) {
+    if (
+      snapshot !== draft ||
+      original !== model ||
+      !previewLoaded ||
+      doc !== frame.contentDocument ||
+      draft !== shownDraft
+    )
+      return;
+    let target = doc
+      .elementFromPoint(e.clientX, e.clientY)
+      ?.closest("[data-key]");
+    if (!target) return;
+    let drop = layerDrop(from, target.dataset.key);
+    // A group can be completely filled by its children. Highlight the
+    // enclosing group only if it can actually receive this layer.
+    if (!drop && model.page && target !== source) {
+      target = target.parentElement?.closest("[data-key]");
+      if (!target) return;
+      drop = layerDrop(from, target.dataset.key);
+      if (drop?.edge !== "inside") return;
+    }
+    if (!drop) return;
+    let edge = drop.edge;
+    if (
+      edge !== "inside" &&
+      tree?.get(tree.get(from)?.parent)?.node.kind === "row"
+    ) {
+      const a = source.getBoundingClientRect(),
+        b = target.getBoundingClientRect();
+      if (a.top < b.bottom && b.top < a.bottom)
+        edge = edge === "before" ? "left" : "right";
+    }
+    marked = target;
+    marked.dataset.drop = edge;
+    return drop;
+  }
+  capture.addEventListener(
+    "pointermove",
+    (e) => {
+      if (e.pointerId !== start.pointerId) return;
+      if (
+        !moved &&
+        Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) < 6
+      )
+        return;
+      moved = true;
+      marked?.removeAttribute("data-drop");
+      destination(e);
+    },
+    options,
+  );
+  capture.addEventListener(
+    "pointerup",
+    (e) => {
+      if (e.pointerId !== start.pointerId) return;
+      marked?.removeAttribute("data-drop");
+      const drop = moved && destination(e);
+      clear();
+      if (drop) drop.apply();
+    },
+    options,
+  );
+  for (const name of ["lostpointercapture", "pointercancel"])
+    capture.addEventListener(
+      name,
+      (e) => {
+        if (e.pointerId === start.pointerId) clear();
+      },
+      options,
+    );
+  doc.defaultView.addEventListener("pagehide", clear, options);
+  for (const root of [document, doc])
+    root.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.key === "Escape") clear();
+      },
+      options,
+    );
+}
 function display(nextHtml) {
   shownDraft = draft;
   if (html === nextHtml) {
@@ -1094,7 +1221,13 @@ function display(nextHtml) {
       .editing [data-key]:hover:not(:has([data-key]:hover)) { outline:1px dashed #3578ba; outline-offset:5px }
       .editing [data-key][data-selected] { outline:2px solid #146fc2; outline-offset:6px; box-shadow:0 0 0 6px #e2effd }
       .editing .preview-fields>button { pointer-events:auto }
- .editing [data-key].drop {border-bottom:4px solid #146fc2;background:#e2effd}
+      .editing [data-drop], .editing [data-key].drop {background:#e2effd; --edge: #146fc2}
+      .editing [data-drop=before] {box-shadow:inset 0 4px var(--edge)}
+      .editing [data-drop=after], .editing [data-key].drop {box-shadow:inset 0 -4px var(--edge)}
+      .editing [data-drop=inside] {box-shadow:inset 0 0 0 3px var(--edge)}
+      .editing [data-drop=left] {box-shadow:inset 4px 0 var(--edge)}
+      .editing [data-drop=right] {box-shadow:inset -4px 0 var(--edge)}
+      @media(forced-colors:active){ .editing [data-drop], .editing [data-key].drop {outline:3px dashed Highlight} }
       @media(forced-colors:active){ .editing [data-key][data-selected] { outline:3px solid Highlight } }
     `;
     d.head.append(css);
@@ -1131,6 +1264,7 @@ function display(nextHtml) {
         if (!picked || trying || model.repair) return;
         e.preventDefault();
         choose(picked.dataset.key, false);
+        canvasDrag(e, picked);
         if (matchMedia("(max-width:850px)").matches)
           $("inspector").scrollIntoView({ block: "start" });
       },
@@ -1961,14 +2095,22 @@ async function reviewOperation(
     : { target, revision: model.revision, operation, mode: "review" };
   const checking = el("p", "", "Checking references and routes…");
   let title = token ? "Review saved change" : "Review page change";
-  if (!token && operation?.kind === "copy_component") {
+  if (
+    !token &&
+    ["copy_component", "move_component"].includes(operation?.kind)
+  ) {
     const source = tree.get([0, ...operation.path].join("."));
     const parent = tree.get([0, ...operation.parent].join("."));
+    const moving = operation.kind === "move_component";
+    // The planner accepts a gap in the original tree. Show the position
+    // authors will see after the source has left that group.
+    const shifts =
+      moving && source.parent === parent.key && source.index < operation.index;
     title =
-      "Copy " +
+      (moving ? "Move " : "Copy ") +
       source.node.kind +
       " to position " +
-      (operation.index + 1) +
+      (operation.index + (shifts ? 0 : 1)) +
       " in " +
       (operation.parent.length
         ? parent.node.kind + " " + parent.key

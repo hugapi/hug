@@ -10,6 +10,27 @@ That separate workflow keeps [presentation changes in TOML](storage.md).
 hug design board.py
 ```
 
+## Move a layer on the canvas
+
+In **Design**, drag **Post board** onto the form below it. A blue line
+shows where the heading will land. Press Escape before releasing to
+cancel. On a saved board, the review shows the final position and the
+Python diff. Moving a heading past the form can appear in the diff as
+moving `composer` above the heading. Check the preview and cancel or
+save. In **Edit layout**, moving a display item updates the draft.
+Ctrl+Z undoes that move. Use Command on macOS.
+
+To move among siblings without dragging, focus the item in **Layers**
+and use Alt+↑ or Alt+↓. For a saved page, **Move component** lets you
+choose the destination and position. A blue outline around an entire
+group means a drop will append the item inside it. A group needs at
+least one remaining child. For a narrow screen or an offscreen
+destination, use the position controls.
+
+On a standalone form, dragging a field onto another field updates
+the field order in the draft. Review the TOML before saving. Switch
+to **Preview** to try sample inputs without rearranging them.
+
 ## What a change means
 
 Suppose you want a heading of **Dispatches**, a **Share** button and an
