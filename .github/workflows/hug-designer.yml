@@ -21,20 +21,19 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: hug-designer-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   installed:
     if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.draft && github.head_ref == 'codex/hug-3-designer')
+    concurrency:
+      group: hug-designer-${{ github.ref }}-${{ matrix.os }}
+      cancel-in-progress: ${{ !startsWith(matrix.os, 'macos-') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: [ubuntu-24.04, windows-latest, macos-26-intel, macos-latest]
     env:
       RUSTUP_TOOLCHAIN: "1.100.0"
       CARGO_BUILD_JOBS: "2"

@@ -228,8 +228,11 @@ and explicit wheel paths. Keep hug unchanged throughout.
 
 The [workflow](../../.github/workflows/hug-designer.yml) has read-only
 repository permissions and no publication step. It tests CPython 3.12 on
-Linux, macOS and Windows. It checks [suite discovery and build
-flags](../tests/test_installer.py) on all three. Linux also checks
+Linux, Windows, Intel macOS and arm64 macOS using
+[standard hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+Each platform checks [suite discovery and build flags](../tests/test_installer.py).
+A queued macOS run can finish after a later revision starts. Match its
+commit to the build under review. Linux also checks
 formatting, lint, Chromium, axe, [editing](../benchmarks/browser.md),
 [startup](../benchmarks/startup.md) and [session](../benchmarks/session.md)
 smoke checks. A green run on one architecture

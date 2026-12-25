@@ -55,6 +55,27 @@ def environment(python):
     return dict(os.environ, HUG_PYTHON=os.fsdecode(python))
 
 
+def _stop_server(child, timeout=5):
+    try:
+        if child.poll() is None:
+            if os.name == "nt":
+                # Match hug's bounded retry. A launcher can exit while taskkill
+                # is stopping its tree. Retry only if it is still our child.
+                command = ["taskkill", "/F", "/T", "/PID", str(child.pid)]
+                try:
+                    subprocess.run(command, check=True, timeout=timeout)
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                    if child.poll() is None:
+                        subprocess.run(command, check=True, timeout=timeout)
+            else:
+                child.terminate()
+        child.wait(timeout=timeout)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=timeout)
+
+
 @contextmanager
 def server(root, *command, python=None):
     """Only visit a loopback URL reported by a freshly started process."""
@@ -80,20 +101,14 @@ def server(root, *command, python=None):
                     child.stderr.read() if child.poll() is not None else "No local URL"
                 )
             yield url
-        finally:
-            if child.poll() is None:
-                if os.name == "nt":
-                    subprocess.run(
-                        ["taskkill", "/F", "/T", "/PID", str(child.pid)], check=True
-                    )
-                else:
-                    child.terminate()
+        except BaseException as primary:
             try:
-                child.communicate(timeout=5)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.communicate()
-                raise
+                _stop_server(child)
+            except (OSError, subprocess.SubprocessError) as cleanup:
+                primary.add_note(f"Server cleanup also failed: {cleanup}")
+            raise
+        else:
+            _stop_server(child)
 
 
 def request(url, path="/", body=None, headers=None, status=200):
