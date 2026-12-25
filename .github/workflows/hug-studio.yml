@@ -72,6 +72,11 @@ jobs:
         run: python -IB -m unittest discover -s designer/tests -p test_trials.py -v
       - name: Build both wheels, verify separate offline installs, reinstall and remove the editor
         run: python -IB designer/tools/check_install.py --build designer/wheelhouse
+      - name: Install shared libraries required by Qt on the headless runner
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libegl1 libgl1 libxkbcommon0 libdbus-1-3
       - name: Exercise the installed native editor with Qt Widgets
         env:
           QT_QPA_PLATFORM: offscreen
@@ -84,6 +89,8 @@ jobs:
           python -IB designer/tests/qt_desktop.py -v
           python -IB designer/tests/qt_create.py -v
           python -IB designer/tests/qt_roundtrip.py -v
+          python -IB designer/tests/qt_function.py -v
+          python -IB designer/tests/qt_recovery.py -v
       - name: Check the installed editor in Chromium
         if: runner.os == 'Linux'
         env:

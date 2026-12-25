@@ -20,7 +20,11 @@ automation run is evidence for its specific inputs and environment.
 The [native editor](docs/native.md) uses Qt Widgets and the shared Rust
 project. Installed Linux checks cover draft history, label and heading edits,
 new public pages, reversal, external edits and a round trip through the web
-editor API. Native workflow coverage, platform evidence, accessibility
+editor API. The next installed Linux build passed 45 checks including
+[typed function creation](tests/qt_function.py), [manual recovery](tests/qt_recovery.py),
+source location and refusal to remove a changed implementation. See
+[Wayland accessibility](research/acceptance/assistive.md) for focus behavior
+and the open express selection issue. Native workflow coverage, platform evidence, accessibility
 and timing remain open across the release gates.
 
 ## Creating applications

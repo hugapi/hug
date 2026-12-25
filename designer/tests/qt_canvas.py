@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QTableWidget,
+    QWidget,
 )
 
 from hug_studio.canvas import Canvas, _form, _page
@@ -255,7 +256,11 @@ class CanvasTest(unittest.TestCase):
                 "hint": {"value": None},
             }
         self.render(opened, "upload")
-        self.assertFalse(self.canvas.findChild(QPushButton, "upload").isEnabled())
+        upload = self.canvas.findChild(QWidget, "upload")
+        self.assertIsNotNone(upload)
+        self.assertFalse(upload.isEnabled())
+        for action in upload.findChildren(QPushButton):
+            self.assertFalse(action.isEnabled())
         outputs = self.canvas.findChildren(QPlainTextEdit, "result")
         self.assertEqual(
             sorted(w.toPlainText() for w in outputs), ["Example", "Example result"]

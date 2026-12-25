@@ -86,7 +86,14 @@ def verify_editor(wheel):
         "hug_studio/__main__.py": DESIGNER / "hug_studio/__main__.py",
         **{
             f"hug_studio/{part}.py": DESIGNER / f"hug_studio/{part}.py"
-            for part in ("desktop", "canvas", "new_page", "session")
+            for part in (
+                "desktop",
+                "canvas",
+                "new_page",
+                "new_function",
+                "recovery",
+                "session",
+            )
         },
         f"{info}/licenses/LICENSE": DESIGNER / "LICENSE",
         f"{info}/licenses/THIRD_PARTY_NOTICES.txt": DESIGNER

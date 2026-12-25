@@ -69,6 +69,8 @@ class SourcePackage(unittest.TestCase):
                     "desktop",
                     "canvas",
                     "new_page",
+                    "new_function",
+                    "recovery",
                     "session",
                 )
             },

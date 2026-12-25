@@ -105,10 +105,7 @@ class Desktop(unittest.TestCase):
             QTest.keyClick(dialog, Qt.Key.Key_Escape)
         self.wait(lambda: not w.saving)
 
-    def test_public_page(self):
-        from PySide6.QtWidgets import QCheckBox
-
-        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+    def project(self, root):
         args = [
             "--project",
             str(root),
@@ -121,6 +118,69 @@ class Desktop(unittest.TestCase):
         w = self.window = Studio(self.session)
         w.show()
         self.addCleanup(w.hide)
+        return w
+
+    def test_typed_function_recovery_and_location(self):
+        from PySide6.QtWidgets import QCheckBox
+
+        from hug_studio.recovery import Recovery
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        stage = root / (".guibuilder-" + "a" * 32 + ".tmp")
+        stage.write_bytes(b"opaque data")
+        w = self.project(root)
+        self.wait(lambda: isinstance(self.app.activeModalWidget(), Recovery))
+        self.assertFalse(w.function_action.isEnabled())
+        guide = self.app.activeModalWidget()
+        self.assertIn(stage.name, guide.steps.toPlainText())
+        self.assertNotIn("opaque data", guide.steps.toPlainText())
+        backup = Path(self.enterContext(tempfile.TemporaryDirectory())) / stage.name
+        stage.rename(backup)
+        guide.refresh.click()
+        self.wait(w.function_action.isEnabled)
+        w.function_action.trigger()
+        dialog = self.app.activeModalWidget()
+        dialog.primary.click()
+        self.wait(lambda: dialog.steps.currentIndex() == 1)
+        dialog.acknowledge.click()
+        dialog.primary.click()
+        self.wait(lambda: w.draft and not w.pending)
+        path = root / "actions.py"
+        original = path.read_bytes()
+        self.assertIn(b"raise NotImplementedError", original)
+        w.source_action.trigger()
+        self.wait(lambda: self.app.activeModalWidget() is not None)
+        source = self.app.activeModalWidget()
+        location = source.findChild(QLineEdit)
+        self.assertEqual(location.text(), "actions.py:1")
+        self.assertTrue(location.isReadOnly())
+        source.reject()
+        for removing in (True, False):
+            w.reverse_function.trigger()
+            self.wait(lambda: self.app.activeModalWidget() is not None)
+            review = self.app.activeModalWidget()
+            review.findChild(QCheckBox).click()
+            review.findChild(QDialogButtonBox).button(
+                QDialogButtonBox.StandardButton.Save
+            ).click()
+            self.wait(lambda: not w.saving and not w.pending)
+            self.assertEqual(path.exists(), not removing)
+        self.assertEqual(path.read_bytes(), original)
+        revised = original.replace(
+            b"raise NotImplementedError", b"return weight * 1.25"
+        )
+        path.write_bytes(revised)
+        w.reverse_function.trigger()
+        self.wait(lambda: not w.saving and not w.pending)
+        self.assertIsNone(self.app.activeModalWidget())
+        self.assertEqual(path.read_bytes(), revised)
+        self.assertEqual(backup.read_bytes(), b"opaque data")
+
+    def test_public_page(self):
+        from PySide6.QtWidgets import QCheckBox
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        w = self.project(root)
         self.wait(lambda: w.new_action.isEnabled())
         path = root / "app.py"
 

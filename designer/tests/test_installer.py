@@ -119,6 +119,8 @@ class Installer(unittest.TestCase):
                 "desktop",
                 "canvas",
                 "new_page",
+                "new_function",
+                "recovery",
                 "session",
             ):
                 name = f"hug_studio/{module}.py"

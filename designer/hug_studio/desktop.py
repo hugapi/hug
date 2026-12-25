@@ -111,6 +111,7 @@ class Studio(QMainWindow):
         self.selection = None
         self.targets = []
         self.created = None
+        self.function_token = None
         self.ready = False
         self.loading = False
         self.setWindowTitle("hug studio")
@@ -142,6 +143,16 @@ class Studio(QMainWindow):
         keys = QKeySequence.StandardKey
         self.choose_action = action(file, "Open", keys.Open, self.choose)
         self.new_action = action(file, "New page", keys.New, self.new_page)
+        self.function_action = action(
+            file, "New function", "Ctrl+Shift+N", self.new_function
+        )
+        self.reverse_function = file.addAction("Undo function creation")
+        self.reverse_function.triggered.connect(
+            lambda: self.page_review("reverse", {"token": self.function_token})
+        )
+        self.source_action = action(file, "Python source", "F4", self.source)
+        self.recovery_action = file.addAction("Recovery")
+        self.recovery_action.triggered.connect(self.recovery)
         self.reverse_action = file.addAction("Undo page creation")
         self.reverse_action.triggered.connect(
             lambda: self.page_review("history", {"target": self.created})
@@ -219,6 +230,12 @@ class Studio(QMainWindow):
         idle = self.ready and not self.saving and not self.loading
         clean = idle and not (self.draft and self.draft.dirty)
         self.new_action.setEnabled(clean)
+        self.function_action.setEnabled(clean)
+        self.source_action.setEnabled(
+            idle and self.target is not None and not self.conflict
+        )
+        self.reverse_function.setEnabled(clean and self.function_token is not None)
+        self.recovery_action.setEnabled(not self.saving and not self.loading)
         self.reverse_action.setEnabled(clean and self.created is not None)
         self.reload_action.setEnabled(self.target is not None and idle)
         self.choose_action.setEnabled(idle)
@@ -238,9 +255,7 @@ class Studio(QMainWindow):
             return
         self.targets = data["targets"]
         if data.get("recovery"):
-            self.message(
-                "An interrupted save needs review. Open Recovery in hug design --web before editing."
-            )
+            self.show_recovery(data["recovery"])
             return
         self.ready = True
         self.controls()
@@ -261,6 +276,123 @@ class Studio(QMainWindow):
             )
             == QMessageBox.StandardButton.Discard
         )
+
+    def recovery(self):
+        def ready(data, error):
+            if error:
+                self.message(error)
+            elif data.get("recovery"):
+                self.show_recovery(data["recovery"])
+            else:
+                self.message("No interrupted saves found.")
+                if not self.ready:
+                    self.catalog(data, None)
+
+        self.request("project", {}, ready)
+
+    def show_recovery(self, names):
+        from .recovery import Recovery
+
+        self.message("Review the interrupted save before continuing.")
+        dialog = Recovery(self, names, self.request)
+
+        def resolved():
+            if self.ready:
+                self.message("No interrupted saves remain. Check your saved files.")
+                self.poll()
+            else:
+                self.request("project", {}, self.catalog)
+
+        dialog.accepted.connect(resolved)
+        dialog.finished.connect(dialog.deleteLater)
+        dialog.open()
+
+    def source(self):
+        selection = {"target": self.target, "revision": self.draft.opened["revision"]}
+        token = self.generation
+
+        def located(data, error):
+            if token != self.generation:
+                return
+            if error:
+                self.message(error)
+                return
+            dialog = QDialog(self)
+            dialog.setWindowTitle("Python source")
+            dialog.setMinimumWidth(440)
+            box = QVBoxLayout(dialog)
+            location = QLineEdit(f"{data['file']}:{data['line']}")
+            location.setReadOnly(True)
+            location.setAccessibleName("Project file and line")
+            box.addWidget(location)
+            help_text = label(
+                "Opening an editor can load project settings and extensions. Only open trusted code."
+                if data["editor"]
+                else "Copy the location or configure a trusted editor with HUG_DESIGNER_EDITOR and HUG_DESIGNER_EDITOR_KIND before starting hug studio."
+            )
+            box.addWidget(help_text)
+            buttons = QDialogButtonBox(BUTTON.Close)
+            buttons.rejected.connect(dialog.reject)
+            if data["editor"]:
+                launch = buttons.addButton(
+                    "Open in " + data["editor"], QDialogButtonBox.ButtonRole.ActionRole
+                )
+
+                def opened(_result, error):
+                    if not dialog.isVisible():
+                        dialog.deleteLater()
+                        return
+                    launch.setEnabled(True)
+                    help_text.setText(
+                        error or "Sent the saved location to your editor."
+                    )
+
+                def jump():
+                    launch.setEnabled(False)
+                    self.request("jump", selection, opened)
+
+                launch.clicked.connect(jump)
+            buttons.button(BUTTON.Close).setDefault(True)
+            box.addWidget(buttons)
+            dialog.finished.connect(
+                lambda: (
+                    dialog.deleteLater()
+                    if not data["editor"] or launch.isEnabled()
+                    else None
+                )
+            )
+            dialog.open()
+            location.setFocus()
+            location.selectAll()
+
+        self.request("location", selection, located)
+
+    def new_function(self):
+        from .new_function import NewFunction
+
+        dialog = NewFunction(self, self.targets, self.request)
+
+        def saved():
+            self.function_token = dialog.reverse
+            self.reverse_function.setText("Undo function creation")
+            self.saving = True
+            self.controls()
+            target = dialog.target
+
+            def refresh(project, error):
+                self.saving = False
+                self.controls()
+                if error:
+                    self.message(error)
+                    return
+                self.targets = project["targets"]
+                self.load(target)
+
+            self.request("project", {}, refresh)
+
+        dialog.accepted.connect(saved)
+        dialog.finished.connect(dialog.deleteLater)
+        dialog.open()
 
     def new_page(self):
         from .new_page import NewPage
@@ -303,11 +435,18 @@ class Studio(QMainWindow):
             if form is not None:
                 form.deleteLater()
             target = result["target"]
-            self.created = target
-            removed = result.get("removed", False)
-            self.reverse_action.setText(
-                "Restore page" if removed else "Undo page creation"
-            )
+            if operation == "reverse":
+                self.function_token = result["reverse"]
+                removed = result["redo"]
+                self.reverse_function.setText(
+                    "Restore function" if removed else "Undo function creation"
+                )
+            else:
+                self.created = target
+                removed = result.get("removed", False)
+                self.reverse_action.setText(
+                    "Restore page" if removed else "Undo page creation"
+                )
 
             def refreshed(project, error):
                 if error:
@@ -323,9 +462,7 @@ class Studio(QMainWindow):
                     self.inspector.setWidget(QWidget())
                     self.canvas.setWidget(QWidget())
                     self.setWindowTitle("hug studio")
-                    self.message(
-                        "Page removed. Choose Restore page to review the reverse change."
-                    )
+                    self.message("File removed. Use File to review restoration.")
                 else:
                     self.load(target)
                 finish()
@@ -364,7 +501,11 @@ class Studio(QMainWindow):
             buttons.accepted.connect(dialog.accept)
             save = buttons.button(BUTTON.Save)
             save.setEnabled(False)
-            save.setText("Remove page" if data.get("removing") else "Save page")
+            if operation == "reverse":
+                save.setText("Restore function" if data["redo"] else "Remove function")
+                approve.setText("I reviewed the function and the exact file change.")
+            else:
+                save.setText("Remove page" if data.get("removing") else "Save page")
             approve.toggled.connect(save.setEnabled)
             buttons.button(BUTTON.Cancel).setDefault(True)
             layout.addWidget(buttons)
@@ -374,6 +515,8 @@ class Studio(QMainWindow):
                     args = dict(payload, digest=data["digest"])
                     if operation == "create":
                         args.update(mode="save", acknowledged=True)
+                    elif operation == "reverse":
+                        args.update(acknowledged=True)
                     self.request(operation, args, saved)
                 else:
                     back()
@@ -386,9 +529,7 @@ class Studio(QMainWindow):
 
     def choose(self):
         if not self.targets:
-            self.message(
-                "Choose New page to start, or add a Python function and reopen the project."
-            )
+            self.message("Choose New function or New page to start.")
             return
         dialog = QDialog(self)
         dialog.setWindowTitle("Open a function or page")
@@ -429,10 +570,16 @@ class Studio(QMainWindow):
                 "New page", QDialogButtonBox.ButtonRole.ActionRole
             )
             create.clicked.connect(lambda: dialog.done(2))
+            function = buttons.addButton(
+                "New function", QDialogButtonBox.ButtonRole.ActionRole
+            )
+            function.clicked.connect(lambda: dialog.done(3))
         listing.itemActivated.connect(dialog.accept)
         box.addWidget(buttons)
         result = dialog.exec()
-        if result == 2:
+        if result == 3:
+            self.new_function()
+        elif result == 2:
             self.new_page()
         elif result and listing.currentItem() and self.discard_ok():
             self.load(listing.currentItem().data(0, ROLE))
@@ -882,8 +1029,12 @@ class Studio(QMainWindow):
 
         self.request("status", {"target": self.target}, checked)
 
+    def activeModalChild(self):
+        dialog = QApplication.activeModalWidget()
+        return dialog is not None and self.isAncestorOf(dialog)
+
     def closeEvent(self, event):
-        if self.saving or not self.discard_ok():
+        if self.saving or self.activeModalChild() or not self.discard_ok():
             event.ignore()
             return
         self.watch.stop()

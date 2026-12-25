@@ -32,6 +32,8 @@ FILES = {
     "designer/hug_studio/session.py",
     "designer/hug_studio/canvas.py",
     "designer/hug_studio/new_page.py",
+    "designer/hug_studio/new_function.py",
+    "designer/hug_studio/recovery.py",
     *(f"crates/{crate}/Cargo.toml" for crate in CRATES),
 }
 TREES = {
@@ -100,6 +102,8 @@ def inputs(commit):
         "hug_studio/session.py",
         "hug_studio/canvas.py",
         "hug_studio/new_page.py",
+        "hug_studio/new_function.py",
+        "hug_studio/recovery.py",
     ):
         paths[name] = paths.pop("designer/" + name)
     config = paths["pyproject.toml"]

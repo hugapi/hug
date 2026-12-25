@@ -25,6 +25,21 @@ page. Only connect functions safe for everyone who can reach that route.
 Use File → Undo page creation to review removal during this session.
 Any changes to the saved file can prevent removal.
 
+## Start from a Python signature
+
+Use New function in an empty folder. Review the example shipping signature
+or change the inputs and their order. The preview shows both a diff and
+the proposed source. Saving creates a function with a placeholder body.
+Press F4 for the saved definition's file and line. Use a
+[configured editor](jump.md) or copy the location. Implement the body
+in Python before running it. Undo function creation requires a separate
+review and refuses to remove the function once it has changed on disk.
+
+If opening the project reveals an interrupted save, follow the recovery
+guide. Back up the project first. The guide shows relative marker names
+and does not open or restore the staged contents. Refresh the list after
+manual comparison and repair. File → Recovery reopens the guide.
+
 ## How it works
 
 Qt Widgets provides the menus, shortcuts, tree, preview, property controls
@@ -52,7 +67,6 @@ The [page dialog checks](../tests/qt_create.py) include a linked reader
 and refusal of an account-bound writer.
 
 These checks do not establish full parity or human usability. For now
-use the web editor for advanced page management, recovery, protected
-creation, typed function generation, editor handoff and managed runs.
+use the web editor for advanced page management, protected creation and managed runs.
 Native support for these workflows, further accessibility testing,
 performance measurements and platform verification remain release work.

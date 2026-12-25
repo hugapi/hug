@@ -1,0 +1,293 @@
+"""Native typed function creation against the installed Rust editor, offscreen."""
+
+import os
+import subprocess
+import sysconfig
+import tempfile
+import unittest
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QDialog
+
+from hug_studio.new_function import NewFunction
+from hug_studio.session import Session, StudioError
+
+KEY = Qt.Key
+BIN = Path(sysconfig.get_path("scripts"))
+SUFFIX = ".exe" if os.name == "nt" else ""
+CLI = BIN / ("hug" + SUFFIX)
+SOURCE = """def calculate_shipping(
+    *,
+    weight: float,
+    international: bool = False,
+) -> float:
+    raise NotImplementedError
+"""
+MARKER = b'from pathlib import Path\nPath(__file__).with_name("imported").touch()\n'
+
+
+class TypedFunction(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if os.getenv("QT_QPA_PLATFORM") != "offscreen":
+            raise RuntimeError("Use QT_QPA_PLATFORM=offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+        if cls.app.platformName() != "offscreen":
+            raise RuntimeError("Use a separate offscreen Qt process.")
+        cls.tag = subprocess.check_output(
+            [CLI, "--protocol"], text=True, timeout=5
+        ).strip()
+
+    def setUp(self):
+        self.root = Path(
+            self.enterContext(tempfile.TemporaryDirectory(prefix="Qt signature "))
+        )
+        self.path = self.root / "actions.py"
+        self.session = self.enterContext(
+            Session(
+                BIN / ("hug-studio" + SUFFIX),
+                [
+                    "--project",
+                    str(self.root.resolve()),
+                    "--hug",
+                    str(CLI),
+                    "--hug-protocol",
+                    self.tag,
+                ],
+            )
+        )
+        self.requests = []
+
+    def dispatch(self, op, payload, callback):
+        self.requests.append(payload)
+        try:
+            result = self.session.request(op, **payload)
+        except StudioError as exc:
+            callback(None, str(exc))
+        else:
+            callback(result, None)
+
+    def dialog(self, request=None):
+        targets = self.session.request("rescan")["targets"]
+        d = NewFunction(None, targets, request or self.dispatch)
+        self.addCleanup(d.close)
+        d.open()
+        self.app.processEvents()
+        return d
+
+    def test_shipping_review_back_keyboard_save_and_reopen(self):
+        d = self.dialog()
+        for widget in (d.path, d.name, d.return_type):
+            self.assertTrue(widget.hasFocus())
+            QTest.keyClick(widget, KEY.Key_Tab)
+        self.assertTrue(d.add.hasFocus())
+        d.inputs.setFocus()
+        QTest.keyClick(d.inputs, KEY.Key_Down)
+        field = d.fields.currentWidget()
+        self.assertEqual(field.name.text(), "international")
+        for widget in (
+            d.inputs,
+            field.name,
+            field.kind,
+            field.nullable,
+            field.mode,
+            field.flag,
+        ):
+            self.assertTrue(widget.hasFocus())
+            QTest.keyClick(widget, KEY.Key_Tab)
+        self.assertTrue(d.primary.hasFocus())
+        QTest.keyClick(d.primary, KEY.Key_Return)
+        self.assertTrue(d.back.hasFocus())
+        self.assertFalse(d.primary.isEnabled())
+        self.assertIn("NotImplementedError", d.warning.text())
+        self.assertIn("+++ actions.py", d.tabs.widget(0).toPlainText())
+        self.assertEqual(d.tabs.widget(1).toPlainText(), SOURCE)
+        self.assertTrue(d.tabs.widget(1).isReadOnly())
+        self.assertFalse(self.path.exists())
+        QTest.keyClick(d.back, KEY.Key_Escape)
+        self.assertTrue(d.name.hasFocus())
+        self.assertEqual(d.steps.currentIndex(), 0)
+        self.assertEqual(d.payload()["signature"], self.requests[0]["signature"])
+        QTest.keyClick(d.name, KEY.Key_Return)
+        self.assertEqual(d.steps.currentIndex(), 1)
+        d.acknowledge.setFocus()
+        QTest.keyClick(d.acknowledge, KEY.Key_Space)
+        QTest.keyClick(d.acknowledge, KEY.Key_Tab)
+        self.assertTrue(d.primary.hasFocus())
+        QTest.keyClick(d.primary, KEY.Key_Return)
+        self.assertEqual(d.result(), QDialog.DialogCode.Accepted)
+        self.assertEqual((d.target, d.body_line), (0, 6))
+        self.assertEqual(d.saved["reverse"], d.reverse)
+        self.assertEqual(self.path.read_bytes(), SOURCE.encode())
+        self.assertEqual(
+            self.session.request("open", target=d.target)["name"], "calculate_shipping"
+        )
+        self.assertEqual(self.requests[-1]["signature"], self.requests[-2]["signature"])
+        self.assertTrue(self.requests[-1]["acknowledged"])
+        undo = self.session.request("reverse", token=d.reverse)
+        self.assertIn("-def calculate_shipping(", undo["diff"])
+
+    def test_public_choices_order_and_distinct_defaults(self):
+        d = self.dialog()
+        d.return_type.setCurrentIndex(0)
+        d.remove.click()
+        d.remove.click()
+        self.assertTrue(d.add.hasFocus())
+        self.assertEqual(d.payload()["signature"]["fields"], [])
+        d.add.click()
+        text = d.fields.currentWidget()
+        self.assertTrue(text.name.hasFocus())
+        self.assertFalse(d.primary.isEnabled())
+        QTest.keyClicks(text.name, "delivery")
+        text.choices.setPlainText("standard\nstandard")
+        self.assertIn("choice", d.problem.text())
+        text.choices.setPlainText("standard\nexpress\n")
+        text.mode.setCurrentText("Use a value")
+        self.assertFalse(d.primary.isEnabled())
+        text.choice.setCurrentIndex(2)
+        self.assertTrue(d.primary.isEnabled())
+        text.choices.setPlainText("standard\nrush")
+        self.assertFalse(d.primary.isEnabled())
+        text.choices.setPlainText("standard\nexpress")
+        self.assertEqual(text.choice.currentData(), "express")
+
+        d.add.click()
+        count = d.fields.currentWidget()
+        count.name.setText("delivery")
+        self.assertIn("distinct", d.problem.text())
+        count.name.setText("count")
+        count.kind.setCurrentText("int")
+        count.mode.setCurrentText("Use a value")
+        count.value.setText("9007199254740993")
+        d.up.click()
+        self.assertIs(d.fields.currentWidget(), count)
+        self.assertTrue(d.inputs.hasFocus())
+        d.add.click()
+        tags = d.fields.currentWidget()
+        tags.name.setText("tags")
+        tags.kind.setCurrentText("list[str]")
+        tags.mode.setCurrentText("Use a value")
+        self.assertFalse(d.primary.isEnabled())
+        tags.mode.setCurrentText("None")
+        self.assertIn("Allow None", d.problem.text())
+        tags.nullable.setChecked(True)
+        d.add.click()
+        extra = d.fields.currentWidget()
+        extra.name.setText("note")
+        extra.mode.setCurrentText("Use a value")
+        extra.value.setText("None")
+        d.primary.click()
+        code = d.tabs.widget(1).toPlainText()
+        self.assertIn("from typing import Literal", code)
+        self.assertIn(
+            '    count: int = 9007199254740993,\n    delivery: Literal["standard", "express"] = "express",',
+            code,
+        )
+        self.assertIn("tags: list[str] | None = None,", code)
+        self.assertIn('note: str = "None",', code)
+        self.assertNotIn(" -> ", code)
+        d.back.click()
+        extra.value.clear()
+        d.primary.click()
+        self.assertIn('note: str = "",', d.tabs.widget(1).toPlainText())
+        d.acknowledge.click()
+        d.primary.click()
+        self.assertEqual(
+            self.path.read_bytes(), d.tabs.widget(1).toPlainText().encode()
+        )
+        self.assertEqual(list(self.root.iterdir()), [self.path])
+
+    def test_name_and_default_refusals_keep_the_draft(self):
+        self.path.write_bytes(MARKER + b"def helper(): pass\n")
+        d = self.dialog()
+        self.assertIn("exists", d.problem.text())
+        for value in ("../actions.py", "_private.py", "hug.py", "class.py"):
+            d.path.setText(value)
+            self.assertFalse(d.primary.isEnabled())
+        d.path.setText("rates.py")
+        d.name.setText("_hidden")
+        self.assertFalse(d.primary.isEnabled())
+        d.name.setText("quote")
+        field = d.fields.currentWidget()
+        field.mode.setCurrentText("Use a value")
+        field.value.setText("NaN")
+        d.primary.click()
+        self.assertIn("finite", d.problem.text())
+        self.assertEqual(field.value.text(), "NaN")
+        field.value.setText("2.5")
+        field.name.setText("password")
+        d.primary.click()
+        self.assertIn("protected", d.problem.text())
+        field.name.setText("weight")
+        d.primary.click()
+        self.assertIn("weight: float = 2.5", d.tabs.widget(1).toPlainText())
+        self.assertEqual(list(self.root.iterdir()), [self.path])
+
+    def test_occupied_after_review_requires_a_new_review(self):
+        d = self.dialog()
+        d.name.setText("estimate")
+        d.primary.click()
+        self.path.write_bytes(MARKER)
+        d.acknowledge.click()
+        d.primary.click()
+        self.assertIsNone(d.target)
+        self.assertFalse(d.saving)
+        self.assertTrue(d.isVisible())
+        self.assertIn("unused", d.problem.text())
+        self.assertEqual(d.name.text(), "estimate")
+        self.assertEqual(self.path.read_bytes(), MARKER)
+        self.assertEqual(list(self.root.iterdir()), [self.path])
+        d.path.setText("fresh.py")
+        d.primary.click()
+        self.assertFalse(d.acknowledge.isChecked())
+        self.assertFalse(d.primary.isEnabled())
+        self.assertIn("+++ fresh.py", d.tabs.widget(0).toPlainText())
+        d.acknowledge.click()
+        d.primary.click()
+        self.assertEqual(self.path.read_bytes(), MARKER)
+        self.assertEqual(
+            (self.root / "fresh.py").read_bytes(),
+            SOURCE.replace("calculate_shipping", "estimate").encode(),
+        )
+        self.assertFalse((self.root / "imported").exists())
+
+    def test_late_and_malformed_replies_cannot_confirm_creation(self):
+        pending = []
+        d = self.dialog(lambda op, data, cb: pending.append((op, data, cb)))
+        d.primary.click()
+        op, request, callback = pending.pop()
+        good = self.session.request(op, **request)
+        d.name.setText("updated")
+        callback(good, None)
+        self.assertIn("changed", d.problem.text())
+        d.primary.click()
+        stale = pending.pop()[2]
+        stale({"digest": "only"}, None)
+        self.assertIn("verify", d.problem.text())
+        d.primary.click()
+        self.dispatch(*pending.pop())
+        stale(None, "late refusal")
+        self.assertEqual(d.steps.currentIndex(), 1)
+        d.acknowledge.click()
+        d.primary.click()
+        self.assertTrue(d.saving)
+        d.accept()
+        QTest.keyClick(d, KEY.Key_Escape)
+        self.assertTrue(d.isVisible())
+        self.assertEqual(len(pending), 1)
+        pending.pop()[2]({"target": False}, None)
+        self.assertIsNone(d.target)
+        self.assertIn("Check the project files", d.problem.text())
+        self.assertEqual(d.name.text(), "updated")
+        d.primary.click()
+        QTest.keyClick(d, KEY.Key_Escape)
+        self.assertFalse(d.isVisible())
+        self.dispatch(*pending.pop())
+        self.assertIsNone(d.target)
+        self.assertFalse(self.path.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
