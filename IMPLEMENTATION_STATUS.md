@@ -802,3 +802,27 @@ samples](benchmarks/board.md) cover five alternating pairs on the
 protocol 12 development build. All dispatched pages verified. One
 scheduled Hug ticket in measurement and one in warmup never dispatched.
 This evidence is limited to paginated reads at the offered rate.
+
+### Shared sections and shipping rehearsal (HOPE 311, 313, 325)
+
+At `d01b0a80`, the source catalog resolves literal display-only helpers
+in the page module. The renderer expands verified references in inert
+previews. Insertion and shared text edits preserve other controls. Five
+installed checks cover both consumers of a same-length text edit, guarded
+access and stale revisions. The clean Linux x86-64 source archive passed
+259 Rust source, author and renderer checks. A wheel rebuilt from that
+archive passed 467 installed tests with 27 skips. Reinstall, removal and
+upgrade from the earlier protocol passed on CPython 3.11 through 3.15.
+
+[Shipping site](docs/shipping-site.md) keeps the calculator intact and adds
+two public pages in a sibling file. Three installed tests exercised both
+rates, editing the shared note, adding express, rejecting an unknown speed
+and recovering from a syntax error. Local Chromium showed 45.0 for a 10 kg
+international parcel at widths 1100 with scripts and 320 without scripts.
+[Facilitator notes](research/usability/existing-script.md) keep this exercise
+separate from the original usability scores. No participant results yet.
+
+[Batch repair](docs/repair-batch.md) requires explicit replacements for
+every known stale use of a selected action. Six new Rust tests cover
+multiple modules, distinct actions, conflicting choices and uncertain
+bindings. Dynamic and protected uses still require manual review.

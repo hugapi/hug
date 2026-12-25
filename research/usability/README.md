@@ -5,6 +5,9 @@ are represented. Give out the [quickstart](quickstart.md) and only the
 current [card](cards.md). Keep these notes, examples, scoring key and
 future requests out of the participant's directory.
 
+For an existing Python utility, use the separate [script-to-site
+exercise](existing-script.md). Keep those observations outside A–C.
+
 ## Before the session
 
 - Plan five Python developers who have never used Hug as the primary

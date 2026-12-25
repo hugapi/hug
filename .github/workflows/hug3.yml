@@ -87,6 +87,7 @@ jobs:
           HUG_REPEATED_TABLES_FIXTURE: ${{ github.workspace }}/target/debug/examples/repeated_tables
           HUG_INSERT_FIXTURE: ${{ github.workspace }}/target/debug/examples/insert_fixture
           HUG_REPAIR_FIXTURE: ${{ github.workspace }}/target/debug/examples/repair_fixture
+          HUG_REPAIR_BATCH_FIXTURE: ${{ github.workspace }}/target/debug/examples/repair_batch
           HUG_STUB_FIXTURE: ${{ github.workspace }}/target/debug/examples/stub_fixture
           HUG_MANAGE_FIXTURE: ${{ github.workspace }}/target/debug/examples/manage_fixture
           HUG_AUTHOR_FIXTURE: ${{ github.workspace }}/target/debug/examples/author_fixture

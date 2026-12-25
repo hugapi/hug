@@ -91,7 +91,7 @@ mod propose;
 pub use propose::{propose, Batch};
 
 mod repair;
-pub use repair::repair_field;
+pub use repair::{repair_field, repair_fields, FieldRepair};
 
 mod hints;
 pub use hints::{connection_hints, ConnectionHint};
