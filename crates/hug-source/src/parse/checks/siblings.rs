@@ -36,11 +36,18 @@ impl Form {
         let params = &f.parameters;
         let mut fields = BTreeMap::new();
         let mut examples = String::new();
-        for p in params
-            .iter_non_variadic_params()
-            .filter(|p| !p.name().starts_with('_'))
-        {
-            let name = p.name().as_str();
+        let start = hover.partition_point(|h| h.span.start < params.start().to_usize());
+        let end = hover.partition_point(|h| h.span.start < params.end().to_usize());
+        let names: Vec<_> = if start < end && params.vararg.is_none() && params.kwarg.is_none() {
+            hover[start..end].iter().map(|h| h.name.as_str()).collect()
+        } else {
+            params
+                .iter_non_variadic_params()
+                .map(|p| p.name().as_str())
+                .filter(|n| !n.starts_with('_'))
+                .collect()
+        };
+        for name in names {
             if examples.len() + name.len() <= 192 && !examples.ends_with('…') {
                 if !examples.is_empty() {
                     examples.push_str(", ");
@@ -51,8 +58,6 @@ impl Form {
             }
             fields.insert(name.to_owned(), fields.len());
         }
-        let start = hover.partition_point(|h| h.span.start < params.start().to_usize());
-        let end = hover.partition_point(|h| h.span.start < params.end().to_usize());
         let location = (start < end
             && end - start == fields.len()
             && f.decorator_list.is_empty()
@@ -135,10 +140,15 @@ pub(super) fn resolve<'a>(
         .ok()
         .filter(|_| filters)
         .map(|exports| aliases::collect(body, exports, &mut None));
-    let hover = checks
-        .editor
-        .as_ref()
-        .map_or(&[][..], |editor| &editor.fields);
+    let local;
+    let hover = match (&checks.editor, &public) {
+        (Some(editor), _) => editor.fields.as_slice(),
+        (None, Ok(exports)) if body.iter().any(|s| matches!(s, Stmt::ClassDef(_))) => {
+            local = super::hover::collect(body, exports, |_, _, _| {});
+            &local
+        }
+        _ => &[],
+    };
     for &name in &names.targets {
         let Some(f) = checks.functions.get(name) else {
             continue;
@@ -257,7 +267,9 @@ pub(super) fn resolve<'a>(
         {
             continue;
         }
-        let hover = if matches!(inputs, Inputs::Buffers(_)) {
+        let hover = if matches!(inputs, Inputs::Buffers(_))
+            || sibling.iter().any(|s| matches!(s, Stmt::ClassDef(_)))
+        {
             super::hover::collect(sibling, &exports, |_, _, _| {})
         } else {
             vec![]

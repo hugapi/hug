@@ -1,7 +1,5 @@
 use crate::{source, StaticField, Symbol};
-use ruff_python_ast::{
-    Arguments, Expr, ModModule, Number, Operator, Parameter, Stmt, StmtFunctionDef,
-};
+use ruff_python_ast::{Arguments, Expr, ModModule, Number, Operator, Stmt, StmtFunctionDef};
 use ruff_python_parser::Parsed;
 use ruff_text_size::Ranged;
 use std::path::Path;
@@ -20,6 +18,7 @@ pub use layouts::{
 };
 pub use layouts::{section_catalog, sections_in_workspace, Section, SectionCatalog, SectionUse};
 mod imports;
+mod records;
 mod script;
 mod surfaces;
 pub use checks::{
@@ -172,7 +171,8 @@ fn signature_with_aliases(
     let mut fields = vec![];
     for arg in &parameters.posonlyargs {
         parameter(
-            &arg.parameter,
+            arg.parameter.name.as_str(),
+            arg.parameter.annotation(),
             arg.default(),
             "positional_only",
             aliases,
@@ -185,7 +185,8 @@ fn signature_with_aliases(
     }
     for arg in &parameters.args {
         parameter(
-            &arg.parameter,
+            arg.parameter.name.as_str(),
+            arg.parameter.annotation(),
             arg.default(),
             "positional_or_keyword",
             aliases,
@@ -195,7 +196,8 @@ fn signature_with_aliases(
     }
     if let Some(arg) = &parameters.vararg {
         parameter(
-            arg,
+            arg.name.as_str(),
+            arg.annotation(),
             None,
             "var_positional",
             aliases,
@@ -216,7 +218,8 @@ fn signature_with_aliases(
     }
     for arg in &parameters.kwonlyargs {
         parameter(
-            &arg.parameter,
+            arg.parameter.name.as_str(),
+            arg.parameter.annotation(),
             arg.default(),
             "keyword_only",
             aliases,
@@ -225,7 +228,15 @@ fn signature_with_aliases(
         );
     }
     if let Some(arg) = &parameters.kwarg {
-        parameter(arg, None, "var_keyword", aliases, &mut parts, &mut fields);
+        parameter(
+            arg.name.as_str(),
+            arg.annotation(),
+            None,
+            "var_keyword",
+            aliases,
+            &mut parts,
+            &mut fields,
+        );
     }
     let mut signature = format!("({})", parts.join(", "));
     if let Some(result) = &function.returns {
@@ -272,22 +283,22 @@ fn redaction(name: &str) -> (bool, bool) {
 }
 
 fn parameter(
-    arg: &Parameter,
+    name: &str,
+    ty: Option<&Expr>,
     default: Option<&Expr>,
     binding: &'static str,
     aliases: &aliases::Aliases<'_>,
     parts: &mut Vec<String>,
     fields: &mut Vec<StaticField>,
 ) {
-    let name = arg.name.as_str();
     if name.starts_with('_') {
         return;
     }
     // A Literal may repeat a secret default. Redact before deriving the
     // signature, field description or explanation from the annotation.
     let (blocked, redact) = redaction(name);
-    let nullable = arg.annotation().and_then(nullable_member);
-    let base = nullable.or_else(|| arg.annotation());
+    let nullable = ty.and_then(nullable_member);
+    let base = nullable.or(ty);
     let text = base
         .filter(|_| !redact)
         .and_then(text_metadata)
@@ -298,12 +309,11 @@ fn parameter(
             text
         });
     let file_hint = base.is_some_and(files::hinted);
-    let file = arg
-        .annotation()
+    let file = ty
         .filter(|_| !redact)
         .and_then(|expr| files::metadata(expr, aliases));
     let file_display = file.as_ref().map(files::display);
-    let mut hint = arg.annotation().and_then(|expr| {
+    let mut hint = ty.and_then(|expr| {
         if file.is_some() {
             return Some("bytes".into());
         }
@@ -325,7 +335,7 @@ fn parameter(
             .values
             .get(n.id.as_str())
             .copied()
-            .filter(|value| value.end() < arg.start()),
+            .filter(|value| value.end() < n.start()),
         _ => None,
     };
     let choices = alias
@@ -348,7 +358,7 @@ fn parameter(
         _ => "",
     };
     let mut display = format!("{prefix}{name}");
-    if arg.annotation.is_some() {
+    if ty.is_some() {
         display.push_str(": ");
         display.push_str(
             text.as_ref()
@@ -376,7 +386,13 @@ fn parameter(
     parts.push(display);
 
     let required = default.is_none() && prefix.is_empty();
-    let inferred = arg.annotation.is_none();
+    if required {
+        if let Some(leaves) = ty.and_then(|ty| aliases.records.expand(ty, name)) {
+            fields.extend(leaves);
+            return;
+        }
+    }
+    let inferred = ty.is_none();
     let kind = if inferred {
         match default {
             Some(Expr::BooleanLiteral(_)) => Some("bool".into()),

@@ -40,6 +40,13 @@ still construct its own parcel.
 
 ## Use named options
 
+Try `hug inspect quote --json` or `hug docs quote` before importing any
+code. The signature still takes one `parcel: Parcel`. The inputs show
+`parcel.weight`, `parcel.address.zip_code`, `parcel.express` and
+`parcel.discount`. The generated project reference includes the CLI option
+`--parcel.address.zip-code`. Only `quote` is a runnable target. The classes
+describe its arguments.
+
 ```sh
 hug run quote --help
 hug run quote --parcel.weight 2 --parcel.address.zip-code 02139
@@ -127,5 +134,21 @@ def home():
 Use the Python field names, including underscores, for each step.
 Choose a public input such as the ZIP code. A record group such as
 `parcel.address` has no single control to focus or clear. Hug checks
-the exact path when it builds the page. Source-only checks report the
-record path as unresolved because they do not load the dataclass.
+the exact path when it builds the page. In this example, `hug check file.py
+--strict` can check both paths without importing the file. A misspelling
+such as `parcel.address.zip` produces a correction with the public paths.
+
+## What source inspection can infer
+
+Use `from dataclasses import dataclass` and define each public record
+before its first use in the same module. Keep any explicit `__all__`
+consistent with those public names. The initial subset covers plain
+`@dataclass` definitions with optional literal `frozen` and `slots` settings,
+required nested records and fields of type `str`, `int`, `float` or `bool`,
+including `| None`. Private fields need defaults and stay out of the paths.
+
+The live worker supports additional Python shapes. With imported classes,
+inheritance, custom methods, computed defaults, ambiguous bindings or an
+unsupported field, the source tools keep the whole parameter unresolved.
+They also limit repeated expansion across a module. On trusted code use
+the runtime inspection of a registered app to verify its actual inputs.

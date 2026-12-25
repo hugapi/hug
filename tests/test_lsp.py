@@ -232,6 +232,48 @@ class EditorTests(unittest.TestCase):
     @unittest.skipUnless(
         os.environ.get("HUG_TEST_LSP") == "1", "requires experimental-lsp feature"
     )
+    def test_nested_record_resets_follow_the_owning_parameter(self):
+        line = 'hug.form(save, clear_on_success=["parcel.weight", "parcel.address.zip_code"])'
+        source = (
+            """from dataclasses import dataclass
+import hug
+@dataclass
+class Address:
+    zip_code: str
+    _hidden: str = 'hidden-value'
+@dataclass
+class Parcel:
+    weight: int
+    address: Address
+def save(parcel: Parcel, label: str): pass
+"""
+            + line
+        )
+        position = (11, line.index("zip_code"))
+        linked, edited, group, following, stale = self.hovers(
+            (1, source),
+            (*position, "definition"),
+            (2, source.replace("address.zip_code", "address.zip")),
+            (*position, "completion"),
+            (10, 10),
+            (10, 26),
+            (3, source.replace("zip_code: str", "zip_code: Unknown")),
+            (*position, "completion"),
+        )
+        self.assertEqual(
+            linked["result"]["range"]["start"], {"line": 10, "character": 9}
+        )
+        self.assertEqual(
+            [item["label"] for item in edited["result"]],
+            ["parcel.address.zip_code", "label"],
+        )
+        self.assertIn("required record", group["result"]["contents"]["value"])
+        self.assertIn("label", following["result"]["contents"]["value"])
+        self.assertIsNone(stale["result"])
+
+    @unittest.skipUnless(
+        os.environ.get("HUG_TEST_LSP") == "1", "requires experimental-lsp feature"
+    )
     def test_form_target_navigation_and_reviewed_suggestions(self):
         line = 'label = "📦"; hug.form(save, clear_on_success=["email", "te"], focus_on_success="text")'
         source = (
