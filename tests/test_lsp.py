@@ -177,3 +177,192 @@ class EditorTests(unittest.TestCase):
             [m["error"]["code"] for m in unpack(result.stdout)], [-32700, -32002]
         )
         self.cli("lsp", data=b"Content-Length: 999999999\r\n\r\n", status=2)
+
+    def hovers(self, *operations):
+        uri = "untitled:unsaved.py"
+        requests = [{"id": "init", "method": "initialize"}]
+        for index, op in enumerate(operations):
+            if op is None:
+                requests.append(
+                    {
+                        "method": "textDocument/didClose",
+                        "params": {"textDocument": {"uri": uri}},
+                    }
+                )
+            elif isinstance(op[1], str):
+                version, text = op
+                doc = {"uri": uri, "version": version}
+                if index == 0:
+                    doc.update(text=text, languageId="python")
+                    requests.append(
+                        {
+                            "method": "textDocument/didOpen",
+                            "params": {"textDocument": doc},
+                        }
+                    )
+                else:
+                    requests.append(
+                        {
+                            "method": "textDocument/didChange",
+                            "params": {
+                                "textDocument": doc,
+                                "contentChanges": [{"text": text}],
+                            },
+                        }
+                    )
+            else:
+                line, column = op
+                requests.append(
+                    {
+                        "method": "textDocument/hover",
+                        "id": index,
+                        "params": {
+                            "textDocument": {"uri": uri},
+                            "position": {"line": line, "character": column},
+                        },
+                    }
+                )
+        requests.extend(({"method": "shutdown", "id": "end"}, {"method": "exit"}))
+        responses = list(
+            unpack(self.cli("lsp", data=b"".join(map(frame, requests))).stdout)
+        )
+        self.assertTrue(responses[0]["result"]["capabilities"]["hoverProvider"])
+        return [reply for reply in responses if isinstance(reply.get("id"), int)]
+
+    @unittest.skipUnless(
+        os.environ.get("HUG_TEST_LSP") == "1", "requires experimental-lsp feature"
+    )
+    def test_hover_latest_valid_coordinates_and_inspection_parity(self):
+        text = (
+            'from pathlib import Path\r\nPath("imported").touch()\r\n'
+            "def quote(𐐀: str, poids: float, *,\r\n"
+            "          enabled=False): return poids\r\n"
+        )
+        # The non-BMP identifier before poids occupies two UTF-16 units.
+        line = text.splitlines()[2]
+        column = len(line[: line.index("poids")].encode("utf-16-le")) // 2
+        name = (2, column)
+        first, last, end, inferred, body, changed, broken, closed, invalid = (
+            self.hovers(
+                (1, text),
+                name,
+                (2, column + 4),
+                (2, column + 5),
+                (3, 10),
+                (3, 33),
+                (3, text.replace("poids: float", "label: str")),
+                (2, text),
+                name,
+                (4, "def quote("),
+                name,
+                None,
+                name,
+                (2, -1),
+            )
+        )
+        self.assertEqual(first["result"], last["result"])
+        self.assertEqual(
+            first["result"]["range"],
+            {
+                "start": {"line": 2, "character": column},
+                "end": {"line": 2, "character": column + 5},
+            },
+        )
+        for response in [end, body, broken, closed]:
+            self.assertIsNone(response["result"])
+        self.assertEqual(invalid["error"]["code"], -32602)
+        self.assertIn("label — text", changed["result"]["contents"]["value"])
+        self.assertEqual(list(self.root.iterdir()), [])
+        (self.root / "file.py").write_bytes(text.encode())
+        fields = json.loads(self.cli("inspect", "file.py:quote", "--json").stdout)[
+            "fields"
+        ]
+        for response, field in [(first, fields[1]), (inferred, fields[2])]:
+            contents = response["result"]["contents"]
+            self.assertEqual(contents["kind"], "plaintext")
+            for key in ["name", "binding", "control", "reason"]:
+                self.assertIn(field[key], contents["value"])
+            self.assertIn(
+                "required" if field["required"] else "optional", contents["value"]
+            )
+            self.assertIn("Inferred from source", contents["value"])
+
+    @unittest.skipUnless(
+        os.environ.get("HUG_TEST_LSP") == "1", "requires experimental-lsp feature"
+    )
+    def test_hover_private_hidden_rebound_and_sensitive_fields(self):
+        text = (
+            "def show(_actor, *,\n"
+            '    token: str="hidden-value",\n'
+            '    mode: Literal["hidden-value"]="hidden-value"):\n'
+            '    """hidden-value"""\n'
+            "def _local(value): pass\n"
+            "def hidden(value): pass\n"
+            '__all__ = ["show"]\n'
+        )
+        private, token, choice, local, hidden, dynamic, rebound, duplicate = (
+            self.hovers(
+                (1, text),
+                (0, 9),
+                (1, 4),
+                (2, 4),
+                (4, 11),
+                (5, 11),
+                (2, text.replace('["show"]', "compute()")),
+                (2, 4),
+                (3, text + "show = replaced\n"),
+                (2, 4),
+                (4, text + "def show(): pass\n"),
+                (2, 4),
+            )
+        )
+        for response in [private, local, hidden, dynamic, rebound, duplicate]:
+            self.assertIsNone(response["result"])
+        self.assertIn(
+            "Secret inputs require a custom interface",
+            token["result"]["contents"]["value"],
+        )
+        self.assertIn("choices omitted", choice["result"]["contents"]["value"])
+
+    @unittest.skipUnless(
+        os.environ.get("HUG_TEST_LSP") == "1", "requires experimental-lsp feature"
+    )
+    def test_hover_all_binding_kinds_unicode_and_sensitive_literals(self):
+        source = (
+            "def send(\n"
+            "    𐐀: int, _private, /,\n"
+            "    cafe\u0301: str,\n"
+            "    *args,\n"
+            "    _other: str,\n"
+            '    password: Literal["hidden-value"]="hidden-value",\n'
+            '    key: Literal["hidden-value"]="hidden-value",\n'
+            "    **options\n"
+            "): pass\n"
+        )
+        pos, arg, args, private, password, key, options, invalid = self.hovers(
+            (1, source),
+            (1, 4),
+            (2, 8),
+            (3, 5),
+            (4, 4),
+            (5, 4),
+            (6, 4),
+            (7, 6),
+            (2, source + "# /// script\n"),
+            (1, 4),
+        )
+        self.assertEqual(pos["result"]["range"]["end"]["character"], 6)
+        self.assertEqual(arg["result"]["range"]["end"]["character"], 9)
+        for message, binding in [
+            (pos, "positional_only"),
+            (arg, "positional_or_keyword"),
+            (args, "var_positional"),
+            (password, "keyword_only"),
+            (key, "keyword_only"),
+            (options, "var_keyword"),
+        ]:
+            self.assertIn(binding, message["result"]["contents"]["value"])
+        self.assertIn("Secret inputs", password["result"]["contents"]["value"])
+        self.assertIn("unresolved", key["result"]["contents"]["value"])
+        self.assertIsNone(private["result"])
+        self.assertIsNone(invalid["result"])

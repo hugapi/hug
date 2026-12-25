@@ -8,8 +8,10 @@ use std::path::Path;
 
 mod checks;
 mod exports;
+mod hover;
 mod script;
-pub use checks::{check, check_text, Diagnostic, Span};
+pub use checks::{analyze_editor, check, check_text, Diagnostic, EditorAnalysis, Span};
+pub use hover::FieldHover;
 pub use script::ScriptMetadata;
 
 fn parse_source(

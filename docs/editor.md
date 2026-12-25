@@ -55,14 +55,40 @@ Configure the editor to launch that binary with the single argument
 The server accepts Python documents with full-text synchronization. It
 publishes versioned diagnostics using zero-based UTF-16 positions, ignores
 older versions and clears diagnostics on close. Each message can carry
-up to 16 MiB of JSON. The server retains document identifiers and versions
-between requests. It treats URIs as identifiers and never opens them.
+up to 16 MiB of JSON. URIs identify buffers and are never opened.
 
-The experiment covers one document at a time. Project-wide invalidation,
-hover, binding navigation and suggested edits are still open. No editor
-demand study has been conducted.
+### Inspect a field before saving
 
-## Local timing sample
+Open this example in a Python buffer and hover over `weight` in the declaration.
+
+```python
+def calculate_shipping(weight: float, international: bool = False):
+    return weight * (4.50 if international else 1.25)
+```
+
+Hug shows a required number input because of the `float` annotation.
+Hover over `international` to see why it becomes an optional checkbox.
+Remove `= False` and the next full-text update infers a required select.
+After saving as `file.py`, compare with `hug inspect file.py:calculate_shipping --json`.
+
+The server advertises `hoverProvider` and answers `textDocument/hover` with
+plain text and the exact parameter name range. The explanation uses
+the same source evidence as inspection. A decorator or runtime annotation
+can still change the result. Hug omits choice values, defaults and
+docstrings from hover. It retains each open document's URI, version,
+field positions and explanations in memory until replacement or close.
+
+Hover applies to public parameter names on discoverable top-level functions.
+A position outside those names returns `null`. A broken declaration,
+ambiguous target or unresolved export list clears previous hover facts.
+Hug parses each update once and builds diagnostics and field explanations
+from that same syntax tree. Documents remain independent. Project-wide invalidation,
+binding navigation and suggested edits remain open. No editor demand
+study has been conducted.
+
+## Local timing sample before hover support
+
+These historical timings exclude the extra work of indexing fields for hover.
 
 On Linux x86-64 with an AMD Ryzen AI Max+ 395, a CPython 3.12 driver sent
 the 174-byte `examples/shipping/file.py` to a release build. Each iteration

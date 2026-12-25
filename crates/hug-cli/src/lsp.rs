@@ -23,11 +23,10 @@ pub use protocol::run;
 #[cfg(feature = "experimental-lsp")]
 mod protocol {
     use super::MAX_BYTES;
-    use hug_source::{check_text, Span};
+    use hug_source::{analyze_editor, Diagnostic, FieldHover, Span};
     use serde_json::{json, Value};
     use std::collections::BTreeMap;
     use std::io::{self, BufRead, Read, Write};
-    use std::path::Path;
 
     fn receive(input: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
         let mut headers = input.take(8192);
@@ -80,10 +79,12 @@ mod protocol {
         json!({"start":position(span.line, span.column),"end":position(span.end_line,span.end_column)})
     }
 
-    fn diagnostics(uri: &str, text: &str) -> Vec<Value> {
-        let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-        let lines: Vec<_> = normalized.split('\n').collect();
-        check_text(Path::new("buffer.py"), &normalized)
+    fn diagnostics(uri: &str, text: &str, findings: Vec<Diagnostic>) -> Vec<Value> {
+        if findings.is_empty() {
+            return Vec::new();
+        }
+        let lines: Vec<_> = text.split('\n').collect();
+        findings
             .into_iter()
             .map(|d| {
                 let mut entry = json!({
@@ -103,9 +104,89 @@ mod protocol {
             .collect()
     }
 
-    // Full synchronization makes each update self-contained. Retain only the
-    // latest version per open Python document, never the editor's source.
-    fn update(versions: &mut BTreeMap<String, i64>, method: &str, params: &Value) -> Option<Value> {
+    struct Hover {
+        line: usize,
+        start: usize,
+        end: usize,
+        description: String,
+    }
+
+    struct Document {
+        version: i64,
+        fields: Vec<Hover>,
+    }
+
+    // Advance through the buffer once. Recounting from the beginning of a
+    // long signature for every parameter would be quadratic.
+    fn fields(text: &str, declarations: Vec<FieldHover>) -> Vec<Hover> {
+        let mut line = 0;
+        let mut column = 0;
+        let mut offset = 0;
+        declarations
+            .into_iter()
+            .map(|field| {
+                for c in text[offset..field.span.start].chars() {
+                    if c == '\n' {
+                        line += 1;
+                        column = 0;
+                    } else {
+                        column += c.len_utf16();
+                    }
+                }
+                let start = column;
+                column += text[field.span.clone()].encode_utf16().count();
+                offset = field.span.end;
+                let control = field.control.unwrap_or("unresolved");
+                let required = if field.required { "required" } else { "optional" };
+                let description = format!(
+                    "{} — {control} ({required}, {})\n{}\nInferred from source. Runtime behavior unverified.",
+                    field.name, field.binding, field.reason
+                );
+                Hover { line, start, end: column, description }
+            })
+            .collect()
+    }
+
+    fn hover(documents: &BTreeMap<String, Document>, id: &Value, params: &Value) -> Value {
+        let position = &params["position"];
+        let coordinate = |key: &str| {
+            position[key]
+                .as_u64()
+                .filter(|n| *n <= i32::MAX as u64)
+                .map(|n| n as usize)
+        };
+        let (Some(uri), Some(line), Some(character)) = (
+            params["textDocument"]["uri"].as_str(),
+            coordinate("line"),
+            coordinate("character"),
+        ) else {
+            return error(
+                id,
+                -32602,
+                "Expected a document URI and a nonnegative UTF-16 position",
+            );
+        };
+        let result = documents.get(uri).and_then(|doc| {
+            let i = doc.fields.partition_point(|f| (f.line, f.end) <= (line, character));
+            let field = doc.fields.get(i)?;
+            if field.line != line || character < field.start {
+                return None;
+            }
+            Some(json!({
+                "contents":{"kind":"plaintext", "value":field.description},
+                "range":{"start":{"line":line,"character":field.start},"end":{"line":line,"character":field.end}}
+            }))
+        });
+        json!({"jsonrpc":"2.0","id":id,"result":result})
+    }
+
+    // Full synchronization replaces all derived state at once. Keep only
+    // source-safe display facts for the latest version of each open document.
+    fn update(
+        documents: &mut BTreeMap<String, Document>,
+        method: &str,
+        params: &Value,
+    ) -> Option<Value> {
         let doc = &params["textDocument"];
         let uri = doc["uri"].as_str()?;
         let publish = |params| {
@@ -114,16 +195,19 @@ mod protocol {
             )
         };
         if method == "textDocument/didClose" {
-            versions.remove(uri)?;
+            documents.remove(uri)?;
             return publish(json!({"uri":uri,"diagnostics":[]}));
         }
         let version = doc["version"].as_i64()?;
-        if versions.get(uri).is_some_and(|last| *last >= version) {
+        if documents
+            .get(uri)
+            .is_some_and(|last| last.version >= version)
+        {
             return None;
         }
         let text = match method {
             "textDocument/didOpen" if doc["languageId"] == "python" => doc["text"].as_str()?,
-            "textDocument/didChange" if versions.contains_key(uri) => {
+            "textDocument/didChange" if documents.contains_key(uri) => {
                 let last = params["contentChanges"].as_array()?.last()?;
                 if last.get("range").is_some() {
                     return None;
@@ -132,12 +216,20 @@ mod protocol {
             }
             _ => return None,
         };
-        versions.insert(uri.into(), version);
-        publish(json!({"uri":uri,"version":version,"diagnostics":diagnostics(uri,text)}))
+        let analysis = analyze_editor(text);
+        let findings = diagnostics(uri, &analysis.text, analysis.diagnostics);
+        documents.insert(
+            uri.into(),
+            Document {
+                version,
+                fields: fields(&analysis.text, analysis.fields),
+            },
+        );
+        publish(json!({"uri":uri,"version":version,"diagnostics":findings}))
     }
 
     fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<u8> {
-        let mut versions = BTreeMap::new();
+        let mut documents = BTreeMap::new();
         let mut initialized = false;
         let mut shutdown = false;
         while let Some(frame) = receive(&mut input)? {
@@ -155,7 +247,7 @@ mod protocol {
             }
             if msg.get("id").is_none() {
                 if initialized && !shutdown {
-                    if let Some(reply) = update(&mut versions, method, &msg["params"]) {
+                    if let Some(reply) = update(&mut documents, method, &msg["params"]) {
                         send(&mut output, reply)?;
                     }
                 }
@@ -165,11 +257,12 @@ mod protocol {
                 "initialize" if !initialized => {
                     initialized = true;
                     json!({"jsonrpc":"2.0","id":id,"result":{"capabilities":{
-                        "positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":1}
+                        "positionEncoding":"utf-16","hoverProvider":true,"textDocumentSync":{"openClose":true,"change":1}
                     }}})
                 }
                 _ if !initialized => error(id, -32002, "Server not initialized"),
                 _ if shutdown || method == "initialize" => error(id, -32600, "Invalid request"),
+                "textDocument/hover" => hover(&documents, id, &msg["params"]),
                 "shutdown" => {
                     shutdown = true;
                     json!({"jsonrpc":"2.0","id":id,"result":null})
@@ -187,7 +280,7 @@ mod protocol {
                 serve(io::stdin().lock(), io::stdout().lock()).map_err(|e| e.to_string())
             }
             (Some("-h" | "--help"), None) => {
-                println!("Usage: hug lsp\nExperimental source diagnostics over stdin/stdout. Use full Python documents.");
+                println!("Usage: hug lsp\nExperimental source diagnostics and parameter hover over stdin/stdout. Use full Python documents.");
                 Ok(0)
             }
             _ => Err("Usage: hug lsp".into()),

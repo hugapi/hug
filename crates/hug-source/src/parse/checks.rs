@@ -1,12 +1,12 @@
 //! Source-only diagnostics for a single module. No import resolution or evaluation.
-use super::{exports, source};
+use super::{exports, hover, source};
 use ruff_python_ast::{
     visitor::{self, Visitor},
     Expr, ExprCall, Stmt, StmtFunctionDef,
 };
 use ruff_text_size::{Ranged, TextRange};
 use serde::Serialize;
-use std::{collections::BTreeMap, path::Path};
+use std::{borrow::Cow, collections::BTreeMap, path::Path};
 
 /// One-based Unicode scalar positions, exclusive end, on decoded Python text.
 #[derive(Debug, Serialize)]
@@ -276,14 +276,43 @@ pub fn check(path: &Path) -> Result<Vec<Diagnostic>, String> {
 /// Check a decoded Python document. The path is a diagnostic label only.
 /// This entry point never reads a file or evaluates project code.
 pub fn check_text(path: &Path, text: &str) -> Vec<Diagnostic> {
+    analyze(path, &normalize(text), None)
+}
+
+/// Locations refer to this normalized text. The editor can convert byte
+/// offsets to its own encoding without another parse or a copy of LF input.
+pub struct EditorAnalysis<'a> {
+    pub text: Cow<'a, str>,
+    pub diagnostics: Vec<Diagnostic>,
+    pub fields: Vec<hover::FieldHover>,
+}
+
+/// Check the document and capture public field explanations from the same AST.
+pub fn analyze_editor(text: &str) -> EditorAnalysis<'_> {
+    let text = normalize(text);
+    let mut fields = Vec::new();
+    let diagnostics = analyze(Path::new("buffer.py"), &text, Some(&mut fields));
+    EditorAnalysis {
+        text,
+        diagnostics,
+        fields,
+    }
+}
+
+fn normalize(text: &str) -> Cow<'_, str> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let normalized;
-    let text = if text.contains('\r') {
-        normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-        &normalized
+    if text.contains('\r') {
+        Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
     } else {
-        text
-    };
+        Cow::Borrowed(text)
+    }
+}
+
+fn analyze(
+    path: &Path,
+    text: &str,
+    fields: Option<&mut Vec<hover::FieldHover>>,
+) -> Vec<Diagnostic> {
     let parsed = ruff_python_parser::parse_module(text);
     let mut checks = Checks {
         path,
@@ -310,7 +339,8 @@ pub fn check_text(path: &Path, text: &str) -> Vec<Diagnostic> {
         }
     };
     let body = &module.syntax().body;
-    if let Err(issue) = super::script::read(text, module.tokens()) {
+    let script = super::script::read(text, module.tokens());
+    if let Err(issue) = &script {
         checks.report(
             "HUG-SCRIPT-001",
             "error",
@@ -320,7 +350,8 @@ pub fn check_text(path: &Path, text: &str) -> Vec<Diagnostic> {
             "Fix the inline script declaration before running this file.",
         );
     }
-    if let Err(error) = exports::read(body) {
+    let exports = exports::read(body);
+    if let Err(error) = &exports {
         let (code, severity) = if error.unresolved {
             ("HUG-EXPORT-002", "unresolved")
         } else {
@@ -331,9 +362,12 @@ pub fn check_text(path: &Path, text: &str) -> Vec<Diagnostic> {
             severity,
             error.range,
             None,
-            error.reason,
+            error.reason.as_str(),
             "List each declared export once in a literal __all__.",
         );
+    }
+    if let (Some(fields), Ok(exports), Ok(_)) = (fields, exports, script) {
+        *fields = hover::collect(body, &exports);
     }
     for stmt in body {
         if let Stmt::FunctionDef(function) = stmt {

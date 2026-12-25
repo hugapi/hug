@@ -5,7 +5,10 @@
 
 mod parse;
 mod source;
-pub use parse::{check, check_text, script_metadata, Diagnostic, ScriptMetadata, Span};
+pub use parse::{
+    analyze_editor, check, check_text, script_metadata, Diagnostic, EditorAnalysis, FieldHover,
+    ScriptMetadata, Span,
+};
 
 use serde::Serialize;
 use std::fs;
