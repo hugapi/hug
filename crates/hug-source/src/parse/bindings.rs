@@ -1,0 +1,72 @@
+//! Conservative single-binding evidence for source-only checks and type hints.
+use super::checks::member;
+use ruff_python_ast::{
+    visitor::source_order::{self, SourceOrderVisitor},
+    Alias, Expr, ExprContext, Identifier, Stmt,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+// Overcount on purpose. If another scope could supply the name, leave
+// the field unresolved instead of promising the wrong signature.
+#[derive(Default)]
+pub(super) struct Names<'a> {
+    pub(super) dynamic: bool,
+    bindings: BTreeMap<&'a str, usize>,
+    pub(super) targets: BTreeSet<&'a str>,
+}
+
+impl<'a> SourceOrderVisitor<'a> for Names<'a> {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        // `from send import send` binds only the second identifier.
+        if let Stmt::ImportFrom(import) = stmt {
+            for alias in &import.names {
+                self.visit_alias(alias);
+            }
+        } else {
+            source_order::walk_stmt(self, stmt);
+        }
+    }
+
+    fn visit_identifier(&mut self, id: &'a Identifier) {
+        *self.bindings.entry(id.as_str()).or_default() += 1;
+    }
+
+    fn visit_alias(&mut self, alias: &'a Alias) {
+        let name = alias.asname.as_ref().unwrap_or(&alias.name);
+        let first = name.split('.').next().unwrap_or_default();
+        *self.bindings.entry(first).or_default() += 1;
+    }
+
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        match expr {
+            Expr::Name(n) if n.ctx != ExprContext::Load => {
+                *self.bindings.entry(n.id.as_str()).or_default() += 1;
+            }
+            Expr::Call(c) if matches!(&*c.func, Expr::Name(n) if matches!(n.id.as_str(), "exec" | "globals" | "setattr" | "delattr")) => {
+                self.dynamic = true
+            }
+            Expr::Attribute(a) if a.ctx != ExprContext::Load => {
+                if let Expr::Name(n) = a.value.as_ref() {
+                    *self.bindings.entry(n.id.as_str()).or_default() += 1;
+                }
+            }
+            Expr::Call(call) if member(call) == Some("form") => {
+                if let Some(Expr::Name(name)) = call.arguments.find_argument_value("function", 0) {
+                    if call.arguments.find_keyword("clear_on_success").is_some()
+                        || call.arguments.find_keyword("focus_on_success").is_some()
+                    {
+                        self.targets.insert(name.id.as_str());
+                    }
+                }
+            }
+            _ => {}
+        }
+        source_order::walk_expr(self, expr);
+    }
+}
+
+impl Names<'_> {
+    pub(super) fn unique(&self, name: &str) -> bool {
+        !self.bindings.contains_key("*") && self.bindings.get(name) == Some(&1)
+    }
+}

@@ -163,6 +163,34 @@ class SyntheticPreview(unittest.TestCase):
         self.assertNotIn("private-canary", result.stderr + result.stdout)
         return result.stdout if success else result.stderr
 
+    def test_local_literal_alias_tracks_source_without_an_interpreter(self):
+        source = """from typing import Literal
+open("imported", "w").close()
+Tool = Literal["Bike pump", "Fruit picker", "Tile cutter"]
+def lend(tool: Tool, slip: int):
+    open("called", "w").close()
+"""
+        self.source.write_text(source)
+        with preview(self.root, *PREVIEW, "lend") as request:
+            for item in ("Tile cutter", "Paint roller"):
+                self.source.write_text(source.replace("Tile cutter", item))
+                fields = json.loads(self.cli("inspect", "lend", "--json"))["fields"]
+                self.assertEqual(fields[0]["control"], "select")
+                self.assertEqual(
+                    fields[0]["choices"], ["Bike pump", "Fruit picker", item]
+                )
+                self.assertEqual(fields[1]["control"], "number")
+                status, page = request()
+                self.assertEqual(status, 200)
+                self.assertIn("<select", page)
+                self.assertNotIn("<form", page)
+                for option in fields[0]["choices"]:
+                    self.assertIn(f">{option}</option>", page)
+            self.source.write_text(source + "if flag: Tool = other\n")
+            status, page = request()
+            self.assertEqual(status, 400)
+            self.assertNotIn("Bike pump", page)
+
     def test_read_only_example_with_no_python_or_submit_path(self):
         before = self.snapshot()
         with preview(self.root, *PREVIEW, TARGET) as request:
