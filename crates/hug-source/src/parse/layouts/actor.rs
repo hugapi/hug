@@ -37,6 +37,24 @@ fn generator(function: &StmtFunctionDef) -> bool {
 pub struct ActorPageLayout {
     pub layout: PageLayout,
     pub actor: ActorReference,
+    /// One entry per form or table placement in layout order.
+    pub controls: Vec<ActorControl>,
+}
+
+/// How a control's current declaration receives identity. This is independent
+/// of whether its implementation checks permissions or filters records.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ActorControl {
+    /// Zero-based child indices from the root. A root control has an empty path.
+    pub node: Vec<usize>,
+    pub kind: String,
+    pub binding: Option<String>,
+    pub target: String,
+    /// Workspace-relative source containing the target definition.
+    pub path: String,
+    /// The identifier after def in that source.
+    pub definition: ByteSpan,
+    pub receives_actor: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -101,9 +119,15 @@ fn inspect(
 pub(super) struct Catalog {
     existing: Option<String>,
     pub(super) pages: Vec<ActorPageLayout>,
-    readers: BTreeSet<String>,
-    providers: BTreeMap<String, (String, ByteSpan)>,
-    actions: BTreeSet<String>,
+    functions: BTreeMap<String, Callable>,
+}
+
+struct Callable {
+    path: String,
+    definition: ByteSpan,
+    provider: bool,
+    reader: bool,
+    receives_actor: bool,
 }
 
 impl Catalog {
@@ -118,10 +142,6 @@ impl Catalog {
             return;
         }
         let name = function.name.as_str();
-        if provider_shape(function, self.existing.is_some()) {
-            self.providers
-                .insert(name.into(), (path.into(), span(&function.name)));
-        }
         let mut seen = BTreeSet::new();
         for p in params.iter() {
             let id = p.name().as_str();
@@ -142,35 +162,62 @@ impl Catalog {
         // Match reader signature.bind(**inputs) in _pages.py. Hug supplies
         // cursor and limit only as a pair. Other public inputs need defaults.
         let paged = params.includes("cursor") && params.includes("limit");
-        if params.iter().all(|p| {
+        let reader = params.iter().all(|p| {
             let id = p.name().as_str();
             if paged && matches!(id, "cursor" | "limit") {
                 !params.posonlyargs.iter().any(|p| p.name().as_str() == id)
             } else {
                 id == "_actor" || p.default().is_some()
             }
-        }) {
-            self.readers.insert(name.into());
-        }
-        self.actions.insert(name.into());
+        });
+        self.functions.insert(
+            name.into(),
+            Callable {
+                path: path.into(),
+                definition: span(&function.name),
+                provider: provider_shape(function, self.existing.is_some()),
+                reader,
+                receives_actor: params.includes("_actor"),
+            },
+        );
     }
 
-    fn resolved(&self, node: &LayoutNode, actor: &str) -> bool {
+    // Traverse placements, not assignments or function names. A repeated
+    // action can appear on opposite sides of a table with different keys.
+    fn controls(
+        &self,
+        node: &LayoutNode,
+        actor: &str,
+        indices: &mut Vec<usize>,
+        out: &mut Vec<ActorControl>,
+    ) -> Option<()> {
         match node.kind.as_str() {
-            "opaque" => false,
-            "table" => node
-                .target
-                .as_deref()
-                .is_some_and(|t| t != actor && self.readers.contains(t)),
-            "form" => node
-                .target
-                .as_deref()
-                .is_some_and(|t| t != actor && self.actions.contains(t)),
-            _ => node
-                .children
-                .iter()
-                .all(|child| self.resolved(child, actor)),
+            "opaque" => return None,
+            "table" | "form" => {
+                let target = node.target.as_ref()?;
+                let function = self.functions.get(target)?;
+                if target == actor || (node.kind == "table" && !function.reader) {
+                    return None;
+                }
+                out.push(ActorControl {
+                    node: indices.clone(),
+                    kind: node.kind.clone(),
+                    binding: node.binding.clone(),
+                    target: target.clone(),
+                    path: function.path.clone(),
+                    definition: function.definition,
+                    receives_actor: function.receives_actor,
+                });
+            }
+            _ => {
+                for (index, child) in node.children.iter().enumerate() {
+                    indices.push(index);
+                    self.controls(child, actor, indices, out)?;
+                    indices.pop();
+                }
+            }
         }
+        Some(())
     }
 
     pub(super) fn guarded(
@@ -213,7 +260,7 @@ impl Catalog {
         if literal(pair.key.as_ref()?)? != "_actor" || !scope.names.unique(name) {
             return None;
         }
-        let (path, definition) = self.providers.get(name)?;
+        let declaration = self.functions.get(name).filter(|f| f.provider)?;
         // The decorator evaluates as soon as Python reaches the declaration.
         if !body
             .iter()
@@ -230,16 +277,16 @@ impl Catalog {
             return None;
         }
         layout.root = scope.layout(function)?;
-        if !self.resolved(&layout.root, name) {
-            return None;
-        }
+        let mut controls = Vec::new();
+        self.controls(&layout.root, name, &mut Vec::new(), &mut controls)?;
         Some(ActorPageLayout {
             layout,
+            controls,
             actor: ActorReference {
                 name: name.into(),
-                path: path.clone(),
+                path: declaration.path.clone(),
                 reference: span(provider),
-                definition: *definition,
+                definition: declaration.definition,
             },
         })
     }

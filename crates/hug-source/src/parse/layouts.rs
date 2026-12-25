@@ -15,7 +15,9 @@ use std::{
 
 mod actor;
 mod origin;
-pub use actor::{actor_provider, pages_with_actor_in_workspace, ActorPageLayout, ActorReference};
+pub use actor::{
+    actor_provider, pages_with_actor_in_workspace, ActorControl, ActorPageLayout, ActorReference,
+};
 pub use origin::ambiguous_module;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
