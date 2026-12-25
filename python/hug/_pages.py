@@ -66,6 +66,17 @@ def _table_filters(signature, names):
         yield name, choices, param.default
 
 
+def _read_bound(read, identifiers, cursor, limit, filters):
+    # A lookup exception can include a private key. Keep it out of development
+    # tracebacks even on a fixed route without any path parameters.
+    try:
+        return read(cursor, limit, filters, **identifiers)
+    except PermissionError:
+        raise
+    except Exception:  # noqa: BLE001 - suppress resource data from application exceptions
+        raise RuntimeError("Bound reader failed") from None
+
+
 def _read_columns(read, declared, columns, cursor, limit, filters):
     # A reader can deny access. Check columns only after its own authorization
     # and public projection, without probing the reader a second time.
@@ -92,10 +103,29 @@ def describe(factory, await_result, handler):
 
     from . import _native
 
-    def action(function, protected):
+    def unbound(signature, names):
+        if not names:
+            return signature
+        for name in names:
+            p = signature.parameters.get(name)
+            if (
+                not name.startswith("_")
+                or name == "_actor"
+                or p is None
+                or p.kind != p.KEYWORD_ONLY
+                or p.default is not p.empty
+            ):
+                raise ValueError(
+                    "Bound identifiers must be required private keyword-only parameters."
+                )
+        return signature.replace(
+            parameters=[p for p in signature.parameters.values() if p.name not in names]
+        )
+
+    def action(function, protected, resources):
         if type(function) is not FunctionType or "<locals>" in function.__qualname__:
             raise ValueError("Use a module-level Python function for a form action")
-        signature = resolved_signature(function)
+        signature = unbound(resolved_signature(function), resources)
         inject = protected and "_actor" in signature.parameters
         if inject:
             if signature.parameters["_actor"].kind not in (
@@ -123,11 +153,11 @@ def describe(factory, await_result, handler):
             field[0] for field in fields
         )
 
-    def reader(function, names):
+    def reader(function, names, resources):
         inspect_reader = (
             cached_signature if stable_function(function) else resolved_signature
         )
-        signature = inspect_reader(function)
+        signature = unbound(inspect_reader(function), resources)
         filters = tuple(_table_filters(signature, names)) if names else ()
         allowed = {name: choices for name, choices, _ in filters}
         actor = signature.parameters.get("_actor")
@@ -206,11 +236,14 @@ def describe(factory, await_result, handler):
             if kind in ("row", "column"):
                 return (kind, [adapt(child) for child in node[1]])
             _, key, component = node
+            # Cache signatures by parameter names only. Resource values belong
+            # to the current placement and must never enter the plan cache.
+            resources = tuple(name for name, _ in component._bound)
             if kind == "form":
                 prepare = (
                     cached_action if stable_function(component.function) else action
                 )
-                plan, names = prepare(component.function, "_actor" in kwargs)
+                plan, names = prepare(component.function, "_actor" in kwargs, resources)
                 for name in (*component.clear_on_success, component.focus_on_success):
                     if name is not None and name not in names:
                         raise ValueError(
@@ -226,16 +259,19 @@ def describe(factory, await_result, handler):
                     component.focus_on_success,
                     component.function,
                     component.destructive,
+                    dict(component._bound),
                 )
             prepare = cached_reader if stable_function(component.reader) else reader
             read, declared, scoped, filters = prepare(
-                component.reader, component.filters
+                component.reader, component.filters, resources
             )
             if scoped:
                 if "_actor" not in kwargs:
                     raise PermissionError
                 # Only the request's component tree may retain the account.
                 read = partial(read, _actor=kwargs["_actor"])
+            if resources:
+                read = partial(_read_bound, read, dict(component._bound))
             if component.columns:
                 read = partial(_read_columns, read, declared, component.columns)
             return (

@@ -559,7 +559,7 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "19")?;
+    module.add("PROTOCOL", "20")?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;
     module.add_function(wrap_pyfunction!(profiler, module)?)?;
     module.add_function(wrap_pyfunction!(prepare_dev, module)?)?;

@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from functools import lru_cache
+from functools import lru_cache, partial
 from types import FunctionType
 from typing import Generic, TypeVar
 
@@ -82,6 +82,9 @@ class _Success:
     __slots__ = ()
 
 
+_Bound = tuple[tuple[str, int | str], ...]
+
+
 @dataclass(frozen=True, slots=True)
 class Form:
     function: Callable[..., object]
@@ -90,6 +93,7 @@ class Form:
     clear_on_success: tuple[str, ...]
     focus_on_success: str | None
     destructive: bool = False
+    _bound: _Bound = field(default=(), repr=False)
     success: _Success = field(default_factory=_Success, init=False, repr=False)
 
 
@@ -103,6 +107,7 @@ class Table:
     invalidate_on: _Success | None
     refresh_every: int | None
     filters: tuple[str, ...] = ()
+    _bound: _Bound = field(default=(), repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +168,45 @@ def stable_function(function):
     )
 
 
+def _resource(function):
+    """Copy server-supplied identifiers before inspecting the original callable."""
+    if not isinstance(function, partial):
+        return function, ()
+    if (
+        type(function) is not partial
+        or function.args
+        or not stable_function(function.func)
+    ):
+        raise ValueError(
+            "Use a module-level function and private keywords in partial()."
+        )
+    supplied = tuple(function.keywords.items())
+    if not supplied or len(supplied) > 16:
+        raise ValueError("Bind one to sixteen private identifiers in partial().")
+    for name, value in supplied:
+        if (
+            type(name) is not str
+            or not name.isidentifier()
+            or not name.startswith("_")
+            or name.startswith(("__", "_hug"))
+            or name == "_actor"
+        ):
+            raise ValueError("Bind only private identifiers. The page supplies _actor.")
+        if not (
+            (type(value) is int and -(2**63) <= value < 2**63)
+            or (
+                type(value) is str
+                and value
+                and len(value.encode()) <= 1024
+                and value.isprintable()
+            )
+        ):
+            raise ValueError(
+                "Use a signed 64-bit integer or a short printable string as an identifier."
+            )
+    return function.func, tuple(sorted(supplied))
+
+
 def _names_for_form(function):
     return tuple(
         name for name in shape(function).parameters if not name.startswith("_")
@@ -193,7 +237,13 @@ def form(
     focus_on_success="text" returns focus to it. Use the parameter names.
     For a destructive action, supply a clear button label. The warning
     style does not ask for confirmation.
+
+    For a server-selected record use a module-level function with a
+    required private keyword-only parameter, for example
+    hug.form(partial(rename, _book_id=book_id)). Authorize in the writer.
+
     """
+    function, bound = _resource(function)
     if not callable(function):
         raise TypeError("Pass a callable to form")
     if button is not None and (not isinstance(button, str) or not button.strip()):
@@ -228,7 +278,7 @@ def form(
                     raise ValueError(
                         f"Unknown {option} field {name!r}. Public parameters: {public or 'none'}"
                     )
-    return Form(function, key, button, clear, focus_on_success, destructive)
+    return Form(function, key, button, clear, focus_on_success, destructive, bound)
 
 
 def table(
@@ -250,7 +300,9 @@ def table(
     Use filters=["category"] to offer a public reader argument such as
     def books(*, category: Literal["all", "fiction"] = "all"). Filter
     choices and defaults are visible. Keep permissions in the reader.
+    Bind a record with partial(history, _book_id=book_id) as for a form.
     """
+    reader, bound = _resource(reader)
     if not callable(reader):
         raise TypeError("Pass a callable to table")
     selected = None if columns is None else _names(columns, "columns")
@@ -279,6 +331,7 @@ def table(
         invalidate_on,
         refresh_every,
         names,
+        bound,
     )
 
 

@@ -106,3 +106,57 @@ the proposal and review the source. A computed provider mapping leaves
 `provider_declared` unknown even when the path is clear. A nonempty
 provider mapping might supply a database connection. Review
 [permissions](providers.md) independently for every read and write.
+
+## Edit the book you opened
+
+An editable field called `book_id` would let a visitor select a different
+book from the one shown. Bind the identifier in Python instead. In this
+example the application supplies `identify`, `require_editor` and `catalog`.
+
+```python
+from functools import partial
+
+import hug
+
+
+def rename(title: str, *, _book_id, _actor):
+    catalog.rename_if_allowed(_actor, _book_id, title)
+
+
+def history(*, _book_id, _actor):
+    return catalog.edits_visible_to(_actor, _book_id)
+
+
+@hug.page("/books/{book_id}", provide={"_actor": identify})
+def edit(book_id: int, *, _actor):
+    require_editor(_actor, book_id)
+    editor = hug.form(partial(rename, _book_id=book_id), button="Save title")
+    return hug.column(
+        hug.heading(f"Book {book_id}"),
+        editor,
+        hug.table(
+            partial(history, _book_id=book_id),
+            columns=["title"],
+            refresh_on=editor.success,
+        ),
+    )
+```
+
+The form sends only the new title and framework metadata. Both callbacks
+receive the current actor and the identifier selected by the page.
+The action must authorize that actor for the resource at commit time.
+Each reader checks access separately. Neither a private name nor the
+URL grants permission.
+
+Use `functools.partial` with a module-level function. Bind one to sixteen
+required private keyword-only identifiers. Each value must be an integer
+in the signed 64-bit range or a nonempty printable string of at most
+1,024 UTF-8 bytes. Keep credentials out of identifiers. Do not bind
+`_actor`, framework names, public fields or positional arguments.
+
+Hug copies the identifiers when building the form or table. A changed
+identifier invalidates a previous submission even if the URL and key stay
+the same. The worker also discards old feedback when the target changes.
+Use a stable identifier here. If two editors can change the same record,
+check a revision in the application's transaction. A valid form token
+does not prevent a second editor from overwriting an earlier change.

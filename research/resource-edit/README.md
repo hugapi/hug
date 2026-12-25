@@ -1,8 +1,9 @@
 # Can a form edit the book in its URL?
 
-Yes for the fixed catalog in [books.py](books.py). It needs a separate
-module-level action for each book. There is no automatic path binding
-from a page to its writer in the wheel tested here.
+Yes. The fixed catalog in [books.py](books.py) uses a separate action
+for each book. The [protocol 20 prototype](#one-writer-for-many-books)
+lets the author supply the book ID explicitly to one shared writer.
+Both versions leave the choice of record visible in Python.
 
 Ada can edit both books. Lin can edit only book 7. The page checks access
 before reading a title. Each action accepts only a title and the verified
@@ -50,7 +51,7 @@ server with Ctrl+C.
 | Change identity on a valid book 7 submission | 409 |
 | Submit a blank title as Lin, then correct it | 400 with field guidance, then 303 and only book 7 changes |
 
-## Where it stops working
+## Fixed catalog and protocol 19 limits
 
 On 2026-12-25 the three installed tests passed on Linux x86-64 CPython
 3.12 with Hug 3.0.0a2, protocol 19, wheel SHA-256
@@ -73,7 +74,44 @@ Separate disposable probes on that wheel showed why the wrappers matter.
   draft won. The lock serializes writes. Detecting a stale revision
   requires an expected version checked atomically with the write.
 
-For a catalog that grows at runtime, the missing feature is a reviewable
-way to supply a writer argument from the current page's validated path.
-That value should stay outside editable form fields. The writer still
-owns permissions, revision checks and persistence.
+## One writer for many books
+
+With protocol 20, keep the policy and update function in `books.py`.
+Replace the two wrappers, action dictionary and page with the following.
+
+```python
+from functools import partial
+
+
+def save(title: str, *, _book_id, _actor):
+    return rename(_book_id, title, _actor=_actor)
+
+
+@hug.page("/books/{book_id}", provide={"_actor": identify})
+def edit(book_id: int, *, _actor):
+    with lock:
+        require_editor(book_id, _actor)
+        current = titles[book_id]
+    return hug.column(
+        hug.heading(f"Book {book_id}"),
+        hug.text(f"Current title: {current}"),
+        hug.form(partial(save, _book_id=book_id), button="Save title"),
+    )
+```
+
+The bound ID is a private required keyword-only parameter. It does not
+become an editable field. The page provider supplies the actor. The
+[installed partial tests](../../tests/test_resource_partial.py) run the
+same permission and tab checks with one underlying action. They also
+change the selected target at a fixed URL and verify that a stale form
+cannot dispatch and that its previous result stays private.
+
+Use stable identifiers here. An exploratory test bound an integer revision,
+then increased it on save. The next stale POST received 409. The redirect
+showed the updated title without the success receipt because the changed
+revision counted as a different action target. Treat revision checks and
+confirmation of successful writes as separate design work.
+
+Run `python -IB -m unittest discover -s tests -p test_resource_partial.py -v`.
+The development wheel for this trial had SHA-256
+`337bbe264328ed8febd2489d9ee8a3983e3fd12c76ebcfc9cfc45bc2735ac723`.

@@ -67,12 +67,15 @@ struct Feedback {
 // rendering and dispatch. Require the user to see that change first.
 struct Target {
     callback: Py<PyAny>,
+    identifiers: Inputs,
     destructive_label: Option<String>,
 }
 
 impl Target {
     fn is(&self, other: &Self) -> bool {
-        self.callback.is(&other.callback) && self.destructive_label == other.destructive_label
+        self.callback.is(&other.callback)
+            && self.identifiers == other.identifiers
+            && self.destructive_label == other.destructive_label
     }
 }
 
@@ -84,6 +87,19 @@ struct Form {
     clear: Vec<String>,
     focus: Option<String>,
 }
+impl Form {
+    fn invoke(
+        &self,
+        py: Python<'_>,
+        mut inputs: Inputs,
+        actor: Option<&str>,
+    ) -> PyResult<crate::Outcome> {
+        // Merge only after the public form plan has rejected unknown keys.
+        inputs.extend(self.target.identifiers.clone());
+        self.app.call(py, inputs, actor)
+    }
+}
+
 struct Table {
     key: String,
     reader: Py<PyAny>,
@@ -133,6 +149,12 @@ impl Node {
                 Node::Form(Form {
                     target: Target {
                         callback: node.get_item(6)?.unbind(),
+                        identifiers: node
+                            .get_item(8)?
+                            .cast::<pyo3::types::PyDict>()?
+                            .iter()
+                            .map(|(name, value)| Ok((name.extract()?, crate::scalar(&value)?)))
+                            .collect::<PyResult<_>>()?,
                         destructive_label,
                     },
                     key: value.extract()?,
@@ -226,6 +248,7 @@ impl Node {
                     f.key.clone(),
                     Target {
                         callback: f.target.callback.clone_ref(py),
+                        identifiers: f.target.identifiers.clone(),
                         destructive_label: f.target.destructive_label.clone(),
                     },
                 );
@@ -465,9 +488,13 @@ impl Request {
                         data.codes = errors.iter().map(|e| (e.field.clone(), e.code)).collect();
                         data.errors = errors.into_iter().map(|e| (e.field, e.message)).collect();
                     }
-                    Ok(bound) => match form.app.call(py, bound, actor.as_deref()) {
+                    Ok(bound) => match form.invoke(py, bound, actor.as_deref()) {
                         Err(e) => {
-                            status = super::application_error(py, e, site.quiet_errors());
+                            status = super::application_error(
+                                py,
+                                e,
+                                site.quiet_errors() || !form.target.identifiers.is_empty(),
+                            );
                             if status == StatusCode::FORBIDDEN {
                                 return Err(status);
                             }
