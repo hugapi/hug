@@ -35,10 +35,10 @@ RUFF = {
 }
 
 
-def graph():
+def graph(*, root=ROOT, products=PRODUCTS):
     """Resolve products separately to avoid unifying CLI and extension features."""
     selected = {}
-    for product in PRODUCTS:
+    for product in products:
         for target in TARGETS:
             result = subprocess.run(
                 [
@@ -59,7 +59,7 @@ def graph():
                     "--format",
                     "{p}",
                 ],
-                cwd=ROOT,
+                cwd=root,
                 text=True,
                 capture_output=True,
                 check=False,
@@ -82,7 +82,7 @@ def graph():
     return selected
 
 
-def packages(lock, selected):
+def packages(lock, selected, *, products=PRODUCTS):
     found = {}
     for package in lock["package"]:
         name = package["name"]
@@ -91,9 +91,8 @@ def packages(lock, selected):
             continue
         if key in found:
             raise ValueError(f"Ambiguous package {key}")
-        if (
-            "source" not in package
-            and (ROOT / "crates" / name / "Cargo.toml").is_file()
+        if "source" not in package and (
+            name in products or (ROOT / "crates" / name / "Cargo.toml").is_file()
         ):
             found[key] = None
         elif package.get("source") == REGISTRY and package.get("checksum"):
@@ -177,13 +176,26 @@ def texts(data, name, version):
     return package.get("license") or f"See {declared}", notices
 
 
-def generate(lock, selected, cache):
-    checksums = packages(lock, selected)
+def generate(
+    lock,
+    selected,
+    cache,
+    *,
+    products=PRODUCTS,
+    title="Hug native dependency notices",
+    description="Normal Cargo dependencies of the CLI and Python extension across the listed targets.",
+):
+    products = tuple(products)
+    if any(
+        product not in products for uses in selected.values() for product, _ in uses
+    ):
+        raise ValueError("Dependency graph contains an unexpected product")
+    checksums = packages(lock, selected, products=products)
     lines = [
-        "Hug native dependency notices",
-        "=============================",
+        title,
+        "=" * len(title),
         "",
-        "Normal Cargo dependencies of the CLI and Python extension across the listed targets.",
+        description,
         "Entries describe build inputs. Individual wheels may use only a subset.",
         "License expressions are reproduced from the crate manifests.",
         "Identical notice texts appear once and are referenced by number.",
@@ -202,7 +214,7 @@ def generate(lock, selected, cache):
                 f"  SHA-256: {checksum}",
             ]
         )
-        for product in PRODUCTS:
+        for product in products:
             targets = sorted(t for p, t in selected[name, version] if p == product)
             if targets:
                 lines.append(f"  {product}: {', '.join(targets)}")
