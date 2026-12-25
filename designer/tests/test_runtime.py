@@ -576,7 +576,9 @@ class Designer(Project):
         self.save()
         if RUNTIME != sys.executable:
             missing = self.hug("design", NAME, "--no-open", python=RUNTIME, status=2)
-            self.assertIn("hug studio is optional. Install hug[studio]", missing)
+            self.assertIn("hug studio is optional.", missing)
+            self.assertIn("hug[native,studio]", missing)
+            self.assertIn("hug[studio] for --web", missing)
             self.assertIn("hug_studio", missing)
         self.assertEqual(
             self.inspect()["presentation"]["button"],
