@@ -1,4 +1,4 @@
-"""Rehearse protocol 14 to 16 and back with two trusted, private wheel pairs."""
+"""Rehearse an upgrade and rollback with two trusted, private wheel pairs."""
 
 import argparse
 import hashlib
@@ -32,7 +32,7 @@ from test_table_runtime import FILTER, SHELVES
 SHIPPING = (ROOT / "examples/shipping/file.py").read_bytes()
 FIRST = EDIT
 SECOND = EDIT | {"button": "Estimate fee"}
-TITLE = {14: "GuiBuilder", 16: "hug designer"}
+PROTOCOLS = {"14-16": (14, 16), "19-20": (19, 20)}
 SHELF = SHELVES.replace(b', filters=["category"]', b"")
 FILTERED = SHELF.replace(
     b'columns=["title"]', b'columns=["title"], filters=["category"]', 1
@@ -86,10 +86,10 @@ def install(venv, wheels, protocol):
         raise ValueError(f"Expected worker protocol {protocol}.")
 
 
-def command(venv, root, *args, worker=None, status=0):
+def command(venv, root, *args, worker=None, status=0, program="hug"):
     python, env, _ = venv
     with subprocess.Popen(
-        [python.with_name("hug" + SUFFIX), *args],
+        [python.with_name(program + SUFFIX), *args],
         cwd=root,
         env=dict(env, HUG_PYTHON=str(worker or python)),
         stdin=subprocess.DEVNULL,
@@ -104,7 +104,7 @@ def command(venv, root, *args, worker=None, status=0):
                 _stop_server(child)
         if child.returncode != status or (status and out):
             raise ValueError(
-                f"Unexpected hug {args[0]} result, exit {child.returncode}."
+                f"Unexpected {program} {args[0]} result, exit {child.returncode}."
             )
         return err if status else out
 
@@ -169,9 +169,10 @@ def runtime(venv, root, design, expected):
 
 
 def reopen(venv, root, protocol, design, heading, expected):
+    title = "GuiBuilder" if protocol == 14 else "hug designer"
     with designer(venv, root, NAME) as url:
         if (
-            f"<title>{TITLE[protocol]}</title>" not in request(url)[0]
+            f"<title>{title}</title>" not in request(url)[0]
             or api(url, "project")["version"] != 1
         ):
             raise ValueError("Unexpected editor name or project format.")
@@ -184,21 +185,20 @@ def reopen(venv, root, protocol, design, heading, expected):
     runtime(venv, root, design, expected)
 
 
-def crossed(root, older, newer, before, after, guarded):
+def crossed(root, older, newer, before, after, protocols, guarded):
     root.mkdir()
     (root / "file.py").write_bytes(TRIPWIRE)
-    if (
-        guarded
-        and command(newer, root, "--protocol").strip() != "3.0.0-alpha.2+protocol.16"
-    ):
-        raise ValueError("Missing the launcher protocol tag.")
+    prior, next_protocol = protocols
+    missing = "missing hug protocol"
 
-    def launch(venv, worker, status, detail):
+    def launch(venv, worker, status, *details):
         if guarded:
             message = command(
                 venv, root, "design", NAME, "--no-open", worker=worker, status=status
             )
-            if "reinstall" not in message.lower() or detail not in message:
+            if "reinstall" not in message.lower() or not all(
+                text in message for text in details
+            ):
                 raise ValueError("Missing launch mismatch guidance.")
         else:
             # Reproduce the historical failure using only an inert shell.
@@ -215,21 +215,50 @@ def crossed(root, older, newer, before, after, guarded):
         if files(root) != {"file.py": TRIPWIRE}:
             raise ValueError("The launch touched the project.")
 
-    # Two intact installations with HUG_PYTHON pointing at the opposite one.
-    for venv, other in ((older, newer), (newer, older)):
+    # Cross the Python interpreters first, keeping both installations intact.
+    mismatch = (f"protocol {prior}", f"protocol {next_protocol}", "HUG_PYTHON")
+    for venv, other, protocol in ((older, newer, prior), (newer, older, next_protocol)):
+        if guarded and protocol != 14:
+            tag = command(venv, root, "--protocol").strip()
+            if tag != f"3.0.0-alpha.2+protocol.{protocol}":
+                raise ValueError("Missing the launcher protocol tag.")
         message = command(venv, root, "run", NAME, "10", worker=other[0], status=1)
-        if not all(s in message for s in ("protocol 14", "protocol 16", "HUG_PYTHON")):
+        if not all(s in message for s in mismatch):
             raise ValueError("Missing protocol mismatch guidance.")
         if files(root) != {"file.py": TRIPWIRE}:
             raise ValueError("The mismatched worker touched the project.")
-    launch(older, newer[0], 1, "missing hug protocol")
-    launch(newer, older[0], 2, "protocol 14")
+        if prior != 14:
+            launch(venv, other[0], 2, *mismatch)
+            # Simulate an old launcher passing a valid project and CLI path
+            # directly to the installed editor without a compatibility tag.
+            message = command(
+                venv,
+                root,
+                "--project",
+                root,
+                "--hug",
+                venv[0].with_name("hug" + SUFFIX),
+                "--no-open",
+                program="hug-designer",
+                status=1,
+            )
+            if missing not in message or "Reinstall" not in message:
+                raise ValueError("The editor did not reject the missing handoff.")
+            if files(root) != {"file.py": TRIPWIRE}:
+                raise ValueError("The untagged launch touched the project.")
 
-    # The pre-release versions match, so both partial replacements pass pip check.
-    install(older, (after[0], before[1]), 16)
-    launch(older, older[0], 2, "lacks the protocol check")
-    install(older, (before[0], after[1]), 14)
-    launch(older, older[0], 1, "missing hug protocol")
+    if prior == 14:
+        launch(older, newer[0], 1, missing)
+        launch(newer, older[0], 2, "protocol 14")
+
+    # The package versions match, so both partial replacements pass pip check.
+    install(older, (after[0], before[1]), next_protocol)
+    if prior == 14:
+        launch(older, older[0], 2, "lacks the protocol check")
+    else:
+        launch(older, older[0], 1, missing)
+    install(older, (before[0], after[1]), prior)
+    launch(older, older[0], 1, missing)
 
 
 def filter_page(venv, root, protocol, *, add=False):
@@ -268,7 +297,8 @@ def filter_page(venv, root, protocol, *, add=False):
         raise ValueError("Unexpected changes to the filtered page.")
 
 
-def rehearse(before, after, interpreter, *, guarded=True):
+def rehearse(before, after, interpreter, *, protocols=(14, 16), guarded=True):
+    prior, next_protocol = protocols
     with tempfile.TemporaryDirectory(prefix="paired upgrade ") as folder:
         root = Path(folder).resolve(strict=True)
         older = environment(root / "older", interpreter)
@@ -282,22 +312,24 @@ def rehearse(before, after, interpreter, *, guarded=True):
         (library / "shelf.py").write_bytes(SHELF)
         python, env, pip = current
         with patch.dict(os.environ, env, clear=True):
-            install(older, before, 14)
-            install(current, before, 14)
+            install(older, before, prior)
+            install(current, before, prior)
             first = edit(current, project, {}, FIRST, "Dispatches")
-            reopen(current, project, 14, FIRST, "Dispatches", first)
-            install(current, after, 16)
-            crossed(root / "worker guard", older, current, before, after, guarded)
-            reopen(current, project, 16, FIRST, "Dispatches", first)
+            reopen(current, project, prior, FIRST, "Dispatches", first)
+            install(current, after, next_protocol)
+            crossed(
+                root / "worker guard", older, current, before, after, protocols, guarded
+            )
+            reopen(current, project, next_protocol, FIRST, "Dispatches", first)
             second = edit(current, project, FIRST, SECOND, "Notices")
-            reopen(current, project, 16, SECOND, "Notices", second)
-            filter_page(current, library, 16, add=True)
-            install(current, before, 14)
-            reopen(current, project, 14, SECOND, "Notices", second)
-            filter_page(current, library, 14)
-            install(current, after, 16)
-            reopen(current, project, 16, SECOND, "Notices", second)
-            filter_page(current, library, 16)
+            reopen(current, project, next_protocol, SECOND, "Notices", second)
+            filter_page(current, library, next_protocol, add=True)
+            install(current, before, prior)
+            reopen(current, project, prior, SECOND, "Notices", second)
+            filter_page(current, library, prior)
+            install(current, after, next_protocol)
+            reopen(current, project, next_protocol, SECOND, "Notices", second)
+            filter_page(current, library, next_protocol)
             pip("uninstall", "-y", "hug-designer")
             pip("check")
             message = command(current, project, "design", NAME, "--no-open", status=2)
@@ -307,7 +339,12 @@ def rehearse(before, after, interpreter, *, guarded=True):
             ):
                 raise ValueError("The editor was not removed cleanly.")
             runtime(current, project, SECOND, second)
-            if guarded:
+            if prior != 14:
+                print(
+                    "Paired upgrade, six launch refusals, fallback, recovery and removal passed.",
+                    flush=True,
+                )
+            elif guarded:
                 print(
                     "Paired upgrade, four launch refusals, fallback, recovery and removal passed.",
                     flush=True,
@@ -321,10 +358,14 @@ def rehearse(before, after, interpreter, *, guarded=True):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("before", type=Path, help="Trusted earlier wheel directory.")
+    parser.add_argument("after", type=Path, help="Trusted replacement wheel directory.")
     parser.add_argument(
-        "before", type=Path, help="Trusted protocol 14 wheel directory."
+        "--protocols",
+        choices=PROTOCOLS,
+        default="14-16",
+        help="Choose the earlier and replacement protocols (default 14-16).",
     )
-    parser.add_argument("after", type=Path, help="Trusted protocol 16 wheel directory.")
     parser.add_argument(
         "--python", action="append", help="Repeat for each trusted interpreter."
     )
@@ -334,11 +375,19 @@ if __name__ == "__main__":
         help="Also reproduce incompatible launches with an earlier, unguarded protocol 16 pair.",
     )
     args = parser.parse_args()
+    protocols = PROTOCOLS[args.protocols]
+    if args.compare and args.protocols != "14-16":
+        parser.error("--compare only applies to the 14-16 rehearsal.")
     before = pair(args.before.resolve(strict=True))
     after = pair(args.after.resolve(strict=True))
+    if any(
+        parse_wheel_filename(a.name)[:2] != parse_wheel_filename(b.name)[:2]
+        for a, b in zip(before, after, strict=True)
+    ):
+        parser.error("Choose matching package names and versions for this rehearsal.")
     historical = pair(args.compare.resolve(strict=True)) if args.compare else None
     for interpreter in args.python or [sys.executable]:
         subprocess.run([interpreter, "-I", "--version"], check=True, timeout=10)
         if historical:
             rehearse(before, historical, interpreter, guarded=False)
-        rehearse(before, after, interpreter)
+        rehearse(before, after, interpreter, protocols=protocols)
