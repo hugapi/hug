@@ -401,6 +401,7 @@ mod platform {
     }
 
     fn save_locked(before: &Snapshot, dir: &File, change: &Change<'_>) -> Result<(), String> {
+        crate::transaction::check_locked(dir)?;
         let mut bytes = [0; 16];
         getrandom::fill(&mut bytes).map_err(|_| WRITE)?;
         let tmp = format!(".guibuilder-{:032x}.tmp", u128::from_be_bytes(bytes));
@@ -507,6 +508,7 @@ mod platform {
         #[cfg(windows)]
         lock.custom_flags(0x0400_0000); // FILE_FLAG_DELETE_ON_CLOSE
         let _lock = lock.open(dir.join(".guibuilder.lock")).map_err(|_| BUSY)?;
+        crate::transaction::check_locked(&dir)?;
         let temp = tempfile::NamedTempFile::new_in(&dir).map_err(|_| WRITE)?;
         before.stage(temp.as_file(), change.reviewed)?;
         let destination = &change.path;

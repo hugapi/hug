@@ -462,6 +462,7 @@ name = "hug-source"
 version = "3.0.0-alpha.2"
 dependencies = [
  "encoding_rs",
+ "icu_properties",
  "pep440_rs",
  "pep508_rs",
  "ruff_python_ast",

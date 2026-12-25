@@ -135,6 +135,7 @@ pub enum Action {
 
 pub struct Project {
     root: PathBuf,
+    recursive: bool,
     targets: Mutex<Vec<Arc<Target>>>,
     history: Mutex<Option<creation::History>>,
     reversal: Mutex<Option<reversal::Reversal>>,
@@ -178,6 +179,7 @@ impl Project {
             .map(|s| Arc::new(Target::from(s)))
             .collect();
         Ok(Self {
+            recursive: true,
             root,
             targets: Mutex::new(targets),
             history: Mutex::default(),
@@ -203,6 +205,7 @@ impl Project {
             .map(|s| Arc::new(Target::from(s)))
             .collect();
         Ok(Self {
+            recursive: false,
             root,
             targets: Mutex::new(targets),
             history: Mutex::default(),
@@ -221,6 +224,7 @@ impl Project {
             .to_owned();
         let symbol = find(path, name)?;
         Ok(Self {
+            recursive: false,
             root,
             targets: Mutex::new(vec![Arc::new(symbol.into())]),
             history: Mutex::default(),
@@ -253,7 +257,14 @@ impl Project {
                 "Another application operation is in progress. Try again shortly.".to_owned()
             })
         };
+        let require_clear = || {
+            if !crate::transaction::pending(&self.root, self.recursive)?.is_empty() {
+                return Err(crate::transaction::RECOVERY.to_owned());
+            }
+            Ok(())
+        };
         let grouped = || {
+            require_clear()?;
             let mut guard = control()?;
             if guard.status()?["running"] == true {
                 return Err(
@@ -274,11 +285,7 @@ impl Project {
                 trust,
             } => {
                 let mut runner = control()?;
-                if !crate::transaction::pending(&self.root)?.is_empty() {
-                    return Err(
-                        "Resolve interrupted saves before running this project.".to_string()
-                    );
-                }
+                require_clear()?;
                 return runner.start(target, &revision, &approval, trust);
             }
             Action::RunStatus => return control()?.status(),
@@ -380,7 +387,7 @@ impl Project {
                     })
                     .collect::<Vec<_>>();
                 return Ok(
-                    json!({"version":1, "targets":targets,"recovery":crate::transaction::pending(&self.root)?}),
+                    json!({"version":1, "targets":targets,"recovery":crate::transaction::pending(&self.root, self.recursive)?}),
                 );
             }
             Action::Layout {
@@ -416,6 +423,9 @@ impl Project {
                 mode,
                 digest,
             } => {
+                if matches!(mode, repair::Mode::Save) {
+                    require_clear()?;
+                }
                 return self.target(target)?.repair(&revision, &plan, mode, digest);
             }
             Action::Status { target } => {
@@ -455,13 +465,20 @@ impl Project {
                 revision,
                 overrides,
                 digest,
-            } => (target, revision, overrides, Some(digest)),
+            } => {
+                require_clear()?;
+                (target, revision, overrides, Some(digest))
+            }
         };
         let target = self.target(id)?;
         let change = target.change(&revision, overrides)?;
-        change
-            .finish(&target.name, &revision, digest)?
-            .map_or_else(|| target.open(), Ok)
+        match change.finish(&target.name, &revision, digest)? {
+            Some(review) => Ok(review),
+            None => {
+                let document = target.open()?;
+                self.present_target(target, document)
+            }
+        }
     }
 }
 

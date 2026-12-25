@@ -17,6 +17,7 @@ const STALE: &str =
 const UNSAFE: &str = "Use regular, unlinked project files and a writable project directory.";
 const WRITE: &str = "Cannot stage the reviewed changes. Check permissions and available space.";
 const BUSY: &str = "Another save may be in progress. Retry after it finishes.";
+pub const RECOVERY: &str = "Resolve interrupted saves before writing files or running the project. Back up the folder and follow the grouped save recovery instructions.";
 const MANIFEST: &str = "review.json";
 
 pub struct Change {
@@ -178,6 +179,7 @@ impl Transaction {
     ) -> Result<Self, String> {
         let dir = Directory::open(&self.root).map_err(|_| UNSAFE)?;
         let _lock = dir.lock().map_err(|_| BUSY)?;
+        dir.require_clear()?;
         if self.seal(&dir)? != self.digest {
             return Err(STALE.into());
         }
@@ -363,12 +365,46 @@ impl Slot {
     }
 }
 
-/// Return directory names only. Never read a recovery manifest as instructions.
-pub fn pending(root: &Path) -> Result<Vec<String>, String> {
-    let dir = Directory::open(root).map_err(|_| UNSAFE)?;
-    let mut names = dir.recovery_folders().map_err(|_| UNSAFE)?;
+/// A directory launch also sees nested projects, including folders where a
+/// crash left no source files. Match Hug discovery exclusions. Never open a
+/// manifest or accept a path from a recovery record.
+pub fn pending(root: &Path, recursive: bool) -> Result<Vec<String>, String> {
+    let mut names = Vec::new();
+    let mut paths = vec![PathBuf::new()];
+    while let Some(prefix) = paths.pop() {
+        let dir = Directory::open(&root.join(&prefix)).map_err(|_| UNSAFE)?;
+        let folders = dir.folders(recursive).map_err(|_| UNSAFE)?;
+        for name in folders {
+            let path = prefix.join(&name);
+            if name.to_str().is_some_and(recovery_name) {
+                names.push(path.to_string_lossy().into_owned());
+            } else {
+                paths.push(path);
+            }
+        }
+    }
     names.sort();
     Ok(names)
+}
+
+fn candidate(name: &std::ffi::OsStr, recursive: bool) -> bool {
+    name.to_str().is_some_and(recovery_name)
+        || (recursive
+            && !name.as_encoded_bytes().starts_with(b".")
+            && !matches!(
+                name.to_str(),
+                Some("__pycache__" | "node_modules" | "build" | "dist")
+            ))
+}
+
+impl Directory {
+    fn require_clear(&self) -> Result<(), String> {
+        if self.folders(false).map_err(|_| UNSAFE)?.is_empty() {
+            Ok(())
+        } else {
+            Err(RECOVERY.into())
+        }
+    }
 }
 
 fn recovery_name(name: &str) -> bool {
@@ -417,6 +453,7 @@ fn check(
     Ok(Some(tag))
 }
 
+pub(crate) use platform::check_locked;
 use platform::{identify, Directory};
 
 impl Directory {
@@ -464,6 +501,9 @@ mod platform {
     }
 
     pub(super) struct Directory(File);
+    pub(crate) fn check_locked(file: &File) -> Result<(), String> {
+        Directory(file.try_clone().map_err(|_| UNSAFE)?).require_clear()
+    }
 
     pub(super) fn identify(meta: &fs::Metadata, write: bool) -> Result<Identity, String> {
         if meta.nlink() != 1 || (write && meta.mode() & 0o6200 != 0o200) {
@@ -508,16 +548,34 @@ mod platform {
             Ok(Lock(lock))
         }
 
-        pub(super) fn recovery_folders(&self) -> io::Result<Vec<String>> {
+        pub(super) fn folders(&self, recursive: bool) -> io::Result<Vec<std::ffi::OsString>> {
+            use rustix::fs::{statat, FileType};
+            use std::os::unix::ffi::OsStrExt;
             let mut names = Vec::new();
             for entry in rustix::fs::Dir::read_from(&self.0)? {
                 let entry = entry?;
-                let Ok(name) = entry.file_name().to_str() else {
+                let name = std::ffi::OsStr::from_bytes(entry.file_name().to_bytes());
+                if !candidate(name, recursive) {
                     continue;
-                };
-                if recovery_name(name) && openat(&self.0, name, DIRECTORY, Mode::empty()).is_ok() {
-                    names.push(name.to_owned());
                 }
+                let kind = match entry.file_type() {
+                    FileType::Unknown => FileType::from_raw_mode(
+                        statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW)?.st_mode,
+                    ),
+                    kind => kind,
+                };
+                if kind != FileType::Directory {
+                    continue;
+                }
+                if !name.to_str().is_some_and(recovery_name) {
+                    let child = openat(&self.0, name, DIRECTORY, Mode::empty())?;
+                    match statat(&child, "pyvenv.cfg", AtFlags::SYMLINK_NOFOLLOW) {
+                        Ok(_) => continue,
+                        Err(rustix::io::Errno::NOENT) => (),
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+                names.push(name.to_owned());
             }
             Ok(names)
         }
@@ -603,6 +661,10 @@ mod platform {
 
     pub(super) struct Directory(PathBuf, #[cfg(windows)] File);
 
+    pub(crate) fn check_locked(path: &Path) -> Result<(), String> {
+        Directory::open(path).map_err(|_| UNSAFE)?.require_clear()
+    }
+
     fn regular(meta: &fs::Metadata) -> io::Result<()> {
         #[cfg(windows)]
         if meta.file_attributes() & 0x400 != 0 {
@@ -669,16 +731,24 @@ mod platform {
             options.open(self.0.join(".guibuilder.lock"))
         }
 
-        pub(super) fn recovery_folders(&self) -> io::Result<Vec<String>> {
+        pub(super) fn folders(&self, recursive: bool) -> io::Result<Vec<std::ffi::OsString>> {
             let mut names = Vec::new();
             for entry in fs::read_dir(&self.0)? {
                 let entry = entry?;
-                let Ok(name) = entry.file_name().into_string() else {
+                let name = entry.file_name();
+                if !candidate(&name, recursive) || !entry.file_type()?.is_dir() {
                     continue;
-                };
-                if recovery_name(&name) && Self::open(&entry.path()).is_ok() {
-                    names.push(name);
                 }
+                let path = entry.path();
+                if regular(&fs::symlink_metadata(&path)?).is_err() {
+                    continue;
+                }
+                if !name.to_str().is_some_and(recovery_name)
+                    && path.join("pyvenv.cfg").try_exists()?
+                {
+                    continue;
+                }
+                names.push(name);
             }
             Ok(names)
         }
@@ -780,7 +850,7 @@ mod tests {
         fs::write(root.join("home.py"), b"manual").unwrap();
         assert!(undo.commit().is_err());
         assert_eq!(fs::read(root.join("home.py")).unwrap(), b"manual");
-        assert!(pending(&root).unwrap().is_empty());
+        assert!(pending(&root, false).unwrap().is_empty());
     }
 
     #[test]
@@ -802,7 +872,7 @@ mod tests {
                     assert!(initial.commit().is_err());
                 }
                 assert_eq!(fs::read(target).unwrap(), b"manual");
-                assert!(pending(&root).unwrap().is_empty());
+                assert!(pending(&root, false).unwrap().is_empty());
                 if file != "home.py" {
                     assert!(!root.join("home.py").exists());
                 }
@@ -831,7 +901,7 @@ mod tests {
         assert_eq!(fs::read(root.join("quote.py")).unwrap(), OLD);
         assert_eq!(fs::read(root.join("third.py")).unwrap(), b"pass");
         assert!(!root.join("home.py").exists());
-        assert!(pending(&root).unwrap().is_empty());
+        assert!(pending(&root, false).unwrap().is_empty());
     }
 
     fn update(root: &Path) -> Transaction {
@@ -860,7 +930,7 @@ mod tests {
             assert!(matches!(result,Err(msg) if msg=="stopped"));
             assert_eq!(fs::read(root.join("quote.py")).unwrap(), OLD);
             assert!(!root.join("home.py").exists());
-            assert!(pending(&root).unwrap().is_empty());
+            assert!(pending(&root, false).unwrap().is_empty());
         }
     }
 
@@ -879,7 +949,7 @@ mod tests {
             b"from another editor"
         );
         assert_eq!(fs::read(root.join("quote.py")).unwrap(), OLD);
-        assert!(pending(&root).unwrap().is_empty());
+        assert!(pending(&root, false).unwrap().is_empty());
     }
 
     #[test]
@@ -892,7 +962,7 @@ mod tests {
             }
             Ok(())
         });
-        let names = pending(&root).unwrap();
+        let names = pending(&root, false).unwrap();
         assert_eq!(names.len(), 1);
         assert!(matches!(result,Err(msg) if msg.contains(&names[0]) && !msg.contains("canary")));
         let folder = root.join(&names[0]);
@@ -906,14 +976,14 @@ mod tests {
         let (_dir, root) = project();
         let result = create(&root).commit_with(|index| {
             if index == 0 {
-                let folder = root.join(&pending(&root).unwrap()[0]);
+                let folder = root.join(&pending(&root, false).unwrap()[0]);
                 fs::write(folder.join("0.new"), b"from outside").unwrap();
             }
             Ok(())
         });
         assert!(result.is_err());
         assert!(!root.join("home.py").exists());
-        let folder = root.join(&pending(&root).unwrap()[0]);
+        let folder = root.join(&pending(&root, false).unwrap()[0]);
         assert_eq!(fs::read(folder.join("0.new")).unwrap(), b"from outside");
     }
 
@@ -937,7 +1007,7 @@ mod tests {
             .arg("transaction::tests::interrupted_process_leaves_a_local_review_but_never_replays_it")
             .status().unwrap();
         assert_eq!(status.code(), Some(61));
-        let names = pending(&root).unwrap();
+        let names = pending(&root, false).unwrap();
         assert_eq!(names.len(), 1);
         let folder = root.join(&names[0]);
         let manifest = folder.join(MANIFEST);
@@ -955,7 +1025,7 @@ mod tests {
             }
         }
         fs::write(&manifest, b"invalid malicious ../instruction").unwrap();
-        assert_eq!(pending(&root).unwrap(), names);
+        assert_eq!(pending(&root, false).unwrap(), names);
         assert_eq!(fs::read(root.join("quote.py")).unwrap(), NEW);
         assert!(!root.join("home.py").exists());
     }
@@ -1017,13 +1087,13 @@ mod tests {
         assert!(tx.commit().is_err());
         assert_eq!(fs::read(&external).unwrap(), OLD);
         symlink(&root, root.join("alias")).unwrap();
-        assert!(pending(&root.join("alias")).is_err());
+        assert!(pending(&root.join("alias"), false).is_err());
         symlink(
             &root,
             root.join(".guibuilder-123456789012345678901234567890ab.recovery"),
         )
         .unwrap();
-        assert!(pending(&root).unwrap().is_empty());
+        assert!(pending(&root, false).unwrap().is_empty());
         fs::hard_link(&external, root.join("link.py")).unwrap();
         assert!(
             Transaction::prepare(&root, vec![edit("quote.py", Some(OLD), Some(NEW))], vec![])
@@ -1056,5 +1126,70 @@ mod tests {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
         assert!(undo.commit().is_err());
         assert_eq!(fs::read(&path).unwrap(), NEW);
+    }
+
+    const INTERRUPTED: &str = ".guibuilder-123456789012345678901234567890ab.recovery";
+
+    #[test]
+    fn pending_folder_stops_writers_after_review_without_reading_its_contents() {
+        let (_dir, root) = project();
+        let initial = create(&root);
+        let snapshot = crate::storage::Snapshot::read(&root.join("quote.py")).unwrap();
+        let folder = root.join(INTERRUPTED);
+        fs::create_dir(&folder).unwrap();
+        let forged = b"private-canary ../other.py";
+        fs::write(folder.join(MANIFEST), forged).unwrap();
+        assert_eq!(initial.commit().err().as_deref(), Some(RECOVERY));
+        assert_eq!(
+            snapshot.save("[quote]\nbutton='Send'\n").err().as_deref(),
+            Some(RECOVERY)
+        );
+        assert_eq!(fs::read(folder.join(MANIFEST)).unwrap(), forged);
+        assert_eq!(fs::read(root.join("quote.py")).unwrap(), OLD);
+        assert!(!root.join("home.py").exists());
+        assert!(!root.join("quote.hug.toml").exists());
+        let backup = tempfile::tempdir().unwrap();
+        fs::rename(folder, backup.path().join(INTERRUPTED)).unwrap();
+        create(&root).commit().unwrap();
+        assert_eq!(fs::read(root.join("home.py")).unwrap(), NEW);
+    }
+
+    #[test]
+    fn folder_launch_catches_an_interrupted_nested_save_even_without_remaining_targets() {
+        use crate::editor::{Action, Project};
+        let (_dir, root) = project();
+        let project = Project::discover(&root).unwrap();
+        let direct = Project::file(&root.join("quote.py")).unwrap();
+        let runner = std::sync::Mutex::new(crate::run::Runner::new(&root.join("unused")));
+        let nested = Path::new("app").join("missing").join(INTERRUPTED);
+        fs::create_dir_all(root.join(&nested)).unwrap();
+        fs::write(root.join(&nested).join(MANIFEST), b"../private-canary").unwrap();
+        for excluded in [
+            "build",
+            "dist",
+            ".git",
+            "__pycache__",
+            "node_modules",
+            "env",
+        ] {
+            fs::create_dir_all(root.join(excluded).join(INTERRUPTED)).unwrap();
+        }
+        fs::write(root.join("env/pyvenv.cfg"), "").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("app"), root.join("linked")).unwrap();
+        let current = project.handle(Action::Project, &runner).unwrap();
+        assert_eq!(current["recovery"], json!([nested]));
+        assert!(!current.to_string().contains("private-canary"));
+        let local = direct.handle(Action::Project, &runner).unwrap();
+        assert_eq!(local["recovery"], json!([]));
+        for action in [
+            json!({"op":"run","target":0,"revision":"stale","approval":"none","trust":false}),
+            json!({"op":"save","target":0,"revision":"stale","digest":"none","overrides":{}}),
+            json!({"op":"layout","target":0,"revision":"stale","digest":"none","edits":[],"mode":"save"}),
+        ] {
+            let result = project.handle(serde_json::from_value(action).unwrap(), &runner);
+            assert_eq!(result.unwrap_err(), RECOVERY);
+        }
+        assert_eq!(fs::read(root.join("quote.py")).unwrap(), OLD);
     }
 }

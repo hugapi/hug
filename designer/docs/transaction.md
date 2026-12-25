@@ -23,6 +23,14 @@ discards that history.
 
 ## If a save stops partway through
 
+GuiBuilder checks for interrupted saves before writing or running an
+application. A project launch checks nested project folders too, even
+if an interrupted change left one without Python files. A single-file
+or function launch checks its directory. The check ignores unrelated
+hidden folders, build output, caches, dependency directories and links.
+Writers check their destination directory again while holding its lock.
+The editor treats recovery data as evidence for manual inspection only.
+
 1. Stop local reload, other editors and further saves. Make a private
    backup of the **whole directory**, including hidden files. Do not run
    the app until you have verified a consistent set of source files.
@@ -60,7 +68,7 @@ permission to write or run code.
 
 ## Guarantees and limits
 
-- The [authoring contract](https://github.com/hugapi/HOPE/blob/04c5137174a2a4afa5461b415a9c76f57b759d62/all/HOPE-325--Application-Authoring.md)
+- The [authoring contract](https://github.com/hugapi/HOPE/blob/087fbe4c9665e737840cbda24aefd98b1ce7b3f0/all/HOPE-325--Application-Authoring.md)
   assigns Python validation, registration and route analysis to Hug.
   The caller must validate the proposed code, review every diff, bind the
   approval to the transaction digest and pass all planning inputs as
