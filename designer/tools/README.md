@@ -81,6 +81,61 @@ These local native wheels exercise one Linux host. This run did not
 check manylinux compatibility, other operating systems, other CPU
 architectures, browser behavior or later source changes.
 
+### manylinux x86-64 rehearsal, 25 December 2026
+
+Start with the build image pinned in
+[Hug's portable driver](../../packaging/portable.sh). That driver builds
+Hug alone. For a pair, use the full checkout and the two-wheel build above
+with the image's glibc 2.28 development libraries. Verify both wheels before
+and after repair, using a new output directory. In a shell with
+`auditwheel` available, run the following from the checkout root.
+
+```sh
+set -eu
+mkdir designer/wheelhouse/portable
+for wheel in designer/wheelhouse/*.whl
+do
+    auditwheel show "$wheel"
+    auditwheel repair --only-plat --plat manylinux_2_28_x86_64 \
+        -w designer/wheelhouse/portable "$wheel"
+done
+for wheel in designer/wheelhouse/portable/*.whl
+do
+    auditwheel show "$wheel"
+done
+```
+
+In a fresh, network-disabled copy of the image, mount only the trusted
+test sources and the repaired pair as read-only inputs. Use the
+`--python` command above with `designer/wheelhouse/portable` and the image's
+`/opt/python/cp311-cp311/bin/python` through
+`/opt/python/cp315-cp315/bin/python` interpreters. The checker verifies
+the repaired RECORDs. It accepts explicit empty directory entries only
+when they contain expected files.
+
+For this rehearsal the host's native wheels required glibc 2.39. We
+rebuilt from `831893bc` (Hug `8a729bb7`) offline with rustc 1.100.0 and
+GCC 16.2.1. The host linker used a private sysroot containing
+`usr/include`, `usr/lib64` and `lib64` from the pinned image. It used
+that sysroot's startup objects and `libgcc_s.so.1`. All 94 backend
+tests passed twice on the host, once with LF examples and once with
+CRLF examples.
+In the image, auditwheel 6.8.2 reported `manylinux_2_28_x86_64` for each
+wheel. Only WHEEL and RECORD changed. No shared libraries were bundled.
+
+| Repaired development wheel | SHA-256 |
+| --- | --- |
+| `hug-3.0.0a2-cp311-abi3-manylinux_2_28_x86_64.whl` | `8a70493dc42718faf828eb311fd2fc99e5a83d55c79d23623307cd405a1ddce3` |
+| `hug_designer-0.1.0a1-py3-none-manylinux_2_28_x86_64.whl` | `0a7b71bf33937ace163dfd3ef72aeaa1a8601ab17494c2b1846b2030fb011f8c` |
+
+The repaired pair passed all 94 backend tests on each of CPython 3.11.18,
+3.12.16, 3.13.18, 3.14.11 and 3.15.3, totaling 470 checks without skips.
+The checker included the directory validation above. Each run exercised
+a separate Hug-only installation, reinstall and removal. This verifies a
+development pair on AlmaLinux 8.10 in an offline container. The build used
+a host compiler and a local sysroot. A release candidate still needs its
+own isolated build, provenance, matrix and upgrade checks.
+
 ## Compare two editor versions
 
 When an older compatible editor wheel is available, supply it separately.
