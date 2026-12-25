@@ -1238,4 +1238,66 @@ def home():
         reverse(&project, &saved);
         assert_eq!(fs::read_to_string(&file).unwrap(), source);
     }
+
+    #[test]
+    fn reject_unknown_or_ambiguous_page_ownership_before_review() {
+        let (_dir, file) = fixture();
+        let computed = BOARD.replace(r#"{"_actor": member}"#, "settings('private-canary')");
+        // A valid sibling destination must not let an unresolved selection
+        // write global settings, even when that menu has no links.
+        let extra = "\n@hug.page('/other')\ndef other(): return hug.heading('Other')\n";
+        for source in [
+            computed + extra,
+            BOARD.to_owned() + extra,
+            PAGES.replace("@hug.page(\"/\")", "@hug.page('/two')\n@hug.page('/')"),
+            PAGES.replace(
+                "@hug.page(\"/\")",
+                "@hug.page('/', template='private-canary')",
+            ),
+            PAGES.replace(
+                "hug.heading(\"Home\")",
+                "hug.column(hug.text('Hello'), computed('private-canary'))",
+            ),
+        ] {
+            fs::write(&file, &source).unwrap();
+            let project = Project::one(&file, "home").unwrap();
+            for op in [
+                json!({"kind":"site","site":{"font":"mono"}}),
+                json!({"kind":"route","route":"/next"}),
+            ] {
+                let error = review(&project, 0, op).unwrap_err();
+                assert!(!error.contains("private-canary"));
+                assert_eq!(fs::read_to_string(&file).unwrap(), source);
+            }
+        }
+    }
+
+    #[test]
+    fn route_changes_preserve_verified_existing_providers_and_ordinary_module_setup() {
+        let (_dir, file) = fixture();
+        for source in [
+            BOARD.replace(
+                "from policy import member",
+                "def member(request):\n    raise PermissionError('private-canary')",
+            ),
+            BOARD.replace(
+                "from policy import member",
+                "def member(request) -> str:\n    raise PermissionError('private-canary')",
+            ),
+            PAGES.replace("import hug", "VERSION = 3\nimport hug"),
+        ] {
+            fs::write(&file, &source).unwrap();
+            let project = Project::one(&file, "home").unwrap();
+            let op = json!({"kind":"route","route":"/next"});
+            let proposed = review(&project, 0, op.clone()).unwrap();
+            assert!(!proposed.to_string().contains("private-canary"));
+            let saved = change(&project, 0, op);
+            assert_eq!(
+                fs::read_to_string(&file).unwrap(),
+                source.replace("\"/\"", "\"/next\"")
+            );
+            reverse(&project, &saved);
+            assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        }
+    }
 }

@@ -234,6 +234,31 @@ fn provider(
     }))
 }
 
+/// An address change can reveal a computed argument on the same line
+/// as the path. Require a literal page or an existing, verified provider.
+/// Hug permits unannotated providers on whole-page edits only.
+fn check_route(files: &Workspace, path: &str, page: &hug_source::PageLayout) -> Result<(), String> {
+    fn literal(node: &hug_source::LayoutNode) -> bool {
+        node.kind != "opaque" && node.children.iter().all(literal)
+    }
+    if page.route_span.is_none()
+        || (!literal(&page.root)
+            && hug_source::ActorPageLayout::existing(
+                Path::new(path),
+                &files[path],
+                files,
+                &page.name,
+            )?
+            .is_none())
+    {
+        return Err(
+            "Check the page body, decorator and provider in Python before changing the route."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 pub(super) fn preview_page(
     files: &Workspace,
     path: &str,
@@ -457,12 +482,10 @@ impl Project {
         }
         let (mut files, dependencies) = inputs(&selected.source, &snapshot)?;
         let page = &selected.name;
-        if !hug_source::pages_in_workspace(Path::new(path), &files[path], &files)?
-            .iter()
-            .any(|p| &p.name == page)
-        {
-            return Err(MODULE.into());
-        }
+        let layout = hug_source::pages_in_workspace(Path::new(path), &files[path], &files)?
+            .into_iter()
+            .find(|p| &p.name == page)
+            .ok_or(MODULE)?;
         // Hold the active repair selection through commit. Opening another
         // target in a second window must retire any earlier review.
         let mut slot = if matches!(op, Operation::RepairField { .. }) {
@@ -472,8 +495,16 @@ impl Project {
         };
         let mut focus = Some(page.as_str());
         let proposal = match &op {
-            Operation::Site { site } => self.edit_site(&selected, &files, path, site.as_ref()),
-            Operation::Route { route } => hug_author::change_route(&files, path, page, route),
+            Operation::Site { site } => {
+                if !super::site_routes(&files, path)?.iter().any(|r| r.name == *page) {
+                    return Err("Choose a verified composed page before editing the site.".into());
+                }
+                self.edit_site(&selected, &files, path, site.as_ref())
+            }
+            Operation::Route { route } => {
+                check_route(&files, path, &layout)?;
+                hug_author::change_route(&files, path, page, route)
+            }
             Operation::RepairField { baseline, binding, old, new } => {
                 let prior = slot.as_deref().and_then(Option::as_ref)
                     .filter(|b| Arc::ptr_eq(&b.target, &selected) && b.revision == *baseline).ok_or(STALE)?;
