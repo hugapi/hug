@@ -122,3 +122,22 @@ and independent human trials remain open.
 | --- | --- |
 | Hug | `e243e0674725cfec66252c96596ddb634bed11d994efbf17fa56c940c889c6d5` |
 | GuiBuilder | `8c1e876009b87441630cdb9afa37679110243079f670994366d172ea8d980efc` |
+
+## Repeated rows and linked moves
+
+Hug `e90cdcf6` and the optional editor built from the same checkout
+passed 80 Rust tests, strict Clippy and 135 installed tests on Linux
+x86-64 with CPython 3.12. The six additional site and movement cases
+were included on the paired rerun. Three browser exercises passed
+on Chromium, Firefox and WebKit. They cover copying a row with a
+writer and reader, moving a writer in a saved page and changing a
+two-page site's appearance. The [portable portfolio](docs/site.md)
+and [private notebook](docs/move.md) use fictional data and local
+accounts. The selected placement keeps its success event across a move.
+The [disk watcher](docs/watch.md) now checks immediately on focus and
+backs off between unchanged reads.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| Hug | `865c50992d0fa888a24411e61306c0c3ec1902445d82d1d1ddfe2888a91b783f` |
+| GuiBuilder | `8bc83f2ad4854edc0eac41baf7b59b29c70556f10cbf7516d3942f1ddb150766` |
