@@ -43,6 +43,23 @@ For a script with inline requirements, inspect the script metadata with
 and install reviewed dependencies in that environment. Hug verifies the
 declarations and leaves installation to you.
 
+## A decorator changed the inputs
+
+`hug inspect shipping` reads the Python source. On trusted code, try
+`hug run shipping --help` to see what the loaded function accepts. For
+example, `Runtime signature differs from source. input 1: float -> str`
+means the first public input now accepts text. If the decorator only
+forwards arguments, put `@functools.wraps(function)` on its inner
+function. If the change is intentional, a typed wrapper can make the
+new interface visible in source.
+
+For a decorated function, `run`, `ui` and `serve` compare public inputs
+before accepting a command or starting the server. The warning uses
+positions to describe name, binding, known type and requiredness changes.
+It omits names, defaults and choice values. An unresolved source type
+or an oversized signature can limit the comparison. Always review the
+live help when a decorator changes how arguments are interpreted.
+
 ## I registered a function and the old command fails
 
 Use `hug inspect --runtime timer.py` to see the registered names and paths.

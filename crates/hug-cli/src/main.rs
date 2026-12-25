@@ -385,16 +385,39 @@ fn dispatch() -> Result<u8, String> {
     if action == "ui" {
         eprintln!("{label} (line {})", s.line)
     }
-    worker(
-        if interfaces { "interfaces" } else { &action },
-        &s.path,
-        &s.name,
-        s.script.as_ref(),
-        no_open
-            .then(|| "--no-open".to_owned())
-            .into_iter()
-            .chain(args),
-    )
+    let mode = if interfaces { "interfaces" } else { &action };
+    let mut cmd = command(&interpreter()?, mode, &s.path, &s.name, s.script.as_ref())?;
+    if !s.warnings.is_empty() && matches!(mode, "run" | "ui" | "serve") {
+        // Carry only public input shape across the worker boundary.
+        // In particular, Literal annotations may contain application values.
+        let fields: Vec<_> = s
+            .fields
+            .iter()
+            .map(|field| {
+                let kind = field.control.and_then(|control| {
+                    if field.choices.is_empty() {
+                        field.annotation.as_deref()
+                    } else if control.starts_with("nullable_") {
+                        Some("choices | None")
+                    } else {
+                        Some("choices")
+                    }
+                });
+                (&field.name, field.binding, kind, field.required)
+            })
+            .collect();
+        // Keep room for the rest of the environment on Windows.
+        let encoded = serde_json::to_string(&fields).map_err(|e| e.to_string())?;
+        if encoded.len() <= 8192 {
+            cmd.env("HUG_INTERNAL_SIGNATURE", encoded);
+        } else {
+            eprintln!("Source signature too large to compare. Check the runtime inputs.");
+        }
+    }
+    if no_open {
+        cmd.arg("--no-open");
+    }
+    launch(cmd, args)
 }
 
 fn runtime_check(file: &Path, strict: bool, json: bool) -> Result<u8, String> {
@@ -423,6 +446,7 @@ fn command(
     cmd.env_remove("HUG_INTERNAL_PORT");
     cmd.env_remove("HUG_INTERNAL_CLI");
     cmd.env_remove("HUG_INTERNAL_STARTED");
+    cmd.env_remove("HUG_INTERNAL_SIGNATURE");
     if action == "profile" {
         if let Ok(timestamp) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
             cmd.env("HUG_INTERNAL_STARTED", timestamp.as_nanos().to_string());
@@ -456,21 +480,25 @@ fn worker(
     args: impl Iterator<Item = String>,
 ) -> Result<u8, String> {
     let python = interpreter()?;
-    let mut cmd = command(&python, action, path, name, metadata)?;
+    let cmd = command(&python, action, path, name, metadata)?;
+    launch(cmd, args)
+}
+
+fn launch(mut cmd: Command, args: impl Iterator<Item = String>) -> Result<u8, String> {
     cmd.args(args);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
+        let error = cmd.exec();
         Err(format!(
-            "Cannot run {}: {}. Check HUG_PYTHON.",
-            python.display(),
-            cmd.exec()
+            "Cannot run {}: {error}. Check HUG_PYTHON.",
+            Path::new(cmd.get_program()).display(),
         ))
     }
     #[cfg(not(unix))]
     Ok(cmd
         .status()
-        .map_err(|e| format!("Cannot run {}: {e}", python.display()))?
+        .map_err(|e| format!("Cannot run {}: {e}", Path::new(cmd.get_program()).display()))?
         .code()
         .unwrap_or(1) as u8)
 }
