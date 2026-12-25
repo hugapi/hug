@@ -70,3 +70,33 @@ class TrialKit(unittest.TestCase):
             self.assertIn(b"--no-index --find-links ../wheelhouse", sheet)
             self.assertNotIn(b"calculate_shipping", sheet)
             self.assertNotIn(os.fsencode(self.root), sheet)
+
+    @unittest.skipUnless(os.getenv("HUG_TRIAL_WHEEL"), "requires a trusted local wheel")
+    def test_solo_kit(self):
+        wheel = Path(os.environ["HUG_TRIAL_WHEEL"]).resolve()
+        subprocess.run(
+            [sys.executable, "-IB", SCRIPT.with_name("solo.py"), wheel, self.output],
+            cwd=self.root,
+            check=True,
+            timeout=25,
+        )
+        with ZipFile(self.output) as archive:
+            self.assertEqual(
+                set(archive.namelist()),
+                {
+                    "project/",
+                    "quickstart.md",
+                    "wheelhouse/" + wheel.name,
+                    "README.md",
+                    "A.md",
+                    "B.md",
+                    "C.md",
+                    "D.md",
+                    "F.md",
+                },
+            )
+            self.assertIn(
+                hashlib.sha256(wheel.read_bytes()).hexdigest(),
+                archive.read("README.md").decode(),
+            )
+            self.assertIn(b"calculate_shipping", archive.read("A.md"))

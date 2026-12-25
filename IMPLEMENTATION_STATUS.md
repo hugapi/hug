@@ -1084,3 +1084,20 @@ track reproducible gaps. Updates since the reviewed build follow.
   data can remain in browser memory. Navigate on account changes.
 - Hosted run 51832921914 at 5efa9dfe passed Linux native, Linux wheels
   on 3.11, 3.12 and 3.14, and Windows 3.12. macOS was still queued.
+
+### Mounted images and the solo exercise
+
+Protocol 22 at 50bbe65e supports [local images](docs/routes.md#show-a-local-image)
+and links to fixed template pages. The image placeholder in source preview
+never loads the file. In an application the asset is public independently
+of page access. An explicit text alternative or decorative choice is required.
+The [blog example](examples/blog/README.md) caught a template destination
+incorrectly excluded by the initial implementation.
+
+The rebuilt Linux x86-64 wheel SHA-256 was
+`bbf7498b7e2c278f84fbc4df10295dcc244d81bc37fc65054a8163306805271e`.
+Installed discovery ran 730 tests with 27 skips. A separate check ran
+three [kit tests](tests/test_trial_kit.py). Extracting the [solo
+walkthrough](research/usability/owner.md) and installing offline into
+a fresh CPython 3.12 environment returned 12.5 and 45.0 for the two CLI
+quotes. This is a packaging rehearsal. Owner observations are pending.

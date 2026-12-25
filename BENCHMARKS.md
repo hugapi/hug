@@ -380,3 +380,9 @@ reduced the longest eight-client default-journal wait from 3.56 seconds
 to 332 milliseconds. With a fixed 120 arrivals per second it refused
 223 of 384 submissions in that configuration. Per-call WAL p95 increased
 with the queue. Keep defaults unchanged and test draft recovery over HTTP.
+
+The [HTTP follow-up](benchmarks/board_admission.md) confirmed 2,096
+writes and 208 refused submissions with both draft fields preserved.
+A refusal can still block while rendering the page's table. Evaluate
+temporary form feedback without a dependent read before exposing any
+framework admission policy.
