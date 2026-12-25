@@ -23,23 +23,37 @@ impl Distribution {
         self.count = self.count.saturating_add(1);
     }
 
-    fn describe(&self, line: &mut String, stage: &str) {
+    fn snapshot(&self) -> serde_json::Value {
+        let mut result = serde_json::json!({"n": self.count, "window": self.nanos.len()});
+        for (key, ns) in self.quantiles() {
+            result[format!("{key}_ns")] = ns.into();
+        }
+        result
+    }
+
+    fn quantiles(&self) -> Vec<(&'static str, u64)> {
         let mut values: Vec<_> = self.nanos.iter().copied().collect();
         let n = values.len();
+        if n == 1 {
+            return vec![("last", values[0])];
+        }
+        values.sort_unstable();
+        [("p50", 50, 2), ("p95", 95, 20), ("p99", 99, 100)]
+            .into_iter()
+            .filter(|(_, _, min)| n >= *min)
+            .map(|(key, p, _)| (key, values[(p * n).div_ceil(100) - 1]))
+            .collect()
+    }
+
+    fn describe(&self, line: &mut String, stage: &str) {
+        let n = self.nanos.len();
         if n == 0 {
             return;
         }
-        values.sort_unstable();
         let _ = write!(line, " {stage}[n={} window={n}", self.count);
-        if n == 1 {
-            let _ = write!(line, " last={:.3}us", values[0] as f64 / 1000.0);
-        }
-        for (percentile, minimum) in [(50, 2), (95, 20), (99, 100)] {
-            if n >= minimum {
-                let rank = (percentile * n).div_ceil(100);
-                let micros = values[rank - 1] as f64 / 1000.0;
-                let _ = write!(line, " p{percentile}={micros:.3}us");
-            }
+        for (key, ns) in self.quantiles() {
+            let micros = ns as f64 / 1000.0;
+            let _ = write!(line, " {key}={micros:.3}us");
         }
         line.push(']');
     }
@@ -63,6 +77,14 @@ struct Stats {
 }
 
 impl Stats {
+    fn unknown_writes(&self, method: &str) -> u64 {
+        if method == "POST" {
+            self.deadlines.saturating_add(self.abandoned)
+        } else {
+            0
+        }
+    }
+
     fn finish(&mut self, status: u16, elapsed: Duration) -> bool {
         self.total.push(elapsed);
         if status == 503 {
@@ -81,11 +103,7 @@ impl Stats {
             "hug profile {method} {path} requests={} refused={}",
             self.total.count, self.refused
         );
-        let unknown = if method == "POST" {
-            self.deadlines.saturating_add(self.abandoned)
-        } else {
-            0
-        };
+        let unknown = self.unknown_writes(method);
         let _ = write!(
             line,
             " active={} peak={} abandoned={} deadlines={} unknown_writes={unknown}",
@@ -117,14 +135,88 @@ fn emit(line: &str) {
     let _ = writeln!(io::stderr().lock(), "{line}");
 }
 
+// Each worker has one optional file. Only registered route names and bounded
+// aggregate measurements cross this boundary. No request objects or log text.
+#[derive(Clone, Default)]
+pub(crate) struct Output(Option<Arc<Writer>>);
+
+struct Writer {
+    tx: Option<std::sync::mpsc::SyncSender<serde_json::Value>>,
+    task: Option<std::thread::JoinHandle<()>>,
+    missed: std::sync::atomic::AtomicBool,
+}
+
+impl Output {
+    pub(crate) fn new(path: Option<std::path::PathBuf>) -> io::Result<Self> {
+        let Some(path) = path else {
+            return Ok(Self::default());
+        };
+        let mut options = std::fs::OpenOptions::new();
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = options.write(true).create_new(true).open(path)?;
+        let (tx, rx) = std::sync::mpsc::sync_channel(64);
+        let task = std::thread::Builder::new().name("hug-profile".into()).spawn(move || {
+            for snapshot in rx {
+                if writeln!(file, "{snapshot}").is_err() {
+                    emit("hug profile: export write failed. Check disk space and file permissions.");
+                    break;
+                }
+            }
+        })?;
+        Ok(Self(Some(Arc::new(Writer {
+            tx: Some(tx),
+            task: Some(task),
+            missed: Default::default(),
+        }))))
+    }
+
+    fn record(&self, method: &str, path: &str, stats: &Stats) {
+        let Some(writer) = &self.0 else { return };
+        let mut stages = serde_json::Map::new();
+        for (name, distribution) in std::iter::once(("total", &stats.total))
+            .chain(stats.stages.iter().map(|(&key, value)| (key, value)))
+        {
+            stages.insert(name.to_owned(), distribution.snapshot());
+        }
+        let snapshot = serde_json::json!({
+            "version": 1, "method": method, "route": path,
+            "requests": stats.total.count, "refused": stats.refused,
+            "active": stats.active, "peak": stats.peak, "abandoned": stats.abandoned,
+            "deadlines": stats.deadlines, "unknown_writes": stats.unknown_writes(method),
+            "queued": stats.queued, "queue_peak": stats.queue_peak,
+            "queue_expired": stats.queue_expired, "queue_cancelled": stats.queue_cancelled,
+            "stages": stages
+        });
+        if writer.tx.as_ref().unwrap().try_send(snapshot).is_err()
+            && !writer
+                .missed
+                .swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            emit("hug profile: export fell behind or stopped. Some snapshots were lost.");
+        }
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        drop(self.tx.take());
+        if let Some(task) = self.task.take() {
+            let _ = task.join();
+        }
+    }
+}
+
 pub(crate) struct Route {
+    output: Output,
     path: String,
     methods: Mutex<BTreeMap<&'static str, Stats>>,
 }
 
 impl Route {
-    pub(crate) fn new(path: String) -> Self {
+    pub(crate) fn new(path: String, output: Output) -> Self {
         Self {
+            output,
             path,
             methods: Mutex::default(),
         }
@@ -189,6 +281,7 @@ impl Route {
         let mut methods = self.methods.lock().unwrap_or_else(|e| e.into_inner());
         let stats = methods.entry(method).or_default();
         if stats.finish(status, elapsed) {
+            self.output.record(method, &self.path, stats);
             let line = stats.report(method, &self.path);
             drop(methods);
             if let Some(line) = line {
@@ -276,6 +369,7 @@ impl Drop for Route {
     fn drop(&mut self) {
         for (method, stats) in self.methods.get_mut().unwrap_or_else(|e| e.into_inner()) {
             if let Some(line) = stats.report(method, &self.path) {
+                self.output.record(method, &self.path, stats);
                 emit(&line);
             }
         }
@@ -288,7 +382,7 @@ mod tests {
 
     #[test]
     fn queue_exits_record_one_wait_each_without_unknown_writes() {
-        let route = Arc::new(Route::new("/write".into()));
+        let route = Arc::new(Route::new("/write".into(), Output::default()));
         let admitted = route.enqueue("POST");
         let expired = route.enqueue("POST");
         let cancelled = route.enqueue("POST");
@@ -311,7 +405,7 @@ mod tests {
 
     #[test]
     fn queue_depth_and_pending_reports_are_per_method() {
-        let route = Arc::new(Route::new("/items".into()));
+        let route = Arc::new(Route::new("/items".into(), Output::default()));
         let read = route.enqueue("GET");
         let write = route.enqueue("POST");
         {
@@ -335,7 +429,7 @@ mod tests {
 
     #[test]
     fn disconnect_and_deadline_leave_work_active_until_cleanup() {
-        let route = Arc::new(Route::new("/write".into()));
+        let route = Arc::new(Route::new("/write".into(), Output::default()));
         let (one, abandoned) = route.admit("POST");
         let (two, expired) = route.admit("POST");
         drop(abandoned);
@@ -417,8 +511,30 @@ mod tests {
     }
 
     #[test]
+    fn full_or_closed_export_never_blocks_route_reporting() {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let writer = Arc::new(Writer {
+            tx: Some(tx),
+            task: None,
+            missed: Default::default(),
+        });
+        let output = Output(Some(writer.clone()));
+        let route = Route::new("/items".into(), output);
+        route.finish("GET", 200, Duration::from_nanos(10));
+        route.finish("GET", 200, Duration::from_nanos(30));
+        assert!(writer.missed.load(std::sync::atomic::Ordering::Relaxed));
+        let snapshot = rx.try_recv().unwrap();
+        assert_eq!(snapshot["requests"], 1);
+        assert_eq!(snapshot["stages"]["total"]["last_ns"], 10);
+        drop(rx);
+        route.finish("GET", 200, Duration::from_nanos(20));
+        route.finish("GET", 200, Duration::from_nanos(40));
+        assert_eq!(route.methods.lock().unwrap()["GET"].total.count, 4);
+    }
+
+    #[test]
     fn per_method_counts_never_include_arbitrary_method_names() {
-        let mut route = Route::new("/quote".to_owned());
+        let mut route = Route::new("/quote".to_owned(), Output::default());
         route.finish("GET", 200, Duration::ZERO);
         route.finish("POST", 503, Duration::ZERO);
         route.finish("PATCH", 405, Duration::ZERO);

@@ -28,9 +28,10 @@ Choose a new socket inside a private directory. A separate trusted reverse
 proxy must terminate HTTPS, preserve Host and enforce the intended access policy."
         }
         "profile" => {
-            "Usage: hug profile FILE.py
+            "Usage: hug profile FILE.py [--export NEW.jsonl]
 Serve a trusted application on loopback with local startup and request
-timings on stderr. No reload. Stop with Ctrl+C for remaining samples."
+timings on stderr. --export saves aggregate route snapshots to a new local file.
+No reload. Stop with Ctrl+C for remaining samples."
         }
         "test" => {
             "Usage: hug test TARGET [--interfaces]

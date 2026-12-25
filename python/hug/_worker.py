@@ -25,7 +25,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "11"
+_PROTOCOL = "12"
 
 
 def _handshake(tag):
@@ -298,8 +298,16 @@ def main():
             print(str(exc), file=sys.stderr)
             return 2
         action = "dev"
-    profile = action == "profile"
-    if profile:
+    profile = None
+    if action == "profile":
+        try:
+            profile = _native.profiler(Path(args[0]) if args else None)
+        except OSError as exc:
+            print(
+                f"Cannot create profile export: {exc}. Choose a new local file.",
+                file=sys.stderr,
+            )
+            return 2
         from time import time_ns
 
         action = "dev"

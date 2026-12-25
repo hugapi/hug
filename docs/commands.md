@@ -211,6 +211,7 @@ authorization policy. Set the API version before publishing.
 
 `hug profile FILE.py` serves the registered routes with local timings.
 Run `hug profile timer.py`, request `/seconds?minutes=2` and read stderr.
+Add `--export samples.jsonl` to save aggregate snapshots to a new file.
 Restart the profiler after edits. [Reading profiles](profile.md) explains
 which observations contribute to each percentile.
 

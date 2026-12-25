@@ -4,7 +4,7 @@ From `examples/timer`, run `hug profile timer.py`. Open the printed URL
 with `timer` appended and submit the form twice. Visit
 `seconds?minutes=2` on the same origin to exercise the JSON route.
 Use Ctrl+C to stop. This command imports a trusted registered app once.
-It serves on loopback and does not reload files or export data.
+It serves on loopback without reload. Export is off by default.
 
 Startup lines separate file resolution and script discovery, interpreter
 and worker launch, application import, Python plan construction, native
@@ -83,7 +83,10 @@ The recorder groups by the route literal from registration and by `GET`,
 `POST` or `OTHER`. Stage labels are fixed by the framework. It receives
 no incoming URI, argument values, headers or response bodies. Registered
 route names are visible in the output. Keep secrets out of those names.
-The recorder has no file storage, exporter or external collector.
+Startup measurements appear on stderr only. No collector is required.
+The profiler suppresses framework tracebacks from application callbacks.
+Python output, startup errors and application logs may still contain
+sensitive information. Do not share unreviewed terminal capture.
 
 Each worker reports at 1, 2, 4, 8 and subsequent powers of two completed
 requests per route and method. When the recorder is dropped it reports any
@@ -101,12 +104,28 @@ is ready, usually after the first record. The `callback` sample spans
 production, including waits for a slow reader. It can finish much later.
 A failure after headers cannot change the initial HTTP status.
 
-## Check the recorder in isolation
+## Save a local profile
 
-The recorder uses only the Rust standard library. Run these commands from
-the repository root without loading the Python extension.
+Run `hug profile timer.py --export samples.jsonl` from `examples/timer`.
+Use a new filename ending in `.jsonl` in a private directory outside
+served assets. This suffix is excluded from Hug's asset types. Hug creates
+the file before importing the application and refuses existing names.
+If import fails the new file can remain empty. On Unix only the owner
+gets read and write permissions. Other systems inherit directory access.
 
-```sh
-rustc --edition 2021 --test crates/hug-python/src/web/profile.rs -o /tmp/hug-profile-tests
-/tmp/hug-profile-tests
-```
+Each JSON line is a cumulative snapshot of one registered route and method.
+Read the last line for each pair. Do not sum cumulative snapshots.
+Version 1 has `route`, `method`, `version`, the counts above, and `stages`.
+A stage records `n`, `window` and available timing fields in nanoseconds
+(`last_ns`, `p50_ns`, `p95_ns`, `p99_ns`). Rates require your own elapsed
+time measurement. Route names can disclose application structure.
+
+A background writer accepts up to 64 pending snapshots. If it falls
+behind, Hug warns on stderr and drops snapshots. It does not replay
+requests or export individual traces. Normal shutdown waits for the
+writer. Use a regular file on local storage. An interrupted process or
+a failed disk write can leave an incomplete last line. Confirm the
+expected counts before using results.
+
+Run `cargo test --lib -p hug-python --locked web::profile` to check
+aggregates, queue accounting and a blocked or closed export channel.

@@ -17,7 +17,7 @@ mod start;
 #[cfg(unix)]
 pub(crate) use start::start;
 mod pages;
-mod profile;
+pub(crate) mod profile;
 mod stream;
 use super::App;
 use admission::Capacity;
@@ -62,6 +62,10 @@ struct Site {
 type Slot = (Option<profile::Active>, tokio::sync::OwnedSemaphorePermit);
 
 impl Site {
+    fn quiet_errors(&self) -> bool {
+        self.origin.secure || self.profile.is_some()
+    }
+
     fn session_cookie(&self, id: &str) -> String {
         let secure = if self.origin.secure { "; Secure" } else { "" };
         format!(
@@ -312,7 +316,7 @@ async fn submit(
             Err(status) => {
                 let message = if status == StatusCode::SERVICE_UNAVAILABLE {
                     "Hug is busy. This call did not start. Wait a moment before submitting again."
-                } else if site.origin.secure {
+                } else if site.quiet_errors() {
                     "No result was available. Verify any changes before submitting again."
                 } else {
                     "No result was available. Check the terminal for details and verify any changes before submitting again."
@@ -364,7 +368,7 @@ async fn invoke(
                 worker
                     .app
                     .call(py, args, auth.as_deref())
-                    .map_err(|e| application_error(py, e, worker.origin.secure))
+                    .map_err(|e| application_error(py, e, worker.quiet_errors()))
             })
         })
     });
@@ -388,7 +392,7 @@ pub fn serve(app: App, api: bool, open: bool) -> io::Result<()> {
     } else {
         ("ui", "/".into())
     };
-    listen(vec![(kind.into(), path, app)], api, open, vec![], false)
+    listen(vec![(kind.into(), path, app)], api, open, vec![], None)
 }
 
 pub fn listen(
@@ -396,7 +400,7 @@ pub fn listen(
     api: bool,
     open: bool,
     mounts: Vec<(String, std::path::PathBuf)>,
-    profile: bool,
+    profile: Option<profile::Output>,
 ) -> io::Result<()> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -416,7 +420,7 @@ pub fn listen(
             let listener = tokio::net::TcpListener::bind(("127.0.0.1", port.unwrap_or(0))).await?;
             let host = listener.local_addr()?.to_string();
             let url = format!("http://{host}/");
-            let start = profile.then(Instant::now);
+            let start = profile.is_some().then(Instant::now);
             let shutdown = cancel::Flag::default();
             let router = build_router(
                 routes,
@@ -424,7 +428,7 @@ pub fn listen(
                 mounts,
                 Origin::local(host),
                 listener.local_addr()?.port(),
-                profile,
+                profile.clone(),
                 shutdown.clone(),
             )?;
             if let Some(start) = start {
@@ -468,7 +472,7 @@ pub fn listen(
                 }
                 shutdown.store(true, Ordering::Release);
             };
-            if profile {
+            if profile.is_some() {
                 // Router layers run after dispatch. Stamp at the service entrance.
                 use axum::ServiceExt;
                 let measured = tower::ServiceBuilder::new()
@@ -620,7 +624,7 @@ fn build_router(
     mounts: Vec<(String, std::path::PathBuf)>,
     origin: Origin,
     port: u16,
-    profile: bool,
+    profile: Option<profile::Output>,
     shutdown: cancel::Flag,
 ) -> io::Result<Router> {
     let mut router = Router::new();
@@ -658,7 +662,9 @@ fn build_router(
             sessions: Mutex::new(BTreeMap::new()),
             capacity: capacity.clone(),
             shutdown: shutdown.clone(),
-            profile: profile.then(|| Arc::new(profile::Route::new(path.clone()))),
+            profile: profile
+                .as_ref()
+                .map(|output| Arc::new(profile::Route::new(path.clone(), output.clone()))),
         });
         // Axum ordinarily lets HEAD execute GET. Avoid starting arbitrary
         // Python callbacks and advertise only the methods we actually serve.

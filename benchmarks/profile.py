@@ -14,6 +14,7 @@ import sys
 import sysconfig
 import tempfile
 from importlib import metadata
+from itertools import permutations
 from pathlib import Path
 from statistics import median
 from time import perf_counter_ns
@@ -161,9 +162,15 @@ def verify_log(mode, log, count):
 def trial(root, mode, args):
     # A real file accepts every diagnostic without pipe backpressure or a
     # reader thread on the timed client's interpreter.
+    command = [HUG, mode, "app.py"]
+    if mode == "export":
+        target = root / "samples.jsonl"
+        command = [HUG, "profile", "app.py", "--export", target.name]
+    if args.worker_cpus:
+        command = ["taskset", "-c", args.worker_cpus, *command]
     with tempfile.TemporaryFile() as diagnostics:
         proc = subprocess.Popen(
-            [HUG, mode, "app.py"],
+            command,
             cwd=root,
             env=dict(os.environ, HUG_PYTHON=sys.executable),
             stdin=subprocess.DEVNULL,
@@ -191,6 +198,20 @@ def trial(root, mode, args):
         diagnostics.seek(0)
         log = diagnostics.read()
     reports = verify_log(mode, log.decode(), args.warmup + args.samples)
+    if mode == "export":
+        rows = [json.loads(line) for line in target.read_text().splitlines()]
+        target.unlink()
+        if len(rows) != len(reports):
+            raise RuntimeError("Lost export snapshots")
+        for row, line in zip(rows, reports, strict=True):
+            if (
+                row["route"] != "/quote"
+                or row["method"] != "POST"
+                or f" requests={row['requests']} " not in line
+                or row["refused"]
+                or row["stages"]["callback"]["n"] != row["requests"]
+            ):
+                raise RuntimeError("Invalid export snapshot")
     ordered = sorted(latencies)
     return {
         "mode": mode,
@@ -207,11 +228,22 @@ def trial(root, mode, args):
 
 def pair(root, number, args):
     order = MODES if number % 2 else MODES[::-1]
+    if args.export:
+        order = list(permutations((*MODES, "export")))[(number - 1) % 6]
     load = os.getloadavg()
     runs = [trial(root, mode, args) for mode in order]
     values = {run["mode"]: run["latency_ns"] for run in runs}
     return {
         "pair": number,
+        **(
+            {
+                "export_delta_ns": {
+                    p: values["export"][p] - v for p, v in values["profile"].items()
+                }
+            }
+            if args.export
+            else {}
+        ),
         "loadavg_before": load,
         "runs": runs,
         "delta_ns": {p: values["profile"][p] - v for p, v in values["dev"].items()},
@@ -223,6 +255,14 @@ def pair(root, number, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--export",
+        action="store_true",
+        help="Include JSONL export in balanced groups of six",
+    )
+    parser.add_argument(
+        "--worker-cpus", help="Linux taskset CPU list for each server process"
+    )
     parser.add_argument("--pairs", type=int, default=12)
     parser.add_argument("--samples", type=int, default=5000)
     parser.add_argument("--warmup", type=int, default=1024)
@@ -231,6 +271,16 @@ def main():
         parser.error("Use POSIX, at least one pair, one warmup and two samples")
     before = fingerprints()
     env = environment()
+    if args.export:
+        if args.pairs % 6:
+            parser.error("Use a multiple of six pairs with --export")
+        env["commands"]["export"] = [
+            "hug",
+            "profile",
+            "app.py",
+            "--export",
+            "samples.jsonl",
+        ]
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         (root / "app.py").write_bytes(APP.encode())
@@ -239,7 +289,11 @@ def main():
         raise RuntimeError("Build or driver changed during benchmark")
     summary = {
         metric: {p: median(row[metric][p] for row in pairs) for p in pairs[0][metric]}
-        for metric in ("delta_ns", "delta_percent")
+        for metric in (
+            ("delta_ns", "delta_percent", "export_delta_ns")
+            if args.export
+            else ("delta_ns", "delta_percent")
+        )
     }
     print(
         json.dumps(

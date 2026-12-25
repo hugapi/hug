@@ -1,9 +1,11 @@
 """Profile a real development process and inspect only its diagnostic output."""
 
+import json
 import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from threading import Thread
@@ -39,10 +41,43 @@ async def reserve():
 
 class ProfileTests(unittest.TestCase):
     def test_aggregate_registered_routes_only(self):
+        self.exercise(False)
+
+    def test_export_uses_only_registered_aggregates(self):
+        self.exercise(True)
+
+    def test_existing_output_prevents_import(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "app.py").write_text('open("imported","w").close()')
+            (root / "data.jsonl").write_text("keep")
+            for args in (
+                ["--export", "data.jsonl"],
+                ["--export"],
+                ["--export", "x", "y"],
+                ["--export", "missing/data.jsonl"],
+            ):
+                proc = subprocess.run(
+                    [HUG, "profile", "app.py", *args],
+                    cwd=root,
+                    env=dict(os.environ, HUG_PYTHON=sys.executable),
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=5,
+                )
+                self.assertEqual(proc.returncode, 2, proc)
+                self.assertNotIn("Traceback", proc.stderr)
+                self.assertFalse((root / "imported").exists())
+                self.assertEqual((root / "data.jsonl").read_text(), "keep")
+
+    def exercise(self, export):
         with tempfile.TemporaryDirectory() as folder:
             Path(folder, "app.py").write_text(APP)
+            output = Path(folder, "samples.jsonl")
+            flags = ["--export", output.name] if export else []
             process = subprocess.Popen(
-                [HUG, "profile", "app.py"],
+                [HUG, "profile", "app.py", *flags],
                 cwd=folder,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -75,6 +110,13 @@ class ProfileTests(unittest.TestCase):
                 self.assertEqual(api_request(host, "/home")[0], 200)
                 self.assertEqual(api_request(host, "/calculate")[0], 200)
                 self.assertEqual(api_request(host, "/reserve", "{}")[0], 504)
+                if export:
+                    # Windows test runners terminate forcefully. Wait for the
+                    # final snapshot first, even if this host is heavily loaded.
+                    for _ in range(250):
+                        if output.read_bytes().count(b"\n") >= 6:
+                            break
+                        time.sleep(0.02)
             finally:
                 if process.poll() is None:
                     if os.name == "nt":
@@ -85,6 +127,26 @@ class ProfileTests(unittest.TestCase):
                     else:
                         process.terminate()
                 _, log = process.communicate(timeout=5)
+            self.assertEqual(output.exists(), export)
+            if export:
+                if os.name == "posix":
+                    self.assertEqual(output.stat().st_mode & 0o077, 0)
+                contents = output.read_text(encoding="utf-8")
+                self.assertNotIn("private-", contents)
+                rows = [json.loads(line) for line in contents.splitlines()]
+                self.assertTrue(all(r["version"] == 1 for r in rows))
+                self.assertEqual(
+                    {r["route"] for r in rows},
+                    {"/quote", "/reserve", "/read", "/calculate", "/home"},
+                )
+                quotes = [r for r in rows if r["route"] == "/quote"]
+                self.assertEqual([r["requests"] for r in quotes], [1, 2])
+                self.assertEqual(quotes[-1]["stages"]["callback"]["n"], 1)
+                self.assertIn("p50_ns", quotes[-1]["stages"]["total"])
+                self.assertEqual(
+                    next(r["unknown_writes"] for r in rows if r["route"] == "/reserve"),
+                    1,
+                )
             self.assertNotIn("private-", log)
             for stage in (
                 "discovery",
