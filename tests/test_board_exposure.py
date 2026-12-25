@@ -114,6 +114,22 @@ class BoardExposure(unittest.TestCase):
         self.script.write_text(self.source.replace("_email: str", "email: str"))
         self.check_outputs("email")
 
+    def test_stale_column_points_back_to_reader_without_reading_rows(self):
+        source = self.source.replace(
+            'columns=["created", "text"]', 'columns=["created", "txet"]'
+        )
+        self.script.write_text(source)
+        result = self.inspect_cli("check", "--strict", "--json", "board.py", status=1)
+        (error,) = json.loads(result)["diagnostics"]
+        self.assertEqual(error["code"], "HUG-TABLE-001")
+        lines = source.splitlines()
+        self.assertIn('"txet"', lines[error["line"] - 1])
+        self.assertIn("def recent_posts(", lines[error["related"]["line"] - 1])
+        self.assertNotIn("txet", result)
+        self.assertFalse((self.root / "board.sqlite3").exists())
+        self.script.write_text(self.source)
+        self.inspect_cli("check", "--strict", "--json", "board.py")
+
     def test_private_column_refused_even_with_data_present(self):
         self.cli("create_post", EMAIL, "Sunrise")
         self.script.write_text(
