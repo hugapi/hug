@@ -6,10 +6,9 @@ use axum::{
     routing::get,
     Router,
 };
-use hug_core::{Field, Inputs, Kind, Plan};
 use hug_render::{load_presentation, Presentation};
-use hug_source::{StaticField, Symbol};
-use serde_json::{json, Value};
+use hug_source::Symbol;
+use serde_json::Value;
 use std::sync::Arc;
 
 fn settings(symbol: &Symbol) -> Result<(Vec<String>, Presentation), String> {
@@ -40,68 +39,9 @@ pub fn explain(symbol: &Symbol) -> Result<Value, String> {
     ))
 }
 
-fn sample(field: &StaticField) -> Result<(Field, Value), String> {
-    let control = field.control.unwrap_or_default();
-    let (kind, sample) = match control.strip_prefix("nullable_").unwrap_or(control) {
-        "number" => (
-            if field
-                .annotation
-                .as_deref()
-                .is_some_and(|t| t.starts_with("int"))
-            {
-                Kind::Integer
-            } else {
-                Kind::Float
-            },
-            json!("10"),
-        ),
-        "select" if !field.choices.is_empty() => (
-            Kind::Choices(field.choices.clone()),
-            json!(field.choices[0]),
-        ),
-        "select" | "checkbox" => (Kind::Boolean, json!("false")),
-        "date" => (Kind::Date, json!("2026-01-15")),
-        "time" => (Kind::Time, json!("10:30")),
-        "datetime-local" => (Kind::DateTime, json!("2026-01-15T10:30")),
-        "text" => (Kind::Text, json!("Example")),
-        "email" => (Kind::Email, json!("sample@example.org")),
-        "textarea" => (Kind::TextArea(field.rows.unwrap_or(4)), json!("Example")),
-        "repeatable_text" => (Kind::Strings, json!(["Example"])),
-        _ => {
-            return Err(format!(
-            "{}: control unresolved from source. Use a supported public annotation for preview.",
-            field.name
-        ))
-        }
-    };
-    let default = (!field.required).then_some(Value::Null);
-    Ok((
-        Field {
-            name: field.name.clone(),
-            kind,
-            keyword_only: field.binding == "keyword_only",
-            nullable: control.starts_with("nullable_"),
-            default,
-        },
-        sample,
-    ))
-}
-
 fn render(symbol: &Symbol) -> Result<String, String> {
     let (_, presentation) = settings(symbol)?;
-    let mut values = Inputs::new();
-    let mut fields = Vec::new();
-    for input in &symbol.fields {
-        let (field, value) = sample(input)?;
-        values.insert(field.name.clone(), value);
-        fields.push(field);
-    }
-    let plan = Plan {
-        name: symbol.name.clone(),
-        doc: symbol.docstring.clone(),
-        fields,
-    };
-    Ok(hug_render::preview_form(&plan, &values, &presentation))
+    hug_render::preview::render(symbol, &presentation)
 }
 
 fn refresh(original: &Symbol) -> Result<String, String> {

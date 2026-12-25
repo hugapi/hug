@@ -1,0 +1,148 @@
+//! Source-only preview shared by the Hug CLI and optional GuiBuilder.
+//! No filesystem reads, application imports, handlers or live defaults.
+use crate::Presentation;
+use hug_core::{Field, Inputs, Kind, Plan};
+use hug_source::{StaticField, Symbol};
+use serde_json::{json, Value};
+
+/// Validate a full sibling TOML draft for the selected function. Empty
+/// text restores inferred defaults. Other targets keep their own field
+/// validation until selected, exactly as with a saved companion file.
+pub fn candidate(symbol: &Symbol, toml: &str) -> Result<Presentation, String> {
+    if !symbol.public {
+        return Err("Choose a public function to preview.".into());
+    }
+    let names = symbol
+        .fields
+        .iter()
+        .map(|field| field.name.clone())
+        .collect::<Vec<_>>();
+    let settings = crate::settings::candidate(toml, &symbol.name, &names)?;
+    serde_json::from_value(settings).map_err(|_| "Invalid presentation settings.".into())
+}
+
+fn sample(field: &StaticField) -> Result<(Field, Value), String> {
+    let control = field.control.unwrap_or_default();
+    let (kind, sample) = match control.strip_prefix("nullable_").unwrap_or(control) {
+        "number" => (
+            if field
+                .annotation
+                .as_deref()
+                .is_some_and(|t| t.starts_with("int"))
+            {
+                Kind::Integer
+            } else {
+                Kind::Float
+            },
+            json!("10"),
+        ),
+        "select" if !field.choices.is_empty() => (
+            Kind::Choices(field.choices.clone()),
+            json!(field.choices[0]),
+        ),
+        "select" | "checkbox" => (Kind::Boolean, json!("false")),
+        "date" => (Kind::Date, json!("2026-01-15")),
+        "time" => (Kind::Time, json!("10:30")),
+        "datetime-local" => (Kind::DateTime, json!("2026-01-15T10:30")),
+        "text" => (Kind::Text, json!("Example")),
+        "email" => (Kind::Email, json!("sample@example.org")),
+        "textarea" => (Kind::TextArea(field.rows.unwrap_or(4)), json!("Example")),
+        "repeatable_text" => (Kind::Strings, json!(["Example"])),
+        _ => {
+            return Err(format!(
+            "{}: control unresolved from source. Use a supported public annotation for preview.",
+            field.name
+        ))
+        }
+    };
+    let default = (!field.required).then_some(Value::Null);
+    Ok((
+        Field {
+            name: field.name.clone(),
+            kind,
+            keyword_only: field.binding == "keyword_only",
+            nullable: control.starts_with("nullable_"),
+            default,
+        },
+        sample,
+    ))
+}
+
+/// Render an inert form with synthetic inputs. Pass a presentation from
+/// `candidate` for this symbol, or the default to display inferred settings.
+pub fn render(symbol: &Symbol, presentation: &Presentation) -> Result<String, String> {
+    if !symbol.public {
+        return Err("Choose a public function to preview.".into());
+    }
+    let mut values = Inputs::new();
+    let mut fields = Vec::new();
+    for input in &symbol.fields {
+        let (field, value) = sample(input)?;
+        values.insert(field.name.clone(), value);
+        fields.push(field);
+    }
+    let plan = Plan {
+        name: symbol.name.clone(),
+        doc: symbol.docstring.clone(),
+        fields,
+    };
+    Ok(crate::preview_form(&plan, &values, presentation))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn unsaved_and_reopened_forms_match_without_reading_live_values() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let source = root.join("shipping.py");
+        fs::write(&source, "raise RuntimeError('import')\ndef calculate_shipping(weight: float, international: bool = False):\n    raise RuntimeError('write')\n").unwrap();
+        let symbol = hug_source::resolve(&root, "calculate_shipping").unwrap();
+        let original = render(&symbol, &Presentation::default()).unwrap();
+        let draft = r#"[calculate_shipping]
+button = "Get quote"
+order = ["international","weight"]
+[calculate_shipping.fields.weight]
+label = "Weight <kg>"
+"#;
+        let settings = candidate(&symbol, draft).unwrap();
+        let preview = render(&symbol, &settings).unwrap();
+        assert!(preview.contains("Get quote"));
+        assert!(preview.contains("Weight &lt;kg&gt;"));
+        assert!(!source.with_extension("hug.toml").exists());
+        fs::write(source.with_extension("hug.toml"), draft).unwrap();
+        let names = vec!["weight".to_owned(), "international".to_owned()];
+        let saved = crate::load_presentation(&source, &symbol.name, &names).unwrap();
+        let reopened = serde_json::from_value(saved).unwrap();
+        assert_eq!(render(&symbol, &reopened).unwrap(), preview);
+        assert_eq!(
+            render(&symbol, &candidate(&symbol, "").unwrap()).unwrap(),
+            original
+        );
+        assert_ne!(preview, original);
+    }
+
+    #[test]
+    fn reject_stale_private_or_behavioral_drafts() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        fs::write(root.join("ship.py"), "def ship(weight: float): pass").unwrap();
+        let mut symbol = hug_source::resolve(&root, "ship").unwrap();
+        for entry in [
+            "fields.mass.label='old'",
+            "fields._owner.label='private'",
+            "order=[]",
+            "handler='untrusted'",
+            "button='a'\nbutton='b'",
+        ] {
+            assert!(candidate(&symbol, &format!("[ship]\n{entry}")).is_err());
+        }
+        assert!(candidate(&symbol, &" ".repeat(65537)).is_err());
+        symbol.public = false;
+        assert!(candidate(&symbol, "").is_err());
+        assert!(render(&symbol, &Presentation::default()).is_err());
+    }
+}

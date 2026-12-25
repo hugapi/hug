@@ -426,6 +426,7 @@ name = "hug-render"
 version = "3.0.0-alpha.2"
 dependencies = [
  "hug-core",
+ "hug-source",
  "rustix",
  "serde",
  "serde_json",
