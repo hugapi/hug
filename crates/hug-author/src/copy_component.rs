@@ -190,6 +190,7 @@ fn copy(
         index + 1,
         container(&dest.kind, parent)
     )];
+    crate::links::review(files, path, original, &mut review)?;
     if let Some(provider) = actor {
         review.push(format!(
             "Keep {} as the actor provider for this page ({}).",

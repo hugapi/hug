@@ -23,6 +23,11 @@ pub fn literal_route(path: &str) -> bool {
     hug_core::route::parameters(path).is_ok_and(|names| names.is_empty())
 }
 
+/// A link must have a visible, single-line accessible name.
+pub fn valid_link_label(label: &str) -> bool {
+    !label.trim().is_empty() && printable(label)
+}
+
 /// One component key segment, following Python's str.isalnum() plus "_" and "-".
 /// Rust's char::is_alphanumeric() also accepts some combining marks.
 /// Newly assigned letters can still be unknown to an older Python runtime.

@@ -190,8 +190,11 @@ fn remove(
     }
     let mut ranges = vec![argument(source, parent, index)?];
     let removed = parent.children.remove(index);
-    if !matches!(removed.kind.as_str(), "form" | "table" | "heading" | "text") {
-        return Err("Select a single control or text element. Keep the group intact.".into());
+    if !matches!(
+        removed.kind.as_str(),
+        "form" | "table" | "heading" | "text" | "link"
+    ) {
+        return Err("Select a single control, link or text element. Keep the group intact.".into());
     }
     if linked(&root, &removed) {
         return Err(

@@ -175,6 +175,7 @@ fn insert(
     if changed.children.len() != count + 1 {
         return Err("Cannot verify the requested component placement.".into());
     }
+    crate::links::review(files, path, &changed.children[index], &mut draft.review)?;
     let preserved = if wrap {
         changed.kind == "column" && same(&root, &changed.children[1 - index], None)
     } else {
