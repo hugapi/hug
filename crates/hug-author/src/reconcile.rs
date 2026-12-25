@@ -130,6 +130,24 @@ fn index(files: &Workspace) -> Index<'_> {
 /// Inspect existing page uses. A simultaneous change to the page or its
 /// imports needs a fresh review instead of carrying over old reset links.
 pub fn reconcile(before: &Workspace, after: &Workspace) -> Report {
+    analyze(before, after, None)
+}
+
+// The report deliberately groups identical impacts. Repair also needs the
+// exact action origin and local form binding for each original placement.
+pub(super) struct StaleUse {
+    pub path: String,
+    pub page: String,
+    pub form: Option<String>,
+    pub old: String,
+    pub action: (String, String),
+}
+
+pub(super) fn analyze(
+    before: &Workspace,
+    after: &Workspace,
+    mut stale: Option<&mut Vec<StaleUse>>,
+) -> Report {
     let mut report = Report::default();
     let old = index(before);
     let new = index(after);
@@ -193,10 +211,20 @@ pub fn reconcile(before: &Workspace, after: &Workspace) -> Report {
                     {
                         return None;
                     }
-                    Some((a.symbols.get(function)?, b.symbols.get(function)?))
+                    Some((origin, a.symbols.get(function)?, b.symbols.get(function)?))
                 });
-                if let Some((a, b)) = pair {
-                    compare(&mut report, &item, node, a, b);
+                if let Some((origin, a, b)) = pair {
+                    compare(&mut report, &item, node, a, b, |old| {
+                        if let Some(uses) = &mut stale {
+                            uses.push(StaleUse {
+                                path: path.clone(),
+                                page: page.name.clone(),
+                                form: node.binding.clone(),
+                                old: old.into(),
+                                action: (origin.clone(), function.clone()),
+                            });
+                        }
+                    });
                 } else {
                     report.impacts.push(item);
                 }
@@ -207,7 +235,14 @@ pub fn reconcile(before: &Workspace, after: &Workspace) -> Report {
     report
 }
 
-fn compare(report: &mut Report, context: &Impact, node: &LayoutNode, a: &Symbol, b: &Symbol) {
+fn compare(
+    report: &mut Report,
+    context: &Impact,
+    node: &LayoutNode,
+    a: &Symbol,
+    b: &Symbol,
+    mut stale: impl FnMut(&str),
+) {
     use ImpactKind::*;
     fn inputs(s: &Symbol) -> BTreeMap<&str, &StaticField> {
         s.fields.iter().map(|f| (f.name.as_str(), f)).collect()
@@ -242,6 +277,7 @@ fn compare(report: &mut Report, context: &Impact, node: &LayoutNode, a: &Symbol,
             }
             (Some(_), None) => {
                 note(Removed);
+                let mut referenced = false;
                 for (property, kind) in [
                     ("clear_on_success", StaleClear),
                     ("focus_on_success", StaleFocus),
@@ -252,7 +288,11 @@ fn compare(report: &mut Report, context: &Impact, node: &LayoutNode, a: &Symbol,
                         .is_some_and(|p| p.value.split(", ").any(|s| s == name))
                     {
                         note(kind);
+                        referenced = true;
                     }
+                }
+                if referenced {
+                    stale(name);
                 }
             }
             (Some(old), Some(new)) => {
