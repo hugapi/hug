@@ -9,6 +9,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_layout_runtime import BOARD, expected_board
 from test_runtime import HUG, NAME, TRIPWIRE, Project, server
 
 
@@ -205,11 +206,125 @@ class Editor(Project):
         expect(p.locator("#prop-label")).to_have_value("Number")
         self.assertFalse(self.settings.exists())
 
+    def open_board(self, source=BOARD):
+        self.source.write_bytes(source)
+        self.start("file.py:home")
+        expect(self.page.locator("#function")).to_have_text("home")
+        expect(self.preview.locator("body > :first-child")).to_have_js_property(
+            "tagName", "MAIN"
+        )
+        expect(self.preview.locator("form, script, [href]")).to_have_count(0)
+        return self.page
+
+    def test_review_board_source_and_edges(self):
+        marker = b'from pathlib import Path\nPath("imported").touch()\n'
+        p = self.open_board(marker + BOARD)
+        self.preview.locator('[data-hug-node="0.0"]').click()
+        expect(p.locator("#prop-text")).to_have_count(0)
+        p.get_by_role("button", name="Edit layout").click()
+        text = p.locator("#prop-text")
+        expect(text).to_be_focused()
+        text.fill("Dispatches")
+        expect(self.preview.locator("h1")).to_have_text("Dispatches")
+        p.get_by_role("button", name="Text", exact=True).click()
+        expect(text).to_have_value("New text")
+        text.fill("Use fictional posts.")
+        expect(self.preview.locator('[data-hug-node="0.1"]')).to_have_text(
+            "Use fictional posts."
+        )
+        p.locator('#tree [data-key="0.2"]').press("Enter")
+        expect(p.locator("#prop-button")).to_be_focused()
+        p.locator("#prop-button").fill("Share")
+        expect(self.preview.locator(".outline h2").first).to_have_text("Share")
+        expect(p.locator("#properties")).to_contain_text("Clear on success")
+        expect(p.locator("#properties")).to_contain_text("Focus on success")
+        p.get_by_role("button", name="On success, refresh recent_posts").click()
+        expect(p.locator("#properties")).to_contain_text("composer.success")
+        expect(p.locator("#properties")).not_to_contain_text("_email")
+        self.review()
+        expect(p.locator("#body")).to_contain_text("Python file")
+        expect(p.locator("#body pre")).to_contain_text('button="Share"')
+        self.assertEqual(self.source.read_bytes(), marker + BOARD)
+        self.save()
+        self.assertEqual(self.source.read_bytes(), marker + expected_board())
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+        p.reload()
+        expect(self.preview.locator("h1")).to_have_text("Dispatches")
+        expect(p.locator("#undo")).to_be_disabled()
+        expect(p.get_by_role("button", name="Edit layout")).to_be_visible()
+
+    def test_page_composition_undo_drag_and_nesting(self):
+        p = self.open_board()
+        p.get_by_role("button", name="Edit layout").click()
+        first = p.locator('#tree [data-key="0.0"]')
+        second = p.locator('#tree [data-key="0.1"]')
+        first.press("Alt+ArrowDown")
+        expect(second).to_have_text("Post board")
+        expect(second).to_be_focused()
+        second.drag_to(first)
+        expect(first).to_have_text("Post board")
+        p.get_by_role("button", name="Duplicate").click()
+        expect(second).to_have_text("Post board")
+        p.locator("#prop-level").select_option("2")
+        expect(self.preview.locator('h2[data-hug-node="0.1"]')).to_have_text(
+            "Post board"
+        )
+        p.get_by_role("button", name="Wrap in row").click()
+        expect(second).to_have_text("Row")
+        nested = p.locator('#tree [data-key="0.1.0"]')
+        expect(nested).to_have_text("Post board")
+        p.keyboard.press("Control+z")
+        expect(second).to_have_text("Post board")
+        p.keyboard.press("Control+Shift+z")
+        expect(second).to_have_text("Row")
+        p.keyboard.press("Control+z")
+        expect(second).to_have_text("Post board")
+        p.get_by_role("button", name="Remove").click()
+        expect(second).to_have_text("create_post")
+        self.assertEqual(self.source.read_bytes(), BOARD)
+
+    def test_page_conflict_requires_new_review(self):
+        p = self.open_board()
+        p.locator('#tree [data-key="0.0"]').click()
+        p.get_by_role("button", name="Edit layout").click()
+        p.locator("#prop-text").fill("Dispatches")
+        self.review()
+        external = BOARD.replace(b"Post board", b"Announcements")
+        self.source.write_bytes(external)
+        p.get_by_role("button", name="Save changes").click()
+        expect(p.locator(".warning")).to_contain_text("changed")
+        p.keyboard.press("Escape")
+        p.locator("#compare").click()
+        expect(p.locator("#body")).to_contain_text("Announcements")
+        expect(p.locator("#body")).to_contain_text("Dispatches")
+        expect(p.get_by_role("button", name="Reapply and review")).to_have_count(0)
+        p.get_by_role("button", name="Discard draft and reopen").click()
+        expect(self.preview.locator("h1")).to_have_text("Announcements")
+        self.assertEqual(self.source.read_bytes(), external)
+
+    def test_opaque_page_keeps_implementation_private(self):
+        source = b"""import hug
+@hug.page("/")
+def home():
+    if permission():
+        return hug.text("private-canary")
+    return hug.text("Sign in")
+"""
+        p = self.open_board(source)
+        expect(p.get_by_role("button", name="Edit layout")).to_have_count(0)
+        expect(p.locator(".warning")).to_contain_text("unsupported")
+        expect(p.locator("body")).not_to_contain_text("private-canary")
+        expect(self.preview.locator("body")).not_to_contain_text("private-canary")
+        expect(p.locator("#review")).to_be_disabled()
+        self.assertEqual(self.source.read_bytes(), source)
+
     def test_brand_stays_with_the_editor(self):
         self.start()
         expect(self.page.locator(".brand")).to_have_text("GuiBuilder")
         doc = self.preview
-        expect(doc.locator("body > :first-child")).to_have_js_property("tagName", "MAIN")
+        expect(doc.locator("body > :first-child")).to_have_js_property(
+            "tagName", "MAIN"
+        )
         expect(doc.locator("main h1")).to_have_text("Calculate Shipping")
         expect(doc.locator("main + footer")).to_contain_text("Preview only")
         expect(doc.locator("body")).not_to_contain_text("GuiBuilder")

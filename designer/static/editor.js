@@ -1,78 +1,5 @@
-const $ = (id) => document.getElementById(id);
-const paths = {
-  down: "m6 9 6 6 6-6",
-  right: "m9 6 6 6-6 6",
-  undo: "M3 12h12a5 5 0 0 1 0 10h-3 M8 6l-6 6 6 6",
-  redo: "M21 12H9a5 5 0 0 0 0 10h3 M16 6l6 6-6 6",
-  diff: "M5 2h10l4 4v16H5z M9 10h6m-3-3v6m-3 4h6",
-  close: "M6 6l12 12M6 18 18 6",
-  search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
-  code: "m7 6-6 6 6 6m10-12 6 6-6 6M14 4l-4 16",
-  keyboard:
-    "M2 5h20v14H2z M6 9h.1m4 0h.1m4 0h.1m4 0h.1M6 12h.1m4 0h.1m4 0h.1m4 0h.1M9 15h6",
-  pointer: "m4 3 16 8-7 2-3 7Z",
-  play: "M6 4l13 8-13 8Z",
-  desktop: "M2 4h20v13H2z M12 17v4m-5 0h10",
-  tablet: "M4 2h16v20H4z M11 18h2",
-  phone: "M6 2h12v20H6z M11 18h2",
-  shield: "m12 2 8 3v6q0 7-8 11-8-4-8-11V5z M8 12l3 3 5-6",
-  reset: "M3 4v6h6 M3 10a9 9 0 1 1 2 8",
-  form: "M3 3h18v18H3z M3 9h18 M7 13h4M7 17h8",
-  number: "M10 3 6 21M18 3l-4 18M3 9h18M2 15h18",
-  checkbox: "M3 3h18v18H3z M7 12l4 4 6-8",
-  text: "M4 7V4h16v3M12 4v16M8 20h8",
-  select: "M3 5h18v14H3z M9 11l3 3 3-3",
-  button: "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2 M9 12h6",
-  result: "M4 4h16v16H4z M8 9h8m-8 5h4",
-  grip: "M9 5h.3m6 0h.3M9 12h.3m6 0h.3M9 19h.3m6 0h.3",
-  up: "M12 20V4m-7 7 7-7 7 7",
-  lower: "M12 4v16m-7-7 7 7 7-7",
-  info: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5M12 7.5h.01",
-};
-function el(tag, cls = "", text = "") {
-  const node = document.createElement(tag);
-  node.className = cls;
-  node.textContent = text;
-  return node;
-}
-function icon(name, size = 17) {
-  const i = el("i");
-  i.setAttribute("aria-hidden", "true");
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  const path = document.createElementNS(svg.namespaceURI, "path");
-  path.setAttribute("d", paths[name] || paths.text);
-  for (const [key, value] of Object.entries({
-    width: size,
-    height: size,
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    "stroke-width": name === "grip" ? 3 : 1.8,
-    "stroke-linecap": "round",
-    "stroke-linejoin": "round",
-  }))
-    svg.setAttribute(key, value);
-  svg.append(path);
-  i.append(svg);
-  return i;
-}
-document
-  .querySelectorAll("[data-icon]")
-  .forEach((i) => i.replaceWith(icon(i.dataset.icon)));
-function button(text, fn, cls = "", glyph = "") {
-  const b = el("button", cls, text);
-  if (glyph) b.prepend(icon(glyph));
-  b.onclick = fn;
-  return b;
-}
-function row(label, value) {
-  const r = el("div", "row");
-  r.append(
-    el("span", "", label),
-    value instanceof Node ? value : el("code", "", value),
-  );
-  return r;
-}
+import { $, el, icon, button, row } from "./controls.js";
+import { inspectPage, layers } from "./layout.js";
 const token = /^#[a-f0-9]{64}$/.test(location.hash)
   ? location.hash.slice(1)
   : sessionStorage.getItem("session");
@@ -113,7 +40,10 @@ let trying = false,
   epoch = 0,
   conflict = false,
   saving = false;
-const field = (key) => model.fields.find((f) => f.name === key);
+let tree,
+  editing = false,
+  arranging = false;
+const field = (key) => model.fields?.find((f) => f.name === key);
 const order = () => draft.order ?? model.defaults.order.value;
 const label = (k) =>
   draft.fields?.[k]?.label ?? model.defaults.fields[k].label.value;
@@ -128,6 +58,22 @@ const equal = (a, b) =>
     Object.keys(a).every((k) => Object.hasOwn(b, k) && equal(a[k], b[k])));
 const dirty = () => model && !equal(model.overrides, draft);
 const payload = () => ({ target, revision: model.revision, overrides: draft });
+function send(mode, data) {
+  if (!model.page) return api(mode, data);
+  const { target, revision, overrides, digest } = data;
+  return api("layout", {
+    target,
+    revision,
+    edits: overrides.edits,
+    mode,
+    digest,
+  });
+}
+function projectPage(result) {
+  tree = layers(result.page.root);
+  if (!tree.has(selection)) selection = "0";
+  display(result.html);
+}
 function notice(message = "", external = false) {
   if (conflict && !external) return;
   conflict = external;
@@ -138,7 +84,7 @@ function notice(message = "", external = false) {
 function controls() {
   $("undo").disabled = !undo.length;
   $("redo").disabled = !redo.length;
-  $("review").disabled = !dirty() || saving;
+  $("review").disabled = !dirty() || saving || arranging;
   $("status").textContent = dirty()
     ? "Unsaved changes"
     : model
@@ -174,19 +120,40 @@ function travel(from, to) {
   else if (!focus) selectedRow()?.focus();
 }
 function redraw(rebuild) {
-  outline();
-  controls();
-  if (rebuild) inspector();
-  else syncOrigins();
+  if (model.page) {
+    controls();
+    if (!draft.edits.length) {
+      ++epoch;
+      clearTimeout(timer);
+      projectPage(model);
+      outline();
+      inspector();
+      notice();
+      return;
+    }
+  } else {
+    outline();
+    controls();
+    if (rebuild) inspector();
+    else syncOrigins();
+  }
   const request = ++epoch;
   clearTimeout(timer);
   timer = setTimeout(
     async () => {
       try {
-        const { html } = await api("preview", payload());
+        const result = await send("preview", payload());
         if (request !== epoch) return;
         notice();
-        display(html);
+        if (model.page) {
+          const focus = document.activeElement.id;
+          projectPage(result);
+          outline();
+          if (rebuild) {
+            inspector();
+            if (focus?.startsWith("prop-")) $(focus)?.focus();
+          }
+        } else display(result.html);
       } catch (e) {
         if (request === epoch) notice("Preview out of date. " + e.message);
       }
@@ -194,7 +161,66 @@ function redraw(rebuild) {
     rebuild ? 0 : 90,
   );
 }
+async function changeLayout(op, nextSelection, property = null) {
+  if (!editing || arranging || conflict) return;
+  if (property) {
+    const key = selection + "." + property;
+    edit((next) => {
+      if (group === key) next.edits.pop();
+      next.edits.push(op);
+    }, key);
+    return;
+  }
+  // Avoid speculative index changes. Reject a failed operation without
+  // losing prior edits or adding a failed change to the history.
+  group = null;
+  const before = draft,
+    original = model;
+  const next = { edits: [...draft.edits, op] };
+  arranging = true;
+  controls();
+  $("properties").inert = true;
+  try {
+    const result = await send("preview", { ...payload(), overrides: next });
+    if (draft !== before || model !== original || conflict) return;
+    ++epoch;
+    clearTimeout(timer);
+    undo.push(remember());
+    redo = [];
+    draft = next;
+    selection = nextSelection;
+    projectPage(result);
+    notice();
+    outline();
+    inspector();
+  } catch (e) {
+    if (model === original) notice(e.message);
+  } finally {
+    arranging = false;
+    $("properties").inert = false;
+    controls();
+    if (draft === next) {
+      if (op.op === "insert") $("prop-text")?.select();
+      else selectedRow()?.focus();
+    }
+  }
+}
 function move(key, index) {
+  if (model.page) {
+    const entry = tree.get(key);
+    if (
+      !entry?.movable ||
+      index < 0 ||
+      index === entry.index ||
+      index >= tree.get(entry.parent).node.children.length
+    )
+      return;
+    changeLayout(
+      { op: "move", path: entry.path, to: index },
+      entry.parent + "." + index,
+    );
+    return;
+  }
   const list = order().slice();
   if (index < 0 || index >= list.length || list.indexOf(key) < 0) return;
   list.splice(list.indexOf(key), 1);
@@ -208,6 +234,7 @@ function move(key, index) {
 }
 const selectedRow = () => $("tree").querySelector('[aria-current="true"]');
 function choose(key, reveal = true) {
+  if (model.page && (!tree.has(key) || arranging)) return;
   selection = key;
   group = null;
   if ($("filter").value) {
@@ -223,9 +250,9 @@ function choose(key, reveal = true) {
 const glyph = (f) => f.control?.replace(/^nullable_/, "") || "text";
 function outline() {
   if (!model) return;
-  const tree = $("tree"),
+  const list = $("tree"),
     query = $("filter").value.trim().toLowerCase();
-  tree.replaceChildren();
+  list.replaceChildren();
   let dragging;
   function add(key, text, kind) {
     if (query && !(text + " " + key + " " + kind).toLowerCase().includes(query))
@@ -233,7 +260,7 @@ function outline() {
     const b = button(
       "",
       () => choose(key),
-      key === "@form" ? "" : "child",
+      key === "@form" || key === "0" ? "" : "child",
       kind,
     );
     b.dataset.key = key;
@@ -243,7 +270,12 @@ function outline() {
       b.setAttribute("aria-label", text + " · Submit button");
     if (key === "@form") b.setAttribute("aria-label", text + " · Form");
     b.setAttribute("aria-current", String(selection === key));
-    if (field(key)) {
+    const entry = tree?.get(key);
+    if (entry) {
+      b.style.setProperty("--depth", Math.min(5, entry.path.length));
+      b.setAttribute("aria-label", text + " · " + kind);
+    }
+    if (field(key) || (editing && entry?.movable)) {
       b.draggable = true;
       b.append(icon("grip", 14));
       b.ondragstart = (e) => {
@@ -251,11 +283,19 @@ function outline() {
         e.dataTransfer.setData("text/plain", key);
         e.dataTransfer.effectAllowed = "move";
       };
+      b.ondragend = () => {
+        dragging = null;
+      };
+    }
+    if (field(key) || (editing && entry?.parent)) {
+      const accepts = () =>
+        dragging && (!entry || tree.get(dragging)?.parent === entry.parent);
+      const position = (k) => (entry ? tree.get(k).index : order().indexOf(k));
       b.ondragover = (e) => {
-        if (dragging) {
+        if (accepts()) {
           e.preventDefault();
           b.classList.add(
-            order().indexOf(dragging) < order().indexOf(key)
+            position(dragging) < position(key)
               ? "dragging-after"
               : "dragging-over",
           );
@@ -264,27 +304,27 @@ function outline() {
       b.ondragleave = () =>
         b.classList.remove("dragging-over", "dragging-after");
       b.ondrop = (e) => {
-        if (dragging) {
+        if (accepts()) {
           e.preventDefault();
           b.classList.remove("dragging-over", "dragging-after");
-          move(dragging, order().indexOf(key));
+          move(dragging, position(key));
         }
-      };
-      b.ondragend = () => {
-        dragging = null;
       };
     }
     b.onkeydown = (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
         choose(key);
-        $("properties").querySelector("input,textarea,button:enabled")?.focus();
+        $("properties")
+          .querySelector("input,textarea,select,button:enabled")
+          ?.focus();
         return;
       }
       const delta = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
       if (!delta) return;
       e.preventDefault();
-      if (e.altKey) move(key, order().indexOf(key) + delta);
+      if (e.altKey)
+        move(key, (entry ? entry.index : order().indexOf(key)) + delta);
       else {
         const other =
           delta < 0 ? b.previousElementSibling : b.nextElementSibling;
@@ -294,15 +334,19 @@ function outline() {
         }
       }
     };
-    tree.append(b);
+    list.append(b);
   }
-  add("@form", model.defaults.button.value, "form");
-  add("@result", "Result", "result");
-  for (const key of order()) add(key, label(key), glyph(field(key)));
-  add("@button", caption(), "button");
-  $("count").textContent = tree.childElementCount;
-  if (!tree.childElementCount)
-    tree.append(el("p", "note", "No matching layers."));
+  if (model.page) {
+    for (const [key, { title, node }] of tree) add(key, title, node.kind);
+  } else {
+    add("@form", model.defaults.button.value, "form");
+    add("@result", "Result", "result");
+    for (const key of order()) add(key, label(key), glyph(field(key)));
+    add("@button", caption(), "button");
+  }
+  $("count").textContent = list.childElementCount;
+  if (!list.childElementCount)
+    list.append(el("p", "note", "No matching layers."));
 }
 $("filter").oninput = outline;
 $("undo").onclick = () => travel(undo, redo);
@@ -389,6 +433,29 @@ function inspector() {
     return b;
   };
   panel.replaceChildren();
+  $("reset").hidden = Boolean(model.page);
+  if (model.page) {
+    $("reset").onclick = null;
+    return inspectPage({
+      model,
+      tree,
+      selection,
+      editing,
+      enable: () => {
+        editing = true;
+        outline();
+        inspector();
+        $("properties").querySelector("input,select,button")?.focus();
+      },
+      block,
+      choose,
+      change: changeLayout,
+      move,
+      finish: () => {
+        group = null;
+      },
+    });
+  }
   const info = block(),
     header = el("div", "selection"),
     summary = el("div");
@@ -608,28 +675,33 @@ function display(nextHtml) {
   frame.onload = () => {
     const d = frame.contentDocument;
     const fields = d.querySelector(".preview-fields");
-    if (!fields || !model) return;
+    if (!model || (!fields && !model.page)) return;
     const css = d.createElement("style");
     css.textContent = `
       .editing [data-key] { cursor:pointer; border-radius:10px; }
-      .editing [data-key] * { pointer-events:none }
-      .editing [data-key]:hover { outline:1px dashed #3578ba; outline-offset:5px }
+      .editing [data-key]:not([data-hug-node]) * { pointer-events:none }
+      .editing [data-key]:hover:not(:has([data-key]:hover)) { outline:1px dashed #3578ba; outline-offset:5px }
       .editing [data-key][data-selected] { outline:2px solid #146fc2; outline-offset:6px; box-shadow:0 0 0 6px #e2effd }
       .editing .preview-fields>button { pointer-events:auto }
       @media(forced-colors:active){ .editing [data-key][data-selected] { outline:3px solid Highlight } }
     `;
     d.head.append(css);
-    d.querySelector("header").dataset.key = "@form";
-    d.querySelector(".result").dataset.key = "@result";
-    for (const node of fields.children) {
-      const input = node.querySelector("[name]");
-      if (input) node.dataset.key = input.name;
-      else if (node.tagName === "BUTTON") node.dataset.key = "@button";
-    }
-    for (const input of fields.querySelectorAll("[name]")) {
-      const attr = input.type === "checkbox" ? "checked" : "value";
-      if (preserved.has(input.id)) input[attr] = preserved.get(input.id);
-      input.oninput = () => preserved.set(input.id, input[attr]);
+    if (model.page) {
+      for (const node of d.querySelectorAll("[data-hug-node]"))
+        node.dataset.key = node.dataset.hugNode;
+    } else {
+      d.querySelector("header").dataset.key = "@form";
+      d.querySelector(".result").dataset.key = "@result";
+      for (const node of fields.children) {
+        const input = node.querySelector("[name]");
+        if (input) node.dataset.key = input.name;
+        else if (node.tagName === "BUTTON") node.dataset.key = "@button";
+      }
+      for (const input of fields.querySelectorAll("[name]")) {
+        const attr = input.type === "checkbox" ? "checked" : "value";
+        if (preserved.has(input.id)) input[attr] = preserved.get(input.id);
+        input.oninput = () => preserved.set(input.id, input[attr]);
+      }
     }
     d.addEventListener(
       "pointerdown",
@@ -689,6 +761,26 @@ function source() {
     /^[a-zA-Z0-9_./-]+$/.test(file) && !file.startsWith("-")
       ? file + ":" + model.name
       : "FILE.py:" + model.name;
+  if (model.page) {
+    dialog(
+      "Source details",
+      row("Location", file + ":" + model.line),
+      row("Page", model.name),
+      el(
+        "p",
+        "",
+        "GuiBuilder reads the layout from source. The sketch contains no live rows or submission controls.",
+      ),
+      el("h3", "", "Run separately in a trusted terminal"),
+      el(
+        "p",
+        "note",
+        "This imports the module. Loading a page can call data readers and submitting can change stored data.",
+      ),
+      el("pre", "", "hug dev " + localTarget.split(":")[0]),
+    );
+    return;
+  }
   dialog(
     "Source details",
     row("Location", file + ":" + model.line),
@@ -761,15 +853,19 @@ async function review() {
   const data = payload();
   dialog("Review changes", el("p", "", "Checking with Hug…"));
   try {
-    const { diff, digest } = await api("review", data);
+    const result = await send("review", data);
+    const { diff, digest } = result;
     if (!modal.open || data.overrides !== draft) return;
+    if (model.page) projectPage(result);
     body.replaceChildren(
       el("h3", "", model.settings),
       showDiff(diff),
       el(
         "p",
         "note",
-        "Only presentation changes. Your Python file stays untouched.",
+        model.page
+          ? "Saving changes the selected layout in your Python file. The page has not been executed."
+          : "Only presentation changes. Your Python file stays untouched.",
       ),
     );
     const save = button(
@@ -780,8 +876,8 @@ async function review() {
         $("close").disabled = true;
         cancel.disabled = true;
         try {
-          const saved = await api("save", { ...data, digest });
-          apply(saved, true);
+          const saved = await send("save", { ...data, digest });
+          apply(saved, !model.page);
           close();
           $("status").textContent = "Saved";
           selectedRow()?.focus();
@@ -814,12 +910,17 @@ function apply(next, keepHistory = false) {
   clearTimeout(timer);
   epoch++;
   model = next;
+  tree = model.page ? layers(model.page.root) : null;
+  editing = false;
+  group = null;
+  frame.title = model.page ? "Page layout preview" : "Synthetic form preview";
   draft = structuredClone(model.overrides);
   if (!keepHistory) {
     undo = [];
     redo = [];
   }
-  if (!field(selection) && !selection?.startsWith("@"))
+  if (model.page) selection = "0";
+  else if (!field(selection) && !selection?.startsWith("@"))
     selection = model.fields[0]?.name ?? "@button";
   $("source").disabled = false;
   $("file").textContent = targets[target].file;
@@ -868,7 +969,7 @@ function project() {
   input.placeholder = "Search files and functions";
   input.setAttribute("aria-label", input.placeholder);
   input.type = "search";
-  dialog("Choose a function", input, list);
+  dialog("Choose a function or page", input, list);
   const render = () => {
     list.replaceChildren();
     let shown = 0;
@@ -958,6 +1059,40 @@ async function compare() {
   try {
     const current = await api("open", { target });
     if (!modal.open) return;
+    if (model.page || current.page) {
+      body.replaceChildren(
+        el(
+          "p",
+          "warning",
+          "The layout may have moved. Reopen the current file before redoing your changes.",
+        ),
+        el("h3", "", "Current layers on disk"),
+        el(
+          "pre",
+          "",
+          current.page
+            ? Array.from(
+                layers(current.page.root).values(),
+                (entry) => entry.key + "  " + entry.title,
+              ).join("\n")
+            : current.name,
+        ),
+        el("h3", "", "Your unsaved changes"),
+        el("pre", "", JSON.stringify(draft, null, 2)),
+      );
+      buttons.append(
+        button("Keep draft", close, "secondary"),
+        button(
+          "Discard draft and reopen",
+          () => {
+            apply(current);
+            close();
+          },
+          "primary",
+        ),
+      );
+      return;
+    }
     const conflicts = [];
     const merged =
       merge(model.overrides, draft, current.overrides, "", conflicts) ?? {};
@@ -1064,7 +1199,10 @@ try {
   targets = data.targets;
   if (targets.length === 1) await open(0);
   else if (targets.length) {
-    empty("Choose a function", "Select a public function to inspect its form.");
+    empty(
+      "Choose a function or page",
+      "Select a public function or page to inspect it.",
+    );
     $("empty").append(button("Browse project", project, "primary"));
     project();
   } else

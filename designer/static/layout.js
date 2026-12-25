@@ -1,0 +1,263 @@
+// Addresses refer to the current Hug preview. A structural edit always
+// waits for a new inspection before permitting the next move.
+import { el, button, row, icon } from "./controls.js";
+
+const titles = {
+  heading: "Heading",
+  text: "Text",
+  row: "Row",
+  column: "Column",
+  form: "Form",
+  table: "Table",
+  opaque: "Read-only section",
+};
+export const address = (key) => key.split(".").slice(1).map(Number);
+const movable = (node) => node.kind === "text" || node.kind === "heading";
+const container = (node) => node.kind === "column" || node.kind === "row";
+const get = (node, key) => node.properties[key]?.value;
+
+export function layers(root) {
+  const list = new Map();
+  function visit(node, key, parent) {
+    const title =
+      get(node, "text") ||
+      get(node, "button") ||
+      node.target ||
+      titles[node.kind];
+    const path = address(key);
+    const index = path.at(-1);
+    list.set(key, {
+      node,
+      title,
+      key,
+      parent,
+      path,
+      index,
+      movable: Boolean(parent && movable(node)),
+    });
+    node.children.forEach((child, i) => visit(child, key + "." + i, key));
+  }
+  visit(root, "0", null);
+  return list;
+}
+
+export function inspectPage({
+  model,
+  tree,
+  selection,
+  editing,
+  enable,
+  block,
+  choose,
+  change,
+  move,
+  finish,
+}) {
+  const { node, parent, index, path } = tree.get(selection);
+  const { kind, properties } = node;
+  const info = block();
+  const header = el("div", "selection");
+  const summary = el("div");
+  summary.append(
+    el("h3", "", titles[kind]),
+    el(
+      "code",
+      "",
+      node.binding ||
+        node.target ||
+        model.name + " " + (model.page.route ?? ""),
+    ),
+  );
+  header.append(icon(kind, 20), summary);
+  info.append(header);
+  if (model.readonly) {
+    info.append(el("p", "warning", model.readonly));
+  } else if (!editing) {
+    info.append(
+      el(
+        "p",
+        "note",
+        "Inspect this page without running it. Editing a layout changes Python after you review and save.",
+      ),
+      button("Edit layout", enable, "primary", "code"),
+    );
+  } else {
+    info.append(
+      el(
+        "p",
+        "note",
+        "Editing " +
+          model.settings +
+          " · Review the Python diff before saving.",
+      ),
+    );
+  }
+  function property(op, label, placeholder) {
+    const entry = el("div");
+    const l = el("label", "prop-heading", label);
+    const input = el(op === "level" ? "select" : "input");
+    l.htmlFor = input.id = "prop-" + op;
+    if (op === "level") {
+      for (let i = 1; i <= 6; i++) input.add(new Option("Heading " + i, i));
+      input.value = get(node, op) ?? "1";
+      input.onchange = () =>
+        change({ op, path, value: Number(input.value) }, selection, op);
+    } else {
+      input.placeholder = placeholder;
+      input.value = get(node, op) ?? "";
+      input.autocomplete = "off";
+      input.oninput = () =>
+        change({ op, path, value: input.value }, selection, op);
+    }
+    input.onblur = finish;
+    entry.append(l, input);
+    info.append(entry);
+  }
+  if (editing) {
+    if (movable(node)) property("text", titles[kind], "Enter text");
+    if (kind === "heading") property("level", "Level");
+    if (kind === "form")
+      property("button", "Button caption", "From " + node.target);
+  } else if (movable(node)) {
+    info.append(row("Text", get(node, "text")));
+    if (kind === "heading")
+      info.append(row("Level", get(node, "level") ?? "1"));
+  }
+  if (editing && (container(node) || parent)) {
+    const group = container(node) ? selection : parent;
+    const total = tree.get(group).node.children.length;
+    const insert = block();
+    const where = el("select");
+    where.setAttribute("aria-label", "Insert position");
+    for (let i = 0; i < total; i++)
+      where.add(new Option("Before " + tree.get(group + "." + i).title, i));
+    where.add(new Option("At end", total));
+    where.value = String(group === parent ? index + 1 : total);
+    function add(kind) {
+      const at = Number(where.value);
+      change(
+        {
+          op: "insert",
+          kind,
+          path: address(group),
+          at,
+          value: kind === "heading" ? "New heading" : "New text",
+        },
+        group + "." + at,
+      );
+    }
+    const actions = el("div", "row");
+    for (const kind of ["heading", "text"])
+      actions.append(button(titles[kind], () => add(kind), "secondary", kind));
+    insert.append(
+      el("h3", "", "Insert into " + tree.get(group).node.kind),
+      where,
+      actions,
+    );
+  }
+  if (editing && movable(node)) {
+    const layout = block();
+    layout.append(el("h3", "", "Arrange"));
+    if (parent) {
+      const last = tree.get(parent).node.children.length - 1;
+      const actions = el("div", "row");
+      const up = button(
+        "Move up",
+        () => move(selection, index - 1),
+        "secondary",
+        "up",
+      );
+      const down = button(
+        "Move down",
+        () => move(selection, index + 1),
+        "secondary",
+        "lower",
+      );
+      up.disabled = index === 0;
+      down.disabled = index === last;
+      actions.append(up, down);
+      const tools = el("div", "row");
+      tools.append(
+        button(
+          "Duplicate",
+          () => change({ op: "duplicate", path }, parent + "." + (index + 1)),
+          "secondary",
+        ),
+        button(
+          "Remove",
+          () => change({ op: "remove", path }, parent),
+          "secondary",
+        ),
+      );
+      layout.append(actions, tools);
+    }
+    const wrap = el("div", "row");
+    for (const kind of ["row", "column"])
+      wrap.append(
+        button(
+          "Wrap in " + kind,
+          () => change({ op: "wrap", path, kind }, selection),
+          "secondary",
+          kind,
+        ),
+      );
+    layout.append(wrap);
+  }
+  if (kind === "form" || kind === "table") {
+    const details = block();
+    const form = kind === "form";
+    details.append(
+      el("h3", "", form ? "On submit" : "Data source"),
+      row(form ? "Calls" : "Reads", node.target),
+      row(form ? "Inputs" : "Columns", node.fields.join(", ") || "None shown"),
+    );
+    const labels = {
+      key: "Key",
+      clear_on_success: "Clear on success",
+      focus_on_success: "Focus on success",
+      page_size: "Rows per page",
+      refresh_every: "Refresh every (s)",
+      refresh_on: "Refresh on",
+    };
+    for (const [prop, label] of Object.entries(labels)) {
+      if (properties[prop]) details.append(row(label, get(node, prop)));
+    }
+    for (const [key, other] of tree) {
+      const bound = form ? node : other.node;
+      const table = form ? other.node : node;
+      if (
+        bound.kind === "form" &&
+        bound.binding &&
+        table.kind === "table" &&
+        get(table, "refresh_on") === bound.binding + ".success"
+      ) {
+        details.append(
+          button(
+            (form ? "On success, refresh " : "After success of ") +
+              other.node.target,
+            () => choose(key),
+            "secondary",
+            "right",
+          ),
+        );
+      }
+    }
+    details.append(
+      el(
+        "p",
+        "note",
+        "Bindings and access rules live in Python. This sketch never calls the application.",
+      ),
+    );
+  }
+  const source = block();
+  source.append(
+    el("h3", "", "Page"),
+    row("Defined in", model.settings + ":" + model.line),
+    row("Route", model.page.route ?? "Unknown"),
+  );
+  if (parent)
+    source.append(
+      button("Select parent", () => choose(parent), "secondary", "up"),
+    );
+}

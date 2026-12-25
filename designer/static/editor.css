@@ -334,12 +334,12 @@ dialog .panel-title {
 }
 #tree button.child {
   position: relative;
-  padding-left: 33px;
+  padding-left: calc(11px + var(--depth, 1) * 22px);
 }
 #tree button.child:before {
   content: "";
   position: absolute;
-  left: 18px;
+  left: calc(var(--depth, 1) * 22px - 4px);
   height: 100%;
   border-left: 1px solid #d3e0ed;
 }
@@ -350,7 +350,7 @@ dialog .panel-title {
 #tree button.child:after {
   content: "";
   position: absolute;
-  left: 18px;
+  left: calc(var(--depth, 1) * 22px - 4px);
   width: 8px;
   border-top: 1px solid #d3e0ed;
 }
