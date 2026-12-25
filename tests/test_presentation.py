@@ -123,23 +123,33 @@ class PresentationTests(unittest.TestCase):
             self.assertFalse((self.root / "called").exists())
 
     def test_reopen_and_remove_without_contract_changes(self):
-        def contract():
-            signature = inspect.signature(runpy.run_path(str(self.source))[NAME])
-            cli = subprocess.run(
-                [HUG, "run", NAME, "10", "--international"],
-                check=True,
+        def command(*args, code=0):
+            result = subprocess.run(
+                [HUG, "run", NAME, *args],
+                check=False,
                 cwd=self.root,
                 capture_output=True,
                 env=dict(os.environ, HUG_PYTHON=sys.executable),
                 timeout=10,
             )
+            self.assertEqual(result.returncode, code, result.stderr)
+            return result
+
+        def contract():
+            signature = inspect.signature(runpy.run_path(str(self.source))[NAME])
+            cli = command("10", "--international")
+            help_text = command("--help").stdout
+            self.assertIn(b"--international", help_text)
+            invalid = command("heavy", code=2)
+            self.assertFalse(invalid.stdout)
+            self.assertIn(b"weight", invalid.stderr)
             with server(self.root, NAME, api=True) as host:
                 schema = api_request(host, "/openapi.json")
                 quote = api_request(host, "/calculate-shipping", '{"weight":10}')
             self.assertEqual(schema[0], 200)
             self.assertEqual(quote, (200, b"12.5"))
             self.assertEqual(cli.stdout.strip(), b"45.0")
-            return signature, cli.stdout, schema, quote
+            return signature, cli.stdout, help_text, invalid.stderr, schema, quote
 
         def preview():
             with server(self.root, NAME) as host:
@@ -163,4 +173,5 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(contract(), before)
         self.settings.unlink()
         self.assertEqual(preview(), original)
+        self.assertEqual(contract(), before)
         self.assertEqual(self.source.read_bytes(), FIXTURE.read_bytes())

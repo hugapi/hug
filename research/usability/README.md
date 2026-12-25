@@ -133,6 +133,31 @@ counts, retained validation and focus, stored text, column visibility
 and behavior of automatic versus manual refresh. For F9 ask the developer
 to predict the effect of the new default before running the app.
 
+### Observer only · repeated layout work (HOPE 313)
+
+Keep the cards and clocks unchanged. During F, note the presentation
+property being edited, such as editor height, heading, button label,
+column order or explanatory text. At checkpoints 2, 5 and 10 summarize
+the preceding block in extra [score rows](scores.csv), keeping the
+original task ID. Use these `check` values with the property in place
+of `height`.
+
+| Check | Record from observation |
+| --- | --- |
+| `height.locate` | Seconds from the end of the prediction to the first edit of the relevant setting in `elapsed_s`. |
+| `height.preview` | One row per edit followed by a visual check. Count a batch of edits viewed together once. |
+| `height.rework` | One row per correction to that property after a visual check, with a short reason category in `first_obstacle` if known. |
+
+Mark uncertain observations unverified. Exclude these rows from task
+pass rates and elapsed-time sums. Keep polling, permissions, validation,
+reset behavior and CLI defaults separate. F1 and F8 both request a
+height change. That repetition is scripted. Look for extra corrections
+or the same difficulty arising independently across edits and people.
+Record unsolicited requests separately by category without prompting
+for an editor or retaining quotes.
+
+### Repair
+
 Give G on a **separate** throwaway board after F2 and again on return.
 Use the reference example, rename the writer's text input and its use in
 the function, and update just one of the two references in the form.
