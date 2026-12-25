@@ -103,3 +103,10 @@ pub(crate) fn build() -> Result<Files, String> {
     // No project root means a missing asset can never fall back to local files.
     super::render(None, "Hug 3", pages)
 }
+
+#[test]
+fn shipped_manual_resolves_every_internal_link() {
+    // Check the actual embedded inputs in a normal workspace test, before
+    // relying on the slower source archive and installed-wheel comparisons.
+    build().expect("the embedded manual must build offline");
+}

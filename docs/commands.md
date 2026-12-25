@@ -173,12 +173,8 @@ and ordering. Stop the server with Ctrl+C before trying the next command.
 ### Open a page application
 
 For a trusted module with a registered root page, choose a renderer
-explicitly. In the board example directory run one of these commands.
-
-```sh
-hug ui --web board.py
-hug ui --native board.py
-```
+explicitly. In the board example directory, run `hug ui --web board.py`
+for a browser or `hug ui --native board.py` for a desktop window.
 
 The web command serves the file's registered pages and explicit asset
 mounts on loopback. It skips standalone forms, commands and HTTP APIs.
