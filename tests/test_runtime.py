@@ -4,13 +4,14 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import sysconfig
 import tempfile
 import time
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from html import unescape
 from http.client import HTTPConnection
 from pathlib import Path
@@ -19,6 +20,57 @@ from urllib.parse import urlencode, urlsplit
 
 HUG = Path(sysconfig.get_path("scripts")) / ("hug.exe" if os.name == "nt" else "hug")
 FIXTURE = Path(__file__).resolve().parents[1] / "examples/shipping/file.py"
+
+
+def _stop_server(child, timeout):
+    try:
+        if child.poll() is None:
+            if os.name == "nt":
+                # Stop the whole tree while the launcher PID is available.
+                command = ["taskkill", "/F", "/T", "/PID", str(child.pid)]
+                try:
+                    subprocess.run(command, check=True, timeout=timeout)
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                    if child.poll() is None:
+                        subprocess.run(command, check=True, timeout=timeout)
+            else:
+                # Give hug dev time to drain its separately supervised worker.
+                child.terminate()
+        child.wait(timeout=timeout)
+    finally:
+        if os.name != "nt":
+            # The launcher may exit before its descendants. Only signal the
+            # group created by start_new_session below.
+            with suppress(ProcessLookupError):
+                os.killpg(child.pid, signal.SIGKILL)
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
+
+
+@contextmanager
+def server_process(command, *, cwd, output, errors, env=None, timeout=5):
+    """Own one isolated test server from launch through startup and test failures."""
+    with output.open("wb") as out, errors.open("wb") as err:
+        child = subprocess.Popen(
+            command,
+            cwd=cwd,
+            stdout=out,
+            stderr=err,
+            stdin=subprocess.DEVNULL,
+            env=env,
+            start_new_session=os.name != "nt",
+        )
+    try:
+        yield child
+    except BaseException as primary:
+        try:
+            _stop_server(child, timeout)
+        except (OSError, subprocess.SubprocessError) as cleanup:
+            primary.add_note(f"Server cleanup also failed: {cleanup}")
+        raise
+    else:
+        _stop_server(child, timeout)
 
 
 @contextmanager
@@ -34,15 +86,13 @@ def server(root, target, *, api=False, dev=False, stderr_path=None):
     with tempfile.TemporaryDirectory() as logs:
         output = Path(logs) / "stdout"
         errors = stderr_path or Path(logs) / "stderr"
-        with output.open("wb") as out, errors.open("wb") as err:
-            child = subprocess.Popen(
-                command,
-                cwd=root,
-                stdout=out,
-                stderr=err,
-                env=dict(os.environ, HUG_PYTHON=sys.executable),
-            )
-        try:
+        with server_process(
+            command,
+            cwd=root,
+            output=output,
+            errors=errors,
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
+        ) as child:
             deadline = time.monotonic() + 10
             with output.open("rb") as stream:
                 while child.poll() is None and time.monotonic() < deadline:
@@ -58,15 +108,6 @@ def server(root, target, *, api=False, dev=False, stderr_path=None):
                     errors.read_text(encoding="utf-8", errors="replace") or "No URL"
                 )
             yield urlsplit(line.decode().strip()).netloc
-        finally:
-            if child.poll() is None:
-                if os.name == "nt":
-                    subprocess.run(
-                        ["taskkill", "/F", "/T", "/PID", str(child.pid)], check=True
-                    )
-                else:
-                    child.terminate()
-            child.wait(timeout=5)
 
 
 def request(host, values=None, *, path="/", **headers):

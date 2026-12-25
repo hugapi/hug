@@ -3,16 +3,21 @@
 import os
 import re
 import shutil
-import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 
 from hug._browser_fixture import browser_name, launch_browser
+
+PROJECT = Path(__file__).resolve().parents[1]
+with patch.object(sys, "path", [str(PROJECT / "tests"), *sys.path]):
+    from test_runtime import server_process
 
 
 @contextmanager
@@ -33,15 +38,12 @@ def ui_server(folder, *options, target="calculate_shipping"):
         raise RuntimeError("Install the Hug wheel and activate its environment.")
     with tempfile.TemporaryDirectory() as log_dir:
         out, err = Path(log_dir) / "url", Path(log_dir) / "errors"
-        with out.open("wb") as stdout, err.open("wb") as stderr:
-            process = subprocess.Popen(
-                [binary, "ui", "--no-open", *options, target],
-                cwd=folder,
-                stdin=subprocess.DEVNULL,
-                stdout=stdout,
-                stderr=stderr,
-            )
-        try:
+        with server_process(
+            [binary, "ui", "--no-open", *options, target],
+            cwd=folder,
+            output=out,
+            errors=err,
+        ) as process:
             deadline = time.monotonic() + 15
             while time.monotonic() < deadline and process.poll() is None:
                 url = out.read_text().strip()
@@ -52,21 +54,6 @@ def ui_server(folder, *options, target="calculate_shipping"):
             raise RuntimeError(
                 f"Hug did not start: {out.read_text()} {err.read_text()}"
             )
-        finally:
-            if process.poll() is None:
-                if os.name == "nt":
-                    # The Windows launcher owns a separate Python process.
-                    subprocess.run(
-                        ["taskkill", "/F", "/T", "/PID", str(process.pid)],
-                        check=True,
-                    )
-                else:
-                    process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
 
 
 class ShippingBrowserTests(unittest.TestCase):
