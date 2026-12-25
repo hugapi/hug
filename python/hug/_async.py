@@ -2,7 +2,7 @@
 
 from _thread import allocate_lock
 from contextvars import ContextVar
-from inspect import isawaitable, iscoroutine
+from inspect import CORO_CREATED, getcoroutinestate, isawaitable, iscoroutine
 
 from . import _native
 
@@ -84,6 +84,19 @@ class AsyncBridge:
         # signature looks ordinary. Avoid starting asyncio for plain results.
         if not isawaitable(value):
             return value
+
+        # A sync wrapper can outlive the request. The cancellation
+        # flag belongs to this callback thread. Check before handing an
+        # unstarted coroutine to the loop, where it could write before awaiting.
+        if (
+            _native.cancelled()
+            and iscoroutine(value)
+            and getcoroutinestate(value) == CORO_CREATED
+        ):
+            from concurrent.futures import CancelledError
+
+            value.close()
+            raise CancelledError
 
         import asyncio
 
