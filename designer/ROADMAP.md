@@ -1,0 +1,22 @@
+# Delivery gates
+
+Follow [Hug's pinned proposals](../ROADMAP.md), especially
+[HOPE 313](https://github.com/hugapi/HOPE/blob/12a90f755eeb979f22dc08f6e6345125364540d2/all/HOPE-313--Visual-Interface-Authoring.md).
+These gates belong to GuiBuilder. Hug tracks its own gates. Work can
+overlap. A gate needs evidence for the whole outcome, including failure
+cases. [Status](IMPLEMENTATION_STATUS.md) lists verified slices.
+
+| Gate | Prerequisite | Exit demonstration |
+| --- | --- | --- |
+| M0 Foundation | Agreed contracts | Isolated reproducible wheel pair, CI and static inspection, research, measured baseline and safety review |
+| M1 Ordinary functions | M0 | Customize shipping by name, review and reopen, exercise keyboard, undo, reset and conflicts. Confirm identical Python, CLI and HTTP behavior and remove GuiBuilder. |
+| M2 Visual composition | M1 and static component descriptions | Build a responsive layout from independent functions and reusable components. Insert, select, move, nest, copy, paste and remove with keyboard and pointer. Inspect the resulting source without the editor. |
+| M3 Reactive applications | M2 and Hug event semantics | Author and trace explicit form and table relationships. Verify the persistent board, denial, validation, focus, draft preservation, independent paging and two browsers. |
+| M4 Applications and sites | M2–M3 and shared routing | Create pages, navigation, shared sections and a theme. Exercise all eight apps, access checks, concurrent users and private data. |
+| M5 Professional editing | M1–M4 | Demonstrate source synchronization, safe repairs, an extensible custom component, visual debugging, accessibility review and recovery across editors. |
+| M6 Hardening | Instrument from M0 | Measure realistic and large tasks, sustained editing, memory, file churn, comparable environments and independent human comprehension and usability. Audit threats, accessibility and recovery. |
+| M7 Release | All above | Test an aligned candidate pair, upgrades, clean installs and removal across supported systems. Verify tutorials, examples, compatibility and release process. Publication needs separate authorization. |
+
+The [backlog](BACKLOG.md) tracks work in progress. Record proposed
+changes to shared behavior with the Hug maintainers first. Document
+explicitly agreed deferrals separately from open work.

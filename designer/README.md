@@ -1,0 +1,84 @@
+# GuiBuilder for Hug 3
+
+Open an existing Python function, select its controls, and review the change
+before saving. For a literal Hug page, inspect the layout and follow the
+relationships between a form and its readers. GuiBuilder is an optional
+local editor under development. See [what works](IMPLEMENTATION_STATUS.md)
+and [known limitations](BACKLOG.md) before using it on a project.
+
+## Try the shipping calculator
+
+Build the two wheels from the same complete checkout using the
+[installation rehearsal](tools/README.md). The following commands assume
+a POSIX shell and CPython 3.12 at the repository root. The build needs the
+development tools listed in that guide. Installing the resulting wheels
+in a fresh environment needs no network connection or frontend toolchain.
+
+```sh
+ROOT="$PWD"
+WORK=$(mktemp -d)
+python3.12 -m venv "$WORK/venv"
+. "$WORK/venv/bin/activate"
+python -m pip install --pre --no-index --find-links "$ROOT/designer/wheelhouse" hug-designer
+mkdir "$WORK/shipping"
+cp examples/shipping/file.py "$WORK/shipping/"
+cd "$WORK/shipping"
+hug design calculate_shipping
+```
+
+Use `--no-open` to get a private local link. Keep it to yourself. The
+editor session can write to the selected project. Stop it with Ctrl+C.
+
+1. Select **Weight** on the canvas. Type **Package weight (kg)** in
+   **Label** and **Include packaging.** in **Hint**.
+2. Select the last layer, the submit button, and change its caption to
+   **Get quote**. Try **Phone** and **Preview**. Enter a sample weight.
+   The disabled button cannot submit. Change the example result by
+   selecting **Result** in Design mode. Samples stay in the tab.
+3. Select a field in Layers. Use Alt+↓ to move it, then Ctrl+Z to undo.
+   Ctrl+S opens **Review changes**. Use Command on macOS. Check the diff
+   for `file.hug.toml`, then choose **Save changes**. No Python changes
+   are needed for this form.
+
+The resulting companion contains only the choices that differ from Hug's
+defaults. A new file for this exercise looks like this.
+
+```toml
+[calculate_shipping]
+button = "Get quote"
+
+[calculate_shipping.fields.weight]
+hint = "Include packaging."
+label = "Package weight (kg)"
+```
+
+Stop the editor. In this **trusted copy** run `hug ui calculate_shipping`.
+This imports Python. Enter 10 and leave International unchecked. **Get
+quote** should return 12.5. Stop it and reopen the designer. Select the
+first layer, restore inferred properties, and review the diff. Saving
+removes these settings. A companion can hold other functions, so review
+the scope before deleting any file by hand.
+
+## Inspect the post board
+
+```sh
+mkdir "$WORK/board"
+cp "$ROOT/examples/board/board.py" "$WORK/board/"
+cd "$WORK/board"
+hug design board.py:home
+```
+
+Select the form. Inspect the fields cleared and focused on success, then
+follow the link to the table. The layout is a sketch. It has no live rows,
+session or working submission. Choose **Edit layout** to change the
+heading, add display text or set a caption. **Review changes** now shows
+a Python diff. Save only when it matches your intent. Check the result in
+your normal editor. The [board walkthrough](docs/layout.md) explains the
+allowed edits and why some code remains read-only.
+
+## Further reading
+
+- [Design principles](VISION.md), [roadmap](ROADMAP.md) and [research](RESEARCH.md)
+- [Architecture](ARCHITECTURE.md), [Hug compatibility](INTEGRATION.md) and [security](SECURITY.md)
+- [Contributing](CONTRIBUTING.md), [timings](BENCHMARKS.md) and [maintenance trials](research/trials/README.md)
+- [Two-desk library exercise](research/acceptance/README.md)

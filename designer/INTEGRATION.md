@@ -1,6 +1,6 @@
 # GuiBuilder and Hug
 
-[Hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/2cddfd3db087cd3232e805d48390c0f3b69cfc7b/all) · [Evidence](IMPLEMENTATION_STATUS.md)
+[Hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/12a90f755eeb979f22dc08f6e6345125364540d2/all) · [Evidence](IMPLEMENTATION_STATUS.md)
 
 ## Agreed on 25 December 2026
 
@@ -15,11 +15,11 @@ committed revisions. Do not copy changes out of another checkout.
 
 | Boundary | Agreement | Evidence needed |
 | --- | --- | --- |
-| Launcher | Hug resolves the target. Invoke the selected interpreter with `-I -m hug_designer --source ABSOLUTE_PY_FILE --function NAME --hug ABSOLUTE_HUG_CLI [--no-open]`. For a directory or empty invocation replace source and function with `--project ABSOLUTE_DIRECTORY`. | Test missing and installed optional package, namesakes and local shadow packages. |
+| Launcher | Hug resolves the target. Invoke the selected interpreter with `-I -m hug_designer --source ABSOLUTE_PY_FILE --function NAME --hug ABSOLUTE_HUG_CLI [--no-open]`. Omit the function pair for a file. For a directory or empty invocation replace source and function with `--project ABSOLUTE_DIRECTORY`. | Test missing and installed optional package, namesakes and local shadow packages. |
 | Static input | Use hug-source public symbols, never import to infer, never execute to preview. | Project, single target, import marker, private names, stale source. |
 | Form | Hug owns hug-render preview feature. Call preview::candidate on the full proposed TOML, preview::render for inert HTML and describe_presentation for value origins. | Compare with `hug ui --preview`, `hug inspect --presentation --json` and trusted `hug ui` after explicit save. |
 | Disk | Beside a selected source only, at most 64 KiB UTF-8. Preserve comments and unrelated functions. The editor can change button, order, label and hint on a temporary form. | Refuse stale source, stale TOML and unsafe files. Delete overrides and check original behavior. |
-| Application | A temporary form says nothing about registered page layouts or permissions. Future composition must use Hug component semantics. | Agree on a source representation and inert component preview before shipping application edits. |
+| Application | A temporary form says nothing about registered page layouts or permissions. Hug supplies pages_from_text and preview::page, including opaque components and read-only bindings. | Compare reviewed Python bytes and independently exercise the board and access denial. |
 
 ## Revision ledger
 
@@ -27,6 +27,31 @@ committed revisions. Do not copy changes out of another checkout.
   `2cddfd3db087cd3232e805d48390c0f3b69cfc7b` has read-only presentation
   inspection and preview. Neither the launch hook nor in-memory preview API
   is in this commit. This is a baseline for comparison.
+
+- `9419e295` integrates the launcher, project discovery and inert form
+  API. `4f264394` adds UTF-8 page spans, file mode and an inert tree.
+  The [HOPE 313 scope](https://github.com/hugapi/HOPE/blob/12a90f755eeb979f22dc08f6e6345125364540d2/all/HOPE-313--Visual-Interface-Authoring.md)
+  covers reviewed display changes within a selected literal page.
+- `1be1b99c` matches the blue application and page previews and read-only
+  success metadata. The brand stays in GuiBuilder. [Packaging evidence](docs/runtime.md)
+  covers the corresponding installer.
+- `a223d906` in `635e67b2` includes local Literal aliases, cross-group
+  success edges, stronger opaque handling, denial behavior and an explicit
+  no-live-data preview notice. The [browser run](docs/runtime.md) identifies
+  the aligned builds. Installed versions alone cannot distinguish revisions.
+
+## Next contract
+
+Timothy authorized full page creation, registration and reactive authoring.
+Hug owns the shared `hug-author` plan, type proposals, Python projection,
+source diagnostics and runtime behavior. GuiBuilder owns the structured
+intent, canvas, review, guarded writes and undo, explicit run and editor
+workflows. The first creation case is a new module next to user-selected
+functions. Show imports, route, inputs, columns, bindings and relationships.
+Call out unresolved access and effects before the user chooses to save.
+No exposure inferred from discovery. Keep existing edits limited to the
+supported [layout operations](docs/layout.md) until broader round trips
+are verified. Check the updated proposal pin with each integration.
 
 ## Repeat for each integration
 
