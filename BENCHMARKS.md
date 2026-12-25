@@ -20,6 +20,11 @@ The separate [native startup trial](benchmarks/native_startup.md)
 measured 106.153 ms p95 from launching the installed CLI through enabled
 shipping controls on an offscreen Qt platform. It excludes display painting.
 
+The [mixed shipping trials](benchmarks/mixed.md) on `c36c5871` checked
+whether immediate quotes completed while a 10 ms async request remained
+in flight. The short trials include slow stream readers, disconnect cleanup
+and a comparison of client monitoring overhead.
+
 ## Initial shipping run
 
 Run `python benchmarks/startup.py > startup.json` with the release wheel
