@@ -1156,3 +1156,57 @@ fieldset input[type="checkbox"],
     top: 72px;
   }
 }
+.choose-functions,
+.suggested-layout,
+.proposal-card {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  align-content: start;
+}
+.proposal-settings {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(138px, 1fr));
+}
+.proposal-list,
+.suggested-layout {
+  max-height: 43dvh;
+  overflow: auto;
+  padding: 4px;
+}
+.proposal-item {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+  cursor: pointer;
+  flex-wrap: wrap;
+}
+.proposal-item input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+}
+.proposal-item code {
+  margin-left: auto;
+}
+.proposal-item:hover,
+.proposal-item:has(:checked) {
+  background: var(--light);
+}
+.proposal-card,
+.proposal-list {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.proposal-card {
+  padding: 12px;
+}
+.proposal-card > .row:first-child {
+  font-weight: 650;
+  color: var(--primary);
+}
+.suggested-layout {
+  max-height: 58dvh;
+}

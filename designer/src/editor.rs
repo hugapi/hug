@@ -32,6 +32,12 @@ pub enum Action {
         acknowledged: bool,
     },
     Actors,
+    Suggest {
+        path: String,
+        name: String,
+        route: String,
+        targets: Vec<usize>,
+    },
     Create {
         intent: hug_author::Intent,
         actor: Option<hug_author::Target>,
@@ -279,6 +285,12 @@ impl Project {
                 return self.stub(signature, mode, digest, acknowledged);
             }
             Action::Actors => return self.actors(),
+            Action::Suggest {
+                path,
+                name,
+                route,
+                targets,
+            } => return self.suggest_page(&path, &name, &route, &targets),
             Action::Create {
                 intent,
                 actor,

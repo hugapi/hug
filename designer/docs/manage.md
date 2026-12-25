@@ -60,12 +60,48 @@ match your intent.
 | `archive` → **Remove page** | Only the page declaration disappears. The functions and saved messages remain. Verify them at `/` after restart. |
 | `home` → **Duplicate page** → `copy_board` at `/copy` | Both pages use the same writer and database. Posting through either changes what the other displays. Check access to the new URL separately. |
 | `home` → **Change table refresh** | Select `recent_posts`. Disconnect the success event and save. Reopen and reconnect `composer.success`. The separate 30-second polling interval stays in the source throughout. |
+| `home` → **Rename page function** → `desk` | The function name changes. The address stays at `/`. Check imports and callers outside the project before saving. |
 
 The [refresh connection](../../docs/connections.md) asks a reader to run
 after a successful submission. Check that it can be called again safely.
-A simple actor provider can survive a copy or a move even when the guarded
-page body has a read-only preview. Custom logic and computed permissions
-need a Python review.
+With [repeated forms](../../docs/repeated-forms.md), choose the specific
+form's success event. Check that the other instance keeps independent
+feedback. A [guarded page](creation.md#protect-a-different-page) can show
+its provider in a read-only layout. After changing an event, renaming or
+copying, compare the provider name and source with the original. Check
+access with allowed and denied requests. Leave custom logic and computed
+permissions in Python.
+
+## Change a protected page
+
+With a guarded page open, note the **Identity provider** and **Provider
+source** before editing. Suppose the same `save` function appears above
+and below a table called `summary`. A form's success event refers to
+one placement. The page can have two independent submission results.
+
+1. Choose **Manage page** and **Change table refresh**. Select `summary`
+   and change **Refresh after** from the first form to the second.
+   For forms inserted through the palette this can mean changing
+   `save_form.success` to `save_form_2.success`. Use the names displayed
+   for your page.
+2. Review the change. Check that `provide={"_actor": identify}` is still
+   attached and that only the event reference changed in the table.
+   Save and check the reader's **Account** setting. A shared function
+   must be suitable for everyone admitted to the page.
+3. Choose **Manage page** and **Rename page function**. Enter `desk` in
+   **New page function**. The diff should change `def home(*, _actor)` to
+   `def desk(*, _actor)` with the same URL and provider. Check for direct
+   Python references and imports outside the editor's search.
+4. Reopen `desk`. Verify the provider location. In a trusted test environment,
+   confirm that unauthorized access still fails and the second form's
+   successful submission refreshes the intended table.
+
+A separate Chromium keyboard rehearsal on the
+[protected-page build](creation.md#protect-a-different-page) selected an
+existing provider and placed the same action twice. Reconnecting the table
+and renaming the page kept the original provider. The test project showed
+no import or reader markers. The [runtime tests](../tests/test_actor_runtime.py)
+then check access and the selected form's refresh on matching fixtures.
 
 ## Undo a saved page change
 

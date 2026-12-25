@@ -660,6 +660,46 @@ def home():
         expect(p.locator("#empty")).to_contain_text("Page creation undone")
         self.assertFalse((self.project / "app.py").exists())
 
+    def test_suggest_page_preserves_selected_order_and_defers_reader(self):
+        library = Path(__file__).resolve().parents[1] / "research/acceptance/library.py"
+        source = library.read_bytes().split(b"@hug.page")[0]
+        self.source.write_bytes(source)
+        self.start(".")
+        p = self.page
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_role("button", name="Start from functions").click()
+        suggest = dialog.get_by_role("button", name="Suggest layout")
+        expect(suggest).to_be_disabled()
+        for fn in ("receive", "lend", "shelf"):
+            dialog.get_by_label("Find functions").fill(fn)
+            checkbox = dialog.get_by_role("checkbox", name=fn)
+            checkbox.focus()
+            p.keyboard.press("Space")
+        suggest.click()
+        expect(dialog.locator(".suggested-layout")).to_contain_text("Needs a decision")
+        expect(dialog.locator(".change-summary")).to_contain_text("No access provider")
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+        dialog.get_by_role("button", name="Back to selection").click()
+        expect(dialog.get_by_role("checkbox", name="shelf")).to_be_checked()
+        suggest.click()
+        dialog.get_by_role("button", name="Use draft").click()
+        expect(self.preview.locator(".outline h2")).to_have_text(["Receive", "Lend"])
+        self.review()
+        diff = dialog.locator("pre").inner_text()
+        # Local assignments can be sorted independently of visual order.
+        self.assertIn("hug.form(receive", diff)
+        self.assertIn("hug.form(lend", diff)
+        layout = diff.split("return hug.column(", 1)[1]
+        self.assertLess(layout.index("receive_form"), layout.index("lend_form"))
+        self.assertNotIn("shelf", diff)
+        self.assertNotIn("refresh_on=", diff)
+        dialog.locator(".ack input").check()
+        self.save()
+        self.assertEqual(self.source.read_bytes(), source)
+        self.assertEqual(
+            sorted(x.name for x in self.project.iterdir()), ["app.py", "file.py"]
+        )
+
     def test_brand_stays_with_the_editor(self):
         self.start()
         expect(self.page.locator(".brand")).to_have_text("GuiBuilder")

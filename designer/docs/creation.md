@@ -68,7 +68,8 @@ Space on checkboxes. Use the arrow keys to choose a value in a list.
 The insert buttons work from the keyboard. The preview uses no live rows.
 
 1. Choose **New page**. Set **Page heading** to **Neighborhood board**.
-   Keep `app.py`, `home` and `/`. Choose **Create draft**.
+   Keep `app.py`, `home` and `/`. For this disposable public board leave
+   **Page access** set to **No access provider**. Choose **Create draft**.
 2. In **Search components**, enter `create_post`. Choose the **Form**
    entry for `posts.py`. In its properties set **Button caption** to
    **Share a post**. Under **Clear on success**, check only `text`. Set
@@ -160,6 +161,55 @@ work and compare it with the proposal before retrying.
 The restored `app.py` also runs with `hug dev app.py` in an environment
 with Hug alone. End local servers with Ctrl+C. To add a separate archive
 to a board, continue with [Manage pages](manage.md).
+
+## Protect a different page
+
+For an application with an existing [request provider](../../docs/providers.md),
+open the whole project with `hug design .`. When creating a page or
+adding one to a file, use **Page access** to select the provider by name,
+file and line. For example, `identify` could be a public, synchronous
+`def identify(request) -> str` in `auth.py`. A matching signature tells
+the editor how the function can be called. Read its implementation to
+verify that it authenticates each request, returns the verified account
+and raises `PermissionError` on denial.
+
+Check for `provide={"_actor": identify}` in the proposed `@hug.page` and
+a required `_actor` parameter in the page definition. A writer such as
+`def save(text: str, *, _actor: str)` must decide whether the verified
+account may perform that operation. The form should offer only `text`.
+A [shared reader](../../docs/guarded-readers.md) must be safe for every
+account admitted to the page. For a [scoped reader](../../docs/scoped-readers.md),
+accept a required `_actor: str` keyword argument and restrict the query
+to that account before applying pagination. Hug passes the verified
+identity. The reader must still decide which records to return.
+
+On reopen, check **Identity provider** and **Provider source** against
+the Python definition. Select each form and table. **Account** distinguishes
+**Passed as _actor** from **Shared function**. Compare the file and line
+with the source. A [resolved literal layout](../../docs/guarded-layouts.md)
+can appear as a read-only sketch. An ambiguous declaration or conditional
+body can leave the page opaque. Recheck the Python before proceeding.
+An absent identity label cannot establish that the page is public.
+
+The [protected-page tests](../tests/test_actor_runtime.py) use fictional
+accounts. They exercise two forms calling the same writer with distinct
+keys, a shared count and a success event connected to only one form.
+Another variant shows each user only their own entries. It checks a
+change of account with the same browser cookie, forged input and revoked
+membership. Run these checks with the [paired environments](runtime.md).
+
+```sh
+"$CHECK/both/bin/python" -IB "$ROOT/designer/tests/test_actor_runtime.py" -v
+```
+
+All seven protected-page tests passed on Linux x86-64 with CPython 3.12.16
+and Hug revision `3e292eb2`. These are the wheel digests for this separate
+exercise.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| Hug 3.0.0a2 | `bf97b26ed3b7075e9118d12db96b9022455026ac6e2154fc41820f38401b2fe5` |
+| hug-designer 0.1.0a1 | `30c3e01b61a92e6357cb641234aaad9e761ad75851a7e99470ea17669f29661e` |
 
 ## Verification
 

@@ -132,6 +132,10 @@ fn router(session: Arc<Session>) -> Router {
             "/functions.js",
             get(|| async { asset("text/javascript", include_str!("../static/functions.js")) }),
         )
+        .route(
+            "/suggest.js",
+            get(|| async { asset("text/javascript", include_str!("../static/suggest.js")) }),
+        )
         .route("/api", post(api))
         .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(middleware::from_fn_with_state(session.clone(), guard))

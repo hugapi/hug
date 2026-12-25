@@ -168,6 +168,45 @@ impl Project {
         }
         Ok(json!({"actors":actors}))
     }
+    pub(super) fn suggest_page(
+        &self,
+        path: &str,
+        name: &str,
+        route: &str,
+        ids: &[usize],
+    ) -> Result<Value, String> {
+        if ids.is_empty() || ids.len() > 512 {
+            return Err("Choose between 1 and 512 functions.".into());
+        }
+        let mut selected = Vec::with_capacity(ids.len());
+        let mut names = BTreeSet::new();
+        for id in ids {
+            let item = self.target(*id)?;
+            if item.source.parent() != Some(&self.root) {
+                return Err(UNKNOWN.into());
+            }
+            let file = item
+                .source
+                .file_name()
+                .and_then(|v| v.to_str())
+                .ok_or(UNKNOWN)?;
+            let target = hug_author::Target {
+                path: file.into(),
+                name: item.name.clone(),
+            };
+            names.insert((target.path.clone(), target.name.clone()));
+            selected.push(target);
+        }
+        let (files, _) = self.inputs(names)?;
+        editor::check_imports(&self.root, &files)?;
+        let batch = hug_author::propose(&files, path, name, route, &selected)
+            .map_err(|errors| errors.join(" "))?;
+        if let Some(intent) = batch.intent.as_ref() {
+            self.candidate(&Draft::Public(intent.clone()), false)?;
+        }
+        Ok(json!(batch))
+    }
+
     fn workspace(
         &self,
         root: &Component,
@@ -178,6 +217,13 @@ impl Project {
         if let Draft::Guarded { actor, .. } = draft {
             names.insert((actor.path.clone(), actor.name.clone()));
         }
+        self.inputs(names)
+    }
+    fn inputs(
+        &self,
+        names: BTreeSet<(String, String)>,
+    ) -> Result<(Workspace, Vec<Dependency>), String> {
+        let mut remaining = 16usize * 1024 * 1024;
         let mut inputs = Workspace::new();
         let mut dependencies = Vec::new();
         let targets = self.targets.lock().map_err(|_| STALE)?;
@@ -199,6 +245,9 @@ impl Project {
             }
             let snapshot = Snapshot::read(&t.source)?;
             let bytes = snapshot.source_bytes()?;
+            remaining = remaining
+                .checked_sub(bytes.len())
+                .ok_or("Choose fewer source files for this page.")?;
             let text = String::from_utf8(bytes).map_err(|_| UNKNOWN)?;
             let relative = PathBuf::from(&path);
             dependencies.push((

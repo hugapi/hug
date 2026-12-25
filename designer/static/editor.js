@@ -1,3 +1,4 @@
+import { suggestPage } from "./suggest.js";
 import { startFunction } from "./functions.js";
 import * as management from "./management.js";
 import * as compose from "./compose.js";
@@ -1590,8 +1591,38 @@ $("discard").onclick = () => {
   );
 };
 
-function newPage(attach = false) {
+async function openDraft(intent, trigger, actor, attachment) {
   const previous = target;
+  const result = attachment
+    ? await api("manage", {
+        ...attachment,
+        mode: "preview",
+        operation: { kind: "attach", intent, actor },
+      })
+    : await api("create", { mode: "preview", intent, actor });
+  if (!result.page)
+    throw Error(
+      "Check the new route and component references before creating this page.",
+    );
+  if (!modal.open || !trigger.isConnected) return;
+  target = null;
+  sample = "";
+  preserved.clear();
+  html = "";
+  close();
+  apply({
+    ...result,
+    create: true,
+    overrides: intent,
+    actor,
+    attachment,
+    previous,
+  });
+  choose("0");
+  $("palette-filter").focus();
+}
+
+function newPage(attach = false) {
   const attachment =
     attach === true ? { target, revision: model.revision } : null;
   if (dirty()) {
@@ -1616,34 +1647,7 @@ function newPage(attach = false) {
       const intent = read();
       create.disabled = true;
       try {
-        const actor = readActor();
-        const result = attachment
-          ? await api("manage", {
-              ...attachment,
-              mode: "preview",
-              operation: { kind: "attach", intent, actor },
-            })
-          : await api("create", { mode: "preview", intent, actor });
-        if (!result.page)
-          throw Error(
-            "Check the new route and component references before creating this page.",
-          );
-        if (!modal.open || !create.isConnected) return;
-        target = null;
-        sample = "";
-        preserved.clear();
-        html = "";
-        close();
-        apply({
-          ...result,
-          create: true,
-          overrides: intent,
-          actor,
-          attachment,
-          previous,
-        });
-        choose("0");
-        $("palette-filter").focus();
+        await openDraft(intent, create, readActor(), attachment);
       } catch (e) {
         failure(e.message);
         create.disabled = false;
@@ -1898,6 +1902,24 @@ function newFunctionButton() {
   return button("New function", newFunction, "secondary", "code");
 }
 function newActions(panel) {
+  if (catalog().length && !dirty() && !saving) {
+    panel.append(
+      button(
+        "Start from functions",
+        () =>
+          suggestPage({
+            catalog: catalog(),
+            api,
+            dialog,
+            buttons,
+            close,
+            openDraft,
+          }),
+        "secondary",
+        "form",
+      ),
+    );
+  }
   panel.append(
     newFunctionButton(),
     button("New page", newPage, "primary", "plus"),
