@@ -98,6 +98,11 @@ jobs:
           python -IB -c "import jinja2, packaging; from PIL import Image"
       - run: python -m pip install --no-index --only-binary=":all:" --find-links dist --pre hug
       - run: python -I -m unittest discover -s tests -v
+      - name: Install shared libraries required by Qt on the headless runner
+        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libegl1 libgl1 libxkbcommon0 libdbus-1-3
       - name: Exercise Qt Widgets without a browser or window server
         if: matrix.python == '3.12'
         env:
