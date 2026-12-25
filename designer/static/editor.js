@@ -2524,20 +2524,14 @@ function insert({ kind, fn }, atKey = null) {
       "Enter the public field names to display, separated by commas. Check the reader’s permissions before exposing any data.",
     ),
   );
-  const columns = publicColumns(body, fn);
+  const { columns, read } = publicColumns(body, fn);
   buttons.append(
     button("Cancel", close, "secondary"),
     button(
       "Add table",
       () => {
-        const names = columns.value.split(",").map((k) => k.trim());
-        if (names.some((name) => !name)) {
-          failure(
-            "Choose at least one public column and remove any empty names.",
-          );
-          columns.focus();
-          return;
-        }
+        const names = read();
+        if (!names) return;
         close();
         add(names);
       },

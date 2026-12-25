@@ -24,7 +24,32 @@ export function publicColumns(panel, fn) {
   panel.append(group);
   const columns = field(group, "Public columns", null);
   columns.placeholder = "created, text";
-  if (!fn.table_columns?.length) return columns;
+  const warning = el(
+    "p",
+    "warning",
+    "Choose at least one public column and remove any empty names.",
+  );
+  warning.hidden = true;
+  warning.id = "column-warning";
+  warning.setAttribute("role", "alert");
+  group.append(warning);
+  const names = () => columns.value.split(",").map((key) => key.trim());
+  function read() {
+    const result = names();
+    if (!result.includes("")) return result;
+    warning.hidden = false;
+    columns.setAttribute("aria-invalid", "true");
+    columns.setAttribute("aria-describedby", warning.id);
+    columns.focus();
+    return null;
+  }
+  columns.addEventListener("input", () => {
+    if (warning.hidden || names().includes("")) return;
+    warning.hidden = true;
+    columns.removeAttribute("aria-invalid");
+    columns.removeAttribute("aria-describedby");
+  });
+  if (!fn.table_columns?.length) return { columns, read };
 
   columns.placeholder = "Names separated by commas";
   const controls = el("div", "project-filter");
@@ -42,7 +67,7 @@ export function publicColumns(panel, fn) {
       const separator = !current ? "" : current.endsWith(",") ? " " : ", ";
       columns.value = current + separator + name;
       choice.value = "";
-      sync();
+      columns.dispatchEvent(new Event("input"));
       status.textContent = "Added " + name + " to Public columns.";
       choice.focus();
     },
@@ -50,7 +75,7 @@ export function publicColumns(panel, fn) {
     "plus",
   );
   function sync() {
-    const used = new Set(columns.value.split(",").map((name) => name.trim()));
+    const used = new Set(names());
     for (const option of choice.options)
       option.disabled = Boolean(option.value) && used.has(option.value);
     add.disabled = !choice.value || used.has(choice.value);
@@ -61,7 +86,7 @@ export function publicColumns(panel, fn) {
   controls.append(choice, add);
   group.append(controls, status);
   sync();
-  return columns;
+  return { columns, read };
 }
 
 function imageFields(panel, mounts, submit, node) {
@@ -481,18 +506,20 @@ export function insertComponent({
     "Review insertion",
     () => {
       try {
+        const component = read();
+        if (!component) return;
         const position = {
           parent: tree.get(parent.value).path,
           index: Number(at.value),
         };
         reviewOperation(
           kind.value === "section"
-            ? { kind: "insert_section", ...position, ...read() }
+            ? { kind: "insert_section", ...position, ...component }
             : {
                 kind: "insert",
                 ...position,
                 repeat: Boolean(repeat?.checked),
-                component: read(),
+                component,
               },
           undefined,
           kind.value === "section" ? show : undefined,
@@ -684,7 +711,7 @@ export function insertComponent({
             button: caption.value || null,
           });
         } else {
-          const columns = publicColumns(options, fn);
+          const { read: readColumns } = publicColumns(options, fn);
           const size = field(options, "Rows per page", null, "20");
           size.type = "number";
           size.min = "1";
@@ -694,9 +721,8 @@ export function insertComponent({
             ...forms.map((n) => [n.binding, n.binding + ".success"]),
           ]);
           read = () => {
-            const names = columns.value.split(",").map((k) => k.trim());
-            if (names.some((n) => !n))
-              throw Error("Enter the public column names separated by commas.");
+            const names = readColumns();
+            if (!names) return null;
             if (!size.checkValidity() || !size.value)
               throw Error("Choose 1 to 100 rows per page.");
             return {
