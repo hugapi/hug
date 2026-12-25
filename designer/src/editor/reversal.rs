@@ -23,7 +23,7 @@ pub(super) struct Reversal {
     reviewed: Option<String>,
 }
 
-fn nonce() -> Result<String, String> {
+pub(super) fn nonce() -> Result<String, String> {
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|_| CHECK)?;
     Ok(format!("{:032x}", u128::from_be_bytes(bytes)))
@@ -473,8 +473,194 @@ def home(*, _actor):
         .unwrap();
         denied();
         fs::write(&file, BOARD).unwrap();
+        let current = revision(&project, 0);
         fs::create_dir(file.with_file_name("policy")).unwrap();
-        denied();
+        assert!(project
+            .manage(
+                0,
+                &current,
+                serde_json::from_value(op).unwrap(),
+                Mode::Review,
+                None,
+                false
+            )
+            .is_err());
         assert_eq!(fs::read_to_string(&file).unwrap(), BOARD);
+    }
+
+    #[test]
+    fn import_check_rejects_native_extensions_without_opening_them() {
+        let files = hug_author::Workspace::from([("policy.py".into(), AUTH.into())]);
+        for ext in [
+            "policy.so",
+            "POLICY.cp313-win_amd64.pyd",
+            "hug.abi3.so",
+            "Policy.PY",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            fs::write(dir.path().join("unrelated.so"), "").unwrap();
+            management::check_imports(dir.path(), &files).unwrap();
+            fs::write(dir.path().join(ext), "").unwrap();
+            assert!(
+                management::check_imports(dir.path(), &files).is_err(),
+                "{ext}"
+            );
+        }
+    }
+
+    const WRITER: &str = r#"import hug
+from posts import send
+
+@hug.page("/")
+def home():
+    editor = hug.form(
+        send, button="text",
+        clear_on_success=["text"], # text stays a label
+        focus_on_success='text',
+    )
+    return hug.column(hug.heading("text"), editor)
+"#;
+    const ORIGINAL: &str = "def send(text: str): raise RuntimeError('private-canary')\n";
+    const REVISED: &str = "def send(message: str): raise RuntimeError('private-canary')\n";
+
+    fn repair_op(baseline: &Value) -> Value {
+        json!({"kind":"repair_field", "binding":"editor", "old":"text",
+            "new":"message", "baseline":baseline["revision"]})
+    }
+
+    #[test]
+    fn repair_requires_two_known_revisions_and_preserves_the_edited_action_and_other_literals() {
+        for local in [false, true] {
+            let (_dir, file) = fixture();
+            let posts = file.with_file_name("posts.py");
+            let source = WRITER.replace('\n', "\r\n");
+            let current = if local {
+                fs::write(&file, source.replace("from posts import send", ORIGINAL)).unwrap();
+                source.replace("from posts import send", REVISED)
+            } else {
+                fs::write(&file, &source).unwrap();
+                fs::write(&posts, ORIGINAL).unwrap();
+                source
+            };
+            let project = Project::one(&file, "home").unwrap();
+            let initial = project.open_target(0).unwrap();
+            assert!(initial.get("field_repairs").is_none());
+            fs::write(
+                if local { &file } else { &posts },
+                if local { current.as_str() } else { REVISED },
+            )
+            .unwrap();
+            let op = repair_op(&initial);
+            assert!(review(&project, 0, op.clone()).is_err());
+            let changed = project.open_target(0).unwrap();
+            assert_eq!(
+                changed["field_repairs"],
+                json!([{
+                    "binding":"editor","function":"send","old":"text","choices":["message"],
+                    "clear":true,"focus":true,"baseline":initial["revision"]
+                }]),
+                "{changed}"
+            );
+            assert!(!changed.to_string().contains("private-canary"));
+            let proposal = review(&project, 0, op.clone()).unwrap();
+            assert!(!proposal.to_string().contains("private-canary"));
+            assert_eq!(fs::read_to_string(&file).unwrap(), current);
+            for (key, invalid) in [
+                ("old", "other"),
+                ("binding", "send"),
+                ("new", "_actor"),
+                ("baseline", "stale"),
+            ] {
+                let mut wrong = op.clone();
+                wrong[key] = json!(invalid);
+                assert!(review(&project, 0, wrong).is_err());
+            }
+            let saved = change(&project, 0, op);
+            let expected = current
+                .replace("[\"text\"]", "[\"message\"]")
+                .replace("'text'", "'message'");
+            assert_eq!(fs::read_to_string(&file).unwrap(), expected);
+            let undo = reverse(&project, &saved);
+            assert_eq!(fs::read_to_string(&file).unwrap(), current);
+            reverse(&project, &undo);
+            assert_eq!(fs::read_to_string(&file).unwrap(), expected);
+            if !local {
+                assert_eq!(fs::read_to_string(&posts).unwrap(), REVISED);
+            }
+        }
+    }
+
+    #[test]
+    fn repair_denies_cold_open_ambiguous_imports_new_actions_and_replaced_selections() {
+        for conflict in [
+            "cold", "shadow", "action", "window", "page", "restored", "rereview",
+        ] {
+            let (_dir, file) = fixture();
+            let posts = file.with_file_name("posts.py");
+            fs::write(&file, WRITER).unwrap();
+            fs::write(&posts, ORIGINAL).unwrap();
+            let project = Project::discover(file.parent().unwrap()).unwrap();
+            let first = project.open_target(0).unwrap();
+            fs::write(&posts, REVISED).unwrap();
+            let operation = repair_op(&first);
+            let changed = project.open_target(0).unwrap();
+            let proposal = review(&project, 0, operation.clone()).unwrap();
+            let reopened = Project::discover(file.parent().unwrap()).unwrap();
+            let active = match conflict {
+                "cold" => {
+                    assert!(reopened
+                        .open_target(0)
+                        .unwrap()
+                        .get("field_repairs")
+                        .is_none());
+                    &reopened
+                }
+                "restored" => {
+                    fs::write(&posts, ORIGINAL).unwrap();
+                    project.open_target(0).unwrap();
+                    fs::write(&posts, REVISED).unwrap();
+                    project.open_target(0).unwrap();
+                    review(&project, 0, operation.clone()).unwrap();
+                    &project
+                }
+                "rereview" => {
+                    review(&project, 0, operation.clone()).unwrap();
+                    &project
+                }
+                "shadow" => {
+                    fs::write(file.with_file_name("posts.so"), "").unwrap();
+                    &project
+                }
+                "action" => {
+                    fs::write(&posts, format!("{REVISED}# changed\n")).unwrap();
+                    &project
+                }
+                "page" => {
+                    fs::write(&file, WRITER.replace("heading", "text")).unwrap();
+                    &project
+                }
+                _ => {
+                    project.open_target(1).unwrap();
+                    &project
+                }
+            };
+            let before = fs::read(&file).unwrap();
+            let handler = fs::read(&posts).unwrap();
+            assert!(
+                active
+                    .manage(
+                        0,
+                        changed["revision"].as_str().unwrap(),
+                        serde_json::from_value(operation).unwrap(),
+                        Mode::Save,
+                        Some(proposal["digest"].as_str().unwrap().into()),
+                        true
+                    )
+                    .is_err(),
+                "{conflict}"
+            );
+            assert_eq!(fs::read(&file).unwrap(), before);
+            assert_eq!(fs::read(&posts).unwrap(), handler);
+        }
     }
 }

@@ -46,6 +46,8 @@ export function inspectPage({
   tree,
   selection,
   editing,
+  insert,
+  reviewOperation,
   enable,
   block,
   choose,
@@ -108,6 +110,29 @@ export function inspectPage({
         "Editing " +
           model.settings +
           " · Review the Python diff before saving.",
+      ),
+    );
+  }
+  if (!editing && (!model.readonly || model.actor))
+    info.append(button("Insert component", insert, "secondary", "plus"));
+  const hint = model.connection_hints?.find(
+    (item) => item.table.join(".") === path.join("."),
+  );
+  if (hint && !editing) {
+    const suggestion = block();
+    suggestion.append(
+      el("h3", "", "Possible refresh"),
+      el("p", "note", hint.explanation),
+      button(
+        "Review " + hint.form + ".success",
+        () =>
+          reviewOperation({
+            kind: "connect",
+            binding: hint.form,
+            path: hint.table,
+          }),
+        "secondary",
+        "diff",
       ),
     );
   }

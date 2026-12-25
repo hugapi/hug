@@ -1210,3 +1210,26 @@ fieldset input[type="checkbox"],
 .suggested-layout {
   max-height: 58dvh;
 }
+.insert-panel,
+.insert-details,
+.insert-location {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.insert-location {
+  grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.insert-panel label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.insert-panel input,
+.insert-panel select {
+  min-width: 0;
+  width: 100%;
+}

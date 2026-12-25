@@ -135,6 +135,7 @@ pub struct Project {
     history: Mutex<Option<creation::History>>,
     reversal: Mutex<Option<reversal::Reversal>>,
     stub_reversal: Mutex<Option<stub_save::Reversal>>,
+    page_baseline: Mutex<Option<management::Baseline>>,
 }
 
 struct Target {
@@ -177,6 +178,7 @@ impl Project {
             history: Mutex::default(),
             reversal: Mutex::default(),
             stub_reversal: Mutex::default(),
+            page_baseline: Mutex::default(),
         })
     }
 
@@ -200,6 +202,7 @@ impl Project {
             history: Mutex::default(),
             reversal: Mutex::default(),
             stub_reversal: Mutex::default(),
+            page_baseline: Mutex::default(),
         })
     }
 
@@ -216,6 +219,7 @@ impl Project {
             history: Mutex::default(),
             reversal: Mutex::default(),
             stub_reversal: Mutex::default(),
+            page_baseline: Mutex::default(),
         })
     }
 
@@ -408,7 +412,7 @@ impl Project {
                     .unwrap_or(snapshot.revision());
                 return Ok(json!({"revision":revision}));
             }
-            Action::Open { target } => return self.target(target)?.open(),
+            Action::Open { target } => return self.open_target(target),
             Action::Preview {
                 target,
                 revision,

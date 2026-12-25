@@ -83,3 +83,20 @@ development build and does not establish platform or release readiness.
 | --- | --- |
 | Hug | `bf97b26ed3b7075e9118d12db96b9022455026ac6e2154fc41820f38401b2fe5` |
 | GuiBuilder | `30c3e01b61a92e6357cb641234aaad9e761ad75851a7e99470ea17669f29661e` |
+
+## Reopening and revising applications
+
+With Hug `957a232e` and the Linux pair below, 66 Rust tests passed. The
+installed run initially timed out locating a select by its label. The
+test now locates the named combobox. On the same wheels, all 98 installed
+checks then passed, including Chromium. [Selection](docs/proposals.md),
+[component insertion](tests/test_insert_runtime.py) and
+[the browser exercises](tests/test_editor.py) cover an explicit identity
+provider, two linked controls, an expired review, suggestions from shared
+storage and an input renamed outside the editor. The automatic checks do
+not measure human understanding or certify deployment readiness.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| Hug | `7a4e32822d20081fec2ecdd7645c5cab2ad9f7bfc5a3104d1f06b94cc6d5ec02` |
+| GuiBuilder | `da189d615682353fb0c5d9e1338b7d189485a8e66991b57355278ce6c68546b6` |

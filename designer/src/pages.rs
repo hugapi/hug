@@ -80,6 +80,25 @@ fn local_name(path: &Path) -> Result<&Path, String> {
         .ok_or_else(|| "Choose a module.".into())
 }
 
+// For signature reconciliation retain only this page and the same direct
+// imports already used by its projection. An ambiguous import has no baseline.
+pub(crate) fn workspace(
+    path: &Path,
+    snapshot: &Snapshot,
+) -> Result<(String, hug_author::Workspace), String> {
+    let text = String::from_utf8(snapshot.source_bytes()?)
+        .map_err(|_| "Reconciliation requires a UTF-8 page.")?;
+    let mut sources = Sources::load(path, snapshot, &text)?;
+    if sources.ambiguous || sources.dependencies.len() != 2 * sources.files.len() {
+        return Err("Resolve conflicting or unreadable imports before repairing the page.".into());
+    }
+    let file = local_name(path)?
+        .to_str()
+        .ok_or("Use a UTF-8 module name.")?;
+    sources.files.insert(file.to_owned(), text);
+    Ok((sources.revision, sources.files))
+}
+
 pub fn revision(path: &Path, snapshot: &Snapshot) -> Result<String, String> {
     let bytes = snapshot.source_bytes()?;
     match std::str::from_utf8(&bytes) {
@@ -98,7 +117,7 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
     let Ok(pages) = pages_from_text(path, text) else {
         return Ok(None);
     };
-    let Some(page) = pages.into_iter().find(|p| p.name == name) else {
+    let Some(page) = pages.iter().find(|p| p.name == name) else {
         return Ok(None);
     };
     let inputs = Sources::load(path, snapshot, text)?;
@@ -109,7 +128,7 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
             return Ok(Some(document(
                 path,
                 &inputs.revision,
-                &page,
+                page,
                 Some(reason.into()),
             )));
         }
@@ -150,16 +169,22 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
             return Ok(Some(result));
         }
     }
-    let page = if inputs.files.is_empty() {
-        page
+    let resolved = if inputs.files.is_empty() {
+        pages
     } else {
         hug_source::pages_in_workspace(name_only, text, &inputs.files)?
-            .into_iter()
-            .find(|p| p.name == name)
-            .ok_or("Page changed. Reopen the module.")?
     };
-    let readonly = layout::inspect_in(&inputs.files, name_only, text, name).err();
-    Ok(Some(document(path, &inputs.revision, &page, readonly)))
+    let index = resolved
+        .iter()
+        .position(|p| p.name == name)
+        .ok_or("Page changed. Reopen the module.")?;
+    let readonly = layout::editable(&resolved, index, text).err();
+    Ok(Some(document(
+        path,
+        &inputs.revision,
+        &resolved[index],
+        readonly,
+    )))
 }
 
 fn document(path: &Path, revision: &str, page: &PageLayout, readonly: Option<String>) -> Value {

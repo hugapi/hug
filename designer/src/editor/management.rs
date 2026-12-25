@@ -8,8 +8,9 @@ use crate::{
 };
 use hug_author::{Component, Intent, Workspace};
 use hug_render::preview;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     path::Path,
@@ -21,6 +22,17 @@ use std::{
 pub enum Operation {
     Route {
         route: String,
+    },
+    Insert {
+        parent: Vec<usize>,
+        index: usize,
+        component: Box<Component>,
+    },
+    RepairField {
+        baseline: String,
+        binding: String,
+        old: String,
+        new: String,
     },
     Rename {
         name: String,
@@ -230,7 +242,157 @@ pub(super) fn preview_page(
     Ok(value)
 }
 
+// One page per editor session. Keep source bytes in memory only. A catalog
+// refresh replaces the Arc, invalidating a stale browser's selection.
+pub(super) struct Baseline {
+    target: Arc<Target>,
+    revision: String,
+    files: Workspace,
+    issued: Option<(String, Vec<Repair>)>,
+    review: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Repair {
+    baseline: String,
+    binding: String,
+    function: String,
+    old: String,
+    choices: BTreeSet<String>,
+    clear: bool,
+    focus: bool,
+}
+
+impl Baseline {
+    fn choices(&self, current: &Workspace) -> Result<Vec<Repair>, String> {
+        use hug_author::ImpactKind::*;
+        let path = name(&self.target.source)?;
+        let page = &self.target.name;
+        let report = hug_author::reconcile(&self.files, current);
+        let relevant = report
+            .impacts
+            .iter()
+            .filter(|impact| impact.path == path && impact.page.as_ref() == Some(page));
+        if relevant.clone().any(|impact| impact.kind == Review)
+            || !relevant
+                .clone()
+                .any(|impact| matches!(impact.kind, StaleFocus | StaleClear))
+        {
+            return Ok(vec![]);
+        }
+        // Impact names refer to actions. A form binding distinguishes two
+        // placements of the same action, each with its own success options.
+        let previous =
+            hug_source::pages_in_workspace(Path::new(path), &self.files[path], &self.files)?
+                .into_iter()
+                .find(|p| &p.name == page)
+                .ok_or(STALE)?;
+        let mut nodes = vec![&previous.root];
+        let mut result = Vec::new();
+        while let Some(node) = nodes.pop() {
+            nodes.extend(node.children.iter().rev());
+            let (Some(binding), Some(function)) = (&node.binding, &node.target) else {
+                continue;
+            };
+            if node.kind != "form" {
+                continue;
+            }
+            let action = relevant
+                .clone()
+                .filter(|i| i.function.as_ref() == Some(function));
+            let fields = |added: bool| {
+                action
+                    .clone()
+                    .filter(|i| {
+                        if added {
+                            matches!(i.kind, Added { .. })
+                        } else {
+                            i.kind == Removed
+                        }
+                    })
+                    .filter_map(|i| i.input.clone())
+                    .collect::<BTreeSet<_>>()
+            };
+            let choices = fields(true);
+            if choices.is_empty() {
+                continue;
+            }
+            for old in fields(false) {
+                let uses = |property| {
+                    node.properties
+                        .get(property)
+                        .is_some_and(|p| p.value.split(", ").any(|field| field == old))
+                };
+                let clear = uses("clear_on_success");
+                let focus = uses("focus_on_success");
+                if clear || focus {
+                    result.push(Repair {
+                        baseline: self.revision.clone(),
+                        binding: binding.clone(),
+                        function: function.clone(),
+                        old,
+                        choices: choices.clone(),
+                        clear,
+                        focus,
+                    });
+                }
+            }
+        }
+        Ok(result)
+    }
+}
+
 impl Project {
+    pub(super) fn open_target(&self, id: usize) -> Result<Value, String> {
+        let target = self.target(id)?;
+        let mut document = target.open()?;
+        let mut slot = self.page_baseline.lock().map_err(|_| STALE)?;
+        let previous = slot.take().filter(|b| Arc::ptr_eq(&b.target, &target));
+        if document.get("page").is_none() || document.get("actor").is_some() {
+            return Ok(document);
+        }
+        let snapshot = Snapshot::read(&target.source)?;
+        let Ok((revision, files)) = pages::workspace(&target.source, &snapshot) else {
+            return Ok(document);
+        };
+        if document["revision"] != revision {
+            return Err(STALE.into());
+        }
+        if files.values().map(String::len).sum::<usize>() > 16 * 1024 * 1024
+            || check_imports(target.source.parent().ok_or(MODULE)?, &files).is_err()
+        {
+            return Ok(document);
+        }
+        if let Some(mut prior) = previous.filter(|b| b.revision != revision) {
+            let choices = prior.choices(&files)?;
+            if !choices.is_empty() {
+                document["field_repairs"] = json!(choices);
+                prior.issued = Some((revision, choices));
+                prior.review = None;
+                *slot = Some(prior);
+                return Ok(document);
+            }
+        }
+        // An opaque or guarded open never establishes the earlier public
+        // provenance needed for a repair, even after a restart.
+        if document["readonly"].is_null() {
+            let module = name(&target.source)?;
+            if let Ok(hints) = hug_author::connection_hints(&files, module, &target.name) {
+                if !hints.is_empty() {
+                    document["connection_hints"] = json!(hints);
+                }
+            }
+            *slot = Some(Baseline {
+                target,
+                revision,
+                files,
+                issued: None,
+                review: None,
+            });
+        }
+        Ok(document)
+    }
+
     pub fn manage(
         &self,
         id: usize,
@@ -255,9 +417,31 @@ impl Project {
         {
             return Err(MODULE.into());
         }
+        // Hold the active repair selection through commit. Opening another
+        // target in a second window must retire any earlier review.
+        let mut slot = if matches!(op, Operation::RepairField { .. }) {
+            Some(self.page_baseline.lock().map_err(|_| STALE)?)
+        } else {
+            None
+        };
         let mut focus = Some(page.as_str());
         let proposal = match &op {
             Operation::Route { route } => hug_author::change_route(&files, path, page, route),
+            Operation::RepairField { baseline, binding, old, new } => {
+                let prior = slot.as_deref().and_then(Option::as_ref)
+                    .filter(|b| Arc::ptr_eq(&b.target, &selected) && b.revision == *baseline).ok_or(STALE)?;
+                let (issued, choices) = prior.issued.as_ref().ok_or(STALE)?;
+                if issued != revision || !choices.iter().any(|choice| {
+                    choice.binding == *binding && choice.old == *old && choice.choices.contains(new)
+                }) {
+                    return Err(STALE.into());
+                }
+                let (current, direct) = pages::workspace(&selected.source, &snapshot)?;
+                if current != revision || direct.iter().any(|(key,value)| files.get(key) != Some(value)) {
+                    return Err(STALE.into());
+                }
+                hug_author::repair_field(&prior.files, &direct, path, page, binding, old, new)
+            }
             Operation::Rename { name } => {
                 focus = Some(name);
                 hug_author::rename_page(&files, path, page, name)
@@ -269,6 +453,13 @@ impl Project {
             Operation::Remove => {
                 focus = None;
                 hug_author::remove_page(&files, path, page)
+            }
+            Operation::Insert{parent,index,component}=>{
+                if !selectable(component,directory,&self.targets.lock().map_err(|_|STALE)?){
+                    return Err("Reopen the full project and choose a visible function in this folder.".into());
+                }
+                let actor=provider(&files,path,page)?;
+                hug_author::insert_component(&files,path,page,parent,*index,component,actor.as_ref())
             }
             Operation::Connect {
                 path: indices,
@@ -328,8 +519,30 @@ impl Project {
             }],
             dependencies,
         )?;
+        let expected = if let Some(prior) = slot.as_deref_mut().and_then(Option::as_mut) {
+            // A second review retires the previous confirmation even after
+            // another window restores identical old and current file bytes.
+            if matches!(mode, Mode::Save) && prior.review.is_none() {
+                return Err(CHECK.into());
+            }
+            if matches!(mode, Mode::Review) {
+                prior.review = Some(super::reversal::nonce()?);
+            }
+            format!(
+                "{:x}",
+                Sha256::new()
+                    .chain_update(b"repair_field")
+                    .chain_update(&prior.revision)
+                    .chain_update(revision)
+                    .chain_update(tx.digest())
+                    .chain_update(prior.review.as_deref().unwrap_or_default())
+                    .finalize()
+            )
+        } else {
+            tx.digest().to_owned()
+        };
         if matches!(mode, Mode::Save) {
-            if digest.as_deref() != Some(tx.digest()) || !acknowledged {
+            if digest.as_deref() != Some(&expected) || !acknowledged {
                 return Err(CHECK.into());
             }
             return self.commit_management(&selected, focus, tx, proposal.review);
@@ -343,7 +556,7 @@ impl Project {
                 .unified_diff()
                 .context_radius(0)
                 .to_string());
-            response["digest"] = json!(tx.digest());
+            response["digest"] = json!(expected);
         }
         Ok(response)
     }

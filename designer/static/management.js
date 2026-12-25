@@ -8,6 +8,8 @@ export function managePage({
   buttons,
   close,
   attach,
+  insert,
+  repair,
   reviewOperation,
 }) {
   function show() {
@@ -100,6 +102,10 @@ export function managePage({
       "secondary",
       "code",
     );
+    if (model.field_repairs?.length)
+      body.append(button("Repair form references", repair, "primary", "diff"));
+    if (!model.readonly || model.actor)
+      body.append(button("Insert component", insert, "secondary", "plus"));
     body.append(route, rename, duplicate, add);
     const tables = [...tree.values()].filter((t) => t.node.kind === "table");
     if (tables.length)

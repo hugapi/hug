@@ -99,11 +99,17 @@ pub fn inspect_in(
         "Check Python syntax, public names and source encoding before editing this page."
     })?;
     let index = pages.iter().position(|p| p.name == page).ok_or(UNKNOWN)?;
-    let selected = pages.swap_remove(index);
+    editable(&pages, index, source)?;
+    Ok(pages.swap_remove(index))
+}
+
+pub(super) fn editable(pages: &[PageLayout], index: usize, source: &str) -> Result<(), String> {
+    let selected = &pages[index];
     if selected.route.is_none()
         || pages
             .iter()
-            .any(|p| p.name == page || p.route == selected.route)
+            .enumerate()
+            .any(|(i, p)| i != index && (p.name == selected.name || p.route == selected.route))
     {
         return Err(UNKNOWN.into());
     }
@@ -130,7 +136,7 @@ pub fn inspect_in(
         }
         pending.extend(&node.children);
     }
-    Ok(selected)
+    Ok(())
 }
 
 // Confirm that reparsing kept every interactive identity, namespace, public

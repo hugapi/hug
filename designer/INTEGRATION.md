@@ -82,3 +82,9 @@ candidate bytes and observed dependency set. Check the updated proposal pin with
    Rehearse the board and other applications whenever component behavior changes.
 4. Record the Git revisions, build identities, platform, skipped checks and
    failures. Send actionable gaps to the owner. Retest after integration.
+
+- `957a232e` adds guarded component insertion on saved pages, field
+  reference repair and optional refresh hints. The editor uses a
+  bounded in-memory snapshot for reconciliation. A previous review
+  expires on another repair review or a change to the page or provider.
+  The framework retains sole ownership of binding and permission semantics.

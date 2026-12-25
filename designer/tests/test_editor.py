@@ -700,6 +700,86 @@ def home():
             sorted(x.name for x in self.project.iterdir()), ["app.py", "file.py"]
         )
 
+    def test_insert_on_saved_page_uses_existing_provider_and_explicit_event(self):
+        from test_actor_runtime import AUTH, TASKS
+
+        self.source.write_bytes(
+            b'import hug\nfrom auth import identify\n\n@hug.page("/", provide={"_actor": identify})\ndef home(*, _actor):\n    return hug.column(hug.heading("Desk"), hug.text("Instructions"))\n'
+        )
+        (self.project / "auth.py").write_bytes(AUTH)
+        (self.project / "tasks.py").write_bytes(TASKS)
+        self.start(".")
+        p = self.page
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_role("button", name="home").click()
+        for i, kind in enumerate(("form", "table"), 1):
+            p.locator("#properties").get_by_role(
+                "button", name="Insert component"
+            ).click()
+            dialog.get_by_role("combobox", name="Component", exact=True).select_option(
+                kind
+            )
+            if kind == "form":
+                dialog.get_by_label("Form action").select_option(
+                    label="save · tasks.py"
+                )
+                dialog.get_by_label("Local binding").fill("writer")
+            else:
+                dialog.get_by_label("Table reader").select_option(
+                    label="summary · tasks.py"
+                )
+                dialog.get_by_label("Public columns").fill("count")
+                dialog.get_by_label("Refresh after").select_option("writer")
+            dialog.get_by_label("Position").select_option(str(i))
+            before = self.source.read_bytes()
+            dialog.get_by_role("button", name="Review insertion").click()
+            expect(dialog.locator("pre")).to_contain_text("from tasks import")
+            self.assertEqual(self.source.read_bytes(), before)
+            self.approve()
+        source = self.source.read_bytes()
+        self.assertIn(b'provide={"_actor": identify}', source)
+        self.assertIn(b"refresh_on=writer.success", source)
+        self.assertIn(b'columns=["count"]', source)
+        self.assertFalse((self.project / "read").exists())
+        self.assertFalse((self.project / "imported").exists())
+
+    def test_confirm_renamed_input_updates_success_options_only(self):
+        p = self.open_board()
+        after = BOARD.replace(b"text: Annotated", b"body: Annotated").replace(
+            b"Post(email, text,", b"Post(email, body,"
+        )
+        self.source.write_bytes(after)
+        p.locator("#properties").get_by_role(
+            "button", name="Repair form references"
+        ).click()
+        dialog = p.get_by_role("dialog")
+        check = dialog.get_by_role("button", name="Review repair")
+        expect(check).to_be_disabled()
+        dialog.get_by_label("Replacement input").select_option("body")
+        check.click()
+        expect(dialog.locator("pre")).to_contain_text('focus_on_success="body"')
+        self.assertEqual(self.source.read_bytes(), after)
+        self.approve()
+        self.assertEqual(
+            self.source.read_bytes(),
+            after.replace(
+                b'clear_on_success=["text"]', b'clear_on_success=["body"]'
+            ).replace(b'focus_on_success="text"', b'focus_on_success="body"'),
+        )
+        expect(p.locator("#properties")).not_to_contain_text("Input changed")
+        self.assertFalse((self.project / "board.sqlite3").exists())
+
+    def test_show_connection_hint_without_creating_an_event(self):
+        source = BOARD.replace(b"            refresh_on=composer.success,\n", b"")
+        p = self.open_board(source)
+        self.preview.locator('[data-hug-node="0.2"]').click()
+        p.get_by_role("button", name="Review composer.success").click()
+        expect(p.locator("#body pre")).to_contain_text("refresh_on=composer.success")
+        self.assertEqual(self.source.read_bytes(), source)
+        p.keyboard.press("Escape")
+        self.assertFalse((self.project / "board.sqlite3").exists())
+        self.assertEqual(self.source.read_bytes(), source)
+
     def test_brand_stays_with_the_editor(self):
         self.start()
         expect(self.page.locator(".brand")).to_have_text("GuiBuilder")

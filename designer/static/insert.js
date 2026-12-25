@@ -1,0 +1,304 @@
+// Placement and source are explicit. Hug verifies all names, imports,
+// provider identity and the resulting layout before showing the diff.
+import { el, row, button } from "./controls.js";
+import { makeComponent } from "./compose.js";
+function field(panel, label, options, value = "") {
+  const group = el("label", "prop-heading", label);
+  const control = el(options ? "select" : "input");
+  if (options) {
+    for (const [key, title] of options) control.add(new Option(title, key));
+  }
+  if (!options || value !== "") control.value = value;
+  control.autocomplete = "off";
+  group.append(control);
+  panel.append(group);
+  return control;
+}
+
+export function insertComponent({
+  model,
+  catalog,
+  tree,
+  selection,
+  dialog,
+  buttons,
+  close,
+  reviewOperation,
+}) {
+  const panel = el("div", "insert-panel");
+  const summary = el(
+    "p",
+    "note",
+    model.actor
+      ? "This page uses " +
+          model.actor.name +
+          " from " +
+          model.actor.path +
+          ". Review access to the new action or data independently."
+      : "No access provider is selected. Verify who can use every action and see the displayed data.",
+  );
+  const location = el("div", "insert-location");
+  const groups = [...tree.values()].filter(({ node }) =>
+    ["row", "column"].includes(node.kind),
+  );
+  if (!groups.length) groups.push(tree.get("0"));
+  const parent = field(
+    location,
+    "Parent",
+    groups.map((g) => [g.key, g.key + " · " + g.title]),
+  );
+  const selected = tree.get(selection);
+  parent.value = groups.includes(selected)
+    ? selection
+    : (selected?.parent ?? "0");
+  const at = field(location, "Position", []);
+  function place() {
+    const entry = tree.get(parent.value);
+    const nodes = entry.node.children.length
+      ? entry.node.children
+      : [entry.node];
+    at.replaceChildren(new Option("First", "0"));
+    nodes.forEach((node, i) =>
+      at.add(
+        new Option(
+          "After " +
+            (node.properties.text?.value ??
+              node.binding ??
+              node.target ??
+              node.kind) +
+            " · " +
+            (i + 1),
+          String(i + 1),
+        ),
+      ),
+    );
+    at.value = String(
+      selected?.parent === entry.key ? selected.index + 1 : nodes.length,
+    );
+  }
+  parent.onchange = place;
+  place();
+  const kind = field(panel, "Component", [
+    ["form", "Form"],
+    ["table", "Table"],
+    ["heading", "Heading"],
+    ["text", "Text"],
+    ["row", "Row"],
+    ["column", "Column"],
+  ]);
+  const details = el("div", "insert-details");
+  const warning = el("p", "warning");
+  warning.setAttribute("role", "alert");
+  warning.hidden = true;
+  panel.append(details, location, summary, warning);
+  let read;
+  const submit = button(
+    "Review insertion",
+    () => {
+      try {
+        reviewOperation({
+          kind: "insert",
+          parent: tree.get(parent.value).path,
+          index: Number(at.value),
+          component: read(),
+        });
+      } catch (e) {
+        warning.hidden = false;
+        warning.textContent = e.message;
+      }
+    },
+    "primary",
+    "diff",
+  );
+  const local = catalog.filter(
+    (t) => !t.surfaces.length && !/[\\/]/.test(t.file),
+  );
+  const forms = [...tree.values()]
+    .map((entry) => entry.node)
+    .filter((n) => n.kind === "form" && n.binding);
+  const taken = new Set(forms.map((n) => n.binding));
+  function configure() {
+    const type = kind.value;
+    details.replaceChildren();
+    warning.hidden = true;
+    submit.disabled = false;
+    if (type === "row" || type === "column") {
+      const text = field(details, "First text", null, "New text");
+      read = () => ({
+        kind: type,
+        children: [{ kind: "text", text: text.value }],
+      });
+    } else if (type === "heading" || type === "text") {
+      const text = field(
+        details,
+        "Text",
+        null,
+        type === "heading" ? "New heading" : "New text",
+      );
+      const level =
+        type === "heading" &&
+        field(
+          details,
+          "Heading level",
+          [1, 2, 3, 4, 5, 6].map((i) => [String(i), "Heading " + i]),
+          "2",
+        );
+      read = () =>
+        type === "heading"
+          ? { kind: type, text: text.value, level: Number(level.value) }
+          : { kind: type, text: text.value };
+    } else {
+      const functions = local.filter(
+        (f) =>
+          type === "form" ||
+          f.fields.every((k) => ["cursor", "limit"].includes(k)),
+      );
+      const target = field(
+        details,
+        type === "form" ? "Form action" : "Table reader",
+        [
+          ["", "Choose a function"],
+          ...functions.map((f) => [String(f.id), f.name + " · " + f.file]),
+        ],
+      );
+      const options = el("div", "insert-details");
+      details.append(options);
+      function action() {
+        options.replaceChildren();
+        const fn = functions.find((f) => String(f.id) === target.value);
+        submit.disabled = !fn;
+        if (!fn) {
+          if (!functions.length)
+            options.append(
+              el(
+                "p",
+                "note",
+                "Open the full project to choose functions in this directory.",
+              ),
+            );
+          return;
+        }
+        if (type === "form") {
+          const base = fn.name + "_form";
+          let binding = base;
+          for (let i = 2; taken.has(binding); i++) binding = base + "_" + i;
+          const key = field(options, "Local binding", null, binding);
+          const caption = field(options, "Button caption", null);
+          caption.placeholder = "From " + fn.name;
+          options.append(row("Public inputs", fn.fields.join(", ") || "None"));
+          read = () => ({
+            ...makeComponent(
+              type,
+              { root: { kind: "column", children: [] } },
+              fn,
+            ),
+            binding: key.value.trim(),
+            button: caption.value || null,
+          });
+        } else {
+          const columns = field(options, "Public columns", null);
+          columns.placeholder = "created, text";
+          const size = field(options, "Rows per page", null, "20");
+          size.type = "number";
+          size.min = "1";
+          size.max = "100";
+          const refresh = field(options, "Refresh after", [
+            ["", "No event"],
+            ...forms.map((n) => [n.binding, n.binding + ".success"]),
+          ]);
+          read = () => {
+            const names = columns.value.split(",").map((k) => k.trim());
+            if (names.some((n) => !n))
+              throw Error("Enter the public column names separated by commas.");
+            if (!size.checkValidity() || !size.value)
+              throw Error("Choose 1 to 100 rows per page.");
+            return {
+              ...makeComponent(type, null, fn, names),
+              page_size: Number(size.value),
+              refresh_on: refresh.value || null,
+            };
+          };
+        }
+      }
+      target.onchange = action;
+      action();
+    }
+  }
+  if (!local.length) kind.value = "text";
+  kind.onchange = configure;
+  configure();
+  dialog(
+    "Insert component",
+    row("Page", model.name + " · " + model.settings),
+    panel,
+  );
+  buttons.append(button("Cancel", close, "secondary"), submit);
+  kind.focus();
+}
+
+export function repairField({
+  model,
+  dialog,
+  buttons,
+  close,
+  reviewOperation,
+}) {
+  const panel = el("div", "insert-panel");
+  const previous = field(
+    panel,
+    "Previous input",
+    model.field_repairs.map((item, i) => [
+      String(i),
+      item.binding + " · " + item.old,
+    ]),
+  );
+  const replacement = field(panel, "Replacement input", []);
+  const note = el("p", "note");
+  panel.append(note);
+  const review = button(
+    "Review repair",
+    () => {
+      const { binding, baseline, old } =
+        model.field_repairs[Number(previous.value)];
+      if (replacement.value)
+        reviewOperation({
+          kind: "repair_field",
+          binding,
+          baseline,
+          old,
+          new: replacement.value,
+        });
+    },
+    "primary",
+    "diff",
+  );
+  previous.onchange = () => {
+    const item = model.field_repairs[Number(previous.value)];
+    replacement.replaceChildren(new Option("Choose the matching input", ""));
+    for (const name of item.choices) replacement.add(new Option(name, name));
+    const properties = [
+      item.clear && "clear_on_success",
+      item.focus && "focus_on_success",
+    ].filter(Boolean);
+    note.textContent =
+      "Confirm the new input has the same purpose. This changes " +
+      properties.join(" and ") +
+      " on " +
+      item.binding +
+      ". The function " +
+      item.function +
+      " and its stored data stay unchanged.";
+    review.disabled = true;
+  };
+  previous.onchange();
+  replacement.onchange = () => {
+    review.disabled = !replacement.value;
+  };
+  dialog(
+    "Repair form references",
+    row("Page", model.name + " · " + model.settings),
+    panel,
+  );
+  buttons.append(button("Cancel", close, "secondary"), review);
+  previous.focus();
+}

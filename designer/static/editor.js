@@ -1,3 +1,4 @@
+import { insertComponent, repairField } from "./insert.js";
 import { suggestPage } from "./suggest.js";
 import { startFunction } from "./functions.js";
 import * as management from "./management.js";
@@ -518,8 +519,23 @@ function inspector() {
   }
   if (model.page) {
     $("reset").onclick = null;
+    if (model.field_repairs?.length) {
+      const repair = block();
+      repair.append(
+        el("h3", "", "Input changed"),
+        el("p", "note", "Success settings still refer to a missing input."),
+        button(
+          "Repair form references",
+          () => repairField(pageActions()),
+          "primary",
+          "diff",
+        ),
+      );
+    }
     return inspectPage({
       model,
+      insert: () => insertComponent(pageActions()),
+      reviewOperation,
       tree,
       selection,
       editing,
@@ -1433,6 +1449,18 @@ async function open(id) {
 // Python expressions or simulates a component render.
 const catalog = () =>
   targets.map((t, id) => ({ ...t, id })).filter((t) => !t.removed);
+function pageActions() {
+  return {
+    model,
+    tree,
+    selection,
+    dialog,
+    buttons,
+    close,
+    catalog: catalog(),
+    reviewOperation,
+  };
+}
 function managePage() {
   if (dirty() || !model?.page || model.create || saving) return;
   management.managePage({
@@ -1444,6 +1472,8 @@ function managePage() {
     buttons,
     close,
     attach: () => newPage(true),
+    insert: () => insertComponent(pageActions()),
+    repair: () => repairField(pageActions()),
     reviewOperation,
   });
 }
