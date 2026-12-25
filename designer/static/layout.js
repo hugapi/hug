@@ -56,6 +56,8 @@ export function inspectPage({
   insert,
   relocate,
   changeKey,
+  changeTable,
+  changeSuccess,
   followSection,
   editSection,
   reviewOperation,
@@ -440,8 +442,15 @@ export function inspectPage({
     for (const [prop, label] of Object.entries(labels)) {
       if (properties[prop]) details.append(row(label, get(node, prop)));
     }
-    if (!model.shared && !editing && (!model.readonly || model.actor))
+    if (!model.shared && !editing && (!model.readonly || model.actor)) {
+      if (!pending && !model.site_repair && node.fields.length && node.target)
+        details.append(
+          form
+            ? button("Success settings", changeSuccess, "secondary")
+            : button("Table options", changeTable, "secondary"),
+        );
       details.append(button("Component key", changeKey, "secondary", "code"));
+    }
     for (const [key, other] of tree) {
       const bound = form ? node : other.node;
       const table = form ? other.node : node;

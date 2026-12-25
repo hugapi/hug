@@ -446,6 +446,74 @@ class ActorRuntime(unittest.TestCase):
         self.assertEqual((self.root / "read").read_text(), "Lin")
         self.assertEqual(self.records(), [["Ada", "Garden plan"], ["Lin", "Tool list"]])
 
+    def test_success_options_require_the_selected_form_and_unchanged_provider(self):
+        source = b"import hug\n" + IMPORTS + PAGE
+        self.app.write_bytes(source)
+        before = self.files()
+        with self.editor() as url:
+            targets = api(url, "project")["targets"]
+            [target] = [i for i, t in enumerate(targets) if t["name"] == "home"]
+            opened = api(url, "open", target=target)
+            selection = {"target": target, "revision": opened["revision"]}
+            operation = {
+                "kind": "set_form_success",
+                "path": [0],
+                "clear_on_success": ["text"],
+                "focus_on_success": "text",
+            }
+            for wrong in (
+                dict(operation, path=[1]),
+                dict(operation, clear_on_success=["_actor"]),
+                dict(operation, clear_on_success=["text", "text"]),
+                dict(operation, focus_on_success="missing"),
+            ):
+                api(
+                    url,
+                    "manage",
+                    mode="review",
+                    operation=wrong,
+                    status=409,
+                    **selection,
+                )
+            self.assertEqual(before, self.files())
+            review = api(url, "manage", mode="review", operation=operation, **selection)
+            self.assertIn("identify from auth.py", " ".join(review["review"]))
+            self.auth.write_bytes(AUTH + b"\n# new rule\n")
+            api(
+                url,
+                "manage",
+                mode="save",
+                operation=operation,
+                digest=review["digest"],
+                acknowledged=True,
+                status=409,
+                **selection,
+            )
+            self.assertEqual(self.app.read_bytes(), source)
+            self.auth.write_bytes(AUTH)
+            review = api(url, "manage", mode="review", operation=operation, **selection)
+            api(
+                url,
+                "manage",
+                mode="save",
+                operation=operation,
+                digest=review["digest"],
+                acknowledged=True,
+                **selection,
+            )
+            changed = api(url, "open", target=target)
+            self.assertEqual(changed["actor"], opened["actor"])
+            self.assertEqual(changed["controls"], opened["controls"])
+            first, table, last = changed["page"]["root"]["children"]
+            self.assertEqual(first["properties"]["clear_on_success"]["value"], "text")
+            self.assertEqual(first["properties"]["focus_on_success"]["value"], "text")
+            self.assertNotIn("focus_on_success", last["properties"])
+            self.assertNotIn("clear_on_success", last["properties"])
+            self.assertEqual(
+                table["properties"]["refresh_on"]["value"], "first.success"
+            )
+            self.assertEqual(set(self.files()), set(before))
+
     def test_guarded_reconnect_and_rename_keep_provider_and_route(self):
         source = b"import hug\n" + IMPORTS + PAGE
         self.app.write_bytes(source)

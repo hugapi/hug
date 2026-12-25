@@ -54,6 +54,19 @@ pub enum Operation {
         path: Vec<usize>,
         value: String,
     },
+    SetTableOptions {
+        path: Vec<usize>,
+        columns: Vec<String>,
+        page_size: u8,
+        #[serde(deserialize_with = "Option::deserialize")]
+        refresh_every: Option<u32>,
+    },
+    SetFormSuccess {
+        path: Vec<usize>,
+        clear_on_success: Vec<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        focus_on_success: Option<String>,
+    },
     SetComponentKey {
         path: Vec<usize>,
         key: String,
@@ -553,6 +566,30 @@ impl Project {
                 }
                 affected.extend(users.into_iter().filter(|name| name != page).map(|name|(path.to_owned(),name)));
                 hug_author::set_section_text(&files, path, section, indices, value)
+            }
+            Operation::SetTableOptions { path: indices, columns, page_size, refresh_every } => {
+                let actor = provider(&files, path, page)?;
+                hug_author::set_table_options(&files, path, page, indices, columns, *page_size, *refresh_every, actor.as_ref()).map(|mut proposal| {
+                    if let Some(actor) = actor {
+                        proposal.review.push(format!(
+                            "The page retains {} from {}. Check access to the reader on each refresh.",
+                            actor.name, actor.path
+                        ));
+                    }
+                    proposal
+                })
+            }
+            Operation::SetFormSuccess { path: indices, clear_on_success, focus_on_success } => {
+                let actor = provider(&files, path, page)?;
+                hug_author::set_form_success(&files, path, page, indices, clear_on_success, focus_on_success.as_deref(), actor.as_ref()).map(|mut proposal| {
+                    if let Some(actor) = actor {
+                        proposal.review.push(format!(
+                            "The page retains {} from {}. Check which inputs may remain visible after success.",
+                            actor.name, actor.path
+                        ));
+                    }
+                    proposal
+                })
             }
             Operation::SetComponentKey { path: indices, key } => {
                 let actor = provider(&files, path, page)?;

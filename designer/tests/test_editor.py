@@ -11,7 +11,7 @@ from playwright.sync_api import expect, sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_layout_runtime import BOARD, expected_board
 from test_repair_runtime import RENAMED, SAVED
-from test_runtime import EXAMPLES, HUG, NAME, TRIPWIRE, Project, server
+from test_runtime import EXAMPLES, HUG, NAME, RUNTIME, TRIPWIRE, Project, server
 
 
 class Editor(Project):
@@ -819,6 +819,50 @@ class Editor(Project):
         )
         expect(self.preview.locator("form, script, [href]")).to_have_count(0)
         return self.page
+
+    def test_success_settings_reset_both_fields_only_after_a_post(self):
+        p = self.open_board()
+        self.preview.locator('[data-hug-node="0.1"]').click()
+        p.get_by_role("button", name="Success settings").press("Enter")
+        dialog = p.get_by_role("dialog")
+        review = dialog.get_by_role("button", name="Review success settings")
+        expect(review).to_be_disabled()
+        email = dialog.get_by_role("checkbox", name="email")
+        email.check()
+        focus = dialog.get_by_label("Focus after success")
+        focus.select_option("email")
+        review.click()
+        dialog.get_by_role("button", name="Back to success settings").click()
+        expect(email).to_be_checked()
+        expect(focus).to_have_value("email")
+        review.press("Enter")
+        self.approve()
+        expected = BOARD.replace(
+            b'clear_on_success=["text"]', b'clear_on_success=["text", "email"]'
+        ).replace(b'focus_on_success="text"', b'focus_on_success="email"')
+        self.assertEqual(self.source.read_bytes(), expected)
+        with server(self.project, HUG, "dev", "file.py", python=RUNTIME) as url:
+            app = self.browser.new_page()
+            self.addCleanup(app.close)
+            app.goto(url.geturl())
+            address = app.get_by_label("Email")
+            text = app.get_by_label("Text")
+            address.fill("reader@example.com")
+            text.fill("   ")
+            submit = app.get_by_role("button", name="Create Post")
+            submit.click()
+            expect(app.get_by_text("whitespace", exact=False).first).to_be_visible()
+            expect(address).to_have_value("reader@example.com")
+            text.fill("Kiosk post")
+            submit.click()
+            expect(app.locator("[data-hug-table]")).to_contain_text("Kiosk post")
+            expect(text).to_have_value("")
+            expect(address).to_have_value("")
+            expect(address).to_be_focused()
+            expect(app.locator('[aria-invalid="true"]')).to_have_count(0)
+        p.locator("#reverse").click()
+        self.approve("Undo page change")
+        self.assertEqual(self.source.read_bytes(), BOARD)
 
     def test_review_board_source_and_edges(self):
         marker = b'from pathlib import Path\nPath("imported").touch()\n'

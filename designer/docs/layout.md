@@ -39,6 +39,26 @@ structure. It does not call the page function, submit a form, fetch data
 or prove authorization. Only start a trusted application deliberately.
 With the editor closed, run `hug dev board.py` to exercise your own copy.
 
+## Reset a shared kiosk after each post
+
+Select the saved form, open **Success settings** and check **email**
+as well as **text**. Choose **email** under **Focus after success**.
+Review the exact changes to `clear_on_success` and `focus_on_success`.
+Check the action, the account provider and the inputs the next person
+will see. Acknowledge and save. The table connection stays in place.
+
+In a trusted local copy, submit a blank message with a valid fictional
+email. Correct the message and post again. Only the successful post
+should clear both inputs and return focus to email. The browser's
+autofill history and the stored post are separate from these controls.
+**Undo page change** lets you review the previous behavior. To turn
+off explicit resets, uncheck every field and choose **No explicit focus**.
+
+The [browser test](../tests/test_editor.py) opens a separate local worker
+after comparing all source bytes. The [provider test](../tests/test_actor_runtime.py)
+checks two placements of one action, an invalid field, an attempted
+account-field edit and a provider change between review and save.
+
 ## Editing boundaries
 
 [The Rust transformer](../src/layout.rs) accepts a specific page and

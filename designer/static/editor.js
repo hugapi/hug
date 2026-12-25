@@ -6,6 +6,8 @@ import {
 } from "./insert.js";
 import { clearExample, illustrate } from "./examples.js";
 import { suggestPage } from "./suggest.js";
+import { tableOptions } from "./table.js";
+import { formSuccess } from "./success.js";
 import { startFunction } from "./functions.js";
 import * as management from "./management.js";
 import * as compose from "./compose.js";
@@ -711,6 +713,8 @@ function inspector() {
       insert: () => insertComponent(pageActions()),
       relocate: () => moveComponent(pageActions()),
       changeKey: () => componentKey(pageActions()),
+      changeTable: () => tableOptions(pageActions()),
+      changeSuccess: () => formSuccess(pageActions()),
       followSection,
       editSection: (section, placement) =>
         management.editSection({ ...pageActions(), section, placement }),

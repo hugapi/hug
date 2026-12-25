@@ -124,3 +124,7 @@ candidate bytes and observed dependency set. Check the updated proposal pin with
   [display helpers](docs/components.md). Static discovery never calls a
   helper or displays its docstring as a property. Review each placement
   separately from changes to literals in the definition.
+- `fbf18fb8` coordinates interrupted single-file saves with Hug dev.
+  It includes `9bd300ec` for saved [form resets](../docs/form-success.md)
+  and [table settings](../docs/table-options.md). Supply the existing
+  identity provider on guarded pages and recheck the source before save.
