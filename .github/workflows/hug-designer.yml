@@ -83,5 +83,6 @@ jobs:
           python -IB designer/tests/test_signature_runtime.py -v
           python -IB designer/tests/test_watch.py -v
           python -IB designer/benchmarks/browser.py --fields 2 --samples 1
+          python -IB designer/benchmarks/pages.py --nodes 20 --samples 1 > "$RUNNER_TEMP/board-smoke.json"
           python -IB designer/benchmarks/startup.py --files 3 --samples 2
           python -IB designer/benchmarks/session.py --files 3 --fields 2 --edits 2 --reloads 1 --every 2
