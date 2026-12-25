@@ -7,6 +7,15 @@ worker startup. Fail a run on an incorrect answer. Record hardware, Python,
 build, command, worker count and raw samples. Do not infer throughput from
 a microbenchmark. No comparative claims until equivalent workloads pass.
 
+## Linux release-mode review
+
+The [frozen review](benchmarks/release-review.md) covers nine local targets
+on revision `4aed4f11`. At 1,000 requests per second on one worker the median
+trial p99 was 0.218 ms for JSON and 0.252 ms for forms. This fixed rate does
+not establish capacity. [Reload observations](research/reload-availability.md)
+include the temporary 503s between workers. Repeat on the release candidate
+and a dedicated host before making broader claims.
+
 ## Initial shipping run
 
 Run `python benchmarks/startup.py > startup.json` with the release wheel
