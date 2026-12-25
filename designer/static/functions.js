@@ -1,4 +1,5 @@
 import { el, button } from "./controls.js";
+import { showOperation } from "./management.js";
 import { signatureForm } from "./signature.js";
 
 // Keep the live inputs mounted in their own panel so going back from a
@@ -8,6 +9,7 @@ export function startFunction({
   dialog,
   buttons,
   close,
+  body,
   showDiff,
   failure,
   save,
@@ -54,10 +56,16 @@ export function startFunction({
       if (!inputs.isConnected) return;
       try {
         const result = await api("stub", {
-          signature: read(),
+          ...read(),
           mode: "preview",
         });
         if (current !== sequence || !inputs.isConnected) return;
+        review.textContent = result.page
+          ? "Review function and page"
+          : "Review function";
+        sketch.title = result.page
+          ? "Proposed page preview"
+          : "Proposed function preview";
         output.textContent = result.source;
         sketch.srcdoc = result.html;
         sketch.hidden = output.hidden = false;
@@ -75,42 +83,49 @@ export function startFunction({
   }
   async function requestReview() {
     const current = ++sequence;
-    const signature = read();
+    const plan = read();
+    const { signature, page } = plan;
     review.disabled = true;
     try {
-      const result = await api("stub", { signature, mode: "review" });
+      const result = await api("stub", { ...plan, mode: "review" });
       if (
         current !== sequence ||
         !inputs.isConnected ||
         !inputs.closest("dialog")?.open
       )
         return;
-      const ack = el("input");
-      ack.type = "checkbox";
-      const label = el("label", "ack");
-      label.append(
-        ack,
-        "I reviewed this new module. The placeholder raises NotImplementedError until I replace it.",
-      );
-      dialog(
-        "Review new function",
-        el("h3", "", signature.path),
-        showDiff(result.diff),
-        el(
-          "p",
-          "note",
-          "Saving creates a Python function with no route. Check its inputs and default values before sharing the file.",
-        ),
-        label,
-      );
+      let ack;
+      if (page) {
+        dialog("Review function and page");
+        ack = showOperation(body, result, showDiff);
+      } else {
+        ack = el("input");
+        ack.type = "checkbox";
+        const label = el("label", "ack");
+        label.append(
+          ack,
+          "I reviewed this new module. The placeholder raises NotImplementedError until I replace it.",
+        );
+        dialog(
+          "Review new function",
+          el("h3", "", signature.path),
+          showDiff(result.diff),
+          el(
+            "p",
+            "note",
+            "Saving creates a Python function with no route. Check its inputs and default values before sharing the file.",
+          ),
+          label,
+        );
+      }
       const back = button("Back to inputs", show, "secondary");
       const confirm = button(
-        "Save function",
+        page ? "Save function and page" : "Save function",
         async () => {
           if (!ack.checked || confirm.disabled) return;
           ack.disabled = confirm.disabled = back.disabled = true;
           try {
-            await save(signature, result.digest);
+            await save(plan, result.digest);
           } catch (e) {
             failure(e.message + " Check the file before retrying.");
             back.disabled = false;

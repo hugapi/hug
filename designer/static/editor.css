@@ -1016,6 +1016,23 @@ fieldset input[type="checkbox"],
 .sig-allow {
   grid-column: 1/-1;
 }
+.sig-pair {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--light);
+}
+.sig-pair .sig-allow {
+  font-weight: 600;
+}
+.sig-pair .note {
+  margin: 0;
+}
+.proposed-file pre + h3 {
+  margin-top: 1rem;
+}
 .signature .sig-control {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

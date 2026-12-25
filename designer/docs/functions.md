@@ -40,6 +40,20 @@ def calculate_shipping(
    `hug ui actions.py:calculate_shipping` with Hug alone. Check the box
    this time. A weight of 10 should return 45.0.
 
+## Add a page during creation
+
+**Create a page for this function** starts unchecked. Turn it on to add
+a separate module with an explicit route, heading and form. The
+[print studio exercise](../research/acceptance/paired.md) shows what to
+review. Anyone who can reach this running page can submit it. Leave the
+box off if the function needs protection and configure the identity
+provider in the page workflow. Saving neither runs the app nor implements
+the calculation. Use **Go to function** to find the placeholder.
+
+Check both files during undo and redo. A changed module, new consumer or
+pending recovery can prevent removal. Stop local servers first. See the
+[grouped save limits](transaction.md) before using a shared directory.
+
 ## Change the inputs
 
 Each input gets a Python name and type. The available types are `str`,

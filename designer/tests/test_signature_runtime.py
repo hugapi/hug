@@ -212,6 +212,82 @@ class Signature(unittest.TestCase):
         expect(p.locator("#status")).to_have_text("Stopped")
         self.assertEqual(self.path.read_bytes(), implementation.encode())
 
+    def test_create_function_and_page_together_then_implement(self):
+        p = self.page
+        dialog = p.get_by_role("dialog")
+        control = p.get_by_label("Create a page for this function")
+        expect(control).not_to_be_checked()
+        control.press("Space")
+        p.get_by_label("Page heading").fill("Shipping estimate")
+        proposed = p.frame_locator('iframe[title="Proposed page preview"]')
+        expect(proposed.locator("h1")).to_have_text("Shipping estimate")
+        expect(proposed.locator("form, [href], script")).to_have_count(0)
+        self.review.press("Enter")
+        titles = dialog.locator(".proposed-file h3")
+        expect(titles).to_have_text(["actions.py", "app.py"])
+        expect(dialog.locator(".proposed-file pre").last).to_contain_text(
+            "from actions import calculate_shipping"
+        )
+        expect(dialog.locator(".review-block")).to_contain_text("NotImplementedError")
+        dialog.get_by_role("button", name="Back to inputs").click()
+        expect(p.get_by_label("Page heading")).to_have_value("Shipping estimate")
+        expect(control).to_be_checked()
+        self.review.click()
+        self.assertEqual(list(self.root.iterdir()), [])
+        expect(self.save).to_be_disabled()
+        self.ack.check()
+        self.save.click()
+        expect(p.locator("#function")).to_have_text("home")
+        app = self.root / "app.py"
+        self.assertEqual(self.path.read_text(), SOURCE)
+        entry = app.read_bytes()
+        self.assertIn(b"Shipping estimate", entry)
+        expect(p.frame_locator("#preview").locator("h1")).to_have_text(
+            "Shipping estimate"
+        )
+        p.locator("#reverse").click()
+        expect(titles).to_have_text(["app.py", "actions.py"])
+        expect(dialog.locator("iframe")).to_have_count(0)
+        self.ack.check()
+        dialog.get_by_role("button", name="Undo function creation").press("Enter")
+        expect(p.locator("#empty")).to_contain_text("two new modules")
+        self.assertEqual(list(self.root.iterdir()), [])
+        p.locator("#reverse").click()
+        expect(titles).to_have_text(["actions.py", "app.py"])
+        self.ack.check()
+        dialog.get_by_role("button", name="Redo function creation").click()
+        p.get_by_role("button", name="Go to function").click()
+        expect(p.get_by_label("Source location")).to_have_value("actions.py:1")
+        p.keyboard.press("Escape")
+        code = SOURCE.replace(
+            "raise NotImplementedError",
+            "return weight * (4.5 if international else 1.25)",
+        )
+        self.path.write_bytes(code.encode())
+        expect(p.locator("#status")).to_have_text("Reloaded from disk", timeout=10000)
+        p.locator("#reverse").click()
+        expect(dialog.get_by_role("alert")).to_be_visible()
+        expect(dialog.locator(".ack")).to_have_count(0)
+        self.assertEqual(app.read_bytes(), entry)
+        self.assertEqual(self.path.read_text(), code)
+
+    def test_paired_creation_refuses_a_concurrent_page(self):
+        p = self.page
+        p.get_by_label("Create a page for this function").check()
+        p.get_by_label("Page file").fill("actions.py")
+        expect(p.locator(".signature-preview .warning")).to_be_visible()
+        expect(self.review).to_be_disabled()
+        p.get_by_label("Page file").fill("public.py")
+        self.review.click()
+        expect(p.locator(".proposed-file h3")).to_have_text(["actions.py", "public.py"])
+        page = self.root / "public.py"
+        page.write_bytes(b"# from another editor\n")
+        self.ack.check()
+        self.save.click()
+        expect(p.locator("#body [role=alert]")).to_contain_text("Check the file")
+        self.assertFalse(self.path.exists())
+        self.assertEqual(page.read_bytes(), b"# from another editor\n")
+
     def test_responsive_dialog_and_accessibility(self):
         p = self.page
         axe = os.environ.get("HUG_AXE_JS")

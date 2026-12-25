@@ -306,27 +306,46 @@ export function showOperation(body, result, showDiff) {
   label.append(
     ack,
     document.createTextNode(
-      result.body_line
-        ? "I reviewed the function and the change to its file."
-        : "I reviewed the affected routes, connections and access rules.",
+      result.body_line && result.files?.length > 1
+        ? "I reviewed both files, the unfinished function and the unguarded page route."
+        : result.body_line
+          ? "I reviewed the function and the change to its file."
+          : "I reviewed the affected routes, connections and access rules.",
     ),
   );
   summary.append(el("h3", "", "Access and effects"), items, label);
   const file = el("div", "proposed-file");
-  file.append(el("h3", "", result.settings), showDiff(result.diff));
+  const entries = result.files ?? [
+    { path: result.settings, diff: result.diff },
+  ];
+  for (const entry of entries) {
+    const heading = el("h3", "", entry.path);
+    const diff = showDiff(entry.diff);
+    diff.setAttribute("aria-label", "Changes in " + entry.path);
+    file.append(heading, diff);
+  }
   if (result.html) {
     const example = el("iframe", "example");
     example.title = "Proposed page layout";
     example.setAttribute("sandbox", "");
     if (result.affected?.length) {
       const pages = [
-        { name: result.name ?? result.page.name, html: result.html },
+        {
+          name: result.name ?? result.page.name,
+          file: result.settings,
+          html: result.html,
+        },
         ...result.affected,
       ];
       const toggle = el("select");
       const field = el("label", "prop-heading", "Preview affected page");
       field.htmlFor = toggle.id = "shared-preview-page";
-      pages.forEach(({ name }, i) => toggle.add(new Option(name, String(i))));
+      const separate = pages.some((p) => p.file && p.file !== result.settings);
+      pages.forEach(({ name, file }, i) =>
+        toggle.add(
+          new Option(separate ? file + " · " + name : name, String(i)),
+        ),
+      );
       toggle.onchange = () => {
         example.srcdoc = pages[toggle.selectedIndex].html;
       };

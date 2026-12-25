@@ -1672,8 +1672,12 @@ async function reviewOperation(
           if (saved.target === null) {
             if (token?.startsWith("stub-")) {
               clearSelection(
-                "Function creation undone",
-                "The new module was removed. Redo creation to restore it.",
+                result.files?.length > 1
+                  ? "Function and page creation undone"
+                  : "Function creation undone",
+                result.files?.length > 1
+                  ? "The two new modules were removed. Redo creation to restore both."
+                  : "The new module was removed. Redo creation to restore it.",
               );
               if (!catalog().length) newActions($("empty"));
             } else
@@ -1682,7 +1686,11 @@ async function reviewOperation(
                 "Check existing links and clients before running this module.",
               );
             close();
-          } else await open(saved.target);
+          } else {
+            await open(saved.target);
+            if (saved.function_target != null)
+              implementationNotice(saved, targets[saved.function_target].file);
+          }
           $("status").textContent = "Saved";
         } catch (e) {
           failure(e.message);
@@ -2057,6 +2065,36 @@ $("saved-history").onclick = async () => {
   }
 };
 
+function implementationNotice(result, path) {
+  const id = result.function_target;
+  const message =
+    "Replace the placeholder on line " +
+    result.body_line +
+    " in " +
+    path +
+    " before running.";
+  if (id == null) {
+    notice(message + " Use View source details to open your editor.");
+    $("source").focus();
+    return;
+  }
+  notice(message);
+  const action = button(
+    "Go to function",
+    async () => {
+      if (dirty() || saving || conflict)
+        return notice(
+          "Review your current page changes before switching to the function.",
+        );
+      await open(id);
+      if (target === id) $("source").click();
+    },
+    "secondary",
+    "code",
+  );
+  $("problem").append(" ", action);
+  action.focus();
+}
 function newFunction() {
   if (dirty() || saving) {
     dialog(
@@ -2080,12 +2118,13 @@ function newFunction() {
     close,
     showDiff,
     failure,
-    save: async (signature, digest) => {
+    body,
+    save: async (plan, digest) => {
       saving = true;
       $("close").disabled = true;
       try {
         const result = await api("stub", {
-          signature,
+          ...plan,
           mode: "save",
           digest,
           acknowledged: true,
@@ -2097,14 +2136,7 @@ function newFunction() {
           throw Error(
             "The new function was saved. Reopen its module to continue.",
           );
-        notice(
-          "Replace the placeholder on line " +
-            result.body_line +
-            " in " +
-            signature.path +
-            " before running. Use View source details to open your editor.",
-        );
-        $("source").focus();
+        implementationNotice(result, plan.signature.path);
       } finally {
         saving = false;
         $("close").disabled = false;

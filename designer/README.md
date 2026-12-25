@@ -12,7 +12,9 @@ With the matching development pair installed, run `hug design`. Choose
 **New function** to define inputs and preview the resulting form. Review
 the generated Python before saving. Use your editor to replace the
 placeholder. Follow [the typed function tutorial](docs/functions.md)
-through a real submission in an installation with Hug alone.
+through a real submission in an installation with Hug alone. To create
+both a function and its own page, try [a print studio quote](research/acceptance/paired.md).
+That option adds an unguarded route. Review both files before saving.
 
 ## Try the shipping calculator
 

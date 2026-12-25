@@ -46,6 +46,37 @@ export function signatureForm(parent, update) {
   ]);
   file.oninput = name.oninput = result.onchange = () => update();
 
+  const pair = el("div", "sig-pair");
+  const caption = el("label", "sig-allow");
+  const enabled = el("input");
+  enabled.type = "checkbox";
+  caption.append(enabled, "Create a page for this function");
+  const registration = el("div", "sig-grid");
+  registration.hidden = true;
+  const pageFile = control(registration, "Page file", "app.py");
+  const pageName = control(registration, "Page function", "home");
+  const route = control(registration, "Route", "/");
+  const title = control(registration, "Page heading", "");
+  const note = el(
+    "p",
+    "note",
+    "The page registers a form without an access check. Anyone who can reach the running page may submit it.",
+  );
+  note.hidden = true;
+  function hint() {
+    title.placeholder = name.value
+      .replaceAll("_", " ")
+      .replace(/^[a-z]/, (s) => s.toUpperCase());
+  }
+  hint();
+  name.addEventListener("input", hint);
+  enabled.onchange = () => {
+    registration.hidden = note.hidden = !enabled.checked;
+    update();
+  };
+  registration.oninput = () => update();
+  pair.append(caption, registration, note);
+
   const heading = el("div", "sig-actions");
   const inputs = el("div", "sig-inputs");
   const status = el("p", "sig-status");
@@ -66,6 +97,7 @@ export function signatureForm(parent, update) {
   heading.append(el("h3", "", "Inputs"), add);
   panel.append(
     details,
+    pair,
     heading,
     inputs,
     status,
@@ -241,9 +273,19 @@ export function signatureForm(parent, update) {
   append("weight", "float");
   append("international", "bool", "false");
   return () => ({
-    path: file.value,
-    name: name.value,
-    fields: fields.map((field) => field.read()),
-    result: result.value || null,
+    page: enabled.checked
+      ? {
+          path: pageFile.value,
+          name: pageName.value,
+          route: route.value,
+          heading: title.value || title.placeholder,
+        }
+      : undefined,
+    signature: {
+      path: file.value,
+      name: name.value,
+      fields: fields.map((field) => field.read()),
+      result: result.value || null,
+    },
   });
 }
