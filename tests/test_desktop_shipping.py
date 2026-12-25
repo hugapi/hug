@@ -89,6 +89,8 @@ def _schedule(case):
                     "fields": [{"name": "weight", "control": "number"}],
                 }
             )
+            app.processEvents()
+            assert app.focusWidget() == weight, "Preview stole keyboard focus"
             assert not draft.findChild(QLineEdit, "weight").isEnabled()
             assert not draft.findChild(QPushButton, "submit").isEnabled()
             heading = draft.findChild(QLabel)

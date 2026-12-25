@@ -335,8 +335,8 @@ def form_widget(
         result.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
         result.setFixedHeight(result.fontMetrics().lineSpacing() * 8 + 24)
     area.addWidget(result)
-    output.setVisible(submit is None)
     stack.addWidget(output)
+    output.setVisible(submit is None)
     if submit is None:
         form.setEnabled(False)
         return form
