@@ -57,6 +57,21 @@ def build(destination):
         )
 
 
+def wheel_files(archive):
+    """Allow auditwheel's explicit parent directories, never extra payload."""
+    members = set(archive.namelist())
+    if len(members) != len(archive.namelist()):
+        raise ValueError("Duplicate wheel members.")
+    directories = [item for item in archive.infolist() if item.is_dir()]
+    members.difference_update(item.filename for item in directories)
+    for item in directories:
+        if item.file_size or not any(
+            name.startswith(item.filename) for name in members
+        ):
+            raise ValueError("Unexpected wheel directory.")
+    return members
+
+
 def verify_editor(wheel):
     name, version, _, tags = parse_wheel_filename(wheel.name)
     project = tomllib.loads((DESIGNER / "pyproject.toml").read_text("utf-8"))["project"]
@@ -73,11 +88,7 @@ def verify_editor(wheel):
     }
     expected = set(sources) | {script, record, f"{info}/METADATA", f"{info}/WHEEL"}
     with zipfile.ZipFile(wheel) as archive:
-        entries = archive.namelist()
-        if (
-            len(set(entries)) != len(entries)
-            or set(entries) - {f"{info}/top_level.txt"} != expected
-        ):
+        if wheel_files(archive) - {f"{info}/top_level.txt"} != expected:
             raise ValueError("Unexpected files or missing editor payload.")
         verify_record(archive, record, sources)
         metadata = BytesHeaderParser().parsebytes(archive.read(f"{info}/METADATA"))

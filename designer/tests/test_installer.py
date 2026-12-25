@@ -5,6 +5,7 @@ import runpy
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,7 +15,7 @@ from setuptools_rust import build_rust
 
 DESIGNER = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DESIGNER / "tools"))
-from check_install import runtime_suites, verify_source_paths
+from check_install import runtime_suites, verify_source_paths, wheel_files
 
 
 class Installer(unittest.TestCase):
@@ -37,6 +38,20 @@ class Installer(unittest.TestCase):
         self.assertEqual(
             [file.name for file in runtime_suites(self.root)], first + more
         )
+
+    def test_auditwheel_directory_entries_must_be_empty_parents(self):
+        for directory, data in [("pkg/", b""), ("extra/", b""), ("pkg/", b"data")]:
+            with (
+                self.subTest(directory=directory, data=data),
+                zipfile.ZipFile(self.root / "test.whl", "w") as wheel,
+            ):
+                wheel.writestr(directory, data)
+                wheel.writestr("pkg/editor", b"binary")
+                if directory == "pkg/" and not data:
+                    self.assertEqual(wheel_files(wheel), {"pkg/editor"})
+                else:
+                    with self.assertRaisesRegex(ValueError, "wheel directory"):
+                        wheel_files(wheel)
 
     def test_wheel_keeps_native_platform_without_python_abi(self):
         with patch("setuptools.setup") as setup:
