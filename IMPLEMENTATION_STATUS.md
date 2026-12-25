@@ -567,3 +567,15 @@ All gates are open. No deferrals have been approved.
   tests/test_command_docs.py exercises edits to the timer default. See
   docs/commands.md. Dynamic responses, security policy and stream schemas
   need separate review. Single-function serving still has an opaque result.
+
+### Repeated workload and upgrade checks
+
+- M6/315. All five Hug shipping trials with separate CPU masks met the
+  scheduled p99 target. BENCHMARKS.md links raw samples, platform versions
+  and the client delay caveat. Current release artifacts need fresh runs.
+- M5/323. tests/test_profile.py checks routing and rendering aggregation,
+  count parity and privacy. docs/profile.md distinguishes nested timings.
+  The 12-pair run includes the new routing stage. Export is still open.
+- M7/321. Protocol 6 to 8 upgrades passed from CPython 3.11 through 3.15
+  on local Linux x86-64. See packaging/upgrade.md. CI now checks macOS
+  wheel tags against both native binaries. Confirm on the final artifacts.

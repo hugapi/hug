@@ -234,3 +234,39 @@ at 40 imports and 3.2% at 400 imports with 39 KB padding each. That larger
 graph still cost 14.88 MiB/s in logical reads for content verification.
 See [the watcher experiment](benchmarks/watch.md) for the script, over-limit
 behavior and limits of this short measurement.
+
+### Sustained shipping with separate CPU masks
+
+[Raw timings](benchmarks/results/linux-http-a2-pinned.json.gz) use the
+[same driver](benchmarks/http.md), client CPUs 1–2 and requested server
+CPUs 4–7. The Hug 3.0.0a2 build at 74e96ed2 predates the new page and
+inspection changes. All 1,200,000 requests across the three stacks and
+all recovery checks passed. Each stack had 100 fresh launches including
+the taskset wrapper and five runs at 1,000 requests/s with eight clients.
+
+| Server | Median launch to first quote | Median scheduled p99 | Scheduled p99 range | Median burst quotes/s |
+| --- | ---: | ---: | ---: | ---: |
+| Hug 3.0.0a2 | 34.29 ms | 0.398 ms | 0.249–0.789 ms | 18,325 |
+| FastAPI 0.168.4 + Uvicorn 0.58.0 | 238.48 ms | 0.904 ms | 0.716–1.566 ms | 5,104 |
+| FastAPI 0.168.4 + Granian 2.8.10 | 313.07 ms | 1.968 ms | 0.880–158.327 ms | 4,853 |
+
+Hug and Uvicorn each met the 2 ms target in all five trials. Client
+dispatch p99 stayed below 0.007 ms on both. Granian trials three and
+four had dispatch p99 of 2.295 and 150.546 ms. These include waiting
+for an available client slot. The generator and server ran on a shared
+workstation with overlapping builds. Affinity reserved no CPU time.
+Changes to the Hug build and machine load prevent isolating the effect
+of CPU placement. This workload cannot establish general server capacity.
+
+### Profiling with route timing
+
+[Paired samples](benchmarks/results/linux-profile-routing.json.gz) from a
+separate run after the sustained test include the routing stage. Ran
+`taskset --cpu-list 1-7` with the [profile driver](benchmarks/profile.md)
+on the same shared host, without other concurrent project builds. All
+120,000 timed responses, 24,576 warm-ups and stage counts passed. Median
+latency increased in 10 of 12 pairs. Median paired changes were +0.935 µs
+at p50 (+1.74%), +3.205 µs at p95 (+4.07%) and +2.625 µs at p99 (+1.90%).
+The driver compares two commands with different file watching behavior.
+It measures the observed cost to a user of local profiling, including
+routing and reporting. External export costs remain unmeasured.

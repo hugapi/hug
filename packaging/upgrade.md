@@ -60,3 +60,12 @@ the local build environment. All target environments started empty.
 | --- | --- |
 | `hug-3.0.0a1-cp311-abi3-linux_x86_64.whl` | `226d2f41fd36b22afa8021a607ac09e7e4e6ae417781481e167f6aca04af65a1` |
 | `hug-3.0.0a2-cp311-abi3-linux_x86_64.whl` | `883232c6f27ab4ed38ce308ef72d585936bb57169cc698a1f0ab90e96ec3a82c` |
+
+### Protocol change on Linux x86-64
+
+Repeated with the same alpha 1 wheel (protocol 6) and a fresh alpha 2
+build from 49ab5cbc (protocol 8, SHA-256
+`a400bb748a890ede58734120c7732d1789a5807ee2f1acd18ceef2d80a8052d3`).
+The five CPython patch versions above passed stale CLI rejection, static
+inspection, persisted SQLite quote and uninstall checks. These are local
+host wheels. Repeat on the actual release artifacts.
