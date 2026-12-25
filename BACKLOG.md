@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | Multipart binding and paired board trials | Bound the full request, isolate raw bytes and verify paired HTML samples |
-| Source | File intent | Reject ambiguous annotations and unsupported page placements, keep previews inert |
-| Browser | Explicit submit | Verify keyboard selection, corrections, no automatic transfer and no file echo |
-| Python | Typed file adapters | Test PNG conversion, denied submissions and unsupported interfaces with the wheel |
+| Lead | Section authoring, preview and release checks | Check protected callers, preview headings, keyboard upload and CI |
+| Evidence | Disconnected writes | Reconcile both orders and detect corrupted trial reports |
+| Performance | CPU scaling | Verify assignment, scheduler headroom and per-worker results |
+| Onboarding | Offline tutorials | Rehearse shipping and a second board change with an installed wheel |
 | hug designer team | Separate designer branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
 
 ## Ready to assign
@@ -25,8 +25,8 @@ Keep isolated build directories and environments for parallel verification.
    failed multi-file save. Ensure reload sees one complete revision.
 3. Check user-selected provider wiring on a protected page with two
    readers. A callable's existing route does not confer access on a new one.
-4. Complete paired fragment and write measurements, including independent
-   commit counts. Review client dispatch cost and retention before claiming capacity.
+4. Extend fixed-rate HTML comparisons to overlapping writes and examine
+   queue time, refusal and commit counts before claiming capacity.
 5. Check current Windows and macOS builds, free-threaded feasibility and
    wheel verification. Keep release matrix claims tied to specific builds.
 6. Verify editor navigation and repairs on stale and unsaved buffers.

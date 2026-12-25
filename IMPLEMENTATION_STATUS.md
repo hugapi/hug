@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at a9cc4c7](https://github.com/hugapi/HOPE/tree/a9cc4c7ab94d257102ee6d500dcffa1dc2b784f2/all).
+Source of truth for the specifications is [HOPE at 3171644](https://github.com/hugapi/HOPE/tree/3171644bbc6ca99abde1b18ca1b89f3887270e49/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 All gates are open. No deferrals have been approved.
@@ -965,3 +965,47 @@ The [updated dependency check](packaging/dependencies.md) covers 182
 locked packages including multipart. Cargo audit reported no advisories
 or warnings. The optional [Python dependencies](packaging/python-audit.md)
 retain an open Pillow ImageMath advisory. The example uses PIL.Image.
+
+### Reviewing a shared change (HOPE 301, 313, 325)
+
+The [display argument planner](docs/section-arguments.md) can lift a
+literal into a required keyword, adding its original value to every known
+call. The generated site fixture checks a public page and a provider-guarded
+page before and after the lift. Editing one placement then changes only
+that page. Reviewers still need to account for callers outside the supplied
+workspace. [Section help](docs/section-help.md) is opt-in, plain text and
+absent from live and preview HTML. Public docstrings can appear in docs.
+
+The Linux protocol 16 wheel with the preview caption correction passed
+612 installed cases with 18 skips and 67 Chromium cases with one skip
+on CPython 3.12.16. These counts include skipped cases. Local HTTPS
+proxy checks passed, including restored board writes and same-session
+revocation. Workspace tests, 21 extension tests, Rustfmt and Clippy passed.
+This run preceded the multiline and installed manual changes.
+
+### Failure and recovery (HOPE 9, 315, 320)
+
+[Reversed retention pairs](benchmarks/retention.md#reversed-pairs-with-disconnected-clients)
+recorded one application commit per held ticket for 3,840 writes, half
+without an HTTP confirmation. The verifier compares ticket ranges, worker
+identities, final quiet audits, fixture metadata and route outcomes.
+No production durability or memory bound follows from this fixture.
+
+The board exercise exposed a difference between enhanced and native
+textarea submissions. The new regression checks both request bodies and
+Python CSV rows. Chromium reproduced the issue before the correction.
+Chromium, Firefox and WebKit passed after aligning the enhanced submission
+with native CRLF handling. This change applies only to composed forms.
+
+### Installed manual (HOPE 306, 314, 321)
+
+`hug docs --manual` renders embedded guides and four reference modules in
+memory. No current project, interpreter or writable scratch directory is
+needed to read it. The [Linux trial](packaging/manual.md) exported the same
+74 files as the matching checkout, including all 70 pages and both search
+indexes. The wheel was 5,544,723 bytes against 5,443,834 before the manual
+and multiline edits. The difference includes other source changes.
+The CPython 3.12 installed run completed 618 cases including 18 skips.
+The byte comparison catches missing guide entries in the reviewed input
+list. Keep the list in crates/hug-cli/src/docs/manual.rs in sync when
+publishing a guide. No deployment or package publication took place.
