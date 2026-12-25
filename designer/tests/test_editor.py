@@ -655,7 +655,12 @@ def convert(png: Annotated[bytes, hug.File(max_bytes=24000, accept="image/png")]
         p.locator("#prop-button").fill("Share a post")
         p.get_by_role("checkbox", name="text").check()
         p.locator("#prop-focus_on_success").select_option("text")
-        expect(self.preview.locator(".outline h2")).to_have_text("Share a post")
+        expect(self.preview.locator(".outline .submit-caption")).to_have_text(
+            "Share a post"
+        )
+        expect(
+            self.preview.locator(".outline h2, .outline button, .outline form")
+        ).to_have_count(0)
         palette.fill("table")
         p.get_by_role("button", name="Add table · recent_posts in file.py").click()
         p.get_by_label("Public columns").fill("created, text")
@@ -1085,7 +1090,9 @@ def home():
         p.locator('#tree [data-key="0.2"]').press("Enter")
         expect(p.locator("#prop-button")).to_be_focused()
         p.locator("#prop-button").fill("Share")
-        expect(self.preview.locator(".outline h2").first).to_have_text("Share")
+        expect(self.preview.locator(".outline .submit-caption").first).to_have_text(
+            "Share"
+        )
         expect(p.locator("#properties")).to_contain_text("Clear on success")
         expect(p.locator("#properties")).to_contain_text("Focus on success")
         p.get_by_role("button", name="On success, refresh recent_posts").click()
@@ -1309,9 +1316,11 @@ def home():
         p.get_by_role("button", name="Create draft").click()
         p.get_by_role("button", name="Add form · save in file.py").click()
         p.locator("#prop-button").fill("Save above")
-        expect(self.preview.locator(".outline h2")).to_have_text("Save above")
+        expect(self.preview.locator(".outline .submit-caption")).to_have_text(
+            "Save above"
+        )
         p.get_by_role("button", name="Duplicate", exact=True).click()
-        expect(self.preview.locator(".outline h2")).to_have_count(2)
+        expect(self.preview.locator(".outline .submit-caption")).to_have_count(2)
         p.locator("#prop-button").fill("Save below")
         self.review()
         expect(p.locator("#body pre")).to_contain_text('provide={"_actor": identify}')
@@ -1321,7 +1330,7 @@ def home():
         self.save()
         expect(p.locator("#properties")).to_contain_text("auth.py:5")
         expect(p.get_by_role("button", name="Edit layout")).to_have_count(0)
-        expect(self.preview.locator(".outline h2")).to_have_text(
+        expect(self.preview.locator(".outline .submit-caption")).to_have_text(
             ["Save above", "Save below"]
         )
         expect(self.preview.locator("body")).not_to_contain_text("_actor")
@@ -1358,7 +1367,9 @@ def home():
         expect(dialog.get_by_role("checkbox", name="shelf")).to_be_checked()
         suggest.click()
         dialog.get_by_role("button", name="Use draft").click()
-        expect(self.preview.locator(".outline h2")).to_have_text(["Receive", "Lend"])
+        expect(self.preview.locator(".outline .submit-caption")).to_have_text(
+            ["Receive", "Lend"]
+        )
         self.review()
         diff = dialog.locator("pre").inner_text()
         # Local assignments can be sorted independently of visual order.
@@ -1488,7 +1499,9 @@ def home():
         expect(p.locator("#tree [draggable=true]")).to_have_count(0)
         expect(p.get_by_role("button", name="Move up")).to_have_count(0)
         p.locator("#prop-button").fill("Submit request")
-        expect(self.preview.locator(".outline h2").last).to_have_text("Submit request")
+        expect(self.preview.locator(".outline .submit-caption").last).to_have_text(
+            "Submit request"
+        )
         self.review()
         expect(p.locator("#body pre")).to_contain_text('button="Submit request"')
         self.assertEqual(self.source.read_bytes(), before)

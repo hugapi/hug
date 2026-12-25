@@ -72,7 +72,7 @@ def selected(page, key, label, prop="text"):
             const doc = document.querySelector('#preview')?.contentDocument;
             const node = doc?.querySelector('[data-selected]');
             const rect = node?.getBoundingClientRect();
-            const title = prop === 'button' ? node?.querySelector('h2') : node;
+            const title = prop === 'button' ? node?.querySelector('.submit-caption') : node;
             return input?.value === label && !input.disabled && !input.readOnly &&
                 input.offsetWidth && row?.dataset.key === key && node?.dataset.key === key &&
                 row.textContent.trim() === (label || 'create_post') &&
@@ -120,7 +120,7 @@ def check_canvas(page, count, saved):
                 return null;
             return keys.map(key => {
                 const node = doc.querySelector('[data-hug-node="' + key + '"]');
-                return (node.querySelector('h2') ?? node).textContent.trim();
+                return (node.querySelector('.submit-caption, h2') ?? node).textContent.trim();
             });
         }""",
         arg=[count, ["0.0", "0.1", "0.2", last + ".0", last + ".4", last + ".5"]],

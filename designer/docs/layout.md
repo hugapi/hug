@@ -35,7 +35,9 @@ the table. The selected columns, reset and focus behavior, route, post
 validation and storage remain as written in Python.
 
 hug's [inert sketch](../../docs/page-preview.md) shows declared labels and
-structure. It does not call the page function, submit a form, fetch data
+structure. A form shows its submit caption below the inputs. Selecting
+the caption selects its form. The caption stays out of the heading list.
+The preview does not call the page function, submit a form, fetch data
 or prove authorization. Only start a trusted application deliberately.
 With the editor closed, run `hug dev board.py` to exercise your own copy.
 
