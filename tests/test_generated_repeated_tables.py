@@ -25,6 +25,7 @@ FIRST = "recent_1"
 SECOND = "recent_2"
 
 TASKS = """from pathlib import Path
+from typing import Literal
 
 import hug
 
@@ -41,10 +42,10 @@ def save(text: str, *, _actor: str):
     items[_actor].insert(0, text)
 
 
-def recent(cursor: str | None = None, limit: int = 1, *, _actor: str):
+def recent(cursor: str | None = None, limit: int = 1, *, _actor: str, category: Literal["All", "Older"] = "All"):
     start = int(cursor or "0")
     record(f"{_actor} read {start} {limit}")
-    rows = items[_actor]
+    rows = items[_actor][2:] if category == "Older" else items[_actor]
     end = start + limit
     return hug.Page(
         [{"text": text, "_owner": "private-marker"} for text in rows[start:end]],
@@ -61,7 +62,7 @@ class GeneratedRepeatedTables(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         files = {"auth.py": AUTH, "tasks.py": TASKS}
         result = subprocess.run(
-            [Path(GENERATOR).resolve()],
+            [Path(GENERATOR).resolve(), "--filtered"],
             cwd=self.root,
             input=json.dumps(files),
             capture_output=True,
@@ -154,4 +155,23 @@ class GeneratedRepeatedTables(unittest.TestCase):
         for table in (FIRST, SECOND):
             headers = self.headers | {"X-Hug-Table": table, "Authorization": "test b"}
             self.assertEqual(request(self.host, **headers)[0], 403)
+        self.assertEqual(self.calls(), before)
+
+    def test_generated_filters_scope_choices_and_revoke_access(self):
+        for key in (FIRST, SECOND):
+            self.assertIn(
+                f'name="filter.{key}.category"', section(self.page, "section", key)
+            )
+        path = f"/?filter.{FIRST}.category=Older&cursor.{FIRST}=1&filter.{SECOND}.category=All"
+        status, _, page = request(self.host, path=path, **self.headers)
+        self.assertEqual(status, 200)
+        self.assertIn("Ada task 3", section(page, "section", FIRST))
+        self.assertIn("Ada task 0", section(page, "section", SECOND))
+        before = self.calls()
+        self.assertEqual(
+            request(self.host, path=path.replace("Older", "Hidden"), **self.headers)[0],
+            400,
+        )
+        (self.root / "revoked-Ada").touch()
+        self.assertEqual(request(self.host, path=path, **self.headers)[0], 403)
         self.assertEqual(self.calls(), before)

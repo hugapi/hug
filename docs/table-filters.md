@@ -72,3 +72,10 @@ the matching provider as the last argument. A preview shows the chosen
 labels and public defaults without fetching rows. The proposal writes
 nothing. Follow the [table editing guide](table-options.md) to review
 the workspace before saving.
+
+For a new page, start with `plan` or `plan_with_actor`. Overlay its proposed
+files on a copy of the project in memory. Apply `set_table_filters` to
+that copy for each selected table, carrying forward every proposed change
+and review note. Show the final diff before writing any file. The
+`repeated_tables --filtered` authoring fixture does this twice on one
+guarded page. Each placement keeps its own choices, cursor and success link.
