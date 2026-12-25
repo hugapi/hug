@@ -6,7 +6,7 @@ directory first on `PATH`. CI reuses the Ubuntu Python 3.12 wheel after the
 regular test suite.
 
 ```sh
-python -m pip install --only-binary=":all:" playwright==1.56.0
+python -m pip install --only-binary=":all:" playwright==1.66.1
 python -m playwright install --only-shell chromium
 python -I -m unittest discover -s browser_tests -v
 ```
