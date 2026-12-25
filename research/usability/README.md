@@ -8,7 +8,11 @@ future requests out of the participant's directory.
 ## Before the session
 
 - Plan five Python developers who have never used Hug as the primary
-  cohort. Record experienced Hug users, Python beginners and AI-assisted
+  cohort. Aim for three who mostly write scripts and two who build APIs.
+  Record the primary workflow before testing and show individual outcomes
+  by workflow. Five sessions can uncover obstacles but cannot establish
+  differences between groups. Record experienced Hug users, Python
+  beginners and AI-assisted
   sessions separately. Never replace a timeout with a fresh participant.
 - Explain the tasks, data retained and right to stop or withdraw. Get
   agreement before starting. Use random study IDs, fictional data and
