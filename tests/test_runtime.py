@@ -22,17 +22,31 @@ HUG = Path(sysconfig.get_path("scripts")) / ("hug.exe" if os.name == "nt" else "
 FIXTURE = Path(__file__).resolve().parents[1] / "examples/shipping/file.py"
 
 
+def _stop_windows_tree(child, timeout):
+    command = ["taskkill", "/F", "/T", "/PID", str(child.pid)]
+    for attempt in range(2):
+        try:
+            subprocess.run(command, check=True, timeout=timeout)
+            return
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            # Killing the worker can let the launcher exit before taskkill
+            # reaches it. Confirm via our handle on either attempt.
+            if child.poll() is not None:
+                if (
+                    isinstance(error, subprocess.CalledProcessError)
+                    and error.returncode == 255
+                ):
+                    return
+                raise
+            if attempt:
+                raise
+
+
 def _stop_server(child, timeout):
     try:
         if child.poll() is None:
             if os.name == "nt":
-                # Stop the whole tree while the launcher PID is available.
-                command = ["taskkill", "/F", "/T", "/PID", str(child.pid)]
-                try:
-                    subprocess.run(command, check=True, timeout=timeout)
-                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-                    if child.poll() is None:
-                        subprocess.run(command, check=True, timeout=timeout)
+                _stop_windows_tree(child, timeout)
             else:
                 # Give hug dev time to drain its separately supervised worker.
                 child.terminate()
