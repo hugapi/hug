@@ -195,24 +195,35 @@ fn dispatch() -> Result<u8, String> {
     let mut preview_only = false;
     let mut native = None;
     let mut sign_in = false;
-    let mut ui_option = |flag: &str| -> Result<(), String> {
-        match flag {
-            "--sign-in" if !sign_in => sign_in = true,
-            "--web" | "--native" if native.is_none() => native = Some(flag == "--native"),
-            "--preview" if !preview_only => preview_only = true,
-            "--no-open" if !no_open => no_open = true,
-            _ => return Err("Unexpected argument. Choose one UI. Try hug ui --help.".into()),
-        }
-        Ok(())
-    };
+    let mut page = None;
+    let mut ui_option =
+        |flag: &str, rest: &mut dyn Iterator<Item = String>| -> Result<(), String> {
+            match flag {
+                "--page" if page.is_none() => {
+                    page = Some(
+                        rest.next()
+                            .filter(|s| {
+                                hug_core::route::parameters(s).is_ok_and(|args| args.is_empty())
+                            })
+                            .ok_or("Use --page with a fixed local route such as /review.")?,
+                    );
+                }
+                "--sign-in" if !sign_in => sign_in = true,
+                "--web" | "--native" if native.is_none() => native = Some(flag == "--native"),
+                "--preview" if !preview_only => preview_only = true,
+                "--no-open" if !no_open => no_open = true,
+                _ => return Err("Unexpected argument. Choose one UI. Try hug ui --help.".into()),
+            }
+            Ok(())
+        };
     if action == "ui" {
         while let Some(flag) = args.next_if(|a| {
             matches!(
                 a.as_str(),
-                "--web" | "--native" | "--preview" | "--no-open" | "--sign-in"
+                "--web" | "--native" | "--preview" | "--no-open" | "--sign-in" | "--page"
             )
         }) {
-            ui_option(&flag)?;
+            ui_option(&flag, &mut args)?;
         }
     }
     let target = args
@@ -229,11 +240,14 @@ fn dispatch() -> Result<u8, String> {
         return preview::run(Some(Path::new(&target)), args);
     }
     if action == "ui" {
-        for flag in args.by_ref() {
-            ui_option(&flag)?;
+        while let Some(flag) = args.next() {
+            ui_option(&flag, &mut args)?;
         }
         if native == Some(true) && (no_open || preview_only) {
             return Err("Use --web for --preview or --no-open.".into());
+        }
+        if page.is_some() && !(native == Some(true) && target.ends_with(".py")) {
+            return Err("Use --page with hug ui --native FILE.py only.".into());
         }
         if sign_in && !(native == Some(true) && target.ends_with(".py")) {
             return Err("Use --sign-in with hug ui --native FILE.py only.".into());
@@ -246,7 +260,8 @@ fn dispatch() -> Result<u8, String> {
             return worker(
                 if desktop { "desktop" } else { "web-pages" },
                 &path,
-                "",
+                // A leading slash cannot be a discovered Python function name.
+                page.as_deref().unwrap_or(""),
                 metadata.as_ref(),
                 [
                     sign_in.then_some("--sign-in"),

@@ -178,9 +178,12 @@ for a browser or `hug ui --native board.py` for a desktop window.
 
 The web command serves the file's registered pages and explicit asset
 mounts on loopback. It skips standalone forms, commands and HTTP APIs.
+If a link leads to a standalone `@hug.ui("/quote")` form, that address
+will return 404 in this mode. Use `hug dev app.py` for the full set of
+web routes, or put `hug.form(calculate_shipping)` in a
+[`@hug.page` function](shipping-site.md#add-a-packing-guide).
 Use `--no-open` to print the address without launching a browser.
-Existing page providers still apply. Stop with Ctrl+C. Use `hug dev board.py`
-for the full application with reload.
+Existing page providers still apply. Stop with Ctrl+C.
 
 A bare `hug ui file.py` selects a public function for a browser form.
 With several functions it offers a chooser. A file with `__all__ = []`
@@ -231,6 +234,15 @@ Only enter an Authorization value in the masked prompt for an application
 you trust. This example expects the word Bearer, a space and a disposable
 token. Hug retains the value in memory for this window. No local account
 or earlier window grants access.
+
+To start elsewhere, select a fixed component route. For example, if
+`desk.py` registers a protected `@hug.page("/review", ...)`, open it with
+`hug ui --native --page /review --sign-in desk.py`. Check the destination
+in the prompt before entering a value. A public page omits `--sign-in`.
+The path must match a registration exactly. Templates, route parameters,
+query strings and fragments cannot be starting pages. The app need not
+register `/` when you choose a different page. If the route is missing,
+Hug stops. Use a separate window to sign in with a different provider.
 
 The provider runs before reads and writes and again before returning their
 results. [Navigation](routes.md#link-to-a-particular-book) stays within

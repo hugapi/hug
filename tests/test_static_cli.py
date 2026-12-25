@@ -243,6 +243,32 @@ def report(
         self.assertIn("hug ui --web FILE.py", error)
         self.assertNotIn(other.name, error)
 
+    def test_invalid_desktop_start_page_is_rejected_before_import(self):
+        self.assertIn("--page /review", self.cli("ui", "--help").stdout)
+        for args in [
+            ["--page", "/review", "file.py"],
+            ["--web", "--page", "/review", "file.py"],
+            ["--native", "--page", "/review", "calculate_shipping"],
+            ["--native", "file.py", "--page"],
+            ["--native", "file.py", "--page", "/review", "--page", "/other"],
+            *(
+                ["--native", "--page", value, "file.py"]
+                for value in (
+                    "review",
+                    "//example",
+                    "/{id}",
+                    "/a?q=hidden",
+                    "/a#hidden",
+                    "/a/..",
+                )
+            ),
+        ]:
+            with self.subTest(args=args):
+                error = self.cli("ui", *args, status=2).stderr
+                self.assertRegex(error, "--page|Unexpected argument")
+                self.assertNotIn("missing-python", error)
+                self.assertNotIn("hidden", error)
+
     def test_single_authored_page_explains_the_application_before_import(self):
         self.file.write_text(
             'from pathlib import Path\nPath("imported").touch()\n'

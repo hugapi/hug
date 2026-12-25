@@ -678,7 +678,12 @@ def launch_protected(root, bindings, site, await_result, *, images=None):
 
     def build():
         body = protected_page(
-            bindings, site, await_result, root.provide["_actor"], images=images
+            bindings,
+            site,
+            await_result,
+            root.provide["_actor"],
+            images=images,
+            start=root.name,
         )
         if body is not None:
             apply_theme(body, site)
@@ -689,7 +694,9 @@ def launch_protected(root, bindings, site, await_result, *, images=None):
     return _show(build)
 
 
-def launch_site(bindings, site, await_result, *, images=None):
+def launch_site(bindings, site, await_result, *, images=None, start="/"):
     from ._desktop_navigation import build_site
 
-    return _show(lambda: build_site(bindings, site, await_result, images=images))
+    return _show(
+        lambda: build_site(bindings, site, await_result, images=images, start=start)
+    )

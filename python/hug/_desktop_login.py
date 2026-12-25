@@ -13,10 +13,10 @@ _HELP = (
 )
 
 
-def authorization() -> str | None:
+def authorization(start="/") -> str | None:
     """Return the exact supplied value on explicit acceptance, or None on dismissal."""
     dialog = QDialog()
-    dialog.setWindowTitle("Sign in")
+    dialog.setWindowTitle("Sign in" if start == "/" else f"Sign in to {start}")
     layout = QVBoxLayout(dialog)
     layout.addWidget(label(_HELP))
     caption = label("Authorization")

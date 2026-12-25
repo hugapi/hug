@@ -434,15 +434,18 @@ def _application(filename, name, action, args, profile, proxy, source=None):
         if profile:
             elapsed = perf_counter_ns() - before_import
             print(f"hug profile startup import={elapsed // 1000}us", file=sys.stderr)
-        if desktop and not name:
+        if desktop and (not name or name.startswith("/")):
             from ._registry import bindings
 
             entries = bindings(target)
+            start = name or "/"
             roots = [
-                item for item in entries if item.kind == "page" and item.name == "/"
+                item for item in entries if item.kind == "page" and item.name == start
             ]
             if len(roots) != 1 or roots[0].template:
-                raise ValueError("Native mode requires one component page at '/'.")
+                raise ValueError(
+                    f"Native mode requires one fixed component page at {start!r}."
+                )
             root = roots[0]
             signature = shape(root.function)
             sign_in = args == ["--sign-in"]
@@ -455,11 +458,11 @@ def _application(filename, name, action, args, profile, proxy, source=None):
                     or not _accepts_actor(signature, "page")
                 ):
                     raise ValueError(
-                        "Sign-in requires a root page with an explicit _actor provider."
+                        "Sign-in requires a page with an explicit _actor provider."
                     )
             elif root.provide or signature.parameters:
                 raise ValueError(
-                    "Use a public parameterless root page or --sign-in for a page with an _actor provider."
+                    "Use a public parameterless page or --sign-in for a page with an _actor provider."
                 )
 
             # Lifespan hooks may initialize resources, not change the site
@@ -478,7 +481,7 @@ def _application(filename, name, action, args, profile, proxy, source=None):
                             root, entries, site, await_result, images=images
                         )
                     return _desktop.launch_site(
-                        entries, site, await_result, images=images
+                        entries, site, await_result, images=images, start=start
                     )
 
             try:

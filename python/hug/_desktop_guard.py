@@ -215,13 +215,15 @@ class Session:
             self.check(layout=False)
 
 
-def protected_page(bindings, site, await_result, provider, *, images=None):
-    value = authorization()
+def protected_page(bindings, site, await_result, provider, *, images=None, start="/"):
+    value = authorization(start)
     if value is None:
         return None
     account = Account(provider, value, await_result)
     try:
-        body = build_site(bindings, site, await_result, images=images, account=account)
+        body = build_site(
+            bindings, site, await_result, images=images, account=account, start=start
+        )
         if body is None:
             account.close()
             return None

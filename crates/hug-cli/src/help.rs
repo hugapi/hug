@@ -85,6 +85,8 @@ For a trusted page app, use hug ui --web FILE.py or hug ui --native FILE.py.
 --web FILE.py serves registered pages and mounted assets only on loopback.
 Use FILE.py:FUNCTION to select a single function.
 For a protected root page use hug ui --native --sign-in FILE.py.
+Choose a fixed desktop route with --page /review. It defaults to /.
+Try hug ui --native --page /review --sign-in FILE.py for a protected page.
 Supply authorization only in the window.
 Build a local form. Use --no-open to print the URL without opening a browser.
 --preview uses source and sample data without importing or submitting.
