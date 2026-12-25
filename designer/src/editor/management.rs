@@ -68,6 +68,11 @@ pub enum Operation {
         path: Vec<usize>,
         name: String,
     },
+    SetLink {
+        path: Vec<usize>,
+        label: String,
+        destination: String,
+    },
     SetTableFilters {
         path: Vec<usize>,
         filters: Vec<String>,
@@ -244,6 +249,20 @@ fn selectable(root: &Component, directory: &Path, targets: &[Arc<Target>]) -> bo
             visible(target, directory, targets)
         }
         _ => true,
+    }
+}
+
+fn link_destinations<'a>(root: &'a Component, paths: &mut BTreeSet<&'a str>) {
+    match root {
+        Component::Column { children } | Component::Row { children } => {
+            for child in children {
+                link_destinations(child, paths);
+            }
+        }
+        Component::Link { path, .. } => {
+            paths.insert(path);
+        }
+        _ => (),
     }
 }
 
@@ -511,6 +530,50 @@ impl Project {
         {
             return Err("Edit a parameterized page in Python.".into());
         }
+        // The planner sees the entire module. A restricted launch may
+        // choose only destinations offered in this editor session.
+        let mut destinations = BTreeSet::new();
+        match &op {
+            Operation::SetLink { destination, .. } => {
+                destinations.insert(destination.as_str());
+            }
+            Operation::CopyComponent { .. } | Operation::Duplicate { .. } => {
+                let mut source = &layout.root;
+                if let Operation::CopyComponent { path, .. } = &op {
+                    for &index in path {
+                        source = source.children.get(index).ok_or(CHECK)?;
+                    }
+                }
+                let mut pending = vec![source];
+                while let Some(node) = pending.pop() {
+                    if node.kind == "link" {
+                        destinations
+                            .insert(node.properties.get("path").ok_or(CHECK)?.value.as_str());
+                    }
+                    pending.extend(&node.children);
+                }
+            }
+            Operation::Insert { component, .. } => link_destinations(component, &mut destinations),
+            Operation::Attach { intent, .. } => {
+                let Intent::CreatePage { root, .. } = intent.as_ref();
+                link_destinations(root, &mut destinations);
+            }
+            _ => (),
+        }
+        if !destinations.is_empty() {
+            let visible = self.visible_pages(&selected)?;
+            let routes = super::site_routes(&files, path)?;
+            for route in routes {
+                if visible.contains(&route.name) {
+                    destinations.remove(route.route.as_str());
+                }
+            }
+            if !destinations.is_empty() {
+                return Err(
+                    "Open the full file and choose an existing page in this module.".into(),
+                );
+            }
+        }
         let mut affected = Vec::new();
         // Hold the active repair selection through commit. Opening another
         // target in a second window must retire any earlier review.
@@ -604,6 +667,10 @@ impl Project {
                         hug_author::parameterize_section(&files, path, section, indices, parameter),
                     _ => unreachable!(),
                 }
+            }
+            Operation::SetLink { path: indices, label, destination } => {
+                let actor = provider(&files, path, page)?;
+                hug_author::set_link(&files, path, page, indices, label, destination, actor.as_ref())
             }
             Operation::SetTableFilters{path:indices,filters}=>{
                 let actor=provider(&files,path,page)?;

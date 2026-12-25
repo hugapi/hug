@@ -1,5 +1,6 @@
 import {
   componentKey,
+  editLink,
   extractSection,
   insertComponent,
   moveComponent,
@@ -781,6 +782,7 @@ function inspector() {
     return compose.properties({
       intent: draft,
       actor: model.actor,
+      routes: model.site_routes,
       selection,
       tree,
       block,
@@ -830,6 +832,7 @@ function inspector() {
       savedLayer: canCopySaved() ? savedLayer : null,
       extract: () => extractSection(pageActions()),
       changeKey: () => componentKey(pageActions()),
+      changeLink: () => editLink(pageActions()),
       changeTable: () => tableOptions(pageActions()),
       changeFilters: () => tableFilters(pageActions()),
       changeSuccess: () => formSuccess(pageActions()),
@@ -2000,7 +2003,7 @@ function apply(next, keepHistory = false) {
     : "Insert";
   $("manage").hidden = !model.page || model.create === true;
   $("discard").hidden = !model.create;
-  if (model.create) compose.palette(catalog(), insert);
+  if (model.create) compose.palette(catalog(), insert, null, model.site_routes);
   else if (sections?.length) compose.palette([], insert, sections);
   group = null;
   frame.title = model.page ? "Page layout preview" : "Synthetic form preview";
@@ -2399,6 +2402,7 @@ async function openDraft(intent, trigger, actor, attachment) {
   apply({
     ...result,
     create: true,
+    site_routes: attachment ? model.site_routes : [],
     overrides: intent,
     actor,
     attachment,

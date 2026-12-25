@@ -197,12 +197,13 @@ export function makeComponent(kind, intent, fn, columns) {
       refresh_on: null,
       refresh_every: null,
     };
+  if (kind === "link") return { kind, path: fn.route, label: title(fn.name) };
   if (kind === "heading") return { kind, level: 2, text: "New heading" };
   if (kind === "text") return { kind, text: "New text" };
   return { kind, children: [{ kind: "text", text: "New text" }] };
 }
 
-export function palette(catalog, insert, sections = null) {
+export function palette(catalog, insert, sections = null, routes = []) {
   const list = $("palette-list");
   const search = $("palette-filter");
   search.value = "";
@@ -255,6 +256,13 @@ export function palette(catalog, insert, sections = null) {
     } else
       for (const [name, detail] of Object.entries(descriptions))
         add(name, title(name), detail);
+    for (const route of routes)
+      add(
+        "link",
+        route.name,
+        route.route + (route.guarded ? " · Guarded page link" : " · Page link"),
+        route,
+      );
     const available = catalog.filter(
       (f) => !f.standalone_only && !f.surfaces.length && !/[\\/]/.test(f.file),
     );
@@ -371,6 +379,7 @@ function pointerDrag(button, choice) {
 
 // Controls change structured choices only. hug validates every proposal.
 export function properties({
+  routes,
   intent,
   actor,
   selection,
@@ -407,6 +416,25 @@ export function properties({
     else field.oninput = set;
     field.onblur = finish;
     return field;
+  }
+  if (node.kind === "link") {
+    edit("label", "Link text");
+    edit(
+      "path",
+      "Destination page",
+      node.path,
+      routes.map((r) => [
+        r.route,
+        r.name + " · " + r.route + (r.guarded ? " · Guarded" : ""),
+      ]),
+    );
+    basic.append(
+      el(
+        "p",
+        "note",
+        "Everyone viewing this page can see the address. Check the destination’s access policy.",
+      ),
+    );
   }
   if (node.kind === "heading" || node.kind === "text")
     edit("text", title(node.kind));

@@ -1608,6 +1608,75 @@ def home():
         submit.click()
         expect(panel).to_be_hidden()
 
+    def test_guarded_page_link_is_inert_until_followed_in_a_live_app(self):
+        source = b"""import hug
+
+def identify(request) -> str:
+    raise PermissionError
+
+@hug.page("/staff", provide={"_actor": identify})
+def staff(*, _actor):
+    return hug.text("Team desk")
+
+@hug.page("/")
+def home():
+    return hug.column(
+        hug.heading("Library"),
+    )
+"""
+        self.source.write_bytes(source)
+        self.start(".")
+        p = self.page
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_role("button", name="home").click()
+        self.preview.locator("h1").click()
+        p.get_by_role("button", name="Insert component").click()
+        dialog.get_by_role("combobox", name="Component", exact=True).select_option(
+            "link"
+        )
+        review = dialog.get_by_role("button", name="Review insertion")
+        expect(review).to_be_disabled()
+        dialog.get_by_label("Link text").fill("Staff desk")
+        expect(review).to_be_disabled()
+        dialog.get_by_label("Destination page").select_option("/staff")
+        expect(dialog).to_contain_text("reveals its address")
+        review.press("Enter")
+        expect(dialog).to_contain_text("grants no access")
+        expect(dialog.locator("pre")).to_contain_text(
+            'hug.link("Staff desk", "/staff")'
+        )
+        self.assertEqual(self.source.read_bytes(), source)
+        self.approve()
+        expect(self.preview.locator("[href]")).to_have_count(0)
+        self.preview.get_by_text("Staff desk", exact=True).click()
+        p.get_by_role("button", name="Edit page link").click()
+        dialog.get_by_label("Link text").fill("Staff only")
+        dialog.get_by_role("button", name="Review link").press("Enter")
+        expect(dialog.locator("pre")).to_contain_text(
+            'hug.link("Staff only", "/staff")'
+        )
+        self.approve()
+        self.assertEqual(
+            self.source.read_bytes(),
+            source.replace(
+                b'        hug.heading("Library"),',
+                b'        hug.heading("Library"),\n        hug.link("Staff only", "/staff"),',
+            ),
+        )
+        p.reload()
+        dialog.get_by_role("button", name="home").click()
+        expect(self.preview.get_by_text("Staff only", exact=True)).to_be_visible()
+        expect(self.preview.locator("[href]")).to_have_count(0)
+        with server(self.project, HUG, "dev", "file.py", python=RUNTIME) as url:
+            app = self.browser.new_page()
+            self.addCleanup(app.close)
+            app.goto(url.geturl())
+            link = app.get_by_role("link", name="Staff only")
+            with app.expect_response(lambda r: r.url.endswith("/staff")) as denied:
+                link.press("Enter")
+            self.assertEqual(denied.value.status, 403)
+            expect(app.locator("body")).not_to_contain_text("Team desk")
+
     def test_route_duplicate_refresh_and_remove(self):
         p = self.open_board()
         self.manage("Duplicate page")
@@ -1641,6 +1710,22 @@ def home():
         self.approve("Redo page change")
         expect(p.locator("#empty")).to_contain_text("Page removed")
         self.assertEqual(self.source.read_bytes().rstrip(), BOARD.rstrip())
+
+    def test_attached_page_link_uses_an_existing_destination(self):
+        p = self.open_board()
+        self.manage("Add page to this file")
+        p.get_by_role("button", name="Create draft").click()
+        p.get_by_role("button", name="Add link · home").press("Enter")
+        p.get_by_label("Link text").fill("Back to posts")
+        expect(self.preview.get_by_text("Back to posts", exact=True)).to_be_visible()
+        expect(self.preview.locator("[href]")).to_have_count(0)
+        self.review()
+        expect(p.locator("#body pre")).to_contain_text('hug.link("Back to posts", "/")')
+        p.get_by_role("dialog").get_by_role("checkbox").check()
+        self.save()
+        self.assertTrue(self.source.read_bytes().startswith(BOARD))
+        self.assertIn(b'hug.link("Back to posts", "/")', self.source.read_bytes())
+        self.assertFalse((self.project / "board.sqlite3").exists())
 
     def test_attach_discards_without_writing_then_saves_selected_module(self):
         p = self.open_board()

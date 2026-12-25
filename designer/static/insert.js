@@ -16,6 +16,74 @@ function field(panel, label, options, value = "") {
   return control;
 }
 
+function linkFields(panel, routes, submit, node) {
+  const original = node?.properties;
+  const label = field(panel, "Link text", null, original?.label.value ?? "");
+  const target = field(
+    panel,
+    "Destination page",
+    [
+      ["", "Choose a page"],
+      ...routes.map((r) => [
+        r.route,
+        r.name + " · " + r.route + (r.guarded ? " · Guarded" : ""),
+      ]),
+    ],
+    original?.path.value,
+  );
+  const exposure = el("p", "note");
+  exposure.setAttribute("role", "status");
+  panel.append(exposure);
+  function update() {
+    const route = routes.find((r) => r.route === target.value);
+    submit.disabled =
+      !route ||
+      !label.value.trim() ||
+      (label.value === original?.label.value &&
+        target.value === original.path.value);
+    exposure.textContent = route?.guarded
+      ? "This destination declares a provider. The link reveals its address to everyone who can see this page. Check access at the destination."
+      : "Anyone viewing this page will see the label and address. Check access in Python.";
+  }
+  label.oninput = target.onchange = update;
+  update();
+  return () => ({ kind: "link", label: label.value, path: target.value });
+}
+
+export function editLink({
+  model,
+  tree,
+  selection,
+  dialog,
+  buttons,
+  close,
+  reviewOperation,
+}) {
+  const { node, path } = tree.get(selection);
+  const panel = el("div", "insert-panel");
+  const review = button(
+    "Review link",
+    () => {
+      const link = read();
+      reviewOperation(
+        { kind: "set_link", path, label: link.label, destination: link.path },
+        undefined,
+        show,
+        "Back to link",
+      );
+    },
+    "primary",
+    "diff",
+  );
+  const read = linkFields(panel, model.site_routes, review, node);
+  function show() {
+    dialog("Edit page link", row("On page", model.name), panel);
+    buttons.append(button("Cancel", close, "secondary"), review);
+    panel.querySelector("input").focus();
+  }
+  show();
+}
+
 // Positions use gaps in the original layout, even for a later sibling.
 export function moveComponent({
   model,
@@ -247,6 +315,7 @@ export function insertComponent({
   }
   parent.onchange = place;
   place();
+  const routes = model.site_routes ?? [];
   const sections = model.sections ?? [];
   const kind = field(panel, "Component", [
     ...(model.shared
@@ -256,6 +325,7 @@ export function insertComponent({
           ["table", "Table"],
           ["heading", "Heading"],
           ["text", "Text"],
+          ...(routes.length ? [["link", "Page link"]] : []),
           ["row", "Row"],
           ["column", "Column"],
         ]),
@@ -382,6 +452,8 @@ export function insertComponent({
         kind: type,
         children: [{ kind: "text", text: text.value }],
       });
+    } else if (type === "link") {
+      read = linkFields(details, routes, submit);
     } else if (type === "heading" || type === "text") {
       const text = field(
         details,

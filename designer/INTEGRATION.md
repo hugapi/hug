@@ -216,3 +216,12 @@ does not evaluate arguments, show bound identifiers or replace them with
 visitor inputs. A concrete path or resource binding confers no access.
 See the [page projection regression](tests/test_layout_runtime.py) and
 the [worker checks](../tests/test_resource_partial.py).
+
+## Links inside a composed page
+
+Protocol 21 at `3b955b80` adds [fixed links](docs/links.md). Use
+`site_routes` for verified destinations, filter the list to the selected
+module and launch scope, and recheck scope on the server during review
+and save. The editor uses `insert_component`, `attach_page` and
+`set_link`. Preview never follows a destination. Verify access again
+in the running app.

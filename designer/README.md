@@ -146,6 +146,8 @@ Use **Run locally** only after reviewing the application and its environment.
 
 ## Style an application
 
+For a link inside the page, try [a guarded staff desk](docs/links.md).
+
 Open a composed page with **Manage page** → **Site appearance**.
 Choose **Classic blue** for serif headings and a deep blue accent, or
 set the accent, typography and spacing independently. Each option applies

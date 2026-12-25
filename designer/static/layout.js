@@ -10,6 +10,7 @@ const titles = {
   form: "Form",
   table: "Table",
   section: "Shared section",
+  link: "Page link",
   opaque: "Read-only section",
 };
 export const address = (key) => key.split(".").slice(1).map(Number);
@@ -22,6 +23,7 @@ export function layers(root) {
   function visit(node, key, parent) {
     const title =
       get(node, "text") ||
+      get(node, "label") ||
       get(node, "button") ||
       get(node, "section") ||
       node.target ||
@@ -87,6 +89,7 @@ export function inspectPage({
   extract,
   changeKey,
   changeTable,
+  changeLink,
   changeFilters,
   changeSuccess,
   followSection,
@@ -110,6 +113,7 @@ export function inspectPage({
       "code",
       "",
       get(node, "section") ||
+        get(node, "path") ||
         node.binding ||
         node.target ||
         model.name + " " + (model.page.route ?? ""),
@@ -117,6 +121,30 @@ export function inspectPage({
   );
   header.append(icon(kind, 20), summary);
   info.append(header);
+  if (kind === "link") {
+    const destination = get(node, "path");
+    const route = model.site_routes?.find((r) => r.route === destination);
+    info.append(
+      row("Link text", get(node, "label")),
+      row("Destination", route?.name ?? "Check in Python"),
+      el(
+        "p",
+        "note",
+        route?.guarded
+          ? "The destination declares a provider. Anyone viewing this page can see the address. Check access at the destination."
+          : "The preview stays on this page. Review access in Python before sharing the address.",
+      ),
+    );
+  }
+  if (
+    kind === "link" &&
+    !pending &&
+    !editing &&
+    !model.site_repair &&
+    model.site_routes?.length &&
+    (!model.readonly || model.actor)
+  )
+    info.append(button("Edit page link", changeLink, "primary", "link"));
   const sourceControl = model.controls?.find(
     (c) => c.node.join(".") === path.join("."),
   );
@@ -315,7 +343,10 @@ export function inspectPage({
     tree.get(parent).node.children.length > 1;
   if (canMove)
     info.append(button("Move component", relocate, "secondary", "right"));
-  if (canMove && (kind === "form" || kind === "table" || movable(node))) {
+  if (
+    canMove &&
+    (kind === "form" || kind === "table" || kind === "link" || movable(node))
+  ) {
     const invalidated =
       kind === "form" &&
       node.binding &&

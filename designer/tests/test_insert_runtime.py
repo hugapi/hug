@@ -151,6 +151,77 @@ class InsertRuntime(unittest.TestCase):
         headers["Cookie"] = cookie.split(";")[0]
         return fields, headers, html
 
+    def test_page_link_requires_selected_destination_and_unchanged_provider(self):
+        link = {"kind": "link", "label": "My tasks", "path": "/"}
+        with self.editor() as url:
+            for path in [
+                "https://example.org",
+                "/missing",
+                "//example.org",
+                "/items/{key}",
+            ]:
+                draft = self.draft(url, dict(link, path=path), 1, "quotes")
+                api(url, "manage", mode="review", status=409, **draft)
+            draft = self.draft(url, link, 1, "quotes")
+            review = api(url, "manage", mode="review", **draft)
+            self.assertIn("grants no access", " ".join(review["review"]))
+            self.assertNotIn("href=", review["html"])
+            self.auth.write_bytes(AUTH + b"\n# policy changed\n")
+            api(
+                url,
+                "manage",
+                mode="save",
+                status=409,
+                **draft,
+                digest=review["digest"],
+                acknowledged=True,
+            )
+        self.auth.write_bytes(AUTH)
+        with server(
+            self.root,
+            HUG,
+            "design",
+            "app.py:quotes",
+            "--no-open",
+            python=sys.executable,
+        ) as url:
+            draft = self.draft(url, link, 1, "quotes")
+            for item in [link, {"kind": "column", "children": [link]}]:
+                draft["operation"]["component"] = item
+                api(url, "manage", mode="review", status=409, **draft)
+        self.assertEqual(self.files(), self.expected(APP))
+
+    def test_copy_cannot_republish_an_out_of_scope_destination(self):
+        linked = APP.replace(
+            b'hug.row(hug.text("Rates per kilogram"))',
+            b'hug.row(hug.text("Rates per kilogram"), hug.link("Team", "/"))',
+        )
+        self.app.write_bytes(linked)
+        with server(
+            self.root,
+            HUG,
+            "design",
+            "app.py:quotes",
+            "--no-open",
+            python=sys.executable,
+        ) as url:
+            rev = api(url, "open", target=0)["revision"]
+            for op in [
+                {"kind": "duplicate", "name": "copy", "route": "/copy"},
+                {"kind": "copy_component", "path": [1], "parent": [], "index": 2},
+            ]:
+                reason = api(
+                    url,
+                    "manage",
+                    mode="review",
+                    operation=op,
+                    target=0,
+                    revision=rev,
+                    status=409,
+                )
+                self.assertIn("full file", reason)
+        self.assertEqual(self.files(), self.expected(linked))
+
     def test_insert_form_reopen_and_connect_an_account_scoped_reader(self):
         with self.editor() as url:
             opened = self.add(
