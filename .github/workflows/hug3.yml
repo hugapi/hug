@@ -81,6 +81,8 @@ jobs:
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
         env:
           HUG_ACTOR_FIXTURE: ${{ github.workspace }}/target/debug/examples/actor_fixture
+          HUG_READERS_FIXTURE: ${{ github.workspace }}/target/debug/examples/readers_fixture
+          HUG_STUB_FIXTURE: ${{ github.workspace }}/target/debug/examples/stub_fixture
           HUG_MANAGE_FIXTURE: ${{ github.workspace }}/target/debug/examples/manage_fixture
           HUG_AUTHOR_FIXTURE: ${{ github.workspace }}/target/debug/examples/author_fixture
         run: |

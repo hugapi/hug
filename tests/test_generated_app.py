@@ -206,3 +206,50 @@ class GeneratedAppTests(unittest.TestCase):
             status, _, page = request(host, Cookie=cookie)
             self.assertEqual(status, 200)
             self.assertIn(f"<pre>{expected}</pre>", page)
+
+    def test_untouched_shipping_then_express_and_broken_annotation_recovery(self):
+        path = self.root / "file.py"
+        path.write_bytes(FIXTURE.read_bytes())
+        original = path.read_text(encoding="utf-8")
+        host = self.generate("existing", original)
+        self.assertEqual(path.read_bytes(), FIXTURE.read_bytes())
+        entry = (self.root / "app.py").read_bytes()
+
+        def quote(expected, **options):
+            cookie, fields, _ = self.form(host)
+            values = fields | {"weight": "10"} | options
+            self.assertEqual(request(host, values, Cookie=cookie)[0], 303)
+            status, _, page = request(host, Cookie=cookie)
+            self.assertEqual(status, 200)
+            self.assertIn(f"<pre>{expected}</pre>", page)
+
+        def edit(source, expected):
+            temp = path.with_suffix(".tmp")
+            temp.write_text(source, encoding="utf-8")
+            temp.replace(path)
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                try:
+                    status, _, page = request(host)
+                    if expected is None:
+                        if status == 503 and "did not run" in page:
+                            return
+                    elif status == 200 and expected in page:
+                        return
+                except (OSError, HTTPException):
+                    if os.name == "nt" and expected is None:
+                        return
+                time.sleep(0.05)
+            self.fail(f"Did not observe expected reload state {expected!r}")
+
+        quote("12.5")
+        quote("45.0", international="true")
+        express = original.replace("False):", "False, express: bool = False):").replace(
+            "return weight", "return (5 if express else 0) + weight"
+        )
+        edit(express, 'name="express"')
+        quote("17.5", express="true")
+        edit(express.replace("weight: float", "weight: float["), None)
+        edit(express, 'name="express"')
+        quote("50.0", international="true", express="true")
+        self.assertEqual((self.root / "app.py").read_bytes(), entry)

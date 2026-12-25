@@ -101,10 +101,17 @@ fn propose() -> Result<Workspace, String> {
                 .map(|p| p.files)
                 .map_err(|errors| errors.join("\n"));
         }
+        Some("existing") => {
+            let source = io::read_to_string(io::stdin()).map_err(|e|e.to_string())?;
+            let files=Workspace::from([("file.py".into(),source)]);
+            let batch=hug_author::propose(&files,"app.py","home","/",&[Target {path:"file.py".into(), name:"calculate_shipping".into()}]).map_err(|e|e.join("\n"))?;
+            let intent=batch.intent.ok_or("Expected a usable calculator.")?;
+            return plan(&files,&intent).map(|p|p.files).map_err(|e|e.join("\n"));
+        }
         Some("board") => board()?,
         Some("shipping") => shipping()?,
         _ => return Err(
-            "Select board (board.py on stdin), shipping, attach or move (workspace JSON on stdin)."
+            "Select existing (file.py on stdin), board (board.py on stdin), shipping, attach or move (workspace JSON on stdin)."
                 .into(),
         ),
     };

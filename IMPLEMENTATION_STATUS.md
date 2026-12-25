@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at 04c5137](https://github.com/hugapi/HOPE/tree/04c5137174a2a4afa5461b415a9c76f57b759d62/all).
+Source of truth for the specifications is [HOPE at c4e2656](https://github.com/hugapi/HOPE/tree/c4e2656c4eead57498eeb45c6279a0d5a858b627/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 All gates are open. No deferrals have been approved.
@@ -711,3 +711,16 @@ a row, retained email, cleared and focused text, then undid and redid the
 save. This does not establish first-use timing, human comprehension or
 complete editor coverage. Guarded layout edits, multi-file recovery,
 cross-platform installation and independent human trials remain open.
+
+### Second changes and reload recovery (HOPEs 306, 313, 325)
+
+The generated-app fixtures exercised the original shipping function
+unchanged, an express option, a broken annotation and repair while
+keeping the entry file byte-identical. The tool-loan example exercised
+a generated Literal selector, a renamed input and a new option through
+Python, CLI, JSON and the page. The two-table example checked revocation
+between a write and its follow-up read. All 14 generated-app and management
+checks passed on the installed Linux wheel. These results cover the
+framework side of the authoring contract. Editor and human trials remain
+separate. See [the guarded projection](docs/guarded-layouts.md) and
+[the tool loan walkthrough](docs/stub-roundtrip.md).

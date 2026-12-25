@@ -1,6 +1,6 @@
 # Hug 3 delivery plan
 
-[Accepted HOPEs at 04c5137](https://github.com/hugapi/HOPE/tree/04c5137174a2a4afa5461b415a9c76f57b759d62/all)
+[Accepted HOPEs at 04c5137](https://github.com/hugapi/HOPE/tree/c4e2656c4eead57498eeb45c6279a0d5a858b627/all)
 define the scope. [Implementation status](IMPLEMENTATION_STATUS.md) tracks evidence.
 The [engineering queue](BACKLOG.md) records parallel ownership and next work.
 The roadmap is an ordered set of gates. Advance independent work in parallel.
@@ -76,7 +76,7 @@ exercise real shipping, CSV and board tasks across revisions. Gate individual
 editing capabilities on review, accessibility, safety and repeated use.
 Keep the ordinary CLI and application fully usable without an editor.
 
-Deliver both directions of [application authoring](https://github.com/hugapi/HOPE/blob/04c5137174a2a4afa5461b415a9c76f57b759d62/all/HOPE-325--Application-Authoring.md).
+Deliver both directions of [application authoring](https://github.com/hugapi/HOPE/blob/c4e2656c4eead57498eeb45c6279a0d5a858b627/all/HOPE-325--Application-Authoring.md).
 From ordinary functions, compose, register, save and run a working page.
 From a canvas, generate typed stubs, open a preferred editor and reload
 the implementation. Support creating, moving, copying, editing and removing
