@@ -53,8 +53,19 @@ pub struct StaticField {
 /// List every public function in path and source order. Fail a partial scan:
 /// a malformed file could hide another candidate with the requested name.
 pub fn discover(root: &Path) -> Result<Vec<Symbol>, String> {
-    let root = absolute(root)?;
-    let mut pending = vec![root];
+    let mut symbols = vec![];
+    for path in files(root)? {
+        symbols.extend(parse::module(&path, false).map_err(incomplete)?);
+    }
+    Ok(symbols)
+}
+
+fn incomplete(error: String) -> String {
+    format!("{error}\nCannot establish a complete index. Fix the file or select a function with file.py:name.")
+}
+
+fn files(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut pending = vec![absolute(root)?];
     let mut files = vec![];
     while let Some(directory) = pending.pop() {
         let entries =
@@ -86,13 +97,72 @@ pub fn discover(root: &Path) -> Result<Vec<Symbol>, String> {
         }
     }
     files.sort();
-    let mut symbols = vec![];
-    for path in files {
-        symbols.extend(parse::module(&path, false).map_err(|e| {
-            format!("{e}\nCannot establish a complete index. Fix the file or select a function with file.py:name.")
-        })?);
+    Ok(files)
+}
+
+#[derive(Default)]
+struct Matches {
+    symbols: Vec<Symbol>,
+    // Python identifiers cannot contain newlines. Keep a compact list so
+    // spelling suggestions cost no extra reads and no per-name allocation.
+    alternatives: String,
+}
+
+fn search(paths: &[PathBuf], target: &str) -> Result<Matches, String> {
+    let mut result = Matches::default();
+    for path in paths {
+        let symbols = parse::select(path, false, |name| {
+            if name == target {
+                true
+            } else {
+                if result.symbols.is_empty() {
+                    result.alternatives.push_str(name);
+                    result.alternatives.push('\n');
+                }
+                false
+            }
+        })
+        .map_err(incomplete)?;
+        result.symbols.extend(symbols);
     }
-    Ok(symbols)
+    Ok(result)
+}
+
+fn named(root: &Path, target: &str) -> Result<(Vec<Symbol>, Vec<String>), String> {
+    let paths = files(root)?;
+    let threads = paths
+        .len()
+        .div_ceil(16)
+        .min(12)
+        .min(std::thread::available_parallelism().map_or(1, usize::from));
+    let parts = if threads < 2 {
+        vec![search(&paths, target)?]
+    } else {
+        std::thread::scope(|scope| {
+            let mut tasks = vec![];
+            for chunk in paths.chunks(paths.len().div_ceil(threads)) {
+                tasks.push(
+                    std::thread::Builder::new()
+                        .stack_size(8 * 1024 * 1024)
+                        .spawn_scoped(scope, move || search(chunk, target))
+                        .map_err(|e| format!("Cannot start project scan: {e}"))?,
+                );
+            }
+            // Join in file order, including on errors. The first bad path,
+            // ambiguity choices and tied suggestions are deterministic.
+            tasks
+                .into_iter()
+                .map(|task| task.join().map_err(|_| "Project scan failed")?)
+                .collect::<Result<Vec<_>, String>>()
+        })?
+    };
+    let mut symbols = vec![];
+    let mut alternatives = vec![];
+    for part in parts {
+        symbols.extend(part.symbols);
+        alternatives.push(part.alternatives);
+    }
+    Ok((symbols, alternatives))
 }
 
 fn absolute(path: &Path) -> Result<PathBuf, String> {
@@ -161,17 +231,21 @@ fn dotted_module(root: &Path, module: &str) -> Result<Vec<Symbol>, String> {
 
 fn lookup(root: &Path, target: &str, local: bool) -> Result<Vec<Symbol>, String> {
     let root = absolute(root)?;
+    let mut names = Vec::new();
     let (mut symbols, name) = if let Some((file, name)) = target.rsplit_once(':') {
         (selected_file(&root, Path::new(file), local)?, name)
     } else if let Some((module, name)) = target.rsplit_once('.') {
         (dotted_module(&root, module)?, name)
     } else {
-        (discover(&root)?, target)
+        let (symbols, alternatives) = named(&root, target)?;
+        names = alternatives;
+        (symbols, target)
     };
     if !symbols.iter().any(|s| s.name == name) {
         let nearest = symbols
             .iter()
-            .map(|s| &s.name)
+            .map(|s| s.name.as_str())
+            .chain(names.iter().flat_map(|block| block.lines()))
             .filter(|s| !s.starts_with('_'))
             .max_by_key(|candidate| (strsim::jaro_winkler(name, candidate) * 100.0) as u32);
         let hint = nearest

@@ -34,6 +34,14 @@ pub fn script_metadata(file: &Path) -> Result<Option<ScriptMetadata>, String> {
 }
 
 pub(super) fn module(path: &Path, local: bool) -> Result<Vec<Symbol>, String> {
+    select(path, local, |_| true)
+}
+
+pub(super) fn select(
+    path: &Path,
+    local: bool,
+    mut wanted: impl FnMut(&str) -> bool,
+) -> Result<Vec<Symbol>, String> {
     let text = source::read(path)?;
     let (parsed, script) = parse_source(path, &text)?;
     let body = &parsed.syntax().body;
@@ -61,6 +69,11 @@ pub(super) fn module(path: &Path, local: bool) -> Result<Vec<Symbol>, String> {
                 "{} defines {name} at lines {first} and {line}. Give the functions distinct names.",
                 path.display()
             ));
+        }
+        // Even an unrelated definition must pass the ambiguity check.
+        // Only materialize documentation and type facts for requested names.
+        if !wanted(name) {
+            continue;
         }
         let (signature, fields) = signature(function);
         let mut warnings = exports.warnings.clone();

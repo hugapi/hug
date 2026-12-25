@@ -250,3 +250,36 @@ fn names_and_lines_match_python_ast_without_imports() {
     write(root, "sample.py", b"# coding: ascii\n#\xff");
     assert!(discover(root).is_err());
 }
+
+#[test]
+fn named_scan_preserves_order_suggestions_and_failures() {
+    let project = tempdir().unwrap();
+    let root = project.path();
+    for index in (0..100).rev() {
+        write(
+            root,
+            &format!("pkg/m{index:02}.py"),
+            format!("def helper_{index}(): pass\n"),
+        );
+    }
+    for path in ["pkg/m99.py", "pkg/m01.py"] {
+        write(root, path, "def shipping(value: float): return value\n");
+    }
+    let names = candidates(root, "shipping").unwrap();
+    assert_eq!(names.len(), 2);
+    assert!(names[0].path.ends_with("m01.py"));
+    assert!(names[1].path.ends_with("m99.py"));
+    assert!(resolve(root, "shippin")
+        .unwrap_err()
+        .contains("Did you mean shipping?"));
+    write(root, "pkg/m90.py", "def invalid(\n");
+    write(
+        root,
+        "pkg/m05.py",
+        "def repeated(): pass\ndef repeated(): pass\n",
+    );
+    for _ in 0..3 {
+        let err = resolve(root, "shipping").unwrap_err();
+        assert!(err.contains("m05.py defines repeated"), "{err}");
+    }
+}
