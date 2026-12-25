@@ -395,3 +395,15 @@ writes and 208 refused submissions with both draft fields preserved.
 A refusal can still block while rendering the page's table. Evaluate
 temporary form feedback without a dependent read before exposing any
 framework admission policy.
+
+### SQLite writer coordination decision
+
+The [per-store lock trial](benchmarks/storage_lock.md) shortened bursts
+but an unrestricted mutex doubled a blocked caller's timeout. A
+[250 ms advisory lock](benchmarks/storage_advisory.md) preserved native
+SQLite busy errors. In the [installed mixed HTTP trial](benchmarks/storage_http.md),
+the median 16-write drain improved from 1,047 to 507 ms while read p95
+rose from 19 to 230 ms. **Keep direct SQLite writes and the existing
+callback pool.** This workload gives no reason to add a writer queue.
+Leave retry and durability decisions explicit in the application. Never
+automatically replay a write after an uncertain outcome.
