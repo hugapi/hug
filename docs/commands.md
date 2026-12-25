@@ -122,6 +122,11 @@ Use `--no-international` to pass false explicitly. Multiword option names
 use hyphens. See [nullable inputs](nullable.md), [string lists](string-lists.md),
 [enums](enums.md) and [dates and times](temporal.md) for more examples.
 
+For `email: Annotated[str, hug.Email()]`, help shows an example address.
+For `text: Annotated[str, hug.NonEmpty(), hug.TextArea(rows=6)]`, help
+explains that the text must contain more than whitespace. The row count
+only affects the form. Quote text with spaces to pass one argument.
+
 ## hug test
 
 `hug test TARGET` runs only the selected function's doctests. This example

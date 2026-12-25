@@ -35,6 +35,11 @@ pub enum Kind {
     Choices(Vec<String>),
 }
 
+impl Kind {
+    pub const EMAIL_REQUIREMENT: &'static str = "an email address such as name@example.org";
+    pub const NONEMPTY_REQUIREMENT: &'static str = "more than whitespace";
+}
+
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -132,11 +137,11 @@ impl Field {
             Kind::Email => text
                 .filter(|s| email(s))
                 .map(|_| raw.clone())
-                .ok_or_else(|| error("invalid_email", "an email address such as name@example.org")),
+                .ok_or_else(|| error("invalid_email", Kind::EMAIL_REQUIREMENT)),
             Kind::NonEmpty | Kind::NonEmptyTextArea(_) => text
                 .filter(|s| !s.trim().is_empty())
                 .map(|_| raw.clone())
-                .ok_or_else(|| error("empty", "more than whitespace")),
+                .ok_or_else(|| error("empty", Kind::NONEMPTY_REQUIREMENT)),
             Kind::Text | Kind::TextArea(_) if text.is_some() => Ok(raw.clone()),
             Kind::Text | Kind::TextArea(_) => Err(error("invalid_text", "text")),
             Kind::Choices(options) => text
