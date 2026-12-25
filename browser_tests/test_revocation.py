@@ -37,6 +37,87 @@ def home(*, _actor):
 
 
 class RevocationTests(DevServerTests):
+    def repeated_tables(self):
+        self.start_dev(
+            APP
+            + """
+    main = hug.table(entries, key="main", columns=["title"], refresh_every=30)
+    other = hug.table(entries, key="other", columns=["title"], refresh_every=30)
+    if Path("narrow").exists():
+        return hug.column(hug.form(save), other)
+    return hug.column(hug.form(save), main, other)
+
+def save(note: str):
+    raise AssertionError("The draft must stay local")
+"""
+        )
+        page = self.browser.new_page()
+        page.clock.install()
+        page.goto(self.url)
+        expect(page.get_by_role("table")).to_have_count(2)
+        return page
+
+    def test_page_denial_discards_pending_sibling_response_and_keeps_draft(self):
+        page = self.repeated_tables()
+        # Hold a real, authorized response after reading its body. Aborting
+        # the network request alone cannot invalidate these buffered bytes.
+        page.evaluate("""() => {
+            const send = window.fetch;
+            window.reads = [];
+            window.fetch = async (...args) => {
+                const key = args[1].headers["X-Hug-Table"];
+                reads.push(key);
+                const response = await send(...args);
+                if (key === "other") {
+                    const content = await response.text();
+                    response.text = () => new Promise(resolve => {
+                        window.release = () => resolve(content);
+                    });
+                }
+                return response;
+            };
+        }""")
+        refresh = page.get_by_role("link", name="Refresh")
+        refresh.last.click()
+        page.wait_for_function("() => !!window.release")
+        draft = page.get_by_role("textbox", name="Note")
+        draft.fill("Keep editing")
+        (self.root / "revoked").touch()
+        with page.expect_response(
+            lambda r: r.request.headers.get("x-hug-table") == "main"
+        ) as denied:
+            page.clock.fast_forward(30_000)
+        self.assertEqual(denied.value.status, 403)
+        expect(page.locator(".announce")).to_have_text(
+            "Tables are no longer available."
+        )
+        page.evaluate("() => window.release()")
+        page.clock.fast_forward(300_000)
+        expect(page.get_by_role("table")).to_have_count(0)
+        expect(refresh).to_have_count(0)
+        self.assertNotIn("restricted note", page.content())
+        self.assertEqual(page.evaluate("window.reads"), ["other", "main"])
+        expect(draft).to_be_focused()
+        page.keyboard.type(" here")
+        expect(draft).to_have_value("Keep editing here")
+
+    def test_missing_placement_retires_only_that_table(self):
+        page = self.repeated_tables()
+        (self.root / "narrow").touch()
+        refresh = page.get_by_role("link", name="Refresh")
+        refresh.first.press("Enter")
+        expect(page.get_by_text("This table is no longer available.")).to_be_focused()
+        expect(page.locator(".announce")).to_be_empty()
+        expect(page.get_by_role("table")).to_have_count(1)
+        expect(page.locator('[data-hug-table="other"]')).to_contain_text(
+            "restricted note"
+        )
+        with page.expect_response(
+            lambda r: r.request.headers.get("x-hug-table") == "other"
+        ) as read:
+            page.clock.fast_forward(30_000)
+        self.assertEqual(read.value.status, 200)
+
     def test_long_interval_does_not_poll_at_the_browser_timer_limit(self):
         self.start_dev(
             APP
