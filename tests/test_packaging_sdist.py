@@ -16,6 +16,27 @@ class SourceExercises(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.archive = self.root / "hug-3.0.0a2.tar.gz"
         self.files = [
+            "Cargo.lock",
+            "Cargo.toml",
+            "setup.cfg",
+            "crates/new-crate/Cargo.toml",
+            "crates/new-crate/src/nested/rule.rs",
+            "crates/hug-author/examples/insert_fixture.rs",
+            "crates/hug-render/src/form.css",
+            "python/hug/_native.pyi",
+            "python/hug/_worker.py",
+            "docs/insert.md",
+            "examples/board/board.py",
+            "examples/blog/templates/index.html",
+            "examples/shipping/file.hug.json",
+            "tests/test_board_benchmark.py",
+            "tests/test_editor_benchmark.py",
+            "tests/test_generated_insert.py",
+            "benchmarks/board.py",
+            "benchmarks/compare.py",
+            "benchmarks/http.py",
+            "benchmarks/profile.py",
+            "benchmarks/editor.py",
             "tools/check_docs.py",
             "tools/check_proxy.py",
             "research/authoring/demo.hug.toml",
@@ -32,7 +53,7 @@ class SourceExercises(unittest.TestCase):
                 if name != omit:
                     bundle.add(self.root / name, f"hug-3.0.0a2/{name}")
 
-    def test_missing_guide_tools_and_study_inputs(self):
+    def test_missing_workspace_and_exercise_inputs(self):
         for name in self.files:
             self.build(omit=name)
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
@@ -41,6 +62,34 @@ class SourceExercises(unittest.TestCase):
     def test_check_local_copy_against_archive(self):
         self.build()
         VERIFY(self.archive, self.root)
-        (self.root / self.files[0]).write_bytes(b"updated")
-        with self.assertRaisesRegex(ValueError, "differs"):
+        (self.root / "crates/hug-author/examples/insert_fixture.rs").write_bytes(
+            b"updated"
+        )
+        with self.assertRaisesRegex(ValueError, "differs.*insert_fixture"):
             VERIFY(self.archive, self.root)
+
+    def test_generated_metadata_is_separate_from_build_configuration(self):
+        config = self.root / "setup.cfg"
+        config.write_bytes(
+            b"[build]\nbuild_base = target\n\n[egg_info]\ntag_date = 0\n"
+        )
+        self.build()
+        VERIFY(self.archive, self.root)
+        config.write_bytes(b"[build]\r\nbuild_base = target\r\n")
+        VERIFY(self.archive, self.root)
+        config.write_bytes(b"[build]\nbuild_base = other\n")
+        with self.assertRaisesRegex(ValueError, "differs.*setup.cfg"):
+            VERIFY(self.archive, self.root)
+
+    def test_source_selection_ignores_local_results_caches_and_databases(self):
+        for name in (
+            "benchmarks/results/run.json",
+            "benchmarks/unrelated.py",
+            "examples/board/board.sqlite3",
+            "python/hug/__pycache__/module.pyc",
+        ):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        self.build()
+        VERIFY(self.archive, self.root)

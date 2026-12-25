@@ -29,10 +29,22 @@ The checker prints the wheel SHA-256 and verifies both native files against
 the filename and internal WHEEL tag before installation. Hug builds use
 one explicit platform tag. The checker rejects `any` and combined claims
 such as `any.linux_x86_64` even when pip accepts the local architecture.
-When checking a directory containing the matching source archive, it also
-compares the documentation and proxy helpers, authoring presets and
-usability scoring script with the checkout. These files support tests and
-exercises that a successful wheel installation alone cannot verify.
+
+When the directory also contains a matching source archive, the checker
+compares its build files, workspace crates (including author fixtures),
+Python package, tests, documentation, examples and exercise inputs against
+the checkout. It allows setuptools to append generated egg metadata to
+`setup.cfg`. Benchmark tests need their drivers at discovery time, so the
+archive includes those scripts and their helpers without raw results.
+
+To run just this preflight, start in a clean checkout and use a fresh output
+directory. The checker reads the archive without extracting it or running
+the packaged code. It checks required inputs and does not audit extra files.
+
+```sh
+python -m build --sdist --outdir wheelhouse
+python -IB tools/check_wheel.py wheelhouse/hug-*.tar.gz
+```
 
 On Linux and
 Windows it reads the [ELF machine field](https://man7.org/linux/man-pages/man5/elf.5.html)

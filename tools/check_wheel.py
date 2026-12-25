@@ -1,4 +1,4 @@
-"""Verify a trusted local Hug wheel against this checkout, install offline and remove it."""
+"""Check a source archive or verify, install and remove a trusted local Hug wheel offline."""
 
 import argparse
 import base64
@@ -224,20 +224,57 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
         return sum(item.file_size for item in archive.infolist())
 
 
-def verify_sdist(archive: Path, checkout: Path = ROOT):
-    """Check that the documented exercises still work from the source archive."""
-    expected = [
+def sdist_sources(checkout: Path) -> set[Path]:
+    """Select build and test inputs from the checkout, independent of MANIFEST.in."""
+    expected = {
         path
         for pattern in (
+            "Cargo.toml",
+            "Cargo.lock",
+            "LICENSE",
+            "README.md",
+            "MANIFEST.in",
+            "pyproject.toml",
+            "setup.py",
+            "setup.cfg",
+            "crates/**/*",
+            "python/hug/**/*.py",
+            "python/hug/**/*.pyi",
+            "python/hug/py.typed",
+            "tests/**/*.py",
+            "docs/**/*.md",
+            "tools/check_wheel.py",
             "tools/check_docs.py",
             "tools/check_proxy.py",
             "research/authoring/*.hug.toml",
-            "research/usability/score.py",
+            "research/usability/scores.csv",
+            "research/**/*.py",
+            "research/**/*.py.txt",
+            "research/**/*.md",
+            "examples/**/*.py",
+            "examples/**/*.md",
+            "examples/**/*.html",
+            "examples/**/*.css",
+            "examples/**/*.hug.json",
         )
         for path in checkout.glob(pattern)
-    ]
+        if path.is_file() and "__pycache__" not in path.parts
+    }
+    # Some tests import a driver at collection time. Older releases did not
+    # ship these tests, even when they had standalone benchmark scripts.
+    for test in checkout.glob("tests/test_*_benchmark.py"):
+        driver = test.stem.removeprefix("test_").removesuffix("_benchmark")
+        expected.add(checkout / "benchmarks" / f"{driver}.py")
+        if driver == "board":
+            for helper in ("compare.py", "http.py", "profile.py"):
+                expected.add(checkout / "benchmarks" / helper)
+    return expected
+
+
+def verify_sdist(archive: Path, checkout: Path = ROOT):
+    """Compare the expected regular files without extracting or importing them."""
     with tarfile.open(archive, "r:gz") as source:
-        for path in expected:
+        for path in sorted(sdist_sources(checkout)):
             name = path.relative_to(checkout).as_posix()
             try:
                 member = source.getmember(
@@ -245,10 +282,17 @@ def verify_sdist(archive: Path, checkout: Path = ROOT):
                 )
             except KeyError:
                 raise ValueError(f"Missing source archive file: {name}") from None
-            if (
-                not member.isfile()
-                or source.extractfile(member).read() != path.read_bytes()
-            ):
+            if not member.isfile() or not path.is_file():
+                raise ValueError(f"Source archive differs from checkout: {name}")
+            actual = source.extractfile(member).read()
+            original = path.read_bytes()
+            if name == "setup.cfg":
+                # setuptools appends its generated egg metadata to this file.
+                actual = actual.replace(b"\r\n", b"\n").rstrip()
+                original = original.replace(b"\r\n", b"\n").rstrip()
+                if b"\n[egg_info]\n" not in original:
+                    actual = actual.partition(b"\n[egg_info]\n")[0].rstrip()
+            if actual != original:
                 raise ValueError(f"Source archive differs from checkout: {name}")
 
 
@@ -376,9 +420,15 @@ def check(wheel: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "wheel", type=Path, help="Wheel file or directory containing one Hug 3 wheel"
+        "wheel",
+        type=Path,
+        help="Hug wheel, source archive, or directory containing one wheel",
     )
     path = parser.parse_args().wheel.resolve()
+    if path.is_file() and path.name.endswith(".tar.gz"):
+        verify_sdist(path)
+        print(f"Verified source archive against checkout: {path.name}")
+        raise SystemExit(0)
     if path.is_dir():
         wheels = list(path.glob("hug-3*.whl"))
         if len(wheels) != 1:
