@@ -92,3 +92,32 @@ def absent(): pass
         (issue,) = self.check("--json")
         self.assertEqual(issue["severity"], "unresolved")
         self.check("--strict", status=1)
+
+    def test_async_provider_planning_does_not_acquire(self):
+        self.file.write_text("""
+from contextlib import asynccontextmanager
+from pathlib import Path
+import hug
+
+@asynccontextmanager
+async def resource(request):
+    Path("called").touch()
+    yield 1
+
+@hug.post("/ok", provide={"_db":resource})
+async def save(*, _db): pass
+
+@hug.post("/sync", provide={"_db":resource})
+def unsupported(*, _db): pass
+
+@hug.get("/mixed", provide={"_db":resource, "_user":lambda request: 1})
+async def wrong_order(*, _db, _user): pass
+
+async def bare(request):
+    yield 1
+
+@hug.get("/bare", provide={"_db":bare})
+async def missing_wrapper(*, _db): pass
+""")
+        findings = self.check("--json", status=1)
+        self.assertEqual([item["line"] for item in findings], [14, 17, 23])

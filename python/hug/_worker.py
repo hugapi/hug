@@ -443,13 +443,19 @@ def _sensitive(name):
 
 
 def _handler(function, signature, action, binding, await_result):
-    from ._providers import bind
+    from ._providers import bind, partition
 
     providers = binding.provide if binding else {}
+    blocking, asynchronous = partition(
+        providers,
+        async_route=bool(
+            binding
+            and binding.kind in ("get", "post")
+            and inspect.iscoroutinefunction(function)
+        ),
+    )
     if providers:
         for key, provider in providers.items():
-            if inspect.iscoroutinefunction(provider):
-                raise TypeError("Expected a synchronous provider.")
             shape(provider).bind(object())
             param = signature.parameters.get(key)
             if param is None or param.kind not in (
@@ -465,14 +471,17 @@ def _handler(function, signature, action, binding, await_result):
             ]
         )
     handler, name, doc, fields = _adapter(
-        function, signature, action, binding, await_result
+        function, signature, action, binding, await_result, scoped=bool(asynchronous)
     )
     page = binding and binding.kind == "page" and not binding.template
-    return bind(handler, providers, page=page), name, doc, fields
+    bound = bind(
+        handler, blocking, page=page, asynchronous=asynchronous, bridge=await_result
+    )
+    return bound, name, doc, fields
 
 
 @planning()
-def _adapter(function, signature, action, binding, await_result):
+def _adapter(function, signature, action, binding, await_result, *, scoped=False):
     overrides = binding.defaults if binding else {}
     include = binding.include if binding else None
     if binding and binding.kind != "cli":
@@ -533,7 +542,7 @@ def _adapter(function, signature, action, binding, await_result):
         if p.kind == p.POSITIONAL_ONLY
     )
 
-    def invoke(**kwargs):
+    def call(**kwargs):
         if overrides:
             kwargs = {**overrides, **kwargs}
         for field, convert in converters.items():
@@ -545,10 +554,17 @@ def _adapter(function, signature, action, binding, await_result):
             construct(records, kwargs)
         if positional:
             values = [kwargs.pop(key, default) for key, default in positional]
-            result = function(*values, **kwargs)
-        else:
-            result = function(**kwargs)
-        return project(await_result(result))
+            return function(*values, **kwargs)
+        return function(**kwargs)
+
+    if scoped:
+
+        async def invoke(**kwargs):
+            return project(await call(**kwargs))
+    else:
+
+        def invoke(**kwargs):
+            return project(await_result(call(**kwargs)))
 
     name = binding.name if binding and binding.kind == "cli" else function.__name__
     return invoke, name, inspect.getdoc(function) or "", fields

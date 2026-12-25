@@ -1,7 +1,7 @@
 """Private arguments for registered HTTP operations. No implicit provider lookup."""
 
 import inspect
-from contextlib import ExitStack
+from contextlib import AsyncExitStack, ExitStack
 from dataclasses import dataclass, field
 
 
@@ -14,7 +14,53 @@ class Request:
         return self._authorization
 
 
-def bind(handler, providers, *, page=False):
+def partition(providers, *, async_route):
+    """Keep blocking acquisition on the callback thread and preserve order."""
+    blocking = {}
+    asynchronous = {}
+    for name, provider in providers.items():
+        if inspect.isgeneratorfunction(provider) or inspect.isasyncgenfunction(
+            provider
+        ):
+            raise TypeError(
+                "Wrap a yielding provider with contextmanager or asynccontextmanager."
+            )
+        original = inspect.unwrap(provider)
+        if (
+            inspect.iscoroutinefunction(provider)
+            or inspect.iscoroutinefunction(original)
+            or inspect.isasyncgenfunction(original)
+            or inspect.iscoroutinefunction(type(provider).__call__)
+        ):
+            if not async_route:
+                raise TypeError(
+                    "Use an async def JSON route with an async request provider."
+                )
+            asynchronous[name] = provider
+        elif asynchronous:
+            raise TypeError("List synchronous providers before async providers.")
+        else:
+            blocking[name] = provider
+    return blocking, asynchronous
+
+
+async def _scoped(handler, providers, request, kwargs):
+    # The provider, application and cleanup share a task and ContextVars.
+    async with AsyncExitStack() as resources:
+        for name, provider in providers.items():
+            value = provider(request)
+            if inspect.isawaitable(value):
+                value = await value
+            if hasattr(type(value), "__aenter__"):
+                value = await resources.enter_async_context(value)
+            elif hasattr(type(value), "__enter__"):
+                raise TypeError("Use an async context manager for an async resource.")
+            kwargs[name] = value
+        return await handler(**kwargs)
+    raise PermissionError("Provider suppressed an application exception")
+
+
+def bind(handler, providers, *, page=False, asynchronous=None, bridge=None):
     if page:
         if providers and set(providers) != {"_actor"}:
             raise ValueError("Component pages accept one _actor provider")
@@ -36,7 +82,7 @@ def bind(handler, providers, *, page=False):
 
         return build
 
-    if not providers:
+    if not providers and not asynchronous:
 
         def plain(_authorization=None, /, **kwargs):
             return handler(**kwargs)
@@ -60,11 +106,17 @@ def bind(handler, providers, *, page=False):
                     if inspect.iscoroutine(value):
                         value.close()
                     raise TypeError("Use a synchronous request provider")
+                if hasattr(type(value), "__aenter__") or inspect.isasyncgen(value):
+                    raise TypeError(
+                        "Use an async def provider to acquire async resources."
+                    )
                 if hasattr(type(value), "__enter__") and hasattr(
                     type(value), "__exit__"
                 ):
                     value = resources.enter_context(value)
                 kwargs[name] = value
+            if asynchronous:
+                return bridge(_scoped(handler, asynchronous, request, kwargs))
             return handler(**kwargs)
         # A resource must never turn a suppressed denial into success.
         raise PermissionError("Provider suppressed an application exception")

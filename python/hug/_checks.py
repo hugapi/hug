@@ -83,7 +83,7 @@ def _validate(path, load, handler):
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - isolate application failures
             # User exceptions and annotation evaluation can contain secrets.
             if entry.provide and isinstance(exc, TypeError):
-                advice = "Check that each synchronous provider accepts one request and binds a private parameter."
+                advice = "Bind each provider to a private parameter and accept one request. Use async providers last on async JSON routes."
             else:
                 advice = "Check parameter types, private bindings, defaults and generated flags."
             yield _diagnostic(

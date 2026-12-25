@@ -147,3 +147,103 @@ class Providers(unittest.TestCase):
             self.assertEqual(request(self.host, **options)[0], 403)
         self.assertEqual(request(self.host, data, **headers)[0], 403)
         self.assertFalse(self.events.exists())
+
+
+ASYNC_APP = """
+import asyncio
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
+from pathlib import Path
+import hug
+
+scope = ContextVar("scope")
+
+def record(event):
+    with Path("events").open("a") as log:
+        print(event, file=log)
+
+@contextmanager
+def outer(request):
+    record("open")
+    try:
+        yield 3
+    finally:
+        record("close")
+
+@asynccontextmanager
+async def transaction(request):
+    token = scope.set(asyncio.current_task())
+    record("enter")
+    try:
+        yield 2
+    except PermissionError:
+        if request.authorization != "suppress":
+            raise
+    finally:
+        await asyncio.sleep(0)
+        assert scope.get() is asyncio.current_task()
+        scope.reset(token)
+        record("exit")
+
+async def identify(request):
+    assert scope.get() is asyncio.current_task()
+    await asyncio.sleep(0)
+    if request.authorization != "allow":
+        raise PermissionError("sensitive")
+    return 1
+
+@hug.post("/save", provide={"_outer":outer, "_transaction":transaction, "_actor":identify})
+async def save(n:int, *, _outer, _transaction, _actor):
+    assert scope.get() is asyncio.current_task()
+    record("save")
+    if n < 0:
+        raise ValueError("sensitive")
+    return n + _outer + _transaction + _actor
+"""
+
+
+class AsyncProviders(unittest.TestCase):
+    def test_same_task_acquisition_denial_and_reverse_cleanup(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        (root / "app.py").write_text(ASYNC_APP)
+        events = root / "events"
+        host = self.enterContext(server(root, "app.py", dev=True))
+        for payload in ('{"n":"bad"}', '{"n":1,"_actor":2}'):
+            self.assertEqual(api_request(host, "/save", payload)[0], 400)
+        self.assertFalse(events.exists())
+        expected = []
+        for token, n, code in [
+            ("deny", 1, 403),
+            ("suppress", 1, 403),
+            ("allow", -1, 500),
+            ("allow", 4, 200),
+        ]:
+            status, body = api_request(
+                host, "/save", f'{{"n":{n}}}', Authorization=token
+            )
+            self.assertEqual(status, code, body)
+            self.assertNotIn(b"sensitive", body)
+            expected.extend(["open", "enter"])
+            if token == "allow":
+                expected.append("save")
+            expected.extend(["exit", "close"])
+            self.assertEqual(events.read_text().splitlines(), expected)
+        self.assertEqual(body, b"10")
+
+    def test_guide(self):
+        guide = Path(__file__).resolve().parents[1] / "docs/providers.md"
+        example = (
+            guide.read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "app.py").write_text(example)
+            with server(root, "app.py", dev=True) as host:
+                self.assertEqual(
+                    api_request(host, "/quote", '{"weight":10}'), (200, b"12.5")
+                )
+                self.assertEqual(
+                    api_request(host, "/quote", '{"weight":10,"_rate":0}')[0], 400
+                )

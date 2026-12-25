@@ -48,7 +48,7 @@ file. Treat shared data as read-only while serving.
   all hooks run in one task on the worker's asyncio loop. Async handlers
   run in separate tasks on that loop. Keep sync setup short and never
   assume a task-local value will appear in a request.
-- Use a request provider for an individual caller's permissions, a
+- Use a [request provider](providers.md) for an individual caller's permissions, a
   transaction or a connection borrowed from a pool. Never store the
   current user or per-request data in a shared worker resource.
 - `hug inspect --runtime app.py` reports the number of registered scopes.

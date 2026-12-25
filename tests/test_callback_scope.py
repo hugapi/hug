@@ -38,7 +38,7 @@ async def double(value: int):
 SCOPED = """
 import asyncio
 import socket
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 import hug
 
 release = asyncio.Event()
@@ -52,8 +52,21 @@ def resource(request):
         finally:
             gate.sendall(b"closed\\n")
 
-@hug.post("/wait", provide={"_gate": resource})
-async def wait(ticket: int, *, _gate):
+@asynccontextmanager
+async def task_scope(request):
+    task = asyncio.current_task()
+    receipt = [task]
+    try:
+        yield receipt
+    finally:
+        await asyncio.sleep(0)
+        assert asyncio.current_task() is task
+        receipt[1].sendall(b"task closed\\n")
+
+@hug.post("/wait", provide={"_gate": resource, "_task": task_scope})
+async def wait(ticket: int, *, _gate, _task):
+    assert _task[0] is asyncio.current_task()
+    _task.append(_gate)
     _gate.sendall(b"waiting\\n")
     try:
         await release.wait()
@@ -170,8 +183,8 @@ class CallbackScopeTests(unittest.TestCase):
             # An independent request releases both the asynchronous finally
             # block and its still-live sibling, even if the assertion failed.
             self.assertEqual(api_request(self.host, "/release", "{}"), (200, b"true"))
-        self.assertEqual(events.read(), b"cleaned\nclosed\n")
-        self.assertEqual(sibling.read(), b"cleaning\ncleaned\nclosed\n")
+        self.assertEqual(events.read(), b"cleaned\ntask closed\nclosed\n")
+        self.assertEqual(sibling.read(), b"cleaning\ncleaned\ntask closed\nclosed\n")
         response = other.getresponse()
         self.assertEqual((response.status, response.read()), (200, b"2"))
 
