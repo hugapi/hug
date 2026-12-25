@@ -46,3 +46,7 @@ data URL prefix. Use a trusted, non-sensitive icon up to one megapixel and
 32,000 encoded characters. Shell and form size limits may be smaller.
 Transparency is composited over white. The function reads no paths, fetches
 no URLs and returns only text.
+
+Try `hug ui png_to_text` with the same sample. Paste the base64 data on
+one line. The [display settings](file.hug.toml) keep the thumbnail aligned
+even when the display is narrow. Tab to the result to scroll horizontally.

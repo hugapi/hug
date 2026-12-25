@@ -26,8 +26,8 @@ def shipping_server():
 
 
 @contextmanager
-def ui_server(folder, *options):
-    """Run the installed UI for the current version of calculate_shipping."""
+def ui_server(folder, *options, target="calculate_shipping"):
+    """Run the installed UI for an explicitly chosen local target."""
     binary = shutil.which("hug")
     if not binary:
         raise RuntimeError("Install the Hug wheel and activate its environment.")
@@ -35,7 +35,7 @@ def ui_server(folder, *options):
         out, err = Path(log_dir) / "url", Path(log_dir) / "errors"
         with out.open("wb") as stdout, err.open("wb") as stderr:
             process = subprocess.Popen(
-                [binary, "ui", "--no-open", *options, "calculate_shipping"],
+                [binary, "ui", "--no-open", *options, target],
                 cwd=folder,
                 stdin=subprocess.DEVNULL,
                 stdout=stdout,

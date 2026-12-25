@@ -21,10 +21,10 @@ fn settings(symbol: &Symbol) -> Result<(Vec<String>, Presentation), String> {
         .map(|field| field.name.clone())
         .collect::<Vec<_>>();
     let data = load_presentation(&symbol.path, &symbol.name, &names)?;
-    Ok((
-        names,
-        serde_json::from_value(data).map_err(|_| "Invalid presentation settings.")?,
-    ))
+    let presentation: Presentation =
+        serde_json::from_value(data).map_err(|_| "Invalid presentation settings.")?;
+    presentation.validate_controls(symbol)?;
+    Ok((names, presentation))
 }
 
 pub fn explain(symbol: &Symbol) -> Result<Value, String> {
@@ -70,8 +70,9 @@ pub fn print_settings(symbol: &Symbol) -> Result<(), String> {
     println!("Presentation");
     show("Button", &info["button"]);
     show("Order", &info["order"]);
+    show("Wrap result", &info["wrap_result"]);
     for field in &symbol.fields {
-        for prop in ["label", "hint"] {
+        for prop in ["label", "hint", "rows"] {
             show(
                 &format!("{} {prop}", field.name),
                 &info["fields"][&field.name][prop],
@@ -137,4 +138,43 @@ pub fn preview(symbol: Symbol, open: bool) -> Result<u8, String> {
         Router::new().route("/", get(move |headers| page(host, original, headers)))
     })?;
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn inspect_and_preview_check_the_same_saved_control_after_a_signature_change() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("file.py");
+        fs::write(
+            file.with_extension("hug.toml"),
+            "[convert]\nwrap_result=false\n[convert.fields.text]\nrows=8",
+        )
+        .unwrap();
+        let resolve = |annotation: &str| {
+            fs::write(
+                &file,
+                format!(
+                    "raise RuntimeError('never import')\ndef convert(text: {annotation}): pass"
+                ),
+            )
+            .unwrap();
+            hug_source::resolve(root.path(), "convert").unwrap()
+        };
+        let original = resolve("str");
+        let report = explain(&original).unwrap();
+        assert_eq!(report["wrap_result"]["value"], false);
+        assert_eq!(report["fields"]["text"]["rows"]["value"], 8);
+        assert_eq!(report["fields"]["text"]["rows"]["source"], "file.hug.toml");
+        let preview = render(&original).unwrap();
+        assert!(preview.contains(r#"<textarea rows="8""#));
+        assert!(preview.contains(r#"<pre id="hug-result" class="unwrapped""#));
+        let changed = resolve("float");
+        let error = explain(&changed).unwrap_err();
+        assert!(error.contains("[convert.fields.text] rows"));
+        assert_eq!(render(&changed).unwrap_err(), error);
+    }
 }

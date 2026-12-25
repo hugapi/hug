@@ -463,3 +463,13 @@ fn explicit_empty_order_for_no_arguments_still_has_a_source() {
         json!({"value":[],"source":"file.hug.toml"})
     );
 }
+
+#[test]
+fn preserve_first_blank_row_through_html_parsing() {
+    for value in ["\n    @@\n", "\r\n    @@\r\n", "\r    @@\r"] {
+        let html = render(&shipping(), &[], &[], Some(value));
+        assert!(html.contains(&format!("<pre id=\"hug-result\">\n{value}</pre>")));
+    }
+    let html = render(&shipping(), &[], &[], Some("    @@\n"));
+    assert!(html.contains("<pre id=\"hug-result\">    @@\n</pre>"));
+}

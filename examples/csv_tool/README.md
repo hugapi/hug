@@ -46,3 +46,10 @@ The function uses the standard library. It treats every input as text, even
 if it looks like a path. It never opens files or evaluates formulas. Review
 untrusted formulas before opening converted data in a spreadsheet. Use
 non-sensitive sample data in shell commands and local forms.
+
+## Choose both delimiters in the browser
+
+Run `hug ui convert_csv` to paste several lines, choose the source and
+target delimiters and optionally trim cells. The eight-row editor and
+horizontally scrollable result come from the sibling
+[file.hug.toml](file.hug.toml). The converter still works as plain Python.

@@ -1,0 +1,7 @@
+[convert_csv]
+button = "Convert CSV"
+wrap_result = false
+
+[convert_csv.fields.text]
+rows = 8
+hint = "Paste rows here and choose the delimiter they use."

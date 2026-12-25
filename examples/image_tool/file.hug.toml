@@ -1,0 +1,6 @@
+[png_to_text]
+button = "Convert PNG to text"
+wrap_result = false
+
+[png_to_text.fields.png]
+hint = "Paste a single line of base64 PNG data."

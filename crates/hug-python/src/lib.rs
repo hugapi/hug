@@ -431,6 +431,10 @@ fn execute(
             if let Some(settings) = settings {
                 app.presentation = serde_json::from_str(settings)
                     .map_err(|e| PyValueError::new_err(e.to_string()))?;
+                if let Err(error) = app.presentation.validate_plan(&app.plan) {
+                    eprintln!("{error}");
+                    return Ok(2);
+                }
             }
             py.detach(move || web::serve(app, false, args.is_empty()))?
         }
