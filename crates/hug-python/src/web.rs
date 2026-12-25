@@ -20,6 +20,7 @@ pub(crate) use start::start;
 mod pages;
 pub(crate) mod profile;
 mod stream;
+mod upload;
 use super::App;
 use admission::Capacity;
 use axum::{
@@ -40,6 +41,8 @@ use std::{
     time::{Duration, Instant},
 };
 use subtle::ConstantTimeEq;
+use upload::Submitted;
+pub(crate) use upload::Upload;
 
 const BODY_LIMIT: usize = 64 * 1024;
 type Fields = BTreeMap<String, String>;
@@ -64,7 +67,16 @@ type Slot = (Option<profile::Active>, tokio::sync::OwnedSemaphorePermit);
 
 impl Site {
     fn quiet_errors(&self) -> bool {
-        self.origin.secure || self.profile.is_some()
+        // File decoders can put samples of the uploaded bytes in an
+        // exception message. Do not print those messages even on loopback.
+        self.origin.secure
+            || self.profile.is_some()
+            || self
+                .app
+                .plan
+                .fields
+                .iter()
+                .any(|f| matches!(f.kind, hug_core::Kind::File { .. }))
     }
 
     fn session_cookie(&self, id: &str) -> String {
@@ -260,7 +272,14 @@ fn submission(
     if mime != "application/x-www-form-urlencoded" {
         return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
     }
-    let mut values = fields::decode(body)?;
+    verify_form(site, headers, fields::decode(body)?)
+}
+
+fn verify_form(
+    site: &Site,
+    headers: &HeaderMap,
+    mut values: Inputs,
+) -> Result<(String, String, Inputs), StatusCode> {
     let Some(serde_json::Value::String(token)) = values.remove("_hug_csrf") else {
         return Err(StatusCode::FORBIDDEN);
     };
@@ -301,9 +320,13 @@ impl FromRequest<Shared> for FormBody {
 async fn submit(
     State(site): State<Shared>,
     headers: HeaderMap,
-    FormBody(body): FormBody,
+    body: Submitted,
 ) -> Result<Response, StatusCode> {
-    let (_, token, mut values) = match submission(&site, &headers, &body) {
+    let (submitted, upload) = match body {
+        Submitted::Text(body) => (submission(&site, &headers, &body), None),
+        Submitted::Multipart(values, upload) => (verify_form(&site, &headers, values), upload),
+    };
+    let (_, token, mut values) = match submitted {
         Ok(valid) => valid,
         Err(StatusCode::FORBIDDEN) => {
             return Ok((StatusCode::FORBIDDEN, Html(expired(&site.path))).into_response())
@@ -313,7 +336,11 @@ async fn submit(
     let edit = fields::edit(&site.app.plan, &mut values)?;
     let bound = edit.is_none().then(|| {
         site.measure("POST", "binding", || {
-            site.app.plan.bind(&values, Source::Form)
+            site.app.plan.bind_with_file(
+                &values,
+                Source::Form,
+                upload.as_ref().map(|f| (f.name.as_str(), f.bytes.len())),
+            )
         })
     });
     let mut codes = BTreeMap::new();
@@ -327,7 +354,7 @@ async fn submit(
                 None,
             )
         }
-        Some(Ok(args)) => match invoke(&site, args, None, "POST").await {
+        Some(Ok(args)) => match invoke(&site, args, None, "POST", upload).await {
             Ok(crate::Outcome::Rejected(error)) => {
                 codes.insert(error.field.clone(), error.code);
                 (
@@ -384,6 +411,7 @@ async fn invoke(
     args: Inputs,
     auth: Option<String>,
     method: &'static str,
+    upload: Option<Upload>,
 ) -> Result<crate::Outcome, StatusCode> {
     let (permit, waiting) = site.admit(method).await?;
     let worker = site.clone();
@@ -399,7 +427,7 @@ async fn invoke(
                 }
                 worker
                     .app
-                    .call(py, args, auth.as_deref())
+                    .call_with_file(py, args, auth.as_deref(), upload)
                     .map_err(|e| application_error(py, e, worker.quiet_errors()))
             })
         })
@@ -604,7 +632,7 @@ async fn template(
         .plan
         .bind(&query_values(&site, raw)?, Source::Query)
         .map_err(|_| StatusCode::BAD_REQUEST)?;
-    match invoke(&site,bound,authorization(&headers)?,"GET").await? {
+    match invoke(&site,bound,authorization(&headers)?,"GET",None).await? {
         crate::Outcome::Rejected(_) => Err(StatusCode::BAD_REQUEST),
         crate::Outcome::Success(serde_json::Value::String(document))=>Ok(([(header::CONTENT_SECURITY_POLICY,"default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")],Html(document)).into_response()),
         _=>Err(StatusCode::INTERNAL_SERVER_ERROR),
@@ -625,7 +653,7 @@ async fn json_response(
     match site.measure(method, "binding", || site.app.plan.bind(&input, source)) {
         Ok(args) => {
             let result =
-                match invoke(&site, args, auth, method).await {
+                match invoke(&site, args, auth, method, None).await {
                     Ok(crate::Outcome::Success(value)) => value,
                     Ok(crate::Outcome::Rejected(error)) => return Ok((
                         StatusCode::BAD_REQUEST,

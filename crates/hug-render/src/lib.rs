@@ -255,7 +255,7 @@ pub fn form_too_large(limit: usize) -> String {
     write!(
         html,
         r#"<p>The encoded form exceeds {limit} bytes. The action did not run.</p>
-<p>Shorten the text or use a smaller image, then try again.</p></header>
+<p>Try again with less text, a smaller image, or a smaller file.</p></header>
 <a class="recover" href="">Open a fresh form</a></main></body></html>"#
     )
     .unwrap();
@@ -296,6 +296,12 @@ pub fn preview_form(plan: &Plan, values: &hug_core::Inputs, presentation: &Prese
         result: None,
     };
     standalone(plan, &state, None, presentation)
+}
+
+fn has_file(plan: &Plan) -> bool {
+    plan.fields
+        .iter()
+        .any(|f| matches!(f.kind, Kind::File { .. }))
 }
 
 fn standalone(
@@ -346,9 +352,14 @@ fn standalone(
         .unwrap();
     }
     if let Some(action) = action {
+        let encoding = if has_file(plan) {
+            r#" enctype="multipart/form-data""#
+        } else {
+            ""
+        };
         write!(
             html,
-            r#"<form method="post" action="{}" novalidate>
+            r#"<form method="post" action="{}"{encoding} novalidate>
 <input type="hidden" name="_hug_csrf" value="{}">"#,
             Escape(action),
             Escape(state.token)
@@ -442,7 +453,11 @@ fn render_fields<'a>(
                 write!(html, "<li>{}</li>", Escape(error)).unwrap();
             }
         }
-        html.push_str("</ul></section>");
+        html.push_str("</ul>");
+        if has_file(plan) {
+            html.push_str("<p>Select the file again before submitting.</p>");
+        }
+        html.push_str("</section>");
     }
     let mut previous = "";
     let mut draw = |html: &mut String, field: &'a Field| {
@@ -506,7 +521,12 @@ fn control(
         .fields
         .get(&field.name)
         .and_then(|c| c.hint.as_deref());
-    let value = field_value(field, state);
+    let file = matches!(field.kind, Kind::File { .. });
+    let value = if file {
+        Cow::Borrowed("")
+    } else {
+        field_value(field, state)
+    };
     let error = state.errors.get(&field.name);
     let mut feedback = String::new();
     if error.is_some() {
@@ -515,10 +535,13 @@ fn control(
         }
         feedback.push_str(r#" aria-invalid="true""#);
     }
-    if error.is_some() || hint.is_some() {
+    if error.is_some() || hint.is_some() || file {
         let mut ids = Vec::new();
         if error.is_some() {
             ids.push(format!("{id}-error"));
+        }
+        if file {
+            ids.push(format!("{id}-file-info"));
         }
         if hint.is_some() {
             ids.push(format!("{id}-hint"));
@@ -526,7 +549,11 @@ fn control(
         write!(feedback, r#" aria-describedby="{}""#, ids.join(" ")).unwrap();
     }
 
-    let mut attrs = format!(r#"id="{id}" name="{name}""#);
+    let mut attrs = if file && preview {
+        format!(r#"id="{id}" disabled"#)
+    } else {
+        format!(r#"id="{id}" name="{name}""#)
+    };
     if focus && state.errors.is_empty() {
         attrs.push_str(" autofocus");
     }
@@ -619,6 +646,21 @@ fn control(
             (kind, _) => kind,
         };
         match control {
+            Kind::File { max_bytes, accept } => {
+                if let Some(mime) = accept {
+                    write!(attrs, r#" accept="{}""#, Escape(mime)).unwrap();
+                }
+                write!(html, r#"<input type="file" {attrs}><small id="{id}-file-info">Up to {max_bytes} bytes."#).unwrap();
+                if let Some(mime) = accept {
+                    write!(html, " The picker suggests {}.", Escape(mime)).unwrap();
+                }
+                if preview {
+                    html.push_str(" File selection is disabled in this preview.");
+                } else {
+                    html.push_str(" Submitting sends the entire file, including embedded metadata, and its filename. The server ignores the filename.");
+                }
+                html.push_str("</small> ");
+            }
             Kind::TextArea(rows) | Kind::NonEmptyTextArea(rows) => {
                 if matches!(control, Kind::NonEmptyTextArea(_)) {
                     attrs.push_str(r#" data-check="nonempty""#);
