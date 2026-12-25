@@ -143,7 +143,7 @@ fn private_parameters_must_match_the_injected_identity() {
 }
 
 #[test]
-fn a_guarded_page_does_not_inject_identity_into_table_readers() {
+fn only_guarded_readers_may_require_the_verified_identity() {
     let files = workspace(PROVIDER, "def read(*, _actor: str): return []");
     let Intent::CreatePage {
         path, name, route, ..
@@ -163,5 +163,19 @@ fn a_guarded_page_does_not_inject_identity_into_table_readers() {
             refresh_every: None,
         },
     };
-    assert!(plan_with_actor(&files, &page, &provider()).is_err());
+    assert!(plan(&files, &page).is_err());
+    let proposal = plan_with_actor(&files, &page, &provider()).unwrap();
+    assert!(proposal.review.join(" ").contains("tasks.read as _actor"));
+    for args in [
+        "_actor, /",
+        "*, _actor=None",
+        "*, _actor: int",
+        "*, _actor, _tenant",
+    ] {
+        let invalid = workspace(PROVIDER, &format!("def read({args}): return []"));
+        assert!(plan_with_actor(&invalid, &page, &provider()).is_err());
+    }
+    let shared = workspace(PROVIDER, "def read(): return []");
+    let shared = plan_with_actor(&shared, &page, &provider()).unwrap();
+    assert!(shared.review.join(" ").contains("Shared reader tasks.read"));
 }

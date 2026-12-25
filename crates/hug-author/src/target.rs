@@ -7,11 +7,11 @@ use ruff_python_ast::{helpers::any_over_body, Expr, Stmt, StmtFunctionDef};
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Role {
     Form(bool),
-    Table,
+    Table(bool),
     Provider,
 }
 
-pub(super) fn validate(text: &str, symbol: &Symbol, role: Role) -> Result<(), String> {
+pub(super) fn validate(text: &str, symbol: &Symbol, role: Role) -> Result<bool, String> {
     let name = &symbol.name;
     let review = || {
         format!(
@@ -49,12 +49,13 @@ pub(super) fn validate(text: &str, symbol: &Symbol, role: Role) -> Result<(), St
     if declarations.next().is_some() || !f.decorator_list.is_empty() {
         return Err(review());
     }
+    let guarded = matches!(role, Role::Form(true) | Role::Table(true));
     let mut inputs = std::collections::BTreeSet::new();
     for input in f.parameters.iter() {
         if !inputs.insert(input.name().as_str()) {
             return Err(format!("Remove the duplicate parameter in {name}."));
         }
-        if role == Role::Form(true)
+        if guarded
             && input.name() == "_actor"
             && (input.default().is_some()
                 || input
@@ -66,7 +67,7 @@ pub(super) fn validate(text: &str, symbol: &Symbol, role: Role) -> Result<(), St
     }
     if role == Role::Provider {
         if hug_source::actor_provider(f) && hug_source::stable_binding(text, name) {
-            return Ok(());
+            return Ok(false);
         }
         return Err(
             "Choose a uniquely defined synchronous provider with signature (request) -> str."
@@ -77,7 +78,7 @@ pub(super) fn validate(text: &str, symbol: &Symbol, role: Role) -> Result<(), St
     // change authorization behavior just as much as a required argument.
     if f.parameters.iter().any(|p| {
         p.name().starts_with('_')
-            && !(role == Role::Form(true)
+            && !(guarded
                 && p.name() == "_actor"
                 && !f
                     .parameters
@@ -99,8 +100,8 @@ pub(super) fn validate(text: &str, symbol: &Symbol, role: Role) -> Result<(), St
             "Choose a function with fixed inputs and a regular return value for {name}."
         ));
     }
-    if role == Role::Table {
-        validate_reader(f, symbol)
+    if matches!(role, Role::Table(_)) {
+        validate_reader(f, symbol)?;
     } else {
         for field in &symbol.fields {
             let parameter = f.parameters.find(&field.name).ok_or_else(review)?;
@@ -108,8 +109,8 @@ pub(super) fn validate(text: &str, symbol: &Symbol, role: Role) -> Result<(), St
                 return Err(format!("Review {name} in Python. Each form input needs a supported public control and compatible default."));
             }
         }
-        Ok(())
     }
+    Ok(inputs.contains("_actor"))
 }
 
 // Only compare defaults whose kind is explicit in the source. Do not
