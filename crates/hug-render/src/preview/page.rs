@@ -159,6 +159,11 @@ fn render<'a>(
             components::group(&node.kind, &body)
         }
         "text" => components::text(content()?),
+        "image" => {
+            let alt = property(node, "alt").unwrap_or_default();
+            let description = if alt.is_empty() { "Decorative image" } else { alt };
+            format!(r#"<div class="outline"><p class="kind">Image placeholder</p><p>{}</p></div>"#, Escape(description))
+        }
         "link" => format!(r#"<span class="page-link">{}</span>"#, Escape(property(node, "label").unwrap_or_default())),
         "heading" => {
             let value = content()?;

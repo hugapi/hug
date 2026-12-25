@@ -56,6 +56,16 @@ pub fn text(value: &str) -> String {
     format!("<p>{}</p>", Escape(value))
 }
 
+pub fn image(path: &str, alt: &str) -> Option<String> {
+    hug_core::route::image_path(path).then(|| {
+        format!(
+            r#"<img class="page-image" src="{}" alt="{}">"#,
+            Escape(path),
+            Escape(alt)
+        )
+    })
+}
+
 pub fn link(label: &str, path: &str) -> String {
     if !hug_core::route::parameters(path).is_ok_and(|names| names.is_empty()) {
         return text(label);

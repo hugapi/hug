@@ -370,3 +370,13 @@ SQLite. The disk-backed portion missed all three offered rates. Even at
 busy sessions. Never use the memory-backed result as a disk capacity
 estimate. Separate queueing, writer locks, transaction exit and connection
 close in the next control.
+
+### Waiting for a durable write
+
+[Commit and lock timings](benchmarks/storage_commit.md) separate 2,304
+verified writes from the network. [Admission controls](benchmarks/storage_admission.md)
+verified 6,443 commits and 469 refusals across 54 runs. A bounded FIFO
+reduced the longest eight-client default-journal wait from 3.56 seconds
+to 332 milliseconds. With a fixed 120 arrivals per second it refused
+223 of 384 submissions in that configuration. Per-call WAL p95 increased
+with the queue. Keep defaults unchanged and test draft recovery over HTTP.

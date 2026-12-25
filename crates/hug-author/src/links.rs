@@ -1,4 +1,4 @@
-//! Author links only to already registered, inspectable pages in this entry file.
+//! Author references to pages and images explicitly registered in this entry file.
 use crate::{form_success::edit_options, quoted, site_routes, Proposal, Target, Workspace};
 use hug_source::LayoutNode;
 use ruff_python_ast::{
@@ -27,29 +27,70 @@ pub fn set_link(
 ) -> Result<Proposal, Vec<String>> {
     edit_options(files, path, page, node, actor, "link", |link, source| {
         validate(label, destination)?;
-        let mut updated = source.to_owned();
-        let mut effects = Vec::new();
-        // Replace the second argument first. The earlier byte offsets stay valid.
-        for (key, value) in [("path", destination), ("label", label)] {
-            let property = link
-                .properties
-                .get_mut(key)
-                .ok_or("Choose a literal link.")?;
-            if property.value == value {
-                continue;
-            }
-            let span = property.span;
-            let start = link.span.start;
-            updated.replace_range(span.start - start..span.end - start, &quoted(value));
-            effects.push(format!(
-                "Change link {key} on {page}{node:?} from {:?} to {value:?}.",
-                property.value
-            ));
-            property.value = value.into();
-        }
-        review(files, path, link, &mut effects)?;
-        Ok((updated, effects))
+        let mut edited = replace(
+            link,
+            source,
+            page,
+            node,
+            [("path", destination), ("label", label)],
+        )?;
+        review(files, path, link, &mut edited.1)?;
+        Ok(edited)
     })
+}
+
+/// Set a local image and its text alternative. An empty alt marks it decorative.
+pub fn set_image(
+    files: &Workspace,
+    path: &str,
+    page: &str,
+    node: &[usize],
+    image_path: &str,
+    alt: &str,
+    actor: Option<&Target>,
+) -> Result<Proposal, Vec<String>> {
+    edit_options(files, path, page, node, actor, "image", |image, source| {
+        crate::images::validate(image_path, alt)?;
+        let mut edited = replace(
+            image,
+            source,
+            page,
+            node,
+            [("alt", alt), ("path", image_path)],
+        )?;
+        review(files, path, image, &mut edited.1)?;
+        Ok(edited)
+    })
+}
+
+fn replace(
+    item: &mut LayoutNode,
+    source: &str,
+    page: &str,
+    node: &[usize],
+    changes: [(&str, &str); 2],
+) -> Result<(String, Vec<String>), String> {
+    let mut updated = source.to_owned();
+    let mut effects = Vec::new();
+    // Replace the second argument first. The earlier byte offsets stay valid.
+    for (key, value) in changes {
+        let property = item
+            .properties
+            .get_mut(key)
+            .ok_or("Choose a literal link or image.")?;
+        if property.value == value {
+            continue;
+        }
+        let span = property.span;
+        let start = item.span.start;
+        updated.replace_range(span.start - start..span.end - start, &quoted(value));
+        effects.push(format!(
+            "Change {} {key} on {page}{node:?} from {:?} to {value:?}.",
+            item.kind, property.value
+        ));
+        property.value = value.into();
+    }
+    Ok((updated, effects))
 }
 
 pub(super) fn review(
@@ -60,11 +101,20 @@ pub(super) fn review(
 ) -> Result<(), String> {
     let mut pending = vec![root];
     let mut destinations = BTreeSet::new();
+    let mut images = BTreeSet::new();
     while let Some(node) = pending.pop() {
         if node.kind == "link" {
             destinations.insert(node.properties["path"].value.as_str());
+        } else if node.kind == "image" {
+            images.insert((
+                node.properties["path"].value.as_str(),
+                node.properties["alt"].value.is_empty(),
+            ));
         }
         pending.extend(&node.children);
+    }
+    if !images.is_empty() {
+        crate::images::review(files, path, images, effects)?;
     }
     if destinations.is_empty() {
         return Ok(());

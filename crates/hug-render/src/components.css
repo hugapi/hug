@@ -11,6 +11,7 @@
 .composed .column { flex-direction: column; }
 .composed .row { flex-wrap: wrap; align-items: flex-start; }
 .composed .row > * { flex: 1 1 20rem; }
+.composed .page-image { display: block; max-width: 100%; height: auto; align-self: flex-start; }
 .composed .page-link { color: var(--hug-accent); text-decoration: underline; text-underline-offset: .2em;
   font-weight: 625; overflow-wrap: anywhere; align-self: flex-start; padding-block: .4rem; max-width: 100%; }
 .composed form { padding: 0; gap: 1rem; }

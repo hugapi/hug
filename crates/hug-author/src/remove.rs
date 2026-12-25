@@ -192,9 +192,11 @@ fn remove(
     let removed = parent.children.remove(index);
     if !matches!(
         removed.kind.as_str(),
-        "form" | "table" | "heading" | "text" | "link"
+        "form" | "table" | "heading" | "text" | "link" | "image"
     ) {
-        return Err("Select a single control, link or text element. Keep the group intact.".into());
+        return Err(
+            "Select a single control, link, image or text element. Keep the group intact.".into(),
+        );
     }
     if linked(&root, &removed) {
         return Err(

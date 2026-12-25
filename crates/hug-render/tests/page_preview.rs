@@ -304,3 +304,36 @@ def home():
     let invalid = hug_render::components::link("Open", "//outside");
     assert!(!invalid.contains("href"));
 }
+
+#[test]
+fn image_placeholder_never_loads_the_asset() {
+    let html = render(
+        r#"import hug
+hug.assets("/assets", directory="public")
+
+@hug.page("/")
+def home():
+    return hug.row(hug.image("/assets/desk.png", alt="Books & <tools>"), hug.image("/assets/mark.png", alt=""))
+"#,
+    );
+    assert!(html.contains("Books &amp; &lt;tools&gt;"));
+    assert!(html.contains("Decorative image"));
+    assert!(!html.contains("<img"));
+    assert!(!html.contains("/assets/"));
+    let image = hug_render::components::image;
+    assert!(image("/assets/desk.PNG", "A < B")
+        .unwrap()
+        .contains("A &lt; B"));
+    for path in [
+        "//host/img.png",
+        "/assets/.private.png",
+        "/assets/../x.jpg",
+        "/assets/x.svg",
+        "/assets/a%20b.png",
+        "/assets/dir./x.png",
+        "/assets/x.gif?test",
+        "/assets/{item}/x.gif",
+    ] {
+        assert!(image(path, "").is_none(), "{path}");
+    }
+}

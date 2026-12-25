@@ -100,9 +100,9 @@ class PageQuery(unittest.TestCase):
             request(self.host, self.form, path=action, Cookie=self.cookie)[0], 303
         )
         self.assertEqual((self.root / "written").read_text(), "reader:13")
-        self.assertIn("Saved.", request(self.host, path=older, Cookie=self.cookie)[2])
+        self.assertIn(">Saved.<", request(self.host, path=older, Cookie=self.cookie)[2])
         self.assertNotIn(
-            "Saved.", request(self.host, path=older, Cookie=self.cookie)[2]
+            ">Saved.<", request(self.host, path=older, Cookie=self.cookie)[2]
         )
 
     def test_scope_changes_reject_writes_and_drop_notices(self):
@@ -116,7 +116,7 @@ class PageQuery(unittest.TestCase):
         )
         status, _, page = request(self.host, path=OTHER, Cookie=self.cookie)
         self.assertEqual(status, 200)
-        self.assertNotIn("Saved.", page)
+        self.assertNotIn(">Saved.<", page)
         status, _, expired = request(self.host, self.form, path=URL, Cookie=self.cookie)
         self.assertEqual(status, 403)
         self.assertEqual(

@@ -1067,3 +1067,20 @@ track reproducible gaps. Updates since the reviewed build follow.
   and [writer tests](tests/test_resource_partial.py) cover configuration
   failures, switched actors, changed targets and private error messages.
   This does not solve simultaneous edits to the same record.
+
+### Page links and account changes
+
+- HOPEs 308–311 and 325. [Local links](research/local-links.md) use fixed
+  registered pages. The [installed checks](tests/test_page_links.py)
+  distinguish route visibility from access, including after revocation.
+  [Keyboard navigation](browser_tests/test_page_links.py) passed on Linux
+  in Chromium, Firefox and WebKit with enhancement on and off. Static
+  previews omit destinations. Review aliases and cross-module references
+  manually before moving routes.
+- Protocol 21 includes link nodes. The [account switch regression](research/resource-edit/README.md)
+  demonstrated stale rows after a committed write and lost confirmation.
+  Enhanced reads beside forms now verify scope before invoking a reader.
+  Six isolated browser checks passed in each engine. Already delivered
+  data can remain in browser memory. Navigate on account changes.
+- Hosted run 51832921914 at 5efa9dfe passed Linux native, Linux wheels
+  on 3.11, 3.12 and 3.14, and Windows 3.12. macOS was still queued.

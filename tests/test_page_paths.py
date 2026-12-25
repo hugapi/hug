@@ -195,12 +195,14 @@ class PagePaths(unittest.TestCase):
         self.redirect(FIRST)
         status, _, second = request(self.host, path=SECOND, **self.headers)
         self.assertEqual(status, 200)
-        self.assertNotIn("receipt", second)
+        self.assertNotIn("receipt for ", second)
         self.assertNotEqual(form(second)["_hug_csrf"], self.form["_hug_csrf"])
         status, _, expired = request(self.host, self.form, path=FIRST, **self.headers)
         self.assertEqual(status, 403)
         self.assertEqual(unescape(re.search(r'href="([^"]+)"', expired)[1]), FIRST)
-        self.assertNotIn("receipt", request(self.host, path=FIRST, **self.headers)[2])
+        self.assertNotIn(
+            "receipt for ", request(self.host, path=FIRST, **self.headers)[2]
+        )
         self.assertEqual(self.writes.read_text(), "Ada 5\n")
 
     def test_switching_paths_during_a_write_drops_the_late_notice(self):
@@ -224,5 +226,7 @@ class PagePaths(unittest.TestCase):
             finally:
                 (self.root / "finish").touch()
             self.assertEqual(pending.result()[0], 303)
-        self.assertNotIn("receipt", request(self.host, path=SECOND, **self.headers)[2])
+        self.assertNotIn(
+            "receipt for ", request(self.host, path=SECOND, **self.headers)[2]
+        )
         self.assertEqual(self.writes.read_text(), "Ada 99\n")

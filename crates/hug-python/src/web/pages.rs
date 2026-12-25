@@ -13,7 +13,7 @@ use pyo3::{exceptions::PyValueError, prelude::*};
 use query::{url, Query};
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     time::{Duration, Instant},
 };
 
@@ -113,6 +113,7 @@ struct Table {
 
 enum Node {
     Static(String),
+    Image(String),
     Heading(String, u8),
     Group(String, Vec<Node>),
     Form(Form),
@@ -120,7 +121,7 @@ enum Node {
 }
 
 impl Node {
-    fn load(node: &Bound<'_, PyAny>, pages: &BTreeSet<String>) -> PyResult<Self> {
+    fn load(node: &Bound<'_, PyAny>, site: &super::Site) -> PyResult<Self> {
         let kind: String = node.get_item(0)?.extract()?;
         let value = node.get_item(1)?;
         Ok(match kind.as_str() {
@@ -128,19 +129,35 @@ impl Node {
             "heading" => Node::Heading(value.extract()?, node.get_item(2)?.extract()?),
             "link" => {
                 let path: String = node.get_item(2)?.extract()?;
-                if !pages.contains(&path) {
+                if !site.page_paths.contains(&path) {
                     return Err(PyValueError::new_err(
                         "hug.link: choose a fixed @hug.page path in this application.",
                     ));
                 }
                 Node::Static(ui::link(&value.extract::<String>()?, &path))
             }
+            "image" => {
+                let path: String = value.extract()?;
+                if !site
+                    .asset_prefixes
+                    .iter()
+                    .any(|prefix| path != *prefix && super::assets::overlaps(prefix, &path))
+                {
+                    return Err(PyValueError::new_err(
+                        "hug.image: use a file under an explicit hug.assets mount.",
+                    ));
+                }
+                let alt: String = node.get_item(2)?.extract()?;
+                Node::Image(ui::image(&path, &alt).ok_or_else(|| {
+                    PyValueError::new_err("hug.image: use a local PNG, JPEG, GIF or WebP path.")
+                })?)
+            }
             "html" => Node::Static(value.extract()?),
             "row" | "column" => Node::Group(
                 kind,
                 value
                     .try_iter()?
-                    .map(|item| Self::load(&item?, pages))
+                    .map(|item| Self::load(&item?, site))
                     .collect::<PyResult<Vec<_>>>()?,
             ),
             "form" => {
@@ -198,6 +215,14 @@ impl Node {
             }),
             _ => return Err(PyValueError::new_err("Unknown component")),
         })
+    }
+
+    fn has_image(&self) -> bool {
+        match self {
+            Node::Image(_) => true,
+            Node::Group(_, children) => children.iter().any(Node::has_image),
+            _ => false,
+        }
     }
 
     fn first_heading(&self) -> Option<&str> {
@@ -273,7 +298,7 @@ impl Node {
 
     fn render(&self, py: Python<'_>, view: &View) -> Result<String, StatusCode> {
         Ok(match self {
-            Node::Static(html) => html.clone(),
+            Node::Static(html) | Node::Image(html) => html.clone(),
             Node::Heading(text, level) => ui::section_heading(text, *level),
             Node::Group(kind, children) => ui::group(
                 kind,
@@ -444,7 +469,7 @@ impl Request {
             .and_then(|tree| {
                 Ok((
                     tree.get_item(0)?.extract()?,
-                    Node::load(&tree.get_item(1)?, &site.page_paths)?,
+                    Node::load(&tree.get_item(1)?, site)?,
                 ))
             })
             .map_err(|e| super::application_error(py, e, site.quiet_errors()))?;
@@ -628,7 +653,10 @@ impl Request {
             );
         }
         let nonce = nonce().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let policy=format!("default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+        let mut policy=format!("default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+        if root.has_image() {
+            policy.push_str("; img-src 'self'");
+        }
         // Keep user-supplied filters and private account information out of
         // browser history. Parameterized pages need an authored title.
         let plan = &site.app.plan;
