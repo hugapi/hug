@@ -339,9 +339,16 @@ fn parameter(
                 .unwrap_or("?"),
         );
     }
-    let safe_default = default
-        .filter(|_| !redact)
-        .and_then(|expr| default_display(expr, &choices));
+    let visible = default.filter(|_| !redact);
+    let choice = match visible {
+        Some(Expr::StringLiteral(lit)) => choices.iter().position(|s| s == lit.value.to_str()),
+        _ => None,
+    };
+    let safe_default = visible.and_then(|expr| default_display(expr, choice.is_some()));
+    // Keep the resolved index separate from the quoted display spelling.
+    let default_choice = choice.filter(|_| {
+        matches!(visible, Some(Expr::StringLiteral(lit)) if !lit.value.is_implicit_concatenated())
+    });
     if default.is_some() {
         display.push_str(" = ");
         display.push_str(safe_default.as_deref().unwrap_or("..."));
@@ -404,6 +411,7 @@ fn parameter(
         binding,
         choices,
         default: safe_default,
+        default_choice,
         required,
         reason,
         rows: text.and_then(|metadata| metadata.rows),
@@ -600,7 +608,7 @@ fn literal_choices(expr: &Expr) -> Option<Vec<String>> {
     (!choices.is_empty()).then_some(choices)
 }
 
-fn default_display(expr: &Expr, choices: &[String]) -> Option<String> {
+fn default_display(expr: &Expr, public_choice: bool) -> Option<String> {
     Some(match expr {
         Expr::BooleanLiteral(b) => if b.value { "True" } else { "False" }.into(),
         Expr::NoneLiteral(_) => "None".into(),
@@ -609,7 +617,7 @@ fn default_display(expr: &Expr, choices: &[String]) -> Option<String> {
             ruff_python_ast::Number::Float(f) if f.is_finite() => format!("{f:?}"),
             _ => return None,
         },
-        Expr::StringLiteral(lit) if choices.iter().any(|s| s == lit.value.to_str()) => {
+        Expr::StringLiteral(lit) if public_choice => {
             format!("{:?}", lit.value.to_str())
         }
         _ => return None,

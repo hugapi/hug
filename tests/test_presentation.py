@@ -175,3 +175,26 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(preview(), original)
         self.assertEqual(contract(), before)
         self.assertEqual(self.source.read_bytes(), FIXTURE.read_bytes())
+
+    def test_custom_result_text_is_escaped_and_only_appears_on_success(self):
+        self.settings.write_text(
+            '[calculate_shipping]\ntitle = "A & B"\nresult_label = "Quote <USD>"\n'
+            'result_hint = "Estimate <only>."\n'
+        )
+        with server(self.root, NAME) as host:
+            status, cookie, page = request(host)
+            self.assertEqual(status, 200)
+            self.assertIn("<title>A &amp; B</title>", page)
+            self.assertIn("<h1>A &amp; B</h1>", page)
+            token = re.search(r'name="_hug_csrf" value="([^"]+)"', page)[1]
+            self.assertNotIn("Estimate", page)
+            for value, expected in [("10", 200), ("bad", 400)]:
+                status, _, result = request(
+                    host,
+                    {"weight": value, "_hug_csrf": token},
+                    Cookie=cookie.split(";")[0],
+                )
+                self.assertEqual(status, expected)
+                self.assertEqual("Quote &lt;USD&gt;" in result, status == 200)
+                self.assertEqual("Estimate &lt;only&gt;." in result, status == 200)
+                self.assertNotIn("<only>", result)

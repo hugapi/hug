@@ -168,13 +168,23 @@ fn selected(data: Table, file: &str, name: &str, fields: &[String]) -> Result<Va
     let settings = table(
         entry,
         &location,
-        &["button", "order", "fields", "wrap_result"],
+        &[
+            "title",
+            "button",
+            "order",
+            "fields",
+            "wrap_result",
+            "result_label",
+            "result_hint",
+        ],
     )?;
     if settings.get("wrap_result").is_some_and(|v| !v.is_bool()) {
         return Err(format!("{location} wrap_result: use true or false."));
     }
-    if let Some(button) = settings.get("button") {
-        display(button, &format!("{location} button"))?;
+    for key in ["title", "button", "result_label", "result_hint"] {
+        if let Some(text) = settings.get(key) {
+            display(text, &format!("{location} {key}"))?;
+        }
     }
     let visible: BTreeSet<_> = fields
         .iter()

@@ -68,6 +68,9 @@ pub fn print_settings(symbol: &Symbol) -> Result<(), String> {
         }
     };
     println!("Presentation");
+    show("Title", &info["title"]);
+    show("Result label", &info["result_label"]);
+    show("Result hint", &info["result_hint"]);
     show("Button", &info["button"]);
     show("Order", &info["order"]);
     show("Wrap result", &info["wrap_result"]);
