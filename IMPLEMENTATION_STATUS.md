@@ -313,7 +313,7 @@ All gates are open. No deferrals have been approved.
   trusted registry exports and offline comparisons with Python unavailable.
   An additional public field changed one route's bytes while narrower
   selections stayed unchanged. Strict mode requires review for expansions,
-  changes in provider count and incomplete comparisons. A provider count cannot
+  changes in provider count, matching nonzero counts and incomplete comparisons. A provider count cannot
   establish what policy ran. Dynamic outputs, per-field result types,
   CLI positional binding changes and rendered pages need further work.
 - Hosted checks for [6de0b0e6](https://github.com/hugapi/hug/actions/runs/51743426615)
@@ -904,7 +904,7 @@ the original preview fields. Manual nested targets remain Python edits.
 [Source comparison](docs/runtime-diff.md) now reports direct registration
 kinds and changes to the summary line. A one-for-one provider replacement
 left runtime snapshots identical while a manager's $500 approval changed
-from refusal to success. Keep direct authorization tests. [HTTP fixtures](docs/fixtures.md)
+from refusal to success. Strict diff now flags this as providers_unknown. Keep direct authorization tests. [HTTP fixtures](docs/fixtures.md)
 compare nested JSON responses exactly, including unexpected new fields.
 
 Windows 3.12 at `8fea26e4` completed 535 tests with 80 skips, including
@@ -1009,3 +1009,32 @@ The CPython 3.12 installed run completed 618 cases including 18 skips.
 The byte comparison catches missing guide entries in the reviewed input
 list. Keep the list in crates/hug-cli/src/docs/manual.rs in sync when
 publishing a guide. No deployment or package publication took place.
+
+### Follow-up release reviews (HOPEs 302–325)
+
+The [core review](research/core-readiness.md) and [application review](research/application-readiness.md)
+track reproducible gaps. Updates since the reviewed build follow.
+
+- The installed Linux wheel with SHA-256
+  `eac24cd2b8afa6b4137085aff60e0c58c8388feecb7e15428db0b35bf3465cb5`
+  passed five [revocation checks](browser_tests/test_revocation.py) on each
+  of Chromium, Firefox and WebKit. The client cancels pending sibling
+  reads after a denial. An ignored board insert now retains the draft
+  and fails instead of returning a success redirect.
+- The same wheel passed nine launcher tests with one Windows skip and
+  five packaging checks. The designer team paired core `f5100fe6` with
+  designer `6121c27b` on CPython 3.12 and 3.15. It reported 137 checks on
+  each and four refused mixed installations or launches across protocols
+  14 and 16. The protocol checks compatibility, not artifact authenticity.
+- [Source checks](docs/routes.md) reject invalid literal paths without an
+  import. Query binding remains supported. Dynamic path binding is open.
+  [Runtime diffs](docs/runtime-diff.md) compare whole-app asset mounts.
+  Adding files under an existing mount still needs independent review.
+- The [editor trial](benchmarks/editor_siblings.md) covered unsaved changes
+  to an imported function. The [CPU trial](benchmarks/cpu.md) measured
+  direct workers. Neither establishes a production limit.
+- Rehearsed the [offline exercise](research/usability/README.md) using
+  Linux unzip, a fresh CPython 3.12 environment and the quickstart.
+  The trial archive now sets owner traversal on the empty project folder.
+  No human outcomes recorded. The [transfer task](research/usability/transfer.md)
+  stays separate from unaided first use.

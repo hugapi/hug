@@ -348,3 +348,15 @@ including verification was on Hug. At this rate, no writes overlapped.
 | --- | ---: | ---: | ---: | ---: |
 | Hug 3.0.0a2 | 2.108 ms | 3.668 ms | 4.006 ms | 22,270 |
 | FastAPI + Uvicorn + Jinja2 | 3.390 ms | 5.714 ms | 6.285 ms | 22,195 |
+
+## Direct Python workers and open editor buffers
+
+The [fixed-rate CPU trial](benchmarks/cpu.md) verified 360,000 measured
+requests at 400/s. Median round p99 was 4.380, 3.774 and 3.780 ms across
+one, two and four directly addressed workers respectively. The short-call
+control verified 72,000 measured requests with higher dispatch jitter.
+This trial says little about a proxy distributing traffic or saturation.
+
+The [open-buffer trial](benchmarks/editor_siblings.md) verified diagnostics
+and navigation for 900 changes. At 32 dependent forms, rename through
+all diagnostics took 1.254 ms at p95. The driver excludes editor rendering.
