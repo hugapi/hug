@@ -276,14 +276,11 @@ class NativeRun(Project):
         with self.editor("home") as ask:
             opened = ask("open", target=0)
             self.assertEqual(opened["page"]["route"], "/")
-            try:
-                review = ask("runreview", target=0, revision=opened["revision"])
-            except StudioError as error:
-                self.assertIn("standalone function", str(error))
-            else:
-                # A future source inventory may resolve both imports.
-                self.assertEqual(review["route"], "/")
-                self.assertTrue(review["sign_in"])
+            # Discovery knows this is a page. The provider-aware projection
+            # is still opaque, so a form or public launch would be wrong.
+            self.assertEqual(opened["page"]["root"]["kind"], "opaque")
+            error = ask("runreview", ok=False, target=0, revision=opened["revision"])
+            self.assertIn("verified component page", error)
         self.assertEqual(list(self.project.iterdir()), [self.source])
 
     def test_guarded_root_approval_is_explicit_and_does_not_sign_in(self):

@@ -39,6 +39,17 @@ class Desktop(unittest.TestCase):
             QTest.qWait(15)
         self.fail(self.window.statusBar().currentMessage())
 
+    @staticmethod
+    def retire(window):
+        # Tests bypass closeEvent to avoid an interactive discard prompt.
+        # Stop polling before the temporary session and its actions go away.
+        window.watch.stop()
+        window.preview_timer.stop()
+        window.runner.timer.stop()
+        window.pool.waitForDone()
+        window.hide()
+        window.deleteLater()
+
     def open(self, example, name):
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from test_runtime import source_argument
@@ -69,7 +80,7 @@ class Desktop(unittest.TestCase):
         )
         w = self.window = Studio(self.session)
         w.show()
-        self.addCleanup(w.hide)
+        self.addCleanup(Desktop.retire, w)
         self.wait(lambda: w.draft and w.selection)
         self.assertFalse((root / "imported").exists())
         self.assertFalse(
@@ -125,7 +136,7 @@ class Desktop(unittest.TestCase):
         self.session = self.enterContext(Session(BIN / ("hug-studio" + SUFFIX), args))
         w = self.window = Studio(self.session)
         w.show()
-        self.addCleanup(w.hide)
+        self.addCleanup(Desktop.retire, w)
         return w
 
     def test_typed_function_recovery_and_location(self):
@@ -405,6 +416,176 @@ class Desktop(unittest.TestCase):
         self.assertEqual(
             self.path.read_bytes(), updated.replace(b"Post board", b"Local draft")
         )
+        self.assertFalse((self.path.parent / "imported").exists())
+
+    def test_welcome_keyboard_actions_and_cancel_keep_project_empty(self):
+        from PySide6.QtWidgets import QLabel
+
+        from hug_studio.new_function import NewFunction
+        from hug_studio.new_page import NewPage
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        w = self.project(root)
+        self.wait(lambda: w.ready and w.welcome.isVisible())
+        self.assertTrue(w.welcome.buttons[0].hasFocus())
+        self.assertFalse(w.toolbar.isVisible())
+        self.assertFalse(w.search.isVisible())
+        for width in (1180, 940, 510):
+            w.resize(width, 600)
+            QTest.qWait(20)
+            for item in w.welcome.findChildren(QLabel):
+                if item.wordWrap() and item.isVisible():
+                    self.assertGreaterEqual(
+                        item.height(), item.heightForWidth(item.width()), item.text()
+                    )
+        for button, kind in zip(
+            w.welcome.buttons[:2], (NewFunction, NewPage), strict=True
+        ):
+            button.setFocus()
+            QTest.keyClick(button, Qt.Key.Key_Space)
+            self.wait(lambda kind=kind: isinstance(self.app.activeModalWidget(), kind))
+            QTest.keyClick(self.app.activeModalWidget(), Qt.Key.Key_Escape)
+            self.wait(lambda: not w.pending and self.app.activeModalWidget() is None)
+            self.assertEqual(list(root.iterdir()), [])
+
+    def test_narrow_command_menu_preserves_actions(self):
+        w = self.open("shipping/file.py", "calculate_shipping")
+        for width in (1180, 800, 510, 1180):
+            w.resize(width, 650)
+            QTest.qWait(25)
+            overflow = w.toolbar.more.menu().actions()
+            for button, wrapper in w.toolbar.buttons:
+                action = button.defaultAction()
+                self.assertTrue(action.isVisible())
+                self.assertEqual(wrapper.isVisible(), action not in overflow)
+                if action in (w.review_action, w.runner.action) and width >= 800:
+                    self.assertTrue(button.isVisible())
+            if width <= 800:
+                self.assertTrue(w.toolbar.more.isVisible())
+                self.assertIn(w.reload_action, overflow)
+        self.assertFalse((self.path.parent / "imported").exists())
+
+    def test_follow_success_connection_without_running_actions(self):
+        from PySide6.QtWidgets import QPushButton
+
+        w = self.open("board/board.py", "home")
+        w.select("0.1")
+        writer = w.canvas._handles["0.1"][1]
+        table = w.canvas._handles["0.2"][1]
+        self.assertEqual(table.property("effect"), "refresh_on")
+
+        def follow(key):
+            button = w.inspector.widget().findChild(QPushButton, "connection-" + key)
+            self.assertIsNotNone(button)
+            button.setFocus()
+            QTest.keyClick(button, Qt.Key.Key_Space)
+            self.wait(lambda: w.selection == key)
+            self.assertTrue(w.tree.hasFocus())
+            self.assertFalse(w.draft.dirty)
+
+        follow("0.2")
+        self.assertEqual(writer.property("effect"), "refresh_on")
+        self.assertFalse(table.property("effect"))
+        follow("0.1")
+        w.select("0.0")
+        self.assertFalse(table.property("effect"))
+        self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+
+    def test_connections_only_follow_unambiguous_binding(self):
+        from hug_studio.canvas import _connections
+
+        def form(binding):
+            return {"kind": "form", "target": "send", "binding": binding}
+
+        def reader(effect):
+            return {
+                "kind": "table",
+                "target": "recent",
+                "properties": {effect: {"value": "second.success"}},
+            }
+
+        page = {
+            "kind": "column",
+            "children": [
+                form("first"),
+                {"kind": "row", "children": [form("second"), reader("invalidate_on")]},
+                reader("refresh_on"),
+            ],
+        }
+        self.assertEqual(
+            _connections(page),
+            {
+                "0.1.0": {"0.1.1": "invalidate_on", "0.2": "refresh_on"},
+                "0.1.1": {"0.1.0": "invalidate_on"},
+                "0.2": {"0.1.0": "refresh_on"},
+            },
+        )
+        page["children"].append(form("second"))
+        self.assertEqual(_connections(page), {})
+
+    def test_layer_clipboard_cancel_copy_move_and_stale_source(self):
+        from PySide6.QtWidgets import QCheckBox
+
+        w = self.open("board/board.py", "home")
+        original = self.original
+        self.assertFalse(w.clip.paste.isEnabled())
+
+        def key(name):
+            w.activateWindow()
+            w.tree.setFocus()
+            self.wait(w.tree.hasFocus)
+            QTest.keyClick(w.tree, name, Qt.ControlModifier)
+            self.app.processEvents()
+
+        def check_review(save):
+            self.wait(lambda: self.app.activeModalWidget() is not None)
+            review = self.app.activeModalWidget()
+            changes = next(
+                a
+                for a in review.findChildren(QPlainTextEdit)
+                if a.accessibleName() == "Python changes"
+            )
+            self.assertIn("Post board", changes.toPlainText())
+            self.assertEqual(self.path.read_bytes(), original)
+            if save:
+                review.findChild(QCheckBox).click()
+                review.findChild(QDialogButtonBox).button(
+                    QDialogButtonBox.StandardButton.Save
+                ).click()
+            else:
+                review.reject()
+            self.wait(lambda: not w.saving and not w.loading and not w.pending)
+
+        w.select("0.0")
+        key(Qt.Key_X)
+        self.assertFalse(w.clip.paste.isEnabled())
+        w.select("0.2")
+        key(Qt.Key_V)
+        check_review(False)
+        self.assertEqual(self.path.read_bytes(), original)
+        # Offscreen Qt leaves no window active after closing a modal.
+        self.assertIs(w.focusWidget(), w.tree)
+        w.activateWindow()
+        self.wait(w.tree.hasFocus)
+        QTest.keyClick(w.tree, Qt.Key_Escape)
+        self.assertIsNone(w.clip.source)
+        w.select("0.0")
+        key(Qt.Key_C)
+        w.select("0")
+        key(Qt.Key_V)
+        check_review(True)
+        self.assertEqual(self.path.read_bytes().count(b"Post board"), 2)
+        self.assertIsNone(w.clip.source)
+        w.select("0.0")
+        key(Qt.Key_C)
+        w.select("0.1")
+        self.assertTrue(w.clip.paste.isEnabled())
+        disk = self.path.read_bytes() + b"# external\n"
+        self.path.write_bytes(disk)
+        key(Qt.Key_V)
+        self.wait(lambda: not w.saving and not w.pending)
+        self.assertIsNone(self.app.activeModalWidget())
+        self.assertEqual(self.path.read_bytes(), disk)
         self.assertFalse((self.path.parent / "imported").exists())
 
     def test_web_round_trip(self):

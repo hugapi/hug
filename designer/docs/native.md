@@ -22,7 +22,15 @@ The new label should appear there too. To run a **trusted** example,
 use `hug ui --native calculate_shipping` or `hug ui --web calculate_shipping`.
 Running loads Python and can perform effects.
 
-In an empty directory use `hug design --native` and choose New page.
+In an empty directory run `hug design`. **New function** lets you start
+from typed inputs. **New page** starts with a route and layout. **Open**
+can rescan the directory after you add a file in another editor.
+
+In narrow windows, switch between Layers, Canvas and Properties with
+Alt+1, Alt+2 and Alt+3. The **More** menu holds commands that do not
+fit on the toolbar. Their File and Edit menu shortcuts still work.
+
+To make a page, choose **New page**.
 Enter the heading and route, then Preview page. Inspect the proposed
 Python and access notes before approving the write. An empty project
 has no provider and the new route is public. Only connect functions
@@ -66,6 +74,13 @@ The desktop preview uses verified public input types and shows only
 the filters a page selects. Unknown field types need inspection in
 Python. No preview fetches media. Right-click a layer or open Page for the list
 of commands.
+
+Select the form on the board to see its connections in Properties.
+Follow **Select recent_posts** to the table or select the table first
+and follow the connection back. A dashed outline means a successful
+submission triggers a read. A dotted outline means it marks the table
+stale. Selecting a connection never calls either function. The editor
+only traces unambiguous, explicitly named success events.
 
 Use Page to insert content, change the address, or copy or move a layer.
 Drag on the canvas or in Layers. Escape cancels a canvas drag.
@@ -186,3 +201,16 @@ placement before saving and undoing a shared change.
 
 These automated checks do not establish full parity or human usability.
 Accessibility, performance and platform verification remain release work.
+
+### Moving and copying saved layers
+
+In Layers or Canvas, use the system Cut or Copy shortcut on a saved layer.
+Choose a group to append to it, or a leaf to insert after it. Paste opens
+the Python diff. Cutting alone leaves the source in place. Cancel the review
+to try another destination, or press Escape in Layers or Canvas to discard
+the placement. This reference is private to the current saved page revision.
+It never replaces the system clipboard. Saving, changing the draft or opening
+another page clears it. An external edit invalidates the reviewed source.
+
+See [comparing disk and draft settings](native-comparison.md) for conflicts
+and reopening changed files.

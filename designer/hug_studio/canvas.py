@@ -123,6 +123,31 @@ def _placements(opened, projected):
     }
 
 
+def _connections(root):
+    """Match declared local success events, never function names or inferred effects."""
+    forms, tables, links = {}, [], {}
+
+    def scan(node, key):
+        kind = node["kind"]
+        if kind == "form" and node.get("binding"):
+            event = node["binding"] + ".success"
+            forms[event] = None if event in forms else key
+        elif kind == "table":
+            tables.append((key, node["properties"]))
+        elif kind in ("row", "column"):
+            for index, child in enumerate(node["children"]):
+                scan(child, f"{key}.{index}")
+
+    scan(root, "0")
+    for table, props in tables:
+        for effect in ("refresh_on", "invalidate_on"):
+            event = props.get(effect, {}).get("value")
+            if writer := forms.get(event):
+                links.setdefault(writer, {})[table] = effect
+                links.setdefault(table, {})[writer] = effect
+    return links
+
+
 def _page(node, labels, key="0", placements=None, arguments=None):
     kind = node["kind"]
     props = {k: v["value"] for k, v in node["properties"].items()}
@@ -228,6 +253,8 @@ QFrame#sheet QLabel#previewNote { color: #245c90; font-weight: 600;
 QPushButton#canvasLayer { background: transparent; border: 2px solid transparent;
     min-height: 0; min-width: 0; padding: 0; margin: 0; border-radius: 5px; }
 QPushButton#canvasLayer:hover { border-color: #8cb7dc; }
+QPushButton#canvasLayer[effect="refresh_on"] { border: 2px dashed #245c90; }
+QPushButton#canvasLayer[effect="invalidate_on"] { border: 3px dotted #245c90; }
 QPushButton#canvasLayer:checked { border-color: #2676bf; }
 QPushButton#canvasLayer:focus { border-color: #17324b; border-style: dashed; }
 """
@@ -277,6 +304,8 @@ class Canvas(QScrollArea):
         self._press = None
         self._dragging = False
         self._groups = {}
+        self.connections = {}
+        self._traced = set()
         self.guide = QWidget(self.viewport())
         self.guide.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.guide.setStyleSheet(
@@ -295,7 +324,7 @@ class Canvas(QScrollArea):
         self._place.timeout.connect(self._position)
 
     def clear_view(self):
-        self._cancel_move()
+        self.cancel_move()
         self._place.stop()
         self._handles = {}
         self._form = None
@@ -355,8 +384,10 @@ class Canvas(QScrollArea):
     ):
         from hug._desktop import form_widget, page_widget
 
-        self._cancel_move()
+        self.cancel_move()
         self._groups.clear()
+        self.connections = {}
+        self._traced.clear()
         labels = {}
         navigation = ()
         form = None
@@ -366,6 +397,7 @@ class Canvas(QScrollArea):
             view.setWordWrap(True)
             view.setText(opened.get("source_only") or "Repair this form to preview it.")
         elif "page" in projected:
+            self.connections = _connections(projected["page"]["root"])
             tree = _page(
                 projected["page"]["root"],
                 labels,
@@ -484,6 +516,16 @@ class Canvas(QScrollArea):
             return
         if key not in self._handles:
             key = next(iter(self._handles))
+        links = self.connections.get(key, {})
+        for other in self._traced.union(links):
+            if other not in self._handles:
+                continue
+            peer = self._handles[other][1]
+            peer.setProperty("effect", links.get(other, ""))
+            peer.style().unpolish(peer)
+            peer.style().polish(peer)
+            peer.update()
+        self._traced = set(links)
         previous = self._group.checkedButton()
         if previous:
             previous.setFocusPolicy(Qt.ClickFocus)
@@ -512,7 +554,7 @@ class Canvas(QScrollArea):
         handle.setFocus()
         self.selected.emit(key)
 
-    def _cancel_move(self):
+    def cancel_move(self):
         if self._press:
             self._press[0].setDown(False)
         self._press = None
@@ -562,7 +604,7 @@ class Canvas(QScrollArea):
             and event.key() == Qt.Key_Escape
             and self._press
         ):
-            self._cancel_move()
+            self.cancel_move()
             return True
         if not key or key == "0" or key.startswith("@"):
             return False
@@ -595,7 +637,7 @@ class Canvas(QScrollArea):
                 destination = self._destination(
                     key, handle.mapTo(self.viewport(), event.position().toPoint())
                 )
-                self._cancel_move()
+                self.cancel_move()
                 if destination:
                     self.place.emit(key, *destination)
                 return True

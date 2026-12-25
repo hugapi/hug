@@ -58,6 +58,20 @@ in 21 suites on Linux. These include [standalone form repair](tests/qt_presentat
 a narrow 18-input dialog, [layer settings](tests/qt_layer_settings.py)
 and [inert choices and filters](tests/qt_options.py). The development
 wheel differs from the committed core. Recheck the final pair.
+The protocol 26 pair at `76d4be0b` used hug `d6255f74` and studio
+`c3ba0815`. CPython 3.12 and 3.15 passed 336 installed checks in 52 suites
+with 14 Qt-related skips in Qt-free environments. The studio source archive
+was unpacked and built offline. The resulting wheel `29ac59de` passed
+the install and uninstall rehearsal. The [25 to 26 rehearsal](tools/paired-upgrade.md#protocols-25-and-26)
+tested five Python minors. These are same-version development wheels.
+
+Studio `ce5254ea` (wheel `c37a5654`) added [native conflict comparison](docs/native.md#how-it-works).
+With hug `d6255f74`, 318 general checks passed with seven skips
+and 171 checks passed separately in 21 installed Qt and pipe suites.
+The latter 171 also passed with hug `37ffa437` from the later protocol
+26 build. The [shipping comparison](research/acceptance/native_shipping.md)
+records the accessibility correction. See the [application index](research/acceptance/README.md#desktop-and-web-together)
+for cross-interface checks. Each entry records its own build scope.
 Native workflow coverage, platform evidence, accessibility and timing
 remain open across the release gates.
 
@@ -599,3 +613,10 @@ and [four-interpreter rename and rollback](tools/paired-upgrade.md#replacing-hug
 for the distinct wheel hashes. [Grouped save checks](docs/transaction.md)
 cover new import conflicts under lock. Undo warns before restoring a
 stale input after a shared writer repair.
+
+The Linux development pair `a8a0933b` and `37ffa437` passed 202 installed
+checks across 23 suites, including placement review, cancel, copy and
+stale-source refusal, responsive panes, connection navigation, insertion
+and comparison. Qt ran offscreen. The Rust suite passed 130 tests. This
+sample preceded the adjustment to cancel a simultaneous pointer drag on
+Escape. It does not establish physical keyboard or screen reader behavior.

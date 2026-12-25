@@ -97,6 +97,8 @@ jobs:
           python -IB designer/tests/test_studio_session.py -v
           python -IB designer/tests/qt_canvas.py -v
           python -IB designer/tests/qt_desktop.py -v
+          python -IB designer/tests/qt_workspace.py -v
+          python -IB designer/tests/qt_compare.py -v
           python -IB designer/tests/qt_create.py -v
           python -IB designer/tests/qt_roundtrip.py -v
           python -IB designer/tests/qt_function.py -v

@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSplitter,
-    QToolBar,
+    QStackedWidget,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -37,7 +37,10 @@ from PySide6.QtWidgets import (
 )
 
 from .canvas import Canvas, PagePreviews
+from .home import Commands, Welcome
+from .layer_clipboard import LayerClipboard
 from .session import Draft, Session, StudioError
+from .workspace import Workspace
 
 ROLE = Qt.ItemDataRole.UserRole
 BUTTON = QDialogButtonBox.StandardButton
@@ -210,10 +213,9 @@ class NativeRun(QObject):
     def __init__(self, window, menu):
         super().__init__(window)
         self.window = window
-        self.action = menu.addAction("Run app")
+        self.action = QAction("Run app", window)
+        menu.addAction(self.action)
         self.action.setShortcut("Ctrl+Return")
-        window.toolbar.addAction(self.action)
-        window.toolbar.widgetForAction(self.action).setObjectName("run")
         self.action.triggered.connect(self.choose)
         self.process = None
         self.failure = None
@@ -380,12 +382,8 @@ class Studio(QMainWindow):
         self.watch = QTimer(self)
         self.watch.timeout.connect(self.poll)
         self.watch.start(1100)
-        self.toolbar = QToolBar("Design")
-        self.toolbar.setMovable(False)
+        self.toolbar = Commands(self)
         self.addToolBar(self.toolbar)
-        wordmark = QLabel("<b>hug</b> studio")
-        wordmark.setObjectName("wordmark")
-        self.toolbar.addWidget(wordmark)
         file = self.menuBar().addMenu("&File")
         edit = self.menuBar().addMenu("&Edit")
         page = self.menuBar().addMenu("&Page")
@@ -416,7 +414,6 @@ class Studio(QMainWindow):
             item.setShortcut(shortcut)
             item.triggered.connect(lambda: callback())
             menu.addAction(item)
-            self.toolbar.addAction(item)
             return item
 
         keys = QKeySequence.StandardKey
@@ -455,8 +452,24 @@ class Studio(QMainWindow):
         self.runner = NativeRun(self, file)
         file.addSeparator()
         file.addAction("Close", self.close, QKeySequence(keys.Close))
-        split = QSplitter()
-        self.setCentralWidget(split)
+        self.toolbar.bind(
+            self.choose_action,
+            self.review_action,
+            self.runner.action,
+            self.undo_action,
+            self.redo_action,
+            self.function_action,
+            self.new_action,
+            self.source_action,
+            self.reload_action,
+            self.compare_action,
+            self.reset_action,
+        )
+        self.stack = QStackedWidget()
+        self.setCentralWidget(self.stack)
+        self.welcome = Welcome(self)
+        self.stack.addWidget(self.welcome)
+        self.toolbar.hide()
         left, layout = panel()
         layout.addWidget(label("Layers", True))
         self.search = QLineEdit()
@@ -498,18 +511,16 @@ class Studio(QMainWindow):
         self.fix_settings = QPushButton("Repair form settings")
         self.fix_settings.clicked.connect(self.repair_settings)
         layout.addWidget(self.fix_settings)
-        split.addWidget(left)
         self.canvas = Canvas(movable=True)
         self.canvas.place.connect(self.place)
         self.canvas.selected.connect(self.select)
-        split.addWidget(self.canvas)
         self.inspector = QScrollArea()
         self.inspector.setWidgetResizable(True)
         self.inspector.setAccessibleName("Properties")
-        split.addWidget(self.inspector)
-        split.setSizes([245, 635, 300])
-        split.setStretchFactor(1, 1)
+        self.workspace = Workspace(left, self.canvas, self.inspector)
+        self.stack.addWidget(self.workspace)
         self.rows = {}
+        self.clip = LayerClipboard(self)
         self.controls()
         self.statusBar().showMessage("Reading project…")
         self.request("project", {}, self.catalog)
@@ -595,6 +606,8 @@ class Studio(QMainWindow):
 
     def catalog(self, data, error):
         if error:
+            self.welcome.title.setText("Could not open the project")
+            self.welcome.detail.setText(error)
             self.message(error)
             return
         self.targets = data["targets"]
@@ -603,6 +616,7 @@ class Studio(QMainWindow):
             return
         self.ready = True
         self.controls()
+        self.welcome.ready(bool(self.targets))
         if len(self.targets) == 1:
             self.load(0)
         elif self.targets:
@@ -849,6 +863,7 @@ class Studio(QMainWindow):
         form.open()
 
     def page_controls(self):
+        self.clip.update()
         enabled = self.can_manage()
         doc = self.draft.opened if self.draft else {}
         node = self.nodes.get(self.selection, {}) if enabled else {}
@@ -984,6 +999,10 @@ class Studio(QMainWindow):
         )
 
     def page_review(self, operation, payload, form=None, *, managed=False):
+        placement = form is None and payload.get("operation", {}).get("kind") in {
+            "move_component",
+            "copy_component",
+        }
         self.saving = True
         self.controls()
 
@@ -995,6 +1014,9 @@ class Studio(QMainWindow):
 
         def back(error=None):
             finish(error)
+            if placement:
+                self.workspace.reveal(self.tree)
+                self.tree.setFocus()
             if form is not None:
                 if error:
                     note = form.review_error if managed else form.problem
@@ -1041,6 +1063,9 @@ class Studio(QMainWindow):
                     self.rows.clear()
                     self.inspector.setWidget(QWidget())
                     self.canvas.clear_view()
+                    self.stack.setCurrentWidget(self.welcome)
+                    self.toolbar.hide()
+                    self.welcome.ready(any(not t.get("removed") for t in self.targets))
                     self.setWindowTitle("hug studio")
                     self.message(
                         "Page removed. Use Edit to review restoration."
@@ -1210,7 +1235,7 @@ class Studio(QMainWindow):
                     if self.draft.dirty:
                         self.review()
                     else:
-                        self.message("The saved settings already match your draft.")
+                        self.message("The saved settings include your changes.")
 
                 self.request(operation, payload, checked)
 
@@ -1256,6 +1281,8 @@ class Studio(QMainWindow):
         self.generation += 1
         self.conflict = False
         self.preview_timer.stop()
+        self.stack.setCurrentWidget(self.workspace)
+        self.toolbar.show()
         self.draft = Draft(doc)
         self.projected = doc
         self.setWindowTitle(doc["name"] + " — hug studio")
@@ -1277,6 +1304,7 @@ class Studio(QMainWindow):
         )
 
     def filter_layers(self, text):
+        self.clip.update()
         for item in self.rows.values():
             item.setHidden(text.casefold() not in item.text(0).casefold())
         for item in self.rows.values():
@@ -1365,6 +1393,11 @@ class Studio(QMainWindow):
             self.properties()
         self.controls()
 
+    def trace(self, destination):
+        self.select(destination)
+        self.workspace.reveal(self.tree)
+        self.tree.setFocus()
+
     def properties(self):
         widget, layout = panel()
         self.inspector.setWidget(widget)
@@ -1432,6 +1465,38 @@ class Studio(QMainWindow):
                     form.addRow(name.replace("_", " ").capitalize(), label(value))
             if doc.get("actor"):
                 layout.addWidget(label("Guarded page · Check access in Python."))
+            links = self.canvas.connections.get(key, {})
+            if links:
+                layout.addWidget(label("Connections", True))
+                for destination, effect in links.items():
+                    other = self.nodes[destination]
+                    peer = other.get("target") or other["kind"]
+                    placement = other["properties"].get("key", {}).get(
+                        "value"
+                    ) or other.get("binding")
+                    if placement:
+                        peer += " · " + placement
+                    refresh = effect == "refresh_on"
+                    if kind == "form":
+                        detail = (
+                            "Refresh after success"
+                            if refresh
+                            else "Mark stale after success"
+                        )
+                    else:
+                        detail = "Refreshed by" if refresh else "Marked stale by"
+                    layout.addWidget(
+                        label(
+                            detail
+                            + " · "
+                            + ("dashed outline" if refresh else "dotted outline")
+                        )
+                    )
+                    jump = QPushButton("Select " + peer.replace("&", "&&"))
+                    jump.setAccessibleName(f"{detail}. Select {peer}")
+                    jump.setObjectName("connection-" + destination)
+                    jump.clicked.connect(partial(self.trace, destination))
+                    layout.addWidget(jump)
         elif key == "@form":
             entry("Title", "title", data.get("title", ""), doc["name"])
         elif key == "@button":
@@ -1629,6 +1694,7 @@ class Studio(QMainWindow):
             elif data:
                 self.install(data)
                 self.select(selection)
+                self.workspace.reveal(self.tree)
                 self.tree.setFocus()
                 self.message("Saved")
                 return
@@ -1641,6 +1707,7 @@ class Studio(QMainWindow):
                     if prop and self.selection == selection
                     else None
                 )
+                self.workspace.reveal(field or self.tree)
                 (field or self.tree).setFocus()
 
             QTimer.singleShot(0, restore_focus)
