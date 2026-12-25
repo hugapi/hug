@@ -82,3 +82,9 @@ pub use repair::repair_field;
 
 mod hints;
 pub use hints::{connection_hints, ConnectionHint};
+
+mod remove;
+pub use remove::remove_component;
+
+mod actors;
+pub use actors::actor_candidates;

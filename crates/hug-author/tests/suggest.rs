@@ -16,6 +16,19 @@ fn fixture(source: &str) -> Vec<Symbol> {
 }
 
 #[test]
+fn saved_command_registration_stays_out_of_form_suggestions() {
+    let symbols =
+        fixture("import hug\ndef submit(value: int): pass\ncommand = hug.cli()(function=submit)\n");
+    let suggestions = suggest(&symbols);
+    let [command] = suggestions.candidates.as_slice() else {
+        panic!("expected one existing command");
+    };
+    assert_eq!(command.kind, "authored");
+    assert_eq!(command.authored_surfaces, ["cli"]);
+    assert!(command.layout.is_none());
+}
+
+#[test]
 fn board_groups_by_name_without_creating_bindings() {
     let mut source = example("board/board.py");
     let result = suggest(&source);

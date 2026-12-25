@@ -49,6 +49,21 @@ hug.cli()(submit)
 }
 
 #[test]
+fn assignments_and_explicit_function_arguments_register_the_original_name() {
+    let symbol = inspect(
+        r#"import hug
+def submit(text: str): pass
+command = hug.cli("private-command")(function=submit)
+saved = hug.post("/private-path", provide={"_actor": private_provider})(submit)
+hug.ui("/private-ui")(function=submit)
+hug.cli()(submit)
+"#,
+    );
+    assert_eq!(symbol.authored_surfaces, ["cli", "post", "ui"]);
+    assert!(!serde_json::to_string(&symbol).unwrap().contains("private"));
+}
+
+#[test]
 fn ambiguous_or_indirect_calls_do_not_prove_an_authored_surface() {
     for source in [
         "import other as hug\n@hug.cli()\ndef submit(): pass",
@@ -62,6 +77,13 @@ fn ambiguous_or_indirect_calls_do_not_prove_an_authored_surface() {
         "import hug\ndef submit(): pass\ncommand = hug.cli()\ncommand(submit)",
         "import hug\ndef submit(): pass\ndef setup(): hug.cli()(submit)",
         "import hug\ndef submit(): pass\nhug.cli()(other.submit)",
+        "import hug\ndef submit(): pass\ncommand = hug.cli()(other=submit)",
+        "import hug\ndef submit(): pass\ncommand = hug.cli()(submit, function=submit)",
+        "import hug\ndef submit(): pass\ncommand = hug.cli()(function=submit, **more)",
+        "import hug\ndef submit(): pass\ncommand = hug.cli()(*args)",
+        "import hug\ndef submit(): pass\ncommand = hug.cli()(function=submit)\nif flag: submit = other",
+        "import hug\ndef submit(): pass\ncommand = wrap(hug.cli()(function=submit))",
+        "import hug\ndef submit(): pass\nif flag: command = hug.cli()(function=submit)",
         "import hug\nhug.cli()(submit)\ndef submit(): pass",
     ] {
         assert!(inspect(source).authored_surfaces.is_empty(), "{source}");

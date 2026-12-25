@@ -62,6 +62,25 @@ Before writing, verify the sources still match the reviewed revision.
 Stop [editor-managed runs before grouped changes](designer.md).
 Run trusted code only after reviewing the result.
 
+## Remove a writer while keeping the table
+
+Suppose the task board should now allow reads only. In the example above
+the table still listens for `editor.success`. Removing the form first
+would leave a broken reference. Disconnect the table, review and save
+that change, then reopen the page and remove the form.
+
+1. Use `connect_with_actor(files, "app.py", "home", &[2], None, &provider)`.
+   The table at child index `2` loses its refresh event. The editor
+   can still save tasks at this point. Loading the page still reads them.
+2. With the updated files and verified layout, use
+   `remove_component(files, "app.py", "home", &[1], Some(&provider))`.
+   The path selects the form itself. Confirm that the provider and
+   the account-scoped reader remain in place.
+
+Removing a form closes that action on this page. Check any other pages,
+commands or HTTP routes that might still call the same function. Removing
+the form does not undo earlier writes.
+
 ## Check the installed behavior
 
 With a matching installed development wheel and Cargo's default target
@@ -75,4 +94,6 @@ python -IB -m unittest discover -s tests -p test_generated_insert.py -v
 
 The tests exercise the task workflow and a public shipping page in the
 same temporary app. They check account isolation, route permissions,
-form identity and refused edits.
+form identity and refused edits. One case keeps a preview form so it
+can submit the removed writer's key with a fresh session. The worker
+rejects the old key and the previously saved task stays intact.

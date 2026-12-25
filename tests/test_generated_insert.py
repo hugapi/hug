@@ -1,4 +1,4 @@
-"""Reopen saved pages and execute the reviewed insertions in the installed worker."""
+"""Reopen saved pages and execute the reviewed edits in the installed worker."""
 
 import json
 import os
@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from test_generated_actor import AUTH
+from test_page_cases import section
 from test_runtime import FIXTURE, request, server
 
 GENERATOR = os.environ.get("HUG_INSERT_FIXTURE")
@@ -71,7 +72,7 @@ class GeneratedInsertTests(unittest.TestCase):
         }.items():
             (self.root / name).write_text(source, encoding="utf-8", newline="")
 
-    def insert(self, mode, *, reject=False):
+    def propose(self, mode, *, reject=False):
         def snapshot():
             return {file.name: file.read_bytes() for file in self.root.glob("*.py")}
 
@@ -90,25 +91,26 @@ class GeneratedInsertTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1, result.stderr)
             self.assertTrue(result.stderr.startswith("Error:"), result.stderr)
             self.assertFalse(result.stdout)
-            return
+            return result.stderr
         self.assertEqual(result.returncode, 0, result.stderr)
         proposal = json.loads(result.stdout)
         self.assertEqual(set(proposal), {"app.py"})
         self.assertIn(GUARD, proposal["app.py"])
         self.app.write_bytes(proposal["app.py"].encode())
 
-    def form(self, host, path="/", **headers):
+    def form(self, host, path="/", *, key=None, **headers):
         status, cookie, page = request(host, path=path, **headers)
         self.assertEqual(status, 200, page)
+        form = section(page, "form", key) if key else page
         fields = dict(
-            re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', page)
+            re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', form)
         )
         self.assertIn("_hug_csrf", fields)
         self.assertNotIn('name="_actor"', page)
         return fields, headers | {"Cookie": cookie.split(";")[0]}, page
 
     def test_insert_public_shipping_calculator_beside_guarded_page(self):
-        self.insert("shipping")
+        self.propose("shipping")
         self.assertTrue(self.app.read_text().endswith(APP[APP.index(GUARD) :]))
         with server(self.root, "app.py", dev=True) as host:
             self.assertEqual(request(host)[0], 403)
@@ -121,7 +123,7 @@ class GeneratedInsertTests(unittest.TestCase):
             self.assertIn("<pre>45.0</pre>", request(host, path=path, **headers)[2])
 
     def test_reopen_and_link_account_scoped_table_without_rekeying_form(self):
-        self.insert("save")
+        self.propose("save")
         self.assertIn(PUBLIC, self.app.read_text())
         with server(self.root, "app.py", dev=True) as host:
             self.assertEqual(request(host)[0], 403)
@@ -129,8 +131,8 @@ class GeneratedInsertTests(unittest.TestCase):
             key = fields["_hug_form"]
             self.assertNotIn("data-hug-table=", page)
 
-        self.insert("repeat", reject=True)
-        self.insert("mine")
+        self.propose("repeat", reject=True)
+        self.propose("mine")
         self.assertIn(PUBLIC, self.app.read_text())
         with server(self.root, "app.py", dev=True) as host:
             self.assertEqual(request(host, path="/shipping")[0], 200)
@@ -157,10 +159,51 @@ class GeneratedInsertTests(unittest.TestCase):
                 (self.root / "reads").read_text().splitlines(), ["Ada", "Ada", "Lin"]
             )
 
+    def test_disconnect_before_removing_writer_and_reject_stale_submissions(self):
+        # Leave another control in place so a fresh session can submit the
+        # removed key. A stale cookie alone only exercises CSRF protection.
+        source = APP.replace("import hug\n", "import hug\nfrom tasks import preview\n")
+        source = source.replace(GUARD, GUARD + "\n    viewer = hug.form(preview)")
+        source = source.replace('hug.heading("My tasks"),', "viewer,")
+        self.app.write_text(source, newline="")
+        with (self.root / "tasks.py").open("a") as file:
+            file.write("\ndef preview(text: str): return text\n")
+
+        self.propose("save")
+        self.propose("mine")
+        self.assertIn("Disconnect", self.propose("remove", reject=True))
+        self.propose("disconnect")
+        with server(self.root, "app.py", dev=True) as host:
+            fields, headers, page = self.form(host, key="save", Authorization="test a")
+            self.assertNotIn('data-refresh-on="save"', page)
+            self.assertEqual(
+                request(host, fields | {"text": "Original"}, **headers)[0], 303
+            )
+            stale, previous, page = self.form(host, key="save", Authorization="test a")
+            self.assertIn("Original", page)
+
+        self.propose("remove")
+        self.assertIn(PUBLIC, self.app.read_text())
+        with server(self.root, "app.py", dev=True) as host:
+            self.assertEqual(request(host)[0], 403)
+            current, ada, page = self.form(host, key="preview", Authorization="test a")
+            self.assertIn("Original", page)
+            self.assertNotIn('data-hug-form="save"', page)
+            stale["text"] = "Stale"
+            self.assertEqual(request(host, stale, **previous)[0], 403)
+            current["text"] = "Preview only"
+            removed = current | {"_hug_form": stale["_hug_form"]}
+            self.assertEqual(request(host, removed, **ada)[0], 409)
+            self.assertEqual(request(host, current, **ada)[0], 303)
+            self.assertEqual((self.root / "ada.txt").read_text(), "Original")
+            _, _, page = self.form(host, key="preview", Authorization="test b")
+            self.assertIn("Empty list", page)
+            self.assertNotIn("Original", page)
+
     def test_decline_changed_provider_and_missing_success_binding(self):
-        self.insert("mine", reject=True)
+        self.propose("mine", reject=True)
         self.app.write_text(APP.replace("identify", "alternate"))
         (self.root / "auth.py").write_text(
             AUTH + "\ndef alternate(request) -> str: return 'Lin'\n"
         )
-        self.insert("save", reject=True)
+        self.propose("save", reject=True)
