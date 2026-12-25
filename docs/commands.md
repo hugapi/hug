@@ -183,7 +183,12 @@ From a copy of the board example, run `hug ui --native board.py` to
 open its public root page. This imports trusted code and can write to
 the same database as `hug dev board.py`. Close the window to exit.
 For a public page the root factory takes no arguments.
-Use the web interface for externally invalidated tables, templates and links.
+Run `hug ui --native app.py` in the shipping example to visit a second
+page. The packing guide and Back button keep the draft weight. Public
+navigation opens only registered, fixed, parameterless component pages.
+Tables with `invalidate_on` offer Refresh after a save while `refresh_on`
+updates immediately. Use the web interface for templates, images and
+dynamic destinations.
 
 For a protected root page, use `hug ui --native --sign-in tracker.py`
 with the [issue tracker](https://github.com/hugapi/hug/tree/codex/hug-3/examples/issues).

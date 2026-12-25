@@ -5,26 +5,15 @@ from threading import Lock
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from ._components import flatten
+from ._components import flatten_with_events
 from ._desktop import label
 from ._desktop_login import authorization
 from ._desktop_page import build_page
 from ._providers import identify
 
 
-def _bindings(node, events=None):
+def _bindings(node, events):
     """Ignore changing display text. Keep callable identity and placement policy."""
-    if events is None:
-        events = {}
-
-        def collect(item):
-            if item[0] in ("row", "column"):
-                for child in item[1]:
-                    collect(child)
-            elif item[0] == "form":
-                events[item[2].success] = item[1]
-
-        collect(node)
     kind = node[0]
     if kind in ("column", "row"):
         return kind, tuple(_bindings(child, events) for child in node[1])
@@ -71,11 +60,13 @@ class Session(QObject):
 
         def render():
             page = factory(_actor=self.actor)
-            return await_result(page) if isawaitable(page) else page
+            if isawaitable(page):
+                page = await_result(page)
+            return flatten_with_events(page)
 
         self._render = render
-        self.tree = render()
-        self._original = _bindings(flatten(self.tree))
+        self.layout = render()
+        self._original = _bindings(*self.layout)
 
     def check(self, *, layout=True):
         # A stale account must never acquire access again in the same window.
@@ -85,7 +76,7 @@ class Session(QObject):
             try:
                 if identify(self._provider, self._value) != self.actor:
                     raise PermissionError
-                if layout and _bindings(flatten(self._render())) != self._original:
+                if layout and _bindings(*self._render()) != self._original:
                     raise PermissionError
             except Exception:  # noqa: BLE001 - a provider failure must close the session
                 self._value = None

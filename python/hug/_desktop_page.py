@@ -53,16 +53,16 @@ class _Table(QGroupBox):
         _, key, read, columns, limit, interval, _, invalidate, filters = node
         if not columns:
             raise ValueError("List the public columns= to display in a desktop table.")
-        if invalidate:
-            raise ValueError("Desktop tables do not support invalidate_on.")
         if interval and interval * 1000 > 2**31 - 1:
             raise ValueError("Use refresh_every up to 2147483 seconds on desktop.")
 
         title = key.replace("_", " ").title()
         super().__init__(title)
         self.read, self.columns, self.limit = read, columns, limit
-        self.cursor = self.next_cursor = None
+        self.invalidate_on = invalidate
+        self.cursor = self.shown_cursor = self.next_cursor = None
         self.loading = self.pending = False
+        self.stale = False
         self.denied = False
 
         layout = QVBoxLayout(self)
@@ -139,7 +139,7 @@ class _Table(QGroupBox):
 
         def commit():
             self.active = draft()
-            self.cursor = self.next_cursor = None
+            self.cursor = self.shown_cursor = self.next_cursor = None
             self.rows.setRowCount(0)
             changed()
             self.refresh()
@@ -151,20 +151,41 @@ class _Table(QGroupBox):
 
     def showEvent(self, event):
         super().showEvent(event)
-        if not self.denied:
+        if not self.denied and not self.stale:
             QTimer.singleShot(0, self, self.poll)
             if self.timer.interval():
                 self.timer.start()
 
     def hideEvent(self, event):
         self.timer.stop()
+        self.rows.setRowCount(0)
+        self.next_cursor = None
+        self.older.setEnabled(False)
+        self.newest.setEnabled(False)
+        # Ignore any in-flight rows, even if redisplayed before they arrive.
+        if self.loading:
+            self.pending = True
         super().hideEvent(event)
 
     def poll(self):
-        if self.isVisible() and not self.loading and not self.denied:
+        if self.isVisible() and not self.loading and not self.denied and not self.stale:
             self.load(self.cursor)
 
+    def invalidate(self):
+        # Keep the visible page, not a page still being fetched. No queued
+        # poll or earlier Apply should spend a read after this save.
+        self.timer.stop()
+        self.stale = True
+        self.pending = False
+        self.cursor = self.shown_cursor
+        self.older.setEnabled(False)
+        self.newest.setEnabled(False)
+        message = "New data available. Refresh to update."
+        self.status.setText(message)
+        self.rows.setAccessibleDescription(message)
+
     def refresh(self):
+        self.stale = False
         if self.loading:
             # A write or filter change overtook this read. Discard the old
             # rows and read once with the latest applied choices and cursor.
@@ -198,20 +219,27 @@ class _Table(QGroupBox):
     def finished(self, result):
         self.loading = False
         self.denied = result is _DENIED
+        if self.stale and not self.denied:
+            self.pending = False
+            return
+        self.stale = False
+        self.rows.setAccessibleDescription("")
         if self.pending:
             self.pending = False
             if not self.denied:
-                self.refresh()
+                if self.isVisible():
+                    self.refresh()
                 return
 
         self.rows.setRowCount(0)
         self.next_cursor = None
         if self.denied:
             self.timer.stop()
-            self.cursor = None
+            self.cursor = self.shown_cursor = None
             self.status.setText("Access denied. Refresh to check access again.")
             return
 
+        self.shown_cursor = self.cursor
         self.newest.setEnabled(self.cursor is not None)
         if result is None:
             self.status.setText("Could not load rows. Choose Refresh to try again.")
@@ -229,7 +257,7 @@ class _Table(QGroupBox):
             self.timer.start()
 
 
-def build_page(factory, await_result, *, session=None):
+def build_page(factory, await_result, *, session=None, navigate=None):
     """Build one selected page. Registration is checked by the launcher."""
     if isinstance(factory, partial) or (session is None and shape(factory).parameters):
         raise ValueError("Use a public page without parameters on desktop.")
@@ -240,7 +268,11 @@ def build_page(factory, await_result, *, session=None):
 
     def saved(key):
         for table in listeners.get(key, ()):
-            if not table.denied:
+            if table.denied and not table.loading:
+                continue
+            if table.invalidate_on == key:
+                table.invalidate()
+            else:
                 table.refresh()
 
     def render(node):
@@ -248,6 +280,7 @@ def build_page(factory, await_result, *, session=None):
         kind = node[0]
         if kind in ("row", "column"):
             group = QWidget()
+            group.setProperty("hugLayout", True)
             layout = QHBoxLayout(group) if kind == "row" else QVBoxLayout(group)
             for child in node[1]:
                 layout.addWidget(render(child))
@@ -258,10 +291,13 @@ def build_page(factory, await_result, *, session=None):
             return _desktop.label(node[1], level=node[2])
         if kind == "text" and not isinstance(node[1], HTML):
             return _desktop.label(node[1])
+        if kind == "link" and navigate is not None and session is None:
+            return navigate(node[1], node[2])
         if kind == "table":
             table = _Table(node)
-            if node[6] is not None:
-                listeners.setdefault(node[6], []).append(table)
+            event = node[6] or node[7]
+            if event is not None:
+                listeners.setdefault(event, []).append(table)
             return table
         if kind == "form":
             _, key, plan, button, clear, focus, _, destructive, _ = node

@@ -53,8 +53,9 @@ and one linked refresh, including a second submission attempt while the
 form was disabled. Confirmation does not grant access or guarantee that
 an application can safely repeat a write.
 
-The desktop entry point currently requires a public parameterless root
-page. Tables need explicit columns. Use `hug dev` for guarded or
-resource-bound routes, `invalidate_on`, HTML,
-links or images. This exercise does not cover a physical display, native
+Desktop tables need explicit columns. A table with `invalidate_on`
+keeps the visible rows and pauses polling until the user refreshes.
+Public navigation can open fixed component pages. Protected root pages
+use [explicit sign-in](../docs/commands.md#use-a-desktop-window).
+Use `hug dev` for resource-bound routes, HTML or images. This exercise does not cover a physical display, native
 screen reader output, the editor UI or cross-platform packaging.

@@ -385,9 +385,14 @@ def flatten(tree) -> tuple:
     Explicit layout keys create namespaces. Unkeyed layouts are transparent,
     so moving a heading or wrapping a form does not change the target path.
     """
+    return flatten_with_events(tree)[0]
+
+
+def flatten_with_events(tree) -> tuple:
+    """Resolve success events to placement keys while validating the page."""
     paths = set()
     handlers = {}
-    events = set()
+    events = {}
     links = []
 
     def claim(parent, key):
@@ -435,7 +440,7 @@ def flatten(tree) -> tuple:
         if isinstance(node, Form):
             if node.success in events:
                 raise ValueError("Create a separate form instance for each placement")
-            events.add(node.success)
+            events[node.success] = path
             return ("form", path, node)
         event = node.refresh_on or node.invalidate_on
         if event is not None:
@@ -446,4 +451,4 @@ def flatten(tree) -> tuple:
     for path, event in links:
         if event not in events:
             raise ValueError(f"Table {path!r} refers to a form outside this page")
-    return result
+    return result, events

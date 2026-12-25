@@ -3,7 +3,7 @@
 import json
 
 from PySide6.QtCore import QObject, Qt, QThreadPool, Signal, Slot
-from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent
+from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent, QFontDatabase
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from ._desktop_file import FilePicker
 from ._desktop_list import StringList
+from ._desktop_result import Result
 
 
 def label(text, *, level=0):
@@ -28,6 +29,7 @@ def label(text, *, level=0):
     widget.setText(text)
     widget.setWordWrap(True)
     if level:
+        widget.setProperty("hugLevel", level)
         font = widget.font()
         font.setBold(True)
         font.setPointSizeF(max(10, font.pointSizeF()) * (1.55 if level == 1 else 1.2))
@@ -86,14 +88,16 @@ def _describe(name, doc, fields, settings):
         if kind in ("textarea", "nonempty_textarea"):
             rows = int(choices[0])
             choices = []
-        upload = {}
+        metadata = {}
         if kind == "file":
             control = "file"
-            upload = {"max_bytes": int(choices[0]), "accept": choices[1] or None}
+            metadata = {"max_bytes": int(choices[0]), "accept": choices[1] or None}
             choices = []
         elif kind == "bool":
             control = "select" if required else "checkbox"
             choices = ["true", "false"] if required else []
+            if required:
+                metadata["boolean"] = True
         elif choices:
             control = "select"
         elif rows:
@@ -108,7 +112,7 @@ def _describe(name, doc, fields, settings):
             }.get(kind, kind)
         controls.append(
             {
-                **upload,
+                **metadata,
                 "name": key,
                 "label": options.get("label", _title(key)),
                 "control": control,
@@ -141,7 +145,11 @@ def _control(field):
     elif kind == "select":
         widget = QComboBox()
         widget.setPlaceholderText("Choose an option")
-        widget.addItems(field.get("choices", []))
+        if field.get("boolean"):
+            widget.addItem("Yes", "true")
+            widget.addItem("No", "false")
+        else:
+            widget.addItems(field.get("choices", []))
         widget.setCurrentIndex(-1 if default is None else widget.findText(initial))
     elif kind in ("strings", "repeatable_text", "nullable_repeatable_text"):
         widget = StringList(field.get("label") or _title(field["name"]), default or [])
@@ -189,7 +197,9 @@ def _value(control):
     if isinstance(control, QCheckBox):
         return "true" if control.isChecked() else "false"
     if isinstance(control, QComboBox):
-        return control.currentText() if control.currentIndex() >= 0 else None
+        if control.currentIndex() < 0:
+            return None
+        return control.currentData() or control.currentText()
     if isinstance(control, QPlainTextEdit):
         return control.document().toRawText().replace("\u2029", "\n")
     return control.text()
@@ -201,17 +211,19 @@ def form_widget(
     submit=None,
     confirm=None,
     validate=None,
+    heading_level=1,
     clear_on_success=(),
     focus_on_success=None,
     on_success=None,
 ):
     """Build a native form. Omitting submit produces a disabled preview."""
     form = QWidget()
+    form.setProperty("hugLayout", True)
     stack = QVBoxLayout(form)
     stack.setSpacing(12)
     title = description["title"]
     form.setWindowTitle(title)
-    heading = label(title, level=1)
+    heading = label(title, level=heading_level)
     heading.setProperty("hugKey", "@form")
     stack.addWidget(heading)
     if description.get("description"):
@@ -228,11 +240,15 @@ def form_widget(
         row.setContentsMargins(0, 0, 0, 0)
         control = _control(field)
         controls[key] = control
-        caption = label(
-            control.accessibleName() + (" (required)" if field.get("required") else "")
-        )
-        caption.setBuddy(control)
-        row.addWidget(caption)
+        if isinstance(control, QCheckBox):
+            control.setText(control.accessibleName().replace("&", "&&"))
+        else:
+            caption = label(
+                control.accessibleName()
+                + (" (required)" if field.get("required") else "")
+            )
+            caption.setBuddy(control)
+            row.addWidget(caption)
         row.addWidget(control)
         if field.get("nullable"):
             toggle = QCheckBox("Use null")
@@ -271,7 +287,7 @@ def form_widget(
     area.addWidget(label(description.get("result_label") or "Result", level=2))
     if description.get("result_hint"):
         area.addWidget(label(description["result_hint"]))
-    result = QPlainTextEdit()
+    result = Result()
     result.setObjectName("result")
     result.setAccessibleName(description.get("result_label") or "Result")
     result.setReadOnly(True)
@@ -279,6 +295,8 @@ def form_widget(
     result.setFixedHeight(result.fontMetrics().lineSpacing() * 3 + 15)
     if description.get("wrap_result") is False:
         result.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        result.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        result.setFixedHeight(result.fontMetrics().lineSpacing() * 8 + 24)
     area.addWidget(result)
     output.setVisible(submit is None)
     stack.addWidget(output)
@@ -327,7 +345,7 @@ def form_widget(
                 else json.dumps(value, ensure_ascii=False, indent=2)
             )
             output.show()
-        status.setText("Saved." if on_success else "Done.")
+        status.setText("Saved." if on_success and value is None else "Done.")
         for key in clear_on_success:
             control = controls[key]
             if isinstance(control, QComboBox):
@@ -417,18 +435,19 @@ def form_widget(
     return form
 
 
-def page_widget(root):
+def page_widget(root, *, site=None):
     """Render only explicit preview content. Never resolve a function or URL."""
 
     def build(node, path):
         kind = node["kind"]
         if kind in ("column", "row"):
             widget = QWidget()
+            widget.setProperty("hugLayout", True)
             box = (QVBoxLayout if kind == "column" else QHBoxLayout)(widget)
             for index, child in enumerate(node.get("children", [])):
                 box.addWidget(build(child, f"{path}.{index}"))
         elif kind == "form":
-            widget = form_widget(node["form"])
+            widget = form_widget(node["form"], heading_level=2)
             for child in widget.findChildren(QWidget):
                 if child.property("hugKey") is not None:
                     child.setProperty("hugKey", None)
@@ -445,7 +464,11 @@ def page_widget(root):
         widget.setProperty("hugKey", path)
         return widget
 
-    return build(root, "0")
+    from ._desktop_theme import apply_theme
+
+    widget = build(root, "0")
+    apply_theme(widget, site)
+    return widget
 
 
 def action_widget(
@@ -462,6 +485,7 @@ def action_widget(
 ):
     return form_widget(
         _describe(name, doc, fields, {"button": button or _title(name)}),
+        heading_level=2,
         submit=plan.submit,
         confirm=confirm,
         validate=lambda values: plan.submit(values, validate_only=True),
@@ -484,7 +508,15 @@ def _show(build):
     window.setWidget(body)
     window.setWindowTitle(body.windowTitle())
     body.windowTitleChanged.connect(window.setWindowTitle)
-    window.resize(580, min(760, body.sizeHint().height() + 40))
+    screen = window.screen().availableGeometry()
+    # Leave space for a first answer without forcing a scroll or resizing
+    # after the user starts typing.
+    height = body.sizeHint().height() + (
+        150 if body.findChild(QPlainTextEdit, "result") else 40
+    )
+    window.resize(
+        min(580, int(screen.width() * 0.9)), min(height, int(screen.height() * 0.9))
+    )
     window.show()
     try:
         return app.exec()
@@ -502,18 +534,22 @@ def launch(plan, settings):
     return _show(lambda: form_widget(description, submit=prepared.submit))
 
 
-def launch_page(factory, await_result, *, provider=None, title=None):
-    from ._desktop_page import build_page
+def launch_protected(root, site, await_result):
+    from ._desktop_guard import protected_page
+    from ._desktop_theme import apply_theme
 
     def build():
-        if provider is None:
-            body = build_page(factory, await_result)
-        else:
-            from ._desktop_guard import protected_page
-
-            body = protected_page(factory, await_result, provider)
-        if body is not None and title:
-            body.setWindowTitle(title)
+        body = protected_page(root.function, await_result, root.provide["_actor"])
+        if body is not None:
+            apply_theme(body, site)
+            if root.title:
+                body.setWindowTitle(root.title)
         return body
 
     return _show(build)
+
+
+def launch_site(bindings, site, await_result):
+    from ._desktop_navigation import build_site
+
+    return _show(lambda: build_site(bindings, site, await_result))

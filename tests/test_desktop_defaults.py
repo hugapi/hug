@@ -86,6 +86,7 @@ class DesktopDefaults(unittest.TestCase):
         receipt = self.window.findChild(self.qt.QCheckBox, "receipt")
         insure = self.window.findChild(self.qt.QCheckBox, "insure")
         self.assertEqual(confirm.currentIndex(), -1)
+        self.assertEqual([confirm.itemText(i) for i in range(2)], ["Yes", "No"])
         self.assertTrue(receipt.isChecked())
         self.assertFalse(insure.isChecked())
         self.submit_both({"receipt": "true"}, valid=False)

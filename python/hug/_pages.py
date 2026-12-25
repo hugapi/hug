@@ -6,7 +6,7 @@ from functools import lru_cache, partial
 from types import FunctionType
 from typing import Annotated, Literal, get_args, get_origin
 
-from ._components import Page, flatten, stable_function
+from ._components import Page, flatten_with_events, stable_function
 from ._projection import compile_result
 from ._signatures import signature as resolved_signature
 
@@ -225,22 +225,15 @@ def describe(factory, await_result, handler, *, desktop=False, session=None):
     cached_reader = lru_cache(maxsize=256)(reader)
 
     def build(**kwargs):
-        tree = session.tree if session is not None else call(factory, **kwargs)
-        if isinstance(tree, HTML):
-            return ("html", str(tree))
-        if isinstance(tree, str):
-            return ("text", tree)
-        root = flatten(tree)
-        events = {}
-
-        def collect(node):
-            if node[0] in ("row", "column"):
-                for child in node[1]:
-                    collect(child)
-            elif node[0] == "form":
-                events[node[2].success] = node[1]
-
-        collect(root)
+        if session is not None:
+            root, events = session.layout
+        else:
+            tree = call(factory, **kwargs)
+            if isinstance(tree, HTML):
+                return ("html", str(tree))
+            if isinstance(tree, str):
+                return ("text", tree)
+            root, events = flatten_with_events(tree)
 
         def adapt(node):
             kind = node[0]

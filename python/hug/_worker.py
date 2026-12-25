@@ -434,38 +434,41 @@ def _application(filename, name, action, args, profile, proxy, source=None):
         if desktop and not name:
             from ._registry import bindings
 
+            entries = bindings(target)
             roots = [
-                item
-                for item in bindings(target)
-                if item.kind == "page" and item.name == "/"
+                item for item in entries if item.kind == "page" and item.name == "/"
             ]
             if len(roots) != 1 or roots[0].template:
                 raise ValueError("Native mode requires one component page at '/'.")
             root = roots[0]
-            params = shape(root.function).parameters
-            provider = None
-            if args == ["--sign-in"]:
+            signature = shape(root.function)
+            sign_in = args == ["--sign-in"]
+            if sign_in:
                 from ._pages import _accepts_actor
 
                 if (
                     set(root.provide) != {"_actor"}
-                    or set(params) != {"_actor"}
-                    or not _accepts_actor(shape(root.function), "page")
+                    or set(signature.parameters) != {"_actor"}
+                    or not _accepts_actor(signature, "page")
                 ):
                     raise ValueError(
                         "Sign-in requires a root page with an explicit _actor provider."
                     )
-                provider = root.provide["_actor"]
-            elif root.provide or params:
+            elif root.provide or signature.parameters:
                 raise ValueError(
                     "Use a public parameterless root page or --sign-in for a page with an _actor provider."
                 )
 
+            # Lifespan hooks may initialize resources, not change the site
+            # and registrations selected for this window.
+            prepare_site(target)
+            site = vars(target).get("__hug_site__")
+
             def show_page(await_result):
                 with resources(registered(target), await_result):
-                    return _desktop.launch_page(
-                        root.function, await_result, provider=provider, title=root.title
-                    )
+                    if sign_in:
+                        return _desktop.launch_protected(root, site, await_result)
+                    return _desktop.launch_site(entries, site, await_result)
 
             try:
                 return _async_worker(show_page)
