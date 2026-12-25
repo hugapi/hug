@@ -5,7 +5,7 @@ flake8==3.7.7
 ipython>=7.16.3
 isort==4.3.20
 pytest-cov==2.7.1
-pytest==4.6.3
+pytest==9.0.3
 python-coveralls==2.9.2
 tox==3.12.1
 wheel
