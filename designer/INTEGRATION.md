@@ -198,3 +198,12 @@ With hug `bbd1b247`, build the CLI from the full checkout. Its embedded
 [manual](../packaging/manual.md) needs the reviewed docs and examples.
 The optional editor still builds separately. The short **Using hug designer**
 guide is part of the editor and works without invoking the CLI.
+
+## Literal and parameterized addresses
+
+Protocol 19 at `0898ef1b` includes [typed paths](../docs/routes.md).
+The editor keeps parameterized registrations read-only and asks for a
+concrete page address before preparing a local run. The shared planner
+reserves all matching paths, even when an example segment would fail
+conversion to the annotated Python type. See the [installed route
+checks](tests/test_manage_runtime.py) for move, duplicate and attach.

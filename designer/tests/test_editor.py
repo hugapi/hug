@@ -1047,6 +1047,28 @@ def convert(png: Annotated[bytes, hug.File(max_bytes=24000, accept="image/png")]
             self.source.read_bytes(), self.original + b"# edited outside\n"
         )
 
+    def test_parameterized_page_has_no_preview_or_fallback_to_root(self):
+        self.source.write_bytes(b"""import hug
+from pathlib import Path
+
+Path("imported").touch()
+
+@hug.page("/shelf/{section}")
+def shelf(section: str):
+    return hug.heading(section)
+""")
+        self.start("shelf")
+        p = self.page
+        expect(p.locator("#empty")).to_contain_text("Read-only route")
+        expect(p.locator("#empty")).to_contain_text("concrete address")
+        expect(p.locator("#run")).to_be_disabled()
+        expect(p.locator("#try")).to_be_disabled()
+        expect(p.locator("#review")).to_be_disabled()
+        self.assertIsNone(p.locator("#preview").get_attribute("srcdoc"))
+        p.get_by_role("button", name="View Python location").press("Enter")
+        expect(p.get_by_role("dialog")).to_contain_text("file.py:7")
+        self.assertFalse((self.project / "imported").exists())
+
     def test_provider_appearing_during_edit_preserves_the_local_draft(self):
         self.source.write_bytes(TRIPWIRE)
         self.start()

@@ -1513,17 +1513,25 @@ $("source").onclick = () => {
 let running = null;
 function runLabel() {
   const b = $("run");
+  const routeOnly = model?.source_only && !model.surfaces?.includes("ui");
   b.disabled =
-    !running && (!model || dirty() || Boolean(model.repair) || conflict);
+    !running &&
+    (!model ||
+      dirty() ||
+      Boolean(model.repair) ||
+      conflict ||
+      Boolean(routeOnly));
   b.replaceChildren(
     icon(running ? "stop" : "play", 14),
     document.createTextNode(running ? "Running · Stop" : "Run locally"),
   );
   b.title = running
     ? "View the running app or stop it"
-    : b.disabled
-      ? "Save your work before starting a local run"
-      : "Review and start the trusted application";
+    : routeOnly
+      ? "Check the route and its inputs in Python"
+      : b.disabled
+        ? "Save your work before starting a local run"
+        : "Review and start the trusted application";
 }
 function describeRun(state) {
   running = state;
@@ -2005,7 +2013,10 @@ function apply(next, keepHistory = false) {
     $("properties").replaceChildren(
       row("Definition", targets[target].file + ":" + model.line),
     );
-    empty("Read-only form", model.source_only);
+    empty(
+      model.surfaces?.includes("ui") ? "Read-only form" : "Read-only route",
+      model.source_only,
+    );
     $("empty").append(
       button(
         "View Python location",

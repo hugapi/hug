@@ -304,12 +304,14 @@ impl Runner {
             return Err("This function has authored bindings without a visual interface. Use its registered interface.".into());
         };
         let route = if page {
-            hug_source::pages(source)
+            let path = hug_source::pages(source)
                 .map_err(|_| STALE)?
                 .into_iter()
                 .find(|page| page.name == name)
                 .and_then(|page| page.route)
-                .filter(|path| safe_route(path))
+                .filter(|path| safe_route(path) && hug_source::literal_route(path))
+                .ok_or("No concrete page address could be verified. Check the route in Python and use hug dev separately.")?;
+            Some(path)
         } else if surfaces.contains(&"ui") {
             let routes = crate::editor::form_routes(&symbol, &snapshot)?;
             match routes.as_slice() {

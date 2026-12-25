@@ -136,6 +136,17 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
         return Ok(None);
     };
     let inputs = Sources::load(path, snapshot, text)?;
+    if page
+        .route
+        .as_deref()
+        .is_some_and(|path| !hug_source::literal_route(path))
+    {
+        return Ok(Some(json!({
+            "revision": inputs.revision, "name":page.name,"line":page.line,
+            "surfaces":["page"], "overrides":{},
+            "source_only":"This page needs a concrete address. Review the route parameters in Python and use hug dev with a trusted project."
+        })));
+    }
     let name_only = local_name(path)?;
     if inputs.ambiguous {
         let reason = "Resolve conflicting sibling modules or packages before inspecting this page.";

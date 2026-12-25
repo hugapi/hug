@@ -504,6 +504,13 @@ impl Project {
             .map(|p| &p.layout)
             .or_else(|| catalog.pages.iter().find(|p| &p.name == page))
             .ok_or(MODULE)?;
+        if layout
+            .route
+            .as_deref()
+            .is_some_and(|path| !hug_source::literal_route(path))
+        {
+            return Err("Edit a parameterized page in Python.".into());
+        }
         let mut affected = Vec::new();
         // Hold the active repair selection through commit. Opening another
         // target in a second window must retire any earlier review.

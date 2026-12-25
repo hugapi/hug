@@ -45,8 +45,13 @@ can still have a trusted local run. The application decides who can use
 it and rechecks identity on submission. The editor does not acquire an
 identity for preview or supply one to the running application.
 
-In development mode a safe literal page path is appended to the reported
-address when available. Otherwise the link points to the application root.
+For a page, the editor needs a concrete local address. A
+[parameterized route](../../docs/routes.md) such as `/shelf/{section}`
+stays read-only. Choose **View Python location** to inspect the definition.
+To test it in a trusted project, start `hug dev file.py` and visit a
+specific path such as `/shelf/Poetry`. The editor never substitutes the
+root for a missing address. A pattern also reserves matching paths when
+you add, duplicate or move a page.
 Refresh the application tab after editing source externally. A failed
 reload can leave the worker unavailable until the file is corrected.
 A running process alone does not establish a healthy route. Stop it before

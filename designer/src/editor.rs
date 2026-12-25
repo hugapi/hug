@@ -585,6 +585,21 @@ pub(crate) fn form_routes(
 // A provider can change which inputs come from the application. Never
 // project that form as if every visible parameter came from the visitor.
 fn form_boundary(symbol: &Symbol, snapshot: &Snapshot) -> Result<Option<&'static str>, String> {
+    if symbol
+        .authored_surfaces
+        .iter()
+        .any(|kind| matches!(*kind, "get" | "post" | "stream"))
+    {
+        let bytes = snapshot.source_bytes()?;
+        let text = std::str::from_utf8(&bytes).map_err(|_| STALE)?;
+        let routes = hug_author::routes::inspect("function", text);
+        if !routes.is_ok_and(|claims| {
+            let mut matching = claims.iter().filter(|r| r.name == symbol.name).peekable();
+            matching.peek().is_some() && matching.all(|r| hug_source::literal_route(&r.path))
+        }) {
+            return Ok(Some("This route is parameterized or unresolved. Check the path and its inputs in Python."));
+        }
+    }
     if !symbol.authored_surfaces.contains(&"ui") {
         return Ok(None);
     }

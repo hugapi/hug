@@ -203,7 +203,10 @@ pub(super) fn display_eligible(
         .iter()
         .filter(|p| p.name == selected.name || p.route == selected.route);
     let original = same.next().ok_or(UNKNOWN)?;
-    if selected.route.is_none()
+    if !selected
+        .route
+        .as_deref()
+        .is_some_and(hug_source::literal_route)
         || original.name != selected.name
         || original.route != selected.route
         || original.line != selected.line

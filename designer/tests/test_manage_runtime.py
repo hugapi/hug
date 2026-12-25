@@ -350,6 +350,61 @@ class ManageRuntime(unittest.TestCase):
                 self.assertIn('data-seconds="30"', html)
                 self.assertEqual('data-refresh-on="create_post"' in html, connected)
 
+    def test_parameterized_routes_reserve_addresses_and_stay_read_only(self):
+        original = (
+            BOARD
+            + b"""
+@hug.get("/books/{book_id}")
+def book(book_id: int):
+    raise AssertionError("no calls")
+
+@hug.page("/shelf/{section}")
+def shelf(section: str):
+    return hug.heading(section)
+"""
+        )
+        self.source.write_bytes(original)
+        with self.editor() as url:
+            for name in ["book", "shelf"]:
+                draft = self.draft(url, name, MOVE)
+                choice = {key: draft[key] for key in ("target", "revision")}
+                state = api(url, "open", target=choice["target"])
+                self.assertIn("source_only", state)
+                self.assertNotIn("html", state)
+                api(url, "runreview", status=409, **choice)
+                api(url, "review", status=409, overrides={"button": "Go"}, **choice)
+                if name == "shelf":
+                    for op in (MOVE, REMOVE, DUPLICATE):
+                        api(
+                            url,
+                            "manage",
+                            mode="review",
+                            status=409,
+                            **dict(draft, operation=op),
+                        )
+            for path in ["/books/7", "/books/new", "/shelf/Poetry"]:
+                for op in (
+                    dict(MOVE, route=path),
+                    dict(DUPLICATE, route=path),
+                    dict(ATTACH, intent=dict(ATTACH["intent"], route=path)),
+                ):
+                    with self.subTest(path=path, op=op["kind"]):
+                        error = api(
+                            url,
+                            "manage",
+                            mode="review",
+                            status=409,
+                            **self.draft(url, "home", op),
+                        )
+                        self.assertIn("conflict", error)
+            api(
+                url,
+                "manage",
+                mode="review",
+                **self.draft(url, "home", dict(MOVE, route="/books")),
+            )
+        self.assertEqual(self.files(), {"board.py": original})
+
     def test_refuse_conflicting_registrations_and_missing_bindings(self):
         with self.editor() as url:
             api(
