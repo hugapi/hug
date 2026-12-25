@@ -1,5 +1,7 @@
 """Keep an explicitly authorized desktop page bound to its original account."""
 
+from contextlib import contextmanager
+from inspect import isawaitable
 from threading import Lock
 
 from PySide6.QtCore import QObject, Qt, Signal
@@ -8,7 +10,7 @@ from PySide6.QtWidgets import QVBoxLayout, QWidget
 from ._components import flatten_with_events
 from ._desktop import label
 from ._desktop_login import authorization
-from ._desktop_page import build_page
+from ._desktop_navigation import build_site
 from ._providers import identify
 
 
@@ -43,50 +45,105 @@ def _bindings(node, events):
             table.refresh_every,
             table._bound,
         )
+    if kind == "page_link":
+        # Python treats 1, 1.0 and True as equal. A path must retain its type.
+        return (*node[:3], tuple((k, type(v), v) for k, v in node[3]))
+    if kind in ("link", "image"):
+        return node
+    if kind == "heading":
+        return kind, node[2]
     return kind
 
 
-class Session(QObject):
+def _captions(node):
+    if node[0] in ("column", "row"):
+        for child in node[1]:
+            yield from _captions(child)
+    elif node[0] in ("text", "heading"):
+        yield node[1]
+
+
+class Account(QObject):
+    """One identity and one revocation boundary for every window destination."""
+
     expired = Signal()
 
-    def __init__(self, provider, value, factory, await_result):
+    def __init__(self, provider, value, await_result):
         super().__init__()
-        from inspect import isawaitable
-
         self._lock = Lock()
         self._value = value
         self._provider = provider
-        self.actor = identify(provider, value)
+        self.await_result = await_result
+        self.actor = None
 
-        def render():
-            page = factory(_actor=self.actor)
-            if isawaitable(page):
-                page = await_result(page)
-            return flatten_with_events(page)
+    def accepts(self, item):
+        return (
+            set(item.provide) == {"_actor"} and item.provide["_actor"] is self._provider
+        )
 
-        self._render = render
-        self.layout = render()
-        self._original = _bindings(*self.layout)
-
-    def check(self, *, layout=True):
-        # A stale account must never acquire access again in the same window.
+    @contextmanager
+    def authorized(self):
         with self._lock:
             if self._value is None:
                 raise PermissionError
             try:
-                if identify(self._provider, self._value) != self.actor:
+                current = identify(self._provider, self._value)
+                if self.actor is None:
+                    self.actor = current
+                elif self.actor != current:
                     raise PermissionError
-                if layout and _bindings(*self._render()) != self._original:
-                    raise PermissionError
-            except Exception:  # noqa: BLE001 - a provider failure must close the session
+                yield
+            except Exception:  # noqa: BLE001 - hide provider errors and revoke every page
                 self._value = None
                 self.expired.emit()
                 raise PermissionError from None
-            return self.actor
+
+    def open(self, factory, arguments):
+        with self.authorized():
+            return Session(self, factory, arguments)
 
     def close(self):
         with self._lock:
             self._value = None
+
+
+class Session:
+    """A page's exact arguments and the bindings the user reviewed."""
+
+    def __init__(self, account, factory, arguments):
+        self.account = account
+        self.actor = account.actor
+        self._factory = factory
+        self._arguments = dict(arguments)
+        self.layout = self._render()
+        self._original = _bindings(*self.layout)
+        self.captions = []
+
+    def _render(self):
+        page = self._factory(_actor=self.actor, **self._arguments)
+        if isawaitable(page):
+            page = self.account.await_result(page)
+        return flatten_with_events(page)
+
+    def _checked_layout(self):
+        current = self._render()
+        if _bindings(*current) != self._original:
+            raise PermissionError
+        return current[0]
+
+    def revisit(self):
+        # Called on the Qt thread before showing a cached destination.
+        # Keep the draft controls, but take the current text from the page.
+        with self.account.authorized():
+            values = _captions(self._checked_layout())
+            for label_widget, value in zip(self.captions, values, strict=True):
+                label_widget.setText(value)
+
+    def check(self, *, layout=True):
+        with self.account.authorized():
+            if layout:
+                self._checked_layout()
+            return self.actor
 
     def read(self, reader, *args):
         self.check()
@@ -96,18 +153,18 @@ class Session(QObject):
             self.check(layout=False)
 
 
-def protected_page(factory, await_result, provider, *, images=None):
+def protected_page(bindings, site, await_result, provider, *, images=None):
     value = authorization()
     if value is None:
         return None
     try:
-        session = Session(provider, value, factory, await_result)
-        body = build_page(factory, await_result, session=session, images=images)
+        account = Account(provider, value, await_result)
+        body = build_site(bindings, site, await_result, images=images, account=account)
     except Exception:  # noqa: BLE001 - hide exception text from the protected factory
         raise PermissionError from None
     panel = QWidget()
     panel.setWindowTitle("Protected page")
-    panel.end_session = session.close
+    panel.end_session = account.close
     layout = QVBoxLayout(panel)
     layout.addWidget(body)
     status = label(
@@ -123,6 +180,6 @@ def protected_page(factory, await_result, provider, *, images=None):
         panel.setWindowTitle("Access required")
         status.show()
 
-    session.setParent(panel)
-    session.expired.connect(expire, Qt.ConnectionType.QueuedConnection)
+    account.setParent(panel)
+    account.expired.connect(expire, Qt.ConnectionType.QueuedConnection)
     return panel

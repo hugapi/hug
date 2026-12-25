@@ -213,7 +213,9 @@ token. Hug retains the value in memory for this window. No local account
 or earlier window grants access.
 
 The provider runs before reads and writes and again before returning their
-results. A changed account, revoked access or changed page bindings retire
+results. [Navigation](routes.md#link-to-a-particular-book) stays within
+pages that use the same provider. Back checks authorization before showing
+a saved draft. A changed account, revoked access or changed page bindings retire
 the session at the next check. Check whether an in-flight change took effect
 before submitting again. Closing a window during a submission keeps it open
 until a result arrives. Close it again after reviewing the outcome.

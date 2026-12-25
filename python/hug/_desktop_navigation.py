@@ -1,4 +1,4 @@
-"""Local navigation for an explicit, trusted application's public pages."""
+"""Local navigation for an explicit, trusted application's component pages."""
 
 from collections import deque
 
@@ -20,12 +20,14 @@ from ._desktop_theme import apply_theme
 _MAX_DYNAMIC_PAGES = 100
 
 
-def build_site(bindings, site, await_result, *, images=None):
+def build_site(bindings, site, await_result, *, images=None, account=None):
     """Use only declared destinations. Construct each visited page once per window."""
     routes = {
         item.name: item
         for item in bindings
-        if item.kind == "page" and not item.template and not item.provide
+        if item.kind == "page"
+        and not item.template
+        and (account.accepts(item) if account is not None else not item.provide)
     }
     if "/" not in routes:
         raise ValueError("Use a public page without parameters at '/'.")
@@ -48,6 +50,7 @@ def build_site(bindings, site, await_result, *, images=None):
     stack = QStackedWidget()
     layout.addWidget(stack)
     pages = {}
+    sessions = {}
     menu_links = []
     history = deque(maxlen=100)
 
@@ -81,9 +84,15 @@ def build_site(bindings, site, await_result, *, images=None):
         # The validated, canonical href distinguishes concrete resources.
         # Keep the widget and its draft even when its history entry expires.
         if path not in pages:
+            session = (
+                account.open(item.function, arguments or {})
+                if account is not None
+                else None
+            )
             body = build_page(
                 item.function,
                 await_result,
+                session=session,
                 navigate=link,
                 images=images,
                 destinations=bindings,
@@ -96,6 +105,8 @@ def build_site(bindings, site, await_result, *, images=None):
                 body.setWindowTitle(item.title)
             stack.addWidget(body)
             pages[path] = body
+            if session is not None:
+                sessions[body] = session
         return pages[path]
 
     def display(body):
@@ -131,7 +142,12 @@ def build_site(bindings, site, await_result, *, images=None):
             )
             return
         try:
+            cached = path is None or path in pages
+            if account is not None:
+                sessions[current].check()
             destination = history[-1] if path is None else page(path, item, arguments)
+            if account is not None and cached and destination is not current:
+                sessions[destination].revisit()
         except Exception:  # noqa: BLE001 - keep private application failures out of Qt
             explain(
                 "Could not open this page. Check the application or use the web interface."

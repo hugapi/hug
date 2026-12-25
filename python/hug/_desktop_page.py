@@ -306,17 +306,18 @@ def build_page(
             for child in node[1]:
                 layout.addWidget(render(child))
             return group
-        if kind == "heading":
-            if node[2] == 1 and title is None:
-                title = node[1]
-            return _desktop.label(node[1], level=node[2])
-        if kind == "text" and not isinstance(node[1], HTML):
-            return _desktop.label(node[1])
+        if kind == "heading" and node[2] == 1 and title is None:
+            title = node[1]
+        if kind == "heading" or (kind == "text" and not isinstance(node[1], HTML)):
+            caption = _desktop.label(node[1], level=node[2] if kind == "heading" else 0)
+            if session is not None:
+                session.captions.append(caption)
+            return caption
         if kind == "image":
             from ._desktop_image import Image
 
             return Image(images, node[1], node[2])
-        if kind in ("link", "page_link") and navigate is not None and session is None:
+        if kind in ("link", "page_link") and navigate is not None:
             return navigate(*node[1:])
         if kind == "table":
             table = _Table(node)

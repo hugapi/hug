@@ -472,7 +472,7 @@ def _application(filename, name, action, args, profile, proxy, source=None):
                 with resources(registered(target), await_result):
                     if sign_in:
                         return _desktop.launch_protected(
-                            root, site, await_result, images=images
+                            root, entries, site, await_result, images=images
                         )
                     return _desktop.launch_site(
                         entries, site, await_result, images=images

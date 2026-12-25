@@ -159,7 +159,7 @@ def describe(
             parameters=[p for p in signature.parameters.values() if p.name not in names]
         )
 
-    def action(function, protected, resources):
+    def action(function, protected, resources, placement):
         if type(function) is not FunctionType or "<locals>" in function.__qualname__:
             raise ValueError("Use a module-level Python function for a form action")
         signature = unbound(resolved_signature(function), resources)
@@ -179,6 +179,7 @@ def describe(
         def dispatch(actor, /, **inputs):
             if session is not None:
                 actor = session.check()
+                inputs.update(placement)
             if inject:
                 if actor is None:
                     raise PermissionError
@@ -275,15 +276,23 @@ def describe(
             # Cache signatures by parameter names only. Resource values belong
             # to the current placement and must never enter the plan cache.
             resources = tuple(name for name, _ in component._bound)
-            if desktop and resources:
+            if desktop and resources and session is None:
                 raise ValueError(
-                    "Desktop pages do not support partial resource bindings."
+                    "Desktop partial resource bindings require a guarded page."
                 )
             if kind == "form":
+                # The web dispatcher supplies identifiers on each request.
+                # A desktop placement owns its frozen values until the page
+                # closes. Recheck the session's layout before injecting them.
+                placement = component._bound if desktop else ()
                 prepare = (
-                    cached_action if stable_function(component.function) else action
+                    cached_action
+                    if not placement and stable_function(component.function)
+                    else action
                 )
-                plan, names = prepare(component.function, "_actor" in kwargs, resources)
+                plan, names = prepare(
+                    component.function, "_actor" in kwargs, resources, placement
+                )
                 for name in (*component.clear_on_success, component.focus_on_success):
                     if name is not None and name not in names:
                         raise ValueError(
@@ -299,7 +308,7 @@ def describe(
                     component.focus_on_success,
                     component.function,
                     component.destructive,
-                    dict(component._bound),
+                    {} if desktop else dict(component._bound),
                 )
             prepare = cached_reader if stable_function(component.reader) else reader
             read, declared, scoped, filters = prepare(
@@ -313,7 +322,13 @@ def describe(
             if resources:
                 read = partial(_read_bound, read, dict(component._bound))
             if session is not None:
-                read = partial(session.read, read)
+                # functools.partial includes its arguments in repr(). Keep
+                # account and record values out of widget plan diagnostics.
+                scoped_read = read
+
+                def read(cursor, limit, selections):
+                    return session.read(scoped_read, cursor, limit, selections)
+
             if component.columns:
                 read = partial(_read_columns, read, declared, component.columns)
             return (
