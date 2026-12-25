@@ -25,8 +25,10 @@ source. A matching RECORD can detect accidental corruption but cannot
 authenticate the builder.
 
 The checker verifies the wheel contents and metadata, including the two
-launcher files, a native script and the MIT license. It checks the Mac
-architecture tag against the staged binary. It installs into two fresh
+launcher files, a native script and the MIT license. It compares the Linux
+ELF64 or Windows PE32+ header, or the macOS Mach-O slices, with the wheel
+platform tag before installation. This catches mismatches even if the
+archive has an internally consistent RECORD. It installs into two fresh
 virtual environments from local files with pip's indexes disabled. It
 saves a shipping design, reinstalls the editor, opens the same design and
 runs [form](../docs/runtime.md) and [page](../docs/layout.md) checks first.
@@ -150,6 +152,77 @@ and supports the shipping review and save operations. It checks the older
 wheel's RECORD before installation and runs `pip check` after each install.
 Without `--previous` the check is a same-version reinstall. A passing
 reinstall supplies no evidence about upgrades between releases.
+
+### Private upgrade rehearsal on 25 December 2026
+
+Both revisions declare `0.1.0a1`. In an isolated copy of the second
+revision we added a local version identifier to the editor's Python
+metadata so pip would see a newer wheel. No checkout version changed.
+The earlier build predates connected-group copying and the Vim adapters.
+Both builds use the same Hug `3.0.0a2` from `9716e626`. This checks an
+upgrade between development builds with compatible data formats.
+Release migration, a change to the receipt format and upgrading Hug
+together with GuiBuilder remain unverified.
+
+To repeat the installed checks on Linux, start at the repository root
+in the build environment above with the locked Cargo dependencies
+cached. The temporary directory retains the private artifacts.
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  echo "Private output in $work"
+  mkdir "$work/old" "$work/new" "$work/before" "$work/after"
+  git archive 55f3a383 | tar -xf - -C "$work/old"
+  git archive a002676d | tar -xf - -C "$work/new"
+  python -I - "$work/new/designer/pyproject.toml" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+source = path.read_text()
+old = 'version = "0.1.0a1"'
+assert source.count(old) == 1
+path.write_text(source.replace(old, 'version = "0.1.0a1+trial.ga002676d"'))
+PY
+  export CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=2
+  python -Im pip wheel --no-index --no-build-isolation --no-deps --no-cache-dir \
+    --wheel-dir "$work/before" "$work/old/designer"
+  python -Im pip wheel --no-index --no-build-isolation --no-deps --no-cache-dir \
+    --wheel-dir "$work/after" "$work/new" "$work/new/designer"
+  python -IB "$work/new/designer/tools/check_install.py" "$work/after" \
+    --previous "$work"/before/hug_designer-*.whl
+)
+```
+
+All 125 backend tests passed without skips on Linux x86-64 with
+CPython 3.12.16. The installer verified the saved form and removed the
+editor. These SHA-256 values identify this run. A rebuild can differ.
+
+| Private wheel | SHA-256 |
+| --- | --- |
+| Hug `3.0.0a2` | `0c32d7d4982c48dc5191ff81763791e644a53921659c2183a4f7c8a428f00d7c` |
+| GuiBuilder `0.1.0a1` at `55f3a383` | `f60fe4b2f2d6b1556cf4edf49a0c7b607d51ca07d82b031ac4304df308557f69` |
+| GuiBuilder `0.1.0a1+trial.ga002676d` | `ff39be14214476467ade79717720552a139f553f25463a65610f80e3d303f419` |
+
+A separate [restart history](../docs/history.md) exercise used the same
+three wheels and the [shipping fixture](../tests/test_history_runtime.py).
+To repeat it, use a disposable project and private history directory.
+Stop the editor between package changes and use pip with `--no-index`
+and explicit wheel paths. Keep Hug unchanged throughout.
+
+1. With the earlier build, save the button label **Estimate shipping**,
+   create the fixture's **Shipping quotes** page with history enabled
+   and review undo without saving it. Record the file bytes.
+2. Upgrade the editor with `--upgrade --no-deps`. Verify unchanged project
+   bytes and the version 1 receipt. The new session rejected the old
+   review digest. Review again and undo the page creation.
+3. Install the earlier editor with `--no-deps`, review redo and restore
+   the page. Compare it byte for byte with the original.
+4. Upgrade again, forget the receipt and remove only `hug-designer`.
+   Verify that Hug can still inspect the saved button. This exercise
+   preserved the Python and TOML bytes and removed only the receipt
+   when asked to forget history.
 
 ## Continuous integration
 

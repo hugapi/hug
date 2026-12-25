@@ -20,7 +20,7 @@ ROOT = DESIGNER.parent
 sys.path[:0] = [str(ROOT / "tools"), str(DESIGNER / "tests")]
 from check_wheel import (
     clean_environment,
-    macos_platform,
+    verify_native_platform,
     verify_payload,
     verify_record,
     verify_source_paths,
@@ -108,11 +108,7 @@ def verify_editor(wheel):
             raise ValueError("Editor metadata, platform or dependencies disagree.")
         binary = archive.read(script)
         verify_source_paths(binary, ROOT)
-        if sys.platform == "darwin":
-            with tempfile.TemporaryDirectory() as tmp:
-                executable = Path(archive.extract(script, tmp))
-                if macos_platform(tag.platform, executable, executable) != tag.platform:
-                    raise ValueError("Editor architecture differs from its wheel tag.")
+        verify_native_platform(archive, tag.platform, script)
     return version
 
 

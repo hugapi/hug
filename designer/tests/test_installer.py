@@ -1,14 +1,18 @@
 """Guard clean wheel builds and backend test discovery without compiling."""
 
+import base64
+import hashlib
 import os
 import runpy
 import sys
 import tempfile
+import tomllib
 import unittest
 import zipfile
 from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
 
+from packaging.tags import Tag
 from setuptools import Distribution
 from setuptools.command.bdist_wheel import bdist_wheel
 from setuptools_rust import build_rust
@@ -16,7 +20,12 @@ from setuptools_rust import build_rust
 DESIGNER = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DESIGNER / "tests"))
 sys.path.insert(0, str(DESIGNER / "tools"))
-from check_install import runtime_suites, verify_source_paths, wheel_files
+from check_install import (
+    runtime_suites,
+    verify_editor,
+    verify_source_paths,
+    wheel_files,
+)
 from test_runtime import environment
 
 
@@ -64,6 +73,60 @@ class Installer(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(ValueError, "wheel directory"):
                         wheel_files(wheel)
+
+    def test_matching_record_does_not_excuse_a_wrong_native_architecture(self):
+        project = tomllib.loads((DESIGNER / "pyproject.toml").read_text("utf-8"))[
+            "project"
+        ]
+        version = project["version"]
+        tag = Tag("py3", "none", "win_amd64")
+        stem = f"hug_designer-{version}"
+        path = self.root / f"{stem}-{tag}.whl"
+        info = f"{stem}.dist-info"
+        script = f"{stem}.data/scripts/hug-designer.exe"
+        metadata = [
+            "Name: hug-designer",
+            f"Version: {version}",
+            f"Requires-Python: {project['requires-python']}",
+            *(f"Requires-Dist: {dep}" for dep in project["dependencies"]),
+        ]
+        # PE32+ fixture header only. This test never installs or runs it.
+        pe = bytearray(154)
+        pe[:2] = b"MZ"
+        pe[60:64] = (128).to_bytes(4, "little")
+        pe[128:132] = b"PE\0\0"
+        pe[152:154] = b"\x0b\x02"
+        for machine in (0x8664, 0xAA64):
+            pe[132:134] = machine.to_bytes(2, "little")
+            members = {
+                script: bytes(pe),
+                f"{info}/METADATA": "\n".join(metadata).encode(),
+                f"{info}/WHEEL": f"Root-Is-Purelib: false\nTag: {tag}\n".encode(),
+                f"{info}/licenses/LICENSE": (DESIGNER / "LICENSE").read_bytes(),
+            }
+            for name in ("hug_designer/__init__.py", "hug_designer/__main__.py"):
+                members[name] = (DESIGNER / name).read_bytes()
+            record = f"{info}/RECORD"
+            rows = [f"{record},,\n"]
+            with zipfile.ZipFile(path, "w") as wheel:
+                for name, data in members.items():
+                    digest = (
+                        base64.urlsafe_b64encode(hashlib.sha256(data).digest())
+                        .decode()
+                        .rstrip("=")
+                    )
+                    rows.append(f"{name},sha256={digest},{len(data)}\n")
+                    wheel.writestr(name, data)
+                wheel.writestr(record, "".join(rows))
+            with (
+                patch("check_install.sys_tags", return_value=[tag]),
+                patch("check_install.SUFFIX", ".exe"),
+            ):
+                if machine == 0x8664:
+                    self.assertEqual(str(verify_editor(path)), version)
+                else:
+                    with self.assertRaisesRegex(ValueError, "Architecture"):
+                        verify_editor(path)
 
     def test_wheel_keeps_native_platform_without_python_abi(self):
         with patch("setuptools.setup") as setup:
