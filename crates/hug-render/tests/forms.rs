@@ -362,6 +362,9 @@ fn preview_uses_saved_settings_without_an_endpoint_or_enabled_actions() {
     ]);
     let html = hug_render::preview_form(&plan, &values, &settings);
     assert!(html.contains("Preview only."));
+    assert!(!html.contains("<svg"));
+    assert!(!html.contains(" · hug</title>"));
+    assert!(html.find("</main>").unwrap() < html.find("Preview only.").unwrap());
     assert!(html.contains("No application code runs."));
     assert!(html.contains(r#"<pre id="hug-result">Example result</pre>"#));
     assert!(html.contains(r#"type="button" disabled>Get &lt;quote&gt;</button>"#));

@@ -5,19 +5,18 @@ use hug_source::{LayoutNode, PageLayout};
 use std::fmt::Write;
 
 const STYLE: &str = r#"
-.composed .sketch { display: grid; gap: 1rem; margin-top: 1.5rem; }
-.sketch h1 { margin-top: 0; }
-.outline { padding: clamp(.875rem, 3vw, 1.5rem); border: 1px solid #c6dcd4; border-radius: .875rem; }
+.composed .sketch { display: grid; gap: 1rem; }
+.outline { padding: clamp(.875rem, 3vw, 1.5rem); border: 1px solid #c6d8e9; border-radius: .875rem; }
 .outline .kind { color: var(--hug-accent); font-size: .8rem; font-weight: 700;
   letter-spacing: .09em; text-transform: uppercase; margin-bottom: .35rem; }
 .outline ul { display: grid; gap: .875rem; list-style: none; padding: 0; margin-top: 1rem; }
 .outline li { font-weight: 600; }
 .outline .inputs li::after { content: ""; display: block; margin-top: .35rem; height: 2.25rem;
-  border: 1px dashed #96b2a9; border-radius: .5rem; background: #f7faf9; }
+  border: 1px dashed #91adc9; border-radius: .5rem; background: #f6faff; }
 .outline .columns { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
-  background: #eef6f2; padding: .875rem; border-radius: .5rem; }
+  background: #eff6fd; padding: .875rem; border-radius: .5rem; }
 .outline .detail { margin-top: .75rem; font-size: .9375rem; color: var(--hug-muted); }
-.outline.unknown { border-style: dashed; background: #f7faf9; }
+.outline.unknown { border-style: dashed; background: #f6faff; }
 "#;
 
 fn property<'a>(node: &'a LayoutNode, key: &str) -> Option<&'a str> {
@@ -102,17 +101,15 @@ pub fn page(layout: &PageLayout) -> String {
     };
     let forms = include_str!("../form.css");
     let components = include_str!("../components.css");
-    let illustration = include_str!("../masthead.svg");
     format!(
         r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Preview · {} · hug</title>
+<title>Preview · {}</title>
 <style>{forms}{components}{STYLE}</style></head>
-<body class="hug composed"><main><header>{illustration}
-<p class="preview-notice"><strong>Preview only.</strong> Read-only layout. No application code runs.</p>
-</header><div class="sketch">{fallback}{body}</div></main></body></html>"#,
+<body class="hug composed"><main><div class="sketch">{fallback}{body}</div></main>
+<footer class="preview-notice"><strong>Preview only.</strong> Read-only layout. No application code runs.</footer></body></html>"#,
         Escape(&name)
     )
 }

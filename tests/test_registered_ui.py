@@ -59,7 +59,7 @@ hug.ui("/third", button="A & B")(calculate_shipping)
                     )
                     self.assertEqual(status, expected)
                     self.assertIn(">Get quote</button>", page)
-                    self.assertIn("Shipping estimate · hug</title>", page)
+                    self.assertIn("Shipping estimate</title>", page)
                 self.assertIn(">12.5</pre>", page)
                 second = request(host, path="/second")[2]
                 self.assertIn("&lt;b&gt;Second&lt;/b&gt;", second)

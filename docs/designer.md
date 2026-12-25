@@ -73,3 +73,26 @@ synthetic HTML. Neither call loads the project or writes files. Serve
 the output in an inert preview with form submission and scripts disabled.
 Validate again after any source change. Keep the editable draft separate
 from the last saved file until the developer reviews and saves it.
+
+## Inspect an authored page without running Python
+
+Use `hug_source::pages(path)` for a saved file or
+`hug_source::pages_from_text(path, text)` for an unsaved draft. Pass a
+selected layout to `hug_render::preview::page(&layout)`. The preview
+shows public labels and table columns without fetching records or
+running actions. A separate footer identifies the preview. The live
+application has no framework banner.
+
+For the [board](2.-message-board.md), follow `composer.success` from the
+table to the form named `composer`. Its read-only `clear_on_success` and
+`focus_on_success` properties both say `text`. The user keeps their email
+after posting. Multiple clear targets display in source order, separated
+by a comma and space. The inspector leaves a control opaque if a target
+is unknown or private.
+
+The spans describe UTF-8 byte ranges in that exact source revision.
+A named control has separate spans for its definition and reference.
+Treat opaque code as a boundary. Keep behavior, bindings and access
+rules read-only. For an explicitly selected layout, show the exact
+Python diff, require an explicit save and reject concurrent changes.
+Reparse after every change. Ordinary function settings belong in TOML.

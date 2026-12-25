@@ -159,14 +159,13 @@ fn message(name: &str, label: &str, error: &str, summary: bool) -> String {
 
 fn page_start(heading: &str, status: &str) -> String {
     let css = include_str!("form.css");
-    let illustration = include_str!("masthead.svg");
     let title = Escape(heading);
     format!(
         r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{status}{title} · hug</title><style>{css}</style></head>
-<body class="hug"><main><header>{illustration}<h1>{title}</h1>"#
+<title>{status}{title}</title><style>{css}</style></head>
+<body class="hug"><main><header><h1>{title}</h1>"#
     )
 }
 
@@ -245,9 +244,6 @@ fn standalone(
         Some(_) => ("", None),
     };
     let mut html = page_start(presentation.title.as_deref().unwrap_or(&heading), status);
-    if action.is_none() {
-        html.push_str(r#"<p class="preview-notice"><strong>Preview only.</strong> No application code runs. Inputs stay on this page.</p>"#);
-    }
     let description = plan
         .doc
         .trim()
@@ -285,7 +281,11 @@ fn standalone(
         )
         .unwrap();
     }
-    html.push_str("</main></body></html>");
+    html.push_str("</main>");
+    if action.is_none() {
+        html.push_str(r#"<footer class="preview-notice"><strong>Preview only.</strong> No application code runs. Inputs stay on this page.</footer>"#);
+    }
+    html.push_str("</body></html>");
     html
 }
 
