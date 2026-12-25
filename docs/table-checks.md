@@ -46,3 +46,30 @@ branches or bindings in other functions.
 A clean source check cannot verify which fields a reader actually
 returns, or who can access them. Test [the page](2.-message-board.md)
 with representative data and review access decisions separately.
+
+## Check a form after renaming an action input
+
+A working table can share a page with a broken form. Suppose `app.py`
+imports `create_post` from a neighboring `board.py`. You rename the input
+from `text` to `message_body` while keeping the stored post's `text` field.
+
+Save both files and run `hug check --strict app.py` **before submitting
+a post**. Expect a separate `HUG-FORM-001` for each leftover reference.
+Each finding points to the option in the form. Its correction names the
+original function, the sibling file and line, and the public inputs. The
+related location takes you to the import, including any local alias.
+
+If the new input should clear and regain focus, change both options.
+
+```diff
+-        clear_on_success=["text"],
+-        focus_on_success="text",
++        clear_on_success=["message_body"],
++        focus_on_success="message_body",
+```
+
+Keep `columns=["created", "text"]` if those are still the reader's public
+fields. Rerun the check and [test the repaired board](repair.md).
+If the checker reports `HUG-FORM-002`, review the
+[limits of sibling checks](troubleshooting.md#my-form-uses-a-function-from-another-file)
+before changing a field.

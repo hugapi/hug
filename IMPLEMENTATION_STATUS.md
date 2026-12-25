@@ -724,3 +724,21 @@ checks passed on the installed Linux wheel. These results cover the
 framework side of the authoring contract. Editor and human trials remain
 separate. See [the guarded projection](docs/guarded-layouts.md) and
 [the tool loan walkthrough](docs/stub-roundtrip.md).
+
+### Reopening a page (HOPEs 309, 310, 313, 318, 325)
+
+The editor team reports 63 Rust tests and 84 installed checks for
+GuiBuilder 4ecc1e91 with Hug 3e292eb2. Framework integration tests
+separately exercise [adding a form and a scoped table](docs/insert.md)
+and [repairing stale field references](docs/repair.md) after a rename.
+The stale page returned HTTP 500 and no form. Earlier sessions could
+not submit. The repaired form retained the email, reset the new input
+and preserved existing posts. The CLI now points to the sibling function
+and both invalid options without importing the application.
+
+Account-aware readers get the verified identity per request. Tests in
+tests/test_scoped_readers.py include concurrent accounts and the actual
+guide. [Control inspection](docs/guarded-layouts.md) distinguishes shared
+and scoped readers. It cannot prove query or business rule correctness.
+[Refresh hints](docs/connection-hints.md) use observed calls on one
+collection and still require a decision. No handler runs during planning.

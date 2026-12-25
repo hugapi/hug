@@ -166,6 +166,63 @@ class CheckTests(unittest.TestCase):
         self.write(page.replace("café", "title"))
         self.assertEqual(self.diagnostics("--strict"), [])
 
+    def test_imported_action_rename_points_to_both_options_and_public_signature(self):
+        (self.root / "actions.py").write_text(
+            'open("imported", "w").close()\n'
+            "def recent_posts(): pass\n"
+            "\n"
+            'def create_post(email: str, message_body: str, *, _key="never-render"): pass\n',
+            encoding="utf-8",
+        )
+        page = (
+            "import hug\n"
+            "from actions import create_post as send, recent_posts\n"
+            '@hug.page("/")\n'
+            "def home():\n"
+            "    composer = hug.form(send,\n"
+            '        clear_on_success=["text"],\n'
+            '        focus_on_success="text",\n'
+            "    )\n"
+            "    return hug.column(composer, hug.table(recent_posts, "
+            'columns=["text"], refresh_on=composer.success))\n'
+        )
+        self.write(page)
+        human = self.cli("check", "--strict", "board.py", status=1).stderr
+        issues = self.diagnostics("--strict", status=1)
+        self.assertEqual([issue["line"] for issue in issues], [6, 7])
+        for option, issue in zip(
+            ("clear_on_success", "focus_on_success"), issues, strict=True
+        ):
+            self.assertEqual(issue["code"], "HUG-FORM-001")
+            self.assertEqual(issue["related"]["line"], 2)
+            self.assertIn(option, issue["reason"])
+            self.assertIn("create_post in actions.py:4", issue["correction"])
+            self.assertIn("email, message_body", issue["correction"])
+            self.assertNotIn("_key", issue["correction"])
+            self.assertIn(issue["correction"], human)
+        self.write(page.replace('"text"', '"message_body"', 2))
+        self.assertEqual(self.diagnostics("--strict"), [])
+
+    def test_form_literal_does_not_echo_private_names_or_arbitrary_text(self):
+        for literal in [
+            "_key",
+            "address._secret",
+            "never-render",
+            "never-render\nvalue",
+        ]:
+            with self.subTest(literal=literal):
+                self.write(
+                    "def create(email: str): pass\n"
+                    f"hug.form(create, focus_on_success={literal!r})\n"
+                )
+                (finding,) = self.diagnostics(status=1)
+                self.assertEqual(finding["code"], "HUG-FORM-001")
+                self.assertIn("focus_on_success", finding["reason"])
+                self.assertNotIn(literal, finding["reason"])
+                self.assertNotIn(
+                    literal, self.cli("check", "board.py", status=1).stderr
+                )
+
     def test_unsafe_or_ambiguous_siblings_stay_unresolved(self):
         actions = self.root / "actions.py"
         page = 'from actions import send\ndef page():\n    return hug.form(send, focus_on_success="text")\n'

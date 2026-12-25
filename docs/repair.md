@@ -56,3 +56,29 @@ where focus moves and whether the email remains.
 
 Run `cargo test -p hug-author --test repair` to exercise the board,
 separate action modules, comments, Windows line endings and a second edit.
+
+## Rehearse the change on a running board
+
+With Hug installed in the active Python environment, run these commands
+from the repository root. Adjust the executable path if Cargo uses a
+different target directory.
+
+```sh
+cargo build -p hug-author --example repair_fixture
+export HUG_REPAIR_FIXTURE="$PWD/target/debug/examples/repair_fixture"
+python -m unittest discover -s tests -p test_generated_repair.py -v
+```
+
+The test generates `app.py` beside a disposable copy of the example
+board's actions and saves a post through `hug dev`. Renaming the action
+input alone leaves a broken page. In the current worker, loading that
+page returns HTTP 500 and the previous session's submission returns 403.
+Review both edits together before deploying them.
+
+After saving the reviewed proposal, the test submits the old field name
+with a **fresh session**. It checks for HTTP 400 and verifies that SQLite
+still holds exactly the original record. An invalid email leaves the new
+message in the form. A successful submission retains the email and gives
+the cleared `message_body` input the HTML `autofocus` attribute. A separate
+reader sees both messages and neither saved email address. The test checks
+the returned HTML without driving a browser.

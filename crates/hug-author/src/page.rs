@@ -170,28 +170,12 @@ fn create(
         None => vec![],
     };
     routes::check_page(route, &claims)?;
-    let mut draft = Draft {
-        guarded:actor.is_some(),
+    let mut draft = Draft::new(
         files,
-        symbols: BTreeMap::new(),
-        imports: BTreeMap::new(),
-        names: BTreeSet::from(["hug".into(), name.into()]),
-        bindings: BTreeMap::new(),
-        events: BTreeSet::new(),
-        budget: 512,
-        source_budget: 16 * 1024 * 1024,
-        review: vec![
-            format!("Entry point {path} registers {name} for GET and POST {route}."),
-
-            "Running imports Python modules. Review initialization, effects and private dependencies. Existing route permissions do not transfer.".into(),
-        ],
-    };
-    if let Some(provider) = actor {
-        draft.select(provider, Role::Provider)?;
-        draft.review.push(format!("Bind _actor through {}.{} on this route. Verify it rejects unauthorized requests with PermissionError. Review each action and reader separately for access to data.",module(&provider.path)?,provider.name));
-    } else {
-        draft.review.push("No access provider is attached. Anyone reaching this page can use its controls. Review permissions before running.".into());
-    }
+        name,
+        actor,
+        format!("Entry point {path} registers {name} for GET and POST {route}."),
+    )?;
     let body = draft.component(root, 1)?;
     for event in &draft.events {
         if !draft.bindings.contains_key(event) {
@@ -202,26 +186,10 @@ fn create(
     crate::origin::check(files, entry, &draft.imports)?;
     let text = entry::prepare(
         current.map_or("import hug\n", String::as_str),
-        name,
-        draft.imports,
+        Some(name),
+        std::mem::take(&mut draft.imports),
     )?;
-    let mut page = String::new();
-    // A second placement requires explicit keys on *both* forms. Wait until
-    // the whole tree is known so a single form keeps its default identity.
-    let mut counts = BTreeMap::new();
-    for (target, _) in draft.bindings.values() {
-        *counts.entry(target.name.clone()).or_insert(0) += 1;
-    }
-    for (binding, (target, mut args)) in draft.bindings {
-        if counts[&target.name] > 1 {
-            args.insert(1, format!("key={}", quoted(&binding)));
-            draft.review.push(format!(
-                "Form {binding} submits the shared action {} with its own feedback and success event.",
-                target.name
-            ));
-        }
-        page.push_str(&format!("    {binding} = {}\n", call("form", args, "    ")));
-    }
+    let mut page = draft.definitions();
     page.push_str(&format!("    return {body}\n"));
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
     if newline == "\r\n" {
@@ -313,7 +281,60 @@ fn names(values: &[String]) -> String {
     )
 }
 
-impl Draft<'_> {
+mod insert;
+pub use insert::insert_component;
+
+impl<'a> Draft<'a> {
+    fn new(
+        files: &'a Workspace,
+        name: &str,
+        actor: Option<&Target>,
+        summary: String,
+    ) -> Result<Self, String> {
+        let mut draft = Draft {
+            guarded: actor.is_some(),
+            files,
+            symbols: BTreeMap::new(),
+            imports: BTreeMap::new(),
+            names: BTreeSet::from(["hug".into(), name.into()]),
+            bindings: BTreeMap::new(),
+            events: BTreeSet::new(),
+            budget: 512,
+            source_budget: 16 * 1024 * 1024,
+            review: vec![
+                summary,
+                "Running imports Python modules. Review initialization, effects and private dependencies. Existing route permissions do not transfer.".into(),
+            ],
+        };
+        if let Some(provider) = actor {
+            draft.select(provider, Role::Provider)?;
+            draft.review.push(format!("Bind _actor through {}.{} on this route. Verify it rejects unauthorized requests with PermissionError. Review each action and reader separately for access to data.",module(&provider.path)?,provider.name));
+        } else {
+            draft.review.push("No access provider is attached. Anyone reaching this page can use its controls. Review permissions before running.".into());
+        }
+        Ok(draft)
+    }
+    fn definitions(&mut self) -> String {
+        let mut page = String::new();
+        // A second placement requires explicit keys on *both* forms. Wait until
+        // the whole tree is known so a single form keeps its default identity.
+        let mut counts = BTreeMap::new();
+        for (target, _) in self.bindings.values() {
+            *counts.entry(target.name.clone()).or_insert(0) += 1;
+        }
+        for (binding, (target, mut args)) in std::mem::take(&mut self.bindings) {
+            if counts[&target.name] > 1 {
+                args.insert(1, format!("key={}", quoted(&binding)));
+                self.review.push(format!(
+                    "Form {binding} submits the shared action {} with its own feedback and success event.",
+                    target.name
+                ));
+            }
+            page.push_str(&format!("    {binding} = {}\n", call("form", args, "    ")));
+        }
+        page
+    }
+
     fn select(&mut self, target: &Target, role: Role) -> Result<(), String> {
         let origin = module(&target.path)?;
         let name = &target.name;

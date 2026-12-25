@@ -21,7 +21,11 @@ impl<'a> Visitor<'a> for Uses<'_> {
     }
 }
 
-pub(super) fn prepare(source: &str, name: &str, mut imports: Imports) -> Result<String, String> {
+pub(super) fn prepare(
+    source: &str,
+    name: Option<&str>,
+    mut imports: Imports,
+) -> Result<String, String> {
     if source.len() > 16 * 1024 * 1024 {
         return Err("Select a smaller entry module.".into());
     }
@@ -79,7 +83,7 @@ pub(super) fn prepare(source: &str, name: &str, mut imports: Imports) -> Result<
         .values()
         .flatten()
         .map(String::as_str)
-        .chain([name])
+        .chain(name)
         .collect::<BTreeSet<_>>();
     let mut uses = Uses {
         pending: &pending,
@@ -117,7 +121,7 @@ pub(super) fn prepare(source: &str, name: &str, mut imports: Imports) -> Result<
         }
     }
     output.insert_str(offset, &extra);
-    if !output.ends_with('\n') {
+    if name.is_some() && !output.ends_with('\n') {
         output.push_str(newline);
     }
     Ok(output)

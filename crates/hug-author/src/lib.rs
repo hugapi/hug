@@ -57,8 +57,8 @@ mod entry;
 mod origin;
 mod page;
 pub use page::{
-    attach_page, attach_with_actor, plan, plan_with_actor, Component, Intent, Proposal, Target,
-    Workspace,
+    attach_page, attach_with_actor, insert_component, plan, plan_with_actor, Component, Intent,
+    Proposal, Target, Workspace,
 };
 mod change_route;
 mod target;
@@ -79,3 +79,6 @@ pub use propose::{propose, Batch};
 
 mod repair;
 pub use repair::repair_field;
+
+mod hints;
+pub use hints::{connection_hints, ConnectionHint};
