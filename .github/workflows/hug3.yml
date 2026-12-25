@@ -98,6 +98,14 @@ jobs:
           python -IB -c "import jinja2, packaging; from PIL import Image"
       - run: python -m pip install --no-index --only-binary=":all:" --find-links dist --pre hug
       - run: python -I -m unittest discover -s tests -v
+      - name: Exercise Qt Widgets without a browser or window server
+        if: matrix.python == '3.12'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -m pip install --only-binary=:all: --find-links dist "hug[native]==3.0.0a2"
+          python -IB -c "from PySide6 import QtTest, QtWidgets"
+          python -IB -m unittest discover -s tests -p "test_desktop*.py" -v
       - name: Type check SDK consumers against the installed wheel
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
         run: |
