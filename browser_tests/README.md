@@ -127,3 +127,9 @@ additional offline flag for those in-memory cases. The file-based docs
 test still runs offline. It observes horizontal scrolling directly because
 Playwright's property matcher stalled with scripts disabled. Blog keyboard
 checks wait for the About navigation before sending Tab.
+
+For [200% browser tab zoom](../research/browser-zoom.md), run
+`HUG_BROWSER_ZOOM=1 python -IB -m unittest discover -s browser_tests -p test_browser_zoom.py -v`
+with full Playwright Chromium. This opt-in test opens a fresh profile with
+a temporary extension and checks the browser's actual zoom level. The
+headless shell used for the ordinary checks cannot load the extension.
