@@ -220,4 +220,81 @@ mod tests {
             assert_eq!(adapter.arguments(path, 23), ["+23", "--", raw]);
         }
     }
+
+    #[test]
+    fn native_launcher_receives_literal_arguments_and_reports_early_failure() {
+        use std::{fs, time::Instant};
+
+        // Compile this test-only executable with the existing Cargo toolchain.
+        // This also exercises CreateProcess on Windows without a shell or
+        // requiring a compiler in any installed-wheel check.
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let program = root.join(format!("record editor{}", env::consts::EXE_SUFFIX));
+        let fixture = root.join("recorder.rs");
+        fs::write(
+            &fixture,
+            r#"
+fn main() {
+    use std::{env, fs};
+    let program = env::current_exe().unwrap();
+    let dir = program.parent().unwrap();
+    assert_eq!(env::current_dir().unwrap().canonicalize().unwrap(), dir.canonicalize().unwrap());
+    if dir.join("reject").exists() {
+        eprintln!("private-launcher-message");
+        std::process::exit(23);
+    }
+    let args = env::args().skip(1).collect::<Vec<_>>().join("\n");
+    fs::write(dir.join("writing"), args).unwrap();
+    fs::rename(dir.join("writing"), dir.join("recorded")).unwrap();
+}
+"#,
+        )
+        .unwrap();
+        let compiler = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+        assert!(Command::new(compiler)
+            .arg(&fixture)
+            .arg("-o")
+            .arg(&program)
+            .status()
+            .unwrap()
+            .success());
+
+        let program = program.canonicalize().unwrap();
+        let file = root.join("rates $price & tax; é.py");
+        fs::write(&file, b"").unwrap();
+        let source = file.canonicalize().unwrap();
+        let output = root.join("recorded");
+        for adapter in [
+            Adapter::Code,
+            Adapter::Sublime,
+            Adapter::JetBrains,
+            Adapter::Emacs,
+            Adapter::Vim,
+            Adapter::Neovim,
+        ] {
+            let editor = Editor {
+                program: program.clone(),
+                adapter,
+            };
+            editor.launch(&source, 42).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !output.exists() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert_eq!(
+                fs::read_to_string(&output).unwrap(),
+                adapter.arguments(&source, 42).join("\n")
+            );
+            fs::remove_file(&output).unwrap();
+        }
+
+        fs::write(root.join("reject"), b"").unwrap();
+        let editor = Editor {
+            program,
+            adapter: Adapter::Vim,
+        };
+        assert_eq!(editor.launch(&source, 42).unwrap_err(), EXIT);
+        assert!(!output.exists());
+    }
 }

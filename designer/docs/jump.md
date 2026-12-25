@@ -72,6 +72,11 @@ and use a disposable recorder on POSIX systems. They check all six argument
 lists, spaces and shell punctuation in names, rejected editor paths, stale
 source, launch failures and the absence of application imports.
 The recorder requires a Python path suitable for an executable shebang.
+On Windows the installed tests check refusal of batch files and errors
+from an invalid executable. Run `cargo test --locked jump::tests` from
+`designer/` to compile a temporary native recorder with the Rust toolchain
+and check literal arguments and early failure on the host OS. The
+installed tests need no compiler.
 
 ## Rehearse a round trip through Vim
 
@@ -93,6 +98,7 @@ GuiBuilder must reload a clean form, refuse an outdated jump, preserve a
 draft for reviewed reapplication and ask before remapping a saved label.
 A broken launcher must leave the location available.
 
-On Linux, Vim 9.2 passed all four cases in Chromium, Firefox and WebKit
-with the development wheel. This checks the real editor in silent Ex mode.
+On Linux, Vim 9.2 and Neovim 0.13.0 each passed all four cases in Chromium,
+Firefox and WebKit with the development wheel. Vim used silent Ex mode.
+Neovim ran headlessly from verified Fedora packages in a temporary directory.
 Graphical launches and native desktop integration need separate checks.
