@@ -15,6 +15,22 @@ from test_runtime import FIXTURE, HUG, request, server
 
 GENERATOR = os.environ.get("HUG_AUTHOR_FIXTURE")
 
+GUARDED = '''"""Café board. Only members can post."""
+import hug
+from board import create_post, recent_posts  # share the reader
+
+
+def member(request):
+    if request.authorization != "test member":
+        raise PermissionError
+    return "member"
+
+
+@hug.page("/", provide={"_actor": member})
+def compose(*, _actor):
+    # A moved archive must leave this policy alone.
+    return hug.column(hug.form(create_post), hug.table(recent_posts, columns=["text"]))'''
+
 
 @unittest.skipUnless(
     GENERATOR, "Set HUG_AUTHOR_FIXTURE to the author_fixture executable"
@@ -23,7 +39,7 @@ class GeneratedAppTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
-    def generate(self, mode, source=""):
+    def propose(self, mode, source):
         def snapshot():
             return {
                 path: path.read_bytes() if path.is_file() else None
@@ -43,8 +59,12 @@ class GeneratedAppTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(snapshot(), before, "Generating changed the project")
         files = json.loads(result.stdout)
-        expected = {"app.py"} if mode == "board" else {"app.py", "shipping.py"}
+        expected = {"app.py", "shipping.py"} if mode == "shipping" else {"app.py"}
         self.assertEqual(set(files), expected)
+        return files
+
+    def generate(self, mode, source=""):
+        files = self.propose(mode, source)
         for name, text in files.items():
             with (self.root / name).open("x", encoding="utf-8") as output:
                 output.write(text)
@@ -63,8 +83,8 @@ class GeneratedAppTests(unittest.TestCase):
         self.assertEqual([(b["kind"], b["name"]) for b in bindings], [("page", "/")])
         return self.enterContext(server(self.root, "app.py", dev=True))
 
-    def form(self, host):
-        status, cookie, page = request(host)
+    def form(self, host, **headers):
+        status, cookie, page = request(host, **headers)
         self.assertEqual(status, 200, page)
         fields = dict(
             re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', page)
@@ -72,6 +92,44 @@ class GeneratedAppTests(unittest.TestCase):
         self.assertIn("_hug_csrf", fields)
         self.assertIn("_hug_form", fields)
         return cookie.split(";")[0], fields, page
+
+    def test_attach_archive_then_move_it_without_changing_guarded_page(self):
+        app = self.root / "app.py"
+        board = self.root / "board.py"
+        board.write_bytes((FIXTURE.parents[1] / "board/board.py").read_bytes())
+        source = GUARDED.replace("\n", "\r\n")
+        app.write_bytes(source.encode())
+        files = {"app.py": source, "board.py": board.read_text(encoding="utf-8")}
+        attached = self.propose("attach", json.dumps(files))["app.py"]
+        self.assertTrue(attached.startswith(source + "\r\n"))
+        self.assertNotIn("\n", attached.replace("\r\n", ""))
+        self.assertEqual(attached.count("from board import"), 1)
+        app.write_bytes(attached.encode())
+        member = {"Authorization": "test member"}
+        with server(self.root, "app.py", dev=True) as host:
+            self.assertEqual(request(host)[0], 403)
+            cookie, form, _ = self.form(host, **member)
+            form.update(email="ada@example.org", text="Published message")
+            self.assertEqual(request(host, form, Cookie=cookie)[0], 403)
+            self.assertEqual(request(host, form, Cookie=cookie, **member)[0], 303)
+            status, _, page = request(host, path="/archive")
+            self.assertEqual(status, 200)
+            self.assertIn("Published message", page)
+            self.assertNotIn("ada@example.org", page)
+            self.assertNotIn("<form", page)
+
+        files["app.py"] = attached
+        moved = self.propose("move", json.dumps(files))["app.py"]
+        self.assertEqual(moved, attached.replace('"/archive"', '"/history"'))
+        app.write_bytes(moved.encode())
+        with server(self.root, "app.py", dev=True) as host:
+            self.assertEqual(request(host, path="/archive")[0], 404)
+            status, _, page = request(host, path="/history")
+            self.assertEqual(status, 200)
+            self.assertIn("Published message", page)
+            self.assertNotIn("ada@example.org", page)
+            self.assertEqual(request(host)[0], 403)
+            self.form(host, **member)
 
     def test_board_imports_at_runtime_and_clears_only_a_successful_message(self):
         source = (FIXTURE.parents[1] / "board/board.py").read_text(encoding="utf-8")

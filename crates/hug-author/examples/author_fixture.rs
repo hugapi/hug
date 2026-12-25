@@ -1,6 +1,6 @@
 //! Propose the files used by tests/test_generated_app.py. The caller owns saving.
 use hug_author::stubs::{generate_typed, Field, Kind};
-use hug_author::{plan, Component, Intent, Target, Workspace};
+use hug_author::{attach_page, change_route, plan, Component, Intent, Target, Workspace};
 use std::io;
 
 fn board() -> Result<(Workspace, Component), String> {
@@ -72,11 +72,41 @@ fn shipping() -> Result<(Workspace, Component), String> {
     ))
 }
 
-fn main() -> Result<(), String> {
+fn propose() -> Result<Workspace, String> {
     let (mut workspace, root) = match std::env::args().nth(1).as_deref() {
+        Some(mode @ ("attach" | "move")) => {
+            let files: Workspace =
+                serde_json::from_reader(io::stdin()).map_err(|e| e.to_string())?;
+            let proposal = if mode == "move" {
+                change_route(&files, "app.py", "archive", "/history")
+            } else {
+                let archive = Intent::CreatePage {
+                    path: "app.py".into(),
+                    name: "archive".into(),
+                    route: "/archive".into(),
+                    root: Component::Table {
+                        target: Target {
+                            path: "board.py".into(),
+                            name: "recent_posts".into(),
+                        },
+                        columns: vec!["created".into(), "text".into()],
+                        page_size: 10,
+                        refresh_on: None,
+                        refresh_every: None,
+                    },
+                };
+                attach_page(&files, &archive)
+            };
+            return proposal
+                .map(|p| p.files)
+                .map_err(|errors| errors.join("\n"));
+        }
         Some("board") => board()?,
         Some("shipping") => shipping()?,
-        _ => return Err("Select board (board.py on stdin) or shipping.".into()),
+        _ => return Err(
+            "Select board (board.py on stdin), shipping, attach or move (workspace JSON on stdin)."
+                .into(),
+        ),
     };
     let page = Intent::CreatePage {
         path: "app.py".into(),
@@ -90,5 +120,9 @@ fn main() -> Result<(), String> {
     if let Some(draft) = workspace.remove("shipping.py") {
         files.insert("shipping.py".into(), draft);
     }
-    serde_json::to_writer(io::stdout(), &files).map_err(|e| e.to_string())
+    Ok(files)
+}
+
+fn main() -> Result<(), String> {
+    serde_json::to_writer(io::stdout(), &propose()?).map_err(|e| e.to_string())
 }
