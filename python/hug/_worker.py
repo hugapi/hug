@@ -24,7 +24,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.1"
-_PROTOCOL = "5"
+_PROTOCOL = "6"
 
 
 def _handshake(tag):
@@ -314,6 +314,7 @@ def main():
                             "template" if binding.template else binding.kind,
                             binding.name,
                             plan,
+                            binding.timeout_ms,
                         )
                         for binding, plan in plans
                     ],
@@ -417,6 +418,8 @@ def _inspect(selected):
                 if type(default) in (int, float, bool) and not _sensitive(name):
                     state = f"default {default}"
                 print(f"  {name}   {label}   {state}")
+        if entry.timeout_ms is not None:
+            print(f"  Callback deadline: {entry.timeout_ms} ms. No automatic retries.")
         if entry.provide:
             print(f"  Request providers: {len(entry.provide)} (private)")
         if entry.include is not None:

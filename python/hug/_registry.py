@@ -31,6 +31,7 @@ class Registration:
     template: str | None = None
     module_file: str | None = None
     provide: Mapping[str, Callable] = field(default_factory=dict, repr=False)
+    timeout_ms: int | None = None
 
 
 def bindings(module: ModuleType) -> tuple[Registration, ...]:
@@ -51,8 +52,20 @@ def _selection(include):
 
 
 def _register(
-    kind, name, *, defaults=None, output=None, include=None, template=None, provide=None
+    kind,
+    name,
+    *,
+    defaults=None,
+    output=None,
+    include=None,
+    template=None,
+    provide=None,
+    timeout_ms=None,
 ):
+    if timeout_ms is not None and (
+        type(timeout_ms) is not int or not 1 <= timeout_ms <= 2_147_483_647
+    ):
+        raise ValueError("Use an integer from 1 to 2147483647 or None for timeout_ms.")
     providers = dict(provide or {})
     if any(
         not isinstance(key, str) or not key.startswith("_") or not callable(fn)
@@ -106,6 +119,7 @@ def _register(
                 template,
                 caller.f_globals.get("__file__"),
                 MappingProxyType(providers),
+                timeout_ms=timeout_ms,
             )
         )
         return function
@@ -127,9 +141,12 @@ def get(
     include: _Include | None = None,
     *,
     provide: Mapping[str, Callable] | None = None,
+    timeout_ms: int | None = None,
 ) -> Callable[[_F], _F]:
-    """Register a GET path, optionally narrowing the public result fields."""
-    return _register("get", path, include=include, provide=provide)
+    """Register a GET path with optional public field selection and timeout in milliseconds."""
+    return _register(
+        "get", path, include=include, provide=provide, timeout_ms=timeout_ms
+    )
 
 
 def stream(
@@ -147,9 +164,12 @@ def post(
     include: _Include | None = None,
     *,
     provide: Mapping[str, Callable] | None = None,
+    timeout_ms: int | None = None,
 ) -> Callable[[_F], _F]:
-    """Register a POST path, optionally narrowing the public result fields."""
-    return _register("post", path, include=include, provide=provide)
+    """Register a POST path with optional public field selection and timeout in milliseconds."""
+    return _register(
+        "post", path, include=include, provide=provide, timeout_ms=timeout_ms
+    )
 
 
 def ui(path: str) -> Callable[[_F], _F]:

@@ -34,6 +34,7 @@ struct Binding {
     output: Option<Vec<String>>,
     output_kind: Option<String>,
     providers: u64,
+    timeout_ms: Option<i32>,
 }
 
 fn public_path(path: &str) -> bool {
@@ -204,6 +205,12 @@ impl Binding {
         if !target || self.line == 0 || !safe_label(&self.function) {
             return false;
         }
+        if self
+            .timeout_ms
+            .is_some_and(|ms| ms <= 0 || !matches!(self.kind.as_str(), "get" | "post"))
+        {
+            return false;
+        }
         let mut names = BTreeSet::new();
         for field in &self.inputs {
             if !public_path(&field.name)
@@ -230,6 +237,17 @@ impl Binding {
         if let Some(old) = old {
             if self.function != old.function {
                 report.add("function", None, "registered function name changed", true);
+            }
+            if self.timeout_ms != old.timeout_ms {
+                let label = |ms: Option<i32>| {
+                    ms.map_or_else(|| "no deadline".into(), |value| format!("{value} ms"))
+                };
+                let message = format!(
+                    "request timeout changed from {} to {}",
+                    label(old.timeout_ms),
+                    label(self.timeout_ms)
+                );
+                report.add("timeout_ms", None, &message, true);
             }
             if self.providers < old.providers {
                 report.add(

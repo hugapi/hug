@@ -29,7 +29,7 @@ def execute(
     presentation: str | None,
 ) -> int: ...
 def dev(
-    routes: list[tuple[str, str, _Handler]],
+    routes: list[tuple[str, str, _Handler, int | None]],
     assets: list[tuple[str, str]],
     profile: bool,
 ) -> None: ...

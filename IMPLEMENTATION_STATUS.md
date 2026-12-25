@@ -482,3 +482,16 @@ All gates are open. No deferrals have been approved.
   spacing in two study sheets, fixed in 0bde1bac. macOS runner queueing
   has delayed reload verification. Group checks by platform to let macOS
   finish independently under [job concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
+
+### Callback budgets and dependency review
+
+- M6/9/323. Registered JSON routes support an explicit timeout_ms.
+  docs/deadlines.md, tests/test_deadlines.py and tests/test_deadline_diff.py
+  cover per-method scope, validation, 504, cancellation during cleanup,
+  admission held until a timed-out synchronous write commits once, and
+  review of every budget change. No automatic retry. Upload, streaming,
+  whole-request timeouts and production transport policy remain separate.
+- M7/321. packaging/dependencies.md records two RustSec advisories in the
+  original PyO3 pin. The updated lock with PyO3 0.29.3 passed cargo audit
+  with warnings denied. Rebuild wheels when changing native dependencies.
+  Python extras and browser advisory reviews are still needed.

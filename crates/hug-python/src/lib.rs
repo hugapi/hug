@@ -70,6 +70,7 @@ fn projected(value: &Bound<'_, PyAny>) -> PyResult<Value> {
 }
 
 struct App {
+    timeout: Option<std::time::Duration>,
     presentation: hug_render::Presentation,
     plan: Plan,
     function: Py<PyAny>,
@@ -172,6 +173,7 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
         )
         .collect::<PyResult<_>>()?;
     Ok(App {
+        timeout: None,
         presentation: Default::default(),
         plan: Plan { name, doc, fields },
         function,
@@ -184,17 +186,23 @@ fn prepare_dev(port: u16) -> PyResult<()> {
     Ok(web::prepare_dev(port)?)
 }
 
+type Route = (String, String, Handler, Option<u32>);
+
 #[pyfunction]
 fn dev(
     py: Python<'_>,
-    routes: Vec<(String, String, Handler)>,
+    routes: Vec<Route>,
     assets: Vec<(String, std::path::PathBuf)>,
     profile: bool,
 ) -> PyResult<()> {
     let started = profile.then(std::time::Instant::now);
     let routes = routes
         .into_iter()
-        .map(|(kind, path, handler)| Ok((kind, path, compile(py, handler)?)))
+        .map(|(kind, path, handler, timeout_ms)| {
+            let mut app = compile(py, handler)?;
+            app.timeout = timeout_ms.map(|ms| std::time::Duration::from_millis(ms.into()));
+            Ok((kind, path, app))
+        })
         .collect::<PyResult<Vec<_>>>()?;
     if let Some(start) = started {
         eprintln!(
@@ -313,7 +321,7 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "5")?;
+    module.add("PROTOCOL", "6")?;
     #[cfg(unix)]
     module.add_function(wrap_pyfunction!(prepare_dev, module)?)?;
     module.add("PlanError", module.py().get_type::<PlanError>())?;

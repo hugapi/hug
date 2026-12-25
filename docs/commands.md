@@ -156,7 +156,7 @@ The function name supplies the path, with underscores replaced by hyphens.
 ## hug dev
 
 `hug dev FILE.py` runs the routes you register and watches that file for
-changes. See [private request resources](providers.md) and [streaming JSON](streams.md)
+changes. See [callback deadlines](deadlines.md), [private request resources](providers.md) and [streaming JSON](streams.md)
 for registered applications. Save this separate example in `timer.py`.
 
 ```python

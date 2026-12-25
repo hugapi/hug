@@ -337,19 +337,35 @@ async fn invoke(
 ) -> Result<serde_json::Value, StatusCode> {
     let permit = site.admit(method)?;
     let worker = site.clone();
-    cancel::blocking(site.shutdown.clone(), move || {
+    let deadline = site.app.timeout.map(|budget| Instant::now() + budget);
+    let callback = cancel::blocking(site.shutdown.clone(), move || {
         let _permit = permit;
         worker.measure(method, "callback", || {
             Python::attach(|py| {
+                // A busy interpreter may outlive the budget before this task
+                // gets the GIL. Do not start expired work after a timeout.
+                if deadline.is_some_and(|end| Instant::now() >= end) {
+                    return Err(StatusCode::GATEWAY_TIMEOUT);
+                }
                 worker
                     .app
                     .call(py, args, auth.as_deref())
                     .map_err(|e| application_error(py, e))
             })
         })
-    })
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    });
+    let result = if let Some(end) = deadline {
+        let result = tokio::time::timeout_at(end.into(), callback)
+            .await
+            .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?;
+        if Instant::now() >= end {
+            return Err(StatusCode::GATEWAY_TIMEOUT);
+        }
+        result
+    } else {
+        callback.await
+    };
+    result.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
 }
 
 pub fn serve(app: App, api: bool, open: bool) -> io::Result<()> {
@@ -540,6 +556,12 @@ async fn json_response(
             let result =
                 match invoke(&site, args, auth, method).await {
                     Ok(value) => value,
+                    Err(StatusCode::GATEWAY_TIMEOUT) => return Ok((
+                        StatusCode::GATEWAY_TIMEOUT,
+                        axum::Json(serde_json::json!({
+                            "error":"Callback deadline expired. The outcome is unknown. Verify changes before retrying."
+                        })),
+                    ).into_response()),
                     Err(StatusCode::SERVICE_UNAVAILABLE) => return Ok((
                         StatusCode::SERVICE_UNAVAILABLE,
                         axum::Json(

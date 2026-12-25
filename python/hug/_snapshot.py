@@ -84,7 +84,7 @@ def _describe(fn, entry, handler, sensitive):
     kind, paths = (
         (None, None) if entry.kind == "page" else _shape(annotation, entry.include)
     )
-    return {
+    binding = {
         "kind": entry.kind,
         "name": entry.name,
         "function": fn.__name__,
@@ -94,6 +94,9 @@ def _describe(fn, entry, handler, sensitive):
         "output": paths,
         "providers": len(entry.provide),
     }
+    if entry.timeout_ms is not None:
+        binding["timeout_ms"] = entry.timeout_ms
+    return binding
 
 
 @planning()

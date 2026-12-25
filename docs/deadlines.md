@@ -1,0 +1,45 @@
+# Limit how long a JSON request waits
+
+Use `timeout_ms` on a registered `@hug.get` or `@hug.post` to give
+one callback a time budget. In this local example the caller can ask
+for an immediate result or simulate a slow dependency.
+
+```python
+import asyncio
+import hug
+
+
+@hug.get("/quote", timeout_ms=500)
+async def quote(weight: float, slow: bool = False):
+    if slow:
+        await asyncio.sleep(5)
+    return weight * 1.25
+```
+
+Save as `app.py` and run `hug dev app.py`. Visit `/quote?weight=10` for
+12.5. Add `&slow=true` for HTTP 504. Direct Python calls have no Hug
+deadline. `hug inspect --runtime app.py` shows the configured milliseconds.
+A [runtime comparison](runtime-diff.md) flags adding, removing or changing
+a deadline for review.
+
+## What a timeout means
+
+- Supply a whole number of milliseconds from 1 through 2,147,483,647.
+  Omitting the option or using `None` leaves callback time unlimited.
+- The clock begins on admission after upload, parsing and input validation.
+  It includes interpreter access, providers, the function, public projection
+  and cleanup. It excludes HTTP serialization and network delivery. Leave
+  enough time for cleanup and set separate timeouts on underlying I/O.
+- A full worker refuses new calls immediately with 503. An admitted call
+  that runs out of time returns 504. Hug signals cancellation, and the
+  worker slot stays occupied until that call actually exits. Async code
+  may observe cancellation at an await. Synchronous code can keep running.
+  A callback waiting for initial interpreter access checks expiry before
+  starting. The budget gives no guarantee of interrupting Python.
+- **A write can commit after the caller sees a timeout.** Check the
+  recorded outcome before attempting another write. If repeated requests
+  must be safe, define an application operation ID and enforce uniqueness
+  in durable storage. Hug never retries a request on its own.
+
+These deadlines currently apply to registered JSON handlers. A stream,
+page or temporary function endpoint has its own lifecycle.
