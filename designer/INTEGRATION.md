@@ -1,6 +1,6 @@
 # hug designer and hug
 
-[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/3171644bbc6ca99abde1b18ca1b89f3887270e49/all) · [Evidence](IMPLEMENTATION_STATUS.md)
+[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/7c64c5257dd0f3733f42559e3e50207e262f5f7d/all) · [Evidence](IMPLEMENTATION_STATUS.md)
 
 ## Agreed on 25 December 2026
 
@@ -207,3 +207,12 @@ concrete page address before preparing a local run. The shared planner
 reserves all matching paths, even when an example segment would fail
 conversion to the annotated Python type. See the [installed route
 checks](tests/test_manage_runtime.py) for move, duplicate and attach.
+
+## Private resource bindings
+
+Protocol 20 at `5efa9dfe` supports resource-specific Python partials.
+The editor treats a form or reader using such a callable as opaque. It
+does not evaluate arguments, show bound identifiers or replace them with
+visitor inputs. A concrete path or resource binding confers no access.
+See the [page projection regression](tests/test_layout_runtime.py) and
+the [worker checks](../tests/test_resource_partial.py).

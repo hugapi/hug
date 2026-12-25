@@ -446,3 +446,15 @@ retry and undo. These were automated runs.
 
 - hug wheel SHA-256 `ef14ea6f1b58ffbf4db4944a9ac1740be115bc41fa503e2454482e770c974b64`
 - hug designer wheel SHA-256 `860d9eafe06128b9e72580b8731b9c77407607ad8a0bd5430e6f8f8c8d620ed8`
+
+## Bound resources and selection feedback
+
+At hug `5efa9dfe`, both CPython 3.12.16 and 3.15.2 passed 143 installed
+checks on Linux. The full installed suite passed 248 checks on Python 3.12. The paired editor includes the [canvas links](docs/checks.md)
+and [recovery guide](docs/transaction.md). Static tests confirm that
+private keyword values supplied by Python partials stay out of the
+page projection and rejected review. Native tests passed 125 checks.
+The local wheel digests follow.
+
+- hug `ba1efd76966a074c1a62084220049939435d2425fd771924e1471242bd364179`
+- hug designer `89c61eb0e78b9357dd7ba50142337d3977c4bfa54d647c67756094540502ceaa`

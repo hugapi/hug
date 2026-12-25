@@ -223,6 +223,52 @@ class LayoutRuntime(unittest.TestCase):
         self.assertEqual(self.settings.read_bytes(), manual)
         self.assertCountEqual(self.root.iterdir(), [self.source, self.settings])
 
+    def test_bound_resources_stay_opaque_in_form_and_table(self):
+        source = b"""from functools import partial
+from pathlib import Path
+
+import hug
+
+Path("imported").touch()
+
+def rename(title: str, *, _book_id):
+    raise AssertionError("no writes")
+
+def chapters(*, _book_id):
+    raise AssertionError("no reads")
+
+@hug.page("/desk")
+def home():
+    return hug.column(
+        hug.heading("Desk"),
+        hug.form(partial(rename, _book_id="resource-canary")),
+        hug.table(partial(chapters, _book_id="resource-canary"), columns=["chapter"]),
+    )
+"""
+        self.source.write_bytes(source)
+        with self.designer() as url:
+            opened = api(url, "open", target=0)
+            self.assertTrue(opened["readonly"])
+            self.assertNotIn("resource-canary", json.dumps(opened))
+            self.assertNotIn("_book_id", json.dumps(opened))
+            children = opened["page"]["root"]["children"]
+            self.assertEqual(
+                [c["kind"] for c in children], ["heading", "opaque", "opaque"]
+            )
+            for index in (1, 2):
+                error = api(
+                    url,
+                    "layout",
+                    mode="review",
+                    status=409,
+                    target=0,
+                    revision=opened["revision"],
+                    edits=[{"op": "button", "path": [index], "value": "Save"}],
+                )
+                self.assertNotIn("resource-canary", error)
+        self.assertEqual(self.source.read_bytes(), source)
+        self.assertEqual(list(self.root.iterdir()), [self.source])
+
     def test_conditional_page_is_opaque_and_cannot_use_form_save(self):
         guarded = b"""import hug
 
