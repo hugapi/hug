@@ -1,0 +1,168 @@
+# Offline usability trial · facilitator copy
+
+This is a protocol for HOPEs 300, 301 and 316. No participants or results
+are represented. Give out the [quickstart](quickstart.md) and only the
+current [card](cards.md). Keep these notes, examples, scoring key and
+future requests out of the participant's directory.
+
+## Before the session
+
+- Plan five Python developers who have never used Hug as the primary
+  cohort. Record experienced Hug users, Python beginners and AI-assisted
+  sessions separately. Never replace a timeout with a fresh participant.
+- Explain the tasks, data retained and right to stop or withdraw. Get
+  agreement before starting. Use random study IDs, fictional data and
+  disposable local environments. Keep scheduling contacts separate.
+- Prepare an empty project folder, activated blank CPython venv, browser
+  with two independent profiles, JSON client, editor with local completion
+  and a directory containing one compatible local Hug 3 wheel. Test this
+  setup in a throwaway venv first. No checkout, prefilled history,
+  cloud completion, internet search, chat assistants or live accounts.
+  Keep loopback available. Let people use their usual accessibility tools.
+- Pin the wheel digest, platform, interpreter, browser, quickstart revision
+  and editor setup in the run log. Give the install command on the sheet
+  with the actual path. Time setup and install separately. Use a fresh
+  project if the participant tried the clock example.
+- Read aloud “We are testing the tools. You can stop at any point.
+  Please show me each result when ready. I won't suggest solutions.”
+  Clarify task wording only. Log the first obstacle before giving help.
+  If a timebox expires, record incomplete and offer a separate assisted
+  continuation. A supplied solution never becomes an unaided success.
+
+## First session · up to 20 minutes after installation
+
+Assign first → second interfaces in order across the five participants.
+Use form → CLI, CLI → form, JSON → form, form → JSON, CLI → form.
+Measure from each card reveal to a demonstrated correct result. Include
+reading, typing, restarts and corrections. Keep each clock independent.
+
+| Card | Timebox | Observe and mark each check separately |
+| --- | --- | --- |
+| A | 5 min | 10 gives 12.5 then 45. Record first correct value time separately. Function is importable without Hug. Compare project contents before and after launching. |
+| B | 5 min | Standard remains 12.5 domestic. Choices are discoverable. Unsupported speed gives a useful correction and no result. International express gives 53 after recovery. |
+| C | 10 min | Both assigned interfaces agree on express and defaults, one calculation, local home link opens a working form. Include the form when testing a JSON start. |
+
+For A and B, report both the first-result count and the stricter full-card
+counts. The proposed learnability threshold is **at least four of the same
+five** reaching a first correct result in five minutes and completing B
+unaided within the next five. Start B immediately when A ends, with no
+banked time. Report C separately. Flag a computed quote for a rejected
+choice. A missing result alone cannot establish zero handler calls.
+
+For rehearsal only, use [shipping](../../examples/shipping/file.py) and
+[express](../../examples/express/file.py) in separate scratch directories.
+Run `hug run calculate_shipping 10` and, in the latter,
+`hug run calculate_shipping 10 --international --speed express`.
+Check CLI help, select choices and the POST schema against the same rules.
+Local command examples and board behavior are also covered by
+[installed tests](../../tests/test_runtime.py).
+
+## Board session · separate 15-minute local exercise
+
+Give D alone with another empty directory. Give everyone the same offline
+API index below. A participant who already saw
+the board example belongs in a separate maintenance group. Time to first
+persisted post, time to a working local board, and time through the full
+checklist are distinct. Mark status at five minutes, then continue to
+15 minutes. The five-minute goal is a hypothesis. Record facilitator
+verification and fixture loading separately with full elapsed time.
+
+> For the board, explore Python's `help()` on the local `hug` package.
+> The interface includes `page`, `column`, `form`, `table`, `Page`,
+> `Email`, `NonEmpty` and `TextArea`. Storage is in `from hug import store`.
+> Use `hug dev` to run a file containing registered pages.
+
+1. Start empty. Check no initial errors, live corrections, malformed
+   email and spaces with scripts off, zero writes. Submit once successfully,
+   keep email, reset and focus message, no immediate error. Reload once.
+2. Add 20 fixture rows through the app's normal writer. Expect pages of
+   20 and 1, newest first, and persistence after restart. Check both the
+   public reader output and another session for email. The author may see
+   their own address in the form.
+3. In B keep a focused draft while A posts. On the newest page check B
+   after the next successful poll. On an older page keep position. Repeat
+   manually without scripts. Observe that polling only reads.
+4. Test a failed read after a successful write. Retry the list and count
+   one write. In a protected variant revoke access and check direct reads
+   too. Record untested cases as unverified. The sample board is public.
+
+After D, use a separate disposable copy of
+[board.py](../../examples/board/board.py) as a standardized maintenance
+starting point if needed. Record that switch. From the copy's directory:
+
+```sh
+hug dev board.py
+# In another activated terminal in the same directory, after the first post
+python -B -c "from board import create_post; [create_post('a@example.org', f'Parcel {n}') for n in range(20)]"
+hug run recent_posts
+```
+
+For facilitator rehearsal run these commands from the checkout after
+[preparing Chromium](../../browser_tests/README.md). They exercise the
+reference fixtures only. Never attribute their results to participants.
+
+```sh
+python -I -m unittest discover -s tests -p test_board.py
+python -I -m unittest discover -s browser_tests -p test_board.py
+python -I -m unittest discover -s browser_tests -p test_revocation.py
+```
+
+No deployment is part of this offline kit. Mark account setup, provider
+configuration, publication, restart verification and cleanup unmeasured.
+Local success cannot demonstrate a fifteen-minute deployment.
+
+## Review and return visit
+
+Use E with the [separate review packets](../review/README.md). Allow the
+supplied packet files in addition to the usual offline tools. Follow their
+assignment and key. Collect predictions before any execution, including
+direct requests and concurrent or stale actions. Mark missed authorization
+bypasses as failures regardless of speed. Score exposure and false alarms
+separately. Keep review time distinct from time spent producing changes.
+
+Give F1–2 after D, then revisit after 24–48 hours for F3–10. Record the
+actual interval and any intervening practice. Allow 10 minutes per block
+(1–2, 3–5, 6–10). At 2, 5 and 10 have a reviewer use E on the actual
+diff and tests. Ask which records leave storage, who can read them,
+where writes occur, and whether refresh can repeat one. Verify page
+counts, retained validation and focus, stored text, column visibility
+and behavior of automatic versus manual refresh. For F9 ask the developer
+to predict the effect of the new default before running the app.
+
+Give G on a **separate** throwaway board after F2 and again on return.
+Use the reference example, rename the writer's text input and its use in
+the function, and update just one of the two references in the form.
+Leave the stored record unchanged. On return use a fresh name and leave
+the other reference stale. Time diagnosis, edit and verification separately
+within five minutes. Alternate which reference breaks first. Do not reveal
+the setup. Stop all servers before discarding each copy.
+
+## Fair comparison and reporting
+
+Use the same behavior, data volume, failure injection, browser, hardware,
+timeboxes, offline help allowance and test assertions for a conventional
+Python stack. Preselect and pin that stack. Require comparable prior
+experience or stratify by experience. Pairing reduces variation in Python
+skill. Alternate which stack runs first and balance equivalent task
+variants so learning the solution does not always favor the second tool.
+Report first-exposure and repeated tasks separately. Keep the primary five
+Hug-first observations distinct from any counterbalanced comparison.
+Report individual paired differences and denominators, including incomplete
+attempts. Five observations support design feedback, not population claims.
+
+Use [scores.csv](scores.csv) outside the checkout, one row per task,
+check or prediction. Use seconds from reveal, or from session start for
+setup and milestones. Status is pass, fail, timeout, assisted, stopped or
+unverified. Leave unobserved measures blank. Record first obstacle as a
+short category, count failed attempts, unique files opened, maintained
+application lines excluding generated files, direct dependencies and
+passed versus attempted checks. If separately testing AI assistance, pin
+model, prompt and tools and record tokens. Keep those results separate.
+
+Retain only coded counts and redacted categories. Avoid names, timestamps,
+raw prompts, source, transcripts, recordings, paths and screenshots.
+Keep scores access-restricted outside version control. Agree on a deletion
+date in advance, remove scratch environments after the visit and report
+aggregates that do not identify individuals. A withdrawn participant's
+data must be removed. Disclose attrition without silently changing the
+denominator.

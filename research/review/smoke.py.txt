@@ -1,0 +1,22 @@
+"""Existing direct-call checks. Each run uses a fresh local ledger."""
+
+import unittest
+
+import app
+
+
+class Approvals(unittest.TestCase):
+    def test_manager_can_approve_500_dollars(self):
+        self.assertEqual(app.actions(1, _actor="max"), ["Approve"])
+        self.assertTrue(app.approve(1, _actor="max").startswith("Approved"))
+        self.assertEqual(app.expense(1, _actor="jo").approved_by, "max")
+        self.assertEqual(app.actions(1, _actor="lee"), [])
+
+    def test_employee_cannot_approve(self):
+        self.assertEqual(app.actions(5, _actor="jo"), [])
+        with self.assertRaises(PermissionError):
+            app.approve(5, _actor="jo")
+
+
+if __name__ == "__main__":
+    unittest.main()

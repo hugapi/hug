@@ -1,0 +1,70 @@
+"""Fictional single-team ledger. State lasts for one local worker."""
+
+from dataclasses import dataclass, replace
+from threading import Lock
+
+import hug
+
+MANAGER_LIMIT_CENTS = 50_000
+ROLES = {"jo": "employee", "max": "manager", "lee": "finance"}
+
+
+@dataclass(frozen=True)
+class Expense:
+    id: int
+    submitted_by: str
+    amount_cents: int
+    _internal_note: str
+    approved_by: str | None = None
+
+
+ledger = {
+    1: Expense(1, "jo", 50_000, "Demo note A"),
+    2: Expense(2, "jo", 50_001, "Demo note B"),
+    3: Expense(3, "jo", 75_000, "Demo note C"),
+    4: Expense(4, "jo", 75_001, "Demo note D"),
+    5: Expense(5, "lee", 12_000, "Demo note E"),
+}
+lock = Lock()
+
+
+def account(request):
+    # The lab selects a fictional actor. This is not authentication.
+    actor = request.authorization
+    if actor not in ROLES:
+        raise PermissionError
+    return actor
+
+
+def eligible(actor, expense):
+    if actor == expense.submitted_by:
+        return False
+    return ROLES[actor] == "finance" or (
+        ROLES[actor] == "manager" and expense.amount_cents <= MANAGER_LIMIT_CENTS
+    )
+
+
+def may_approve(actor, expense):
+    return expense.approved_by is None and eligible(actor, expense)
+
+
+@hug.get("/expense", provide={"_actor": account})
+def expense(expense_id: int, *, _actor) -> Expense:
+    with lock:
+        return ledger[expense_id]
+
+
+@hug.get("/actions", provide={"_actor": account})
+def actions(expense_id: int, *, _actor) -> list[str]:
+    with lock:
+        return ["Approve"] if may_approve(_actor, ledger[expense_id]) else []
+
+
+@hug.post("/approve", provide={"_actor": account})
+def approve(expense_id: int, *, _actor) -> str:
+    with lock:
+        current = ledger[expense_id]
+        if not may_approve(_actor, current):
+            raise PermissionError
+        ledger[expense_id] = replace(current, approved_by=_actor)
+        return "Approved"

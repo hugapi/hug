@@ -368,3 +368,9 @@ All gates are open. No deferrals have been approved.
   scalar, temporal, choice and string list inputs. The same compiled
   field drives CLI flags, form controls and the JSON schema. General
   unions and nested record inputs remain open.
+
+- M1/M4/M7, HOPEs 300, 301 and 316. research/usability contains the offline
+  trial protocol and blank score sheet. research/review and
+  tests/test_review_kit.py reproduce three paired changes, verify each
+  seeded fault through HTTP and check controls. Participant observations,
+  conventional comparisons and deployment timings remain unmeasured.

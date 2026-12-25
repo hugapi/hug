@@ -48,3 +48,12 @@ in HOPE 300, 301, 315 and 316. Never represent targets as results.
    findings, test instrumented overhead and sustained load, verify distinct
    version upgrades, and check portable packages in clean environments.
    Confirm every gate or agree on specific deferrals with Timothy.
+
+## Human evaluation
+
+Use the [offline exercises](research/usability/README.md) with five Python
+developers new to Hug. Record prior API and scripting experience. Separate
+the first attempt, second edit, board build and return visit. Use the
+[blinded expense reviews](research/review/README.md) to measure whether
+readers predict permission, stale-write and disclosure behavior. Verify
+equivalent conventional-stack tasks before drawing comparisons.

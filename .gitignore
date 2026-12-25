@@ -83,3 +83,9 @@ venv/
 .env
 __pycache__/
 /examples/board/board.sqlite3*
+
+# Keep private session data out of version control.
+/research/results/
+/research/**/*.csv
+!/research/usability/scores.csv
+moderator.json
