@@ -4,16 +4,35 @@ use std::{collections::BTreeSet, env, path::Path};
 const USAGE: &str = "Usage: hug completion bash
 Print a Bash completion function. Load it for this shell with:
   source <(hug completion bash)
-Suggest public functions and statically inferred options without importing them.";
+Suggest public functions, options and simple Literal choices without imports.
+For a named choice, try Tab after --speed=e or --speed e.";
 
 const BASH: &str = r#"_hug_complete() {
     local word current="${COMP_WORDS[COMP_CWORD]-}" context=()
     COMPREPLY=()
     if (( COMP_CWORD > 1 )); then context+=("${COMP_WORDS[1]}"); fi
     if (( COMP_CWORD > 2 )); then context+=("${COMP_WORDS[2]}"); fi
+    local request="$current" previous strip=
+    if (( COMP_CWORD > 2 )) && [[ ${COMP_WORDS[1]} == run ]]; then
+        # Bash normally splits --speed=e at '='. A custom COMP_WORDBREAKS
+        # can leave it intact. Only send the option name, never its value.
+        previous=${COMP_WORDS[COMP_CWORD-1]}
+        if [[ $current == --*=* ]]; then
+            request=${current%%=*}=
+        elif [[ $previous == = && ${COMP_WORDS[COMP_CWORD-2]} == --* && ${COMP_WORDS[COMP_CWORD-2]} != *=* ]]; then
+            strip=${COMP_WORDS[COMP_CWORD-2]}=
+        elif [[ $previous == --* && $previous != *=* && $current != -* ]]; then
+            strip=$previous=
+            if [[ $current == = ]]; then current=; fi
+        elif [[ $current != -* ]]; then
+            return 0
+        fi
+        if [[ $strip ]]; then request=$strip; fi
+    fi
     while IFS= read -r word; do
-        COMPREPLY+=("$word")
-    done < <(command hug completion -- "${context[@]}" "$current" 2>/dev/null)
+        word=${word#"$strip"}
+        if [[ $word == "$current"* ]]; then COMPREPLY+=("$word"); fi
+    done < <(command hug completion -- "${context[@]}" "$request" 2>/dev/null)
 }
 complete -F _hug_complete hug"#;
 
@@ -28,11 +47,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
                 .and_then(|p| p.canonicalize())
                 .map_err(|e| e.to_string())?;
             for candidate in suggestions(&root, context, prefix) {
-                if candidate.starts_with(prefix)
-                    && candidate
-                        .chars()
-                        .all(|c| c.is_alphanumeric() || "_-.".contains(c))
-                {
+                if candidate.starts_with(prefix) && candidate.split('=').all(inert) {
                     println!("{candidate}");
                 }
             }
@@ -40,6 +55,13 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
         _ => return Err(USAGE.into()),
     }
     Ok(0)
+}
+
+fn inert(word: &str) -> bool {
+    !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_alphanumeric() || "_-.".contains(c))
 }
 
 fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String> {
@@ -64,6 +86,20 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                         continue;
                     }
                     let flag = field.name.replace('_', "-");
+                    if let Some((option, _)) = prefix.split_once('=') {
+                        if option == format!("--{flag}")
+                            && matches!(field.control, Some("select" | "nullable_select"))
+                        {
+                            out.extend(
+                                field
+                                    .choices
+                                    .into_iter()
+                                    .filter(|v| inert(v))
+                                    .map(|v| format!("{option}={v}")),
+                            );
+                        }
+                        continue;
+                    }
                     out.insert(format!("--{flag}"));
                     if matches!(field.control, Some("checkbox" | "nullable_checkbox")) {
                         out.insert(format!("--no-{flag}"));

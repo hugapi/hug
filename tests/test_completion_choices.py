@@ -1,0 +1,164 @@
+"""Exercise the checked-in completion script with Bash's real Tab splitting."""
+
+import os
+import shutil
+import subprocess
+import unittest
+
+import test_static_cli
+
+SOURCE = """from typing import Literal
+from pathlib import Path
+
+Path("imported").touch()
+Speed = Literal["standard", "express"]
+
+def quote(
+    weight: float,
+    *,
+    shipping_speed: Speed = "standard",
+    coverage: Literal["basic", "full"] | None = None,
+    pickup: Literal["depot", "home"],
+    label: str = "hidden-default",
+    token: Literal["hidden-token"] = "hidden-token",
+    api_key: Literal["hidden-key"] = "hidden-key",
+    key: Literal["redacted"] = "redacted",
+    _internal: Literal["private"] = "private",
+): ...
+
+def ship(destination: Literal["city", "town"]): ...
+
+def _private(*, delivery: Speed = "standard"): ...
+"""
+
+
+class CompletionChoices(unittest.TestCase):
+    cli = test_static_cli.StaticCliTests.cli
+
+    def setUp(self):
+        test_static_cli.StaticCliTests.setUp(self)
+        self.file.write_text(SOURCE, encoding="utf-8")
+
+    def complete(self, word, target="quote"):
+        return self.cli("completion", "--", "run", target, word).stdout.splitlines()
+
+    def test_only_named_public_choices(self):
+        self.assertEqual(
+            self.complete("--shipping-speed="),
+            ["--shipping-speed=express", "--shipping-speed=standard"],
+        )
+        self.assertEqual(
+            self.complete("--shipping-speed=e"), ["--shipping-speed=express"]
+        )
+        self.assertEqual(self.complete("--coverage=f"), ["--coverage=full"])
+        self.assertEqual(self.complete("--pickup=h"), ["--pickup=home"])
+        self.assertEqual(self.complete("--destination=", "ship"), [])
+        self.assertEqual(self.complete("--delivery=", "file.py:_private"), [])
+        for flag in (
+            "--internal",
+            "--token",
+            "--api-key",
+            "--key",
+            "--label",
+            "--null-coverage",
+        ):
+            self.assertEqual(self.complete(flag + "="), [])
+        (self.root / "other.py").write_text(SOURCE, encoding="utf-8")
+        self.assertEqual(self.complete("--shipping-speed="), [])
+
+    def test_only_inert_single_words(self):
+        self.file.write_text(
+            r"""from typing import Literal
+def quote(*, speed: Literal["day-1", "day_2", "next.day", "two days", "x=y", "hidden\nline", "a;b", "$(echo bad)", "*"]): ...
+""",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            self.complete("--speed="),
+            ["--speed=day-1", "--speed=day_2", "--speed=next.day"],
+        )
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash")
+    def test_value_prefix_stays_in_shell(self):
+        bash = shutil.which("bash")
+        logger = self.root / "hug"
+        logger.write_text(
+            f"#!{bash}\nprintf '%s\\n' \"$@\" >> arguments\n", encoding="utf-8"
+        )
+        logger.chmod(0o700)
+        script = self.cli("completion", "bash").stdout
+        subprocess.run(
+            [
+                bash,
+                "--noprofile",
+                "--norc",
+                "-c",
+                script
+                + """
+COMP_WORDS=(hug run quote --token = dummy)
+COMP_CWORD=5
+_hug_complete
+COMP_WORDS=(hug run quote --token=dummy)
+COMP_CWORD=3
+_hug_complete
+COMP_WORDS=(hug run quote --token=dummy "")
+COMP_CWORD=4
+_hug_complete
+COMP_WORDS=(hug run quote --token dummy)
+COMP_CWORD=4
+_hug_complete
+""",
+            ],
+            cwd=self.root,
+            env={"PATH": str(self.root)},
+            check=True,
+            timeout=10,
+        )
+        self.assertEqual(
+            (self.root / "arguments").read_text().splitlines(),
+            ["completion", "--", "run", "quote", "--token="] * 3,
+        )
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash")
+    def test_tab_in_interactive_bash(self):
+        # The function captures the line Readline would run. Inside completion,
+        # 'command hug' still calls the installed executable with Python absent.
+        script = self.cli("completion", "bash").stdout
+        lines = r"""
+hug() { printf '%s\n' "$*"; }
+hug run quote 10 --shipping-speed=e<TAB>
+hug run quote 10 --shipping-speed s<TAB>
+hug run quote 10 --coverage=f<TAB>
+COMP_WORDBREAKS="${COMP_WORDBREAKS//=/}"
+hug run quote 10 --shipping-speed=e<TAB>
+hug run quote 10 --pickup=d<TAB>
+exit
+"""
+        result = subprocess.run(
+            [shutil.which("bash"), "--noprofile", "--norc", "-i"],
+            input=script + "\n" + lines.replace("<TAB>", "\t"),
+            cwd=self.root,
+            env={
+                "PATH": str(self.binary.parent),
+                "HUG_PYTHON": "missing-python",
+                "HOME": str(self.root),
+                "HISTFILE": os.devnull,
+                "INPUTRC": os.devnull,
+                "TERM": "dumb",
+            },
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(
+            result.stdout.splitlines(),
+            [
+                "run quote 10 --shipping-speed=express",
+                "run quote 10 --shipping-speed standard",
+                "run quote 10 --coverage=full",
+                "run quote 10 --shipping-speed=express",
+                "run quote 10 --pickup=depot",
+            ],
+        )
+        self.assertFalse((self.root / "imported").exists())
