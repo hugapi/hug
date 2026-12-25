@@ -1,0 +1,143 @@
+"""Exercise the installed CLI and the standalone shipping form in Chromium."""
+
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+
+@contextmanager
+def shipping_server():
+    """Launch in a clean folder containing just the published example."""
+    example = Path(__file__).resolve().parents[1] / "examples" / "shipping" / "file.py"
+    binary = shutil.which("hug")
+    if not binary:
+        raise RuntimeError("Install the Hug wheel and activate its environment.")
+    with tempfile.TemporaryDirectory(prefix="hug shipping ") as folder:
+        shutil.copy(example, folder)
+        with tempfile.TemporaryDirectory() as log_dir:
+            out, err = Path(log_dir) / "url", Path(log_dir) / "errors"
+            with out.open("wb") as stdout, err.open("wb") as stderr:
+                process = subprocess.Popen(
+                    [binary, "ui", "--no-open", "calculate_shipping"],
+                    cwd=folder,
+                    stdin=subprocess.DEVNULL,
+                    stdout=stdout,
+                    stderr=stderr,
+                )
+            try:
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline and process.poll() is None:
+                    url = out.read_text().strip()
+                    if re.fullmatch(r"http://127\.0\.0\.1:\d+/", url):
+                        yield url
+                        return
+                    time.sleep(0.05)
+                raise RuntimeError(
+                    f"Hug did not start: {out.read_text()} {err.read_text()}"
+                )
+            finally:
+                if process.poll() is None:
+                    if os.name == "nt":
+                        # The Windows launcher owns a separate Python process.
+                        subprocess.run(
+                            ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                            check=True,
+                        )
+                    else:
+                        process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+
+
+class ShippingBrowserTests(unittest.TestCase):
+    def test_keyboard_submission_and_recovery(self):
+        with shipping_server() as url, sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                for width in (960, 320):
+                    with self.subTest(width=width):
+                        page = browser.new_page(
+                            viewport={"width": width, "height": 740},
+                            java_script_enabled=False,
+                        )
+                        try:
+                            self.exercise_form(page, width, url)
+                        finally:
+                            page.close()
+            finally:
+                browser.close()
+
+    def exercise_form(self, page, width, url):
+        def check_layout(state):
+            self.assertLessEqual(
+                page.evaluate("document.documentElement.scrollWidth"), width
+            )
+            if directory := os.environ.get("HUG_SCREENSHOTS"):
+                page.screenshot(
+                    path=Path(directory) / f"shipping-{width}-{state}.png",
+                    full_page=True,
+                )
+
+        page.goto(url)
+        expect(page.get_by_role("heading", name="Calculate Shipping")).to_be_visible()
+        weight = page.get_by_label("Weight")
+        international = page.get_by_role("checkbox", name="International")
+        action = page.get_by_role("button", name="Calculate Shipping")
+        result = page.get_by_role("region", name="Result")
+        expect(result).to_have_count(0)
+        expect(international).not_to_be_checked()
+        check_layout("initial")
+
+        page.keyboard.press("Tab")
+        expect(weight).to_be_focused()
+        page.keyboard.type("10")
+        page.keyboard.press("Tab")
+        expect(international).to_be_focused()
+        page.keyboard.press("Tab")
+        expect(action).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(result).to_contain_text("12.5")
+
+        # A failed submission must replace the old answer, preserve the
+        # checkbox and focus the recovery path before the next retry.
+        weight.fill("")
+        international.check()
+        with page.expect_response(lambda res: res.request.method == "POST") as response:
+            action.click()
+        self.assertEqual(response.value.status, 400)
+        summary = page.locator("#hug-errors")
+        expect(summary).to_be_focused()
+        expect(result).to_have_count(0)
+        expect(international).to_be_checked()
+        expect(weight).to_have_attribute("aria-invalid", "true")
+        expect(weight).to_have_accessible_description(re.compile(r"\S"))
+        check_layout("error")
+
+        summary.get_by_role("link").click()
+        expect(weight).to_be_focused()
+        page.keyboard.type("10")
+        page.keyboard.press("Enter")
+        expect(result.locator("pre")).to_have_text(re.compile(r"^45(?:\.0+)?$"))
+        expect(summary).to_have_count(0)
+        expect(international).to_be_checked()
+        self.assertEqual(page.url, url)
+        check_layout("result")
+        if width == 320:
+            page.emulate_media(forced_colors="active")
+            page.evaluate("document.documentElement.style.fontSize = '200%'")
+            check_layout("large-text")
+
+
+if __name__ == "__main__":
+    unittest.main()

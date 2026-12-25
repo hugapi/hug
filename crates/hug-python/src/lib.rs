@@ -1,0 +1,132 @@
+//! The extension owns live references and calls the selected function in-process.
+mod web;
+
+use hug_core::{Field, Inputs, Kind, Plan};
+use pyo3::{
+    exceptions::PyValueError,
+    prelude::*,
+    types::{PyBool, PyDict, PyFloat, PyInt},
+};
+use serde_json::Value;
+
+#[pyfunction]
+fn version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+type Description = (String, String, Vec<String>, Option<Py<PyAny>>);
+
+fn scalar(value: &Bound<'_, PyAny>) -> PyResult<Value> {
+    if value.is_none() {
+        Ok(Value::Null)
+    } else if value.is_instance_of::<PyBool>() {
+        Ok(value.extract::<bool>()?.into())
+    } else if value.is_instance_of::<PyInt>() {
+        Ok(value.extract::<i64>()?.into())
+    } else if value.is_instance_of::<PyFloat>() {
+        let n = value.extract::<f64>()?;
+        if !n.is_finite() {
+            return Err(PyValueError::new_err("Expected a finite number"));
+        }
+        Ok(n.into())
+    } else {
+        Ok(value.extract::<String>()?.into())
+    }
+}
+
+struct App {
+    plan: Plan,
+    function: Py<PyAny>,
+}
+
+impl App {
+    fn call(&self, py: Python<'_>, args: Inputs) -> PyResult<String> {
+        let kwargs = PyDict::new(py);
+        for (name, v) in args {
+            match v {
+                Value::Bool(x) => kwargs.set_item(name, x)?,
+                Value::Number(n) if n.is_i64() => kwargs.set_item(name, n.as_i64())?,
+                Value::Number(n) => kwargs.set_item(name, n.as_f64())?,
+                Value::String(x) => kwargs.set_item(name, x)?,
+                _ => return Err(PyValueError::new_err("Unsupported argument type")),
+            }
+        }
+        let result = self.function.bind(py).call((), Some(&kwargs))?;
+        let value = scalar(&result)?;
+        Ok(match value {
+            Value::String(s) => s,
+            v => v.to_string(),
+        })
+    }
+}
+
+#[pyfunction]
+fn execute(
+    py: Python<'_>,
+    action: &str,
+    function: Py<PyAny>,
+    name: String,
+    doc: String,
+    fields: Vec<Description>,
+    args: Vec<String>,
+) -> PyResult<u8> {
+    let fields = fields
+        .into_iter()
+        .map(|(name, ty, choices, default)| {
+            let kind = match ty.as_str() {
+                "int" => Kind::Integer,
+                "float" => Kind::Float,
+                "bool" => Kind::Boolean,
+                "str" if !choices.is_empty() => Kind::Choices(choices),
+                "str" => Kind::Text,
+                _ => {
+                    return Err(PyValueError::new_err(format!(
+                        "Unsupported type for {name}"
+                    )))
+                }
+            };
+            let default = default.map(|x| scalar(x.bind(py))).transpose()?;
+            Ok(Field {
+                name,
+                kind,
+                default,
+            })
+        })
+        .collect::<PyResult<_>>()?;
+    let app = App {
+        plan: Plan { name, doc, fields },
+        function,
+    };
+    match action {
+        "run" => {
+            if args == ["--help"] {
+                println!("{}\n{}", app.plan.name, app.plan.doc);
+                for field in &app.plan.fields {
+                    let flag = if field.default.is_some() {
+                        format!("--{}", field.name.replace('_', "-"))
+                    } else {
+                        field.name.clone()
+                    };
+                    println!("  {flag}  {:?}", field.kind);
+                }
+                return Ok(0);
+            }
+            match app.plan.command(&args) {
+                Ok(inputs) => println!("{}", app.call(py, inputs)?),
+                Err(error) => {
+                    eprintln!("{}: {error}", app.plan.name);
+                    return Ok(2);
+                }
+            }
+        }
+        "ui" => py.detach(move || web::serve(app, args.is_empty()))?,
+        _ => return Err(PyValueError::new_err("Unknown action")),
+    }
+    Ok(0)
+}
+
+#[pymodule]
+fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(version, module)?)?;
+    module.add_function(wrap_pyfunction!(execute, module)?)
+}

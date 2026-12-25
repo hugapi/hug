@@ -1,0 +1,10 @@
+[package]
+name = "hug-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hug-core = { path = "../hug-core" }
+serde_json.workspace = true

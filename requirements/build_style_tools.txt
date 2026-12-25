@@ -1,8 +1,0 @@
-black>=26.10.1
-isort>=6
-flake8>=7
-pep8-naming>=0.14
-flake8-bugbear>=24
-vulture>=2
-bandit>=1.8
-pip-audit>=2.9

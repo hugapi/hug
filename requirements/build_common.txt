@@ -1,9 +1,0 @@
--r common.txt
-pytest>=9.0.3
-pytest-cov>=6
-pytest-xdist>=3
-wheel>=0.46
-PyJWT>=2.4,<3
-numpy<3
-fakeredis>=2
-mongomock>=4

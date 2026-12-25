@@ -1,0 +1,77 @@
+# Implementation status
+
+Source of truth for the specifications is [HOPE at cc083ea](https://github.com/hugapi/HOPE/tree/cc083ea9261392509ebd44629d0233ca5b509c37/all).
+Read each numbered document for its complete contract. This table maps intended
+owners to remaining gates. A path is a plan until evidence is recorded below.
+All gates are open. No deferrals have been approved.
+
+| HOPE | Gate and owner | Required evidence and documentation still owed |
+| --- | --- | --- |
+| 0, 1 | M0 process | Keep index and decisions in HOPE. Record substantive design changes before implementation. |
+| 2 | M0 workspace | Inspect dependency graph for single workspace, modular Rust boundaries |
+| 3 | M4 providers | Untrusted inputs cannot replace providers, cleanup and access tests plus guide |
+| 4 | M2 adapters | Idiomatic name mapping, collisions and unsupported input diagnostics |
+| 5 | M2 types | Python annotations, conversion and help match documentation |
+| 6 | M2 binding | Omission, explicit null, zero and false cases in every adapter |
+| 7 | M5 testing | Isolated examples only, no inferred permission to call |
+| 8 | M0 contributors | Format, lint and contribution guide |
+| 9 | M6 operations | Explicit deadline, unknown outcome and no implicit replay tests |
+| 10 | M3 routing | Every final route inspectable, duplicate detection |
+| 11 | M0 process | Contributor conduct reference and maintained reporting path |
+| 20 | M7 product | Unaided first result, second edit and failure exercise |
+| 257 | M7 docs | Browsable guides and runnable references generated statically |
+| 300 | M0–7 roadmap | ROADMAP.md, complete acceptance audit with release evidence |
+| 301 | M4/M7 review | Approval example and board review tasks with delayed edits, missed defects, reviewer data |
+| 302 | M0/M1 runtime | Rust executable, in-worker server, trusted lifecycle, async, cancellation and isolation tests, architecture guide |
+| 303 | M1 source | Static resolver corpus, ambiguity, private exports, invalid syntax, import marker and package tests |
+| 304 | M2 core | Plan compiled once, binding parity, output policy, generation invalidation and counters |
+| 305 | M2 core | Matrix of scalar, compound, metadata and unsupported conversions with examples |
+| 306 | M3 CLI | Subprocess transcripts, streams, status, offline help and live registry |
+| 307 | M1 browser | Shipping form, keyboard, narrow screen, invalid POST, CSRF and session isolation |
+| 308 | M4 web | Page, template, asset and routing acceptance walk |
+| 309 | M4 components | Board, repeated keyed forms, bounded public paging and independent cursors |
+| 310 | M4 updates | No-script lifecycle, stale results, lost writes, separate browsers |
+| 311 | M1/M4 design | Responsive and keyboard tests, reading order, screen reader and custom controls |
+| 312 | M4 storage | Memory + SQLite adapter tests, insertion during paging, restart, serialization and failure guide |
+| 313 | M5 design | Test hand-edited overrides and preview before implementing editor. Measure repeated layout work. |
+| 314 | M3/M7 docs | Guides plus deterministic search/export, rollback on bad edits, build Hug site |
+| 315 | M0/M6 performance | BENCHMARKS.md, per-workload traces, raw comparison samples and correctness assertions |
+| 316 | M4/M7 board | Timed local and authorized deployment exercises, follow-up changes and control comparisons |
+| 317 | M2/M4 public data | Private fields and exports, recursive projection and audience-specific tests |
+| 318 | M3 checks | Origin, severity, locations, stable IDs, JSON parity and runtime boundaries |
+| 319 | M3/M5 diff | Deterministic redacted snapshots, negative cases, strict CI |
+| 320 | M5 tests | Fixture permission, isolated adapter parity, property tests, lost responses and accessible tree |
+| 321 | M0 packaging | Version handshake, environment selection, compiler-free matrix and size comparison |
+| 322 | M3 scripts | Inline metadata parsing, missing/offline requirements, no implicit installs |
+| 323 | M5/M6 telemetry | Stage measurements, overload refusal and privacy tests, instrumentation cost |
+| 324 | M5 editor | Unsaved buffers, stale versions, Unicode offsets, CLI parity, language server evidence |
+
+## Evidence log
+
+- Foundation began from Hug 2 develop at f7a119f3 on a dedicated branch.
+  Development history and release maintenance remain on develop.
+
+### First working slice · 24 December 2026
+
+- M0/302/321. Cargo workspace, PyO3 worker, setuptools-rust combined wheel,
+  CI definition, project guidance and ADR 001 exist. Installed a Linux
+  cp311-abi3 release wheel under Python 3.12.16. The wheel test exercises
+  native help without a usable Python home and checks matching versions.
+  macOS and Windows hosted results and full lifecycle checks are outstanding.
+- M1/303/304/305. 18 Rust tests across discovery, binding and rendering
+  pass, including AST comparison, private exports, false defaults and
+  invalid numbers. Rustfmt and clippy pass. Primitive sync and coroutine
+  calls are wired. Full type support, dependency plans and reload remain.
+- M1/306/307/311. 17 installed-wheel tests pass on Linux including duplicate
+  definitions, imports, stale bytecode, async invocation, invalid input,
+  cross-session token rejection and two local listeners. Chromium exercised
+  320 and 960 px keyboard flows without scripts, including errors and
+  recovery. Manual assistive-technology validation remains open.
+- Independent review reproduced stale bytecode, shared cookie names,
+  rebound functions and unsupported async calls. Added regression coverage
+  and fixes. Simple secret-name detection is not a data policy. Keep the
+  current UI limited to non-sensitive inputs on trusted machines.
+- M6/315. BENCHMARKS.md links one raw 100-launch workstation sample.
+  The remaining batches, external comparisons and overload tests are open.
+- Next up are the shipping JSON endpoint, full signature parity, reload
+  and diagnostics. None of the seven gates after foundation is complete.

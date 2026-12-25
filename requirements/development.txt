@@ -1,5 +1,0 @@
--r build.txt
--r build_style_tools.txt
-ipython>=8
-tox>=4
-ujson>=5.4

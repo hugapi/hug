@@ -1,0 +1,242 @@
+//! Standalone HTML forms. See HOPE 305, 307 and 311.
+#![forbid(unsafe_code)]
+
+use hug_core::{Field, Kind, Plan};
+use serde_json::Value;
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::fmt::{self, Display, Write};
+
+/// Per-request content. The caller supplies public values only, and formats
+/// structured results as pretty JSON before handing them to the renderer.
+pub struct FormState<'a> {
+    pub token: &'a str,
+    pub values: &'a BTreeMap<String, String>,
+    pub errors: &'a BTreeMap<String, String>,
+    pub result: Option<&'a str>,
+}
+
+/// Escape text and quoted HTML attributes in one pass, including borrowed
+/// values. This is not a sanitizer for CSS, URLs, script or raw markup.
+struct Escape<'a>(&'a str);
+
+impl Display for Escape<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut start = 0;
+        for (i, byte) in self.0.bytes().enumerate() {
+            let entity = match byte {
+                b'&' => "&amp;",
+                b'<' => "&lt;",
+                b'>' => "&gt;",
+                b'"' => "&quot;",
+                b'\'' => "&#39;",
+                _ => continue,
+            };
+            out.write_str(&self.0[start..i])?;
+            out.write_str(entity)?;
+            start = i + 1;
+        }
+        out.write_str(&self.0[start..])
+    }
+}
+
+fn humanize(name: &str) -> String {
+    name.split('_')
+        .filter_map(|word| {
+            let mut chars = word.chars();
+            let first = chars.next()?;
+            Some(format!("{}{}", first.to_uppercase(), chars.as_str()))
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+// Shared binding errors may already name their parameter. Show its
+// human-readable label once, including when the original uses underscores.
+fn message(name: &str, error: &str, summary: bool) -> String {
+    if let Some(tail) = error.strip_prefix(name).and_then(|s| s.strip_prefix(' ')) {
+        format!("{} {tail}", humanize(name))
+    } else if summary {
+        format!("{}: {error}", humanize(name))
+    } else {
+        error.to_owned()
+    }
+}
+
+/// Return a complete, standalone document. The form always posts to the
+/// standalone UI endpoint. No handler code runs while rendering.
+pub fn form(plan: &Plan, state: &FormState<'_>) -> String {
+    let css = include_str!("form.css");
+    let illustration = include_str!("masthead.svg");
+    let heading = humanize(&plan.name);
+    let title = Escape(&heading);
+    let mut html = format!(
+        r#"<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title} · hug</title><style>{css}</style></head>
+<body class="hug"><main><header>{illustration}<h1>{title}</h1>"#
+    );
+    let description = plan
+        .doc
+        .trim()
+        .lines()
+        .take_while(|line| !line.trim().is_empty())
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join(" ");
+    if !description.is_empty() {
+        write!(html, "<p>{}</p>", Escape(&description)).unwrap();
+    }
+    write!(
+        html,
+        r#"</header><form method="post" action="/" novalidate>
+<input type="hidden" name="_hug_csrf" value="{}">"#,
+        Escape(state.token)
+    )
+    .unwrap();
+
+    if !state.errors.is_empty() {
+        html.push_str(r#"<section id="hug-errors" aria-labelledby="hug-error-title" tabindex="-1" autofocus><h2 id="hug-error-title">Check your submission</h2><ul>"#);
+        for (name, error) in state.errors {
+            if plan.fields.iter().any(|field| field.name == *name) {
+                write!(
+                    html,
+                    r##"<li><a href="#hug-field-{}">{}</a></li>"##,
+                    Escape(name),
+                    Escape(&message(name, error, true))
+                )
+                .unwrap();
+            } else {
+                write!(html, "<li>{}</li>", Escape(error)).unwrap();
+            }
+        }
+        html.push_str("</ul></section>");
+    }
+    for field in &plan.fields {
+        control(&mut html, field, state);
+    }
+    write!(html, r#"<button type="submit">{title}</button></form>"#).unwrap();
+    if let (true, Some(result)) = (state.errors.is_empty(), state.result) {
+        write!(html, r#"<section class="result" aria-labelledby="hug-result-title" aria-live="polite"><h2 id="hug-result-title">Result</h2><pre id="hug-result">{}</pre></section>"#, Escape(result)).unwrap();
+    }
+    html.push_str("</main></body></html>");
+    html
+}
+
+fn field_value<'a>(field: &'a Field, state: &'a FormState<'_>) -> Cow<'a, str> {
+    if let Some(value) = state.values.get(&field.name) {
+        return Cow::Borrowed(value);
+    }
+    // Unchecked boxes are absent from POST, even when the default was true.
+    // Never replace a missing submitted value with its initial default.
+    if !state.errors.is_empty() || state.result.is_some() {
+        return Cow::Borrowed("");
+    }
+    match &field.default {
+        Some(Value::String(s)) => Cow::Borrowed(s),
+        None | Some(Value::Null) => Cow::Borrowed(""),
+        Some(value) => Cow::Owned(value.to_string()),
+    }
+}
+
+fn control(html: &mut String, field: &Field, state: &FormState<'_>) {
+    let name = Escape(&field.name);
+    let id = format!("hug-field-{name}");
+    let label = humanize(&field.name);
+    let value = field_value(field, state);
+    let error = state.errors.get(&field.name);
+    let mut attrs = format!(r#"id="{id}" name="{name}""#);
+    if error.is_some() {
+        write!(
+            attrs,
+            r#" aria-invalid="true" aria-describedby="{id}-error""#
+        )
+        .unwrap();
+    }
+
+    html.push_str("<div>");
+    if field.kind == Kind::Boolean && field.default.is_some() {
+        let checked = if value == "true" { " checked" } else { "" };
+        write!(html, r#"<label class="check" for="{id}"><input type="checkbox" {attrs} value="true"{checked}>{}</label>"#, Escape(&label)).unwrap();
+    } else {
+        write!(html, r#"<label for="{id}">{}"#, Escape(&label)).unwrap();
+        if field.default.is_none() {
+            attrs.push_str(" required");
+            html.push_str(r#" <small aria-hidden="true">(required)</small>"#);
+        }
+        html.push_str("</label>");
+        match &field.kind {
+            Kind::Boolean | Kind::Choices(_) => {
+                write!(html, "<select {attrs}>").unwrap();
+                // Browsers select the first enabled option by default. A
+                // required field needs an explicit choice, especially Yes/No.
+                let current = (!value.is_empty()
+                    || state.values.contains_key(&field.name)
+                    || field.default.is_some())
+                .then_some(value.as_ref());
+                if field.default.is_none() || error.is_some() {
+                    let selected = if current.is_none() || error.is_some() {
+                        " selected"
+                    } else {
+                        ""
+                    };
+                    write!(
+                        html,
+                        r#"<option value="" disabled{selected}>Choose an option</option>"#
+                    )
+                    .unwrap();
+                }
+                if let Kind::Choices(choices) = &field.kind {
+                    for choice in choices {
+                        option(html, choice, choice, current);
+                    }
+                } else {
+                    option(html, "true", "Yes", current);
+                    option(html, "false", "No", current);
+                }
+                html.push_str("</select>");
+            }
+            kind => {
+                // A number input silently erases malformed values. Use text
+                // during correction to preserve exactly what was entered.
+                let input = match (kind, error) {
+                    (Kind::Integer, None) => r#"type="number" step="1""#,
+                    (Kind::Float, None) => r#"type="number" step="any""#,
+                    (Kind::Integer | Kind::Float, Some(_)) => r#"type="text" inputmode="decimal""#,
+                    _ => r#"type="text""#,
+                };
+                write!(
+                    html,
+                    r#"<input {input} {attrs} value="{}">"#,
+                    Escape(&value)
+                )
+                .unwrap();
+            }
+        }
+    }
+    if let Some(error) = error {
+        write!(
+            html,
+            r#"<p class="issue" id="{id}-error">{}</p>"#,
+            Escape(&message(&field.name, error, false))
+        )
+        .unwrap();
+    }
+    html.push_str("</div>");
+}
+
+fn option(html: &mut String, value: &str, text: &str, current: Option<&str>) {
+    let selected = if Some(value) == current {
+        " selected"
+    } else {
+        ""
+    };
+    write!(
+        html,
+        r#"<option value="{}"{selected}>{}</option>"#,
+        Escape(value),
+        Escape(text)
+    )
+    .unwrap();
+}

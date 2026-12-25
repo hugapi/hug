@@ -1,9 +1,39 @@
-[tool.portray]
-docs_dir = "documentation"
-extra_dirs = ["examples", "artwork"]
+[build-system]
+requires = ["setuptools>=77", "setuptools-rust>=1.12"]
+build-backend = "setuptools.build_meta"
 
-[tool.portray.mkdocs.theme]
-favicon = "artwork/koala.png"
-logo = "artwork/koala.png"
-name = "material"
-palette = {primary = "blue grey", accent = "green"}
+[project]
+name = "hug"
+version = "3.0.0a1"
+description = "Turn ordinary Python functions into commands, web forms and APIs."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Timothy Crosley" }]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Rust",
+]
+
+[project.urls]
+Source = "https://github.com/hugapi/hug"
+Proposals = "https://github.com/hugapi/HOPE"
+
+[tool.setuptools.packages.find]
+where = ["python"]
+include = ["hug", "hug.*"]
+
+[tool.setuptools.package-data]
+hug = ["py.typed", "*.pyi"]
+
+[[tool.setuptools-rust.ext-modules]]
+target = "hug._native"
+path = "crates/hug-python/Cargo.toml"
+cargo-manifest-args = ["--locked"]
+
+[[tool.setuptools-rust.bins]]
+target = "hug"
+path = "crates/hug-cli/Cargo.toml"
+cargo-manifest-args = ["--locked"]

@@ -1,0 +1,13 @@
+[package]
+name = "hug-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hug-source = { path = "../hug-source" }
+serde_json.workspace = true
+[[bin]]
+name = "hug"
+path = "src/main.rs"

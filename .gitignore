@@ -77,3 +77,8 @@ venv/
 
 # VSCode
 /.vscode
+
+/target/
+/wheelhouse/
+.env
+__pycache__/

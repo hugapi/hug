@@ -1,0 +1,211 @@
+//! Static Python discovery. No command selecting a target needs to import
+//! candidates, including modules that have decorators or missing dependencies.
+
+#![forbid(unsafe_code)]
+
+mod parse;
+mod source;
+
+use serde::Serialize;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// A source fact, not permission to publish or import a callable.
+#[derive(Clone, Debug, Serialize)]
+pub struct Symbol {
+    /// Keep absolute filesystem paths out of machine-readable public output.
+    #[serde(skip)]
+    pub path: PathBuf,
+    pub name: String,
+    pub line: usize,
+    pub doc: String,
+    pub signature: String,
+    pub is_async: bool,
+    pub fields: Vec<StaticField>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct StaticField {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub annotation: Option<String>,
+    pub control: Option<&'static str>,
+    pub required: bool,
+    pub reason: String,
+}
+
+/// List every public function in path and source order. Fail a partial scan:
+/// a malformed file could hide another candidate with the requested name.
+pub fn discover(root: &Path) -> Result<Vec<Symbol>, String> {
+    let root = absolute(root)?;
+    let mut pending = vec![root];
+    let mut files = vec![];
+    while let Some(directory) = pending.pop() {
+        let entries =
+            fs::read_dir(&directory).map_err(|e| format!("{}: {e}", directory.display()))?;
+        for entry in entries {
+            let entry = entry.map_err(|e| format!("{}: {e}", directory.display()))?;
+            let name = entry.file_name();
+            if name.as_encoded_bytes().starts_with(b".") {
+                continue;
+            }
+            let path = entry.path();
+            let kind = entry
+                .file_type()
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            if kind.is_dir() {
+                if !matches!(
+                    name.to_str(),
+                    Some("__pycache__" | "node_modules" | "build" | "dist")
+                ) && !path
+                    .join("pyvenv.cfg")
+                    .try_exists()
+                    .map_err(|e| format!("{}: {e}", path.display()))?
+                {
+                    pending.push(path);
+                }
+            } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "py") {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    let mut symbols = vec![];
+    for path in files {
+        symbols.extend(parse::module(&path, false).map_err(|e| {
+            format!("{e}\nCannot establish a complete index. Fix the file or select a function with file.py:name.")
+        })?);
+    }
+    Ok(symbols)
+}
+
+fn absolute(path: &Path) -> Result<PathBuf, String> {
+    path.canonicalize()
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Search one explicitly chosen file without loading its neighbours.
+pub fn discover_file(root: &Path, file: &Path) -> Result<Vec<Symbol>, String> {
+    selected_file(root, file, false)
+}
+
+fn selected_file(root: &Path, file: &Path, allow_private: bool) -> Result<Vec<Symbol>, String> {
+    let path = absolute(&root.join(file))?;
+    if !path.is_file() || !path.extension().is_some_and(|ext| ext == "py") {
+        return Err(format!("Expected a Python file, got {}", path.display()));
+    }
+    parse::module(&path, allow_private)
+}
+
+fn dotted_module(root: &Path, module: &str) -> Result<Vec<Symbol>, String> {
+    let mut base = root.to_path_buf();
+    for part in module.split('.') {
+        if part.is_empty() || part.contains(['/', '\\', ':']) {
+            return Err(format!(
+                "Invalid module {module:?}. Use file.py:name for a path."
+            ));
+        }
+        base.push(part);
+    }
+    let file = base.with_extension("py");
+    let init = base.join("__init__.py");
+    let mut symbols = vec![];
+    let mut found = false;
+    for path in [&file, &init] {
+        if path
+            .try_exists()
+            .map_err(|e| format!("{}: {e}", path.display()))?
+        {
+            let location = absolute(path)?;
+            if !location.is_file() {
+                return Err(format!(
+                    "Expected a Python file, got {}",
+                    location.display()
+                ));
+            }
+            if !location.starts_with(root) {
+                return Err(format!(
+                    "Module {module} resolves outside {}",
+                    root.display()
+                ));
+            }
+            symbols.extend(parse::module(&location, false)?);
+            found = true;
+        }
+    }
+    if !found {
+        return Err(format!(
+            "No local module {module}. Checked {} and {}.",
+            file.display(),
+            init.display()
+        ));
+    }
+    Ok(symbols)
+}
+
+fn lookup(root: &Path, target: &str, local: bool) -> Result<Vec<Symbol>, String> {
+    let root = absolute(root)?;
+    let (mut symbols, name) = if let Some((file, name)) = target.rsplit_once(':') {
+        (selected_file(&root, Path::new(file), local)?, name)
+    } else if let Some((module, name)) = target.rsplit_once('.') {
+        (dotted_module(&root, module)?, name)
+    } else {
+        (discover(&root)?, target)
+    };
+    if !symbols.iter().any(|s| s.name == name) {
+        let nearest = symbols
+            .iter()
+            .map(|s| &s.name)
+            .filter(|s| !s.starts_with('_'))
+            .max_by_key(|candidate| (strsim::jaro_winkler(name, candidate) * 100.0) as u32);
+        let hint = nearest
+            .map(|s| format!(" Did you mean {s}?"))
+            .unwrap_or_default();
+        let reason = if name.starts_with('_') {
+            " Private helpers require an explicit file.py:name with run or inspect."
+        } else {
+            " Check the spelling and __all__."
+        };
+        return Err(format!(
+            "No matching function {target:?} in {}.{reason}{hint}",
+            root.display()
+        ));
+    }
+    symbols.retain(|s| s.name == name);
+    Ok(symbols)
+}
+
+/// Interactive UIs may offer a choice across files, but must never pick for the user.
+pub fn candidates(root: &Path, target: &str) -> Result<Vec<Symbol>, String> {
+    lookup(root, target, false)
+}
+
+fn unique(root: &Path, target: &str, local: bool) -> Result<Symbol, String> {
+    let mut symbols = lookup(root, target, local)?;
+    if symbols.len() == 1 {
+        return Ok(symbols.remove(0));
+    }
+    let root = absolute(root)?;
+    let mut message = format!("Ambiguous function {target:?}. Choose one of:");
+    for symbol in symbols {
+        let path = symbol.path.strip_prefix(&root).unwrap_or(&symbol.path);
+        message.push_str(&format!(
+            "\n  {}:{} (line {})",
+            path.display(),
+            symbol.name,
+            symbol.line
+        ));
+    }
+    Err(message)
+}
+
+/// Resolve a public function for generated interfaces.
+pub fn resolve(root: &Path, target: &str) -> Result<Symbol, String> {
+    unique(root, target, false)
+}
+
+/// For local run and inspect only. Explicit file:symbol may select private helpers.
+pub fn resolve_local(root: &Path, target: &str) -> Result<Symbol, String> {
+    unique(root, target, true)
+}

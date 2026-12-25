@@ -1,0 +1,223 @@
+//! One loopback listener for the selected function. Never expose sibling routes.
+use super::App;
+use axum::{
+    extract::{DefaultBodyLimit, State},
+    http::{header, HeaderMap, StatusCode},
+    middleware::{self, Next},
+    response::{Html, IntoResponse, Response},
+    routing::get,
+    Router,
+};
+use hug_core::{Inputs, Source};
+use hug_render::{form, FormState};
+use pyo3::{types::PyAnyMethods, Python};
+use std::{
+    collections::BTreeMap,
+    io::{self, Write},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use subtle::ConstantTimeEq;
+use tokio::sync::Semaphore;
+
+type Fields = BTreeMap<String, String>;
+type Shared = Arc<Site>;
+struct Site {
+    app: App,
+    host: String,
+    cookie: String,
+    sessions: Mutex<BTreeMap<String, (Instant, String)>>,
+    capacity: Arc<Semaphore>,
+}
+
+fn nonce() -> io::Result<String> {
+    let mut bytes = [0_u8; 32];
+    getrandom::fill(&mut bytes).map_err(|e| io::Error::other(e.to_string()))?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+fn header_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name)?.to_str().ok()
+}
+
+async fn protect(
+    State(site): State<Shared>,
+    request: axum::extract::Request,
+    next: Next,
+) -> Response {
+    let headers = request.headers();
+    if header_value(headers, "host") != Some(&site.host)
+        || (headers.contains_key("origin")
+            && header_value(headers, "origin") != Some(&format!("http://{}", site.host)))
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    headers.insert(header::CONTENT_SECURITY_POLICY,header::HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"));
+    response
+}
+
+fn session_id<'a>(headers: &'a HeaderMap, cookie: &str) -> Option<&'a str> {
+    header_value(headers, "cookie")?
+        .split(';')
+        .find_map(|v| v.trim().strip_prefix(cookie))
+}
+const LIFETIME: Duration = Duration::from_secs(1800);
+
+async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response, StatusCode> {
+    let mut sessions = site
+        .sessions
+        .lock()
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    sessions.retain(|_, (start, _)| start.elapsed() < LIFETIME);
+    let id = match session_id(&headers, &site.cookie).filter(|id| sessions.contains_key(*id)) {
+        Some(id) => id.to_owned(),
+        None => {
+            if sessions.len() >= 512 {
+                return Err(StatusCode::SERVICE_UNAVAILABLE);
+            }
+            let id = nonce().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            let token = nonce().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            sessions.insert(id.clone(), (Instant::now(), token));
+            id
+        }
+    };
+    let token = sessions[&id].1.clone();
+    drop(sessions);
+    let html = form(
+        &site.app.plan,
+        &FormState {
+            token: &token,
+            values: &Fields::new(),
+            errors: &Fields::new(),
+            result: None,
+        },
+    );
+    Ok((
+        [(
+            header::SET_COOKIE,
+            format!("{}{id}; Path=/; HttpOnly; SameSite=Strict", site.cookie),
+        )],
+        Html(html),
+    )
+        .into_response())
+}
+
+async fn submit(
+    State(site): State<Shared>,
+    headers: HeaderMap,
+    body: String,
+) -> Result<Response, StatusCode> {
+    let mime = header_value(&headers, "content-type")
+        .unwrap_or("")
+        .split(';')
+        .next()
+        .unwrap_or("");
+    if mime != "application/x-www-form-urlencoded" {
+        return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+    let mut values = Fields::new();
+    for (k, v) in form_urlencoded::parse(body.as_bytes()) {
+        if values.insert(k.into_owned(), v.into_owned()).is_some() {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+    }
+    let token = values.remove("_hug_csrf").ok_or(StatusCode::FORBIDDEN)?;
+    let id = session_id(&headers, &site.cookie).ok_or(StatusCode::FORBIDDEN)?;
+    let valid = site
+        .sessions
+        .lock()
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .get(id)
+        .is_some_and(|(start, expected)| {
+            start.elapsed() < LIFETIME && bool::from(expected.as_bytes().ct_eq(token.as_bytes()))
+        });
+    if !valid {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let inputs: Inputs = values
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone().into()))
+        .collect();
+    let bound = site.app.plan.bind(&inputs, Source::Form);
+    let (status, errors, result) = match bound {
+        Err(errors) => (StatusCode::BAD_REQUEST, errors, None),
+        Ok(args) => {
+            let permit = site
+                .capacity
+                .clone()
+                .try_acquire_owned()
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            let worker = site.clone();
+            let output = tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                Python::attach(|py| {
+                    worker.app.call(py, args).map_err(|e| {
+                        e.print(py);
+                        StatusCode::INTERNAL_SERVER_ERROR
+                    })
+                })
+            })
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
+            (StatusCode::OK, Fields::new(), Some(output))
+        }
+    };
+    let html = form(
+        &site.app.plan,
+        &FormState {
+            token: &token,
+            values: &values,
+            errors: &errors,
+            result: result.as_deref(),
+        },
+    );
+    Ok((status, Html(html)).into_response())
+}
+
+pub fn serve(app: App, open: bool) -> io::Result<()> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async move {
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+            let host = listener.local_addr()?.to_string();
+            let url = format!("http://{host}/");
+            let site = Arc::new(Site {
+                app,
+                cookie: format!("hug_session_{}=", listener.local_addr()?.port()),
+                host,
+                sessions: Mutex::new(BTreeMap::new()),
+                capacity: Arc::new(Semaphore::new(16)),
+            });
+            let router = Router::new()
+                .route("/", get(show).post(submit))
+                .layer(DefaultBodyLimit::max(64 * 1024))
+                .layer(middleware::from_fn_with_state(site.clone(), protect))
+                .with_state(site);
+            println!("{url}");
+            io::stdout().flush()?;
+            if open {
+                tokio::task::spawn_blocking(move || {
+                    Python::attach(|py| {
+                        if let Err(err) = py
+                            .import("webbrowser")
+                            .and_then(|m| m.call_method1("open", (&url,)))
+                        {
+                            eprintln!("Open {url} manually: {err}")
+                        }
+                    })
+                });
+            }
+            axum::serve(listener, router)
+                .with_graceful_shutdown(async {
+                    let _ = tokio::signal::ctrl_c().await;
+                })
+                .await
+        })
+}

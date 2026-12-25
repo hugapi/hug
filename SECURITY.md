@@ -1,18 +1,10 @@
-# Security Policy
+# Security policy
 
-hug takes security and quality seriously. This focus is why we depend only on thoroughly tested components and utilize static analysis tools (such as bandit and safety) to verify the security of our code base.
-If you find or encounter any potential security issues, please let us know right away so we can resolve them.
+Hug 3 is pre-release software for trusted local development. Keep sensitive
+inputs and production workloads out of this checkout. Static discovery
+parses source. Executing a function imports the selected file and its
+dependencies with your user privileges. It does not provide a sandbox.
 
-## Supported Versions
-
-| Version | Supported          |
-| ------- | ------------------ |
-| 2.7.0   | :white_check_mark: |
-
-Currently, only the latest version of hug will receive security fixes.
-
-## Reporting a Vulnerability
-
-To report a security vulnerability, please use the
-[Tidelift security contact](https://tidelift.com/security).
-Tidelift will coordinate the fix and disclosure.
+Use the [Tidelift security contact](https://tidelift.com/security) from
+the Hug project for private vulnerability reports. Do not include secrets,
+credentials or customer data in public issues.

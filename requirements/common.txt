@@ -1,3 +1,0 @@
-falcon>=2,<5
-requests>=2.33
-legacy-cgi; python_version >= "3.13"

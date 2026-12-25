@@ -1,0 +1,23 @@
+[package]
+name = "hug-python"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hug-render = { path = "../hug-render" }
+serde_json.workspace = true
+hug-core = { path = "../hug-core" }
+pyo3 = { version = "0.27.2", features = ["abi3-py311", "extension-module"] }
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread","net","signal","macros","sync"] }
+getrandom = "0.3"
+form_urlencoded = "1"
+subtle = "2"
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+test = false
+doctest = false

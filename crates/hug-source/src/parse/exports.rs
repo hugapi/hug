@@ -1,0 +1,154 @@
+//! Resolve __all__ only when its meaning is known without executing Python.
+
+use ruff_python_ast::{
+    visitor::{self, Visitor},
+    Expr, Stmt,
+};
+use std::collections::BTreeSet;
+
+#[derive(Default)]
+pub(super) struct Exports<'a> {
+    names: Option<BTreeSet<&'a str>>,
+    functions: BTreeSet<&'a str>,
+    pub(super) warnings: Vec<String>,
+}
+
+impl Exports<'_> {
+    pub(super) fn remains_function(&self, name: &str) -> bool {
+        self.functions.contains(name)
+    }
+
+    pub(super) fn includes(&self, name: &str) -> bool {
+        !name.starts_with('_') && self.names.as_ref().is_none_or(|set| set.contains(name))
+    }
+}
+
+const DYNAMIC: &str = "Unresolved __all__. Use one literal list or tuple of names, or an explicit application binding.";
+
+pub(super) fn read(body: &[Stmt]) -> Result<Exports<'_>, String> {
+    let mut exports = Exports::default();
+    let mut defined = BTreeSet::new();
+    for stmt in body {
+        let declaration = match stmt {
+            Stmt::Assign(a) if matches!(a.targets.as_slice(), [Expr::Name(n)] if n.id == "__all__") => {
+                Some(a.value.as_ref())
+            }
+            Stmt::AnnAssign(a) if matches!(a.target.as_ref(), Expr::Name(n) if n.id == "__all__") => {
+                a.value.as_deref()
+            }
+            _ => None,
+        };
+        if let Some(value) = declaration {
+            if exports.names.is_some() {
+                return Err(DYNAMIC.into());
+            }
+            let items = match value {
+                Expr::List(x) => &x.elts,
+                Expr::Tuple(x) => &x.elts,
+                _ => return Err(DYNAMIC.into()),
+            };
+            let mut names = BTreeSet::new();
+            for value in items {
+                let Expr::StringLiteral(s) = value else {
+                    return Err(DYNAMIC.into());
+                };
+                let name = s.value.to_str();
+                if !names.insert(name) {
+                    return Err(format!("Duplicate export {name:?} in __all__."));
+                }
+                if name.starts_with('_') {
+                    exports
+                        .warnings
+                        .push(format!("Private export {name:?} excluded from discovery."));
+                }
+            }
+            exports.names = Some(names);
+            continue;
+        }
+
+        // Treat references outside the declaration conservatively. Even simple
+        // aliasing could allow subsequent mutations to change visibility.
+        let mut references = ExportReference(false);
+        references.visit_stmt(stmt);
+        if references.0 {
+            return Err(DYNAMIC.into());
+        }
+        // A later import or assignment can replace a definition. Don't
+        // advertise its old signature or invoke the replacement by name.
+        let mut bind_other = |name| {
+            defined.insert(name);
+            exports.functions.remove(name);
+        };
+        match stmt {
+            Stmt::FunctionDef(f) => {
+                defined.insert(f.name.as_str());
+                exports.functions.insert(f.name.as_str());
+            }
+            Stmt::ClassDef(c) => {
+                bind_other(c.name.as_str());
+            }
+            Stmt::Assign(a) => {
+                for target in &a.targets {
+                    if let Expr::Name(n) = target {
+                        bind_other(n.id.as_str());
+                    }
+                }
+            }
+            Stmt::AnnAssign(a) => {
+                if let Expr::Name(n) = a.target.as_ref() {
+                    if a.value.is_some() {
+                        bind_other(n.id.as_str());
+                    }
+                }
+            }
+            Stmt::ImportFrom(i) => {
+                for alias in &i.names {
+                    bind_other(alias.asname.as_ref().unwrap_or(&alias.name).as_str());
+                }
+            }
+            Stmt::Import(i) => {
+                for alias in &i.names {
+                    bind_other(alias.asname.as_ref().map_or_else(
+                        || alias.name.split('.').next().unwrap_or_default(),
+                        |name| name.as_str(),
+                    ));
+                }
+            }
+            Stmt::Delete(d) => {
+                for target in &d.targets {
+                    if let Expr::Name(n) = target {
+                        defined.remove(n.id.as_str());
+                        exports.functions.remove(n.id.as_str());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if defined.contains("__all__") {
+        return Err(DYNAMIC.into());
+    }
+    if let Some(names) = &exports.names {
+        if let Some(name) = names.difference(&defined).next() {
+            return Err(format!("No declaration for {name:?} listed in __all__."));
+        }
+    }
+    Ok(exports)
+}
+
+struct ExportReference(bool);
+impl<'a> Visitor<'a> for ExportReference {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        if !matches!(stmt, Stmt::FunctionDef(_) | Stmt::ClassDef(_)) {
+            visitor::walk_stmt(self, stmt);
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        if matches!(expr, Expr::Name(n) if n.id == "__all__") {
+            self.0 = true;
+        } else {
+            visitor::walk_expr(self, expr);
+        }
+    }
+}
