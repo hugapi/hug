@@ -122,3 +122,29 @@ fn reject_unguarded_use_and_collisions() {
     );
     assert!(add(&conflict, "home", None).is_err());
 }
+
+#[test]
+fn edit_display_call_beside_an_account_bound_reader() {
+    let source = APP.replace("@hug.page(\"/\")", "def note(*, instructions: str):\n    return hug.column(hug.text(instructions))\n\n@hug.page(\"/\")")
+        .replace("hug.heading(\"Desk 📚\")", "hug.column(note(instructions=\"Wait\"))");
+    let added = add(&source, "desk", Some(&actor())).unwrap();
+    for guard in [None, Some(&actor())] {
+        let edit = set_section_argument(
+            &added.files,
+            "app.py",
+            "desk",
+            &[0, 0],
+            "instructions",
+            "Ask",
+            guard,
+        );
+        if guard.is_some() {
+            assert_eq!(
+                edit.unwrap().files["app.py"],
+                added.files["app.py"].replace("Wait", "Ask")
+            );
+        } else {
+            assert!(edit.is_err());
+        }
+    }
+}
