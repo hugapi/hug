@@ -9,7 +9,7 @@ use crate::{
     remove::{check_lines, placement, same},
     Proposal, Target, Workspace,
 };
-use hug_source::{section_catalog, table_section_catalog, ActorControl, PageLayout, Section};
+use hug_source::{table_section_catalog, ActorControl, PageLayout, Section};
 use std::{collections::BTreeMap, path::Path};
 
 const GAP: &str = "Choose a gap in a nonempty literal row or column.";
@@ -274,7 +274,7 @@ impl Edit<'_> {
         } = self;
         let (mut pages, guarded, helper, reader) = match kind {
             Kind::Display => {
-                let catalog = section_catalog(Path::new(path), source, files)?;
+                let catalog = table_section_catalog(Path::new(path), source, files)?;
                 let helper = catalog
                     .sections
                     .into_iter()
@@ -434,17 +434,9 @@ impl Edit<'_> {
         }
         let literal = literal(value)?;
         let selected = selected_page(files, path, page, actor)?;
-        let mut expected = match kind {
-            Kind::Table => {
-                let mut catalog = table_section_catalog(Path::new(path), selected.source, files)?;
-                let index = self.resolve(&mut catalog.pages, catalog.guarded)?;
-                catalog.pages.swap_remove(index).root
-            }
-            Kind::Display => match actor {
-                Some(actor) => guarded(selected.guarded, actor)?.root,
-                None => selected.root,
-            },
-        };
+        let mut catalog = table_section_catalog(Path::new(path), selected.source, files)?;
+        let index = self.resolve(&mut catalog.pages, catalog.guarded)?;
+        let mut expected = catalog.pages.swap_remove(index).root;
         check_controls(&expected)?;
         let node = child_path
             .iter()
