@@ -58,9 +58,17 @@ class RecordDocsTests(unittest.TestCase):
         self.assertIn("parcel.address.zip_code", cli("docs", "quote"))
         cli("docs", ".", "--build", "site")
         reference = self.root / "site/reference/file/quote/index.html"
-        self.assertIn(
-            "--parcel.address.zip-code", reference.read_text(encoding="utf-8")
-        )
+        registered = reference.read_text(encoding="utf-8")
+        self.assertIn("parcel.address.zip_code", registered)
+        self.assertIn("hug inspect file.py:quote", registered)
+        self.assertNotIn("--parcel.address.zip-code", registered)
+        # The plain function still has a temporary CLI. Check both states
+        # without importing either source to build its documentation.
+        plain = self.root / "plain.py"
+        plain.write_text(example("python"), encoding="utf-8")
+        cli("docs", ".", "--build", "both")
+        page = self.root / "both/reference/plain/quote/index.html"
+        self.assertIn("--parcel.address.zip-code", page.read_text(encoding="utf-8"))
         self.assertFalse((self.root / "imported").exists())
         runtime = json.loads(cli("inspect", "--runtime", "file.py", "--json"))
         self.assertTrue((self.root / "imported").exists())
