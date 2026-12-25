@@ -327,3 +327,21 @@ All gates are open. No deferrals have been approved.
 - The Linux release-mode wheel passed 194 installed tests with two
   experimental skips, ten Chromium tests and 32 Rust tests. The workflow
   adds Python style, recorder, experimental protocol and Chromium checks.
+
+### Repeated inputs and request lifetimes
+
+- M2/305 and M4/310. docs/string-lists.md, tests/test_string_lists.py
+  and browser_tests/test_lists.py cover ordered repeated values, commas,
+  empty strings and empty lists, size limits and edits without dispatch.
+  Enhanced forms retain sibling drafts. The no-script round trip only
+  carries the submitted form. Mutable list defaults remain unsupported.
+- M0/302, M2/304 and M6/323. tests/test_callback_scope.py covers decorated
+  coroutines, conflicting JSON/query input before provider acquisition,
+  application timeouts, cooperative disconnect cleanup, isolation from a
+  still-running sibling and synchronous write completion. See ARCHITECTURE.md.
+  More tests are needed for reload, cancellation suppression and shutdown.
+- M0/321. benchmarks/packaging.md compares the combined and split builds
+  over 12 offline installs. The combined package has simpler removal.
+- Linux passed 207 installed tests with two experimental skips and twelve
+  browser tests. The local documentation build produced 20 files. Hosted
+  verification of this specific revision is pending.

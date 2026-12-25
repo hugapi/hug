@@ -1,5 +1,8 @@
 //! One loopback listener for the selected function. Never expose sibling routes.
 mod assets;
+mod cancel;
+mod fields;
+pub(crate) use cancel::cancelled;
 mod pages;
 mod profile;
 use super::App;
@@ -39,6 +42,7 @@ struct Site {
     sessions: Mutex<BTreeMap<String, Session>>,
     capacity: Arc<Semaphore>,
     profile: Option<profile::Route>,
+    shutdown: cancel::Flag,
 }
 
 impl Site {
@@ -87,6 +91,9 @@ fn authorization(headers: &HeaderMap) -> Result<Option<String>, StatusCode> {
 }
 
 fn application_error(py: Python<'_>, error: pyo3::PyErr) -> StatusCode {
+    if cancelled() {
+        return StatusCode::REQUEST_TIMEOUT;
+    }
     if error.is_instance_of::<pyo3::exceptions::PyPermissionError>(py) {
         StatusCode::FORBIDDEN
     } else {
@@ -179,7 +186,8 @@ async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response
         &site.app.plan,
         &FormState {
             token: &token,
-            values: &Fields::new(),
+            values: &Inputs::new(),
+            edit: None,
             errors: &Fields::new(),
             codes: &BTreeMap::new(),
             result: None,
@@ -201,7 +209,7 @@ fn submission(
     site: &Site,
     headers: &HeaderMap,
     body: &str,
-) -> Result<(String, String, Fields), StatusCode> {
+) -> Result<(String, String, Inputs), StatusCode> {
     let mime = header_value(headers, "content-type")
         .unwrap_or("")
         .split(';')
@@ -210,13 +218,10 @@ fn submission(
     if mime != "application/x-www-form-urlencoded" {
         return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
     }
-    let mut values = Fields::new();
-    for (k, v) in form_urlencoded::parse(body.as_bytes()) {
-        if values.insert(k.into_owned(), v.into_owned()).is_some() {
-            return Err(StatusCode::BAD_REQUEST);
-        }
-    }
-    let token = values.remove("_hug_csrf").unwrap_or_default();
+    let mut values = fields::decode(body)?;
+    let Some(serde_json::Value::String(token)) = values.remove("_hug_csrf") else {
+        return Err(StatusCode::FORBIDDEN);
+    };
     let id = session_id(headers, &site.cookie).unwrap_or_default();
     let valid = site
         .sessions
@@ -238,34 +243,31 @@ async fn submit(
     headers: HeaderMap,
     body: String,
 ) -> Result<Response, StatusCode> {
-    let (_, token, values) = match submission(&site, &headers, &body) {
+    let (_, token, mut values) = match submission(&site, &headers, &body) {
         Ok(valid) => valid,
         Err(StatusCode::FORBIDDEN) => {
             return Ok((StatusCode::FORBIDDEN, Html(expired(&site.path))).into_response())
         }
         Err(error) => return Err(error),
     };
-    let inputs: Inputs = values
-        .iter()
-        .map(|(k, v)| (k.clone(), v.clone().into()))
-        .collect();
-    let bound = site.measure("POST", "binding", || {
-        site.app.plan.bind(&inputs, Source::Form)
+    let edit = fields::edit(&site.app.plan, &mut values)?;
+    let bound = edit.is_none().then(|| {
+        site.measure("POST", "binding", || {
+            site.app.plan.bind(&values, Source::Form)
+        })
     });
-    let codes = bound
-        .as_ref()
-        .err()
-        .into_iter()
-        .flatten()
-        .map(|e| (e.field.clone(), e.code))
-        .collect();
+    let mut codes = BTreeMap::new();
     let (status, errors, result) = match bound {
-        Err(errors) => (
-            StatusCode::BAD_REQUEST,
-            errors.into_iter().map(|e| (e.field, e.message)).collect(),
-            None,
-        ),
-        Ok(args) => match invoke(&site, args, None, "POST").await {
+        None => (StatusCode::OK, Fields::new(), None),
+        Some(Err(errors)) => {
+            codes = errors.iter().map(|e| (e.field.clone(), e.code)).collect();
+            (
+                StatusCode::BAD_REQUEST,
+                errors.into_iter().map(|e| (e.field, e.message)).collect(),
+                None,
+            )
+        }
+        Some(Ok(args)) => match invoke(&site, args, None, "POST").await {
             Ok(value) => {
                 let output = match value {
                     serde_json::Value::Array(_) | serde_json::Value::Object(_) => {
@@ -294,6 +296,7 @@ async fn submit(
         &FormState {
             token: &token,
             values: &values,
+            edit: edit.as_ref(),
             errors: &errors,
             codes: &codes,
             result: result.as_deref(),
@@ -312,7 +315,7 @@ async fn invoke(
 ) -> Result<serde_json::Value, StatusCode> {
     let permit = site.admit(method)?;
     let worker = site.clone();
-    tokio::task::spawn_blocking(move || {
+    cancel::blocking(site.shutdown.clone(), move || {
         let _permit = permit;
         worker.measure(method, "callback", || {
             Python::attach(|py| {
@@ -356,6 +359,7 @@ pub fn listen(
             let host = listener.local_addr()?.to_string();
             let url = format!("http://{host}/");
             let start = profile.then(Instant::now);
+            let shutdown = cancel::Flag::default();
             let router = build_router(
                 routes,
                 api,
@@ -363,6 +367,7 @@ pub fn listen(
                 host,
                 listener.local_addr()?.port(),
                 profile,
+                shutdown.clone(),
             )?;
             if let Some(start) = start {
                 eprintln!(
@@ -395,6 +400,7 @@ pub fn listen(
                     } else {
                         let _ = tokio::signal::ctrl_c().await;
                     }
+                    shutdown.store(true, std::sync::atomic::Ordering::Relaxed);
                 })
                 .await
         })
@@ -403,6 +409,7 @@ pub fn listen(
 async fn operation(
     State(site): State<Shared>,
     headers: HeaderMap,
+    axum::extract::RawQuery(raw): axum::extract::RawQuery,
     body: axum::body::Bytes,
 ) -> Result<Response, StatusCode> {
     if headers.get_all(header::CONTENT_TYPE).iter().count() != 1
@@ -421,6 +428,26 @@ async fn operation(
         )
             .into_response());
     };
+    if let Some(raw) = raw {
+        if let Some((key, _)) = form_urlencoded::parse(raw.as_bytes()).next() {
+            let code = if input.contains_key(key.as_ref()) {
+                "duplicate_source"
+            } else {
+                "unexpected_source"
+            };
+            let field = if key.starts_with('_') {
+                ""
+            } else {
+                key.as_ref()
+            };
+            let issue = serde_json::json!({"field":field,"code":code,"message":"Send inputs only in the JSON body."});
+            return Ok((
+                StatusCode::BAD_REQUEST,
+                axum::Json(serde_json::json!({"errors":[issue]})),
+            )
+                .into_response());
+        }
+    }
     json_response(site, input, Source::Json, authorization(&headers)?).await
 }
 
@@ -430,24 +457,17 @@ async fn query(
     axum::extract::RawQuery(raw): axum::extract::RawQuery,
 ) -> Result<Response, StatusCode> {
     json_response(
-        site,
-        query_values(raw)?,
+        site.clone(),
+        query_values(&site, raw)?,
         Source::Query,
         authorization(&headers)?,
     )
     .await
 }
 
-fn query_values(raw: Option<String>) -> Result<Inputs, StatusCode> {
-    let mut input = Inputs::new();
-    for (name, value) in form_urlencoded::parse(raw.as_deref().unwrap_or_default().as_bytes()) {
-        if input
-            .insert(name.into_owned(), value.into_owned().into())
-            .is_some()
-        {
-            return Err(StatusCode::BAD_REQUEST);
-        }
-    }
+fn query_values(site: &Site, raw: Option<String>) -> Result<Inputs, StatusCode> {
+    let mut input = fields::decode(raw.as_deref().unwrap_or_default())?;
+    fields::normalize(&site.app.plan, &mut input, false)?;
     Ok(input)
 }
 
@@ -459,7 +479,7 @@ async fn template(
     let bound = site
         .app
         .plan
-        .bind(&query_values(raw)?, Source::Query)
+        .bind(&query_values(&site, raw)?, Source::Query)
         .map_err(|_| StatusCode::BAD_REQUEST)?;
     match invoke(&site,bound,authorization(&headers)?,"GET").await? {
         serde_json::Value::String(document)=>Ok(([(header::CONTENT_SECURITY_POLICY,"default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")],Html(document)).into_response()),
@@ -511,6 +531,7 @@ fn build_router(
     host: String,
     port: u16,
     profile: bool,
+    shutdown: cancel::Flag,
 ) -> io::Result<Router> {
     let mut router = Router::new();
     let capacity = Arc::new(Semaphore::new(16));
@@ -537,6 +558,7 @@ fn build_router(
             path: path.clone(),
             sessions: Mutex::new(BTreeMap::new()),
             capacity: capacity.clone(),
+            shutdown: shutdown.clone(),
             profile: profile.then(|| profile::Route::new(path.clone())),
         });
         let (methods, endpoint) = match kind.as_str() {

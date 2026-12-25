@@ -25,7 +25,8 @@ pub(super) struct State {
 #[derive(Default)]
 struct Feedback {
     key: String,
-    values: Fields,
+    values: Inputs,
+    edit: Option<(String, usize)>,
     errors: Fields,
     codes: BTreeMap<String, &'static str>,
     success: bool,
@@ -154,6 +155,7 @@ impl Node {
                     &FormState {
                         token: view.token,
                         values: &data.values,
+                        edit: data.edit.as_ref(),
                         errors: &data.errors,
                         codes: &data.codes,
                         result: data.result.as_deref(),
@@ -245,7 +247,7 @@ struct Request {
     token: String,
     table: Option<String>,
     form: Option<String>,
-    values: Option<Fields>,
+    values: Option<Inputs>,
     cursors: Fields,
 }
 
@@ -287,7 +289,9 @@ impl Request {
         let mut data = Feedback::default();
         let mut status = StatusCode::OK;
         if let Some(mut values) = self.values.take() {
-            let key = values.remove("_hug_form").ok_or(StatusCode::BAD_REQUEST)?;
+            let Some(Value::String(key)) = values.remove("_hug_form") else {
+                return Err(StatusCode::BAD_REQUEST);
+            };
             if self.form.as_ref().is_some_and(|k| k != &key) {
                 return Err(StatusCode::BAD_REQUEST);
             }
@@ -306,20 +310,17 @@ impl Request {
             if !matches {
                 return Err(StatusCode::CONFLICT);
             }
-            let args: Inputs = values
-                .iter()
-                .map(|(k, v)| (k.clone(), v.clone().into()))
-                .collect();
             data.key = key;
+            data.edit = super::fields::edit(&form.app.plan, &mut values)?;
             data.values = values;
-            match form.app.plan.bind(&args, Source::Form) {
-                Err(errors) => {
-                    status = StatusCode::BAD_REQUEST;
-                    data.codes = errors.iter().map(|e| (e.field.clone(), e.code)).collect();
-                    data.errors = errors.into_iter().map(|e| (e.field, e.message)).collect();
-                }
-                Ok(bound) => {
-                    match form.app.call(py, bound, None) {
+            if data.edit.is_none() {
+                match form.app.plan.bind(&data.values, Source::Form) {
+                    Err(errors) => {
+                        status = StatusCode::BAD_REQUEST;
+                        data.codes = errors.iter().map(|e| (e.field.clone(), e.code)).collect();
+                        data.errors = errors.into_iter().map(|e| (e.field, e.message)).collect();
+                    }
+                    Ok(bound) => match form.app.call(py, bound, None) {
                         Err(e) => {
                             status = super::application_error(py, e);
                             if status == StatusCode::FORBIDDEN {
@@ -333,7 +334,7 @@ impl Request {
                                 data.result = Some(display(result));
                             }
                             for key in &form.clear {
-                                data.values.insert(key.clone(), String::new());
+                                data.values.remove(key);
                             }
                             update(&mut |state, token| {
                                 if state.actor != actor || *token != self.token {
@@ -346,7 +347,7 @@ impl Request {
                             })?;
                             return Ok(Redirect::to(&location).into_response());
                         }
-                    }
+                    },
                 }
             }
         } else if self.table.is_none() {
@@ -464,7 +465,7 @@ async fn dispatch(
         "GET"
     };
     let permit = site.admit(method)?;
-    tokio::task::spawn_blocking(move || {
+    super::cancel::blocking(site.shutdown.clone(), move || {
         let _permit = permit;
         site.measure(method, "page", || {
             Python::attach(|py| request.handle(&site, py))

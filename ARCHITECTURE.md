@@ -69,3 +69,17 @@ There is no login system, transport encryption or production session store.
 Use disposable local credentials. Test revocation during each operation,
 including writes that race account changes, before relying on an application
 policy. The developer controls application logging and exception contents.
+
+## Disconnect and callback lifetime
+
+The blocking task keeps its admission permit through result projection
+and provider cleanup. Dropping the HTTP future signals that task through
+a per-request flag. The async bridge starts an event loop only when a
+callback returns an awaitable. This covers synchronous decorators around
+async functions. A pending awaitable checks for disconnect or shutdown
+every 50 ms, requests cancellation once and waits for cleanup to finish.
+The worker loop owns shutdown of async generators and its default executor.
+
+A callback can ignore cancellation. A synchronous write can still commit
+after a client disconnects. A process killed during development reload may
+lose cleanup. Verify the outcome before retrying a consequential operation.

@@ -11,6 +11,11 @@ use pyo3::{
 use serde_json::Value;
 
 #[pyfunction]
+fn cancelled() -> bool {
+    web::cancelled()
+}
+
+#[pyfunction]
 fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
@@ -69,6 +74,16 @@ impl App {
                 Value::Bool(x) => kwargs.set_item(name, x)?,
                 Value::Number(n) if n.is_i64() => kwargs.set_item(name, n.as_i64())?,
                 Value::Number(n) => kwargs.set_item(name, n.as_f64())?,
+                Value::Array(items) => {
+                    let list = PyList::empty(py);
+                    for item in items {
+                        list.append(
+                            item.as_str()
+                                .ok_or_else(|| PyValueError::new_err("Expected a string list"))?,
+                        )?;
+                    }
+                    kwargs.set_item(name, list)?;
+                }
                 Value::String(x) => kwargs.set_item(name, x)?,
                 _ => return Err(PyValueError::new_err("Unsupported argument type")),
             }
@@ -95,6 +110,7 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
         .into_iter()
         .map(|(name, ty, choices, default, keyword_only)| {
             let kind = match ty.as_str() {
+                "strings" => Kind::Strings,
                 "date" => Kind::Date,
                 "time" => Kind::Time,
                 "datetime" => Kind::DateTime,
@@ -214,6 +230,7 @@ fn execute(
                         field.name.clone()
                     };
                     match &field.kind {
+                        Kind::Strings => println!("  {flag} TEXT (repeat for each item)"),
                         Kind::NullableText => {
                             println!("  {flag} TEXT / --null-{}", field.name.replace('_', "-"))
                         }
@@ -254,6 +271,7 @@ fn execute(
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(version, module)?)?;
+    module.add_function(wrap_pyfunction!(cancelled, module)?)?;
     module.add_function(wrap_pyfunction!(dev, module)?)?;
     module.add_function(wrap_pyfunction!(check_plan, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_http, module)?)?;

@@ -31,6 +31,7 @@ impl Client {
             HOST.into(),
             0,
             false,
+            Default::default(),
         )?;
         Ok(Self {
             router,

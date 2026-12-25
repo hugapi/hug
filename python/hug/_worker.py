@@ -75,6 +75,11 @@ def _fields(signature, overrides, converters=None):
                     raise ValueError(f"{name}: email addresses require a single line")
                 choices = [str(controls[0].rows)]
                 kind = "nonempty_textarea" if kind else "textarea"
+        if annotation == list[str]:
+            if param.default is not empty:
+                raise ValueError(f"{name}: omit the default for list[str]")
+            kind = "strings"
+            annotation = str
         if annotation == (str | None):
             annotation = str
             kind = "default_null_text" if param.default is None else "nullable_text"
@@ -294,12 +299,7 @@ def main():
         )
 
     try:
-        if any(
-            inspect.iscoroutinefunction(fn) or (reg and reg.kind == "page")
-            for fn, reg in selected
-        ):
-            return _async_worker(execute)
-        return execute()
+        return _async_worker(execute)
     except KeyboardInterrupt:
         return 0 if action in ("dev", "ui", "serve") else 130
     except ProjectionError as exc:
@@ -478,7 +478,6 @@ def _adapter(function, signature, action, binding, await_result):
         for p in signature.parameters.values()
         if p.kind == p.POSITIONAL_ONLY
     )
-    asynchronous = inspect.iscoroutinefunction(function)
 
     def invoke(**kwargs):
         if overrides:
@@ -491,7 +490,7 @@ def _adapter(function, signature, action, binding, await_result):
             result = function(*values, **kwargs)
         else:
             result = function(**kwargs)
-        return project(await_result(result) if asynchronous else result)
+        return project(await_result(result))
 
     name = binding.name if binding and binding.kind == "cli" else function.__name__
     return invoke, name, inspect.getdoc(function) or "", fields
@@ -508,9 +507,7 @@ def fixture_ui(function, exercise):
         )
         return exercise(_native.fixture_ui(plan))
 
-    return (
-        _async_worker(execute) if inspect.iscoroutinefunction(function) else execute()
-    )
+    return _async_worker(execute)
 
 
 def fixture_http(function, body: str) -> tuple[int, str, str]:
@@ -524,36 +521,14 @@ def fixture_http(function, body: str) -> tuple[int, str, str]:
         )
         return _native.fixture_http(plan, body)
 
-    return (
-        _async_worker(execute) if inspect.iscoroutinefunction(function) else execute()
-    )
+    return _async_worker(execute)
 
 
 def _async_worker(execute):
-    """Share one event loop per generation. Never block the network executor."""
-    import asyncio
-    from threading import Thread
+    from ._async import AsyncBridge
 
-    loop = asyncio.new_event_loop()
-
-    def invoke(coroutine):
-        return asyncio.run_coroutine_threadsafe(coroutine, loop).result()
-
-    thread = Thread(target=loop.run_forever, name="hug-async")
-    thread.start()
-    try:
-        return execute(invoke)
-    finally:
-        loop.call_soon_threadsafe(loop.stop)
-        thread.join()
-        pending = asyncio.all_tasks(loop)
-        for task in pending:
-            task.cancel()
-        if pending:
-            loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
-        loop.run_until_complete(loop.shutdown_asyncgens())
-        loop.run_until_complete(loop.shutdown_default_executor())
-        loop.close()
+    with AsyncBridge() as await_result:
+        return execute(await_result)
 
 
 if __name__ == "__main__":

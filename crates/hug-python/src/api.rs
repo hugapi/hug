@@ -35,6 +35,9 @@ pub fn schema(plan: &Plan, path: &str) -> Value {
     let mut required = Vec::new();
     for field in &plan.fields {
         let mut schema = match &field.kind {
+            Kind::Strings => {
+                json!({"type":"array","items":{"type":"string"},"maxItems":hug_core::MAX_ITEMS})
+            }
             Kind::Integer => json!({"type":"integer","format":"int64"}),
             Kind::Float => json!({"type":"number","format":"double"}),
             Kind::Date => json!({"type":"string","format":"date"}),

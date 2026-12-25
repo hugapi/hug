@@ -38,8 +38,12 @@ fn render(
     form(
         plan,
         &FormState {
+            edit: None,
             token: "private<&token",
-            values: &map(values),
+            values: &map(values)
+                .into_iter()
+                .map(|(k, v)| (k, v.into()))
+                .collect(),
             errors: &map(errors),
             codes: &BTreeMap::new(),
             result,
@@ -197,6 +201,7 @@ fn binding_errors_include_a_single_readable_name() {
 #[test]
 fn registered_form_and_recovery_return_to_the_same_escaped_route() {
     let state = FormState {
+        edit: None,
         token: "session-token",
         values: &BTreeMap::new(),
         errors: &BTreeMap::new(),
@@ -221,6 +226,7 @@ fn registered_form_and_recovery_return_to_the_same_escaped_route() {
 #[test]
 fn invalid_route_never_creates_a_form_or_recovery_destination() {
     let state = FormState {
+        edit: None,
         token: "session-token",
         values: &BTreeMap::new(),
         errors: &BTreeMap::new(),

@@ -52,6 +52,7 @@ fn page_escapes_text_and_nonces_and_contains_the_trusted_body() {
 fn two_composers_keep_separate_controls_errors_and_success_effects() {
     let plan = board(Kind::NonEmpty);
     let initial = FormState {
+        edit: None,
         token: "<&",
         values: &BTreeMap::new(),
         errors: &BTreeMap::new(),
@@ -102,10 +103,11 @@ fn two_composers_keep_separate_controls_errors_and_success_effects() {
 fn multiline_text_and_explicit_null_preserve_distinct_empty_values() {
     let plan = board(Kind::NonEmptyTextArea(5));
     let mut values = BTreeMap::new();
-    let render = |values: &BTreeMap<String, String>| {
+    let render = |values: &hug_core::Inputs| {
         form(
             composer(&plan, "a", false),
             &FormState {
+                edit: None,
                 token: "t",
                 values,
                 errors: &BTreeMap::new(),
@@ -116,7 +118,7 @@ fn multiline_text_and_explicit_null_preserve_distinct_empty_values() {
     };
     let null = r#"name="_hug_null.note" value="true" checked"#;
     assert!(render(&values).contains(null));
-    values.insert("note".into(), String::new());
+    values.insert("note".into(), String::new().into());
     values.insert("text".into(), "\n</textarea>".into());
     let posted = render(&values);
     assert!(!posted.contains(null));
@@ -127,6 +129,7 @@ fn multiline_text_and_explicit_null_preserve_distinct_empty_values() {
     let plain = form(
         composer(&board(Kind::TextArea(4)), "a", false),
         &FormState {
+            edit: None,
             token: "t",
             values: &values,
             errors: &BTreeMap::new(),

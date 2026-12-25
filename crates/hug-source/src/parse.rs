@@ -255,6 +255,7 @@ fn parameter(
     };
     let control = if prefix.is_empty() && !blocked {
         match kind.as_deref() {
+            Some("list[str]") => Some("repeatable_text"),
             Some("date") => Some("date"),
             Some("time") => Some("time"),
             Some("datetime") => Some("datetime-local"),
@@ -292,6 +293,13 @@ fn parameter(
 fn annotation(expr: &Expr) -> Option<String> {
     match expr {
         Expr::Name(name) => Some(name.id.to_string()),
+        Expr::Subscript(sub)
+            if matches!(sub.value.as_ref(),Expr::Name(n) if n.id=="list")
+                && matches!(sub.slice.as_ref(),Expr::Name(n) if n.id=="str") =>
+        {
+            Some("list[str]".into())
+        }
+        Expr::StringLiteral(lit) if lit.value.to_str() == "list[str]" => Some("list[str]".into()),
         Expr::NoneLiteral(_) => Some("None".into()),
         Expr::BinOp(union) if union.op == Operator::BitOr => {
             match (union.left.as_ref(), union.right.as_ref()) {

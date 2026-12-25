@@ -138,15 +138,19 @@
   document.addEventListener("submit", async event => {
     const form = event.target;
     if (!form.matches("[data-hug-form]")) return;
+    const edit = event.submitter?.name === "_hug_edit";
+    // A browser without submitter support must preserve the pressed button.
+    if (!("submitter" in event) && form.querySelector("[name=_hug_edit]")) return;
     event.preventDefault();
     if (form.hasAttribute("aria-busy")) return;
     const key = form.dataset.hugForm;
     const body = new URLSearchParams(new FormData(form));
+    if (edit) body.append("_hug_edit", event.submitter.value);
     const controls = form.querySelectorAll("input:enabled, textarea:enabled, select:enabled, button:enabled");
     form.querySelector("[data-success]")?.remove();
     form.setAttribute("aria-busy", "true");
     for (const control of controls) control.disabled = true;
-    report(form, "Submitting…");
+    report(form, edit ? "Updating items…" : "Submitting…");
     try {
       // The browser follows the server's 303. Never retry this write.
       const response = await fetch(form.getAttribute("action"), {
@@ -160,7 +164,7 @@
       const next = match(doc, "form", key);
       if (!next) throw new Error();
       const success = response.ok && next.querySelector("[data-success]");
-      if (!success && !next.querySelector(".errors")) throw new Error();
+      if (!success && !(edit && response.ok) && !next.querySelector(".errors")) throw new Error();
       const focus = next.querySelector("[autofocus]");
       focus?.removeAttribute("autofocus");
       const active = document.activeElement;
@@ -173,7 +177,7 @@
       syncLinks();
       if (move) focus?.focus();
     } catch {
-      report(form, "Could not confirm submission. Refresh the list before trying again.");
+      report(form, edit ? "Could not update items. Try again." : "Could not confirm submission. Refresh the list before trying again.");
     } finally {
       for (const control of controls) control.disabled = false;
       form.removeAttribute("aria-busy");

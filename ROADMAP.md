@@ -33,8 +33,18 @@ usability and performance. Record evidence, outstanding decisions and
 approved deferrals in the status log. These gates include the experiments
 in HOPE 300, 301, 315 and 316. Never represent targets as results.
 
-## Backlog
+## Current priorities
 
-1. Prove all three wheel targets and measure duplication. Verify mismatches before importing user code.
-2. Exercise the shipping workflow against the installed artifact and add the second edit.
-3. Track all unverified cells below through the status document. Prioritize a failed access, data or correctness invariant over timing improvements.
+1. **Correctness before throughput.** Verify provider cleanup and cancellation,
+   bound session feedback by bytes and age, and test old-worker shutdown.
+   Cache reusable descriptions only after proving account isolation.
+2. **Complete the shared input model.** Expand explicit null handling and
+   structured records, improve parity of inspection with runtime adapters,
+   and test the generated interfaces on realistic edits.
+3. **Measure review and usability.** Run the shipping and board tasks with
+   people working from local help. Record failures and follow-up changes.
+   Collect layout and editor demand evidence before widening tooling.
+4. **Prepare release evidence.** Resolve accessibility and dependency audit
+   findings, test instrumented overhead and sustained load, verify distinct
+   version upgrades, and check portable packages in clean environments.
+   Confirm every gate or agree on specific deferrals with Timothy.

@@ -1,4 +1,5 @@
 mod temporal;
+pub const MAX_ITEMS: usize = 128;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
@@ -18,6 +19,7 @@ pub struct Field {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Text,
+    Strings,
     Email,
     Date,
     Time,
@@ -81,7 +83,9 @@ fn email(address: &str) -> bool {
 
 impl Field {
     pub fn named(&self) -> bool {
-        self.keyword_only || self.default.is_some() || self.kind == Kind::NullableText
+        self.keyword_only
+            || self.default.is_some()
+            || matches!(self.kind, Kind::NullableText | Kind::Strings)
     }
 
     fn parse(&self, raw: &Value, source: Source) -> Result<Value, FieldError> {
@@ -93,6 +97,11 @@ impl Field {
             message: format!("{} must be {expected}.", self.name),
         };
         match &self.kind {
+            Kind::Strings => raw
+                .as_array()
+                .filter(|items| items.len() <= MAX_ITEMS && items.iter().all(Value::is_string))
+                .map(|_| raw.clone())
+                .ok_or_else(|| error("invalid_string_list", "a list of up to 128 strings")),
             Kind::Date => text
                 .filter(|s| temporal::date(s))
                 .map(|_| raw.clone())
@@ -287,6 +296,15 @@ impl Plan {
                     Value::String(arg.clone()),
                 )
             };
+            if field.kind == Kind::Strings {
+                let entry = input
+                    .entry(field.name.clone())
+                    .or_insert_with(|| Value::Array(vec![]));
+                if let Value::Array(items) = entry {
+                    items.push(value);
+                    continue;
+                }
+            }
             if input.insert(field.name.clone(), value).is_some() {
                 return Err(format!("{} was supplied twice", field.name));
             }

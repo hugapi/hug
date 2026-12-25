@@ -38,7 +38,8 @@ impl Presentation {
 /// structured results as pretty JSON before handing them to the renderer.
 pub struct FormState<'a> {
     pub token: &'a str,
-    pub values: &'a BTreeMap<String, String>,
+    pub values: &'a hug_core::Inputs,
+    pub edit: Option<&'a (String, usize)>,
     pub errors: &'a BTreeMap<String, String>,
     pub codes: &'a BTreeMap<String, &'static str>,
     pub result: Option<&'a str>,
@@ -193,6 +194,9 @@ fn fields(
     focus: Option<&str>,
     presentation: &Presentation,
 ) {
+    if plan.fields.iter().any(|f| f.kind == Kind::Strings) {
+        html.push_str(r#"<button type="submit" hidden>Submit</button>"#);
+    }
     if !state.errors.is_empty() {
         write!(html, r#"<section id="{prefix}-errors" class="errors" aria-labelledby="{prefix}-error-title" tabindex="-1" autofocus><h2 id="{prefix}-error-title">Check your submission</h2><ul>"#).unwrap();
         for (name, error) in state.errors {
@@ -240,12 +244,12 @@ fn fields(
 }
 
 fn field_value<'a>(field: &'a Field, state: &'a FormState<'_>) -> Cow<'a, str> {
-    if let Some(value) = state.values.get(&field.name) {
+    if let Some(value) = state.values.get(&field.name).and_then(Value::as_str) {
         return Cow::Borrowed(value);
     }
     // Unchecked boxes are absent from POST, even when the default was true.
     // Never replace a missing submitted value with its initial default.
-    if !state.errors.is_empty() || state.result.is_some() {
+    if !state.errors.is_empty() || state.result.is_some() || state.edit.is_some() {
         return Cow::Borrowed("");
     }
     match &field.default {
@@ -294,7 +298,47 @@ fn control(
     }
 
     html.push_str("<div>");
-    if field.kind == Kind::Boolean && field.default.is_some() {
+    if field.kind == Kind::Strings {
+        let initial = [Value::String(String::new())];
+        let items = state
+            .values
+            .get(&field.name)
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&initial);
+        write!(html,r#"<fieldset class="items"><legend>{}</legend><input type="hidden" name="_hug_list.{name}" value="true">"#,Escape(&label)).unwrap();
+        let edited = state
+            .edit
+            .filter(|(key, _)| key == &field.name)
+            .map(|(_, i)| *i);
+        for (i, item) in items.iter().enumerate() {
+            let item_id = if i == 0 {
+                id.clone()
+            } else {
+                format!("{id}-{i}")
+            };
+            let autofocus = if edited == Some(i) || focus && i == 0 {
+                " autofocus"
+            } else {
+                ""
+            };
+            write!(html,r#"<label for="{item_id}">{} {}</label><div class="item"><input id="{item_id}" name="{name}" type="text" value="{}"{autofocus}><button type="submit" name="_hug_edit" value="remove:{name}:{i}" aria-label="Remove {} {}" formnovalidate>Remove</button></div>"#,Escape(&label),i+1,Escape(item.as_str().unwrap_or_default()),Escape(&label),i+1).unwrap();
+        }
+        if items.len() < hug_core::MAX_ITEMS {
+            let autofocus = if items.is_empty() && edited.is_some() {
+                " autofocus"
+            } else {
+                ""
+            };
+            write!(html,r#"<button type="submit" name="_hug_edit" value="add:{name}" formnovalidate{autofocus}>Add {}</button>"#,Escape(&label)).unwrap();
+        }
+        write!(
+            html,
+            "<small>Up to {} items</small></fieldset>",
+            hug_core::MAX_ITEMS
+        )
+        .unwrap();
+    } else if field.kind == Kind::Boolean && field.default.is_some() {
         let checked = if value == "true" { " checked" } else { "" };
         write!(html, r#"<label class="check" for="{id}"><input type="checkbox" {attrs} value="true"{checked}>{}</label>"#, Escape(&label)).unwrap();
     } else {
