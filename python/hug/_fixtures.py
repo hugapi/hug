@@ -9,7 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-_ADAPTERS = ("python", "cli", "http")
+_ADAPTERS = ("python", "cli", "http", "browser")
 
 
 def _unique(pairs):
@@ -54,9 +54,7 @@ def _validate(case):
         or not set(case).intersection(_ADAPTERS)
         or set(case) - {*_ADAPTERS, "expect", "error"}
     ):
-        raise ValueError(
-            "Choose explicit python, cli or http inputs. Browser checks are unavailable."
-        )
+        raise ValueError("Choose explicit python, cli, http or browser inputs.")
     for key in ("python", "http"):
         if key in case:
             values = case[key]
@@ -64,6 +62,15 @@ def _validate(case):
                 _scalar(v) for v in values.values()
             ):
                 raise ValueError(f"Give {key} an object of scalar inputs.")
+    if "browser" in case:
+        values = case["browser"]
+        if not isinstance(values, dict) or not all(
+            k.isidentifier() and not k.startswith("_") and type(v) in (str, bool)
+            for k, v in values.items()
+        ):
+            raise ValueError(
+                "Give browser public input names and text or boolean values."
+            )
     if "cli" in case:
         args = case["cli"]
         if not isinstance(args, list) or not all(
@@ -99,6 +106,10 @@ def _exercise(adapter, name, case):
 
     module = _worker._load(Path("case.py").resolve())
     function, _ = _worker._select(module, "serve", name)[0]
+    if adapter == "browser":
+        from ._browser_fixture import run
+
+        return run(function, case)
     if adapter == "python":
         value = function(**case["python"])
         if inspect.isawaitable(value):
@@ -150,6 +161,20 @@ def _check(cli, source, name, adapter, case):
         Path(root, "case.py").write_bytes(source)
         keys = ("SYSTEMROOT", "WINDIR", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "LANG")
         env = {k: os.environ[k] for k in keys if k in os.environ}
+        if adapter == "browser":
+            if "PLAYWRIGHT_BROWSERS_PATH" in os.environ:
+                env["PLAYWRIGHT_BROWSERS_PATH"] = os.environ["PLAYWRIGHT_BROWSERS_PATH"]
+            else:
+                cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
+                if sys.platform == "darwin":
+                    cache = Path.home() / "Library" / "Caches"
+                elif sys.platform == "win32":
+                    cache = Path(
+                        os.environ.get(
+                            "LOCALAPPDATA", Path.home() / "AppData" / "Local"
+                        )
+                    )
+                env["PLAYWRIGHT_BROWSERS_PATH"] = str(cache / "ms-playwright")
         env.update(
             HOME=root,
             USERPROFILE=root,
@@ -164,9 +189,9 @@ def _check(cli, source, name, adapter, case):
             env=env,
             check=False,
             capture_output=True,
-            input=json.dumps(case) if adapter in ("python", "http") else "",
+            input=json.dumps(case) if adapter in ("python", "http", "browser") else "",
             encoding="utf-8",
-            timeout=10,
+            timeout=35 if adapter == "browser" else 10,
         )
     if adapter == "test":
         if proc.returncode == 2 and "no runnable examples" in proc.stderr:
@@ -200,7 +225,15 @@ def run(path: Path, name: str, cli: Path) -> int:
         checks.append(("docs", "docs", fixture))
     else:
         print("docs: SKIP (not declared)")
-    print("browser: SKIP (not supported)")
+    if any("browser" in case for case in fixture["cases"]):
+        from importlib.util import find_spec
+
+        if find_spec("playwright") is None:
+            print(
+                "Install Hug with the browser extra and run python -m playwright install chromium.",
+                file=sys.stderr,
+            )
+            return 2
     for index, case in enumerate(fixture["cases"], 1):
         for key in _ADAPTERS:
             label = f"case {index} {key}"

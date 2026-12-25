@@ -154,7 +154,12 @@ fn dev(
 #[pyfunction]
 fn fixture_http(py: Python<'_>, handler: Handler, body: String) -> PyResult<(u16, String, String)> {
     let app = compile(py, handler)?;
-    Ok(py.detach(move || web::fixture_http(app, body))?)
+    Ok(py.detach(move || web::Client::new(app, true)?.send(Some(body)))?)
+}
+
+#[pyfunction]
+fn fixture_ui(py: Python<'_>, handler: Handler) -> PyResult<web::Client> {
+    Ok(web::Client::new(compile(py, handler)?, false)?)
 }
 
 #[pyfunction]
@@ -234,5 +239,6 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(dev, module)?)?;
     module.add_function(wrap_pyfunction!(check_plan, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_http, module)?)?;
+    module.add_function(wrap_pyfunction!(fixture_ui, module)?)?;
     module.add_function(wrap_pyfunction!(execute, module)?)
 }

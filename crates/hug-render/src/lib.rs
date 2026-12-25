@@ -15,6 +15,7 @@ pub struct FormState<'a> {
     pub token: &'a str,
     pub values: &'a BTreeMap<String, String>,
     pub errors: &'a BTreeMap<String, String>,
+    pub codes: &'a BTreeMap<String, &'static str>,
     pub result: Option<&'a str>,
 }
 
@@ -206,6 +207,9 @@ fn control(html: &mut String, field: &Field, state: &FormState<'_>, prefix: &str
         attrs.push_str(" autofocus");
     }
     if error.is_some() {
+        if let Some(code) = state.codes.get(&field.name) {
+            write!(attrs, r#" data-code="{}""#, Escape(code)).unwrap();
+        }
         write!(
             attrs,
             r#" aria-invalid="true" aria-describedby="{id}-error""#

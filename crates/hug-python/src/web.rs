@@ -147,6 +147,7 @@ async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response
             token: &token,
             values: &Fields::new(),
             errors: &Fields::new(),
+            codes: &BTreeMap::new(),
             result: None,
         },
         &site.path,
@@ -214,6 +215,13 @@ async fn submit(
         .map(|(k, v)| (k.clone(), v.clone().into()))
         .collect();
     let bound = site.app.plan.bind(&inputs, Source::Form);
+    let codes = bound
+        .as_ref()
+        .err()
+        .into_iter()
+        .flatten()
+        .map(|e| (e.field.clone(), e.code))
+        .collect();
     let (status, errors, result) = match bound {
         Err(errors) => (
             StatusCode::BAD_REQUEST,
@@ -250,6 +258,7 @@ async fn submit(
             token: &token,
             values: &values,
             errors: &errors,
+            codes: &codes,
             result: result.as_deref(),
         },
         &site.path,
@@ -486,39 +495,5 @@ fn build_router(
     Ok(router.layer(DefaultBodyLimit::max(BODY_LIMIT)))
 }
 
-// Use the normal middleware, extractor and handler without a listener or client.
-pub fn fixture_http(app: App, body: String) -> io::Result<(u16, String, String)> {
-    use tower::ServiceExt;
-    let host = "127.0.0.1:0";
-    let path = format!("/{}", app.plan.name.replace('_', "-"));
-    let request = axum::http::Request::post(&path)
-        .header(header::HOST, host)
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(axum::body::Body::from(body))
-        .map_err(io::Error::other)?;
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(async {
-            let router = build_router(
-                vec![("post".into(), path, app)],
-                true,
-                vec![],
-                host.into(),
-                0,
-            )?;
-            let response = router.oneshot(request).await.expect("infallible router");
-            let status = response.status().as_u16();
-            let media = header_value(response.headers(), "content-type")
-                .unwrap_or_default()
-                .to_owned();
-            let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
-                .await
-                .map_err(io::Error::other)?;
-            Ok((
-                status,
-                media,
-                String::from_utf8(bytes.to_vec()).map_err(io::Error::other)?,
-            ))
-        })
-}
+mod fixture;
+pub(super) use fixture::Client;

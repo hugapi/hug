@@ -20,6 +20,7 @@ classifiers = [
 [project.optional-dependencies]
 scripts = ["packaging>=24.2"]
 templates = ["Jinja2>=3.1.6"]
+browser = ["playwright>=1.49"]
 
 [project.urls]
 Source = "https://github.com/hugapi/hug"

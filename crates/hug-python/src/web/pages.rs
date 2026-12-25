@@ -27,6 +27,7 @@ struct Feedback {
     key: String,
     values: Fields,
     errors: Fields,
+    codes: BTreeMap<String, &'static str>,
     success: bool,
     result: Option<String>,
 }
@@ -154,6 +155,7 @@ impl Node {
                         token: view.token,
                         values: &data.values,
                         errors: &data.errors,
+                        codes: &data.codes,
                         result: data.result.as_deref(),
                     },
                 )
@@ -313,6 +315,7 @@ impl Request {
             match form.app.plan.bind(&args, Source::Form) {
                 Err(errors) => {
                     status = StatusCode::BAD_REQUEST;
+                    data.codes = errors.iter().map(|e| (e.field.clone(), e.code)).collect();
                     data.errors = errors.into_iter().map(|e| (e.field, e.message)).collect();
                 }
                 Ok(bound) => {

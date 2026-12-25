@@ -414,6 +414,22 @@ def _adapter(function, signature, action, binding, await_result):
     return invoke, name, inspect.getdoc(function) or "", fields
 
 
+def fixture_ui(function, exercise):
+    def execute(await_result=None):
+        plan = _handler(
+            function,
+            inspect.signature(function, eval_str=True),
+            "ui",
+            None,
+            await_result,
+        )
+        return exercise(_native.fixture_ui(plan))
+
+    return (
+        _async_worker(execute) if inspect.iscoroutinefunction(function) else execute()
+    )
+
+
 def fixture_http(function, body: str) -> tuple[int, str, str]:
     def execute(await_result=None):
         plan = _handler(

@@ -1,0 +1,142 @@
+"""Run one explicitly selected form case in an offline browser."""
+
+import json
+
+from . import _worker
+from ._fixtures import _equal
+
+# This address is only a document origin. Route interception supplies every
+# response, even the first navigation, and the context is offline as well.
+_ORIGIN = "http://hug.invalid/"
+_CONTROLS = "form input:not([type=hidden]), form select, form textarea"
+
+
+def _label(name):
+    return " ".join(part[:1].upper() + part[1:] for part in name.split("_") if part)
+
+
+def _enter(page, case, expect):
+    values = case["browser"]
+    seen = set()
+    for field in page.locator(_CONTROLS).all():
+        name = field.get_attribute("name")
+        page.keyboard.press("Tab")
+        expect(field).to_be_focused()
+        if name.startswith("_hug_null."):
+            target = name.removeprefix("_hug_null.")
+            expect(field).to_have_accessible_name(f"Use null for {_label(target)}")
+            if target in values:
+                field.uncheck()
+            continue
+        seen.add(name)
+        expect(field).to_have_accessible_name(_label(name))
+        if name not in values:
+            continue
+        value = values[name]
+        kind = field.evaluate("control => control.type")
+        if kind == "checkbox" and type(value) is bool:
+            if field.is_checked() != value:
+                page.keyboard.press("Space")
+        elif kind == "select-one":
+            field.select_option(
+                value=str(value).lower() if type(value) is bool else value
+            )
+        elif isinstance(value, str) and kind != "checkbox":
+            if kind == "number" and case.get("error", {}).get("field") == name:
+                # Native number inputs can discard non-numeric keystrokes.
+                # Never submit a different valid number on the user's behalf.
+                field.fill("")
+                field.press_sequentially(value)
+                if field.input_value() not in ("", value):
+                    return False
+            else:
+                field.fill(value)
+                if field.input_value() != value:
+                    return False
+        else:
+            return False
+    return values.keys() <= seen
+
+
+def _verify(page, status, case, expect):
+    result = page.get_by_role("region", name="Result", exact=True)
+    if "error" in case:
+        if status != 400:
+            return False
+        error = case["error"]
+        name = error["field"]
+        field = page.locator(f"#hug-field-{name}")
+        summary = page.get_by_role("region", name="Check your submission")
+        expect(summary).to_be_focused()
+        expect(result).to_have_count(0)
+        expect(field).to_have_attribute("aria-invalid", "true")
+        expect(field).to_have_attribute("data-code", error["code"])
+        expect(field).to_have_attribute("aria-describedby", f"hug-field-{name}-error")
+        issue = page.locator(f"#hug-field-{name}-error")
+        expect(issue).to_be_visible()
+        summary.locator(f'a[href="#hug-field-{name}"]').press("Enter")
+        expect(field).to_be_focused()
+        return bool(issue.inner_text().strip())
+    if status != 200:
+        return False
+    expect(result).to_be_visible()
+    actual = result.locator("pre").text_content()
+    expected = case["expect"]
+    if isinstance(expected, str):
+        return actual == expected
+    return _equal(json.loads(actual), expected)
+
+
+def run(function, case: dict) -> bool:
+    """Use Playwright only when the sidecar requests this optional adapter."""
+    from playwright.sync_api import Error, expect, sync_playwright
+
+    def exercise(request):
+        methods = []
+
+        def route_form(route):
+            req = route.request
+            methods.append(req.method)
+            if (
+                req.url != _ORIGIN
+                or not req.is_navigation_request()
+                or methods not in (["GET"], ["GET", "POST"])
+            ):
+                route.abort()
+                return
+            status, html = request(req.post_data)
+            route.fulfill(
+                status=status, content_type="text/html; charset=utf-8", body=html
+            )
+
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page(
+                    offline=True, java_script_enabled=False, service_workers="block"
+                )
+                page.set_default_timeout(3000)
+                page.context.route("**/*", route_form)
+                first = page.goto(_ORIGIN)
+                if first.status != 200 or not _enter(page, case, expect):
+                    return False
+                page.keyboard.press("Tab")
+                submit = page.get_by_role(
+                    "button", name=_label(function.__name__), exact=True
+                )
+                expect(submit).to_be_focused()
+                with page.expect_response(
+                    lambda response: response.request.method == "POST"
+                ) as sent:
+                    page.keyboard.press("Enter")
+                return methods == ["GET", "POST"] and _verify(
+                    page, sent.value.status, case, expect
+                )
+            finally:
+                browser.close()
+
+    try:
+        return _worker.fixture_ui(function, exercise)
+    except (AssertionError, Error, json.JSONDecodeError):
+        # Playwright's assertion text can contain sensitive input or output.
+        return False

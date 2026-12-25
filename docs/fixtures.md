@@ -61,8 +61,30 @@ diagnostic must exit 2 and a matching HTTP correction must return 400.
 Python calls bypass adapter validation, so leave `python` out of error cases.
 
 Every case needs at least one adapter. Omitted adapters and absent doctests
-are reported as skipped. Browser checks are currently unavailable. A
-fixture that requires an unsupported adapter fails configuration.
+are reported as skipped. A fixture that requires an unavailable adapter
+fails configuration.
+
+## Add a keyboard check
+
+Install the browser extra from the checkout with
+`python -m pip install '.[browser]'` and install Chromium with
+`python -m playwright install chromium`. Add this case to the array.
+
+```json
+{
+  "browser": {"weight": "10", "international": true},
+  "expect": 45
+}
+```
+
+Use text for input and select values, and booleans for checkboxes. Omitted
+controls retain their rendered defaults. The optional adapter runs offline
+Chromium with JavaScript disabled. It checks accessible names, tabs through
+the controls, submits with Enter and checks the result or focused error
+summary. Hug intercepts navigation and passes the form through the native
+router in memory, including its session cookie and CSRF check. The browser
+never needs a live server. Asset loading and browser cookie policies need
+separate live-server tests.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -77,7 +99,7 @@ gets a fresh process and a temporary directory containing only a copy of
 the selected script. Relative files and ordinary module state start fresh.
 Sibling modules and project data files are unavailable. Dependencies must
 already be installed in the selected environment. A check times out after
-ten seconds.
+ten seconds, or 35 seconds for a browser case.
 
 This isolation is not a sandbox. Code can still use absolute paths,
 installed libraries and network services. Keep real credentials, live

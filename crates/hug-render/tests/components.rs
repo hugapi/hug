@@ -55,6 +55,7 @@ fn two_composers_keep_separate_controls_errors_and_success_effects() {
         token: "<&",
         values: &BTreeMap::new(),
         errors: &BTreeMap::new(),
+        codes: &BTreeMap::new(),
         result: None,
     };
     let saved = form(
@@ -108,6 +109,7 @@ fn multiline_text_and_explicit_null_preserve_distinct_empty_values() {
                 token: "t",
                 values,
                 errors: &BTreeMap::new(),
+                codes: &BTreeMap::new(),
                 result: None,
             },
         )
@@ -128,6 +130,7 @@ fn multiline_text_and_explicit_null_preserve_distinct_empty_values() {
             token: "t",
             values: &values,
             errors: &BTreeMap::new(),
+            codes: &BTreeMap::new(),
             result: None,
         },
     );

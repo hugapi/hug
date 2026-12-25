@@ -75,7 +75,7 @@ class Fixtures(unittest.TestCase):
         for cases in (
             [],
             [valid, {"cli": []}],
-            [{"browser": {}, "expect": 1}],
+            [{"browser": {"_actor": "Ada"}, "expect": 1}],
             [{"expect": 1}],
             [{"http": "https://example.org", "expect": 1}],
             [{"python": {}, "error": {"field": "x", "code": "invalid"}}],

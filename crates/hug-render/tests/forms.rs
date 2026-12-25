@@ -41,6 +41,7 @@ fn render(
             token: "private<&token",
             values: &map(values),
             errors: &map(errors),
+            codes: &BTreeMap::new(),
             result,
         },
     )
@@ -199,6 +200,7 @@ fn registered_form_and_recovery_return_to_the_same_escaped_route() {
         token: "session-token",
         values: &BTreeMap::new(),
         errors: &BTreeMap::new(),
+        codes: &BTreeMap::new(),
         result: None,
     };
     assert_eq!(form_at(&shipping(), &state, "/"), form(&shipping(), &state));
@@ -222,6 +224,7 @@ fn invalid_route_never_creates_a_form_or_recovery_destination() {
         token: "session-token",
         values: &BTreeMap::new(),
         errors: &BTreeMap::new(),
+        codes: &BTreeMap::new(),
         result: None,
     };
     for action in [
