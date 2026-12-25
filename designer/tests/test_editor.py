@@ -205,6 +205,17 @@ class Editor(Project):
         expect(p.locator("#prop-label")).to_have_value("Number")
         self.assertFalse(self.settings.exists())
 
+    def test_brand_stays_with_the_editor(self):
+        self.start()
+        expect(self.page.locator(".brand")).to_have_text("GuiBuilder")
+        doc = self.preview
+        expect(doc.locator("body > :first-child")).to_have_js_property("tagName", "MAIN")
+        expect(doc.locator("main h1")).to_have_text("Calculate Shipping")
+        expect(doc.locator("main + footer")).to_contain_text("Preview only")
+        expect(doc.locator("body")).not_to_contain_text("GuiBuilder")
+        expect(doc.locator("body")).not_to_contain_text("Hug")
+        expect(doc.locator("title")).not_to_contain_text("Hug")
+
     def test_responsive_preview_and_accessibility(self):
         self.start()
         p = self.page

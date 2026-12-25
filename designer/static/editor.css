@@ -2,13 +2,13 @@
   box-sizing: border-box;
 }
 :root {
-  --ink: #1b282b;
-  --muted: #59696e;
-  --line: #dde4e4;
-  --primary: #006756;
-  --accent: #007260;
-  --soft: #e1f4ec;
-  --light: #f4f7f6;
+  --ink: #182f46;
+  --muted: #506780;
+  --line: #dbe4ef;
+  --primary: #225e98;
+  --accent: #146fc2;
+  --soft: #e2effe;
+  --light: #f3f7fc;
   --warn: #933611;
   color: var(--ink);
   font:
@@ -52,10 +52,10 @@ button {
   min-height: 34px;
 }
 button:hover:enabled {
-  background: #edf3f1;
+  background: #edf4fb;
 }
 button:disabled {
-  color: #8d9b9a;
+  color: #7c90a3;
   cursor: default;
 }
 button.primary {
@@ -65,15 +65,15 @@ button.primary {
   font-weight: 615;
 }
 button.primary:enabled:hover {
-  background: #034b41;
+  background: #164e82;
 }
 button.primary:disabled {
-  background: #e4ece9;
-  color: #506461;
+  background: #e3edf8;
+  color: #405c78;
 }
 button.secondary {
   background: white;
-  border: 1px solid #cdd6d5;
+  border: 1px solid #c9d6e4;
 }
 button[aria-pressed="true"],
 button[aria-current="true"] {
@@ -84,13 +84,13 @@ input,
 select,
 textarea {
   padding: 9px 10px;
-  border: 1px solid #c6d2d0;
+  border: 1px solid #bacada;
   border-radius: 7px;
   background: white;
   width: 100%;
 }
 input::placeholder {
-  color: #647571;
+  color: #596f85;
 }
 :focus-visible,
 .search:focus-within {
@@ -151,28 +151,35 @@ footer span,
 }
 .top {
   padding: 0 20px;
-  min-height: 65px;
-  border-bottom: 1px solid var(--line);
+  min-height: 62px;
+  background: linear-gradient(115deg, #275983, #356e9f 64%, #275b8d);
+  color: white;
+  border-bottom: 1px solid #214d75;
   gap: 18px;
 }
 .brand {
   gap: 10px;
   font-weight: 710;
-  font-size: 19px;
-  letter-spacing: -0.8px;
+  font:
+    bold 21px/1.2 "Roboto Slab",
+    "Rockwell",
+    "DejaVu Serif",
+    Georgia,
+    serif;
+  letter-spacing: -0.85px;
   padding-right: 20px;
-  border-right: 1px solid var(--line);
+  border-right: 1px solid #ffffff44;
 }
 .path {
   min-width: 0;
   gap: 10px;
-  color: var(--muted);
+  color: #eff7ff;
 }
 .sep {
-  color: #aab7b3;
+  color: #b9d2ea;
 }
 .path button {
-  color: var(--ink);
+  color: white;
   padding-inline: 4px;
   min-width: 0;
   gap: 10px;
@@ -192,20 +199,42 @@ footer span,
 }
 #status {
   margin-right: 13px;
-  color: var(--muted);
+  color: #f3f8ff;
   font-size: 12px;
 }
 #status.dirty {
-  color: #854415;
+  color: white;
 }
 #status.dirty:before {
   content: "";
   display: inline-block;
   width: 7px;
   height: 7px;
-  background: #cd741e;
+  background: #ffd081;
   border-radius: 100%;
   margin-right: 6px;
+}
+.top button:enabled:hover {
+  background: #ffffff20;
+}
+.top button:disabled {
+  color: #c0d5ea;
+}
+.top :focus-visible {
+  outline-color: white;
+}
+#review:disabled {
+  background: #ffffff12;
+  border-color: #ffffff44;
+  color: #dfedfc;
+}
+#review:enabled {
+  background: #fff;
+  color: #184d7e;
+  box-shadow: 0 1px 3px #14355533;
+}
+#review:enabled:hover {
+  background: #edf6ff;
 }
 #review {
   margin-left: 10px;
@@ -255,10 +284,10 @@ dialog .panel-title {
 .tag {
   border-radius: 5px;
   padding: 2px 7px;
-  background: #eff3f2;
+  background: #edf4fc;
   font-size: 12px;
   font-weight: 550;
-  color: #4c605e;
+  color: #3f6082;
 }
 .search {
   gap: 8px;
@@ -295,7 +324,7 @@ dialog .panel-title {
   font-weight: 640;
 }
 #tree button i {
-  color: #5c736f;
+  color: #506e8a;
 }
 #tree button[aria-current="true"] i {
   color: var(--primary);
@@ -312,7 +341,7 @@ dialog .panel-title {
   position: absolute;
   left: 18px;
   height: 100%;
-  border-left: 1px solid #d4dfdc;
+  border-left: 1px solid #d3e0ed;
 }
 #tree button.child:last-child:before {
   height: 50%;
@@ -323,11 +352,11 @@ dialog .panel-title {
   position: absolute;
   left: 18px;
   width: 8px;
-  border-top: 1px solid #d4dfdc;
+  border-top: 1px solid #d3e0ed;
 }
 #tree button.child[aria-current="true"]:before,
 #tree button.child[aria-current="true"]:after {
-  border-color: #9ecabe;
+  border-color: #8db7e2;
 }
 #tree button.dragging-over {
   box-shadow: 0 -2px var(--accent);
@@ -368,19 +397,19 @@ dialog .panel-title {
   gap: 6px;
 }
 .switch {
-  background: #eef2f1;
+  background: #edf2f8;
   padding: 3px;
   border-radius: 9px;
-  color: #4b605f;
+  color: #48607b;
 }
 .switch button[aria-pressed="true"] {
   background: white;
   color: var(--ink);
-  box-shadow: 0 1px 3px #192b2926;
+  box-shadow: 0 1px 3px #172f5124;
 }
 .devices {
   gap: 4px;
-  color: #52635f;
+  color: #4c647f;
 }
 .zoom select {
   border: 0;
@@ -393,8 +422,8 @@ dialog .panel-title {
   position: relative;
   overflow: auto;
   flex: 1;
-  background: radial-gradient(#d6e1dc 0.8px, transparent 1px) 0 0/18px 18px
-    #f3f7f4;
+  background: radial-gradient(#cfdfee 0.8px, transparent 1px) 0 0/18px 18px
+    #f3f7fc;
 }
 #framebox {
   margin: auto;
@@ -469,7 +498,7 @@ pre {
     monospace;
 }
 code {
-  color: #47605e;
+  color: #395b7b;
   overflow-wrap: anywhere;
 }
 .row,
@@ -543,12 +572,12 @@ dialog {
   max-height: 90dvh;
   border: none;
   border-radius: 14px;
-  box-shadow: 0 24px 80px #0d242632;
+  box-shadow: 0 24px 80px #10244033;
   padding: 0;
   overflow: auto;
 }
 dialog::backdrop {
-  background: #192b304f;
+  background: #0e294c5c;
 }
 dialog .panel-title {
   position: sticky;
@@ -663,7 +692,7 @@ kbd {
     padding-right: 9px;
   }
   .brand svg {
-    width: 23px;
+    width: 27px;
   }
   .path {
     flex: 1;
@@ -751,4 +780,14 @@ kbd {
 }
 textarea {
   resize: vertical;
+}
+
+@media (forced-colors: active) {
+  .top {
+    background: Canvas;
+    color: CanvasText;
+  }
+  .top :focus-visible {
+    outline-color: Highlight;
+  }
 }

@@ -613,8 +613,8 @@ function display(nextHtml) {
     css.textContent = `
       .editing [data-key] { cursor:pointer; border-radius:10px; }
       .editing [data-key] * { pointer-events:none }
-      .editing [data-key]:hover { outline:1px dashed #00765e; outline-offset:5px }
-      .editing [data-key][data-selected] { outline:2px solid #007b68; outline-offset:6px; box-shadow:0 0 0 6px #e0f7ef }
+      .editing [data-key]:hover { outline:1px dashed #3578ba; outline-offset:5px }
+      .editing [data-key][data-selected] { outline:2px solid #146fc2; outline-offset:6px; box-shadow:0 0 0 6px #e2effd }
       .editing .preview-fields>button { pointer-events:auto }
       @media(forced-colors:active){ .editing [data-key][data-selected] { outline:3px solid Highlight } }
     `;
