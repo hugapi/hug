@@ -136,3 +136,39 @@ class OpenAPI(unittest.TestCase):
         self.export("--json", status=2)
         self.script.write_text('raise RuntimeError("private-marker")')
         self.export(status=1)
+
+    def test_standalone_response_schema_and_redacted_command_help(self):
+        self.script.write_text("""
+from dataclasses import dataclass
+@dataclass
+class Quote:
+    cost: float
+    _margin: float
+
+def quote(weight: int = 2, public_key: int = 987654, _policy: int = 123456) -> Quote:
+    return Quote(weight * 1.25, 1.0)
+""")
+        with server(self.root, "quote", api=True) as host:
+            status, raw = api_request(host, "/openapi.json")
+            self.assertEqual(status, 200)
+            self.assertNotIn(b"987654", raw)
+            self.assertNotIn(b"_margin", raw)
+            operation = json.loads(raw)["paths"]["/quote"]["post"]
+            self.assertEqual(response(operation)["required"], ["cost"])
+            self.assertEqual(
+                response(operation)["properties"]["cost"]["type"], "number"
+            )
+            status, body = api_request(host, "/quote", "{}")
+            self.assertEqual((status, json.loads(body)), (200, {"cost": 2.5}))
+        help_text = subprocess.run(
+            [HUG, "run", "quote", "--help"],
+            cwd=self.root,
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        ).stdout
+        self.assertIn("--weight Integer (default 2)", help_text)
+        self.assertNotIn("987654", help_text)
+        self.assertNotIn("123456", help_text)

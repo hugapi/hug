@@ -69,7 +69,7 @@ fn get_uses_dotted_query_keys_and_repeated_array_values() {
 fn post_and_standalone_share_nested_body_without_sensitive_defaults() {
     let plan = example();
     let published = operation(&plan, "post", "/search", json!({}), None);
-    let standalone = &schema(&plan, "/search")["paths"]["/search"]["post"];
+    let standalone = &schema(&plan, "/search", None)["paths"]["/search"]["post"];
     assert_eq!(standalone["operationId"], "search");
     assert_ne!(
         published["operationId"],

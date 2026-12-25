@@ -206,8 +206,14 @@ pub fn operation(
     op
 }
 
-pub fn schema(plan: &Plan, path: &str) -> Value {
-    let mut post = operation(plan, "post", path, json!({}), None);
+pub fn schema(plan: &Plan, path: &str, result: Option<Value>) -> Value {
+    let mut post = operation(
+        plan,
+        "post",
+        path,
+        result.unwrap_or_else(|| json!({})),
+        None,
+    );
     post["operationId"] = json!(plan.name);
     json!({
         "openapi":"3.1.0",

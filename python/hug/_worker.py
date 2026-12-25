@@ -25,7 +25,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "9"
+_PROTOCOL = "10"
 
 
 def _handshake(tag):
@@ -318,6 +318,7 @@ def main():
         return 2
 
     def execute(await_result=None):
+        settings = None
         try:
             if profile:
                 before_plans = perf_counter_ns()
@@ -335,6 +336,17 @@ def main():
                         await_result,
                     )
                     plans.append((registration, plan))
+                    if (
+                        action == "serve"
+                        and signatures[id(function)].return_annotation
+                        is not inspect.Signature.empty
+                    ):
+                        import json
+
+                        from ._snapshot import _shape
+
+                        output = signatures[id(function)].return_annotation
+                        settings = json.dumps(_shape(output, None)[2])
         except (TypeError, ValueError, NameError) as exc:
             print(f"{function.__name__}: {exc}", file=sys.stderr)
             if action == "ui":
@@ -365,10 +377,9 @@ def main():
                 )
             return 0
         binding, plan = plans[0]
-        presentation = None
         if action == "ui":
             try:
-                presentation = _native.presentation(
+                settings = _native.presentation(
                     Path(filename), name, [field[0] for field in plan[3]]
                 )
             except ValueError as exc:
@@ -379,7 +390,10 @@ def main():
             plan,
             args,
             bool(binding and binding.output == "json"),
-            presentation,
+            settings,
+            [field[0] for field in plan[3] if not _hide_default(field[0])]
+            if args == ["--help"]
+            else [],
         )
 
     try:

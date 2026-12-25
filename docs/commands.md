@@ -155,7 +155,9 @@ and ordering. Stop the server with Ctrl+C before trying the next command.
 `hug serve TARGET` starts a local JSON API. Run `hug serve calculate_shipping`.
 At the printed origin, send `POST /calculate-shipping` with content type
 `application/json` and body `{"weight":10,"international":true}` for a JSON
-number equal to 45. View `/openapi.json` to inspect the request schema.
+number equal to 45. View `/openapi.json` to inspect request and response schemas.
+An unannotated result uses an open schema. Hug never calls the function
+to guess the result type.
 The function name supplies the path, with underscores replaced by hyphens.
 
 ## hug dev

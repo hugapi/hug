@@ -29,7 +29,8 @@ def execute(
     handler: _Handler,
     args: list[str],
     json: bool,
-    presentation: str | None,
+    settings: str | None,
+    visible_defaults: list[str],
 ) -> int: ...
 def dev(
     routes: list[tuple[str, str, _Handler, int | None, str | None, str | None]],

@@ -598,3 +598,11 @@ All gates are open. No deferrals have been approved.
 - M6/323. benchmarks/overload.md records five rounds of slot starvation,
   asset and callback checks, write audit and recovery. All passed. Track
   the increase in worker resident memory on a longer run.
+- M7/307/311/320. browser_tests/README.md records compatibility on three
+  headless engines. WebKit loses immediate typing after fragment activation.
+  Keep the minimal expected failure alongside the keyboard recovery tests.
+  No manual screen reader or Safari review is implied by these results.
+- M2/304/317. Single-function HTTP now includes declared result schemas
+  from the shared field projection. CLI help shows requiredness and safe
+  numeric defaults. tests/test_openapi.py checks the generated record,
+  actual response bytes and redaction of key defaults.

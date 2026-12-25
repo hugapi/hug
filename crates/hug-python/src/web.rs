@@ -701,7 +701,11 @@ fn build_router(
                 .with_state(site.clone()),
         );
         if api {
-            let schema = axum::Json(super::api::schema(&site.app.plan, &path));
+            let schema = axum::Json(super::api::schema(
+                &site.app.plan,
+                &path,
+                site.app.response_schema.clone(),
+            ));
             eprintln!("GET /openapi.json");
             router = router.route(
                 "/openapi.json",

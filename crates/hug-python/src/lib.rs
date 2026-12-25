@@ -72,6 +72,7 @@ fn projected(value: &Bound<'_, PyAny>) -> PyResult<Value> {
 struct App {
     timeout: Option<std::time::Duration>,
     presentation: hug_render::Presentation,
+    response_schema: Option<Value>,
     plan: Plan,
     function: Py<PyAny>,
 }
@@ -175,6 +176,7 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
     Ok(App {
         timeout: None,
         presentation: Default::default(),
+        response_schema: None,
         plan: Plan { name, doc, fields },
         function,
     })
@@ -279,13 +281,10 @@ fn execute(
     handler: Handler,
     args: Vec<String>,
     json: bool,
-    presentation: Option<&str>,
+    settings: Option<&str>,
+    visible_defaults: Vec<String>,
 ) -> PyResult<u8> {
     let mut app = compile(py, handler)?;
-    if let Some(settings) = presentation {
-        app.presentation =
-            serde_json::from_str(settings).map_err(|e| PyValueError::new_err(e.to_string()))?;
-    }
     match action {
         "run" => {
             if let Err(error) = app.plan.check_flags() {
@@ -313,7 +312,17 @@ fn execute(
                     } else {
                         String::new()
                     };
-                    println!("  {flag} {hint}{null}");
+                    let default = match &field.default {
+                        Some(v)
+                            if visible_defaults.contains(&field.name)
+                                && (v.is_number() || v.is_boolean() || v.is_null()) =>
+                        {
+                            format!(" (default {v})")
+                        }
+                        Some(_) => " (default hidden)".into(),
+                        None => " (required)".into(),
+                    };
+                    println!("  {flag} {hint}{null}{default}");
                 }
                 return Ok(0);
             }
@@ -335,8 +344,20 @@ fn execute(
                 }
             }
         }
-        "ui" => py.detach(move || web::serve(app, false, args.is_empty()))?,
-        "serve" => py.detach(move || web::serve(app, true, false))?,
+        "ui" => {
+            if let Some(settings) = settings {
+                app.presentation = serde_json::from_str(settings)
+                    .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            }
+            py.detach(move || web::serve(app, false, args.is_empty()))?
+        }
+        "serve" => {
+            app.response_schema = settings
+                .map(serde_json::from_str)
+                .transpose()
+                .map_err(|_| PyValueError::new_err("Invalid response schema"))?;
+            py.detach(move || web::serve(app, true, false))?
+        }
         _ => return Err(PyValueError::new_err("Unknown action")),
     }
     Ok(0)
@@ -344,7 +365,7 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "9")?;
+    module.add("PROTOCOL", "10")?;
     #[cfg(unix)]
     module.add_function(wrap_pyfunction!(prepare_dev, module)?)?;
     module.add("PlanError", module.py().get_type::<PlanError>())?;
