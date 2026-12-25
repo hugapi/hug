@@ -1,4 +1,5 @@
 //! Review explicit route claims in an editor buffer without importing the app.
+use hug_core::route;
 use ruff_python_ast::{
     visitor::{self, Visitor},
     Expr, ExprCall, ExprContext, Stmt,
@@ -31,11 +32,13 @@ pub fn validate_path(path: &str) -> Result<(), String> {
 pub fn check_page(path: &str, routes: &[Route]) -> Result<(), String> {
     validate_path(path)?;
     for existing in routes {
-        if path == existing.path
-            || (existing.asset_prefix
-                && path
-                    .strip_prefix(&existing.path)
-                    .is_some_and(|rest| rest.starts_with('/')))
+        if route::parameters(&existing.path).is_err()
+            || (existing.asset_prefix && !valid_prefix(&existing.path))
+        {
+            return Err("Cannot verify ownership of an existing route.".into());
+        }
+        if route::overlaps(path, &existing.path)
+            || (existing.asset_prefix && route::touches_mount(path, &existing.path))
         {
             return Err(format!(
                 "{} {} on line {} conflicts with this page. Choose another path.",
@@ -46,6 +49,13 @@ pub fn check_page(path: &str, routes: &[Route]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn valid_prefix(path: &str) -> bool {
+    hug_source::literal_route(path)
+        && path[1..]
+            .split('/')
+            .all(|part| !part.is_empty() && !part.starts_with('.') && !part.ends_with('.'))
 }
 
 fn supported(name: &str) -> bool {
@@ -110,12 +120,12 @@ impl Review<'_> {
             return self.unresolved(call);
         };
         let path = value.value.to_str();
-        if validate_path(path).is_err()
-            || (asset_prefix
-                && path[1..]
-                    .split('/')
-                    .any(|part| part.is_empty() || part.starts_with('.') || part.ends_with('.')))
-        {
+        let known = match kind {
+            "assets" => valid_prefix(path),
+            "ui" => hug_source::literal_route(path),
+            _ => route::parameters(path).is_ok(),
+        };
+        if !known {
             return self.unresolved(call);
         }
         let methods = match kind {
@@ -364,6 +374,28 @@ hug.ui("/spread", provide={**settings})(quote)
             let error = inspect("app.py", &text).expect_err(registration);
             assert!(error.contains("app.py"));
             assert!(!error.contains("never echo this"));
+        }
+    }
+
+    #[test]
+    fn existing_patterns_reserve_matching_literal_pages() {
+        for kind in ["get", "post", "stream", "page"] {
+            let app = format!("import hug\nhug.{kind}('/books/{{book_id}}')(show)");
+            let claims = inspect("app.py", &app).unwrap();
+            assert!(check_page("/books/new", &claims)
+                .unwrap_err()
+                .contains("line 2"));
+            for path in ["/books", "/books/", "/books/new/", "/other/new"] {
+                check_page(path, &claims).unwrap();
+            }
+            assert!(check_page("/other/{id}", &claims).is_err());
+        }
+        for call in [
+            "hug.ui('/{id}')(quote)",
+            "hug.get('/{_id}')(quote)",
+            "hug.assets('/{id}', directory='public')",
+        ] {
+            assert!(inspect("app.py", call).is_err());
         }
     }
 

@@ -43,18 +43,17 @@ cannot establish that files within a mount stayed unchanged.
   `Parcel` containing `Address.zip_code` yielded one unresolved
   `parcel` input in static docs and `parcel.address.zip_code` in runtime
   inspection. `hug list --json` listed only the function. Explain public
-  class declarations separately from runnable targets. Carry resolvable
-  [record paths](../docs/records.md#reset-one-field-on-a-page) through
-  source inspection, docs and reset suggestions without importing code.
-  Keep [open-buffer navigation](../docs/editor.md#scope-and-memory)
-  experimental until there is user demand and timing evidence for edits
-  with multiple dependents. Extend the [warm plan counters](../tests/test_page_plans.py)
-  to source reads and router construction across a reload.
-- **Routing diagnostics (308, 318).** A literal
+  class declarations separately from runnable targets. The new
+  [record projection](../docs/records.md) carries supported local record
+  paths through docs, inspection and editor controls. See the
+  [open-buffer timings](../benchmarks/editor_siblings.md) and
+  [reload operation counts](reload-plans.md). Validate demand with users.
+- **Routing diagnostics (308, 318).** At review time
   `@hug.page('/hello/{person}')` with `person: str` passed strict source
-  check. Runtime check returned the generic `HUG-PLAN-001`. [Source checks](../docs/routes.md) now report invalid literals
-  at the decorator. Resolve the remaining path binding contract
-  alongside the [tested query behavior](../tests/test_website.py).
+  check and failed at runtime with a generic diagnostic. The
+  [path contract](../docs/routes.md) now supports this declaration.
+  [Page tests](../tests/test_page_paths.py) cover stale form scope.
+  [API checks](path-api.md) exercise conversion and OpenAPI parity.
 - **Recovery and parity (305, 307, 320).** The
   [WebKit reproduction](webkit-fragments.md) still needs a keyboard
   workaround after a no-script error link. Verify real assistive technology

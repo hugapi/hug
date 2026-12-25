@@ -20,12 +20,7 @@ use std::path::{Path, PathBuf};
 
 /// Literal path grammar shared with the Python worker's route registrations.
 pub fn literal_route(path: &str) -> bool {
-    path.starts_with('/')
-        && !path.contains("//")
-        && path
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"/_.-".contains(&b))
-        && !path.split('/').any(|part| matches!(part, "." | ".."))
+    hug_core::route::parameters(path).is_ok_and(|names| names.is_empty())
 }
 
 /// One component key segment, following Python's str.isalnum() plus "_" and "-".
