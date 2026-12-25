@@ -1,0 +1,12 @@
+[thumbnail]
+title = "PNG to text"
+result_label = "Text thumbnail"
+button = "Convert PNG to text"
+wrap_result = false
+
+[thumbnail.fields.png]
+label = "PNG data"
+hint = "Use a non-sensitive still PNG up to 24,000 bytes and one megapixel. The form keeps pasted text after submission."
+
+[thumbnail.fields.size]
+hint = "Maximum width and height in pixels, from 1 to 80."

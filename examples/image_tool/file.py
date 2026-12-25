@@ -11,6 +11,14 @@ from io import BytesIO
 from PIL import Image
 
 
+class InvalidPNG(ValueError):
+    """The supplied text cannot be used as a small still PNG."""
+
+
+class InvalidSize(ValueError):
+    """The requested thumbnail size is outside the supported range."""
+
+
 def png_to_text(png: str, size: int = 40, invert: bool = False) -> str:
     """Turn base64 PNG text into a shaded thumbnail. Invert for a dark terminal.
 
@@ -20,21 +28,29 @@ def png_to_text(png: str, size: int = 40, invert: bool = False) -> str:
     @@
     """
     if not 1 <= size <= 80:
-        raise ValueError("Choose a thumbnail size from 1 to 80.")
+        raise InvalidSize("Choose a thumbnail size from 1 to 80.")
     if len(png) > 32_000:
-        raise ValueError("Choose a smaller PNG (up to 32,000 base64 characters).")
+        raise InvalidPNG("Choose a smaller PNG (up to 32,000 base64 characters).")
     try:
         contents = b64decode(png, validate=True)
+        # Pillow's checksum pass stops at the start of the final IEND chunk.
+        if not contents.endswith(bytes.fromhex("00000000 49454e44 ae426082")):
+            raise ValueError
         with Image.open(BytesIO(contents), formats=["PNG"]) as image:
             if image.width * image.height > 1_000_000 or image.is_animated:
                 raise ValueError
-            # Flatten transparency onto white before turning brightness into text.
-            paper = Image.new("RGBA", image.size, "white")
-            paper.alpha_composite(image.convert("RGBA"))
-    except (ValueError, OSError, Image.DecompressionBombError):
-        raise ValueError(
+            image.verify()
+        # Pillow requires a fresh image after verifying the chunks.
+        with Image.open(BytesIO(contents), formats=["PNG"]) as image:
+            pixels = image.convert("RGBA")
+    except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
+        raise InvalidPNG(
             "Paste one base64-encoded still PNG of at most one megapixel."
         ) from None
+
+    # Flatten transparency onto white before turning brightness into text.
+    paper = Image.new("RGBA", pixels.size, "white")
+    paper.alpha_composite(pixels)
     paper.thumbnail((size, size))
     gray = paper.convert("L")
     shades = " .:-=+*#%@" if invert else "@%#*+=-:. "
