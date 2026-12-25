@@ -204,6 +204,44 @@ class Editor(Project):
         self.assertEqual(self.settings.read_bytes(), settings.replace(b"rows=8\n", b""))
         self.assertEqual(self.source.read_bytes(), changed)
 
+    def test_large_form_retains_layer_nodes_for_edits_and_history(self):
+        fields = ", ".join(f"parcel_{i}: str" for i in range(1000))
+        source = f"def parcels({fields}): pass\n".encode()
+        self.source.write_bytes(source)
+        self.start("parcels")
+        p = self.page
+        rows = p.locator("#tree button")
+        expect(rows).to_have_count(1003)
+        last = p.locator('#tree [data-key="parcel_999"]')
+        last.click()
+        p.evaluate(
+            "window.beforeEdit = Array.from(document.querySelectorAll('#tree button'))"
+        )
+        label = p.locator("#prop-label")
+        original = label.input_value()
+        label.fill("Last parcel")
+        expect(last).to_have_text("Last parcel")
+        p.keyboard.press("Control+z")
+        expect(last).to_have_text(original)
+        p.keyboard.press("Control+Shift+z")
+        expect(last).to_have_text("Last parcel")
+        self.assertTrue(
+            p.evaluate(
+                "() => { const now = document.querySelectorAll('#tree button'); return beforeEdit.every((node,i)=>node === now[i]); }"
+            )
+        )
+        p.locator("#filter").fill("last parcel")
+        expect(rows).to_have_count(1)
+        last.press("Enter")
+        expect(rows).to_have_count(1003)
+        expect(p.locator("#tree [aria-current=true]")).to_have_text("Last parcel")
+        last.press("Alt+ArrowUp")
+        expect(rows.nth(1000)).to_have_text("Last parcel")
+        p.keyboard.press("Control+z")
+        expect(rows.nth(1001)).to_have_text("Last parcel")
+        self.assertEqual(self.source.read_bytes(), source)
+        self.assertFalse(self.settings.exists())
+
     def test_keyboard_review_and_restore(self):
         self.start()
         p = self.page

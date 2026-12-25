@@ -57,7 +57,9 @@ let tree,
   editing = false,
   arranging = false,
   layoutAttempt = 0;
-const field = (key) => model.fields?.find((f) => f.name === key);
+let fieldsByName = new Map();
+let formRows;
+const field = (key) => fieldsByName.get(key);
 const order = () => draft.order ?? model.defaults.order.value;
 const label = (k) =>
   draft.fields?.[k]?.label ?? model.defaults.fields[k].label.value;
@@ -339,17 +341,49 @@ function choose(key, reveal = true) {
     $("filter").value = "";
     outline();
   }
-  for (const b of $("tree").children)
-    b.setAttribute("aria-current", String(b.dataset.key === key));
+  selectedRow()?.setAttribute("aria-current", "false");
+  const row =
+    formRows?.buttons.get(key) ??
+    Array.from($("tree").children).find((b) => b.dataset.key === key);
+  row?.setAttribute("aria-current", "true");
   inspector();
   highlight(reveal);
   if (reveal) selectedRow()?.scrollIntoView({ block: "nearest" });
 }
 const glyph = (f) => f.control?.replace(/^nullable_/, "") || "text";
+function labelRow(b, key, text) {
+  b.querySelector(".tree-label").textContent = text;
+  b.title = text;
+  if (key === "@button")
+    b.setAttribute("aria-label", text + " · Submit button");
+  if (key === "@form") b.setAttribute("aria-label", text + " · Form");
+}
+// Ordinary form edits cannot change control types. Reuse their buttons
+// while the model, field order and unfiltered view stay the same.
+function updateFormRows() {
+  const { buttons } = formRows;
+  function refresh(key, text) {
+    const b = buttons.get(key);
+    if (b.title !== text) labelRow(b, key, text);
+  }
+  refresh("@form", draft.title ?? formTitle());
+  refresh("@result", draft.result_label ?? "Result");
+  refresh("@button", caption());
+  for (const k of order()) refresh(k, label(k));
+  const previous = selectedRow();
+  if (previous?.dataset.key !== selection) {
+    previous?.setAttribute("aria-current", "false");
+    buttons.get(selection)?.setAttribute("aria-current", "true");
+  }
+}
 function outline() {
   if (!model || model.repair) return;
   const list = $("tree"),
     query = $("filter").value.trim().toLowerCase();
+  if (!model.page && !query && formRows && equal(formRows.order, order()))
+    return updateFormRows();
+  formRows =
+    !model.page && !query ? { order: order(), buttons: new Map() } : null;
   list.replaceChildren();
   let dragging;
   function add(key, text, kind) {
@@ -362,11 +396,9 @@ function outline() {
       kind,
     );
     b.dataset.key = key;
-    b.append(el("span", "tree-label", text));
-    b.title = text;
-    if (key === "@button")
-      b.setAttribute("aria-label", text + " · Submit button");
-    if (key === "@form") b.setAttribute("aria-label", text + " · Form");
+    b.append(el("span", "tree-label"));
+    labelRow(b, key, text);
+    formRows?.buttons.set(key, b);
     b.setAttribute("aria-current", String(selection === key));
     const entry = tree?.get(key);
     const saved =
@@ -1588,6 +1620,8 @@ function apply(next, keepHistory = false) {
   clearTimeout(timer);
   epoch++;
   model = next.repair ? { ...next, overrides: {} } : next;
+  formRows = null;
+  fieldsByName = new Map(model.fields?.map((f) => [f.name, f]));
   tree = model.page ? layers(model.page.root) : null;
   clipboard = null;
   $("palette").inert = false;
@@ -1826,6 +1860,8 @@ function clearSelection(title, text) {
   clearExample();
   repaintExample = undefined;
   model = null;
+  formRows = null;
+  fieldsByName.clear();
   clipboard = null;
   target = null;
   draft = null;
