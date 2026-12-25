@@ -18,6 +18,24 @@ fn project_file(root: &Path, target: &str) -> Result<PathBuf, String> {
     };
     let file = Path::new(target);
     let relative = file.strip_prefix(root).unwrap_or(file);
+    // The current directory can contain Windows short names (RUNNER~1),
+    // while Python's Path.resolve() sends the long spelling. Resolve only
+    // the trusted root. Keep every target component for the checks below.
+    #[cfg(windows)]
+    let relative = if relative.is_absolute() {
+        let canonical = root.canonicalize().map_err(|_| invalid())?;
+        let normal = canonical
+            .to_str()
+            .and_then(|s| s.strip_prefix(r"\\?\"))
+            .map(Path::new)
+            .filter(|p| p.is_absolute());
+        file.strip_prefix(&canonical)
+            .ok()
+            .or_else(|| file.strip_prefix(normal?).ok())
+            .ok_or_else(invalid)?
+    } else {
+        relative
+    };
     if relative.extension().is_none_or(|ext| ext != "py")
         || relative.as_os_str().as_encoded_bytes().contains(&b':')
     {

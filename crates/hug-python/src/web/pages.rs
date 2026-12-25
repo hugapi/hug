@@ -91,6 +91,7 @@ struct Table {
 
 enum Node {
     Static(String),
+    Heading(String, u8),
     Group(String, Vec<Node>),
     Form(Form),
     Table(Table),
@@ -102,10 +103,7 @@ impl Node {
         let value = node.get_item(1)?;
         Ok(match kind.as_str() {
             "text" => Node::Static(ui::text(&value.extract::<String>()?)),
-            "heading" => Node::Static(ui::section_heading(
-                &value.extract::<String>()?,
-                node.get_item(2)?.extract()?,
-            )),
+            "heading" => Node::Heading(value.extract()?, node.get_item(2)?.extract()?),
             "html" => Node::Static(value.extract()?),
             "row" | "column" => Node::Group(
                 kind,
@@ -155,6 +153,14 @@ impl Node {
         })
     }
 
+    fn first_heading(&self) -> Option<&str> {
+        match self {
+            Node::Heading(text, 1) if !text.trim().is_empty() => Some(text),
+            Node::Group(_, children) => children.iter().find_map(Node::first_heading),
+            _ => None,
+        }
+    }
+
     fn find(&self, key: &str) -> Option<&Node> {
         match self {
             Node::Group(_, children) => children.iter().find_map(|n| n.find(key)),
@@ -187,6 +193,7 @@ impl Node {
     fn render(&self, py: Python<'_>, view: &View) -> Result<String, StatusCode> {
         Ok(match self {
             Node::Static(html) => html.clone(),
+            Node::Heading(text, level) => ui::section_heading(text, *level),
             Node::Group(kind, children) => ui::group(
                 kind,
                 &children
@@ -504,13 +511,22 @@ impl Request {
         }
         let nonce = nonce().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         let policy=format!("default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+        // Keep user-supplied filters and private account information out of
+        // browser history. Parameterized pages need an authored title.
+        let plan = &site.app.plan;
         let title = site
             .app
-            .plan
-            .doc
-            .lines()
-            .next()
-            .unwrap_or(&site.app.plan.name);
+            .presentation
+            .title()
+            .or_else(|| plan.doc.lines().next())
+            .or_else(|| {
+                if actor.is_none() && plan.fields.is_empty() {
+                    root.first_heading()
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(&plan.name);
         let content = site.measure(method, "render", || root.render(py, &view))?;
         let html = site.measure(method, "document", || {
             ui::page(title, &location, &self.token, &content, &nonce)

@@ -1,4 +1,5 @@
 //! Plan a new local entry point using only the caller's selected sources.
+use crate::target::Role;
 use crate::{entry, identifier, quoted, routes};
 use hug_source::{LayoutNode, PageLayout, Symbol};
 use serde::{Deserialize, Serialize};
@@ -67,22 +68,45 @@ pub struct Proposal {
 }
 
 pub fn plan(files: &Workspace, intent: &Intent) -> Result<Proposal, Vec<String>> {
-    build(files, intent, false)
+    build(files, intent, false, None)
 }
 
 /// Explicitly extend an existing entry module. Never fall back to file creation.
 pub fn attach_page(files: &Workspace, intent: &Intent) -> Result<Proposal, Vec<String>> {
-    build(files, intent, true)
+    build(files, intent, true, None)
 }
 
-fn build(files: &Workspace, intent: &Intent, attach: bool) -> Result<Proposal, Vec<String>> {
+/// Register a new page with an explicitly selected request provider.
+pub fn plan_with_actor(
+    files: &Workspace,
+    intent: &Intent,
+    actor: &Target,
+) -> Result<Proposal, Vec<String>> {
+    build(files, intent, false, Some(actor))
+}
+
+/// Extend an existing application without inheriting another page's provider.
+pub fn attach_with_actor(
+    files: &Workspace,
+    intent: &Intent,
+    actor: &Target,
+) -> Result<Proposal, Vec<String>> {
+    build(files, intent, true, Some(actor))
+}
+
+fn build(
+    files: &Workspace,
+    intent: &Intent,
+    attach: bool,
+    actor: Option<&Target>,
+) -> Result<Proposal, Vec<String>> {
     let Intent::CreatePage {
         path,
         name,
         route,
         root,
     } = intent;
-    create(files, path, name, route, root, attach).map_err(|e| vec![e])
+    create(files, path, name, route, root, attach, actor).map_err(|e| vec![e])
 }
 
 fn module(path: &str) -> Result<&str, String> {
@@ -95,10 +119,11 @@ fn module(path: &str) -> Result<&str, String> {
 
 struct Draft<'a> {
     files: &'a Workspace,
+    guarded: bool,
     symbols: BTreeMap<String, Vec<Symbol>>,
     imports: BTreeMap<String, BTreeSet<String>>,
     names: BTreeSet<String>,
-    bindings: BTreeMap<String, String>,
+    bindings: BTreeMap<String, (Target, Vec<String>)>,
     events: BTreeSet<String>,
     review: Vec<String>,
     budget: usize,
@@ -112,6 +137,7 @@ fn create(
     route: &str,
     root: &Component,
     attach: bool,
+    actor: Option<&Target>,
 ) -> Result<Proposal, String> {
     let entry = module(path)?;
     let current = if attach {
@@ -145,6 +171,7 @@ fn create(
     };
     routes::check_page(route, &claims)?;
     let mut draft = Draft {
+        guarded:actor.is_some(),
         files,
         symbols: BTreeMap::new(),
         imports: BTreeMap::new(),
@@ -155,10 +182,16 @@ fn create(
         source_budget: 16 * 1024 * 1024,
         review: vec![
             format!("Entry point {path} registers {name} for GET and POST {route}."),
-            "No access provider is attached. Anyone reaching this page can use its controls. Review permissions before running.".into(),
+
             "Running imports Python modules. Review initialization, effects and private dependencies. Existing route permissions do not transfer.".into(),
         ],
     };
+    if let Some(provider) = actor {
+        draft.select(provider, Role::Provider)?;
+        draft.review.push(format!("Bind _actor through {}.{} on this route. Verify it rejects unauthorized requests with PermissionError. Review each action and reader separately for access to data.",module(&provider.path)?,provider.name));
+    } else {
+        draft.review.push("No access provider is attached. Anyone reaching this page can use its controls. Review permissions before running.".into());
+    }
     let body = draft.component(root, 1)?;
     for event in &draft.events {
         if !draft.bindings.contains_key(event) {
@@ -166,23 +199,75 @@ fn create(
         }
     }
     draft.imports.remove(entry);
-    let mut text = entry::prepare(
+    crate::origin::check(files, entry, &draft.imports)?;
+    let text = entry::prepare(
         current.map_or("import hug\n", String::as_str),
         name,
         draft.imports,
     )?;
-    let mut page = format!("\n\n@hug.page({})\ndef {name}():\n", quoted(route));
-    for (binding, call) in draft.bindings {
-        page.push_str(&format!("    {binding} = {call}\n"));
+    let mut page = String::new();
+    // A second placement requires explicit keys on *both* forms. Wait until
+    // the whole tree is known so a single form keeps its default identity.
+    let mut counts = BTreeMap::new();
+    for (target, _) in draft.bindings.values() {
+        *counts.entry(target.name.clone()).or_insert(0) += 1;
+    }
+    for (binding, (target, mut args)) in draft.bindings {
+        if counts[&target.name] > 1 {
+            args.insert(1, format!("key={}", quoted(&binding)));
+            draft.review.push(format!(
+                "Form {binding} submits the shared action {} with its own feedback and success event.",
+                target.name
+            ));
+        }
+        page.push_str(&format!("    {binding} = {}\n", call("form", args, "    ")));
     }
     page.push_str(&format!("    return {body}\n"));
-    if text.contains("\r\n") {
-        page = page.replace('\n', "\r\n");
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    if newline == "\r\n" {
+        page = page.replace('\n', newline);
     }
-    text.push_str(&page);
+    // Check the control tree separately. Guarded factories are intentionally
+    // opaque to source editing, even when generated in this call.
+    let registration = |provider: Option<&Target>| {
+        let (guard, params) = match provider {
+            Some(p) => (
+                format!(r#", provide={{"_actor": {}}}"#, p.name),
+                "*, _actor",
+            ),
+            None => (String::new(), ""),
+        };
+        format!("{text}{newline}{newline}@hug.page({}{guard}){newline}def {name}({params}):{newline}{page}", quoted(route))
+    };
+    let layout = registration(None);
+    fn known(node: &LayoutNode) -> bool {
+        node.kind != "opaque" && node.children.iter().all(known)
+    }
+    let mut pages = hug_source::pages_in_workspace(Path::new(path), &layout, files)?;
+    if !pages
+        .iter()
+        .any(|p| p.name == name && p.route.as_deref() == Some(route) && known(&p.root))
+    {
+        return Err("Cannot verify the new layout against its sources. Review public targets, field names and bindings.".into());
+    }
+    let text = if let Some(provider) = actor {
+        let text = registration(actor);
+        pages = hug_source::pages_in_workspace(Path::new(path), &text, files)?;
+        if !hug_source::stable_binding(&text, &provider.name)
+            || !pages
+                .iter()
+                .any(|p| p.name == name && p.route_span.is_some())
+        {
+            return Err("Cannot verify the selected request provider in this application.".into());
+        }
+        text
+    } else {
+        layout
+    };
     let mut updated = routes::inspect(path, &text)?;
     let added = updated.pop().ok_or("Missing new registration.")?;
-    if added.name != name
+    if (actor.is_some() && added.provider_declared != Some(true))
+        || added.name != name
         || added.path != route
         || updated.len() != claims.len()
         || updated.into_iter().zip(claims).any(|(mut after, before)| {
@@ -191,16 +276,6 @@ fn create(
         })
     {
         return Err("The proposed page would change existing registrations.".into());
-    }
-    let pages = hug_source::pages_in_workspace(Path::new(path), &text, files)?;
-    fn known(node: &LayoutNode) -> bool {
-        node.kind != "opaque" && node.children.iter().all(known)
-    }
-    if !pages
-        .iter()
-        .any(|p| p.name == name && p.route.as_deref() == Some(route) && known(&p.root))
-    {
-        return Err("Cannot verify the new layout against its sources. Review public targets, field names and bindings.".into());
     }
     Ok(Proposal {
         files: BTreeMap::from([(path.into(), text)]),
@@ -221,7 +296,7 @@ fn names(values: &[String]) -> String {
 }
 
 impl Draft<'_> {
-    fn select(&mut self, target: &Target, table: bool) -> Result<(), String> {
+    fn select(&mut self, target: &Target, role: Role) -> Result<(), String> {
         let origin = module(&target.path)?;
         let name = &target.name;
         if !identifier(name) || !self.names.insert(name.clone()) {
@@ -258,8 +333,8 @@ impl Draft<'_> {
             .iter()
             .find(|s| &s.name == name)
             .ok_or("Choose a public function declared in the selected file.")?;
-        crate::target::validate(source, symbol, table)?;
-        if !table {
+        crate::target::validate(source, symbol, role)?;
+        if matches!(role, Role::Form(_)) {
             let inputs = symbol
                 .fields
                 .iter()
@@ -319,7 +394,15 @@ impl Draft<'_> {
                 clear_on_success,
                 focus_on_success,
             } => {
-                self.select(target, false)?;
+                // Only previously validated forms from this exact module may
+                // share an import. A reader or provider is a different role.
+                if !self
+                    .bindings
+                    .values()
+                    .any(|(prior, _)| prior.name == target.name && prior.path == target.path)
+                {
+                    self.select(target, Role::Form(self.guarded))?;
+                }
                 if !identifier(binding) || !self.names.insert(binding.clone()) {
                     return Err("Choose a distinct public local name for each form.".into());
                 }
@@ -337,7 +420,7 @@ impl Draft<'_> {
                     args.push(format!("focus_on_success={}", quoted(focus)));
                 }
                 self.bindings
-                    .insert(binding.clone(), call("form", args, "    "));
+                    .insert(binding.clone(), (target.clone(), args));
                 Ok(binding.clone())
             }
             Component::Table {
@@ -347,7 +430,7 @@ impl Draft<'_> {
                 refresh_on,
                 refresh_every,
             } => {
-                self.select(target, true)?;
+                self.select(target, Role::Table)?;
                 if columns.is_empty()
                     || columns.iter().any(|c| !identifier(c))
                     || columns.iter().collect::<BTreeSet<_>>().len() != columns.len()

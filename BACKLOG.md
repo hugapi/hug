@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | HOPE 313 and 325 | Pure page planning, Python output, editor navigation, integration, CI |
-| Source | Project overlay | Public sibling bindings, ownership and deterministic suggestions |
-| Forms | Authored routes | Stub generation, direct route analysis and collision handling |
-| Packaging | Runtime integration | Isolated app registration, provider boundaries, implementation reload |
+| Lead | HOPE 313 and 325 | Actor binding, editor contracts, generated app CI and integrated verification |
+| Source | Project overlay | Typed stub round trip, implementation and signature changes |
+| Forms | Authored routes | Guarded page projection and shared provider evidence |
+| Packaging | Runtime integration | Protected multi-reader pages, revocation and read isolation |
 | GuiBuilder team | Separate designer branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
 
 ## Ready to assign

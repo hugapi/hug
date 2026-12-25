@@ -28,6 +28,33 @@ class Board(unittest.TestCase):
         token = re.search(r'name="_hug_csrf" value="([^"]+)"', page)[1]
         return cookie.split(";")[0], {"_hug_form": "create_post", "_hug_csrf": token}
 
+    def test_browser_titles_respect_explicit_choices_and_avoid_query_values(self):
+        self.script.write_text(
+            """import hug
+
+@hug.page("/")
+def home():
+    return hug.column(hug.heading("Details", level=2), hug.row(hug.heading("Offers & rates")))
+
+@hug.page("/custom", title="Short <title>")
+def custom():
+    return hug.heading("Long title")
+
+@hug.page("/search")
+def search(query: str):
+    return hug.heading(query)
+"""
+        )
+        with server(self.root, "board.py", dev=True) as host:
+            for path, title in [
+                ("/", "Offers &amp; rates"),
+                ("/custom", "Short &lt;title&gt;"),
+                ("/search?query=sensitive", "search"),
+            ]:
+                status, _, html = request(host, path=path)
+                self.assertEqual(status, 200)
+                self.assertIn(f"<title>{title}</title>", html)
+
     def test_write_redirect_restart_and_public_history(self):
         with server(self.root, "board.py", dev=True) as host:
             cookie, form = self.load(host)

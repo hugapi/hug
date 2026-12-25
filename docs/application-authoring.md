@@ -39,9 +39,9 @@ to explain the choices. For a new standalone entry point, pass
 `Intent::CreatePage` to `hug_author::plan`. A form binds to one public
 function in a sibling file. A table names its reader and public columns.
 Its optional `refresh_on` contains the chosen local form name. Polling
-is explicit. The first planner supports distinct target names, plain
-modules and literal components. Keep unknown or protected bindings in
-Python. A new page has **no access guard** by default. The developer must
+is explicit. The planner supports distinct local bindings, plain
+modules and literal components. Keep unsupported bindings in
+Python. The ordinary planner has **no access guard** by default. The developer must
 review this choice and the callable's effects before accepting it.
 
 A `Proposal` includes complete candidate files, parsed layouts and review
@@ -70,3 +70,47 @@ independently. An access guard on a neighboring page cannot protect it.
 Reopen the exact saved sources to [change a success connection](connections.md).
 Run `cargo test -p hug-author --test page` to check attachment, stale
 inputs, shadowed imports, route conflicts and preservation of CRLF text.
+
+## Choose who can use a page
+
+For an existing access check, present only functions matching
+`hug_author::actor_candidate(source, symbol)` from the selected module.
+A synchronous `def identify(request) -> str` matches the expected shape.
+The developer must verify that it returns an authenticated account and
+raises `PermissionError` for denied requests. A matching signature alone
+cannot establish either property.
+
+Pass the selected provider as a separate `Target` to
+`plan_with_actor(&files, &intent, &provider)` for a new entry or
+`attach_with_actor(&files, &intent, &provider)` for an existing one.
+Show the resulting imports and registration together.
+
+```python
+import hug
+from auth import identify
+from tasks import save
+
+
+@hug.page("/", provide={"_actor": identify})
+def home(*, _actor):
+    editor = hug.form(save, button="Save task")
+    return editor
+```
+
+The form action can accept `def save(text: str, *, _actor: str)`.
+Hug supplies the actor server-side. Check permissions for the specific
+write inside the action. A shared table reader must be safe for every
+account admitted to this page. The planner rejects a reader that expects
+private inputs. Keep account-specific readers in hand-written Python.
+
+The ordinary layout inspector leaves guarded bodies opaque. Preserve
+the original provider during [page management](page-management.md).
+Never fall back to a public proposal after a provider error.
+
+## Review a project change
+
+Start with [suggested layouts](proposals.md) for selected functions.
+Inspect [import conflicts](origins.md) and the separate events for
+[repeated forms](repeated-forms.md). After changing a signature,
+[compare both revisions](reconcile.md) to find stale reset and focus
+rules before saving.

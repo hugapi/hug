@@ -39,6 +39,7 @@ fn real_board_uses_only_public_labels_and_child_indices() {
     let html = render(include_str!("../../../examples/board/board.py"));
     assert!(html.contains(r#"<div class="column" data-hug-node="0">"#));
     assert!(html.contains(r#"<h1 data-hug-node="0.0">Post board</h1>"#));
+    assert!(html.contains("<title>Preview · Post board</title>"));
     assert_eq!(html.matches("<h1").count(), 1);
     assert_eq!(html.matches("data-hug-node=").count(), 4);
     let (form, table) = html.split_once(r#"data-hug-node="0.2""#).unwrap();
@@ -96,4 +97,17 @@ def custom_page():
     assert!(html.contains("Read-only section"));
     assert!(html.contains(r#"data-hug-node="0""#));
     assert!(!html.contains("secret"));
+}
+
+#[test]
+fn explicit_title_is_escaped_and_keeps_the_heading() {
+    let html = render(
+        r#"import hug
+@hug.page("/", title="Short <title>")
+def home():
+    return hug.heading("Long title")
+"#,
+    );
+    assert!(html.contains("<title>Preview · Short &lt;title&gt;</title>"));
+    assert!(html.contains(">Long title</h1>"));
 }

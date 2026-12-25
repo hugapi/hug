@@ -1,10 +1,17 @@
-//! Reject known incompatibilities before emitting an unprotected page.
+//! Reject known incompatibilities before emitting a page.
 //! The final workspace layout pass checks identity and rebinding in both files.
 use crate::routes;
 use hug_source::{StaticField, Symbol};
 use ruff_python_ast::{helpers::any_over_body, Expr, Stmt, StmtFunctionDef};
 
-pub(super) fn validate(text: &str, symbol: &Symbol, table: bool) -> Result<(), String> {
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Role {
+    Form(bool),
+    Table,
+    Provider,
+}
+
+pub(super) fn validate(text: &str, symbol: &Symbol, role: Role) -> Result<(), String> {
     let name = &symbol.name;
     let review = || {
         format!(
@@ -42,9 +49,49 @@ pub(super) fn validate(text: &str, symbol: &Symbol, table: bool) -> Result<(), S
     if declarations.next().is_some() || !f.decorator_list.is_empty() {
         return Err(review());
     }
+    let mut inputs = std::collections::BTreeSet::new();
+    for input in f.parameters.iter() {
+        if !inputs.insert(input.name().as_str()) {
+            return Err(format!("Remove the duplicate parameter in {name}."));
+        }
+        if role == Role::Form(true)
+            && input.name() == "_actor"
+            && (input.default().is_some()
+                || input
+                    .annotation()
+                    .is_some_and(|t| !matches!(t, Expr::Name(n) if n.id=="str")))
+        {
+            return Err("Use a required _actor parameter accepting text.".into());
+        }
+    }
     // Source fields deliberately omit private dependencies. A default can
     // change authorization behavior just as much as a required argument.
-    if f.parameters.iter().any(|p| p.name().starts_with('_')) {
+    if role == Role::Provider {
+        let params = &f.parameters;
+        if f.is_async
+            || params.len() != 1
+            || params.args.len() != 1
+            || params.args[0].name().as_str() != "request"
+            || params.args[0].default.is_some()
+            || !matches!(f.returns.as_deref(),Some(Expr::Name(n)) if n.id=="str")
+            || !hug_source::stable_binding(text, name)
+        {
+            return Err(
+                "Choose a uniquely defined synchronous provider with signature (request) -> str."
+                    .into(),
+            );
+        }
+    }
+    if f.parameters.iter().any(|p| {
+        p.name().starts_with('_')
+            && !(role == Role::Form(true)
+                && p.name() == "_actor"
+                && !f
+                    .parameters
+                    .posonlyargs
+                    .iter()
+                    .any(|p| p.name() == "_actor"))
+    }) {
         return Err(format!(
             "{name} has private inputs. Bind its access requirements explicitly in Python."
         ));
@@ -59,7 +106,9 @@ pub(super) fn validate(text: &str, symbol: &Symbol, table: bool) -> Result<(), S
             "Choose a function with fixed inputs and a regular return value for {name}."
         ));
     }
-    if table {
+    if role == Role::Provider {
+        Ok(())
+    } else if role == Role::Table {
         validate_reader(f, symbol)
     } else {
         for field in &symbol.fields {
@@ -145,4 +194,14 @@ fn validate_reader(f: &StmtFunctionDef, symbol: &Symbol) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Check a single discovery result before offering it for explicit selection.
+/// A matching signature cannot establish authorization or trust.
+pub fn actor_candidate(source: &str, symbol: &Symbol) -> bool {
+    crate::identifier(&symbol.name)
+        && symbol.fields.len() == 1
+        && symbol.fields[0].name == "request"
+        && !symbol.is_async
+        && validate(source, symbol, Role::Provider).is_ok()
 }

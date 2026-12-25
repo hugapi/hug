@@ -67,6 +67,8 @@ pub struct PageLayout {
     pub name: String,
     pub line: usize,
     pub route: Option<String>,
+    #[serde(skip)]
+    pub title: Option<String>,
     /// The exact literal on a uniquely bound page, including its quotes.
     /// Distinct from layout ownership, which may remain opaque.
     #[serde(skip)]
@@ -136,6 +138,8 @@ pub fn pages_in_workspace(
             let args = &call.arguments;
             let value = args.find_argument_value("path", 0);
             let route = value.and_then(literal);
+            let explicit = args.find_keyword("title");
+            let title = explicit.and_then(|kw| literal(&kw.value));
             let route_span = value
                 .filter(|_| {
                     trusted_spelling
@@ -146,7 +150,10 @@ pub fn pages_in_workspace(
                         && args.args.len() <= 1
                         && (args.args.is_empty() || args.find_keyword("path").is_none())
                         && args.keywords.iter().all(|kw| {
-                            matches!(kw.arg.as_deref(), Some("path" | "provide" | "template"))
+                            matches!(
+                                kw.arg.as_deref(),
+                                Some("path" | "provide" | "template" | "title")
+                            )
                         })
                 })
                 .map(span);
@@ -158,7 +165,7 @@ pub fn pages_in_workspace(
             };
             let root = if trusted_spelling
                 && function.decorator_list.len() == 1
-                && call.arguments.args.len() + call.arguments.keywords.len() == 1
+                && args.args.len() + args.keywords.len() == 1 + usize::from(title.is_some())
                 && route.is_some()
                 && function.parameters.is_empty()
             {
@@ -174,6 +181,7 @@ pub fn pages_in_workspace(
                     .matches(['\r', '\n'])
                     .count(),
                 route,
+                title,
                 route_span,
                 root,
             });
@@ -279,6 +287,16 @@ fn sibling_fields<'a>(
         }
     }
     fields
+}
+
+/// Check syntactic binding evidence only. Arbitrary Python effects remain unknown.
+pub fn stable_binding(text: &str, name: &str) -> bool {
+    let Ok(parsed) = ruff_python_parser::parse_module(text) else {
+        return false;
+    };
+    let body = &parsed.syntax().body;
+    let names = Names::collect(body);
+    !names.dynamic && names.unique(name) && BindingChanges::stable(body, std::iter::once(name))
 }
 
 // Even an otherwise opaque expression can change what a later literal

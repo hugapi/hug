@@ -32,6 +32,10 @@ struct Caption {
 }
 
 impl Presentation {
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
     pub fn registered(title: Option<String>, button: Option<String>) -> Self {
         Self {
             title,
