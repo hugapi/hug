@@ -161,3 +161,19 @@ fn malformed_private_and_ambiguous_targets_never_become_drafts() {
         assert!(propose(&files, path, name, route, std::slice::from_ref(&add)).is_err());
     }
 }
+
+#[test]
+fn many_forms_share_the_source_budget_for_one_module() {
+    let mut source = format!("# {}\n", "x".repeat(1024 * 1024));
+    let mut selected = Vec::new();
+    for index in 1..=17 {
+        let name = format!("convert_{index}");
+        source.push_str(&format!("def {name}(value: int): return value * {index}\n"));
+        selected.push(target("units.py", &name));
+    }
+    let files = Workspace::from([("units.py".into(), source)]);
+    let batch = propose(&files, "app.py", "home", "/", &selected).unwrap();
+    assert_eq!(batch.suggestions.candidates.len(), selected.len());
+    assert!(batch.deferred.is_empty());
+    assert!(batch.intent.is_some());
+}

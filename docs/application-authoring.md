@@ -129,3 +129,12 @@ writes to a collection that a table reads, inspect the
 refresh that table automatically. If you rename an input in Python,
 [repair its reset and focus references](repair.md) separately from any
 changes to stored records.
+
+To [remove a control](remove.md), disconnect its events first. Removing
+a form leaves the underlying Python function and any other registrations
+intact. Permissions remain the responsibility of the application.
+
+Editors scanning a file can call `actor_candidates(path, source)` once
+to retrieve candidate names and one-based declaration lines. The chooser
+reuses module analysis across matching signatures. It never selects a
+provider automatically. Review the definition again if its source changes.

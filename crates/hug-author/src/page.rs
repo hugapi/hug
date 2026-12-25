@@ -117,10 +117,15 @@ fn module(path: &str) -> Result<&str, String> {
         })
 }
 
+struct Module {
+    symbols: BTreeMap<String, Symbol>,
+    index: crate::target::Index,
+}
+
 struct Draft<'a> {
     files: &'a Workspace,
     guarded: bool,
-    symbols: BTreeMap<String, Vec<Symbol>>,
+    modules: BTreeMap<String, Module>,
     imports: BTreeMap<String, BTreeSet<String>>,
     names: BTreeSet<String>,
     bindings: BTreeMap<String, (Target, Vec<String>)>,
@@ -294,7 +299,7 @@ impl<'a> Draft<'a> {
         let mut draft = Draft {
             guarded: actor.is_some(),
             files,
-            symbols: BTreeMap::new(),
+            modules: BTreeMap::new(),
             imports: BTreeMap::new(),
             names: BTreeSet::from(["hug".into(), name.into()]),
             bindings: BTreeMap::new(),
@@ -347,32 +352,34 @@ impl<'a> Draft<'a> {
             .files
             .get(&target.path)
             .ok_or("Supply the exact source for each selected function.")?;
-        // Each selected callable needs a separate signature and registration
-        // check, including when several targets share a large source file.
-        self.source_budget = self
-            .source_budget
-            .checked_sub(source.len())
-            .ok_or("Narrow the selected sources before generating this page.")?;
-        if !self.symbols.contains_key(origin) {
+        if !self.modules.contains_key(origin) {
+            self.source_budget = self
+                .source_budget
+                .checked_sub(source.len())
+                .ok_or("Narrow the selected sources before generating this page.")?;
             if self.files.keys().any(|key| {
                 (key != &target.path && key.eq_ignore_ascii_case(&target.path))
                     || key.eq_ignore_ascii_case(&format!("{origin}/__init__.py"))
             }) {
                 return Err("Resolve the ambiguous module before adding a component.".into());
             }
-            if self.symbols.len() >= 64 {
+            if self.modules.len() >= 64 {
                 return Err("Narrow the set of sources before generating this page.".into());
             }
-            self.symbols.insert(
-                origin.into(),
-                hug_source::symbols_from_text(Path::new(&target.path), source)?,
-            );
+            let symbols = hug_source::symbols_from_text(Path::new(&target.path), source)?
+                .into_iter()
+                .map(|s| (s.name.clone(), s))
+                .collect();
+            let index=crate::target::Index::read(source).map_err(|_|format!("Review the original bindings of {name} in Python before exposing it on a new page."))?;
+            self.modules
+                .insert(origin.into(), Module { symbols, index });
         }
-        let symbol = self.symbols[origin]
-            .iter()
-            .find(|s| &s.name == name)
+        let module = &self.modules[origin];
+        let symbol = module
+            .symbols
+            .get(name)
             .ok_or("Choose a public function declared in the selected file.")?;
-        let scoped = crate::target::validate(source, symbol, role)?;
+        let scoped = module.index.validate(source, symbol, role)?;
         if scoped {
             self.review.push(format!("Pass the verified account to {origin}.{name} as _actor. Check that it enforces the intended account permissions."));
         } else if role == Role::Table(true) {
