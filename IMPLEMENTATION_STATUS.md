@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at 3171644](https://github.com/hugapi/HOPE/tree/3171644bbc6ca99abde1b18ca1b89f3887270e49/all).
+Source of truth for the specifications is [HOPE at 7c64c52](https://github.com/hugapi/HOPE/tree/7c64c5257dd0f3733f42559e3e50207e262f5f7d/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 All gates are open. No deferrals have been approved.
@@ -1027,7 +1027,7 @@ track reproducible gaps. Updates since the reviewed build follow.
   each and four refused mixed installations or launches across protocols
   14 and 16. The protocol checks compatibility, not artifact authenticity.
 - [Source checks](docs/routes.md) reject invalid literal paths without an
-  import. Query binding remains supported. Dynamic path binding is open.
+  import. Query binding and typed path segments are supported.
   [Runtime diffs](docs/runtime-diff.md) compare whole-app asset mounts.
   Adding files under an existing mount still needs independent review.
 - The [editor trial](benchmarks/editor_siblings.md) covered unsaved changes
@@ -1038,3 +1038,30 @@ track reproducible gaps. Updates since the reviewed build follow.
   The trial archive now sets owner traversal on the empty project folder.
   No human outcomes recorded. The [transfer task](research/usability/transfer.md)
   stays separate from unaided first use.
+
+### Accounts, address binding and recovery (HOPE 302, 304, 307–310, 319–321)
+
+- [Registered forms](docs/providers.md#protect-a-standalone-form) recheck
+  the account before display and submission. Browser tests cover a
+  changed account, a stale tab and revocation with an invalid draft.
+  The [Windows job](research/windows-reload.md) on a616f64d passed 16
+  reload cases and skipped two symlink cases. Windows still rebinds.
+- [Typed path parameters](docs/routes.md) work in pages, templates,
+  JSON operations and streams. [OpenAPI checks](research/path-api.md)
+  verify path inputs separately from query fields and JSON properties.
+  [Page tests](tests/test_page_paths.py) cover redirects, receipts,
+  paging, duplicate sources and revocation. See the [catalog matrix](research/parity-matrix.md)
+  for the paged result schema and cross-interface recovery checks.
+- Protocol 19 on Linux CPython 3.12 ran 684 installed cases with 27 skips.
+  Each engine ran 77 cases. Chromium and Firefox skipped the WebKit probe,
+  which still failed as expected on WebKit. These counts precede the
+  additional [resource browser suite](browser_tests/test_page_paths.py).
+  The [proxy crash trial](research/interruptions.md) confirmed different
+  database outcomes behind the same HTTP 502. The [reload counters](research/reload-plans.md)
+  confirmed fresh identity checks on every request in that fixture.
+- The [fixed-resource trial](research/resource-edit/README.md) required
+  one wrapper per book. Protocol 20 tests ordinary partials with copied
+  private keyword-only integer and string identifiers. [Reader tests](tests/test_bound_reader.py)
+  and [writer tests](tests/test_resource_partial.py) cover configuration
+  failures, switched actors, changed targets and private error messages.
+  This does not solve simultaneous edits to the same record.

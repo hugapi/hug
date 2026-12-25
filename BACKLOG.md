@@ -10,33 +10,31 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | Integration and production evidence | Test packaged editor handoff, browser revocation, route diagnostics, platform jobs and participant kits |
-| Runtime parity | Multi-interface regression | Link invalid schema inputs to zero handler calls and exact output after a rename |
-| Discovery | Nested records in source | Compare public dotted field paths with live binding and invalidate stale editor links |
-| Deployment | Worker interruption | Prove rollback and uncertain commit through Caddy, with redacted failure logs |
+| Lead | Resource binding and local page links | Verify stable private IDs on protocol 20 and implement explicit internal links with guarded route checks |
+| Applications | Bound actions | Two browsers, delayed results, stale IDs and actors, linked readers with JS on and off |
+| Source | Local links | Expose literal link labels and destination spans. Dynamic calls remain opaque |
+| Storage | Durable commit costs | Compare journal and lock timings for single and concurrent writers. Preserve full durability |
 | hug designer team | Separate designer branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
 
 ## Ready to assign
 
 See [core](research/core-readiness.md) and [application](research/application-readiness.md)
-reviews for reproductions. Next independent checks include Windows listener
-handoff, protected standalone forms, stable path binding, and prolonged
-overload with bounded application history. Never infer access from a provider count.
+reviews for reproductions. Never infer access from a provider count.
 
-
-1. Verify both directions of authoring on shipping, board and tool library.
-   Confirm identical behavior with the editor removed. Reject stale input,
-   conflicting registrations, lost guards and ambiguous references.
-2. Exercise changing and managing pages, including page removal and
-   failed multi-file save. Ensure reload sees one complete revision.
-3. Check user-selected provider wiring on a protected page with two
-   readers. A callable's existing route does not confer access on a new one.
-4. Extend fixed-rate HTML comparisons to overlapping writes and examine
-   queue time, refusal and commit counts before claiming capacity.
-5. Check current Windows and macOS builds, free-threaded feasibility and
-   wheel verification. Keep release matrix claims tied to specific builds.
-6. Verify editor navigation and repairs on stale and unsaved buffers.
-   Measure project analysis latency and memory before enabling by default.
+1. With hug designer, use the library checkout/return and issue-desk
+   fixtures at designer revision 6add892a. Require explicit links and
+   review of guarded destinations. Check edits and reject dangling routes.
+2. For local images require mounted public paths and explicit alt text.
+   No preview fetches, file serving by the editor or inferred publication.
+3. Share the keyed inventory or reviewer queue through a component helper.
+   Guard the reader separately and reject unsafe reuse. Preserve caller
+   identity and public columns. Keep unsupported shapes read-only.
+4. Repeat sustained overload with bounded application history. Include
+   client misses and real file-backed commits alongside memory controls.
+5. Verify exact wheel and upgrade evidence for current Windows, Linux and
+   macOS builds. Preserve the platform limits in the release checklist.
+6. Recheck the WebKit keyboard issue and independent screen reader review.
+   Qualify tooling with real developers using only offline help.
 
 ## Requires outside evidence
 
