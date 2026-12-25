@@ -66,6 +66,11 @@ class FilePicker(QWidget):
         layout.addWidget(note)
         self._choose.clicked.connect(self._pick)
 
+    def setAccessibleDescription(self, description):
+        # The form owns the hint and validation state, but focus goes to Choose.
+        super().setAccessibleDescription(description)
+        self._choose.setAccessibleDescription(description)
+
     def _pick(self):
         if not self.isEnabled():
             return

@@ -81,9 +81,22 @@ jobs:
         run: |
           export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
           python -m build
+          if [[ "${{ matrix.os }}" == ubuntu-24.04 && "${{ matrix.python }}" == 3.12 ]]; then
+            # Repeat with a separate tree and a different creation mask.
+            repeat=$(mktemp -d)
+            git archive HEAD | tar -x -C "$repeat"
+            (cd "$repeat" && umask 077 && python -m build --sdist)
+            cmp dist/*.tar.gz "$repeat"/dist/*.tar.gz
+            HUG_TEST_SDIST=$(echo dist/*.tar.gz) python -IB -m unittest discover -s tests -p test_packaging_sdist.py -k SourceHeaders -v
+          fi
         env:
           RUSTUP_TOOLCHAIN: "1.100.0"
-      - run: python tools/check_wheel.py dist
+      - name: Verify clean installation and identify the exact distribution
+        id: clean
+        shell: bash
+        run: |
+          python -IB tools/check_wheel.py dist --receipt dist/receipt.json
+          echo "receipt=$(cat dist/receipt.json)" >> "$GITHUB_OUTPUT"
       - name: Select the offline walkthrough wheel for the installed tests
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
         run: |
@@ -97,13 +110,15 @@ jobs:
           python -m pip install --only-binary=":all:" Jinja2==3.1.6 Pillow==13.0.0 packaging==26.4
           python -IB -c "import jinja2, packaging; from PIL import Image"
       - run: python -m pip install --no-index --only-binary=":all:" --find-links dist --pre hug
-      - run: python -I -m unittest discover -s tests -v
+      - id: installed
+        run: python -I -m unittest discover -s tests -v
       - name: Install shared libraries required by Qt on the headless runner
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y libegl1 libgl1 libxkbcommon0 libdbus-1-3
       - name: Exercise Qt Widgets without a browser or window server
+        id: qt
         if: matrix.python == '3.12'
         shell: bash
         env:
@@ -116,6 +131,7 @@ jobs:
           python -IB -c "from PySide6 import QtTest, QtWidgets"
           python -IB -m unittest discover -s tests -p "test_desktop*.py" -v
       - name: Type check SDK consumers against the installed wheel
+        id: sdk
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
         run: |
           python -m pip install --only-binary=:all: mypy==2.5.0
@@ -123,6 +139,7 @@ jobs:
           python -IB -m mypy --check-untyped-defs --disallow-untyped-decorators --warn-return-any \
             examples/board/board.py examples/expenses/expenses.py examples/issues/issues.py examples/issues/tracker.py
       - name: Run generated applications against the installed wheel
+        id: generated
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
         env:
           HUG_ACTOR_FIXTURE: ${{ github.workspace }}/target/debug/examples/actor_fixture
@@ -144,6 +161,7 @@ jobs:
           # The generated board needs both PySide6 and the author fixture.
           python -IB -m unittest discover -s tests -p test_desktop_page.py -v
       - name: Check installed wheel in Chromium, including offline docs
+        id: chromium
         env:
           HUG_OPTIONS_FIXTURE: ${{ github.workspace }}/target/debug/examples/options_fixture
           HUG_REPEATED_TABLES_FIXTURE: ${{ github.workspace }}/target/debug/examples/repeated_tables
@@ -153,9 +171,44 @@ jobs:
           python -m playwright install --with-deps --only-shell chromium
           python -I -m unittest discover -s browser_tests -v
       - name: Exercise the same board in Qt and Chromium
+        id: coexistence
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
         env:
           HUG_COEXISTENCE: "1"
         run: |
           test -f tests/test_desktop_coexistence.py
           python -IB -m unittest discover -s tests -p test_desktop_coexistence.py -v
+      - name: Record platform evidence and reject a changed distribution
+        if: ${{ !cancelled() }}
+        shell: python
+        env:
+          IMAGE: ${{ matrix.os }}
+          RECEIPT: ${{ steps.clean.outputs.receipt }}
+          OUTCOMES: |
+            Clean install and removal | ${{ steps.clean.outcome }}
+            Installed tests | ${{ steps.installed.outcome }}
+            Offscreen Qt | ${{ steps.qt.outcome }}
+            SDK types | ${{ steps.sdk.outcome }}
+            Generated apps | ${{ steps.generated.outcome }}
+            Chromium | ${{ steps.chromium.outcome }}
+            Shared board | ${{ steps.coexistence.outcome }}
+        run: |
+          import json, os, platform, runpy, sysconfig
+          from pathlib import Path
+
+          receipt = json.loads(os.environ["RECEIPT"] or "null")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              print(f"### {os.environ['IMAGE']} · {sysconfig.get_platform()} · CPython {platform.python_version()}", file=summary)
+              print(f"\nCommit `{os.environ['GITHUB_SHA']}`\n", file=summary)
+              print("Step | Outcome\n--- | ---\n" + os.environ["OUTCOMES"], file=summary)
+              print("See the logs for individual test skips.\n", file=summary)
+              if not receipt:
+                  print("No verified distribution receipt.", file=summary)
+                  raise SystemExit("Missing distribution receipt")
+              print("```json\n" + json.dumps(receipt, indent=2) + "\n```", file=summary)
+              verify = runpy.run_path("tools/check_wheel.py")["verify_unchanged"]
+              try:
+                  verify(Path("dist"), receipt)
+              except (ValueError, OSError):
+                  print("The distribution changed during testing.", file=summary)
+                  raise

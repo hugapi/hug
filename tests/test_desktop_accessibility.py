@@ -8,7 +8,9 @@ import tempfile
 import time
 import unittest
 from contextlib import chdir
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 from unittest.mock import patch
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -107,6 +109,88 @@ class DesktopAccessibility(unittest.TestCase):
             shipping, _worker.resolved_signature(shipping), "ui", None, self.bridge
         )
         _desktop.launch(plan, "{}")
+
+    def test_nested_hint_and_long_choices_stay_reachable(self):
+        from hug import _desktop, _worker
+
+        @dataclass
+        class Parcel:
+            quantity: int
+            address: str
+
+        choices = tuple(
+            f"Express delivery to the regional distribution center, loading dock {i}"
+            for i in range(200)
+        )
+        delivered = []
+
+        def send(parcel: Parcel, service: Literal[choices]):
+            delivered.append((parcel, service))
+            return service
+
+        plan = _worker._handler(
+            send, _worker.resolved_signature(send), "ui", None, self.bridge
+        )
+        _desktop.launch(plan, '{"fields":{"parcel.quantity":{"hint":"Count boxes."}}}')
+        self.window.resize(320, 240)
+        self.app.processEvents()
+        self.assertEqual(self.window.horizontalScrollBar().maximum(), 0)
+        role = self.access.Role
+        text = self.access.Text
+        quantity = self.focused(
+            "parcel.quantity", role.EditableText, "Parcel / Quantity"
+        )
+        self.assertEqual(quantity.text(text.Description), "Required. Count boxes.")
+        self.test.keyClicks(self.app.focusWidget(), "bad")
+        self.press(self.key.Key_Tab)
+        self.focused("parcel.address", role.EditableText, "Parcel / Address")
+        self.test.keyClicks(self.app.focusWidget(), "Main St")
+        self.press(self.key.Key_Tab)
+        service = self.focused("service", role.ComboBox, "Service")
+        self.press(self.key.Key_End)
+        self.assertEqual(service.text(text.Value), choices[-1])
+        self.assert_focus_in_view("service")
+        self.press(self.key.Key_Tab)
+        self.send()
+        self.assertFalse(delivered)
+        self.assert_focus_in_view("parcel.quantity")
+        self.app.focusWidget().selectAll()
+        self.test.keyClicks(self.app.focusWidget(), "3")
+        self.press(self.key.Key_Return)
+        self.wait(lambda: not self.interface("result").state().invisible)
+        self.assertEqual(delivered, [(Parcel(3, "Main St"), choices[-1])])
+        self.assertEqual(quantity.text(text.Description), "Required. Count boxes.")
+        self.assert_focus_in_view("result")
+
+    def test_replacing_a_scrolled_result_with_a_short_answer(self):
+        from hug import _desktop, _worker
+
+        def report(rows: int):
+            return "data\n" * rows + "End"
+
+        plan = _worker._handler(
+            report, _worker.resolved_signature(report), "ui", None, self.bridge
+        )
+        _desktop.launch(plan, "{}")
+        self.window.resize(320, 240)
+        self.app.processEvents()
+        result = self.window.findChild(self.qt.QPlainTextEdit, "result")
+        for count in (2000, 0):
+            self.assert_focus_in_view("rows")
+            self.app.focusWidget().selectAll()
+            self.test.keyClicks(self.app.focusWidget(), str(count))
+            self.press(self.key.Key_Return)
+            self.wait(result.hasFocus)
+            self.assert_focus_in_view("result")
+            self.assertEqual(result.toPlainText(), report(count))
+            scroll = result.verticalScrollBar()
+            self.assertEqual(scroll.value(), 0)
+            if count:
+                self.press(self.key.Key_End)
+                self.assertGreater(scroll.value(), 0)
+                self.assertEqual(scroll.value(), scroll.maximum())
+            self.press(self.key.Key_Tab)
+            self.assert_focus_in_view("rows")
 
     def test_shipping_result_stays_near_the_inputs_in_a_tall_window(self):
         self.launch_shipping()

@@ -66,6 +66,33 @@ Linux x86-64, CPython 3.15.2 and PySide6 6.11.2. These checks resize
 the window before submission. They do not establish that shrinking a
 window after submission keeps an already focused answer in view.
 
+## Long choices, nested fields and text size
+
+A list of 200 delivery options in a 320 × 240 window forced 128 pixels
+of horizontal scrolling on the entire form. Qt now sizes the selection
+control independently of the widest option. The same form fits with
+zero horizontal scrolling. End selects the final option. Qt exposes
+its complete value even if the closed control clips the visible text.
+An invalid parcel quantity returns focus to Parcel / Quantity without
+calling the handler. Correction restores both “Required.” and the
+author’s hint in the accessible description. A separate test scrolls
+a 2,000-row answer with End, then replaces it with a short answer and
+checks that the first line is visible.
+
+With the same dataclass and options served on loopback, a Chromium
+keyboard trial at 320 × 240 also fit without horizontal scrolling.
+Tab reached quantity, address and service in order. End selected dock
+199 and submitting returned that value. The browser loaded the result
+above the form, while the desktop moved focus to the read-only answer.
+
+The six Qt tests passed on Linux CPython 3.15.2 with PySide6 6.11.2
+and wheel SHA-256
+`e8bedbe8a96c2372937b0e6a0e6fcfdc8e97f747d6539b7fab202998197dd6c6`.
+Separate processes used `QT_SCALE_FACTOR` values 1, 1.5 and 2. The default
+font stayed 17 logical pixels high throughout. Setting the application
+font to 13, 16 and 20 points in separate processes produced heights
+of 23, 28 and 37 logical pixels. All six checks passed at each size.
+
 ## What still needs a person and a real desktop
 
 1. Test a screen reader and a keyboard on each supported desktop. Check
@@ -73,8 +100,8 @@ window after submission keeps an already focused answer in view.
    refreshes, zoom, visible focus and scrolling. Sending an announcement
    to Qt cannot establish that it reached a user.
 2. Check heading navigation. Styled headings currently expose static
-   text. Check required controls with custom hints too. The hint takes
-   the description slot and the required marker stays in the caption.
+   text. Verify announcements of required fields with custom hints,
+   and how easily users distinguish long choices in the native popup.
 3. Verify that a previously focused row remains understandable after
    refresh and that revoked content is removed from the platform reader.
    These tests cover public pages only.
@@ -87,7 +114,7 @@ Qt 5 and alternative bindings were outside this trial.
 ## Repeat
 
 With the candidate and native extra installed, run from the repository
-root. All four tests should execute. A base-only installation skips them.
+root. All six tests should execute. A base-only installation skips them.
 
 ```sh
 python -IB -m unittest discover -s tests -p test_desktop_accessibility.py -v

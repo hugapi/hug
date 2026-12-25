@@ -198,7 +198,11 @@ or detect every dynamically loaded library](https://github.com/pypa/auditwheel#l
 
 A fresh container runs without network access. It checks the same wheel
 against the staged source and exercises install, invocation, reinstall
-and removal on standard CPython 3.11 through 3.15. Success covers those
+and removal on standard CPython 3.11 through 3.15. Each interpreter writes
+a temporary receipt with the protocol, wheel and source archive identities,
+and a digest of the exported manual. The check compares every receipt with
+3.11 and prints the matching JSON in the job log. Only the original build
+outputs go to the requested wheelhouse. Success covers those
 interpreters in this image. Other distributions, architectures, musl
 and free-threaded builds need their own evidence. When refreshing the
 image digest, confirm those interpreter paths still exist and rerun

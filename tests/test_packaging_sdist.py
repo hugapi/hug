@@ -1,14 +1,46 @@
 """Exercise the source archive checks without a compiler or build backend."""
 
+import os
 import runpy
 import tarfile
 import tempfile
 import tomllib
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 VERIFY = runpy.run_path(str(ROOT / "tools/check_wheel.py"))["verify_sdist"]
+
+
+@unittest.skipUnless(
+    os.environ.get("HUG_TEST_SDIST"), "requires a built source archive"
+)
+class SourceHeaders(unittest.TestCase):
+    def test_deterministic_gzip_and_tar_headers(self):
+        path = Path(os.environ["HUG_TEST_SDIST"])
+        epoch = int(os.environ["SOURCE_DATE_EPOCH"])
+        with path.open("rb") as stream:
+            # Deflate without an embedded filename, comment or optional fields.
+            self.assertEqual(stream.read(4), b"\x1f\x8b\x08\x00")
+            self.assertEqual(int.from_bytes(stream.read(4), "little"), epoch)
+        root = path.name.removesuffix(".tar.gz")
+        with tarfile.open(path, "r:gz") as archive:
+            members = archive.getmembers()
+            self.assertTrue(any(member.isfile() for member in members))
+            paths = [PurePosixPath(member.name).parts for member in members]
+            self.assertEqual(paths[0], (root,))
+            self.assertEqual(paths, sorted(set(paths)))
+            for member, parts in zip(members, paths):
+                with self.subTest(name=member.name):
+                    self.assertEqual(parts[0], root)
+                    self.assertNotIn("..", parts)
+                    self.assertNotIn("\\", member.name)
+                    self.assertTrue(member.isfile() or member.isdir())
+                    self.assertEqual(member.mode, 0o755 if member.isdir() else 0o644)
+                    self.assertEqual(member.mtime, epoch)
+                    self.assertEqual((member.uid, member.gid), (0, 0))
+                    self.assertEqual((member.uname, member.gname), ("", ""))
+                    self.assertLessEqual(member.pax_headers.keys(), {"path"})
 
 
 class WheelComparison(unittest.TestCase):

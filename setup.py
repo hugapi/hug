@@ -1,17 +1,55 @@
 """Build both native files without local source prefixes and check macOS tags."""
 
+import gzip
 import json
 import os
 import runpy
 import sys
+import tarfile
 from pathlib import Path
 
 from setuptools import setup
 from setuptools.command.bdist_wheel import bdist_wheel
+from setuptools.command.sdist import sdist
 from setuptools_rust import build_rust
 
 ROOT = Path(__file__).resolve().parent
 checker = runpy.run_path(str(ROOT / "tools/check_wheel.py"))
+
+
+class SourceArchive(sdist):
+    """Pack the setuptools release tree without host account or clock metadata."""
+
+    def make_archive(self, base_name, format, root_dir=None, base_dir=None, **kwargs):
+        if format != "gztar" or root_dir is not None or not base_dir:
+            return super().make_archive(base_name, format, root_dir, base_dir, **kwargs)
+
+        epoch = int(os.environ.get("SOURCE_DATE_EPOCH", "0"))
+        if not 0 <= epoch < 2**32:
+            raise ValueError("SOURCE_DATE_EPOCH must fit the gzip timestamp.")
+
+        def normalize(member):
+            if not (member.isfile() or member.isdir()):
+                raise ValueError(f"Unexpected source archive entry: {member.name}")
+            member.uid = member.gid = 0
+            member.uname = member.gname = ""
+            member.mtime = epoch
+            member.mode = 0o755 if member.isdir() else 0o644
+            return member
+
+        output = Path(f"{base_name}.tar.gz")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with (
+            output.open("wb") as stream,
+            gzip.GzipFile(
+                filename="", mode="wb", fileobj=stream, mtime=epoch
+            ) as compressed,
+            tarfile.open(
+                fileobj=compressed, mode="w", format=tarfile.PAX_FORMAT
+            ) as archive,
+        ):
+            archive.add(base_dir, arcname=Path(base_dir).name, filter=normalize)
+        return str(output)
 
 
 class NativeBuild(build_rust):
@@ -54,7 +92,7 @@ class MacOSWheel(bdist_wheel):
         return python, abi, platform_tag(platform, native, binary)
 
 
-commands = {"build_rust": NativeBuild}
+commands = {"build_rust": NativeBuild, "sdist": SourceArchive}
 if sys.platform == "darwin":
     commands["bdist_wheel"] = MacOSWheel
 setup(cmdclass=commands)

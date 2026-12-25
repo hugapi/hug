@@ -28,6 +28,7 @@ def _schedule():
 
     from PySide6 import QtWidgets as qt
     from PySide6.QtCore import QTimer
+    from PySide6.QtGui import QAccessible
     from PySide6.QtTest import QTest
 
     from hug._desktop_file import FilePicker
@@ -41,6 +42,10 @@ def _schedule():
             submit = window.findChild(qt.QPushButton, "submit")
             assert submit.text() == "Send PNG and convert"
             result = window.findChild(qt.QPlainTextEdit, "result")
+            choose = picker.findChild(qt.QPushButton)
+            interface = QAccessible.queryAccessibleInterface(choose)
+            hint = interface.text(QAccessible.Text.Description)
+            assert hint and hint == picker.accessibleDescription()
             for name in ("broken.png", "private-canary.png", None):
                 if name:
                     with patch.object(
@@ -58,8 +63,13 @@ def _schedule():
                 assert "private-canary" not in labels
                 if name == "broken.png":
                     assert "Choose a still PNG" in labels and not result.isVisible()
+                    assert app.focusWidget() == choose
+                    assert "Choose a still PNG" in interface.text(
+                        QAccessible.Text.Description
+                    )
                 elif name:
                     assert result.toPlainText() == "@@"
+                    assert interface.text(QAccessible.Text.Description) == hint
                 else:
                     assert "Choose a file." in labels and not result.isVisible()
             Path("done").touch()
@@ -295,12 +305,14 @@ class DesktopFile(unittest.TestCase):
         send()
         self.assertIn("Choose a file.", self.text(window))
         self.assertTrue(choose.hasFocus())
+        self.assertEqual(choose.accessibleDescription(), "Choose a file.")
         self.assertEqual(calls, [])
         choose.click()
         self.path.write_bytes(b"new")
         send()
         self.assertEqual(calls, [(b"\xff\0ab", 2)])
         self.assertIn("No file selected.", self.text(picker))
+        self.assertEqual(choose.accessibleDescription(), "Required.")
         send()
         self.assertEqual(len(calls), 1)
         self.assertEqual(self.choose.call_count, 2)

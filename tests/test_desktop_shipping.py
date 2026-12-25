@@ -53,7 +53,7 @@ def _schedule(case):
         if case == "express":
             assert window.windowTitle() == "Parcel costs"
             assert weight.accessibleName() == "Weight (kg)"
-            assert weight.accessibleDescription() == "Include packaging."
+            assert weight.accessibleDescription() == "Required. Include packaging."
             assert button.text() == "Get quote"
             assert result.accessibleName() == "Quote <USD>"
             assert all(
@@ -89,6 +89,8 @@ def _schedule(case):
                     "fields": [{"name": "weight", "control": "number"}],
                 }
             )
+            app.processEvents()
+            assert app.focusWidget() == weight, "Preview stole keyboard focus"
             assert not draft.findChild(QLineEdit, "weight").isEnabled()
             assert not draft.findChild(QPushButton, "submit").isEnabled()
             heading = draft.findChild(QLabel)
@@ -105,7 +107,7 @@ def _schedule(case):
         else:
             assert result.isVisible() and result.toPlainText() == "12.5"
             if case == "express":
-                assert weight.accessibleDescription() == "Include packaging."
+                assert weight.accessibleDescription() == "Required. Include packaging."
             QTest.keyClick(international, Qt.Key.Key_Space)
             assert international.isChecked()
             submit()

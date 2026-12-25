@@ -5,6 +5,7 @@ import base64
 import csv
 import hashlib
 import io
+import json
 import os
 import re
 import shutil
@@ -404,10 +405,58 @@ def clean_environment(directory: Path, scripts: Path) -> dict[str, str]:
     }
 
 
-def check(wheel: Path, *, forms: bool = False):
+def artifact(path: Path):
+    with path.open("rb") as file:
+        return {
+            "name": path.name,
+            "sha256": hashlib.file_digest(file, "sha256").hexdigest(),
+        }
+
+
+def manual_identity(root: Path):
+    """Hash compact JSON pairs of sorted POSIX relative names and file hashes."""
+    pairs = sorted(
+        (path.relative_to(root).as_posix(), artifact(path)["sha256"])
+        for path in root.rglob("*")
+        if path.is_file()
+    )
+    if not pairs:
+        raise ValueError("Empty manual")
+    manifest = json.dumps(pairs, separators=(",", ":")).encode("ascii")
+    return {"files": len(pairs), "sha256": hashlib.sha256(manifest).hexdigest()}
+
+
+def distribution(path: Path, *, require_sdist=True):
+    if not path.is_dir():
+        return {"wheel": artifact(path)}
+    wheels = list(path.glob("hug-3*.whl"))
+    if len(wheels) != 1:
+        raise ValueError(
+            f"Expected exactly one Hug 3 wheel in {path}, found {len(wheels)}"
+        )
+    wheel = wheels[0]
+    source = wheel.with_name(wheel.name.split("-cp311-", 1)[0] + ".tar.gz")
+    report = {"wheel": artifact(wheel)}
+    if require_sdist or source.exists():
+        report["sdist"] = artifact(source)
+    return report
+
+
+def verify_unchanged(path: Path, report):
+    current = distribution(path)
+    if any(report.get(key) != value for key, value in current.items()):
+        raise ValueError("Distribution changed during verification")
+
+
+def check(wheel: Path, *, forms: bool = False, receipt: Path | None = None):
+    path = wheel
+    report = distribution(path, require_sdist=receipt is not None)
+    if path.is_dir():
+        wheel = path / report["wheel"]["name"]
+        if "sdist" in report:
+            verify_sdist(path / report["sdist"]["name"])
     installed_size = verify_payload(wheel)
-    with wheel.open("rb") as file:
-        print(f"Wheel SHA-256: {hashlib.file_digest(file, 'sha256').hexdigest()}")
+    print(f"Wheel SHA-256: {report['wheel']['sha256']}")
     print(f"{wheel.name}: {wheel.stat().st_size:,} bytes, {installed_size:,} unpacked")
 
     with tempfile.TemporaryDirectory(prefix="hug wheel ") as work:
@@ -462,6 +511,13 @@ def check(wheel: Path, *, forms: bool = False):
                     raise RuntimeError(
                         f"Installed manual lacks the shipping example in {page}"
                     )
+            if receipt:
+                report["manual"] = manual_identity(manual)
+                report["protocol"] = subprocess.check_output(
+                    [hug, "--protocol"], cwd=work, env=env, text=True, timeout=15
+                ).strip()
+        elif receipt:
+            raise ValueError("A receipt requires an embedded manual.")
         if forms:
             # Load Hug from the fresh environment before exposing the test
             # helpers. Explicit names make missing tests fail the check.
@@ -506,12 +562,21 @@ def check(wheel: Path, *, forms: bool = False):
             "-c",
             "import importlib.util; assert importlib.util.find_spec('hug') is None",
         )
+    if receipt:
+        verify_unchanged(path, report)
+        with receipt.open("x", encoding="utf-8", newline="\n") as file:
+            print(json.dumps(report, sort_keys=True), file=file)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--forms", action="store_true", help="Exercise installed HTTP forms on loopback"
+    )
+    parser.add_argument(
+        "--receipt",
+        type=Path,
+        help="Write verified wheel, protocol and manual hashes to a new JSON file. A directory requires its matching sdist.",
     )
     parser.add_argument(
         "wheel",
@@ -521,19 +586,9 @@ if __name__ == "__main__":
     options = parser.parse_args()
     path = options.wheel.resolve()
     if path.is_file() and path.name.endswith(".tar.gz"):
-        if options.forms:
-            parser.error("--forms requires an installable wheel.")
+        if options.forms or options.receipt:
+            parser.error("--forms and --receipt require an installable wheel.")
         verify_sdist(path)
         print(f"Verified source archive against checkout: {path.name}")
         raise SystemExit(0)
-    if path.is_dir():
-        wheels = list(path.glob("hug-3*.whl"))
-        if len(wheels) != 1:
-            parser.error(
-                f"Expected exactly one Hug 3 wheel in {path}, found {len(wheels)}"
-            )
-        path = wheels[0]
-        source = path.with_name(path.name.split("-cp311-", 1)[0] + ".tar.gz")
-        if source.exists():
-            verify_sdist(source)
-    check(path, forms=options.forms)
+    check(path, forms=options.forms, receipt=options.receipt)

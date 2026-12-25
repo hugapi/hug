@@ -160,6 +160,10 @@ def _control(field):
         widget.setChecked(default is True)
     elif kind == "select":
         widget = QComboBox()
+        # Keep a long choice from forcing every field wider than the window.
+        widget.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
         widget.setPlaceholderText("Choose an option")
         if field.get("boolean"):
             widget.addItem("Yes", "true")
@@ -245,11 +249,11 @@ def _field(field):
         toggle.setChecked(not field.get("required") and field.get("default") is None)
         row.addWidget(toggle)
     hint = field.get("hint")
+    description = "Required." if field.get("required") else ""
     if hint:
         row.addWidget(label(hint))
-    control.setAccessibleDescription(
-        hint or ("Required." if field.get("required") else "")
-    )
+        description = f"{description} {hint}" if description else hint
+    control.setAccessibleDescription(description)
     error = label("")
     error.hide()
     row.addWidget(error)
@@ -331,8 +335,8 @@ def form_widget(
         result.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
         result.setFixedHeight(result.fontMetrics().lineSpacing() * 8 + 24)
     area.addWidget(result)
-    output.setVisible(submit is None)
     stack.addWidget(output)
+    output.setVisible(submit is None)
     if submit is None:
         form.setEnabled(False)
         return form
