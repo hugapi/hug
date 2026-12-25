@@ -81,6 +81,13 @@ jobs:
         run: |
           export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
           python -m build
+          if [[ "${{ matrix.os }}" == ubuntu-24.04 && "${{ matrix.python }}" == 3.12 ]]; then
+            # Repeat with a separate tree and a different creation mask.
+            repeat=$(mktemp -d)
+            git archive HEAD | tar -x -C "$repeat"
+            (cd "$repeat" && umask 077 && python -m build --sdist)
+            cmp dist/*.tar.gz "$repeat"/dist/*.tar.gz
+          fi
         env:
           RUSTUP_TOOLCHAIN: "1.100.0"
       - name: Verify clean installation and identify the exact distribution
