@@ -70,6 +70,34 @@ before queue entry or after the 5 ms deadline. The installed tests avoid
 asserting that particular race. [Native tests](../crates/hug-python/src/web/profile.rs)
 exercise each queue exit deterministically.
 
+## Separate admission failures from application refusals
+
+A 503 can mean that the worker ran out of slots or that the application
+could not begin a write. In the [SQLite exercise](../tests/test_busy_storage.py)
+we held an exclusive lock while submitting a form. The handler raised
+`hug.Busy` before writing. After rollback, one deliberate submission
+created one row. Both POSTs entered page execution without a queue wait.
+
+The added `capacity_refused` counter measures the decision at admission.
+The original `refused` counter continues to count completed 503 responses.
+These were the final POST counts in both the terminal and JSONL export.
+
+| Trial | Requests finished | Refused | Capacity refused | Recovery samples |
+| --- | ---: | ---: | ---: | ---: |
+| Sixteen held slots plus excess requests | 32 | 16 | 16 | 1 |
+| SQLite lock then deliberate resubmission | 2 | 1 | 0 | 0 |
+
+In a separate burst, we held 16 writes, opened 32 additional HTTP
+connections and sent all 32 POSTs before reading any responses. All
+returned 503 and `capacity_refused` reached 32. Only eight entered the
+queue and expired. The other 24 found the queue full. No unknown writes
+appeared and the audit contained only the original 16 tickets.
+The exact split depends on how quickly clients submit work.
+
+A high `refused` count alone is insufficient evidence for adding workers.
+Even on a quiet worker, other causes of HTTP 503 remain possible. Earlier
+exports lacking `capacity_refused` cannot establish the split.
+
 ## HOPE 323 coverage and remaining limits
 
 - [Local profiles](../docs/profile.md) separate startup, routing, admission,
@@ -88,11 +116,6 @@ exercise each queue exit deterministically.
   Even a lost identity check can run provider code. A successful handoff
   to the HTTP server cannot confirm network delivery. Reconcile consequential
   effects in application records before retrying.
-- The next useful measurement is to separate **capacity refusals** from
-  all HTTP 503s. A busy store can reject a submission after invocation.
-  Today both cases contribute to `refused`. Test one occupied worker and
-  one busy store with an available worker, and compare admissions, invoked
-  callbacks and 503s before drawing conclusions about queue sizing.
 - [Instrumentation costs](../benchmarks/profile.md) cover disabled,
   local and exporting modes on a simple JSON route. The cost of profiling
   protected forms has not been isolated. [Sustained overload](../benchmarks/sustained.md)
@@ -102,12 +125,15 @@ exercise each queue exit deterministically.
   application on Granian and Uvicorn. They do not establish a comparative
   advantage for the guarded form or the gated workload here.
 
-The before and after builds were Linux x86-64 CPython 3.12 installations
-of Hug 3.0.0a2, protocol 23. The revised seven profile tests passed, and
-the two outcome tests also passed five successive runs pinned to one CPU.
-Windows and macOS remain unverified in this trial.
+Each trial used an isolated Linux x86-64 CPython 3.12 installation of Hug
+3.0.0a2, protocol 23. With identity tracking fixed, the two original
+outcome tests passed five successive runs pinned to one CPU. With the
+capacity counter added, all eight profile tests and four queue, capacity
+and SQLite refusal tests passed. Windows and macOS remain unverified in
+this trial.
 
 | Build | Local wheel SHA-256 |
 | --- | --- |
 | Earlier | `0599590a69f5b6c82b717e5a0bc4f22c1d2bbe96991749b5ad1a192ca442a800` |
-| Corrected | `639de8cde60aed7b6fc446275f3eec8d72ebf21f65840e67cb45d447f67cdffc` |
+| Identity fixed | `639de8cde60aed7b6fc446275f3eec8d72ebf21f65840e67cb45d447f67cdffc` |
+| Capacity counter added | `1a702116a2992a6dacc9b33e1e658181112c7218d51fef44a8d200e890b9e561` |

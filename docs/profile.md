@@ -39,12 +39,13 @@ registered route and method. For example, two completed requests to a
 shipping endpoint might produce this line.
 
 ```text
-hug profile POST /calculate-shipping requests=2 refused=1 active=0 peak=1 abandoned=0 deadlines=0 unknown_writes=0 queued=0 queue_peak=0 queue_expired=0 queue_cancelled=0 total[n=2 window=2 p50=94.000us] callback[n=1 window=1 last=230.000us]
+hug profile POST /calculate-shipping requests=2 refused=1 capacity_refused=1 active=0 peak=1 abandoned=0 deadlines=0 unknown_writes=0 queued=0 queue_peak=0 queue_expired=0 queue_cancelled=0 total[n=2 window=2 p50=94.000us] callback[n=1 window=1 last=230.000us]
 ```
 
-One request returned HTTP 503. Only one callback was measured. The median
-uses the lower of the two total times, so it can be shorter than the single
-callback. Check refusals and counts before interpreting latency.
+One request lacked worker capacity and returned HTTP 503. Only one
+callback was measured. The median uses the lower of the two total times,
+so it can be shorter than the single callback. Check refusals and counts
+before interpreting latency.
 
 ## Counts and timings
 
@@ -52,6 +53,14 @@ callback. Check refusals and counts before interpreting latency.
   errors. `refused` counts all HTTP 503 responses among them. A 503 alone
   does not identify its cause. A disconnected client may leave an unfinished
   request even if application code went on to commit a write.
+- `capacity_refused` counts attempts the running worker could not admit
+  because the queue was full or the wait expired. An application returning
+  503 through `hug.Busy` after it acquired a slot increments only `refused`.
+  Check both counters before changing worker capacity. Admission and
+  response completion happen at different times, so an intermediate
+  snapshot can record a capacity refusal before its HTTP response.
+  Earlier version 1 exports omit this counter. Treat missing counts as
+  unknown.
 - `active` counts held execution slots for this method and route, including
   outstanding cleanup after a timeout. `peak` is the maximum seen. The
   worker shares 16 slots and eight waiting places across routes.

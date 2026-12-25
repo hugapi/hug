@@ -64,6 +64,7 @@ struct Stats {
     total: Distribution,
     stages: BTreeMap<&'static str, Distribution>,
     refused: u64,
+    capacity_refused: u64,
     active: u64,
     peak: u64,
     abandoned: u64,
@@ -100,8 +101,8 @@ impl Stats {
         }
         self.pending = false;
         let mut line = format!(
-            "hug profile {method} {path} requests={} refused={}",
-            self.total.count, self.refused
+            "hug profile {method} {path} requests={} refused={} capacity_refused={}",
+            self.total.count, self.refused, self.capacity_refused
         );
         let unknown = self.unknown_writes(method);
         let _ = write!(
@@ -182,6 +183,7 @@ impl Output {
         let snapshot = serde_json::json!({
             "version": 1, "method": method, "route": path,
             "requests": stats.total.count, "refused": stats.refused,
+            "capacity_refused": stats.capacity_refused,
             "active": stats.active, "peak": stats.peak, "abandoned": stats.abandoned,
             "deadlines": stats.deadlines, "unknown_writes": stats.unknown_writes(method),
             "queued": stats.queued, "queue_peak": stats.queue_peak,
@@ -231,6 +233,7 @@ impl Route {
 
     pub(crate) fn full(&self, method: &str) {
         self.update(method, |stats| {
+            stats.capacity_refused = stats.capacity_refused.saturating_add(1);
             stats.first_refusal.get_or_insert_with(Instant::now);
         });
     }
@@ -444,6 +447,7 @@ mod tests {
             .unwrap()
             .report("POST", "/write")
             .unwrap();
+        assert!(line.contains("refused=0 capacity_refused=2"));
         assert!(line.contains("active=2 peak=2 abandoned=1 deadlines=1 unknown_writes=2"));
         drop((one, two));
         let (active, ordinary) = route.admit("POST");
@@ -503,10 +507,9 @@ mod tests {
             }
         }
         assert_eq!(scheduled, [1, 2, 4, 8]);
-        assert!(stats
-            .report("GET", "/")
-            .unwrap()
-            .starts_with("hug profile GET / requests=11 refused=6 active=0 peak=0"));
+        assert!(stats.report("GET", "/").unwrap().starts_with(
+            "hug profile GET / requests=11 refused=6 capacity_refused=0 active=0 peak=0"
+        ));
         assert!(stats.report("GET", "/").is_none());
     }
 

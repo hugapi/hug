@@ -4,13 +4,16 @@ import json
 import os
 import re
 import socket
+import sqlite3
 import sys
 import tempfile
 import time
 import unittest
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import test_busy_storage
 import test_capacity
 import test_form_identity
 from test_runtime import HUG, request, server_process
@@ -97,6 +100,37 @@ class ProfileOutcomes(unittest.TestCase):
         for hidden in (token, cookie, "test a", "Ada", "canary"):
             self.assertNotIn(hidden, self.output.read_text())
 
+    def test_store_refusal_after_admission_does_not_imply_exhausted_capacity(self):
+        self.profile(test_busy_storage.APP)
+        with closing(sqlite3.connect(self.root / "library.db")) as lock:
+            lock.execute("CREATE TABLE books(title TEXT NOT NULL)")
+            status, cookie, page = request(self.host)
+            self.assertEqual(status, 200)
+            headers = {"Cookie": cookie.split(";")[0]}
+            form = dict(
+                re.findall(r'type="hidden" name="([^"]+)" value="([^"]*)"', page)
+            )
+            draft = form | {"title": "Atlas"}
+            lock.execute("BEGIN EXCLUSIVE")
+            self.assertEqual(request(self.host, draft, **headers)[0], 503)
+            self.assertEqual(lock.execute("SELECT * FROM books").fetchall(), [])
+            lock.rollback()
+            self.assertEqual(request(self.host, draft, **headers)[0], 303)
+            self.assertEqual(
+                lock.execute("SELECT * FROM books").fetchall(), [("Atlas",)]
+            )
+        row = self.snapshot("POST", "/", 2)
+        self.assertEqual(row["refused"], 1)
+        self.assertEqual(row["capacity_refused"], 0)
+        self.assertEqual(row["unknown_writes"], 0)
+        self.assertEqual(row["stages"]["page"]["n"], 2)
+        self.assertNotIn("queue_wait", row["stages"])
+        self.assertNotIn("recovery", row["stages"])
+        self.assertIn(
+            "POST / requests=2 refused=1 capacity_refused=0 ",
+            (self.root / "log").read_text(),
+        )
+
     def test_disconnected_write_counts_once_and_expired_wait_never_runs(self):
         self.listener = self.enterContext(socket.socket())
         self.listener.bind(("127.0.0.1", 0))
@@ -126,6 +160,11 @@ class ProfileOutcomes(unittest.TestCase):
         # The disconnected write committed without an HTTP response.
         drained = self.snapshot("POST", "/write", 32)
         self.assertEqual(drained["refused"], 16)
+        self.assertEqual(drained["capacity_refused"], 16)
+        self.assertIn(
+            "POST /write requests=32 refused=16 capacity_refused=16 ",
+            (self.root / "log").read_text(),
+        )
         self.assertEqual(drained["abandoned"], 1)
         self.assertEqual(drained["unknown_writes"], 1)
         self.assertEqual(drained["deadlines"], 0)
