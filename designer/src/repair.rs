@@ -207,7 +207,7 @@ impl Baseline {
         symbol: &Symbol,
         snapshot: &Snapshot,
         plan: &Plan,
-    ) -> Result<(String, String), String> {
+    ) -> Result<(String, String, Value), String> {
         let notice = self.notice(symbol, snapshot).ok_or(UNAVAILABLE)?;
         if !notice.stale.keys().eq(plan.fields.keys()) {
             return Err(CHOICES.into());
@@ -266,10 +266,17 @@ impl Baseline {
             }
             _ => return Err(ORDER.into()),
         }
+        if draft
+            .get("fields")
+            .and_then(Value::as_object)
+            .is_some_and(|fields| fields.is_empty())
+        {
+            draft.as_object_mut().ok_or(UNAVAILABLE)?.remove("fields");
+        }
         let text = snapshot.edit(&self.function, &draft)?;
         let validated = preview::candidate(symbol, &text).map_err(|_| ORDER)?;
         let html = preview::render(symbol, &validated)?;
-        Ok((text, html))
+        Ok((text, html, draft))
     }
 }
 
@@ -356,7 +363,7 @@ button = 'sibling-canary'
                 &plan(json!({"fields":{"item":"other"},"order":"remap"}))
             )
             .is_err());
-        let (updated, _) = baseline
+        let (updated, _, _) = baseline
             .apply(
                 &symbol,
                 &current,
@@ -384,7 +391,7 @@ button = 'sibling-canary'
             })
         );
         let choice = plan(json!({"fields":{"weight":"mass"},"order":"remap"}));
-        let (text, html) = baseline.apply(&symbol, &snapshot, &choice).unwrap();
+        let (text, html, _) = baseline.apply(&symbol, &snapshot, &choice).unwrap();
         assert!(text.contains("order = ['international', \"mass\"] # keep order note"));
         assert!(text.contains("[quote.fields.mass]"));
         assert!(text.contains("# retain note"));
@@ -416,7 +423,7 @@ button = 'sibling-canary'
             if settings == SETTINGS {
                 request["order"] = json!("reset");
             }
-            let (text, html) = baseline.apply(&symbol, &snapshot, &plan(request)).unwrap();
+            let (text, html, _) = baseline.apply(&symbol, &snapshot, &plan(request)).unwrap();
             assert!(!text.contains("[quote.fields.") && !text.contains("order ="));
             assert!(!html.contains("&lt;kg&gt;") && html.contains("name=\"mass\""));
             if settings == SETTINGS {
@@ -449,7 +456,7 @@ button = 'sibling-canary'
         }
         let choice =
             plan(json!({"fields":{}, "order":{"replace":["gift","international","weight"]}}));
-        let (text, _) = base.apply(&symbol, &snapshot, &choice).unwrap();
+        let (text, _, _) = base.apply(&symbol, &snapshot, &choice).unwrap();
         assert!(text.contains(r#"["gift", "international", "weight"]"#));
         let (symbol, snapshot) = project.source("international: bool");
         assert_eq!(
@@ -457,7 +464,7 @@ button = 'sibling-canary'
             json!({"weight":["order"]})
         );
         let choice = plan(json!({"fields":{"weight":null}, "order":"remap"}));
-        let (text, _) = base.apply(&symbol, &snapshot, &choice).unwrap();
+        let (text, _, _) = base.apply(&symbol, &snapshot, &choice).unwrap();
         assert!(!text.contains("weight") && text.contains("international"));
         assert_eq!(project.settings(), settings);
     }

@@ -435,6 +435,18 @@ class Desktop(unittest.TestCase):
         QTest.keyClick(w.tree, Qt.Key.Key_Down, Qt.KeyboardModifier.AltModifier)
         approve(False)
         self.assertEqual(self.path.read_bytes(), self.original)
+        handles = w.canvas._handles
+        source = handles["0.1"][1]
+        target = handles["0.0"][1]
+        point = target.rect().center()
+        point.setY(8)
+        end = source.mapFromGlobal(target.mapToGlobal(point))
+        QTest.mousePress(source, Qt.LeftButton)
+        QTest.mouseMove(source, end)
+        self.assertTrue(w.canvas.guide.isVisible())
+        QTest.mouseRelease(source, Qt.LeftButton, pos=end)
+        approve(False)
+        self.assertEqual(self.path.read_bytes(), self.original)
         self.drop(w, "0.1", "0.2", True)
         approve(True)
         moved = self.path.read_bytes()

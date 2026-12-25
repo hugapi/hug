@@ -359,6 +359,7 @@ class Studio(QMainWindow):
         self.saving = False
         self.conflict = False
         self.draft = None
+        self.previous = None
         self.projected = {}
         self.target = None
         self.selection = None
@@ -392,6 +393,7 @@ class Studio(QMainWindow):
             ("insert", "Insert component"),
             ("section", "Insert shared section"),
             ("edit_section", "Edit section text"),
+            ("repair", "Repair form inputs"),
             ("options", "Form or table options"),
             ("move_component", "Move layer"),
             ("copy_component", "Copy layer"),
@@ -466,7 +468,8 @@ class Studio(QMainWindow):
         self.tree.currentItemChanged.connect(self.chosen)
         layout.addWidget(self.tree)
         split.addWidget(left)
-        self.canvas = Canvas()
+        self.canvas = Canvas(movable=True)
+        self.canvas.place.connect(self.place)
         self.canvas.selected.connect(self.select)
         split.addWidget(self.canvas)
         self.inspector = QScrollArea()
@@ -550,8 +553,12 @@ class Studio(QMainWindow):
         self.controls()
         if len(self.targets) == 1:
             self.load(0)
-        else:
+        elif self.targets:
             self.choose()
+        else:
+            self.message(
+                "Choose New function or New page to start. Use Open to refresh the project."
+            )
 
     def discard_ok(self):
         return (
@@ -751,6 +758,10 @@ class Studio(QMainWindow):
                     "No verified options for this layer. Check its saved Python definition."
                 )
                 return
+        elif kind == "repair":
+            from .repair import RepairDialog
+
+            form = RepairDialog(self, self.draft.opened, self.targets, self.previous)
         elif kind == "edit_section":
             from .section_edit import SectionEditDialog
 
@@ -785,6 +796,7 @@ class Studio(QMainWindow):
         enabled = self.can_manage()
         doc = self.draft.opened if self.draft else {}
         node = self.nodes.get(self.selection, {}) if enabled else {}
+        from .repair import can_repair
         from .section_edit import can_edit
         from .sections import can_place
 
@@ -794,6 +806,8 @@ class Studio(QMainWindow):
                 allowed = allowed and not any(
                     doc.get(k) for k in ("source_only", "site_error", "repair")
                 )
+            if kind == "repair":
+                allowed = allowed and can_repair(doc, self.targets, self.previous)
             if kind == "edit_section":
                 allowed = (
                     allowed
@@ -947,7 +961,7 @@ class Studio(QMainWindow):
                 if removed:
                     self.generation += 1
                     self.preview_timer.stop()
-                    self.target = self.draft = None
+                    self.target = self.draft = self.previous = None
                     self.tree.clear()
                     self.rows.clear()
                     self.inspector.setWidget(QWidget())
@@ -1038,62 +1052,34 @@ class Studio(QMainWindow):
         self.request(operation, payload, reviewed)
 
     def choose(self):
-        if not self.targets:
-            self.message("Choose New function or New page to start.")
-            return
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Open a function or page")
-        dialog.resize(520, 400)
-        box = QVBoxLayout(dialog)
-        search = QLineEdit()
-        search.setAccessibleName("Search project")
-        search.setPlaceholderText("Search project")
-        box.addWidget(search)
-        listing = QTreeWidget()
-        listing.setHeaderLabels(["Function or page", "File"])
-        listing.setColumnWidth(0, 260)
-        for i, t in enumerate(self.targets):
-            if not t.get("removed"):
-                item = QTreeWidgetItem(listing, [t["name"], t["file"]])
-                item.setData(0, ROLE, i)
+        from .chooser import Chooser
 
-        def filter_names(text):
-            first = None
-            for i in range(listing.topLevelItemCount()):
-                item = listing.topLevelItem(i)
-                item.setHidden(
-                    text.casefold()
-                    not in (item.text(0) + " " + item.text(1)).casefold()
-                )
-                if not item.isHidden() and first is None:
-                    first = item
-            listing.setCurrentItem(first)
-
-        search.textChanged.connect(filter_names)
-        filter_names("")
-        box.addWidget(listing)
-        buttons = QDialogButtonBox(BUTTON.Open | BUTTON.Cancel)
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        if self.new_action.isEnabled():
-            create = buttons.addButton(
-                "New page", QDialogButtonBox.ButtonRole.ActionRole
-            )
-            create.clicked.connect(lambda: dialog.done(2))
-            function = buttons.addButton(
-                "New function", QDialogButtonBox.ButtonRole.ActionRole
-            )
-            function.clicked.connect(lambda: dialog.done(3))
-        listing.itemActivated.connect(dialog.accept)
-        box.addWidget(buttons)
+        dirty = bool(self.draft and self.draft.dirty)
+        dialog = Chooser(
+            self,
+            self.targets,
+            self.target,
+            self.request,
+            allow_new=self.new_action.isEnabled(),
+            dirty=dirty,
+        )
         result = dialog.exec()
-        if result == 3:
-            self.new_function()
-        elif result == 2:
-            self.new_page()
-        elif result and listing.currentItem() and self.discard_ok():
-            self.load(listing.currentItem().data(0, ROLE))
+        self.targets = dialog.targets
+        selected = dialog.selected
         dialog.deleteLater()
+        if result == Chooser.NEW_FUNCTION:
+            self.new_function()
+        elif result == Chooser.NEW_PAGE:
+            self.new_page()
+        elif result == Chooser.RECOVERY:
+            self.show_recovery(dialog.recovery)
+        elif (
+            result
+            and selected is not None
+            and not (dirty and selected == self.target)
+            and self.discard_ok()
+        ):
+            self.load(selected)
 
     def reload(self):
         if self.discard_ok():
@@ -1119,12 +1105,16 @@ class Studio(QMainWindow):
                 self.controls()
                 self.message(error)
                 return
-            self.target = target
-            self.install(data)
+            self.install(data, target=target)
 
         self.request("open", {"target": target}, opened)
 
-    def install(self, doc):
+    def install(self, doc, *, target=None):
+        if target is not None and target != self.target:
+            self.previous = None
+            self.target = target
+        elif self.draft and self.draft.opened["revision"] != doc["revision"]:
+            self.previous = self.draft.opened if doc.get("page") else None
         self.generation += 1
         self.conflict = False
         self.preview_timer.stop()
@@ -1134,6 +1124,11 @@ class Studio(QMainWindow):
         self.selection = None
         self.search.clear()
         self.refresh()
+        if self.commands["repair"].isEnabled():
+            self.message(
+                "Form inputs changed. Choose Page → Repair form inputs to review the saved references."
+            )
+            return
         self.message(
             doc.get("source_only")
             or (

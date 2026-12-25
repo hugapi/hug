@@ -232,6 +232,78 @@ class Board(unittest.TestCase):
         self.assertEqual(source.read_bytes(), STYLED)
         self.assertEqual({p.name for p in root.iterdir()}, {"app.py", "auth.py"})
 
+    def test_grouped_repair_preserves_external_implementation(self):
+        from PySide6.QtWidgets import QComboBox, QLineEdit
+        from qt_repair import EDITED, ORIGINAL, PAGE, REPLY, expected
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        for name, data in (
+            ("app.py", PAGE),
+            ("reply.py", REPLY),
+            ("posts.py", ORIGINAL),
+        ):
+            (root / name).write_bytes(data)
+        with self.native("--project", str(root)) as w:
+
+            def choose():
+                dialog = self.app.activeModalWidget()
+                if not dialog:
+                    QTimer.singleShot(10, choose)
+                    return
+                dialog.findChild(QLineEdit).setText("home")
+                dialog.accept()
+
+            QTimer.singleShot(0, choose)
+            self.wait(lambda: w.draft is not None and not w.pending)
+            previous = w.draft.opened
+            (root / "posts.py").write_bytes(EDITED)
+            w.poll()
+            self.wait(lambda: w.commands["repair"].isEnabled())
+            self.assertIs(w.previous, previous)
+            w.commands["repair"].trigger()
+            form = self.app.activeModalWidget()
+            first, second = form.replacements
+            first.setCurrentText("body")
+            self.assertFalse(form.review.isEnabled())
+            second.setCurrentText("note")
+            form.review.click()
+
+            def approve():
+                self.wait(lambda: self.app.activeModalWidget() is not None)
+                review = self.app.activeModalWidget()
+                changes = next(
+                    c.toPlainText()
+                    for c in review.findChildren(QPlainTextEdit)
+                    if c.accessibleName() == "Python changes"
+                )
+                self.assertIn("app.py", changes)
+                self.assertIn("reply.py", changes)
+                pages = next(
+                    c
+                    for c in review.findChildren(QComboBox)
+                    if c.accessibleName() == "Affected pages"
+                )
+                self.assertEqual(pages.count(), 2)
+                pages.setCurrentIndex(1)
+                review.findChild(QCheckBox).click()
+                review.findChild(QDialogButtonBox).button(
+                    QDialogButtonBox.StandardButton.Save
+                ).click()
+                self.wait(lambda: not w.pending and not w.saving)
+
+            approve()
+            self.assertEqual((root / "app.py").read_bytes(), expected(PAGE))
+            self.assertEqual(
+                (root / "reply.py").read_bytes(),
+                expected(REPLY).replace(b"body", b"note"),
+            )
+            w.reverse_page.trigger()
+            approve()
+            self.assertEqual(
+                {p.name: p.read_bytes() for p in root.iterdir()},
+                {"app.py": PAGE, "reply.py": REPLY, "posts.py": EDITED},
+            )
+
     def test_shared_definition_displays_each_audience(self):
         from PySide6.QtWidgets import QComboBox, QLineEdit
         from qt_section_edit import AUTH, DISPLAY, OTHER

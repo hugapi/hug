@@ -72,8 +72,11 @@ def _form(opened, overrides):
         }
         if rows:
             item["rows"] = rows
+        if control == "file" and field.get("file"):
+            item["max_bytes"] = field["file"]["max_bytes"]
+            item["accept"] = field["file"].get("accept")
         if choices:
-            index = field.get("default_choice")
+            index = opened.get("preview_choices", {}).get(name)
             if field.get("choices"):
                 item["default"] = (
                     choices[index]
@@ -243,9 +246,20 @@ class Canvas(QScrollArea):
     """Present real disabled widgets. Only the selection handles accept input."""
 
     selected = Signal(str)
+    place = Signal(str, str, str)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, movable=False):
         super().__init__(parent)
+        self.movable = movable
+        self._press = None
+        self._dragging = False
+        self._groups = {}
+        self.guide = QWidget(self.viewport())
+        self.guide.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.guide.setStyleSheet(
+            "border:2px solid #245c90; background:rgba(68,145,216,0.13)"
+        )
+        self.guide.hide()
         self.setObjectName("canvas")
         self.setAccessibleName("Design canvas")
         self.setWidgetResizable(True)
@@ -258,6 +272,7 @@ class Canvas(QScrollArea):
         self._place.timeout.connect(self._position)
 
     def clear_view(self):
+        self._cancel_move()
         self._place.stop()
         self._handles = {}
         self._form = None
@@ -317,6 +332,8 @@ class Canvas(QScrollArea):
     ):
         from hug._desktop import form_widget, page_widget
 
+        self._cancel_move()
+        self._groups.clear()
         labels = {}
         navigation = ()
         form = None
@@ -331,6 +348,15 @@ class Canvas(QScrollArea):
                 labels,
                 placements=_placements(opened, projected),
             )
+            if self.movable:
+
+                def groups(node, key):
+                    if node["kind"] in ("row", "column"):
+                        self._groups[key] = node["kind"]
+                        for i, child in enumerate(node.get("children", ())):
+                            groups(child, f"{key}.{i}")
+
+                groups(projected["page"]["root"], "0")
             site = projected.get("site", opened.get("site"))
             if site:
                 if not (opened.get("site_repair") or projected.get("site_repair")):
@@ -463,7 +489,109 @@ class Canvas(QScrollArea):
         handle.setFocus()
         self.selected.emit(key)
 
+    def _cancel_move(self):
+        if self._press:
+            self._press[0].setDown(False)
+        self._press = None
+        self._dragging = False
+        self.guide.hide()
+
+    def _destination(self, source, point):
+        self.guide.hide()
+        if not self.viewport().rect().contains(point):
+            return None
+        handle = self.viewport().childAt(point)
+        key = handle.property("canvasKey") if handle else None
+        if (
+            not key
+            or key == source
+            or key.startswith("@")
+            or (self._groups and key.startswith(source + "."))
+        ):
+            return None
+        rect = QRect(handle.mapTo(self.viewport(), QPoint()), handle.size())
+        horizontal = self._groups.get(key.rpartition(".")[0]) == "row"
+        if key in self._groups and (
+            key == "0" or rect.adjusted(8, 8, -8, -8).contains(point)
+        ):
+            where = "inside"
+        elif horizontal:
+            before = point.x() < rect.center().x()
+            x = rect.left() if before else rect.right()
+            rect.setWidth(3)
+            rect.moveLeft(x - 1)
+            where = "before" if before else "after"
+        else:
+            before = point.y() < rect.center().y()
+            y = rect.top() if before else rect.bottom()
+            rect.setHeight(3)
+            rect.moveTop(y - 1)
+            where = "before" if before else "after"
+        self.guide.setGeometry(rect)
+        self.guide.show()
+        self.guide.raise_()
+        return key, where
+
+    def _placement_event(self, handle, event):
+        key = handle.property("canvasKey")
+        if (
+            event.type() == QEvent.KeyPress
+            and event.key() == Qt.Key_Escape
+            and self._press
+        ):
+            self._cancel_move()
+            return True
+        if not key or key == "0" or key.startswith("@"):
+            return False
+        if (
+            event.type() == QEvent.KeyPress
+            and event.modifiers() == Qt.AltModifier
+            and event.key() in (Qt.Key_Up, Qt.Key_Down)
+        ):
+            self.place.emit(key, key, "up" if event.key() == Qt.Key_Up else "down")
+            return True
+        if event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+            self._press = handle, event.position().toPoint()
+        if not self._press or self._press[0] is not handle:
+            return False
+        if event.type() == QEvent.MouseMove:
+            pos = event.position().toPoint()
+            if (
+                pos - self._press[1]
+            ).manhattanLength() >= QApplication.startDragDistance():
+                self._dragging = True
+            if self._dragging:
+                handle.setDown(False)
+                self._destination(key, handle.mapTo(self.viewport(), pos))
+                return True
+        elif (
+            event.type() == QEvent.MouseButtonRelease
+            and event.button() == Qt.LeftButton
+        ):
+            if self._dragging:
+                destination = self._destination(
+                    key, handle.mapTo(self.viewport(), event.position().toPoint())
+                )
+                self._cancel_move()
+                if destination:
+                    self.place.emit(key, *destination)
+                return True
+            self._press = None
+        return False
+
     def eventFilter(self, watched, event):
+        if (
+            self.movable
+            and event.type()
+            in (
+                QEvent.MouseButtonPress,
+                QEvent.MouseMove,
+                QEvent.MouseButtonRelease,
+                QEvent.KeyPress,
+            )
+            and self._placement_event(watched, event)
+        ):
+            return True
         if event.type() in (QEvent.Move, QEvent.Resize):
             if watched.property("hugKey"):
                 self._place.start(0)

@@ -29,6 +29,11 @@ it will deny access or handle a request.
 Use File → Undo page creation to review removal during this session.
 Any changes to the saved file can prevent removal.
 
+Open searches the current catalog without reading more files. Choose
+Refresh list after adding or renaming a Python function. If you have a
+draft, returning to the same function keeps your changes and Undo history.
+When a source file disappears, check the path before reloading.
+
 ## Change a saved page
 
 Open the whole Python file to work on links between its pages. To add
@@ -43,10 +48,18 @@ column order, row count, refresh event and polling interval. Polling
 invokes the reader repeatedly when the app is running.
 
 Use Page to insert content, change the address, or copy or move a layer.
+Drag on the canvas or in Layers. Escape cancels a canvas drag.
 Alt+Up and Alt+Down request a move among siblings. Clear the layer search
 first. On a standalone function, reordering fields changes the TOML draft.
 On a page, inspect the Python diff and access notes before you save.
 Edit → Undo page change opens another review for the last saved operation.
+
+If you change a form input in Python, Page → Repair form inputs can
+offer to update affected clear and focus settings. Choose a replacement
+for each old reference. Check all files in the diff. Undo restores the
+old references and leaves your Python implementation alone. For a shared
+form, keep the same page open while editing the writer. The desktop
+needs a previous verified view to identify the former input.
 
 Choose Insert shared section to place a verified display, table or form
 helper. Select the destination and enter its arguments. Check the provider,

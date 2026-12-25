@@ -38,6 +38,11 @@ for new and attached pages, shared wording, separate affected-page
 previews and reversal. A review transmits only helper roots in scope
 and placements on the proposed page. Its 16 MiB combined limit now
 counts serialized layout descriptions alongside HTML.
+A later protocol 25 pair (`26c5dd03` studio, `04df2dd4` hug) passed 141
+checks across 19 installed suites. They include [refreshing the project](tests/qt_chooser.py),
+[repairing saved input references](tests/qt_repair.py), two-page undo,
+offscreen Qt pointer moves and a function repair projection that matches
+the reopened settings. These checks do not measure physical pointer use.
 Native workflow coverage, platform evidence, accessibility and timing
 remain open across the release gates.
 

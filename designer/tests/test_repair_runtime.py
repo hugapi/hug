@@ -78,6 +78,8 @@ class RepairRuntime(Project):
                 self.check_disk()
                 saved = api(url, "repair", plan=plan, **save)
                 self.assertEqual(saved["html"], review["html"])
+                for key, value in review["form"].items():
+                    self.assertEqual(saved[key], value, key)
                 api(url, "repair", plan=plan, status=409, **save)
             expected = tomllib.loads(SAVED.decode())
             entry = expected[NAME]

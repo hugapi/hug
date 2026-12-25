@@ -56,6 +56,11 @@ fn dispatch(project: &Project, runner: &Mutex<Runner>, body: &[u8]) -> Value {
         Ok(mut result) => {
             if let Some(object) = result.as_object_mut() {
                 object.remove("html");
+                if let Some(pages) = object.get_mut("affected").and_then(Value::as_array_mut) {
+                    for page in pages.iter_mut().filter_map(Value::as_object_mut) {
+                        page.remove("html");
+                    }
+                }
             }
             // Move the static document into the envelope without copying it.
             let mut reply = json!({"ok":true});

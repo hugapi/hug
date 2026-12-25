@@ -92,6 +92,31 @@ class CanvasTest(unittest.TestCase):
             [k for k, h in handles.items() if h.focusPolicy() & Qt.TabFocus], [key]
         )
 
+    def test_move_pointer_keyboard_and_cancel(self):
+        self.canvas.movable = True
+        self.render(shipping(), "weight")
+        requests = []
+        self.canvas.place.connect(lambda *args: requests.append(args))
+        one, two = (self.handles()[k] for k in ("weight", "international"))
+        point = two.rect().center()
+        point.setY(two.height() - 10)
+        point = one.mapFromGlobal(two.mapToGlobal(point))
+        for cancel in (True, False):
+            QTest.mousePress(one, Qt.LeftButton)
+            QTest.mouseMove(one, point)
+            self.assertTrue(self.canvas.guide.isVisible())
+            if cancel:
+                QTest.keyClick(one, Qt.Key_Escape)
+            QTest.mouseRelease(one, Qt.LeftButton, pos=point)
+            self.assertFalse(self.canvas.guide.isVisible())
+            self.assertEqual(len(requests), int(not cancel))
+        QTest.keyClick(one, Qt.Key_Down, Qt.AltModifier)
+        self.assertEqual(
+            requests,
+            [("weight", "international", "after"), ("weight", "weight", "down")],
+        )
+        self.assertEqual(self.hits, [])
+
     def test_draft_select_reopen_and_no_action(self):
         before = shipping()
         draft = {
@@ -283,6 +308,9 @@ class CanvasTest(unittest.TestCase):
             field = {"name": name, "control": control, "required": True}
             if name == "destination":
                 field["choices"] = ["local", "abroad"]
+                opened["preview_choices"] = {"destination": 1}
+            if name == "upload":
+                field["file"] = {"max_bytes": 24000, "accept": "image/png"}
             opened["fields"].append(field)
             opened["defaults"]["order"]["value"].append(name)
             opened["defaults"]["fields"][name] = {
@@ -293,6 +321,17 @@ class CanvasTest(unittest.TestCase):
         upload = self.canvas.findChild(QWidget, "upload")
         self.assertIsNotNone(upload)
         self.assertFalse(upload.isEnabled())
+        from PySide6.QtWidgets import QComboBox
+
+        self.assertEqual(
+            self.canvas.findChild(QComboBox, "destination").currentText(), "abroad"
+        )
+        self.assertTrue(
+            any(
+                "24000 bytes" in l.text() and "image/png" in l.text()
+                for l in upload.findChildren(QLabel)
+            )
+        )
         for action in upload.findChildren(QPushButton):
             self.assertFalse(action.isEnabled())
         outputs = self.canvas.findChildren(QPlainTextEdit, "result")

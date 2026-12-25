@@ -664,6 +664,18 @@ fn form_boundary(symbol: &Symbol, snapshot: &Snapshot) -> Result<Option<&'static
     Ok(None)
 }
 
+fn form_model(symbol: &Symbol, names: &[String], overrides: Value) -> Value {
+    let fields = &symbol.fields;
+    let defaults = describe_presentation(names, &symbol.name, &Presentation::default(), "inferred");
+    let mut result = json!({
+        "name":symbol.name,"fields":fields,"defaults":defaults,"description":symbol.doc,
+        "preview_choices":fields.iter().filter_map(|f| f.default_choice.map(|index| (&f.name,index))).collect::<std::collections::BTreeMap<_,_>>(),
+        "preview_rows":fields.iter().filter_map(|f| f.rows.map(|rows| (&f.name,rows))).collect::<std::collections::BTreeMap<_,_>>(),
+    });
+    result["overrides"] = overrides;
+    result
+}
+
 impl Target {
     fn open(&self) -> Result<Value, String> {
         let mut baseline = self.baseline.lock().map_err(|_| STALE)?;
@@ -702,19 +714,18 @@ impl Target {
         let names: Vec<_> = fields.iter().map(|f| f.name.clone()).collect();
         let overrides = load_presentation(&self.source, &self.name, &names).map_err(|_| INVALID)?;
         let html = preview::render(&symbol, &saved)?;
-        let defaults =
-            describe_presentation(&names, &self.name, &Presentation::default(), "inferred");
         if Snapshot::read(&self.source)?.revision() != before.revision() {
             return Err(STALE.into());
         }
         *baseline = repair::Baseline::remember(&symbol, &before, &overrides);
-        Ok(json!({
-            "revision":before.revision(), "name":self.name,
-            "settings":settings, "surfaces":symbol.authored_surfaces,
-            "line":symbol.line, "fields":fields, "warnings":symbol.warnings,
-            "description":symbol.doc, "preview_rows":fields.iter().filter_map(|f| f.rows.map(|rows| (&f.name, rows))).collect::<std::collections::BTreeMap<_,_>>(),
-            "overrides":overrides, "defaults":defaults, "html":html
-        }))
+        let mut result = form_model(&symbol, &names, overrides);
+        result["revision"] = json!(before.revision());
+        result["settings"] = json!(settings);
+        result["surfaces"] = json!(symbol.authored_surfaces);
+        result["line"] = json!(symbol.line);
+        result["warnings"] = json!(symbol.warnings);
+        result["html"] = Value::String(html);
+        Ok(result)
     }
 
     fn repair(
@@ -741,7 +752,7 @@ impl Target {
         if let Some(reason) = form_boundary(&symbol, &snapshot)? {
             return Err(reason.into());
         }
-        let (text, html) = baseline.apply(&symbol, &snapshot, plan)?;
+        let (text, html, overrides) = baseline.apply(&symbol, &snapshot, plan)?;
         if Snapshot::read(&self.source)?.revision() != snapshot.revision() {
             return Err(STALE.into());
         }
@@ -753,6 +764,12 @@ impl Target {
         let reply = change.finish(&self.name, revision, digest)?;
         drop(guard);
         if let Some(mut review) = reply {
+            let names = symbol
+                .fields
+                .iter()
+                .map(|f| f.name.clone())
+                .collect::<Vec<_>>();
+            review["form"] = form_model(&symbol, &names, overrides);
             review["html"] = Value::String(change.html);
             return Ok(review);
         }

@@ -119,6 +119,8 @@ class Installer(unittest.TestCase):
                 "desktop",
                 "canvas",
                 "new_page",
+                "repair",
+                "chooser",
                 "section_edit",
                 "sections",
                 "page_actions",
