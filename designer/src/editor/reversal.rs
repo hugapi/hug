@@ -15,6 +15,7 @@ pub(super) struct Reversal {
     focus: Option<String>,
     previous: Option<String>,
     original_review: Vec<String>,
+    helper: Option<String>,
     affected: Vec<(String, String)>,
     redo: bool,
     token: String,
@@ -49,6 +50,7 @@ impl Project {
         tx: Transaction,
         review: Vec<String>,
         affected: Vec<(String, String)>,
+        helper: Option<&str>,
     ) -> Result<Value, String> {
         let token = nonce()?;
         let mut slot = self.reversal.lock().map_err(|_| STALE)?;
@@ -59,6 +61,7 @@ impl Project {
             focus: Some(selected.name.clone()),
             previous: focus.map(str::to_owned),
             original_review: review,
+            helper: helper.map(str::to_owned),
             affected,
             redo: false,
             token: token.clone(),
@@ -66,7 +69,7 @@ impl Project {
         });
         let source = &selected.source;
         self.refresh_siblings(source, &slot.as_ref().ok_or(STALE)?.inverse)?;
-        let mut response = self.refresh_module(source, focus)?;
+        let mut response = self.refresh_with_helper(source, focus, helper)?;
         response["reverse"] = json!(token);
         response["redo"] = json!(false);
         Ok(response)
@@ -166,7 +169,15 @@ impl Project {
             entry.redo = !entry.redo;
             std::mem::swap(&mut entry.focus, &mut entry.previous);
             self.refresh_siblings(&entry.source, &entry.inverse)?;
-            let mut response = self.refresh_module(&entry.source, entry.previous.as_deref())?;
+            let mut response = self.refresh_with_helper(
+                &entry.source,
+                entry.previous.as_deref(),
+                if entry.redo {
+                    None
+                } else {
+                    entry.helper.as_deref()
+                },
+            )?;
             response["reverse"] = json!(entry.token);
             response["redo"] = json!(entry.redo);
             return Ok(response);

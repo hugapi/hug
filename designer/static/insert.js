@@ -88,6 +88,54 @@ export function moveComponent({
   parent.focus();
 }
 
+export function extractSection({
+  tree,
+  selection,
+  model,
+  dialog,
+  buttons,
+  close,
+  reviewOperation,
+}) {
+  const item = tree.get(selection);
+  const panel = el("div", "insert-panel");
+  const name = field(panel, "Section function name", null);
+  panel.append(
+    el(
+      "p",
+      "note",
+      "Choose a new public Python name starting with a letter. Keep only wording suitable for a public helper. The group becomes a function in this file and this page calls it.",
+    ),
+  );
+  const submit = button(
+    "Review section",
+    () =>
+      reviewOperation(
+        { kind: "extract_section", path: item.path, name: name.value },
+        undefined,
+        show,
+        "Back to section name",
+      ),
+    "primary",
+    "diff",
+  );
+  name.oninput = () => {
+    submit.disabled = !/^[a-zA-Z][a-zA-Z0-9_]*$/.test(name.value);
+  };
+  name.oninput();
+  function show() {
+    dialog(
+      "Create reusable section",
+      row("Page", model.name + " · " + model.settings),
+      row("Group", item.key),
+      panel,
+    );
+    buttons.append(button("Cancel", close, "secondary"), submit);
+    name.focus();
+  }
+  show();
+}
+
 export function componentKey({
   tree,
   selection,

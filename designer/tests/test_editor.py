@@ -1486,6 +1486,105 @@ def home():
         self.assertFalse((self.project / "board.sqlite3").exists())
         self.assertEqual(self.source.read_bytes(), source)
 
+    def test_extract_copy_and_restore_a_display_group(self):
+        source = b"""import hug
+
+
+def unrelated(name: str):
+    return name
+
+
+@hug.page("/")
+def home():
+    return hug.column(
+        hug.heading("Library"),
+        hug.row(hug.heading("Pickup", level=2), hug.text("Bring a card.")),
+    )
+"""
+        p = self.open_board(source)
+        dialog = p.get_by_role("dialog")
+        row = p.locator('#tree [data-key="0.1"]')
+        row.press("Enter")
+        p.get_by_role("button", name="Create reusable section").press("Enter")
+        name = dialog.get_by_label("Section function name")
+        name.fill("_private")
+        review = dialog.get_by_role("button", name="Review section")
+        expect(review).to_be_disabled()
+        name.fill("pickup")
+        review.press("Enter")
+        expect(dialog.locator("pre")).to_contain_text("def pickup()")
+        dialog.get_by_role("button", name="Back to section name").click()
+        expect(name).to_have_value("pickup")
+        review.click()
+        self.assertEqual(self.source.read_bytes(), source)
+        self.approve()
+        extracted = self.source.read_bytes()
+        self.assertIn(b"def pickup():", extracted)
+        helper = p.get_by_role("button", name="Add section · pickup")
+        expect(helper).to_be_visible()
+        p.locator("#reverse").click()
+        self.approve("Undo page change")
+        self.assertEqual(self.source.read_bytes(), source)
+        expect(helper).to_have_count(0)
+        p.locator("#reverse").click()
+        self.approve("Redo page change")
+        expect(helper).to_be_visible()
+        row.press("Control+c")
+        expect(p.locator("#properties")).to_contain_text("Copied pickup")
+        p.locator('#tree [data-key="0"]').press("Control+v")
+        expect(dialog.locator("pre")).to_contain_text("pickup()")
+        self.approve()
+        expect(self.preview.locator("[data-hug-section=pickup]")).to_have_count(2)
+        self.assertEqual(self.source.read_bytes().count(b"pickup()"), 3)
+        row.press("Enter")
+        expect(p.get_by_role("button", name="Paste after")).to_have_count(0)
+        p.locator("#reverse").click()
+        self.approve("Undo page change")
+        self.assertEqual(self.source.read_bytes(), extracted)
+        p.locator("#project").click()
+        expect(dialog).not_to_contain_text("unrelated")
+
+    def test_duplicate_a_connected_group_and_refuse_a_table_alone(self):
+        source = b"""import hug
+
+
+def save(text: str):
+    raise AssertionError("no submission")
+
+
+def recent():
+    raise AssertionError("no reads")
+
+
+@hug.page("/")
+def home():
+    editor = hug.form(save)
+    return hug.row(
+        hug.column(editor, hug.table(recent, columns=["text"], refresh_on=editor.success)),
+    )
+"""
+        p = self.open_board(source)
+        dialog = p.get_by_role("dialog")
+        p.locator('#tree [data-key="0.0.1"]').press("Control+d")
+        expect(dialog.locator(".warning")).to_be_visible()
+        expect(dialog.get_by_role("button", name="Save page change")).to_have_count(0)
+        self.assertEqual(self.source.read_bytes(), source)
+        p.keyboard.press("Escape")
+        p.locator('#tree [data-key="0.0"]').press("Control+d")
+        expect(dialog.locator("#title")).to_have_text(
+            "Copy column to position 2 in the outer row"
+        )
+        expect(dialog.locator("pre")).to_contain_text("editor_copy.success")
+        self.approve()
+        copied = self.source.read_bytes()
+        self.assertEqual(copied.count(b"editor.success"), 1)
+        self.assertEqual(copied.count(b"editor_copy.success"), 1)
+        self.assertIn(b'key="column_copy"', copied)
+        self.assertEqual(copied.count(b"hug.form(save"), 2)
+        p.locator("#reverse").click()
+        self.approve("Undo page change")
+        self.assertEqual(self.source.read_bytes(), source)
+
     def test_reuse_notice_with_different_inputs(self):
         source = b'''import hug
 

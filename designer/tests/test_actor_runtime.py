@@ -514,6 +514,85 @@ class ActorRuntime(unittest.TestCase):
             )
             self.assertEqual(set(self.files()), set(before))
 
+    def test_copy_a_guarded_group_keeps_provider_and_refuses_stale_access(self):
+        source = b"""import hug
+from auth import identify
+from tasks import save, summary
+
+@hug.page("/", provide={"_actor": identify})
+def home(*, _actor):
+    writer = hug.form(save)
+    return hug.row(
+        hug.column(writer, hug.table(summary, columns=["count"], refresh_on=writer.success)),
+        hug.row(hug.text("Protected")),
+    )
+"""
+        self.app.write_bytes(source)
+        before = self.files()
+        with self.editor() as url:
+            targets = api(url, "project")["targets"]
+            [target] = [i for i, t in enumerate(targets) if t["name"] == "home"]
+            opened = api(url, "open", target=target)
+            current = {"target": target, "revision": opened["revision"]}
+            operation = {
+                "kind": "copy_component",
+                "path": [0],
+                "parent": [],
+                "index": 1,
+            }
+            for invalid in (
+                dict(operation, path=[0, 1]),
+                dict(operation, index=5),
+                {"kind": "extract_section", "path": [1], "name": "leak"},
+            ):
+                api(
+                    url,
+                    "manage",
+                    mode="review",
+                    operation=invalid,
+                    status=409,
+                    **current,
+                )
+            review = api(url, "manage", mode="review", operation=operation, **current)
+            self.assertIn("writer_copy.success", review["diff"])
+            self.assertEqual(before, self.files())
+            self.auth.write_bytes(AUTH + b"\n# revoked\n")
+            api(
+                url,
+                "manage",
+                mode="save",
+                operation=operation,
+                digest=review["digest"],
+                acknowledged=True,
+                status=409,
+                **current,
+            )
+            self.assertEqual(self.app.read_bytes(), source)
+            self.auth.write_bytes(AUTH)
+            review = api(url, "manage", mode="review", operation=operation, **current)
+            saved = api(
+                url,
+                "manage",
+                mode="save",
+                operation=operation,
+                digest=review["digest"],
+                acknowledged=True,
+                **current,
+            )
+            changed = api(url, "open", target=target)
+            self.assertEqual(changed["actor"], opened["actor"])
+            self.assertEqual(len(changed["controls"]), 4)
+            for key in ("writer", "writer_copy"):
+                self.assertIn(
+                    f"refresh_on={key}.success".encode(), self.app.read_bytes()
+                )
+            token = saved["reverse"]
+            inverse = api(url, "reverse", token=token)
+            api(
+                url, "reverse", token=token, digest=inverse["digest"], acknowledged=True
+            )
+            self.assertEqual(self.files(), before)
+
     def test_guarded_reconnect_and_rename_keep_provider_and_route(self):
         source = b"import hug\n" + IMPORTS + PAGE
         self.app.write_bytes(source)

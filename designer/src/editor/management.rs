@@ -54,6 +54,15 @@ pub enum Operation {
         path: Vec<usize>,
         value: String,
     },
+    CopyComponent {
+        path: Vec<usize>,
+        parent: Vec<usize>,
+        index: usize,
+    },
+    ExtractSection {
+        path: Vec<usize>,
+        name: String,
+    },
     SetTableOptions {
         path: Vec<usize>,
         columns: Vec<String>,
@@ -607,6 +616,23 @@ impl Project {
                 };
                 insert(&files, path, page, parent, *index, component, actor.as_ref())
             }
+            Operation::CopyComponent { path: indices, parent, index } => {
+                let visible = self.visible_sections(&selected)?;
+                if catalog.sections.iter().any(|section| {
+                    !visible.contains(&section.name) && section.uses.iter().any(|u|
+                      u.page==*page && u.path.starts_with(indices))
+                }) {
+                    return Err("Open the full module to copy a shared section.".into());
+                }
+                let actor = provider(&files, path, page)?;
+                hug_author::copy_component(&files, path, page, indices, parent, *index, actor.as_ref())
+            }
+            Operation::ExtractSection { path: indices, name } => {
+                if provider(&files, path, page)?.is_some() {
+                    return Err("Keep protected wording inside the guarded page.".into());
+                }
+                hug_author::extract_section(&files,path,page,indices,name,None)
+            }
             Operation::MoveComponent { path: indices, parent, index } => {
                 let actor = provider(&files, path, page)?;
                 hug_author::move_component(&files, path, page, indices, parent, *index, actor.as_ref())
@@ -736,7 +762,11 @@ impl Project {
             ) {
                 preview_page(&files, path, focus, site.as_ref(), &affected)?;
             }
-            return self.commit_management(&selected, focus, tx, proposal.review, affected);
+            let helper = match &op {
+                Operation::ExtractSection { name, .. } => Some(name.as_str()),
+                _ => None,
+            };
+            return self.commit_management(&selected, focus, tx, proposal.review, affected, helper);
         }
         let mut response = preview_page(&files, path, focus, site.as_ref(), &affected)?;
         response["name"] = json!(focus);
@@ -751,6 +781,16 @@ impl Project {
     // Indices survive additions and removals. Another tab cannot silently
     // start editing a different target when its selected page disappears.
     pub(super) fn refresh_module(&self, path: &Path, focus: Option<&str>) -> Result<Value, String> {
+        self.refresh_with_helper(path, focus, None)
+    }
+    // Newly authored helpers are addressable alongside the selected page.
+    // Keep the same scope on undo and redo without listing unrelated symbols.
+    pub(super) fn refresh_with_helper(
+        &self,
+        path: &Path,
+        focus: Option<&str>,
+        helper: Option<&str>,
+    ) -> Result<Value, String> {
         let available = hug_source::discover_file(path.parent().ok_or(MODULE)?, path)?;
         let mut targets = self.targets.lock().map_err(|_| STALE)?;
         let mut next = None;
@@ -768,7 +808,8 @@ impl Project {
             let index = targets
                 .iter()
                 .position(|t| t.source == *path && t.name == symbol.name);
-            if !requested && !visible.contains(&symbol.name) {
+            if !requested && helper != Some(symbol.name.as_str()) && !visible.contains(&symbol.name)
+            {
                 continue;
             }
             let target = Arc::new(Target::from(symbol));

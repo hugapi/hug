@@ -1,5 +1,6 @@
 import {
   componentKey,
+  extractSection,
   insertComponent,
   moveComponent,
   repairField,
@@ -472,6 +473,22 @@ function outline() {
       };
     }
     b.onkeydown = (e) => {
+      if (
+        !model.create &&
+        entry &&
+        !e.altKey &&
+        !e.isComposing &&
+        (e.ctrlKey || e.metaKey)
+      ) {
+        const op = { c: "copy", v: "paste", d: "duplicate" }[
+          e.key.toLowerCase()
+        ];
+        if (op && canCopySaved()) {
+          e.preventDefault();
+          if (!e.repeat) savedLayer(op, key);
+          return;
+        }
+      }
       if (model.create && !e.altKey && !e.isComposing) {
         const op =
           e.ctrlKey || e.metaKey
@@ -712,6 +729,9 @@ function inspector() {
       model,
       insert: () => insertComponent(pageActions()),
       relocate: () => moveComponent(pageActions()),
+      clip: canCopySaved() ? tree.get(clipboard) : null,
+      savedLayer: canCopySaved() ? savedLayer : null,
+      extract: () => extractSection(pageActions()),
       changeKey: () => componentKey(pageActions()),
       changeTable: () => tableOptions(pageActions()),
       changeSuccess: () => formSuccess(pageActions()),
@@ -1363,8 +1383,8 @@ function keys() {
     ...[
       ["Choose adjacent layer", "↑ / ↓"],
       ["Move focused layer", "Alt + ↑ / ↓"],
-      ["Copy or paste in draft Layers", "Ctrl + C / V"],
-      ["Duplicate draft layer", "Ctrl + D"],
+      ["Copy or paste in page Layers", "Ctrl + C / V"],
+      ["Duplicate page layer", "Ctrl + D"],
       ["Remove draft layer", "Delete"],
       ["Undo", "Ctrl + Z"],
       ["Redo", "Ctrl + Shift + Z"],
@@ -1737,6 +1757,45 @@ async function followSection(page, key, name) {
   choose(key);
   selectedRow()?.focus();
 }
+// A saved page clipboard is a layer address in the current snapshot.
+// Applying a different snapshot clears it. No text leaves the tab.
+function canCopySaved() {
+  return (
+    model.page &&
+    !model.create &&
+    !editing &&
+    !trying &&
+    !saving &&
+    !conflict &&
+    !arranging &&
+    !dirty() &&
+    !model.site_repair &&
+    (!model.readonly || model.actor || model.shared)
+  );
+}
+function savedLayer(op, key = selection) {
+  if (!canCopySaved()) return;
+  const destination = tree.get(key);
+  if (op === "copy") {
+    if (!destination.parent) return notice("Select a child layer to copy.");
+    clipboard = key;
+    choose(key);
+    selectedRow()?.focus();
+    return;
+  }
+  const source = op === "duplicate" ? destination : tree.get(clipboard);
+  if (!source?.parent) return notice("Copy a child layer on this page first.");
+  const inside =
+    op === "paste" && ["row", "column"].includes(destination.node.kind);
+  const parent = inside ? destination : tree.get(destination.parent);
+  if (!parent) return;
+  reviewOperation({
+    kind: "copy_component",
+    path: source.path,
+    parent: parent.path,
+    index: inside ? parent.node.children.length : destination.index + 1,
+  });
+}
 function pageActions() {
   return {
     model,
@@ -1796,7 +1855,21 @@ async function reviewOperation(
     ? { token }
     : { target, revision: model.revision, operation, mode: "review" };
   const checking = el("p", "", "Checking references and routes…");
-  dialog(token ? "Review saved change" : "Review page change", checking);
+  let title = token ? "Review saved change" : "Review page change";
+  if (!token && operation?.kind === "copy_component") {
+    const source = tree.get([0, ...operation.path].join("."));
+    const parent = tree.get([0, ...operation.parent].join("."));
+    title =
+      "Copy " +
+      source.node.kind +
+      " to position " +
+      (operation.index + 1) +
+      " in " +
+      (operation.parent.length
+        ? parent.node.kind + " " + parent.key
+        : "the outer " + parent.node.kind);
+  }
+  dialog(title, checking);
   try {
     const result = await api(op, request);
     if (!modal.open || !checking.isConnected) return;

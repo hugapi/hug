@@ -66,3 +66,39 @@ opaque. Opening the palette and reviewing the layout execute no helper.
 The Python diff and preview show the actual text, so keep secrets out of
 these inputs. See [Hug's input rules](../../docs/section-arguments.md)
 and the [installed tests](../tests/test_site_runtime.py).
+
+## Start from a group you already designed
+
+With a public page open in Design, select a nested row or column of
+headings and text. Leave **Edit layout** first by saving or discarding
+its changes. Choose **Create reusable section**, give it an unused
+public name such as `pickup`, then choose **Review section**.
+
+The [example Python diff](../../docs/extract-section.md) adds a
+function and replaces the group with a call. Check the helper name,
+any comments and the wording. A helper can be imported elsewhere.
+GuiBuilder keeps protected wording inside guarded pages and refuses
+to extract a group with actions or readers. Save to see the new
+helper in **Reusable sections**. Undo removes the new definition and
+restores the group. Redo makes it available again.
+
+## Copy a saved layer
+
+In Layers, select a child. Use **Copy** (Ctrl+C or Command+C) and
+select a destination on that page. **Paste inside** adds the copy at
+the end of a row or column. **Paste after** adds it after a leaf.
+Ctrl+V or Command+V does the same from Layers. **Duplicate** (Ctrl+D
+or Command+D) places the copy after the original. These commands
+use the layer address in this tab. They leave the system clipboard
+alone. Changing pages or reloading the source clears the address.
+
+Review every paste. A copy of a section shares its definition but
+keeps its own arguments. Copy a connected table together with its
+writer. In the [two-desk example](../../docs/copy-component.md) the
+second table refreshes after `editor_copy.success`. It can read the
+same data and perform additional work. Placement keys separate
+feedback and paging. Check the action and reader's permissions in
+Python. If the provider or source changes, reopen and copy again.
+
+See the [keyboard workflow](../tests/test_editor.py) and the
+[guarded stale-save checks](../tests/test_actor_runtime.py).

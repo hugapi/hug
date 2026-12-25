@@ -43,6 +43,14 @@ export function layers(root) {
   return list;
 }
 
+function displayOnly(node) {
+  return (
+    movable(node) ||
+    (container(node) &&
+      !node.properties.key &&
+      node.children.every(displayOnly))
+  );
+}
 function hasSharedText(node) {
   return Boolean(node.properties.text) || node.children.some(hasSharedText);
 }
@@ -55,6 +63,9 @@ export function inspectPage({
   pending,
   insert,
   relocate,
+  savedLayer,
+  clip,
+  extract,
   changeKey,
   changeTable,
   changeSuccess,
@@ -243,6 +254,38 @@ export function inspectPage({
         "plus",
       ),
     );
+  if (savedLayer && kind !== "opaque" && (parent || clip)) {
+    const actions = block();
+    actions.append(el("h3", "", "Reuse on this page"));
+    if (parent) {
+      const pair = el("div", "row");
+      pair.append(
+        button("Copy", () => savedLayer("copy"), "secondary"),
+        button("Duplicate", () => savedLayer("duplicate"), "secondary"),
+      );
+      actions.append(pair);
+    }
+    if (clip) {
+      const message = el(
+        "p",
+        "note",
+        "Copied " + clip.title + " · " + clip.key,
+      );
+      message.setAttribute("role", "status");
+      actions.append(
+        message,
+        button(
+          container(node) ? "Paste inside" : "Paste after",
+          () => savedLayer("paste"),
+          "secondary",
+        ),
+      );
+    }
+    if (parent && !model.actor && container(node) && displayOnly(node))
+      actions.append(
+        button("Create reusable section", extract, "secondary", "code"),
+      );
+  }
   const canMove =
     !model.shared &&
     !editing &&

@@ -128,3 +128,8 @@ candidate bytes and observed dependency set. Check the updated proposal pin with
   It includes `9bd300ec` for saved [form resets](../docs/form-success.md)
   and [table settings](../docs/table-options.md). Supply the existing
   identity provider on guarded pages and recheck the source before save.
+- `038cb4dc` distinguishes individual public controls from record
+  groups and unresolved annotations for the success picker.
+- `9716e626` supplies [saved copies and section extraction](docs/components.md#copy-a-saved-layer)
+  plus chained polling timers. Guarded content cannot be extracted into
+  a public helper. Verify new helpers in the selection after undo and redo.
