@@ -677,7 +677,7 @@ def home():
     def manage(self, name):
         p = self.page
         p.get_by_role("button", name="Manage page").click()
-        p.get_by_role("button", name=name, exact=True).click()
+        p.get_by_role("dialog").get_by_role("button", name=name, exact=True).click()
 
     def approve(self, label="Save page change"):
         p = self.page
@@ -924,7 +924,8 @@ def home():
 
     def test_review_moving_a_saved_writer_preserves_the_connection(self):
         before = (
-            BOARD.replace(
+            BOARD.replace(b"\r\n", b"\n")
+            .replace(
                 b"        composer,\n",
                 b'        hug.row(composer, hug.text("Share an update")),\n',
             )
@@ -1040,7 +1041,9 @@ def home():
         self.assertFalse((self.project / "board.sqlite3").exists())
 
     def test_show_connection_hint_without_creating_an_event(self):
-        source = BOARD.replace(b"            refresh_on=composer.success,\n", b"")
+        source = BOARD.replace(b"\r\n", b"\n").replace(
+            b"            refresh_on=composer.success,\n", b""
+        )
         p = self.open_board(source)
         self.preview.locator('[data-hug-node="0.2"]').click()
         p.get_by_role("button", name="Review composer.success").click()
@@ -1049,6 +1052,142 @@ def home():
         p.keyboard.press("Escape")
         self.assertFalse((self.project / "board.sqlite3").exists())
         self.assertEqual(self.source.read_bytes(), source)
+
+    def test_shared_section_insert_edit_follow_and_reverse(self):
+        source = b"""import hug
+
+hug.site(accent="#245c90", font="serif-headings")
+
+
+def visiting_hours():
+    return hug.column(
+        hug.heading("Visit the studio", level=2),
+        hug.text("Saturday, 10 am to 4 pm"),
+    )
+
+
+@hug.page("/")
+def home():
+    return hug.column(
+        hug.heading("Coastal print studio"),
+        hug.text("Small editions printed by hand on the Oregon coast."),
+        visiting_hours(),
+    )
+
+
+@hug.page("/classes")
+def classes():
+    return hug.column(
+        hug.heading("Field sketching"),
+        hug.text("Bring a sketchbook. Ink and paper are provided."),
+    )
+"""
+        self.source.write_bytes(source)
+        self.start(".")
+        p, frame = self.page, self.preview
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_role("button", name="classes").click()
+        self.manage("Insert component")
+        dialog.get_by_role("combobox", name="Component", exact=True).select_option(
+            "section"
+        )
+        insert = dialog.get_by_role("button", name="Review insertion")
+        expect(insert).to_be_disabled()
+        dialog.get_by_label("Section function").select_option("visiting_hours")
+        insert.press("Enter")
+        expect(dialog.locator("pre")).to_contain_text("visiting_hours()")
+        self.assertEqual(self.source.read_bytes(), source)
+        self.approve()
+        inserted = self.source.read_bytes()
+        self.assertEqual(inserted.count(b"visiting_hours()"), 3)
+        use = frame.locator("[data-hug-section=visiting_hours]")
+        expect(use).to_have_count(1)
+        expect(use).to_contain_text("Saturday, 10 am")
+        expect(frame.locator("h1")).to_have_css(
+            "font-family", "ui-serif, Georgia, serif"
+        )
+        use.get_by_text("Visit the studio").click()
+        p.get_by_role("button", name="home · 0.2").press("Enter")
+        expect(p.locator("#function")).to_have_text("home")
+        expect(p.locator("#tree [aria-current=true]")).to_have_text("visiting_hours")
+        expect(p.get_by_role("button", name="Move component")).to_have_count(0)
+        p.get_by_role("button", name="Edit shared text").press("Enter")
+        select = dialog.get_by_label("Text to change")
+        select.select_option(index=1)
+        wording = dialog.get_by_label("Shared text", exact=True)
+        wording.fill("Sunday, noon to 5 pm")
+        expect(select).to_be_disabled()
+        dialog.get_by_role("button", name="Review shared change").click()
+        expect(dialog.locator("pre")).to_contain_text("Sunday, noon")
+        affected = dialog.get_by_label("Preview affected page")
+        expect(affected).to_be_visible()
+        proposed = p.frame_locator("iframe[title='Proposed page layout']")
+        expect(proposed.locator("h1")).to_have_text("Coastal print studio")
+        affected.select_option(label="classes")
+        expect(proposed.locator("h1")).to_have_text("Field sketching")
+        expect(proposed.locator("[data-hug-section]")).to_contain_text("Sunday, noon")
+        expect(proposed.locator("script, form, [href]")).to_have_count(0)
+        dialog.get_by_role("button", name="Back to shared text").click()
+        expect(wording).to_have_value("Sunday, noon to 5 pm")
+        dialog.get_by_role("button", name="Review shared change").press("Enter")
+        self.approve()
+        expect(use).to_contain_text("Sunday, noon")
+        self.assertEqual(
+            self.source.read_bytes(),
+            inserted.replace(b"Saturday, 10 am to 4 pm", b"Sunday, noon to 5 pm"),
+        )
+        p.locator("#reverse").click()
+        self.approve("Undo page change")
+        self.assertEqual(self.source.read_bytes(), inserted)
+        expect(use).to_contain_text("Saturday, 10 am")
+
+    def test_replace_missing_navigation_preserves_label_and_theme(self):
+        source = b"""import hug
+hug.site(
+    navigation=[
+        ("Home", "/"),
+        ("Back issues", "/old"),
+    ],
+    accent="#245c90",
+    font="serif-headings",
+)
+
+
+@hug.page("/")
+def home():
+    return hug.heading("Field notes")
+
+
+@hug.page("/archive")
+def archive():
+    return hug.heading("Past issues")
+"""
+        self.source.write_bytes(source)
+        self.start(".")
+        p, frame = self.page, self.preview
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_role("button", name="home").click()
+        expect(p.locator("#properties")).to_contain_text("Missing navigation")
+        expect(frame.locator("nav")).to_have_count(0)
+        self.manage("Site appearance")
+        review = dialog.get_by_role("button", name="Review site changes")
+        expect(review).to_be_disabled()
+        dialog.get_by_label("Replacement for /old").select_option("/archive")
+        expect(review).to_be_enabled()
+        review.press("Enter")
+        expect(dialog.locator("pre")).to_contain_text('("Back issues", "/archive")')
+        self.assertEqual(self.source.read_bytes(), source)
+        self.approve()
+        expect(frame.locator("nav span")).to_have_text(["Home", "Back issues"])
+        self.assertEqual(self.source.read_bytes(), source.replace(b"/old", b"/archive"))
+        p.locator("#reverse").click()
+        expect(dialog.locator(".review-block")).to_contain_text("Undo restores missing")
+        self.approve("Undo page change")
+        expect(frame.locator("nav")).to_have_count(0)
+        self.assertEqual(self.source.read_bytes(), source)
+        p.locator("#reverse").click()
+        self.approve("Redo page change")
+        expect(frame.locator("nav span")).to_have_text(["Home", "Back issues"])
 
     def test_classic_blue_site_review_inert_preview_and_live_navigation(self):
         source = b"""import hug

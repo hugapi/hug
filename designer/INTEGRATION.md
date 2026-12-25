@@ -102,3 +102,11 @@ candidate bytes and observed dependency set. Check the updated proposal pin with
   and repeat insertion. The editor asks for an explicit copy, shows how
   the original key is pinned, and verifies the affected Python before
   writing. See [pair evidence](IMPLEMENTATION_STATUS.md).
+- At HOPE `087fbe4`, [311](https://github.com/hugapi/HOPE/blob/087fbe4c9665e737840cbda24aefd98b1ce7b3f0/all/HOPE-311--Semantic-Design-System.md)
+  keeps application identity separate from editor controls. HOPE 325
+  specifies explicit shared calls and review of all affected pages.
+  Hug `d01b0a80` supplies the section catalog, insertion, shared literal
+  changes and inspection for repairing a broken menu. The editor checks
+  selection scope, displays each candidate and reviews the inverse.
+- `8e5faade` canonicalizes the trusted root for Windows file launches.
+  Recheck both the direct editor fixture and the full launcher on Windows.

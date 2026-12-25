@@ -282,7 +282,12 @@ function move(key, index) {
   if (model.create) return arrange("move", index, key);
   if (model.page) {
     const entry = tree.get(key);
-    if (!editing && entry?.parent && (!model.readonly || model.actor)) {
+    if (
+      !model.shared &&
+      !editing &&
+      entry?.parent &&
+      (!model.readonly || model.actor)
+    ) {
       const owner = tree.get(entry.parent);
       if (
         index < 0 ||
@@ -361,7 +366,8 @@ function outline() {
     if (key === "@form") b.setAttribute("aria-label", text + " · Form");
     b.setAttribute("aria-current", String(selection === key));
     const entry = tree?.get(key);
-    const saved = entry && !editing && (!model.readonly || model.actor);
+    const saved =
+      entry && !model.shared && !editing && (!model.readonly || model.actor);
     if (entry) {
       b.style.setProperty("--depth", Math.min(5, entry.path.length));
       b.setAttribute("aria-label", text + " · " + kind);
@@ -614,6 +620,9 @@ function inspector() {
       insert: () => insertComponent(pageActions()),
       relocate: () => moveComponent(pageActions()),
       changeKey: () => componentKey(pageActions()),
+      followSection,
+      editSection: (section) =>
+        management.editSection({ ...pageActions(), section }),
       reviewOperation,
       tree,
       selection,
@@ -1551,6 +1560,29 @@ async function open(id) {
 // Python expressions or simulates a component render.
 const catalog = () =>
   targets.map((t, id) => ({ ...t, id })).filter((t) => !t.removed);
+async function followSection(page, key, name) {
+  if (dirty() || saving || conflict)
+    return notice(
+      "Review or discard current changes before following a section.",
+    );
+  if (page !== model.name) {
+    const sibling = catalog().find(
+      (t) =>
+        t.file === targets[target].file &&
+        t.name === page &&
+        t.surfaces.includes("page"),
+    );
+    if (!sibling) return notice("Reopen the file to find this page.");
+    await open(sibling.id);
+    if (target !== sibling.id) return;
+  }
+  if (tree?.get(key)?.node.properties.section?.value !== name)
+    return notice(
+      "The shared section moved. Choose its current position in Layers.",
+    );
+  choose(key);
+  selectedRow()?.focus();
+}
 function pageActions() {
   return {
     model,
@@ -1596,7 +1628,12 @@ function reversalButton(result) {
   change.textContent = reversalLabel(result.reverse, result.redo);
   change.onclick = () => reviewOperation(null, result.reverse);
 }
-async function reviewOperation(operation, token, back) {
+async function reviewOperation(
+  operation,
+  token,
+  back,
+  backLabel = "Back to appearance",
+) {
   if (saving) return;
   if (dirty())
     return notice("Save or discard your draft before changing a saved page.");
@@ -1611,7 +1648,7 @@ async function reviewOperation(operation, token, back) {
     if (!modal.open || !checking.isConnected) return;
     const ack = management.showOperation(body, result, showDiff);
     const cancel = button(
-      back ? "Back to appearance" : "Cancel",
+      back ? backLabel : "Cancel",
       back || close,
       "secondary",
     );
@@ -1669,7 +1706,7 @@ async function reviewOperation(operation, token, back) {
     body.replaceChildren();
     failure(e.message);
     buttons.append(
-      button(back ? "Back to appearance" : "Close", back || close, "secondary"),
+      button(back ? backLabel : "Close", back || close, "secondary"),
     );
   }
 }

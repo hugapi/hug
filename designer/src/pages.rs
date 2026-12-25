@@ -149,14 +149,16 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
         }
         return Err(reason.into());
     }
+    // Keep definitions, call sites, and guarded controls on one exact snapshot.
+    let hug_source::SectionCatalog {
+        sections,
+        pages: resolved,
+        guarded,
+    } = hug_source::section_catalog(name_only, text, &inputs.files)?;
     // Ordinary inspection keeps guarded factories opaque. Opt in only
     // when the framework can prove the literal provider binding and tree.
     if page.root.kind == "opaque" {
-        if let Some(known) =
-            hug_source::pages_with_actor_in_workspace(name_only, text, &inputs.files)?
-                .into_iter()
-                .find(|p| p.layout.name == name)
-        {
+        if let Some(known) = guarded.into_iter().find(|p| p.layout.name == name) {
             let provider = known.actor;
             let line_at = |path: &str, offset: usize| -> Result<usize, String> {
                 let source = if Path::new(path) == name_only {
@@ -192,15 +194,17 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
                 controls.push(json!({"node":control.node,"kind":control.kind,"binding":control.binding,"target":control.target,"path":control.path,"line":line,"receives_actor":control.receives_actor}));
             }
             result["controls"] = Value::Array(controls);
-            include_site(&mut result, name_only, text, inputs.files, &known.layout)?;
+            include_site(
+                &mut result,
+                name_only,
+                text,
+                inputs.files,
+                &known.layout,
+                &sections,
+            )?;
             return Ok(Some(result));
         }
     }
-    let resolved = if inputs.files.is_empty() {
-        pages
-    } else {
-        hug_source::pages_in_workspace(name_only, text, &inputs.files)?
-    };
     let index = resolved
         .iter()
         .position(|p| p.name == name)
@@ -208,7 +212,14 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
     let readonly = layout::editable(&resolved, index, text).err();
     let mut result = document(path, &inputs.revision, &resolved[index], readonly);
     if resolved[index].root.kind != "opaque" {
-        include_site(&mut result, name_only, text, inputs.files, &resolved[index])?;
+        include_site(
+            &mut result,
+            name_only,
+            text,
+            inputs.files,
+            &resolved[index],
+            &sections,
+        )?;
     }
     Ok(Some(result))
 }
@@ -221,14 +232,16 @@ fn include_site(
     source: &str,
     mut files: hug_author::Workspace,
     page: &PageLayout,
+    sections: &[hug_source::Section],
 ) -> Result<(), String> {
     let name = path.to_str().ok_or("Use a UTF-8 module name.")?;
     files.insert(name.to_owned(), source.to_owned());
+    let mut style = None;
     match hug_author::inspect_site(&files, name) {
         Ok(site) => {
             if let Some(site) = site {
-                result["html"] = json!(preview::page_with_site(page, &site)?);
                 result["site"] = json!(site);
+                style = Some(site);
             }
             match crate::editor::site_routes(&files, name) {
                 Ok(routes) => result["site_routes"] = json!(routes),
@@ -236,14 +249,64 @@ fn include_site(
             }
         }
         Err(_) if matches!(hug_author::existing_site(&files, name), Ok(None)) => {
-            // Registration may be valid even when the stricter insertion
-            // rules for a new site declaration do not apply to this file.
             result["site_unavailable"] =
                 json!("To author a theme, use a standalone module with one leading import hug.");
         }
         Err(_) => {
-            result["site_error"] = json!("Cannot verify site settings for this module. Review the Python source. The preview shows only the page layout.");
+            if let Ok(Some(mut site)) = hug_author::site_for_repair(&files, name) {
+                let routes = crate::editor::site_routes(&files, name)?;
+                let missing: Vec<_> = site
+                    .navigation
+                    .iter()
+                    .filter(|(_, path)| !routes.iter().any(|r| &r.route == path))
+                    .map(|(_, path)| path)
+                    .collect();
+                if !missing.is_empty() {
+                    result["site_error"] = json!("Missing navigation destination. Open Manage page → Site appearance to replace or remove each missing link. The preview omits the menu.");
+                    result["site_repair"] = json!(missing);
+                    result["site"] = json!(site);
+                    result["site_routes"] = json!(routes);
+                    site.navigation.clear();
+                    style = Some(site);
+                }
+            }
+            if result.get("site_repair").is_none() {
+                result["site_error"] = json!("Cannot verify site settings for this module. Review the Python source. The preview shows only the page layout.");
+            }
         }
+    }
+    let shared = sections
+        .iter()
+        .any(|s| s.uses.iter().any(|u| u.page == page.name));
+    if !sections.is_empty() {
+        // Use the paths and display literals. The server retrieves new
+        // spans on each request, including review and save.
+        result["sections"] = Value::Array(
+            sections
+                .iter()
+                .map(|s| {
+                    let uses: Vec<_> = s
+                        .uses
+                        .iter()
+                        .map(|u| json!({"page":u.page,"path":u.path}))
+                        .collect();
+                    json!({"name":s.name,"line":s.line,"root":s.root,"uses":uses})
+                })
+                .collect(),
+        );
+    }
+    if shared {
+        result["shared"] = json!(true);
+        result["readonly"] = json!(
+            "This layout uses shared content. Select a shared section to inspect where it appears."
+        );
+        result["html"] = json!(preview::page_with_sections(
+            page,
+            &style.unwrap_or_default(),
+            sections
+        )?);
+    } else if let Some(site) = style {
+        result["html"] = json!(preview::page_with_site(page, &site)?);
     }
     Ok(())
 }

@@ -18,6 +18,7 @@ pub(super) struct Reversal {
     focus: Option<String>,
     previous: Option<String>,
     original_review: Vec<String>,
+    affected: Vec<String>,
     redo: bool,
     token: String,
     reviewed: Option<String>,
@@ -36,6 +37,7 @@ impl Project {
         focus: Option<&str>,
         tx: Transaction,
         review: Vec<String>,
+        affected: Vec<String>,
     ) -> Result<Value, String> {
         let token = nonce()?;
         let mut slot = self.reversal.lock().map_err(|_| STALE)?;
@@ -46,6 +48,7 @@ impl Project {
             focus: Some(selected.name.clone()),
             previous: focus.map(str::to_owned),
             original_review: review,
+            affected,
             redo: false,
             token: token.clone(),
             reviewed: None,
@@ -91,14 +94,27 @@ impl Project {
             .context_radius(0)
             .to_string();
         files.insert(path.to_owned(), next.to_owned());
-        let site = super::existing_site(&files, path)?;
-        let pages =
-            hug_source::pages_in_workspace(&change.path, next, &files).map_err(|_| STALE)?;
-        let page = entry
-            .focus
-            .as_ref()
-            .map(|name| pages.iter().find(|p| p.name == *name).ok_or(STALE))
-            .transpose()?;
+        // Only an exact, reviewed inverse may restore the original, broken
+        // declaration. Keep it out of the otherwise validated preview.
+        let (site, missing) = match super::existing_site(&files, path) {
+            Ok(site) => (site, false),
+            Err(reason) if !entry.redo => {
+                let original = hug_author::site_for_repair(&files, path)?.ok_or(reason)?;
+                (Some(original), true)
+            }
+            Err(reason) => return Err(reason),
+        };
+        let mut style = site.clone();
+        if let Some(settings) = style.as_mut().filter(|_| missing) {
+            settings.navigation.clear();
+        }
+        let mut response = management::preview_page(
+            &files,
+            path,
+            entry.focus.as_deref(),
+            style.as_ref(),
+            &entry.affected,
+        )?;
         if let Some(digest) = digest {
             if !acknowledged || entry.reviewed.as_deref() != Some(&digest) {
                 return Err(CHECK.into());
@@ -141,7 +157,9 @@ impl Project {
                 .chain_update(tx.digest())
                 .finalize()
         );
-        let mut response = management::preview_page(&files, path, next, page, site.as_ref())?;
+        if missing {
+            review.insert(0, "Undo restores missing navigation destinations. The app may refuse to start until you repair them. The preview omits the menu.".into());
+        }
         response["diff"] = json!(diff);
         response["digest"] = json!(digest);
         response["review"] = json!(review);
@@ -1299,5 +1317,301 @@ def home():
             reverse(&project, &saved);
             assert_eq!(fs::read_to_string(&file).unwrap(), source);
         }
+    }
+
+    const SECTIONS: &str = r#"import hug
+
+def intro():
+    return hug.row(hug.heading("News"), hug.text("Check <sources> today."))
+
+@hug.page("/")
+def home():
+    return hug.column(hug.text("Latest"))
+
+@hug.page("/notes")
+def notes():
+    return hug.column(intro(), hug.text("Archive"))
+"#;
+
+    fn section(name: &str) -> Value {
+        json!({"kind":"insert_section","section":name,"parent":[], "index":1})
+    }
+
+    #[test]
+    fn a_checked_section_renders_only_where_used_and_keeps_a_single_definition() {
+        let (_dir, file) = fixture();
+        let source = SECTIONS
+            .replace(
+                "import hug",
+                "import hug\nhug.site(navigation=[('News desk', '/')], font='mono')",
+            )
+            .replace('\n', "\r\n");
+        fs::write(&file, &source).unwrap();
+        let project = Project::file(&file).unwrap();
+        let opened = project.open_target(1).unwrap();
+        assert_eq!(opened["sections"][0]["name"], "intro");
+        assert_eq!(opened["sections"][0]["uses"][0]["page"], "notes");
+        let content = "Check &lt;sources&gt; today.";
+        assert!(!opened["html"].as_str().unwrap().contains(content));
+        let op = section("intro");
+        let reviewed = review(&project, 1, op.clone()).unwrap();
+        let html = reviewed["html"].as_str().unwrap();
+        assert!(html.contains(content) && html.contains("News desk"));
+        assert!(reviewed["diff"].as_str().unwrap().contains("intro()"));
+        assert!(!reviewed["diff"]
+            .as_str()
+            .unwrap()
+            .contains("Check <sources>"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        let saved = change(&project, 1, op);
+        let after = fs::read_to_string(&file).unwrap();
+        assert_eq!(after.matches("def intro():").count(), 1);
+        assert_eq!(after.matches("Check <sources>").count(), 1);
+        assert_eq!(after.matches("intro()").count(), 3);
+        assert!(!after.replace("\r\n", "").contains('\n'));
+        let opened = project.open_target(1).unwrap();
+        assert_eq!(opened["sections"][0]["uses"].as_array().unwrap().len(), 2);
+        assert_eq!(opened["html"], reviewed["html"]);
+        let undo = reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        let redo = project
+            .reverse(undo["reverse"].as_str().unwrap(), None, false)
+            .unwrap();
+        assert_eq!(redo["html"], reviewed["html"]);
+        reverse(&project, &undo);
+        assert_eq!(fs::read_to_string(&file).unwrap(), after);
+    }
+
+    #[test]
+    fn declaring_a_helper_does_not_expand_restricted_launches_or_past_review() {
+        let (_dir, file) = fixture();
+        fs::write(&file, SECTIONS).unwrap();
+        let selected = Project::one(&file, "home").unwrap();
+        let opened = selected.open_target(0).unwrap().to_string();
+        for hidden in ["intro", "sources", "notes"] {
+            assert!(!opened.contains(hidden), "{hidden}");
+        }
+        assert!(review(&selected, 0, section("intro")).is_err());
+        // Existing calls still render their checked, visitor-facing text.
+        // No section choices or usage list from other pages are available.
+        let linked = Project::one(&file, "notes").unwrap();
+        let notes = linked.open_target(0).unwrap();
+        assert!(notes["html"]
+            .as_str()
+            .unwrap()
+            .contains("Check &lt;sources&gt;"));
+        assert!(notes["sections"].as_array().is_none_or(Vec::is_empty));
+        assert!(review(&linked, 0, section("intro")).is_err());
+        let project = Project::file(&file).unwrap();
+        let reviewed = review(&project, 1, section("intro")).unwrap();
+        let revised = SECTIONS.replace("Check <sources>", "Unreviewed");
+        fs::write(&file, &revised).unwrap();
+        assert!(project
+            .manage(
+                1,
+                &revision(&project, 1),
+                serde_json::from_value(section("intro")).unwrap(),
+                Mode::Save,
+                Some(reviewed["digest"].as_str().unwrap().into()),
+                true
+            )
+            .is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), revised);
+        let saved = change(&project, 1, section("intro"));
+        let changed = fs::read_to_string(&file)
+            .unwrap()
+            .replace("Unreviewed", "Latest change");
+        fs::write(&file, &changed).unwrap();
+        assert!(project
+            .reverse(saved["reverse"].as_str().unwrap(), None, false)
+            .is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), changed);
+    }
+
+    #[test]
+    fn unresolved_calls_and_unverified_or_private_helpers_do_not_grant_insertions() {
+        let (_dir, file) = fixture();
+        let prefix = SECTIONS.split("@hug.page(\"/notes\")").next().unwrap();
+        for (name, source) in [
+            (
+                "intro",
+                prefix.replace(
+                    "return hug.row",
+                    "send('private-canary')\n    return hug.row",
+                ),
+            ),
+            (
+                "intro",
+                prefix.replace(
+                    "hug.text(\"Latest\")",
+                    "hug.text(\"Latest\"), computed('private-canary')",
+                ),
+            ),
+            ("intro", prefix.replace("intro():", "intro(actor):")),
+            ("intro", prefix.replace("def intro", "@outer\ndef intro")),
+            ("intro", prefix.replace("def intro", "async def intro")),
+            ("_intro", prefix.replace("def intro", "def _intro")),
+            (
+                "intro",
+                prefix.replace("def intro", "__all__ = ['home']\n\ndef intro"),
+            ),
+        ] {
+            fs::write(&file, &source).unwrap();
+            let project = Project::file(&file).unwrap();
+            let index = project
+                .targets
+                .lock()
+                .unwrap()
+                .iter()
+                .position(|t| t.name == "home")
+                .unwrap();
+            let opened = project.open_target(index).unwrap();
+            assert!(!opened.to_string().contains("private-canary"));
+            assert!(review(&project, index, section(name)).is_err(), "{source}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        }
+    }
+
+    #[test]
+    fn guarded_section_requires_the_current_provider_and_preserves_event_links() {
+        let (_dir, file) = fixture();
+        let source = BOARD
+            .replace(
+                "def save",
+                "def intro():\n    return hug.text('Today only')\n\ndef save",
+            )
+            .replace("table(rows)", "table(rows, refresh_on=composer.success)");
+        fs::write(&file, &source).unwrap();
+        let project = Project::file(&file).unwrap();
+        let op = section("intro");
+        assert!(review(&project, 3, op.clone()).is_err());
+        let auth = file.with_file_name("policy.py");
+        fs::write(&auth, AUTH).unwrap();
+        let review = review(&project, 3, op.clone()).unwrap();
+        assert_eq!(review["actor"]["name"], "member");
+        assert!(review["html"].as_str().unwrap().contains("Today only"));
+        assert!(!review.to_string().contains("private-canary"));
+        let saved = change(&project, 3, op);
+        let after = fs::read_to_string(&file).unwrap();
+        assert!(after.contains("hug.table(rows, refresh_on=composer.success)"));
+        assert!(after.contains("composer = hug.form(save)"));
+        assert_eq!(fs::read_to_string(&auth).unwrap(), AUTH);
+        reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+    }
+
+    #[test]
+    fn new_helpers_and_uses_wait_for_an_explicit_reopen_of_the_project() {
+        let (_dir, file) = fixture();
+        fs::write(&file, SECTIONS).unwrap();
+        let project = Project::file(&file).unwrap();
+        let revised = format!("{SECTIONS}\ndef later(): return hug.text('private-canary')\n\n@hug.page('/extra')\ndef extra(): return hug.column(intro())\n");
+        fs::write(&file, &revised).unwrap();
+        let current = project.open_target(1).unwrap();
+        let listed = current["sections"].as_array().unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0]["name"], "intro");
+        assert_eq!(listed[0]["uses"].as_array().unwrap().len(), 1);
+        assert_eq!(listed[0]["uses"][0]["page"], "notes");
+        assert_eq!(listed[0]["partial"], true);
+        assert!(review(&project, 2, wording()).is_err());
+        assert!(!current.to_string().contains("private-canary"));
+        assert!(review(&project, 1, section("later")).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), revised);
+        let reopened = Project::file(&file).unwrap();
+        let listing = reopened.open_target(1).unwrap();
+        assert_eq!(listing["sections"].as_array().unwrap().len(), 2);
+        assert_eq!(listing["sections"][0]["uses"].as_array().unwrap().len(), 2);
+        assert!(review(&reopened, 1, section("later")).is_ok());
+    }
+
+    fn wording() -> Value {
+        json!({"kind":"set_section_text","section":"intro","path":[1],"value":"Updated <content>"})
+    }
+
+    #[test]
+    fn shared_text_requires_every_affected_page_and_approval_from_the_selected_one() {
+        let (_dir, file) = fixture();
+        let auth = file.with_file_name("policy.py");
+        fs::write(&auth, AUTH).unwrap();
+        let source = SECTIONS
+            .replace("import hug","import hug\nfrom policy import member\nhug.site(navigation=[('News desk', '/')], font='mono')")
+            .replace("hug.text(\"Latest\")","intro(), intro()")
+            .replace("@hug.page(\"/notes\")\ndef notes():", "@hug.page('/notes', provide={'_actor': member})\ndef notes(*, _actor):");
+        fs::write(&file, &source).unwrap();
+        let project = Project::file(&file).unwrap();
+        let op = wording();
+        let public = review(&project, 1, op.clone()).unwrap();
+        let guarded = review(&project, 2, op.clone()).unwrap();
+        assert_ne!(public["digest"], guarded["digest"]);
+        assert_eq!(public["affected"].as_array().unwrap().len(), 1);
+        assert_eq!(guarded["affected"].as_array().unwrap().len(), 1);
+        assert_eq!(public["affected"][0]["name"], "notes");
+        assert_eq!(public["affected"][0]["html"], guarded["html"]);
+        assert_eq!(guarded["affected"][0]["name"], "home");
+        assert_eq!(guarded["affected"][0]["html"], public["html"]);
+        assert_eq!(guarded["actor"]["name"], "member");
+        for proposed in [&public, &guarded] {
+            let html = proposed["html"].as_str().unwrap();
+            assert!(html.contains("Updated &lt;content&gt;") && html.contains("News desk"));
+            assert!(!proposed.to_string().contains("private-canary"));
+        }
+        assert!(project
+            .manage(
+                1,
+                &revision(&project, 1),
+                serde_json::from_value(op.clone()).unwrap(),
+                Mode::Save,
+                Some(guarded["digest"].as_str().unwrap().into()),
+                true
+            )
+            .is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        let saved = change(&project, 2, op);
+        let after = source.replace("Check <sources> today.", "Updated <content>");
+        assert_eq!(fs::read_to_string(&file).unwrap(), after);
+        let undo = project
+            .reverse(saved["reverse"].as_str().unwrap(), None, false)
+            .unwrap();
+        assert_eq!(undo["actor"]["name"], "member");
+        assert_eq!(undo["affected"][0]["name"], "home");
+        assert!(undo["affected"][0]["html"]
+            .as_str()
+            .unwrap()
+            .contains("Check &lt;sources&gt;"));
+        let restored = reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        reverse(&project, &restored);
+        assert_eq!(fs::read_to_string(&file).unwrap(), after);
+        assert_eq!(fs::read_to_string(&auth).unwrap(), AUTH);
+    }
+
+    #[test]
+    fn shared_wording_respects_existing_use_and_refuses_unresolved_consumers() {
+        let (_dir, file) = fixture();
+        fs::write(&file, SECTIONS).unwrap();
+        let project = Project::file(&file).unwrap();
+        assert!(review(&project, 1, wording()).is_err());
+        assert!(review(&Project::one(&file, "notes").unwrap(), 0, wording()).is_err());
+        let sibling = file.with_file_name("consumer.py");
+        fs::write(&sibling, "from app import intro\n").unwrap();
+        assert!(review(&project, 2, wording()).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), SECTIONS);
+    }
+
+    #[test]
+    fn refuse_a_shared_review_when_combined_previews_are_too_large() {
+        let (_dir, file) = fixture();
+        let calls = vec!["intro()"; 52].join(", ");
+        let source = SECTIONS
+            .replace("hug.text(\"Latest\")", &calls)
+            .replace("intro(), hug.text(\"Archive\")", &calls);
+        fs::write(&file, &source).unwrap();
+        let project = Project::file(&file).unwrap();
+        let mut op = wording();
+        op["value"] = json!("<".repeat(48 * 1024));
+        let message = review(&project, 1, op).unwrap_err();
+        assert!(message.contains("16 MiB"), "{message}");
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
     }
 }

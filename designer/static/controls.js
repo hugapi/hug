@@ -33,6 +33,7 @@ const paths = {
   table: "M3 4h18v16H3zM3 9h18M3 14h18M10 9v11",
   row: "M3 5h7v14H3zM14 5h7v14h-7z",
   column: "M4 3h16v7H4zM4 14h16v7H4z",
+  section: "M12 2 22 8 12 14 2 8z M2 12l10 6 10-6 M2 16l10 6 10-6",
   opaque: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3",
   info: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5M12 7.5h.01",
 };

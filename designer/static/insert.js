@@ -197,13 +197,19 @@ export function insertComponent({
   }
   parent.onchange = place;
   place();
+  const sections = model.sections ?? [];
   const kind = field(panel, "Component", [
-    ["form", "Form"],
-    ["table", "Table"],
-    ["heading", "Heading"],
-    ["text", "Text"],
-    ["row", "Row"],
-    ["column", "Column"],
+    ...(model.shared
+      ? []
+      : [
+          ["form", "Form"],
+          ["table", "Table"],
+          ["heading", "Heading"],
+          ["text", "Text"],
+          ["row", "Row"],
+          ["column", "Column"],
+        ]),
+    ...(sections.length ? [["section", "Shared section"]] : []),
   ]);
   const details = el("div", "insert-details");
   const warning = el("p", "warning");
@@ -215,13 +221,20 @@ export function insertComponent({
     "Review insertion",
     () => {
       try {
-        reviewOperation({
-          kind: "insert",
-          repeat: Boolean(repeat?.checked),
+        const position = {
           parent: tree.get(parent.value).path,
           index: Number(at.value),
-          component: read(),
-        });
+        };
+        reviewOperation(
+          kind.value === "section"
+            ? { kind: "insert_section", ...position, section: read() }
+            : {
+                kind: "insert",
+                ...position,
+                repeat: Boolean(repeat?.checked),
+                component: read(),
+              },
+        );
       } catch (e) {
         warning.hidden = false;
         warning.textContent = e.message;
@@ -243,7 +256,37 @@ export function insertComponent({
     details.replaceChildren();
     warning.hidden = true;
     submit.disabled = false;
-    if (type === "row" || type === "column") {
+    if (type === "section") {
+      const helper = field(details, "Section function", [
+        ["", "Choose a section"],
+        ...sections.map((s) => [
+          s.name,
+          s.name + " · " + model.settings + ":" + s.line,
+        ]),
+      ]);
+      const detail = el("div", "insert-details");
+      details.append(detail);
+      helper.onchange = () => {
+        detail.replaceChildren();
+        const chosen = sections.find((s) => s.name === helper.value);
+        submit.disabled = !chosen;
+        if (!chosen) return;
+        detail.append(
+          row(
+            "Used on",
+            [...new Set(chosen.uses.map((use) => use.page))].join(", ") ||
+              "No selected pages",
+          ),
+          el(
+            "p",
+            "note",
+            "This adds a call to the same Python function. Review its content on every page that uses it.",
+          ),
+        );
+      };
+      helper.onchange();
+      read = () => helper.value;
+    } else if (type === "row" || type === "column") {
       const text = field(details, "First text", null, "New text");
       read = () => ({
         kind: type,
@@ -368,7 +411,7 @@ export function insertComponent({
       action();
     }
   }
-  if (!local.length) kind.value = "text";
+  if (!model.shared && !local.length) kind.value = "text";
   kind.onchange = configure;
   configure();
   dialog(

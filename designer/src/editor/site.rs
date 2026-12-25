@@ -31,10 +31,19 @@ impl Project {
         path: &str,
         site: Option<&Site>,
     ) -> Result<hug_author::Proposal, Vec<String>> {
-        let prior = hug_author::inspect_site(files, path)?;
+        let prior = hug_author::site_for_repair(files, path).map_err(|e| vec![e])?;
         let visible = self.visible_pages(selected).map_err(|e| vec![e])?;
         let routes = site_routes(files, path).map_err(|e| vec![e])?;
-        for (_, target) in prior.iter().chain(site).flat_map(|s| &s.navigation) {
+        // The framework distinguishes genuinely missing destinations from
+        // ambiguous or computed links. Never drop a valid, out-of-scope link.
+        for (_, target) in prior.iter().flat_map(|s| &s.navigation) {
+            if let Some(route) = routes.iter().find(|r| r.route == *target) {
+                if !visible.contains(&route.name) {
+                    return Err(vec![LINK.into()]);
+                }
+            }
+        }
+        for (_, target) in site.into_iter().flat_map(|s| &s.navigation) {
             if !routes
                 .iter()
                 .any(|r| r.route == *target && visible.contains(&r.name))

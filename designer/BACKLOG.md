@@ -9,7 +9,7 @@ through the [Hug integration agreement](INTEGRATION.md).
 | Owner | Deliverable | Evidence to collect |
 | --- | --- | --- |
 | Hug authoring | Provider-aware editing, signature checks, reusable components and semantic styling | Denial on identity change, stale actions, unsupported bodies and component preservation |
-| Editor | Review shared sections, definition edits and missing navigation links | Verified keys, independent refreshes and focus, no handler activity or inferred access |
+| Editor | Edit local siblings of shared sections and review grouped function creation | Verified keys, independent refreshes and focus, no handler activity or inferred access |
 | Storage | Extend verified inverses across multiple modules and source edits | Concurrent writers, changed source and companion, link substitution, interrupted install and recovery |
 | Workflow | Exercise editor jumps and live synchronization with more complex changes | Trusted editor setup, failed starts, stale signatures, multi-window reconciliation |
 | Acceptance | Build and maintain applications through the editor and compare with code | Traceable tasks, private fields, invalid data, onboarding, rollback and independent use |
@@ -29,8 +29,7 @@ through the [Hug integration agreement](INTEGRATION.md).
   recovery without storing sample or secret data in a browser.
 - Compare synthetic examples with the live app. Verify actual focus,
   announcements and recovery separately.
-- Extend site navigation and theming to reusable sections, explicit
-  repair of stale links and role-specific designs. Keep apps free
+- Extend site navigation and theming to more layouts and role-specific designs. Keep apps free
   of framework branding. Demonstrate a realistic custom component through
   trusted metadata with no project imports during discovery.
 - Audit path, input size, ambiguous encoding, review disclosure, stale
@@ -47,7 +46,7 @@ through the [Hug integration agreement](INTEGRATION.md).
 | Expenses | Check categorization, approvals, totals, filtering and transaction failures. |
 | Blog | Author pages, navigation, shared content, a theme and a subsequent redesign. |
 | Board | Create from an empty project. Verify two-session updates, pagination, validation, focus, reset and restart. |
-| Issue tracker | Exercise unauthorized reads, role changes, private output, stale edits and status transitions. |
+| Issue tracker | Extend the [two-role rehearsal](research/acceptance/triage.md) to independent human tasks. |
 | Tool library | Compose and reuse the desk note, verify nested dependencies and stale return recovery. |
 
 Reserve machine time for [benchmarks](BENCHMARKS.md). Evaluate cold and

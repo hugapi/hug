@@ -98,11 +98,46 @@ def colophon():
     )
 ```
 
-These pages are public even though neither appears in the menu.
-They inherit the shared appearance at runtime. The editor keeps the
-function call in Python and omits these pages from its link choices.
-Change the colophon once in `app.py` to update both print pages.
-The JSON endpoint at `/edition` receives no menu.
+Both pages are public even though neither appears in the initial menu.
+They inherit the appearance and the same menu at runtime. The JSON
+endpoint at `/edition` receives no menu. Stop the app before editing.
+
+## Give all the prints one colophon
+
+1. Open `marsh` and select `colophon`. Check **Definition** in the
+   inspector. Under **Uses in this selection**, follow `pier` and
+   confirm the same wording. Each placement calls the same function.
+2. In **Manage page** → **Site appearance**, add `marsh` at `/marsh`
+   with label **Marsh**, followed by `pier` at `/pier` with label
+   **Pier**. Review the two new entries and save. No helper code
+   belongs in this diff.
+3. Open `studio`. Choose **Manage page** → **Insert component**.
+   Set **Component** to **Shared section** and **Section function**
+   to `colophon`. Select the outer column and place it after
+   `proofs`. Choose **Review insertion**. Check the one new call
+   `colophon()`, then save.
+4. On `studio`, select `colophon` and choose **Edit shared text**.
+   Under **Text to change**, choose the sentence about paper. Enter
+   `Printed by hand on linen & cotton.` for **Shared text**.
+5. Choose **Review shared change**. Expect one string literal to
+   change in the helper. Check that the review lists `/marsh` and
+   `/pier` as public, and `/studio` with the `identify` provider.
+   Use **Preview affected page** to read each print page and the studio.
+   Confirm only when all three audiences can see this wording.
+   Try **Undo page change** and **Redo page change** and review the
+   same uses each time.
+
+Run the trusted copy again. The new wording should appear once on
+each print page, with a literal ampersand. Access to `/studio` still
+requires the provider. A section receives no account or form data.
+Keep private proof details in the guarded reader.
+
+The [section guide](../../docs/sections.md) explains which display
+functions the editor recognizes. [Adding a call](../../docs/section-insertion.md)
+and [editing shared wording](../../docs/section-text.md) have separate
+reviews. Reopen the full file if you selected a single page. A new alias,
+an unresolved call or a changed provider can require another review.
+Keep conditional content and unsupported references in Python.
 
 ## Change a route or reset the site
 
@@ -126,16 +161,20 @@ Set up the [two environments](runtime.md) and run the test module.
 "$CHECK/both/bin/python" -IB "$ROOT/designer/tests/test_site_runtime.py" -v
 ```
 
-On 25 December 2026 all seven tests passed on Linux x86-64 with
-CPython 3.12.16. They checked the exact source and inert menu, a later
-wording edit, route conflicts, shared content, account checks, undo
-warnings about restored links and refusal after outside edits. The
-ordinary text **Our website** also survived a route change in an app
-without site settings. A separate Chromium keyboard rehearsal reached
-the calendar with JavaScript disabled at 320 and 1280 pixels. Neither
-the home page nor the calendar required horizontal page scrolling.
+On 25 December 2026 all ten tests passed on Linux x86-64 with
+CPython 3.12.16. They covered saved menus, linked route changes,
+provider and source conflicts, an outside alias, a newly added page,
+restricted selection and undo. The Hug-only worker served the updated
+wording on both public print pages and inside the studio. Anonymous
+access to the studio was refused before reading proofs.
+
+A scripted Chromium keyboard rehearsal followed section references,
+added the two links and the third call, previewed all affected pages
+and confirmed exact source after undo and redo. With JavaScript
+disabled, keyboard navigation reached the calendar and **Marsh** at
+320 and 1280 pixels without horizontal page scrolling.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug 3.0.0a2 at `e90cdcf6` | `865c50992d0fa888a24411e61306c0c3ec1902445d82d1d1ddfe2888a91b783f` |
-| hug-designer 0.1.0a1 | `8bc83f2ad4854edc0eac41baf7b59b29c70556f10cbf7516d3942f1ddb150766` |
+| Hug 3.0.0a2 at `d01b0a80` | `f3c657628dc3b017903d16494614fe9654616f30af82b334c2996006b4a4fad6` |
+| hug-designer 0.1.0a1, py3-none | `320bf79e2d0df9e167f5a3bd99811683f1b537c7d5168f8423e88fa388490943` |

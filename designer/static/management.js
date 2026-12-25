@@ -1,5 +1,107 @@
 import { el, button, row } from "./controls.js";
 import { appearance } from "./site.js";
+// A use remains a single address in Layers. Literal paths in the
+// definition are separate and can only be reviewed as a shared edit.
+export function editSection({
+  section,
+  model,
+  dialog,
+  buttons,
+  close,
+  reviewOperation,
+}) {
+  const entries = [];
+  function collect(node, path) {
+    if (node.kind === "heading" || node.kind === "text")
+      entries.push({ kind: node.kind, path, text: node.properties.text.value });
+    node.children.forEach((child, i) => collect(child, [...path, i]));
+  }
+  collect(section.root, []);
+  const panel = el("div", "manage");
+  const choice = el("select");
+  const field = el("textarea");
+  field.rows = 5;
+  field.autocomplete = "off";
+  const property = el("label", "prop-heading", "Text to change");
+  const label = el("label", "prop-heading", "Shared text");
+  property.htmlFor = choice.id = "section-part";
+  label.htmlFor = field.id = "section-text";
+  for (const [i, entry] of entries.entries())
+    choice.add(
+      new Option(
+        i +
+          1 +
+          " · " +
+          (entry.kind === "heading" ? "Heading" : "Text") +
+          " · " +
+          entry.text.slice(0, 65),
+        String(i),
+      ),
+    );
+  const review = button(
+    "Review shared change",
+    () => {
+      const entry = entries[choice.selectedIndex];
+      reviewOperation(
+        {
+          kind: "set_section_text",
+          section: section.name,
+          path: entry.path,
+          value: field.value,
+        },
+        undefined,
+        show,
+        "Back to shared text",
+      );
+    },
+    "primary",
+    "diff",
+  );
+  field.oninput = () => {
+    const entry = entries[choice.selectedIndex];
+    review.disabled =
+      entry.text === field.value ||
+      (entry.kind === "heading" && !field.value.trim());
+    choice.disabled = field.value !== entry.text;
+    reset.disabled = !choice.disabled;
+  };
+  const reset = button(
+    "Reset wording",
+    () => choice.onchange(),
+    "secondary",
+    "reset",
+  );
+  choice.onchange = () => {
+    field.value = entries[choice.selectedIndex].text;
+    field.oninput();
+  };
+  panel.append(
+    row(
+      "Definition",
+      model.settings + ":" + section.line + " · " + section.name + "()",
+    ),
+    el(
+      "p",
+      "note",
+      "This changes every use of the function. Review the affected pages and who can read this text. Check for callers outside the project.",
+    ),
+    row("Used on", [...new Set(section.uses.map((u) => u.page))].join(", ")),
+    property,
+    choice,
+    label,
+    field,
+    reset,
+  );
+  function show() {
+    dialog("Edit shared text", panel);
+    buttons.append(button("Cancel", close, "secondary"), review);
+    if (entries.length > 1 && !choice.disabled) choice.focus();
+    else field.focus();
+  }
+  choice.onchange();
+  show();
+}
+
 export function managePage({
   previewSite,
   model,
@@ -106,7 +208,12 @@ export function managePage({
     );
     if (model.field_repairs?.length)
       body.append(button("Repair form references", repair, "primary", "diff"));
-    if (!model.readonly || model.actor)
+    if (model.site_repair) body.append(el("p", "warning", model.site_error));
+    else if (model.shared && model.sections?.length)
+      body.append(
+        button("Insert shared section", insert, "secondary", "section"),
+      );
+    else if (!model.shared && (!model.readonly || model.actor))
       body.append(button("Insert component", insert, "secondary", "plus"));
     if (model.site_routes?.length)
       body.append(
@@ -129,9 +236,13 @@ export function managePage({
       body.append(el("p", "warning", model.site_error));
     else if (model.site_unavailable)
       body.append(el("p", "note", model.site_unavailable));
+    if (model.site_repair) {
+      buttons.append(button("Cancel", close, "secondary"));
+      return;
+    }
     body.append(route, rename, duplicate, add);
     const tables = [...tree.values()].filter((t) => t.node.kind === "table");
-    if (tables.length)
+    if (!model.shared && tables.length)
       body.append(
         button(
           "Change table refresh",
@@ -207,6 +318,21 @@ export function showOperation(body, result, showDiff) {
     const example = el("iframe", "example");
     example.title = "Proposed page layout";
     example.setAttribute("sandbox", "");
+    if (result.affected?.length) {
+      const pages = [
+        { name: result.name ?? result.page.name, html: result.html },
+        ...result.affected,
+      ];
+      const toggle = el("select");
+      const field = el("label", "prop-heading", "Preview affected page");
+      field.htmlFor = toggle.id = "shared-preview-page";
+      pages.forEach(({ name }, i) => toggle.add(new Option(name, String(i))));
+      toggle.onchange = () => {
+        example.srcdoc = pages[toggle.selectedIndex].html;
+      };
+      summary.insertBefore(field, label);
+      summary.insertBefore(toggle, label);
+    }
     example.srcdoc = result.html;
     summary.insertBefore(example, label);
   }

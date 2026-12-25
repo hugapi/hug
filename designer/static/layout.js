@@ -9,6 +9,7 @@ const titles = {
   column: "Column",
   form: "Form",
   table: "Table",
+  section: "Shared section",
   opaque: "Read-only section",
 };
 export const address = (key) => key.split(".").slice(1).map(Number);
@@ -22,6 +23,7 @@ export function layers(root) {
     const title =
       get(node, "text") ||
       get(node, "button") ||
+      get(node, "section") ||
       node.target ||
       titles[node.kind];
     const path = address(key);
@@ -49,6 +51,8 @@ export function inspectPage({
   insert,
   relocate,
   changeKey,
+  followSection,
+  editSection,
   reviewOperation,
   enable,
   block,
@@ -67,7 +71,8 @@ export function inspectPage({
     el(
       "code",
       "",
-      node.binding ||
+      get(node, "section") ||
+        node.binding ||
         node.target ||
         model.name + " " + (model.page.route ?? ""),
     ),
@@ -92,6 +97,63 @@ export function inspectPage({
           : "This function receives no account. Check that its data is appropriate for everyone admitted to this page.",
       ),
     );
+  }
+  if (kind === "section") {
+    const name = get(node, "section");
+    const definition = model.sections?.find((s) => s.name === name);
+    info.append(
+      el(
+        "p",
+        "note",
+        "This page uses a shared Python function. Changes to its contents affect every page that uses it.",
+      ),
+    );
+    if (definition) {
+      info.append(row("Definition", model.settings + ":" + definition.line));
+      if (!definition.partial && !model.site_repair)
+        info.append(
+          button(
+            "Edit shared text",
+            () => editSection(definition),
+            "primary",
+            "text",
+          ),
+        );
+      else
+        info.append(
+          el(
+            "p",
+            "note",
+            model.site_repair
+              ? "Repair navigation before editing this text."
+              : "Open the full file to review all pages using this section.",
+          ),
+        );
+      const uses = block();
+      uses.append(el("h3", "", "Uses in this selection"));
+      for (const use of definition.uses) {
+        const key = [0, ...use.path].join(".");
+        const title = use.page + " · " + key;
+        if (use.page === model.name && key === selection)
+          uses.append(row("Here", title));
+        else
+          uses.append(
+            button(
+              title,
+              () => followSection(use.page, key, name),
+              "secondary",
+              "right",
+            ),
+          );
+      }
+    } else
+      info.append(
+        el(
+          "p",
+          "note",
+          "Open the file to inspect the shared definition and other uses.",
+        ),
+      );
   }
   if (model.site_error) info.append(el("p", "note", model.site_error));
   if (model.readonly) {
@@ -126,9 +188,21 @@ export function inspectPage({
       ),
     );
   }
-  if (!editing && (!model.readonly || model.actor))
-    info.append(button("Insert component", insert, "secondary", "plus"));
+  if (
+    !editing &&
+    !model.site_repair &&
+    (model.shared ? model.sections?.length : !model.readonly || model.actor)
+  )
+    info.append(
+      button(
+        model.shared ? "Insert shared section" : "Insert component",
+        insert,
+        "secondary",
+        "plus",
+      ),
+    );
   const canMove =
+    !model.shared &&
     !editing &&
     (!model.readonly || model.actor) &&
     parent &&
@@ -326,7 +400,7 @@ export function inspectPage({
     for (const [prop, label] of Object.entries(labels)) {
       if (properties[prop]) details.append(row(label, get(node, prop)));
     }
-    if (!editing && (!model.readonly || model.actor))
+    if (!model.shared && !editing && (!model.readonly || model.actor))
       details.append(button("Component key", changeKey, "secondary", "code"));
     for (const [key, other] of tree) {
       const bound = form ? node : other.node;

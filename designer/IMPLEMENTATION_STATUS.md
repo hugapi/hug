@@ -9,9 +9,9 @@ automation run is evidence for its specific inputs and environment.
 | --- | --- | --- | --- |
 | M0 · HOPE 300, 313 | [launcher](hug_designer/__main__.py), [service](src/main.rs), [packaging](tools/README.md) | [Offline install and removal](docs/runtime.md), static discovery and failure checks | Independent release and platform verification |
 | M1 · HOPE 313 | [form projection](src/editor.rs), [inspector](static/editor.js), [storage](src/storage.rs) | [Shipping](tests/test_runtime.py) checks companion, denial, CLI, Python, HTTP, deletion, reopen and live submission. [Browser](tests/test_editor.py) checks keyboard, conflicts, drag, narrow screens, sample inputs and branding. | Additional manual accessibility, usability, crash and compatibility checks |
-| M2 · HOPE 313 | [layout editing](src/layout.rs), [inspector](static/layout.js), [page protocol](src/pages.rs) | [Board](tests/test_layout_runtime.py) verifies exact Python bytes, guards, reopen, trusted behavior and conflict. Browser checks cover opt-in, selection, nesting, movement, undo, redo and review. | Reusable sections and keyboard placement across deep groups |
+| M2 · HOPE 313 | [layout editing](src/layout.rs), [inspector](static/layout.js), [page protocol](src/pages.rs) | [Board](tests/test_layout_runtime.py) verifies exact Python bytes, guards, reopen, trusted behavior and conflict. Browser checks cover opt-in, selection, nesting, movement, undo, redo and review. | Keyboard placement across deep groups and shared content in more layouts |
 | M3 · HOPE 313, 318 | [Board effects](docs/layout.md) shown from static metadata | Inspected success, clear and focus edges and verified the saved layout in a separate runtime. [Tool library](research/acceptance/README.md) exercises two desks, a stale slip and restart. | Verify more connections and complete the timed task |
-| M4–M5 | [Acceptance work](research/acceptance/), [page representation](research/page-representation.md) | [Site appearance](static/site.js) and [page management](src/editor/management.rs) cover explicit navigation, shared styling, protected links and source review. Dynamic helpers remain opaque. | Reusable sections, custom components, role-sensitive review, synchronized workflows |
+| M4–M5 | [Acceptance work](research/acceptance/), [page representation](research/page-representation.md) | [Site appearance](static/site.js) and [page management](src/editor/management.rs) cover explicit navigation, shared styling, protected links and source review. Dynamic helpers remain opaque. | Custom components, deeper role-sensitive review and synchronized workflows |
 | M6 | [Benchmark protocols](BENCHMARKS.md), [trial kit](research/trials/README.md) | [Browser and startup checks](BENCHMARKS.md), [one sustained session and memory samples](benchmarks/session.md) and [scripted maintenance](research/layout-edits.md) | Independent human results, multi-hour sessions, uncertainty and matched comparisons |
 | M7 | [Artifact checker](tools/check_install.py), [draft checks](../.github/workflows/guibuilder.yml) | Local packaging and failure exercises | Compatible candidate, full platform matrix, audit, real upgrades and release decision |
 
@@ -20,7 +20,7 @@ automation run is evidence for its specific inputs and environment.
 | Scope | Implementation and evidence | Remaining work |
 | --- | --- | --- |
 | M2–M3 · HOPE 313, 325 | [Palette](static/compose.js), [new page](src/editor/creation.rs) and [tests](research/acceptance/test_creation.py) cover a board with a writer, public columns, refresh on success, polling, focus and clear. A saved module works independently. | Reusable definitions, more layout operations and human tasks |
-| M4 · HOPE 325 | [Management](src/editor/management.rs) and [runtime checks](tests/test_manage_runtime.py) exercise attachment, copying, removal, route changes and table connections. | Reference checks beyond sibling Python files, editing computed layouts and repairing broken navigation |
+| M4 · HOPE 325 | [Management](src/editor/management.rs) and [runtime checks](tests/test_manage_runtime.py) exercise attachment, copying, removal, route changes and table connections. | Reference checks beyond sibling Python files and editing computed layouts |
 | M5 · HOPE 313 | [Editor launch](tests/test_jump_runtime.py), [trusted run](tests/test_run_runtime.py), [reviewed undo](src/editor/reversal.rs) and [optional history](tests/test_history_runtime.py) | Real editor integrations, recovery across operation types, remote filesystems and multi-platform evidence |
 
 - [New function](docs/functions.md) uses the [typed generator](src/editor/signature.rs),
@@ -163,3 +163,28 @@ They do not establish actual runtime or screen reader behavior.
 | --- | --- |
 | Hug | `0729b5edc6a47d522826e0997459218c8b49ebd8319e1e3fa065cc7377078d21` |
 | GuiBuilder | `e9ed114fbdbe433f2813dbcbf3b339650b61d9e8833639c5a4561550d4f5b9fe` |
+
+## Shared content and menu repair
+
+Hug `d01b0a80` and the editor pair below passed 96 Rust tests, strict
+Clippy and 152 installed checks on Linux x86-64, CPython 3.12.16. The
+first installed pass exposed an ambiguous browser selector, a changed
+provider warning and two outdated assumptions about pages containing
+helpers. The rerun includes the corrected tests and three additional
+[portfolio cases](docs/site.md). [Shared text](docs/sections.md) and
+menu repair also passed on Chromium, Firefox and WebKit. In Chromium
+the inspector, edit dialog and multi-page review showed no automated
+axe findings. A separate Hug-only worker with JavaScript disabled
+served the updated hours on both routes, each with its own browser
+title and no masthead.
+
+The earlier hosted run on `a2a2e1e0` passed Linux. Windows stopped at an
+LF-only expected value in the CRLF board test. macOS rejected the
+temporary path alias in a direct native launcher fixture. The revised
+local tests cover both newline forms and canonical paths. Hosted checks
+remain necessary.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| Hug | `f3c657628dc3b017903d16494614fe9654616f30af82b334c2996006b4a4fad6` |
+| GuiBuilder | `320bf79e2d0df9e167f5a3bd99811683f1b537c7d5168f8423e88fa388490943` |

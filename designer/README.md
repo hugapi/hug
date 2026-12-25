@@ -116,7 +116,9 @@ content. GuiBuilder branding stays in the editor.
 Add links in the order readers should see them. Anyone who can see the
 menu can learn the labels and paths, including links to guarded pages.
 Keep the list empty for a theme with no navigation. Preview and review
-the resulting `hug.site` declaration before saving.
+the resulting `hug.site` declaration before saving. Try the
+[portfolio tutorial](docs/site.md), then [share a studio notice across
+pages](docs/sections.md) and preview each use before changing it.
 
 For existing controls see [insertion](docs/insert.md),
 [removal](docs/remove.md), [guarded captions](docs/guarded-display.md)

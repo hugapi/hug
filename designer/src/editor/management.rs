@@ -34,6 +34,16 @@ pub enum Operation {
         #[serde(default)]
         repeat: bool,
     },
+    InsertSection {
+        parent: Vec<usize>,
+        index: usize,
+        section: String,
+    },
+    SetSectionText {
+        section: String,
+        path: Vec<usize>,
+        value: String,
+    },
     SetComponentKey {
         path: Vec<usize>,
         key: String,
@@ -262,24 +272,41 @@ fn check_route(files: &Workspace, path: &str, page: &hug_source::PageLayout) -> 
 pub(super) fn preview_page(
     files: &Workspace,
     path: &str,
-    text: &str,
-    page: Option<&hug_source::PageLayout>,
+    focus: Option<&str>,
     site: Option<&hug_render::Site>,
+    affected: &[String],
 ) -> Result<Value, String> {
-    let resolved = page
-        .map(|p| guarded(files, path, text, &p.name))
-        .transpose()?
-        .flatten();
-    let page = resolved.as_ref().map(|p| &p.layout).or(page);
-    let html = match site {
-        Some(site) => page
-            .map(|page| preview::page_with_site(page, site))
-            .transpose()?,
-        None => page.map(preview::page),
+    let Some(name) = focus else {
+        return Ok(json!({"page":null,"html":null,"settings":path, "site":site}));
     };
-    let mut value = json!({"page":page,"html":html,"settings":path, "site":site});
+    let text = files.get(path).ok_or(CHECK)?;
+    let catalog = hug_source::section_catalog(Path::new(path), text, files)?;
+    let provider = |name: &str| catalog.guarded.iter().find(|p| p.layout.name == name);
+    let resolved = provider(name);
+    let page = resolved
+        .map(|p| &p.layout)
+        .or_else(|| catalog.pages.iter().find(|p| p.name == name))
+        .ok_or(CHECK)?;
+    let default = hug_render::Site::default();
+    let style = site.unwrap_or(&default);
+    let mut budget = 16usize * 1024 * 1024;
+    let mut render = |name: &str| -> Result<String, String> {
+        let actor = provider(name).map(|p| &p.actor);
+        let html = preview::page_from_catalog(&catalog, style, name, actor)?;
+        budget = budget.checked_sub(html.len()).ok_or(
+            "The combined previews exceed 16 MiB. Edit this section in Python and check each page.",
+        )?;
+        Ok(html)
+    };
+    let html = render(name)?;
+    let mut others = Vec::new();
+    for name in affected {
+        others.push(json!({"name":name, "html":render(name)?}));
+    }
+    let mut value =
+        json!({"page":page,"html":html,"settings":path, "site":site, "affected":others});
     if let Some(guarded) = resolved {
-        let actor = guarded.actor;
+        let actor = &guarded.actor;
         let source = if actor.path == path {
             text
         } else {
@@ -393,6 +420,21 @@ impl Baseline {
 }
 
 impl Project {
+    // The source projection checks the helper body and public binding.
+    // Launch scope still controls which helpers can be chosen for a new use.
+    fn visible_sections(&self, selected: &Target) -> Result<BTreeSet<String>, String> {
+        let targets = self.targets.lock().map_err(|_| STALE)?;
+        Ok(targets
+            .iter()
+            .filter(|item| {
+                item.source == selected.source
+                    && !item.removed.load(Ordering::Relaxed)
+                    && item.surfaces.is_empty()
+            })
+            .map(|item| item.name.clone())
+            .collect())
+    }
+
     pub(super) fn open_target(&self, id: usize) -> Result<Value, String> {
         let target = self.target(id)?;
         let document = target.open()?;
@@ -416,6 +458,24 @@ impl Project {
                     .as_str()
                     .is_some_and(|name| visible.contains(name))
             });
+        }
+        if let Some(sections) = document.get_mut("sections").and_then(Value::as_array_mut) {
+            let visible = self.visible_sections(&target)?;
+            let pages = self.visible_pages(&target)?;
+            sections.retain(|s| {
+                s["name"]
+                    .as_str()
+                    .is_some_and(|name| visible.contains(name))
+            });
+            for section in sections {
+                if let Some(uses) = section.get_mut("uses").and_then(Value::as_array_mut) {
+                    let total = uses.len();
+                    uses.retain(|u| u["page"].as_str().is_some_and(|name| pages.contains(name)));
+                    if total != uses.len() {
+                        section["partial"] = json!(true);
+                    }
+                }
+            }
         }
         let mut slot = self.page_baseline.lock().map_err(|_| STALE)?;
         let previous = slot.take().filter(|b| Arc::ptr_eq(&b.target, &target));
@@ -482,10 +542,13 @@ impl Project {
         }
         let (mut files, dependencies) = inputs(&selected.source, &snapshot)?;
         let page = &selected.name;
-        let layout = hug_source::pages_in_workspace(Path::new(path), &files[path], &files)?
-            .into_iter()
-            .find(|p| &p.name == page)
+        let catalog = hug_source::section_catalog(Path::new(path), &files[path], &files)?;
+        let guarded = catalog.guarded.iter().find(|p| &p.layout.name == page);
+        let layout = guarded
+            .map(|p| &p.layout)
+            .or_else(|| catalog.pages.iter().find(|p| &p.name == page))
             .ok_or(MODULE)?;
+        let mut affected = Vec::new();
         // Hold the active repair selection through commit. Opening another
         // target in a second window must retire any earlier review.
         let mut slot = if matches!(op, Operation::RepairField { .. }) {
@@ -502,7 +565,7 @@ impl Project {
                 self.edit_site(&selected, &files, path, site.as_ref())
             }
             Operation::Route { route } => {
-                check_route(&files, path, &layout)?;
+                check_route(&files, path, layout)?;
                 hug_author::change_route(&files, path, page, route)
             }
             Operation::RepairField { baseline, binding, old, new } => {
@@ -531,6 +594,32 @@ impl Project {
             Operation::Remove => {
                 focus = None;
                 hug_author::remove_page(&files, path, page)
+            }
+            Operation::InsertSection { parent, index, section } => {
+                if !self.visible_sections(&selected)?.contains(section)
+                    || !catalog.sections.iter().any(|s| s.name == *section)
+                {
+                    return Err("Open the whole module and choose a visible section in this file.".into());
+                }
+                // Only the opt-in catalog identifies providers on pages
+                // already using sections. Hug verifies this match again.
+                let actor = guarded.map(|p| hug_author::Target {
+                    path: p.actor.path.clone(),
+                    name: p.actor.name.clone(),
+                });
+                hug_author::insert_section(&files, path, page, parent, *index, section, actor.as_ref())
+            }
+            Operation::SetSectionText {section, path: indices, value} => {
+                let visible = self.visible_pages(&selected)?;
+                let helper = catalog.sections.iter().find(|s| s.name == *section).ok_or(CHECK)?;
+                let users: BTreeSet<_> = helper.uses.iter().map(|u| u.page.clone()).collect();
+                if !self.visible_sections(&selected)?.contains(section)
+                    || !users.contains(page) || !users.is_subset(&visible)
+                {
+                    return Err("Reopen the module and review every page that uses this section.".into());
+                }
+                affected.extend(users.into_iter().filter(|name| name != page));
+                hug_author::set_section_text(&files, path, section, indices, value)
             }
             Operation::SetComponentKey { path: indices, key } => {
                 let actor = provider(&files, path, page)?;
@@ -605,6 +694,12 @@ impl Project {
             return Err(CHECK.into());
         }
         let after = proposal.files.get(path).ok_or(CHECK)?;
+        // A shorter replacement can fit while the original exceeds the
+        // combined preview limit. Verify the inverse before offering a save.
+        if matches!(op, Operation::SetSectionText { .. }) && !matches!(mode, Mode::Preview) {
+            let prior = super::existing_site(&files, path)?;
+            preview_page(&files, path, focus, prior.as_ref(), &affected)?;
+        }
         // Check the proposed source, including when another operation removes
         // or moves a page that an existing navigation link still names.
         let before = files.insert(path.to_owned(), after.clone()).ok_or(CHECK)?;
@@ -637,13 +732,20 @@ impl Project {
                     .chain_update(prior.review.as_deref().unwrap_or_default())
                     .finalize()
             )
-        } else if matches!(op, Operation::Site { .. }) {
-            // A site edit can produce identical module bytes when reviewed
+        } else if matches!(
+            op,
+            Operation::Site { .. } | Operation::SetSectionText { .. }
+        ) {
+            // A shared edit can produce identical module bytes when reviewed
             // through two different pages. Bind approval to the chosen page.
             format!(
                 "{:x}",
                 Sha256::new()
-                    .chain_update(b"site")
+                    .chain_update(if matches!(op, Operation::Site { .. }) {
+                        "site"
+                    } else {
+                        "section"
+                    })
                     .chain_update(page)
                     .chain_update([0])
                     .chain_update(revision)
@@ -657,10 +759,12 @@ impl Project {
             if digest.as_deref() != Some(&expected) || !acknowledged {
                 return Err(CHECK.into());
             }
-            return self.commit_management(&selected, focus, tx, proposal.review);
+            if matches!(op, Operation::SetSectionText { .. }) {
+                preview_page(&files, path, focus, site.as_ref(), &affected)?;
+            }
+            return self.commit_management(&selected, focus, tx, proposal.review, affected);
         }
-        let next = focus.and_then(|name| proposal.pages.iter().find(|p| p.name == name));
-        let mut response = preview_page(&files, path, after, next, site.as_ref())?;
+        let mut response = preview_page(&files, path, focus, site.as_ref(), &affected)?;
         response["name"] = json!(focus);
         if matches!(mode, Mode::Review) {
             response["review"] = json!(proposal.review);

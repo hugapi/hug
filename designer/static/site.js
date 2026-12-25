@@ -71,8 +71,9 @@ export function appearance({
     if (unchanged()) {
       frame.srcdoc = model.html;
       frame.hidden = false;
-      feedback.textContent =
-        "Showing saved settings. The preview uses no live data.";
+      feedback.textContent = model.site_repair
+        ? "Missing links are listed below. Repair or remove them to preview the menu."
+        : "Showing saved settings. The preview uses no live data.";
       return;
     }
     feedback.textContent = "Checking this site…";
@@ -183,6 +184,15 @@ export function appearance({
   );
   panel.append(
     el("h3", "", "Navigation"),
+    ...(model.site_repair
+      ? [
+          el(
+            "p",
+            "warning",
+            "One or more destinations are missing. Choose a replacement for each or remove its link. The label and order stay the same when you replace a destination.",
+          ),
+        ]
+      : []),
     el(
       "p",
       "note",
@@ -238,6 +248,29 @@ export function appearance({
       remove.setAttribute("aria-label", "Remove link to " + path);
       controls.append(up, down, remove);
       entry.append(details, title, controls);
+      if (model.site_repair?.includes(path)) {
+        const replace = el("select");
+        replace.setAttribute("aria-label", "Replacement for " + path);
+        replace.add(new Option("Choose a replacement", ""));
+        for (const item of routes)
+          if (!nav.some(([, p]) => p === item.route))
+            replace.add(
+              new Option(
+                item.name +
+                  " · " +
+                  item.route +
+                  (item.guarded ? " · Guarded" : ""),
+                item.route,
+              ),
+            );
+        replace.onchange = () => {
+          if (!replace.value) return;
+          nav[i][1] = replace.value;
+          list(i);
+          update();
+        };
+        entry.append(replace);
+      }
       links.append(entry);
     });
     destinations.replaceChildren();
