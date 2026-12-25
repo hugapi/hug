@@ -240,3 +240,64 @@ if 'sqlite3' in sys.modules:
         with self.assertRaises(ValueError) as caught:
             posts.recent()
         self.assertNotIn(EMAIL, str(caught.exception))
+
+    def test_missing_storage_metadata_never_rebinds_surviving_rows(self):
+        for i, damage in enumerate(
+            (
+                "DELETE FROM hug_collections WHERE name='posts'",
+                "DROP TABLE hug_collections",
+                "DROP TABLE hug_records",
+            )
+        ):
+            with self.subTest(damage=damage):
+                path = self.path.with_name(f"broken-{i}.sqlite3")
+                posts = store.sqlite(path).collection("posts", Post)
+                posts.add(post(1))
+                with closing(sqlite3.connect(path)) as db, db:
+                    db.execute(damage)
+                before = path.read_bytes()
+                for operation in (posts.recent, lambda posts=posts: posts.add(post(2))):
+                    with self.assertRaisesRegex(ValueError, "incomplete") as caught:
+                        operation()
+                    self.assertNotIn(EMAIL, str(caught.exception))
+                    self.assertEqual(path.read_bytes(), before)
+
+    def test_duplicate_keys_are_not_a_valid_stored_snapshot(self):
+        posts = store.sqlite(self.path).collection("posts", Post)
+        posts.add(post(1))
+        with closing(sqlite3.connect(self.path)) as db, db:
+            payload = db.execute("SELECT payload FROM hug_records").fetchone()[0]
+            db.execute(
+                "UPDATE hug_records SET payload=?", ('{"text":"other",' + payload[1:],)
+            )
+        with self.assertRaisesRegex(ValueError, "Invalid stored record") as caught:
+            posts.recent()
+        self.assertNotIn(EMAIL, str(caught.exception))
+
+    def test_ignored_insert_never_returns_a_false_success(self):
+        for table in ("hug_collections", "hug_records"):
+            with self.subTest(table=table):
+                path = self.path.with_name(table + ".sqlite3")
+                db = store.sqlite(path)
+                db.collection("other", Post).add(post(1))
+                with closing(sqlite3.connect(path)) as conn, conn:
+                    conn.execute(
+                        f"CREATE TRIGGER ignore_insert BEFORE INSERT ON {table} "
+                        "BEGIN SELECT RAISE(IGNORE); END"
+                    )
+                posts = db.collection("posts", Post)
+                before = path.read_bytes()
+                with self.assertRaisesRegex(ValueError, "did not insert"):
+                    posts.add(post(2))
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(list(posts.recent().items), [])
+
+    def test_append_restores_missing_collection_index(self):
+        posts = store.sqlite(self.path).collection("posts", Post)
+        posts.add(post(1))
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("DROP INDEX hug_recent")
+        posts.add(post(2))
+        with closing(sqlite3.connect(self.path)) as db:
+            info = db.execute("PRAGMA index_info(hug_recent)").fetchall()
+        self.assertEqual([row[2] for row in info], ["collection", "id"])
