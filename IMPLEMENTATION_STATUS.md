@@ -60,14 +60,22 @@ have been recorded. Code review and automated verification continue.
   forwards an explicit native choice to hug studio. Qt offscreen tests
   exercise actual widget events. Screen reader speech and physical desktop
   behavior remain open. The web interface stays the default.
-- Rebuilt Linux x86-64 revision `4fcfcd49` through its source archive.
-  Wheel SHA-256 `197692dadc4492ad76299b8639364cd78e790de6566ce890530e24bf6b09d427`.
-  CPython 3.12 base and web tests ran 855 cases with 48 skips and no
-  failures, including the local proxy interruption exercise. Native tests
-  run separately on 3.15 with system Qt. Browser runs each discovered
-  101 tests. Chromium skipped one, Firefox four and WebKit three,
-  with one [expected WebKit failure](research/webkit-fragments.md). Later native file selection and
-  confirmation work needs its own distribution checks.
+- Rebuilt Linux x86-64 revision `f8a794a9` through its source archive.
+  Wheel SHA-256 `335105266217c7dc4157bfa060a1c0c3e6a6b9695c30165bced0d239a115680e`.
+  CPython 3.12 discovered 901 tests with 91 skips and no failures.
+  The reverse proxy interruption exercise preserved both acknowledged
+  posts. Chromium, Firefox and WebKit each ran 101 browser tests with
+  one, four and three skips respectively and one
+  [expected WebKit failure](research/webkit-fragments.md).
+- M4–7/326. The [shared board](research/native-coexistence.md) exercised
+  simultaneous writes and independent updates on desktop and web.
+  Unix [interrupt tests](tests/test_desktop_stop.py) cover idle shutdown,
+  sign-in cancellation and one completed in-flight write on Linux with
+  Qt 6.11.2. Repeat with the exact paired artifacts. The
+  [upgrade and rollback run](https://github.com/hugapi/hug/actions/runs/51842890871)
+  passed on Linux, Windows and both Mac architectures. A separate macOS
+  wheel run found duplicated option prefixes on Tab. Verify the Readline
+  correction on both Mac platforms.
 - M4–7/326. The [native accessibility review](research/native-accessibility.md)
   and [fresh launch timings](benchmarks/native_startup.md) cover shipping
   and keyboard use. See `tests/test_desktop_signin.py` for a session changing
