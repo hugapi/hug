@@ -117,7 +117,12 @@ fn application_error(py: Python<'_>, error: pyo3::PyErr, quiet: bool) -> StatusC
     if error.is_instance_of::<pyo3::exceptions::PyPermissionError>(py) {
         StatusCode::FORBIDDEN
     } else {
-        if quiet {
+        // PyErr::print delegates to CPython, which exits the process for
+        // SystemExit. An exception from a callback must stay request-local.
+        if quiet
+            || error.is_instance_of::<pyo3::exceptions::PySystemExit>(py)
+            || error.is_instance_of::<pyo3::exceptions::PyKeyboardInterrupt>(py)
+        {
             eprintln!("Hug: application callback failed.");
         } else {
             error.print(py);
