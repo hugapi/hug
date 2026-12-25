@@ -313,7 +313,14 @@ class ManageRuntime(unittest.TestCase):
                 **draft,
             )
             self.assertEqual(self.source.read_bytes(), source)
-            self.change(url, "home", MOVE, moved, "Provider declarations are unchanged")
+            self.change(
+                url,
+                "home",
+                MOVE,
+                moved,
+                "Keep _actor bound to member in board.py",
+                "permissions and proxy rules",
+            )
         self.assertEqual(companion.read_bytes(), manual)
         with self.live(moved, "/history") as url:
             request(url, "/", status=404)

@@ -24,6 +24,7 @@ from test_runtime import (
     api,
     request,
     server,
+    source_argument,
 )
 
 # Synthetic local effects let us distinguish import from rendering and post.
@@ -202,7 +203,7 @@ class TrustedRun(Project):
             self.project,
             SCRIPTS / f"hug-designer{SUFFIX}",
             "--source",
-            self.source,
+            source_argument(self.source),
             "--function",
             NAME,
             "--hug",

@@ -587,9 +587,16 @@ def save(text: str, *, _actor: str):
 
     #[test]
     fn board_rehearsal_keeps_actions_and_event_links_byte_exact() {
-        let before = include_str!("../../examples/board/board.py");
+        let board = include_str!("../../examples/board/board.py").replace("\r\n", "\n");
+        for newline in ["\n", "\r\n"] {
+            check_board_rehearsal(&board, newline);
+        }
+    }
+
+    fn check_board_rehearsal(board: &str, newline: &str) {
+        let before = board.replace('\n', newline);
         let next = draft(
-            before,
+            &before,
             json!([
                 {"op":"text","path":[0],"value":"Dispatches"},
                 {"op":"button","path":[1],"value":"Share"},
@@ -597,7 +604,7 @@ def save(text: str, *, _actor: str):
             ]),
         )
         .unwrap();
-        let expected = before
+        let expected = board
             .replace("\"Post board\"", "\"Dispatches\"")
             .replace(
                 "focus_on_success=\"text\",",
@@ -606,7 +613,8 @@ def save(text: str, *, _actor: str):
             .replace(
                 "        composer,",
                 "        hug.text(\"Use fictional posts.\"),\n        composer,",
-            );
+            )
+            .replace('\n', newline);
         assert_eq!(next, expected);
         let second = draft(
             &next,
@@ -625,7 +633,9 @@ def save(text: str, *, _actor: str):
         assert_eq!(table.properties["refresh_on"].value, "composer.success");
         assert_eq!(table.fields, ["created", "text"]);
         assert_eq!(note.properties["text"].value, "Use fictional posts.");
-        assert!(second.contains("clear_on_success=[\"text\"],\n        focus_on_success=\"text\","));
+        assert!(second.contains(&format!(
+            "clear_on_success=[\"text\"],{newline}        focus_on_success=\"text\","
+        )));
     }
 
     #[test]

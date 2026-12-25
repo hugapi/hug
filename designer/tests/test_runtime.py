@@ -39,6 +39,15 @@ def calculate_shipping(weight: float, international: bool = False, _actor: str =
 """
 
 
+def source_argument(source):
+    """Mirror the canonical file identity passed by hug design FUNCTION."""
+    path = str(source.resolve(strict=True))
+    if os.name == "nt" and not path.startswith("\\\\?\\"):
+        # Rust canonicalize retains the Windows extended-length prefix.
+        return "\\\\?\\" + ("UNC\\" + path[2:] if path.startswith("\\\\") else path)
+    return path
+
+
 def environment(python):
     if python is None:
         return dict(os.environ, HUG_PYTHON="missing-interpreter", PATH="")
@@ -251,7 +260,7 @@ class Designer(Project):
                 self.project,
                 Path(DIRECT).resolve(),
                 "--source",
-                self.source,
+                source_argument(self.source),
                 "--function",
                 NAME,
                 "--hug",
