@@ -592,3 +592,9 @@ All gates are open. No deferrals have been approved.
   Application access and arbitrary dynamic return values remain unknown.
 - M7/321. [Portable build at 49ab5cbc](https://github.com/hugapi/hug/actions/runs/51755053994)
   passed the offline Linux wheel checks for standard CPython 3.11–3.15.
+- M4/300/307. The registered shipping form accepts route-specific titles
+  and button labels. tests/test_registered_ui.py exercises the exact guide
+  in docs/presentation.md, including HTML escaping and validation recovery.
+- M6/323. benchmarks/overload.md records five rounds of slot starvation,
+  asset and callback checks, write audit and recovery. All passed. Track
+  the increase in worker resident memory on a longer run.

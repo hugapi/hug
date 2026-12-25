@@ -15,6 +15,8 @@ use std::fmt::{self, Display, Write};
 #[derive(Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Presentation {
+    #[serde(skip)]
+    title: Option<String>,
     button: Option<String>,
     order: Option<Vec<String>>,
     fields: BTreeMap<String, Caption>,
@@ -28,6 +30,14 @@ struct Caption {
 }
 
 impl Presentation {
+    pub fn registered(title: Option<String>, button: Option<String>) -> Self {
+        Self {
+            title,
+            button,
+            ..Default::default()
+        }
+    }
+
     fn label(&self, name: &str) -> String {
         self.fields
             .get(name)
@@ -232,7 +242,7 @@ fn standalone(
         Some(_) if state.errors.is_empty() && state.result.is_some() => ("Result · ", state.result),
         Some(_) => ("", None),
     };
-    let mut html = page_start(&heading, status);
+    let mut html = page_start(presentation.title.as_deref().unwrap_or(&heading), status);
     if action.is_none() {
         html.push_str(r#"<p class="preview-notice"><strong>Preview only.</strong> No application code runs. Inputs stay on this page.</p>"#);
     }

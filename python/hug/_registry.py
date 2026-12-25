@@ -32,6 +32,8 @@ class Registration:
     module_file: str | None = None
     provide: Mapping[str, Callable] = field(default_factory=dict, repr=False)
     timeout_ms: int | None = None
+    title: str | None = None
+    button: str | None = None
 
 
 def bindings(module: ModuleType) -> tuple[Registration, ...]:
@@ -61,6 +63,8 @@ def _register(
     template=None,
     provide=None,
     timeout_ms=None,
+    title=None,
+    button=None,
 ):
     if timeout_ms is not None and (
         type(timeout_ms) is not int or not 1 <= timeout_ms <= 2_147_483_647
@@ -120,6 +124,8 @@ def _register(
                 caller.f_globals.get("__file__"),
                 MappingProxyType(providers),
                 timeout_ms=timeout_ms,
+                title=title,
+                button=button,
             )
         )
         return function
@@ -172,9 +178,16 @@ def post(
     )
 
 
-def ui(path: str) -> Callable[[_F], _F]:
-    """Register a form and its submission handler at the same path."""
-    return _register("ui", path)
+def ui(
+    path: str, *, title: str | None = None, button: str | None = None
+) -> Callable[[_F], _F]:
+    """Register a form. The heading and submit label apply only to this route."""
+    for name, value in (("title", title), ("button", button)):
+        if value is not None and (
+            type(value) is not str or not value.strip() or not value.isprintable()
+        ):
+            raise ValueError(f"Use nonempty single-line text for {name}.")
+    return _register("ui", path, title=title, button=button)
 
 
 def page(

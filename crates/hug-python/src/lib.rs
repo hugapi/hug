@@ -186,7 +186,14 @@ fn prepare_dev(port: u16) -> PyResult<()> {
     Ok(web::prepare_dev(port)?)
 }
 
-type Route = (String, String, Handler, Option<u32>);
+type Route = (
+    String,
+    String,
+    Handler,
+    Option<u32>,
+    Option<String>,
+    Option<String>,
+);
 
 #[pyfunction]
 fn dev(
@@ -198,8 +205,9 @@ fn dev(
     let started = profile.then(std::time::Instant::now);
     let routes = routes
         .into_iter()
-        .map(|(kind, path, handler, timeout_ms)| {
+        .map(|(kind, path, handler, timeout_ms, title, button)| {
             let mut app = compile(py, handler)?;
+            app.presentation = hug_render::Presentation::registered(title, button);
             app.timeout = timeout_ms.map(|ms| std::time::Duration::from_millis(ms.into()));
             Ok((kind, path, app))
         })
@@ -336,7 +344,7 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "8")?;
+    module.add("PROTOCOL", "9")?;
     #[cfg(unix)]
     module.add_function(wrap_pyfunction!(prepare_dev, module)?)?;
     module.add("PlanError", module.py().get_type::<PlanError>())?;

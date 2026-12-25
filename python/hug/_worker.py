@@ -25,7 +25,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "8"
+_PROTOCOL = "9"
 
 
 def _handshake(tag):
@@ -355,6 +355,8 @@ def main():
                             binding.name,
                             plan,
                             binding.timeout_ms,
+                            binding.title,
+                            binding.button,
                         )
                         for binding, plan in plans
                     ],
@@ -467,6 +469,10 @@ def _inspect(selected):
                     if name in entry.defaults:
                         state += " (CLI override)"
                     print(f"    {name}   {label}   {state}")
+            if entry.title is not None:
+                print(f"    Title: {entry.title}")
+            if entry.button is not None:
+                print(f"    Button: {entry.button}")
             if entry.timeout_ms is not None:
                 print(
                     f"    Callback deadline: {entry.timeout_ms} ms. No automatic retries."

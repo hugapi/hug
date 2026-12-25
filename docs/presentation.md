@@ -61,3 +61,21 @@ unchecked still returns 12.5. Labelling the unit never converts a number.
 This experiment applies only to temporary forms. Authored pages and routes,
 Python calls, command options and the HTTP schema keep their own definitions.
 A visual editor is still under consideration.
+
+## Give a registered form its own title and button
+
+For a permanent route, keep `file.py` unchanged. In the same directory,
+save this as `app.py`.
+
+```python
+import hug
+from file import calculate_shipping
+
+hug.ui("/shipping", title="Shipping estimate", button="Get quote")(calculate_shipping)
+```
+
+Run `hug dev app.py` and visit `/shipping`. The title supplies the page
+heading and browser title. The button names the action. Omit either to
+keep the corresponding label inferred from the function name. Use
+`hug inspect --runtime app.py` to check the registered copy. Both settings
+are plain text, independent of the temporary form's TOML file.
