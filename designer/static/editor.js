@@ -197,6 +197,7 @@ function travel(from, to) {
   else if (!focus) selectedRow()?.focus();
 }
 function redraw(rebuild) {
+  if (model.source_only) return controls();
   if (model.repair) return repairPanel();
   if (model.page) {
     controls();
@@ -1284,7 +1285,7 @@ function display(nextHtml) {
   frame.srcdoc = html;
 }
 function mode(value) {
-  if (!model || model.repair) return;
+  if (!model || model.repair || model.source_only) return;
   trying = value;
   $("palette").inert = trying;
   inspector();
@@ -1421,7 +1422,8 @@ function source() {
       el(
         "p",
         "",
-        "This temporary form shows the public signature. Its settings do not register a web interface or change existing routes. Review Python for access rules and side effects.",
+        model.source_only ??
+          "This temporary form shows the public signature. Its settings do not register a web interface or change existing routes. Review Python for access rules and side effects.",
       ),
       el("h3", "", "Inspect without importing"),
       el("pre", "", "hug inspect " + localTarget + " --presentation"),
@@ -1888,7 +1890,7 @@ function apply(next, keepHistory = false) {
   tree = model.page ? layers(model.page.root) : null;
   clipboard = null;
   $("palette").inert = false;
-  if (model.repair || model.create) {
+  if (model.repair || model.create || model.source_only) {
     clearExample();
     repaintExample = undefined;
     trying = false;
@@ -1920,6 +1922,7 @@ function apply(next, keepHistory = false) {
     redo = [];
   }
   if (model.page) selection = "0";
+  else if (model.source_only) selection = null;
   else if (!model.repair && !field(selection) && !selection?.startsWith("@"))
     selection = model.fields[0]?.name ?? "@button";
   $("source").disabled = false;
@@ -1931,7 +1934,31 @@ function apply(next, keepHistory = false) {
   $("filter").value = "";
   conflict = false;
   notice();
-  $("filter").disabled = false;
+  $("filter").disabled = $("try").disabled = Boolean(model.source_only);
+  if (model.source_only) {
+    frame.onload = null;
+    frame.removeAttribute("srcdoc");
+    previewLoaded = false;
+    html = "";
+    $("tree").replaceChildren();
+    $("count").textContent = "0";
+    $("reset").hidden = true;
+    $("reset").onclick = null;
+    $("properties").replaceChildren(
+      row("Definition", targets[target].file + ":" + model.line),
+    );
+    empty("Read-only form", model.source_only);
+    $("empty").append(
+      button(
+        "View Python location",
+        () => $("source").click(),
+        "primary",
+        "code",
+      ),
+    );
+    controls();
+    return;
+  }
   if (model.repair) {
     frame.removeAttribute("srcdoc");
     html = "";
@@ -2875,14 +2902,22 @@ async function compare() {
   try {
     const current = await api("open", { target });
     if (!modal.open) return;
-    if (model.page || current.page || model.repair || current.repair) {
+    if (
+      model.page ||
+      current.page ||
+      model.repair ||
+      current.repair ||
+      current.source_only ||
+      model.source_only
+    ) {
       body.replaceChildren(
         el(
           "p",
           "warning",
-          model.repair || current.repair
-            ? "Field names changed. Review these drafts before reopening."
-            : "The layout may have moved. Reopen the current file before redoing your changes.",
+          current.source_only ??
+            (model.repair || current.repair
+              ? "Field names changed. Review these drafts before reopening."
+              : "The layout may have moved. Reopen the current file before redoing your changes."),
         ),
         el("h3", "", "Current source on disk"),
         el(

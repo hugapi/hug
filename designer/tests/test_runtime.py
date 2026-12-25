@@ -341,6 +341,43 @@ class Designer(Project):
                 self.assertIn("Reinstall hug and hug-designer together", proc.stderr)
         self.assertEqual(list(self.project.iterdir()), [self.source])
 
+    def test_registered_form_checks_provider_before_projection_or_toml(self):
+        for declaration, reason in [
+            ('provide={"_actor": identify}', "declares a provider"),
+            ("provide={**settings}", "could not be resolved"),
+            ("provide=settings", "could not be resolved"),
+            ("**options", "could not be resolved"),
+            ("provide={}", None),
+            ("provide=None", None),
+        ]:
+            with self.subTest(declaration=declaration):
+                source = b"import hug\n" + TRIPWIRE.replace(
+                    b"def calculate_shipping",
+                    f'@hug.ui("/quote", {declaration})\ndef calculate_shipping'.encode(),
+                )
+                self.source.write_bytes(source)
+                with self.designer() as url:
+                    opened = api(url, "open", target=0)
+                    if not reason:
+                        self.assertIn("html", opened)
+                        self.assertNotIn("source_only", opened)
+                        continue
+                    self.assertIn(reason, opened["source_only"])
+                    self.assertNotIn("html", opened)
+                    self.assertNotIn("fields", opened)
+                    self.assertNotIn("identify", json.dumps(opened))
+                    draft = {
+                        "target": 0,
+                        "revision": opened["revision"],
+                        "overrides": EDIT,
+                    }
+                    for action in ("preview", "review", "save"):
+                        proof = {"digest": "0" * 64} if action == "save" else {}
+                        refusal = api(url, action, **draft, **proof, status=409)
+                        self.assertIn(reason, json.loads(refusal)["error"])
+                self.assertEqual(self.source.read_bytes(), source)
+                self.assertEqual(list(self.project.iterdir()), [self.source])
+
     def test_project_keeps_namesakes_distinct_and_honors_exports(self):
         self.source.write_bytes(TRIPWIRE)
         copy = self.project / "other.py"

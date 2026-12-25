@@ -882,6 +882,38 @@ def convert(png: Annotated[bytes, hug.File(max_bytes=24000, accept="image/png")]
             self.source.read_bytes(), self.original + b"# edited outside\n"
         )
 
+    def test_provider_appearing_during_edit_preserves_the_local_draft(self):
+        self.source.write_bytes(TRIPWIRE)
+        self.start()
+        p = self.page
+        p.locator("#prop-label").fill("Local mass")
+        guarded = b"import hug\n" + TRIPWIRE.replace(
+            b"def calculate_shipping",
+            b'@hug.ui("/quote", provide={"_actor": identify})\ndef calculate_shipping',
+        )
+        self.source.write_bytes(guarded)
+        p.locator("#compare").click()
+        dialog = p.get_by_role("dialog")
+        expect(dialog).to_contain_text("declares a provider")
+        expect(dialog).to_contain_text("Local mass")
+        expect(dialog.get_by_role("button", name="Reapply and review")).to_have_count(0)
+        p.get_by_role("button", name="Keep draft").click()
+        expect(p.locator("#prop-label")).to_have_value("Local mass")
+        p.locator("#compare").click()
+        p.get_by_role("button", name="Discard draft and reopen").click()
+        expect(p.locator("#empty")).to_contain_text("Read-only form")
+        expect(p.locator("#try")).to_be_disabled()
+        expect(p.locator("#review")).to_be_disabled()
+        expect(p.locator("#checks")).to_be_disabled()
+        self.assertIsNone(p.locator("#preview").get_attribute("srcdoc"))
+        p.get_by_role("button", name="View Python location").press("Enter")
+        expect(dialog.get_by_label("Source location")).to_have_value("file.py:6")
+        p.keyboard.press("Escape")
+        self.source.write_bytes(TRIPWIRE)
+        expect(p.locator("#prop-label")).to_have_value("Weight")
+        expect(p.locator("#try")).to_be_enabled()
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
     def test_registered_cli_does_not_suggest_live_form(self):
         self.source.write_bytes(
             b"import hug\n@hug.cli()\ndef submit(cost: int): return cost\n"

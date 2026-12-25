@@ -565,6 +565,34 @@ fn find(path: &Path, name: &str) -> Result<Symbol, String> {
     Ok(symbol)
 }
 
+// A provider can change which inputs come from the application. Never
+// project that form as if every visible parameter came from the visitor.
+fn form_boundary(symbol: &Symbol, snapshot: &Snapshot) -> Result<Option<&'static str>, String> {
+    if !symbol.authored_surfaces.contains(&"ui") {
+        return Ok(None);
+    }
+    let bytes = snapshot.source_bytes()?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| STALE)?;
+    let unknown =
+        "The form registration could not be resolved. Review its route and providers in Python.";
+    let Ok(routes) = hug_author::routes::inspect("form", text) else {
+        return Ok(Some(unknown));
+    };
+    let mut found = false;
+    for route in routes.iter().filter(|r| {
+        r.name == symbol.name
+            && r.methods.iter().any(|m| m == "GET")
+            && r.methods.iter().any(|m| m == "POST")
+    }) {
+        match route.provider_declared {
+            Some(false) => found = true,
+            Some(true) => return Ok(Some("This form declares a provider. Check which values it supplies and who can use the form in Python.")),
+            None => return Ok(Some(unknown)),
+        }
+    }
+    Ok((!found).then_some(unknown))
+}
+
 impl Target {
     fn open(&self) -> Result<Value, String> {
         let mut baseline = self.baseline.lock().map_err(|_| STALE)?;
@@ -573,6 +601,13 @@ impl Target {
         if let Some(page) = pages::describe(&self.source, &self.name, &before)? {
             *baseline = None;
             return Ok(page);
+        }
+        if let Some(reason) = form_boundary(&symbol, &before)? {
+            *baseline = None;
+            return Ok(json!({
+                "revision":before.revision(), "name":self.name, "line":symbol.line,
+                "surfaces":symbol.authored_surfaces, "source_only":reason, "overrides":{}
+            }));
         }
         let settings = self.source.with_extension("hug.toml");
         let settings = settings.file_name().unwrap_or_default().to_string_lossy();
@@ -631,6 +666,9 @@ impl Target {
         if pages::describe(&self.source, &self.name, &snapshot)?.is_some() {
             return Err(STALE.into());
         }
+        if let Some(reason) = form_boundary(&symbol, &snapshot)? {
+            return Err(reason.into());
+        }
         let (text, html) = baseline.apply(&symbol, &snapshot, plan)?;
         if Snapshot::read(&self.source)?.revision() != snapshot.revision() {
             return Err(STALE.into());
@@ -657,6 +695,9 @@ impl Target {
         let symbol = find(&self.source, &self.name)?;
         if pages::describe(&self.source, &self.name, &snapshot)?.is_some() {
             return Err("Use the page layout inspector for this function.".into());
+        }
+        if let Some(reason) = form_boundary(&symbol, &snapshot)? {
+            return Err(reason.into());
         }
         // Never turn a malformed or stale file into an implicit reset.
         preview::candidate(&symbol, snapshot.toml()).map_err(|_| INVALID)?;

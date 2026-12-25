@@ -94,3 +94,26 @@ Use **Run locally** only after reviewing the code. Submitting a file
 sends its contents and filename to the local server. The function receives
 bytes and decides how to handle them. Check the contents even when the
 picker suggests the right type. After a correction, choose the file again.
+
+## When the form declares providers
+
+A Python function can receive a value from the application instead of
+a visitor. A provider declaration alone cannot establish who may use
+the form. For a recognized standalone `hug.ui` registration with a
+nonempty provider mapping, open **View Python location** and inspect
+the registration in your own editor. The same read-only view appears
+if the route or provider mapping cannot be resolved. No projected fields,
+sample inputs or presentation repair are available there. A literal
+`None` or empty mapping leaves ordinary form editing available.
+
+If a provider appears while you have unsaved changes, **Compare** lets
+you keep the draft or discard it and reopen. It will not automatically
+reapply the draft. The file watcher can return to the editable form
+after you change the Python and save it. Review the application's
+access rules independently before using **Run locally**, which starts
+the registered application in a separate process.
+
+These checks use hug's source facts about recognized registrations.
+Dynamic registration elsewhere, imports and arbitrary decorators can
+change actual runtime behavior. Seeing a form preview gives no assurance
+about access, required credentials or side effects.
