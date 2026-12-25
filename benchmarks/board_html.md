@@ -108,6 +108,50 @@ failed comparison. Writes have no equivalent replay calibration. Reports
 record resident memory at phase endpoints. These samples do not measure
 peak memory. Even valid fixed-rate trials cannot establish maximum capacity.
 
+## Match the live request rate
+
+To investigate client overhead on full pages, add `--matched-replay`.
+This is a separate experiment. The historical full-page results below
+predate this flag. A one-second functional check exercises both orders.
+
+```sh
+taskset -c 8-11 python -IB benchmarks/board_html.py --browser \
+    --server-cpus 12 13 14 15 --measure full --matched-replay \
+    --connections 8 --rate 50 --repeat 8 --warmup 10 --seconds 60 > matched.json
+```
+
+Each worker still serves real authenticated requests. For its matched
+comparison, a separate process serves captured HTML from memory at the
+same rate on the same CPU set. It receives masked pages and credential
+lengths. Each client slot gets its own inert cookie and token. Both
+paths run the same client checks on the returned cookie, token, public
+rows and page links. Replay does no authentication, storage or rendering.
+The live worker stays up during replay but receives no scheduled requests.
+
+Check `valid` before using the samples. Review each candidate in `runs`.
+
+- `read_order` records which arm ran first. Every block of four pairs
+  balances both candidate order and live versus replay order.
+- Compare `fixed` with `matched.fixed` in the same trial. Each follows
+  its own warmup. A failed check or different body byte count on any
+  corresponding ticket invalidates the comparison.
+- Compare `dispatch_delay` first. Then compare `dispatch_to_body`,
+  which removes the scheduling delay from each ticket before computing
+  percentiles. `body_total` includes delay and `total` adds verification.
+- `replay` remains the separate double-rate calibration.
+
+Run `python -IB benchmarks/summarize_html.py matched.json` on the original
+report. Preserve the order of the JSON keys because candidate order is
+recorded by insertion order. The summary checks both schedules, body
+sizes per ticket and latency calculations. Each candidate's
+`matched.fixed` reports same-rate replay separately from live `fixed`.
+Compare their `median_dispatch_to_body` values alongside each raw pair.
+
+If both arms slow together, check client scheduling and host contention.
+If only live reads vary, profile the reader, storage and renderer separately.
+The replay server has its own transport and processing costs. Subtracting
+its p99 from the live p99 cannot isolate application time.
+
 ## Full-page results
 
 [Raw report, gzip](results/linux-html-full-530264b7.json.gz) · [Summary tool](summarize_html.py)
@@ -152,13 +196,8 @@ body latency respectively, with median per-run dispatch p99 of 1.059
 and 0.555 ms. Most elapsed time came after dispatch. That interval still
 includes client and transport work as well as the application.
 
-For a follow-up, alternate live reads with replay **at the same 50/s**
-on the same CPU sets. Give replay a distinct synthetic token per client
-so both paths run identical session checks in the verifier. Keep the
-double-rate calibration as a separate check. Compare dispatch delay
-and dispatch-to-body latency within each pair. If only live reads vary,
-measure the reader, storage and rendering stages individually before
-attributing the difference to one of them.
+The [matched replay experiment](#match-the-live-request-rate) adds a
+same-rate comparison to investigate this distinction.
 
 ### Reproduce and audit this run
 
