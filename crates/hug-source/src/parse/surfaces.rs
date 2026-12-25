@@ -14,6 +14,26 @@ fn kind(expression: &Expr) -> Option<&'static str> {
         .find(|&kind| Some(kind) == member(factory))
 }
 
+// The decorator factory returns attach(function). Saving its result under
+// another name still registers the original callable. Do not follow aliases.
+fn binding(stmt: &Stmt) -> Option<(&str, &'static str)> {
+    let value = match stmt {
+        Stmt::Expr(e) => &e.value,
+        Stmt::Assign(a) if matches!(a.targets.as_slice(), [Expr::Name(_)]) => &a.value,
+        _ => return None,
+    };
+    let Expr::Call(call) = value.as_ref() else {
+        return None;
+    };
+    if call.arguments.args.len() + call.arguments.keywords.len() != 1 {
+        return None;
+    }
+    let Expr::Name(target) = call.arguments.find_argument_value("function", 0)? else {
+        return None;
+    };
+    Some((target.id.as_str(), kind(&call.func)?))
+}
+
 pub(super) fn collect<'a>(body: &'a [Stmt], bindings: &mut Option<Names<'a>>) -> Surfaces<'a> {
     let mut result = Surfaces::new();
     let Some(import) = body.iter().position(|stmt| {
@@ -37,20 +57,14 @@ pub(super) fn collect<'a>(body: &'a [Stmt], bindings: &mut Option<Names<'a>>) ->
                     }
                 }
             }
-            // Only the direct, standalone hug.cli()(submit) shape can be
-            // attached to an earlier definition by an unambiguous name.
-            Stmt::Expr(e) if index > import => {
-                let Expr::Call(call) = e.value.as_ref() else {
+            _ if index > import => {
+                let Some((name, surface)) = binding(stmt) else {
                     continue;
                 };
-                let [Expr::Name(target)] = call.arguments.args.as_ref() else {
-                    continue;
-                };
-                let name = target.id.as_str();
-                if !call.arguments.keywords.is_empty() || !names.unique(name) {
+                if !names.unique(name) {
                     continue;
                 }
-                if let (Some(entry), Some(surface)) = (result.get_mut(name), kind(&call.func)) {
+                if let Some(entry) = result.get_mut(name) {
                     if !entry.contains(&surface) {
                         entry.push(surface);
                     }
