@@ -5,10 +5,9 @@
 
 """Receive a small PNG as a chosen file or pasted base64 text."""
 
-from base64 import b64encode
 from typing import Annotated
 
-from file import InvalidPNG, InvalidSize, png_to_text
+import file as images
 
 import hug
 
@@ -20,10 +19,10 @@ def upload_thumbnail(
 ) -> str:
     """Choose a still PNG and submit it to make a text thumbnail."""
     try:
-        return png_to_text(b64encode(png).decode("ascii"), size, invert)
-    except InvalidSize:
+        return images.render_png(png, size, invert)
+    except images.InvalidSize:
         raise hug.InputError("size", "Choose a size from 1 to 80.") from None
-    except InvalidPNG:
+    except images.InvalidPNG:
         raise hug.InputError(
             "png", "Choose a still PNG of at most 24,000 bytes and one megapixel."
         ) from None
@@ -32,10 +31,10 @@ def upload_thumbnail(
 def thumbnail(png: str, size: int = 40, invert: bool = False) -> str:
     """Paste one line of base64 PNG text. Invert for a dark background."""
     try:
-        return png_to_text(png, size, invert)
-    except InvalidSize:
+        return images.png_to_text(png, size, invert)
+    except images.InvalidSize:
         raise hug.InputError("size", "Choose a size from 1 to 80.") from None
-    except InvalidPNG:
+    except images.InvalidPNG:
         raise hug.InputError(
             "png",
             "Paste a still PNG as one line of base64 text without a data URL prefix. "

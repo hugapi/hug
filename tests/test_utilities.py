@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -15,6 +16,7 @@ import sysconfig
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from test_runtime import request, server
 
@@ -151,17 +153,41 @@ class Utilities(unittest.TestCase):
                     )
                     self.assertNotIn("http://", error.stdout)
 
+    def test_csv_guide_exports_both_tools_without_settings_files(self):
+        self.select("csv_tool")
+        for name in ["app.py", "app.hug.toml", "README.md"]:
+            shutil.copy(EXAMPLES / "csv_tool" / name, self.root)
+        self.cli("docs", ".", "--build", "site")
+        site = self.root / "site"
+        guide = (site / "index.html").read_text(encoding="utf-8")
+        for module, name in [("app", "spreadsheet_to_csv"), ("file", "convert_csv")]:
+            self.assertIn(f"hug ui {name}", guide)
+            self.assertTrue(
+                (site / "reference" / module / name / "index.html").is_file()
+            )
+        self.assertFalse(list(site.rglob("*.toml")))
+
     def test_spreadsheet_form_accepts_multiline_pastes(self):
         self.select("csv_tool")
         shutil.copy(EXAMPLES / "csv_tool" / "app.py", self.root)
-        cells = "code\tcompany\r\n001\tOak, Inc.\r\n002\tCedar"
-        result = self.submit("spreadsheet_to_csv", {"text": cells}, multiline=True)
-        self.assertEqual(
-            result.splitlines(), ["code,company", '001,"Oak, Inc."', "002,Cedar"]
-        )
+        guide = (EXAMPLES / "csv_tool/README.md").read_text(encoding="utf-8")
+        cells = guide.split("```text\n", 1)[1].split("\n```", 1)[0]
+        rows = guide.split("```csv\n", 1)[1].split("\n```", 1)[0]
+        for name, source, expected in (
+            ("spreadsheet_to_csv", cells, rows),
+            ("convert_csv", rows, cells),
+        ):
+            with self.subTest(name=name):
+                result = self.submit(
+                    name, {"text": source.replace("\n", "\r\n")}, multiline=True
+                )
+                self.assertEqual(result.splitlines(), expected.splitlines())
+                self.assertEqual(self.cli("run", name, source).stdout, expected + "\n")
 
     def test_image_metadata_works_before_installation(self):
         self.select("image_tool")
+        functions = json.loads(self.cli("list", "--json").stdout)["functions"]
+        self.assertEqual([f["name"] for f in functions], ["png_to_text"])
         report = json.loads(self.cli("inspect", "png_to_text", "--json").stdout)
         self.assertEqual(report["script"]["requires_python"], ">=3.11")
         self.assertEqual(report["script"]["dependencies"], ["pillow"])
@@ -176,6 +202,32 @@ class Utilities(unittest.TestCase):
         self.assertCountEqual(
             [p.name for p in self.root.iterdir()], ["file.py", "file.hug.toml"]
         )
+
+    @unittest.skipUnless(HAS_IMAGES, "requires hug[scripts] and Pillow")
+    def test_upload_uses_original_bytes_and_the_same_thumbnail_rules(self):
+        spec = importlib.util.spec_from_file_location(
+            "file", EXAMPLES / "image_tool/file.py"
+        )
+        images = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(images)
+        with patch.dict(sys.modules, {"file": images}):
+            upload = runpy.run_path(str(EXAMPLES / "image_tool/app.py"))[
+                "upload_thumbnail"
+            ]
+
+        original = base64.b64decode(PLUS)
+        expected = images.png_to_text(PLUS, size=2, invert=True)
+        with patch.object(
+            images, "b64decode", side_effect=AssertionError("Unexpected base64 decode")
+        ):
+            self.assertEqual(upload(original, size=2, invert=True), expected)
+            self.assertEqual(images.render_png(original, size=2, invert=True), expected)
+        with self.assertRaises(images.InvalidSize):
+            images.render_png(original, size=81)
+        with self.assertRaisesRegex(images.InvalidPNG, "24,000"):
+            images.render_png(bytes(24_001))
+        with self.assertRaises(images.InvalidPNG):
+            images.render_png(original[:-1])
 
     @unittest.skipUnless(HAS_IMAGES, "requires hug[scripts] and Pillow")
     def test_png_thumbnail_and_inversion(self):
