@@ -138,7 +138,7 @@ class IssueTests(unittest.TestCase):
 
     def test_revoke_while_identified_writer_waits_for_account_access(self):
         # Instrument only the disposable copy. Pause one request after the
-        # token matched, then inspect in-memory state after the server stops.
+        # token matched, then inspect the revision before worker termination.
         app = self.root / "issues.py"
         with app.open("a") as fixture:
             fixture.write("""
@@ -157,15 +157,15 @@ def gated(actor):
             sleep(.02)
         else:
             raise TimeoutError
-    with original(actor) as mine:
-        yield mine
+    try:
+        with original(actor) as mine:
+            yield mine
+    finally:
+        if actor == "ada" and Path("release").exists():
+            with _lock:
+                Path("revision").write_text(",".join(str(i.revision) for i in _issues[actor].values()))
 
 _account = gated
-
-@hug.lifespan
-def audit():
-    yield
-    Path("revision").write_text(",".join(str(i.revision) for i in _issues["ada"].values()))
 """)
         with server(self.root, "issues.py", dev=True) as host:
             first = self.call(host, self.ada, payload={"title": "Add units"})
@@ -195,7 +195,7 @@ def audit():
             self.call(host, self.lin, "/issues/status", change, expected=403)
             lin = self.call(host, self.lin, payload={"title": "Still allowed"})
             self.assertEqual(self.call(host, self.lin), [lin])
-        self.assertEqual((self.root / "revision").read_text(), "1")
+            self.assertEqual((self.root / "revision").read_text(), "1")
 
     def test_registered_contract_keeps_actor_and_tokens_private(self):
         def inspect(flag):
