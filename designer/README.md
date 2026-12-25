@@ -86,8 +86,10 @@ cd "$WORK/board"
 hug design board.py:home
 ```
 
-Select the form. Inspect the fields cleared and focused on success, then
-follow the link to the table. In **Preview**, choose **Sample rows** to
+Select the form. Use [Success settings](docs/layout.md#reset-a-shared-kiosk-after-each-post)
+to choose which fields clear and where focus returns. Follow the link
+to the table. [Table options](docs/table.md) lets you reorder columns,
+change the page size and adjust automatic refresh. In **Preview**, choose **Sample rows** to
 check the column headings with fictional data. For two independent tables,
 try the [notebook exercise](docs/repeat.md). The layout is a sketch. It has no live rows,
 session or working submission. Choose **Edit layout** to change the
@@ -121,6 +123,10 @@ Choose **Classic blue** for serif headings and a deep blue accent, or
 set the accent, typography and spacing independently. Each option applies
 to the composed pages in this module. The default app starts with your
 content. GuiBuilder branding stays in the editor.
+
+Use [a reusable Python section](docs/components.md) to give two pages
+the same layout and different hours. Edit one call or review a shared
+reminder across both pages.
 
 Add links in the order readers should see them. Anyone who can see the
 menu can learn the labels and paths, including links to guarded pages.

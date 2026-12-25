@@ -79,6 +79,7 @@ jobs:
           python -m playwright install --with-deps --only-shell chromium
           npm install --prefix "$RUNNER_TEMP/axe" --ignore-scripts --no-audit --no-fund axe-core@4.10.3
           python -IB designer/tests/test_editor.py -v
+          python -IB designer/tests/test_table_browser.py -v
           python -IB designer/tests/test_signature_runtime.py -v
           python -IB designer/tests/test_watch.py -v
           python -IB designer/benchmarks/browser.py --fields 2 --samples 1
