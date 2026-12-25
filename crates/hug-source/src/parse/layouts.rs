@@ -21,11 +21,13 @@ use std::{
 mod actor;
 mod origin;
 mod sections;
+mod tables;
 pub use actor::{
     actor_provider, pages_with_actor_in_workspace, ActorControl, ActorPageLayout, ActorReference,
 };
 pub use origin::ambiguous_module;
 pub use sections::{section_catalog, sections_in_workspace, Section, SectionCatalog, SectionUse};
+pub use tables::{table_section_catalog, TableSection, TableSectionCatalog};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct ByteSpan {
@@ -86,9 +88,13 @@ impl LayoutNode {
     }
 
     fn opaque(expr: &impl Ranged) -> Self {
+        Self::opaque_span(span(expr))
+    }
+
+    fn opaque_span(span: ByteSpan) -> Self {
         Self {
             kind: "opaque".into(),
-            span: span(expr),
+            span,
             arguments: None,
             binding: None,
             reference: None,
@@ -149,7 +155,7 @@ fn project(
     text: &str,
     files: &BTreeMap<String, String>,
     mut catalog: Option<&mut actor::Catalog>,
-    sections: Option<&mut BTreeMap<String, Section>>,
+    sections: Option<(&mut BTreeMap<String, Section>, bool)>,
 ) -> Result<Vec<PageLayout>, String> {
     if catalog.is_some() {
         let Some(name) = path.to_str() else {
@@ -205,9 +211,15 @@ fn project(
         locals: BTreeMap::new(),
         sections: None,
     };
-    if let Some(index) = sections {
+    if let Some((index, tables)) = sections {
         if import.is_some() && names.unique("hug") {
-            sections::collect(index, text, body, &base);
+            sections::collect(
+                index,
+                text,
+                body,
+                &base,
+                catalog.as_deref().filter(|_| tables),
+            );
         }
         base.sections = Some(index);
     }

@@ -17,6 +17,7 @@ pub use layouts::{
     ByteSpan, LayoutNode, LayoutProperty, PageLayout,
 };
 pub use layouts::{section_catalog, sections_in_workspace, Section, SectionCatalog, SectionUse};
+pub use layouts::{table_section_catalog, TableSection, TableSectionCatalog};
 mod imports;
 mod records;
 mod script;

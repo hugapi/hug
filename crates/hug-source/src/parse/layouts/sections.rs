@@ -25,6 +25,8 @@ pub struct Section {
     pub definition: ByteSpan,
     pub root: LayoutNode,
     pub uses: Vec<SectionUse>,
+    #[serde(skip)]
+    pub(super) reader: Option<super::ActorControl>,
 }
 
 impl Section {
@@ -112,9 +114,27 @@ pub fn section_catalog(
     text: &str,
     files: &BTreeMap<String, String>,
 ) -> Result<SectionCatalog, String> {
+    catalog(path, text, files, false)
+}
+
+pub(super) fn catalog(
+    path: &Path,
+    text: &str,
+    files: &BTreeMap<String, String>,
+    tables: bool,
+) -> Result<SectionCatalog, String> {
     let mut actors = actor::Catalog::default();
     let mut index = BTreeMap::new();
-    let pages = project(path, text, files, Some(&mut actors), Some(&mut index))?;
+    let mut pages = project(
+        path,
+        text,
+        files,
+        Some(&mut actors),
+        Some((&mut index, tables)),
+    )?;
+    if tables {
+        super::tables::check_pages(&index, &mut pages, &mut actors)?;
+    }
     let mut guarded = actors.pages;
     guarded.sort_by_key(|p| p.layout.line);
     // A long page name occurs once in the source but once per call in the
@@ -149,7 +169,7 @@ pub fn sections_in_workspace(
     Ok(section_catalog(path, text, files)?.sections)
 }
 
-fn display(node: &LayoutNode) -> bool {
+pub(super) fn display(node: &LayoutNode) -> bool {
     match node.kind.as_str() {
         "text" => true,
         "heading" => {
@@ -199,6 +219,7 @@ pub(super) fn collect(
     text: &str,
     body: &[Stmt],
     scope: &Scope<'_>,
+    actors: Option<&actor::Catalog>,
 ) {
     let (mut line, mut offset) = (1, 0);
     for stmt in body {
@@ -230,9 +251,18 @@ pub(super) fn collect(
             .value
             .as_deref()
             .and_then(|e| scope.display_node(e, 0, &parameters))
-            .filter(display)
         else {
             continue;
+        };
+        let reader = if display(&root) {
+            None
+        } else {
+            let Some(reader) =
+                actors.and_then(|a| super::tables::reader(a, name, &parameters, &root))
+            else {
+                continue;
+            };
+            Some(reader)
         };
         let mut used = BTreeSet::new();
         let mut heading_parameters = BTreeSet::new();
@@ -258,6 +288,7 @@ pub(super) fn collect(
         index.insert(
             name.into(),
             Section {
+                reader,
                 name: name.into(),
                 parameters,
                 docstring,
@@ -302,7 +333,12 @@ pub(super) fn reference(index: &BTreeMap<String, Section>, call: &ExprCall) -> O
             return None;
         }
     }
-    node.kind = "section".into();
+    node.kind = if helper.reader.is_some() {
+        "table_section"
+    } else {
+        "section"
+    }
+    .into();
     node.properties.insert(
         "section".into(),
         LayoutProperty {

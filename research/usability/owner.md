@@ -22,3 +22,14 @@ helpful and say where you needed it. No forms or recordings required.
 
 The owner is the only human tester. Keep observations separate from
 automated replays. No inference about first-time users follows from this run.
+
+## Build the offline walkthrough
+
+From the repository root, use a matching development wheel and a new
+destination. The archive includes the wheel, a blank project, the
+quickstart and standalone cards A–D and F. The expense review uses the
+separate fixture above.
+
+```sh
+python -IB research/usability/solo.py wheelhouse/hug-*.whl walkthrough.zip
+```

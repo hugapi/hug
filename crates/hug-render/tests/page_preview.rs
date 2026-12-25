@@ -337,3 +337,41 @@ def home():
         assert!(image(path, "").is_none(), "{path}");
     }
 }
+
+#[test]
+fn table_section_preview_matches_guard_and_uses_no_live_reader() {
+    let source = r#"import hug
+
+def identify(request) -> str: raise PermissionError
+def shelf(*, _actor): raise AssertionError("hidden-marker")
+
+def inventory(*, title: str):
+    return hug.column(hug.heading(title, level=2), hug.table(shelf, key="stock", columns=["tool"]))
+
+@hug.page("/desk", provide={"_actor": identify})
+def desk(*, _actor):
+    return hug.row(inventory(title="Books & <tools>"))
+"#;
+    let mut catalog =
+        hug_source::table_section_catalog(Path::new("app.py"), source, &Default::default())
+            .unwrap();
+    let site = hug_render::Site::default();
+    let preview = hug_render::preview::page_from_table_catalog;
+    assert!(preview(&catalog, &site, "desk", None).is_err());
+    let actor = catalog.guarded[0].actor.clone();
+    let html = preview(&catalog, &site, "desk", Some(&actor)).unwrap();
+    assert!(html.contains("Books &amp; &lt;tools&gt;"));
+    assert!(html.contains("No live rows"));
+    for text in [
+        "hidden-marker",
+        "<script",
+        "<form",
+        "href=",
+        "data-hug-table",
+        "_actor",
+    ] {
+        assert!(!html.contains(text), "{text}");
+    }
+    catalog.tables[0].section.uses[0].call.end += 1;
+    assert!(preview(&catalog, &site, "desk", Some(&actor)).is_err());
+}

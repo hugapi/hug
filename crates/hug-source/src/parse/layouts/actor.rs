@@ -178,7 +178,7 @@ impl Catalog {
 
     // Traverse placements, not assignments or function names. A repeated
     // action can appear on opposite sides of a table with different keys.
-    fn controls(
+    pub(super) fn controls(
         &self,
         node: &LayoutNode,
         actor: &str,
