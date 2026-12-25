@@ -90,7 +90,7 @@ same directory use `"$CHECK/only/bin/hug" ui upload_thumbnail`.
 
 The [paste study](converters.md) includes two one-pixel PNGs of
 24,000 bytes each. One of the pasted strings expanded to a 95,861-byte
-submission and received HTTP 413. The native picker sends binary
+submission and received HTTP 413. The browser picker sends binary
 multipart data. Both original files fit and render as `@@`. The paste
 form retains the string on field corrections. The picker clears the
 file after both a correction and a success.

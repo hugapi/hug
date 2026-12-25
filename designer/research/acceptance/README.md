@@ -31,7 +31,8 @@ setup because the test searched for an obsolete base64 conversion call.
 The corrected fixture instruments the named function at entry in a
 temporary copy. All six picker checks passed, including the invocation
 counts on rejected uploads. The browser checks use Chromium and a second
-Firefox reader for the board. The [desktop and web handoff](native_blog.md)
+Firefox reader for the board. See the separate [desktop converter checks](native_converters.md)
+for corrections and file selection through Qt and the browser. The [desktop and web handoff](native_blog.md)
 is a separate journal run on a different studio wheel. This retest does
 not establish desktop coverage for all eight workflows.
 
