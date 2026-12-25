@@ -242,6 +242,36 @@ class Editor(Project):
         self.assertEqual(self.source.read_bytes(), source)
         self.assertFalse(self.settings.exists())
 
+    def test_local_guide_preserves_draft_and_focus(self):
+        self.start()
+        p = self.page
+        p.locator("#prop-label").fill("Package mass")
+        axe = os.environ.get("HUG_AXE_JS")
+        if axe:
+            p.evaluate(Path(axe).read_text(encoding="utf-8"))
+        for width in (1440, 320):
+            p.set_viewport_size({"width": width, "height": 720})
+            guide = p.locator("#guide")
+            guide.focus()
+            p.keyboard.press("Enter")
+            dialog = p.get_by_role("dialog", name="Using hug designer")
+            expect(dialog).to_be_visible()
+            dialog.locator("summary").first.focus()
+            p.keyboard.press("Space")
+            expect(
+                dialog.get_by_text("Review changes shows", exact=False)
+            ).to_be_visible()
+            self.assertTrue(dialog.evaluate("d=>d.scrollWidth<=d.clientWidth"))
+            if axe:
+                self.assertEqual(
+                    p.evaluate("async()=> (await axe.run()).violations.map(v=>v.id)"),
+                    [],
+                )
+            p.keyboard.press("Escape")
+            expect(guide).to_be_focused()
+            expect(p.locator("#prop-label")).to_have_value("Package mass")
+        self.assertFalse(list(self.project.glob("*.hug.toml")))
+
     def test_keyboard_review_and_restore(self):
         self.start()
         p = self.page
@@ -662,6 +692,10 @@ def convert(png: Annotated[bytes, hug.File(max_bytes=24000, accept="image/png")]
         p.keyboard.press("Tab")
         p.keyboard.press("Enter")
         p.locator("#prop-button").fill("Share a post")
+        palette.focus()
+        p.keyboard.type("x")
+        p.keyboard.press("Control+z")
+        expect(p.locator("#prop-button")).to_have_value("Share a post")
         p.get_by_role("checkbox", name="text").check()
         p.locator("#prop-focus_on_success").select_option("text")
         expect(self.preview.locator(".outline .submit-caption")).to_have_text(

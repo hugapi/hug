@@ -594,6 +594,17 @@ dialog h2 {
   padding: 20px;
   overflow-wrap: anywhere;
 }
+.guide-topic summary {
+  cursor: pointer;
+  color: var(--primary);
+  font-weight: 600;
+  padding: 8px 0;
+  scroll-margin-top: 64px;
+}
+.guide-topic p {
+  margin: 0;
+  line-height: 1.6;
+}
 .project-filter {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

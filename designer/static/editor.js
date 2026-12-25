@@ -1446,6 +1446,42 @@ $("run").onclick = async () => {
   }
 };
 
+$("guide").onclick = () => {
+  const topics = [
+    [
+      "Customize a function",
+      "Select a field in Layers. Change its label or hint, then select the button to change its caption. Review changes shows the .hug.toml settings alongside your Python file. Save changes writes those settings.",
+    ],
+    [
+      "Build a page",
+      "Choose New page, enter a heading and check the module and route. Search for a function, then press Tab and Enter to add it. Before saving the Python diff, check imports, who can open the page, every submitted field and each visible column.",
+    ],
+    [
+      "Connect a form to a table",
+      "Add a form and a table. Select the table and choose the form that should refresh it after success. Select the form to choose which fields clear and where focus returns. Check both behaviors in the running app.",
+    ],
+    [
+      "Reuse text and style",
+      "On a saved page, open Manage page and choose Site appearance for navigation and colors. Editing a shared section changes its definition for every use. Change an argument on one placement to give only that copy different wording.",
+    ],
+    [
+      "Understand a read-only layer",
+      "Open View source details to find the Python. The editor leaves code it cannot safely interpret alone. If a file changes while you work, compare your draft with the latest files before saving.",
+    ],
+    [
+      "Preview or run",
+      "Preview uses sample values and never submits a form. To test real data, review and save first. Run locally starts Python and can change data or contact other services. Only run projects and environments you trust.",
+    ],
+  ];
+  dialog(
+    "Using hug designer",
+    ...topics.map(([title, text]) => {
+      const detail = el("details", "guide-topic");
+      detail.append(el("summary", "", title), el("p", "", text));
+      return detail;
+    }),
+  );
+};
 function keys() {
   dialog(
     "Keyboard shortcuts",
@@ -1474,7 +1510,7 @@ function shortcuts(e) {
   }
   if (key === "z" || key === "y") {
     if (trying && e.target.ownerDocument === frame.contentDocument) return;
-    if (["sample", "filter"].includes(e.target.id)) return;
+    if (["sample", "filter", "palette-filter"].includes(e.target.id)) return;
     e.preventDefault();
     $(key === "y" || e.shiftKey ? "redo" : "undo").click();
   }

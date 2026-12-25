@@ -6,6 +6,10 @@ relationships between a form and its readers. hug designer is an optional
 local editor under development. See [what works](IMPLEMENTATION_STATUS.md)
 and [known limitations](BACKLOG.md) before using it on a project.
 
+For help while editing, open **Using hug designer** under Layers.
+The guide works offline. Open **Keyboard shortcuts** beside it to find
+commands for moving, copying and reviewing changes.
+
 ## Start in an empty folder
 
 With the matching development pair installed, run `hug design`. Choose

@@ -8,6 +8,7 @@ const paths = {
   close: "M6 6l12 12M6 18 18 6",
   search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
   code: "m7 6-6 6 6 6m10-12 6 6-6 6M14 4l-4 16",
+  book: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
   keyboard:
     "M2 5h20v14H2z M6 9h.1m4 0h.1m4 0h.1m4 0h.1M6 12h.1m4 0h.1m4 0h.1m4 0h.1M9 15h6",
   pointer: "m4 3 16 8-7 2-3 7Z",
