@@ -309,7 +309,7 @@ fn control_fields(function: &StmtFunctionDef, hints: &aliases::Aliases<'_>) -> C
     let mut controls = BTreeSet::new();
     let mut filters = Vec::new();
     for field in signature_with_aliases(function, hints).1 {
-        standalone_only |= field.file.is_some();
+        standalone_only |= field.has_file_hint();
         if field.control.is_some() {
             controls.insert(field.name.clone());
         }

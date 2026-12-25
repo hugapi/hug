@@ -218,34 +218,58 @@ fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
     if target.contains(' ') {
         target = format!("\"{target}\"");
     }
-    write!(
-        html,
-        "<h2>Inferred usage</h2><p>Based on source only. Runtime bindings are unverified.</p>\
-         <pre><code>hug run {} --help</code></pre>",
-        escape(&target)
-    )
-    .unwrap();
+    html.push_str(
+        "<h2>Inferred usage</h2><p>Based on source only. Runtime bindings are unverified.</p>",
+    );
+    let file = s.fields.iter().any(|field| field.has_file_hint());
+    if file {
+        if let Some(field) = s.fields.iter().find(|field| field.control.is_none()) {
+            write!(html, "<p>{}</p>", escape(&field.reason)).unwrap();
+        } else {
+            write!(
+                html,
+                "<p>{}</p><p>Preview without importing application code or selecting a file.</p>\
+                 <pre><code>hug ui --preview {target}</code></pre>\
+                 <p>Run the live form only with trusted code.</p>\
+                 <pre><code>hug ui {target}</code></pre>",
+                super::FILE_GUIDANCE,
+                target = escape(&target),
+            )
+            .unwrap();
+            keywords.push_str(" hug ui file picker");
+        }
+    } else {
+        write!(
+            html,
+            "<pre><code>hug run {} --help</code></pre>",
+            escape(&target)
+        )
+        .unwrap();
+    }
     if !s.fields.is_empty() {
-        html.push_str(r#"<div class="parameters" role="region" aria-label="Parameters" tabindex="0"><table><thead><tr><th>Parameter</th><th>Type</th><th>Required or default</th><th>CLI</th></tr></thead><tbody>"#);
+        let heading = if file { "Form control" } else { "CLI" };
+        write!(html, r#"<div class="parameters" role="region" aria-label="Parameters" tabindex="0"><table><thead><tr><th>Parameter</th><th>Type</th><th>Required or default</th><th>{heading}</th></tr></thead><tbody>"#).unwrap();
         for f in &s.fields {
             let default = if f.required {
                 "Required"
             } else {
                 f.default.as_deref().unwrap_or("Unknown or hidden")
             };
-            let cli = if !f.named() {
+            let usage = if file {
+                f.control.unwrap_or("unresolved").to_string()
+            } else if !f.named() {
                 f.name.clone()
             } else {
                 format!("--{}", f.name.replace('_', "-"))
             };
-            write!(keywords, " {cli}").unwrap();
+            write!(keywords, " {usage}").unwrap();
             write!(
                 html,
                 r#"<tr><th scope="row"><code>{}</code></th><td>{}</td><td>{}</td><td><code>{}</code></td></tr>"#,
                 escape(&f.name),
                 escape(f.annotation.as_deref().unwrap_or("Unknown")),
                 escape(default),
-                escape(&cli)
+                escape(&usage)
             ).unwrap();
         }
         html.push_str("</tbody></table></div>");

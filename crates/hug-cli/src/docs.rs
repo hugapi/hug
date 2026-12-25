@@ -13,6 +13,10 @@ use std::{
 
 type Files = BTreeMap<String, Vec<u8>>;
 
+pub(super) const FILE_GUIDANCE: &str = "File selection requires a standalone hug ui form. \
+    Submitting sends the entire file, embedded metadata and filename. The server ignores the filename. \
+    Check the contents in Python even when the picker suggests a file type.";
+
 struct Page {
     source: String,
     output: String,

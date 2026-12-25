@@ -44,7 +44,7 @@ impl Presentation {
 }
 
 fn sample(field: &StaticField) -> Result<(Field, Value), String> {
-    if field.file.is_some() && field.control.is_none() {
+    if field.has_file_hint() && field.control.is_none() {
         return Err(format!("{}: {}", field.name, field.reason));
     }
     let control = field.control.unwrap_or_default();

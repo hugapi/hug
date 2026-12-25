@@ -1,9 +1,9 @@
 # Python dependency advisory review
 
-Checked on **2026-12-25 UTC** for the Hug 3.0.0a1 development wheel and the
-Ubuntu browser job. The [dependency inventory](dependencies.md) describes
-the two observed environments. The core wheel has no mandatory third-party
-Python packages.
+Rechecked on **2026-12-25 UTC** for the Hug 3.0.0a2 development wheel
+and the Ubuntu browser job. The [dependency inventory](dependencies.md)
+identifies the local wheel and its optional extras. The core wheel has
+no mandatory third-party Python packages.
 
 ## Release decisions
 
@@ -14,7 +14,10 @@ covers releases through 13.0.0 and lists no patched version. It concerns
 `ImageMath`. The [example](../examples/image_tool/file.py) imports
 `PIL.Image` for PNG conversion. A source search of the examples, tests
 and framework found no `ImageMath` usage. Pillow is installed for that
-example in CI and stays outside Hug's core and extras. Recheck the advisory
+example in CI and stays outside Hug's core and extras. Both the pasted
+and file-based PNG adapters pass images to the same converter. Neither
+uses `ImageMath`. The [PyPI metadata for 13.0.0](https://pypi.org/pypi/Pillow/13.0.0/json)
+still lists the advisory without a fixed version. Recheck the advisory
 before release, keep the finding open, and move the CI pin to a patched
 release once available. Downgrading would remain in the affected range.
 
@@ -37,6 +40,11 @@ results below. All 17 Chromium checks passed locally on the rebuilt
 development wheel. Repeat with the candidate wheel before release.
 
 ## Exact checks
+
+The 3.0.0a2 review repeated the metadata requests for all 13 releases
+below. The recorded active findings and current versions were unchanged.
+The browser and Chromium test results above describe the earlier browser
+refresh. Repeat those tests for the release candidate.
 
 For each public project and version below, request
 `https://pypi.org/pypi/PROJECT/VERSION/json` and inspect

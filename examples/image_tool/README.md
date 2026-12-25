@@ -26,7 +26,7 @@ The sample is a five-pixel-wide plus sign.
 
 Use `--invert` for a dark background or `--size 16` to fit within 16 by
 16 pixels. Each pixel takes two character columns. Smaller images keep
-their original dimensions. The [display settings](file.hug.toml)
+their original dimensions. The display settings in `file.hug.toml`
 keep the thumbnail aligned on narrow screens. Tab to the result to scroll
 horizontally.
 
@@ -36,7 +36,7 @@ Run `hug ui upload_thumbnail`. Choose a small, non-sensitive PNG, then
 press **Send PNG and convert**. Selecting a file alone does not send it.
 Submission sends the entire file, embedded metadata and filename to the
 local worker. Hug ignores the filename and passes the bytes to the
-[adapter](app.py). The example saves nothing to disk.
+adapter in `app.py`. The example saves nothing to disk.
 
 The picker suggests PNG images. The converter checks the actual data
 and accepts a single still PNG up to 24,000 bytes and one megapixel.
@@ -54,10 +54,10 @@ Run `hug ui thumbnail` and paste the sample string above into **PNG data**.
 Set **Size** to 81 and press **Convert PNG to text**. Follow the error link
 to **Size**, enter 40 and submit again. The plus sign should appear.
 
-The [optional adapter](app.py) translates two expected failures into field
+The optional adapter in `app.py` translates two expected failures into field
 corrections. `InvalidPNG` identifies a problem with the pasted image and
 `InvalidSize` identifies the requested thumbnail size. Both are subclasses
-of `ValueError` in [file.py](file.py), which still works without Hug.
+of `ValueError` in `file.py`, which still works without Hug.
 Unexpected errors stay outside this correction path.
 
 Use a trusted, non-sensitive still PNG up to 24,000 bytes and one megapixel.
