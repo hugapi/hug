@@ -7,6 +7,7 @@ import hashlib
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -63,7 +64,7 @@ def encoded_rustflags(env, extra, configured=None):
     return "\x1f".join([*extra, previous] if previous else extra)
 
 
-def macos_platform(platform: str, extension: Path, executable: Path) -> str:
+def macos_platform(platform: str, first: Path, *others: Path) -> str:
     """Keep the deployment target and require matching Mach-O slices."""
     tag = re.fullmatch(r"(macosx_\d+_\d+)_(arm64|x86_64|universal2)", platform)
     if not tag:
@@ -73,9 +74,9 @@ def macos_platform(platform: str, extension: Path, executable: Path) -> str:
         result = subprocess.check_output(["/usr/bin/lipo", "-archs", path], text=True)
         return set(result.split())
 
-    slices = architectures(extension)
-    if slices != architectures(executable):
-        raise ValueError("The Hug extension and CLI have different architectures.")
+    slices = architectures(first)
+    if any(slices != architectures(path) for path in others):
+        raise ValueError("Native binaries have different architectures.")
     if slices == {"arm64", "x86_64"}:
         arch = "universal2"
     elif slices in ({"arm64"}, {"x86_64"}):
@@ -85,14 +86,21 @@ def macos_platform(platform: str, extension: Path, executable: Path) -> str:
     return f"{tag[1]}_{arch}"
 
 
-def verify_native_tags(archive, info, platform, extension, script):
-    """Check both native files against the wheel's advertised CPU and OS."""
-    actual = platform
+def verify_native_platform(archive, platform, *names):
+    """Check one or more native members against the platform, independent of Python ABI."""
+    if not names:
+        raise ValueError("Expected at least one native binary.")
     if platform.startswith("macosx_"):
         with tempfile.TemporaryDirectory() as tmp:
-            native = Path(archive.extract(extension, tmp))
-            binary = Path(archive.extract(script, tmp))
-            actual = macos_platform(platform, native, binary)
+            paths = []
+            for index, name in enumerate(names):
+                path = Path(tmp) / str(index)
+                with archive.open(name) as source, path.open("wb") as target:
+                    shutil.copyfileobj(source, target)
+                paths.append(path)
+            actual = macos_platform(platform, *paths)
+            if actual != platform:
+                raise ValueError(f"Expected wheel platform {actual}")
     elif re.fullmatch(
         r"(?:linux|manylinux(?:1|2010|2014)|(?:manylinux|musllinux)_\d+_\d+)_(?:x86_64|aarch64)"
         r"|win_(?:amd64|arm64)",
@@ -104,7 +112,7 @@ def verify_native_tags(archive, info, platform, extension, script):
             if windows
             else {62: "x86_64", 183: "aarch64"}
         )
-        for name in (extension, script):
+        for name in names:
             # Read only the header. The installer and smoke tests separately
             # check that these binaries actually load on this system.
             with archive.open(name) as file:
@@ -132,11 +140,15 @@ def verify_native_tags(archive, info, platform, extension, script):
             if arch is None or not platform.endswith("_" + arch):
                 raise ValueError(f"Architecture of {name} does not match {platform}")
     else:
-        raise ValueError("Expected one supported native platform tag for Hug.")
+        raise ValueError("Expected one supported native platform tag.")
 
+
+def verify_native_tags(archive, info, platform, extension, script):
+    """Require both native Hug files and the exact Python ABI and platform tag."""
+    verify_native_platform(archive, platform, extension, script)
     tags = BytesHeaderParser().parsebytes(archive.read(f"{info}/WHEEL"))
-    if actual != platform or tags.get_all("Tag") != [f"cp311-abi3-{actual}"]:
-        raise ValueError(f"Expected wheel filename and WHEEL tag for {actual}")
+    if tags.get_all("Tag") != [f"cp311-abi3-{platform}"]:
+        raise ValueError(f"Expected wheel filename and WHEEL tag for {platform}")
 
 
 def verify_source_paths(data: bytes, checkout: Path):
