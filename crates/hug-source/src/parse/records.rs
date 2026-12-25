@@ -43,7 +43,7 @@ impl Records<'_> {
     }
 }
 
-fn plain(class: &StmtClassDef) -> bool {
+pub(super) fn plain(class: &StmtClassDef) -> bool {
     if class.type_params.is_some() || class.arguments.is_some() {
         return false;
     }

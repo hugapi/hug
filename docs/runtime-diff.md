@@ -188,3 +188,26 @@ application assets. Export both whole apps to check publication.
 The comparison reads no asset directories or file contents. Adding
 `report.png` or changing `site.css` in an existing folder does not change
 the mount. Review the files and verify the served URLs separately.
+
+## Catch a public field before running the board
+
+In the board example, save a snapshot with
+`hug inspect recent_posts --json > before.json`. In a disposable copy,
+rename the field declaration `_email: str` to `email: str`. Save another
+snapshot with `hug inspect recent_posts --json > after.json`. Then run
+`hug diff --strict before.json after.json`. It names the new public
+output field and exits 1. Inspection never opens the database.
+
+The reader declares `hug.Page[Post]`. Its default Python-to-JSON projection
+now includes email in each item. The board table still selects only
+`created` and `text`. Check the actual registration and column choices
+before approving the change. A storage rename also needs its own migration.
+
+Source snapshots include `output_fields` for an earlier plain local
+dataclass returned directly, in `list[Record]` or in `hug.Page[Record]`.
+This initial subset requires direct imports and simple fields without
+defaults typed as str, bool, int, float or datetime. Private field names
+are omitted. A missing list means the shape was not established. Inspect
+trusted registrations separately for narrowed outputs and use response
+tests for dynamic results. An unannotated function can change its output
+without changing its signature.

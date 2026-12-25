@@ -63,7 +63,8 @@ fn python_continue(c: char) -> bool {
     unicode_ident::is_xid_continue(c) && !matches!(c, '\u{200c}' | '\u{200d}')
 }
 
-fn public(name: &str) -> bool {
+/// A public Python identifier, excluding join controls.
+pub fn public_identifier(name: &str) -> bool {
     let mut chars = name.chars();
     chars.next().is_some_and(unicode_ident::is_xid_start) && chars.all(python_continue)
 }
@@ -157,7 +158,7 @@ pub(super) fn candidate(raw: &str, name: &str, fields: &[String]) -> Result<Valu
 fn selected(data: Table, file: &str, name: &str, fields: &[String]) -> Result<Value, String> {
     if data
         .iter()
-        .any(|(target, value)| !public(target) || !value.is_table())
+        .any(|(target, value)| !public_identifier(target) || !value.is_table())
     {
         return Err(format!("{file}: use one table per public function."));
     }
@@ -189,7 +190,7 @@ fn selected(data: Table, file: &str, name: &str, fields: &[String]) -> Result<Va
     let visible: BTreeSet<_> = fields
         .iter()
         .map(String::as_str)
-        .filter(|s| s.split('.').all(public))
+        .filter(|s| s.split('.').all(public_identifier))
         .collect();
     if let Some(overrides) = settings.get("fields") {
         for (key, options) in table(overrides, &format!("{location} fields"), &[])? {

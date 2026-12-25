@@ -49,6 +49,14 @@ pub fn valid_component_key(key: &str) -> bool {
 /// Direct Hug registrations recognized in source inspection snapshots.
 pub const AUTHORED_SURFACES: [&str; 6] = ["cli", "ui", "get", "post", "stream", "page"];
 
+/// Public fields of one declared result record, before adapter selection.
+#[derive(Clone, Debug, Serialize)]
+pub struct OutputField {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+}
+
 /// A source fact, not permission to publish or import a callable.
 #[derive(Clone, Debug, Serialize)]
 pub struct Symbol {
@@ -66,6 +74,8 @@ pub struct Symbol {
     pub evidence: &'static str,
     pub public: bool,
     pub return_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_fields: Option<Vec<OutputField>>,
     pub is_async: bool,
     pub fields: Vec<StaticField>,
     /// Direct source registrations in authored order. Absence is inconclusive.
