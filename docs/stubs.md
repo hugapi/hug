@@ -55,3 +55,7 @@ range `body.start..body.end` in that exact revision to replace the
 placeholder. Convert the offsets if the editor counts UTF-16 units.
 Require an explicit save to a new file and stop if it already exists.
 Later edits belong to the developer.
+
+For a dropdown, pass public text options to `generate_with_choices`.
+The [tool loan example](stub-roundtrip.md) uses Python `Literal` and
+checks a second edit through the form, CLI and JSON API.
