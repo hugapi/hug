@@ -29,7 +29,12 @@ def prepare(wheel, destination):
     guide = (HERE / "quickstart.md").read_bytes()
     # Leave tasks, scores, local paths and future edits with the facilitator.
     with ZipFile(destination, "x") as archive:
-        archive.writestr(ZipInfo("project/"), b"")
+        # unzip honors POSIX modes. ZipInfo's file default leaves a
+        # directory unreadable by name even for its owner.
+        project = ZipInfo("project/")
+        project.create_system = 3
+        project.external_attr = (0o40700 << 16) | 0x10
+        archive.writestr(project, b"")
         archive.writestr(ZipInfo("quickstart.md"), guide)
         archive.writestr(ZipInfo("wheelhouse/" + wheel.name), data)
     return {
