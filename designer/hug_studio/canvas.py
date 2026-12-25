@@ -1,0 +1,369 @@
+"""Inert Qt canvas for the editor's validated source projections."""
+
+from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer, Signal
+from PySide6.QtWidgets import (
+    QApplication,
+    QButtonGroup,
+    QFrame,
+    QHeaderView,
+    QLabel,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QTableWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+
+def _public(name):
+    return all(part.strip() and not part.startswith("_") for part in name.split("."))
+
+
+def _caption(name):
+    return " ".join(part[:1].upper() + part[1:] for part in name.split("_"))
+
+
+def _form(opened, overrides):
+    """Build the same inert description for a draft or a reopened form."""
+    # Source defaults can be computed or redacted. Never evaluate or copy them.
+    samples = {
+        "integer": 10,
+        "number": 10.0,
+        "text": "Example",
+        "textarea": "Example",
+        "email": "sample@example.org",
+        "checkbox": False,
+        "date": "2026-01-15",
+        "time": "10:30",
+        "datetime-local": "2026-01-15T10:30",
+        "strings": ["Example"],
+    }
+    defaults = opened["defaults"]
+    title = defaults["button"]["value"]
+    fields = {field["name"]: field for field in opened["fields"]}
+    inputs = []
+    for name in overrides.get("order", defaults["order"]["value"]):
+        if not _public(name):
+            continue
+        field = fields[name]
+        props = overrides.get("fields", {}).get(name, {})
+        inferred = defaults["fields"][name]
+        kind = field["control"]
+        rows = props.get("rows", opened.get("preview_rows", {}).get(name))
+        control = kind.removeprefix("nullable_")
+        if control == "text" and rows:
+            control = "textarea"
+        elif control == "number" and (field.get("type") or "").startswith("int"):
+            control = "integer"
+        elif control == "repeatable_text":
+            control = "strings"
+        choices = field.get("choices", [])
+        if control == "select" and not choices:
+            choices = ["true", "false"]
+        item = {
+            "name": name,
+            "label": props.get("label", inferred["label"]["value"]),
+            "hint": props.get("hint", inferred["hint"]["value"]) or "",
+            "control": control,
+            "nullable": kind.startswith("nullable_"),
+            "required": field["required"],
+            "choices": choices,
+        }
+        if rows:
+            item["rows"] = rows
+        if choices:
+            item["default"] = choices[0] if field.get("choices") else "false"
+        elif control in samples:
+            item["default"] = samples[control]
+        inputs.append(item)
+    return {
+        "title": overrides.get("title", title),
+        "description": opened.get("description", ""),
+        "button": overrides.get("button", title),
+        "fields": inputs,
+        "result_label": overrides.get("result_label", "Result"),
+        "result_hint": overrides.get("result_hint", ""),
+        "wrap_result": overrides.get("wrap_result", True),
+    }
+
+
+def _placements(opened, projected):
+    """Use only verified helpers at the placements in this page's catalog."""
+    page = projected["page"].get("name")
+    return {
+        "0" + "".join(f".{i}" for i in use["path"]): section
+        for section in projected.get("sections", opened.get("sections", []))
+        for use in section["uses"]
+        if use["page"] == page
+    }
+
+
+def _page(node, labels, key="0", placements=None, arguments=None):
+    kind = node["kind"]
+    props = {k: v["value"] for k, v in node["properties"].items()}
+    target = _caption(node.get("target") or kind)
+    labels[key] = target
+    if kind in ("column", "row"):
+        return {
+            "kind": kind,
+            "children": [
+                _page(child, labels, f"{key}.{i}", placements, arguments)
+                for i, child in enumerate(node["children"])
+            ],
+        }
+    if kind in ("form", "table"):
+        names = [name for name in node["fields"] if _public(name)]
+        if kind == "table":
+            return {
+                "kind": kind,
+                "text": target,
+                "columns": [_caption(k) for k in names],
+            }
+        # Composed forms expose public input names only. Don't infer live types.
+        form = {
+            "title": target,
+            "description": "",
+            "button": props.get("button", target),
+            "fields": [
+                {
+                    "name": name,
+                    "label": _caption(name),
+                    "control": "text",
+                    "required": False,
+                }
+                for name in names
+            ],
+        }
+        labels[key] = form["button"]
+        return {"kind": kind, "form": form}
+    if kind in ("section", "form_section", "table_section"):
+        name = props["section"]
+        helper = (placements or {}).get(key)
+        if helper and helper["name"] == name:
+            # Descendants belong to the helper, not the caller's layer tree.
+            labels[key] = name
+            return _page(helper["root"], {}, arguments=props)
+    if kind in ("heading", "text"):
+        text = props.get("text", "")
+        if "parameter" in props:
+            text = (arguments or {}).get("arg." + props["parameter"], "")
+    elif kind == "link":
+        text = props["label"]
+    elif kind == "image":
+        text = props.get("alt") or "Decorative image"
+    else:
+        kind = "opaque"
+        text = props.get("section", "Read-only section")
+    labels[key] = text or target
+    item = {"kind": kind, "text": text}
+    if kind == "heading":
+        item["level"] = int(props.get("level", 1))
+    return item
+
+
+def _table(widget, name):
+    header = widget.horizontalHeader()
+    header.setSectionResizeMode(QHeaderView.Stretch)
+    width = max((header.sectionSizeHint(i) for i in range(header.count())), default=0)
+    widget.setMinimumWidth(max(94, width + 20) * header.count() + 16)
+    widget.setFixedHeight(130)
+    widget.setAccessibleName(name)
+    empty = QLabel("No live rows")
+    empty.setAlignment(Qt.AlignCenter)
+    QVBoxLayout(widget.viewport()).addWidget(empty)
+
+
+_STYLE = """
+QScrollArea#canvas { background: #f2f7fc; border: 0; }
+QFrame#sheet { background: #fff; border: 1px solid #c6d8e9; border-radius: 10px; }
+QFrame#sheet QLabel, QFrame#sheet QCheckBox { color: #17324b; }
+QFrame#sheet QLabel { padding: 1px 2px; }
+QFrame#sheet QLineEdit, QFrame#sheet QComboBox, QFrame#sheet QPlainTextEdit,
+QFrame#sheet QTableWidget { background: #f8fbfe; color: #2e506e;
+    border: 1px solid #94aec5; border-radius: 5px; padding: 6px; }
+QFrame#sheet QHeaderView::section { background: #e6f1fc; color: #19456c;
+    border: 0; border-right: 1px solid #fff; padding: 7px; font-weight: 600; }
+QFrame#sheet QPushButton:disabled { background: #e6f1fc; color: #19456c;
+    border: 1px solid #89a9c7; border-radius: 5px; padding: 7px; }
+QFrame#sheet QPushButton#submit { background: #245c90; color: white;
+    border-color: #245c90; font-weight: 600; padding: 9px; }
+QFrame#sheet QLabel#previewNote { color: #245c90; font-weight: 600;
+    padding-bottom: 10px; border-bottom: 1px solid #dbe6f1; }
+QPushButton#canvasLayer { background: transparent; border: 2px solid transparent;
+    min-height: 0; min-width: 0; padding: 0; margin: 0; border-radius: 5px; }
+QPushButton#canvasLayer:hover { border-color: #8cb7dc; }
+QPushButton#canvasLayer:checked { border-color: #2676bf; }
+QPushButton#canvasLayer:focus { border-color: #17324b; border-style: dashed; }
+"""
+
+
+class Canvas(QScrollArea):
+    """Present real disabled widgets. Only the selection handles accept input."""
+
+    selected = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("canvas")
+        self.setAccessibleName("Design canvas")
+        self.setWidgetResizable(True)
+        self.setAlignment(Qt.AlignTop | Qt.AlignHCenter)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setStyleSheet(_STYLE)
+        self._handles = {}
+        self._place = QTimer(self, singleShot=True)
+        self._place.timeout.connect(self._position)
+
+    def show_model(
+        self, opened: dict, overrides: dict, projected: dict, selection: str
+    ):
+        from hug._desktop import form_widget, page_widget
+
+        labels = {}
+        if opened.get("source_only") or opened.get("repair"):
+            view = QLabel()
+            view.setTextFormat(Qt.PlainText)
+            view.setWordWrap(True)
+            view.setText(opened.get("source_only") or "Repair this form to preview it.")
+        elif "page" in projected:
+            view = page_widget(
+                _page(
+                    projected["page"]["root"],
+                    labels,
+                    placements=_placements(opened, projected),
+                )
+            )
+        else:
+            form = _form(opened, overrides)
+            labels = {
+                "@form": form["title"] + " · Form",
+                **{field["name"]: field["label"] for field in form["fields"]},
+                "@button": form["button"] + " · Submit button",
+                "@result": form["result_label"] + " · Result",
+            }
+            view = form_widget(form)
+
+        had_focus = self.isAncestorOf(QApplication.focusWidget())
+        sheet = QFrame(objectName="sheet")
+        layout = QVBoxLayout(sheet)
+        layout.setContentsMargins(22, 16, 22, 22)
+        layout.setSpacing(18)
+        notice = (
+            "Actions disabled   ·   No live data"
+            if "page" in projected
+            else "Sample data only"
+        )
+        note = QLabel("Design preview   ·   " + notice, objectName="previewNote")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        layout.addWidget(view)
+        layout.addStretch()
+        self._handles = {}
+        self._group = QButtonGroup(sheet)
+        targets = [view, *view.findChildren(QWidget)]
+        for widget in targets:
+            if isinstance(widget, QTableWidget):
+                _table(widget, labels.get(widget.property("hugKey"), "Table"))
+            elif (
+                isinstance(widget, QPlainTextEdit)
+                and widget.isReadOnly()
+                and widget.objectName() == "result"
+            ):
+                widget.setPlainText(
+                    "No results loaded" if "page" in projected else "Example result"
+                )
+            elif isinstance(widget, QLabel) and widget.objectName() == "status":
+                widget.hide()
+            key = widget.property("hugKey")
+            if key not in labels:
+                continue
+            handle = QPushButton(sheet, objectName="canvasLayer")
+            handle.setProperty("canvasKey", key)
+            handle.setAccessibleName(labels[key])
+            handle.setAccessibleDescription("Use arrow keys to select a layer.")
+            handle.setCheckable(True)
+            handle.setAutoDefault(False)
+            handle.setCursor(Qt.PointingHandCursor)
+            handle.setFocusPolicy(Qt.ClickFocus)
+            handle.installEventFilter(self)
+            self._group.addButton(handle)
+            self._handles[key] = (widget, handle)
+            widget.installEventFilter(self)
+        self._group.buttonClicked.connect(self._choose)
+        sheet.setMaximumWidth(max(900, layout.minimumSize().width()))
+        self.setWidget(sheet)
+        self._position()
+        self.select(selection)
+        if had_focus and self._group.checkedButton():
+            self._group.checkedButton().setFocus()
+
+    def _position(self):
+        for widget, handle in self._handles.values():
+            pos = widget.mapTo(self.widget(), QPoint())
+            handle.setGeometry(QRect(pos, widget.size()).adjusted(-4, -4, 4, 4))
+        if handle := self._group.checkedButton():
+            self._reveal(handle)
+
+    def select(self, key: str):
+        """Mirror external selection without emitting or stealing inspector focus."""
+        if not self._handles:
+            return
+        if key not in self._handles:
+            key = next(iter(self._handles))
+        previous = self._group.checkedButton()
+        if previous:
+            previous.setFocusPolicy(Qt.ClickFocus)
+        _, handle = self._handles[key]
+        handle.setChecked(True)
+        handle.setFocusPolicy(Qt.StrongFocus)
+        if previous and previous.hasFocus():
+            handle.setFocus()
+        self._reveal(handle)
+
+    def _reveal(self, handle):
+        if handle.property("canvasKey") in ("0", "@form"):
+            self.verticalScrollBar().setValue(0)
+            self.horizontalScrollBar().setValue(0)
+        elif (
+            handle.height() > self.viewport().height()
+            or handle.width() > self.viewport().width()
+        ):
+            self.ensureVisible(handle.x(), handle.y(), 8, 12)
+        else:
+            self.ensureWidgetVisible(handle, 8, 12)
+
+    def _choose(self, handle):
+        key = handle.property("canvasKey")
+        self.select(key)
+        handle.setFocus()
+        self.selected.emit(key)
+
+    def eventFilter(self, watched, event):
+        if event.type() in (QEvent.Move, QEvent.Resize):
+            if watched.property("hugKey"):
+                self._place.start(0)
+        elif event.type() == QEvent.KeyPress and not event.modifiers():
+            key = watched.property("canvasKey")
+            if key:
+                keys = list(self._handles)
+                index = keys.index(key)
+                up = keys[max(0, index - 1)]
+                down = keys[min(len(keys) - 1, index + 1)]
+                page = keys[0] == "0"
+                destination = {
+                    Qt.Key_Up: up,
+                    Qt.Key_Down: down,
+                    Qt.Key_Left: key.rpartition(".")[0] or key if page else up,
+                    Qt.Key_Right: (key + ".0" if key + ".0" in keys else key)
+                    if page
+                    else down,
+                    Qt.Key_Home: keys[0],
+                    Qt.Key_End: keys[-1],
+                    Qt.Key_Return: key,
+                    Qt.Key_Enter: key,
+                }.get(event.key())
+                if destination is not None and destination in self._handles:
+                    self._choose(self._handles[destination][1])
+                    return True
+        return super().eventFilter(watched, event)

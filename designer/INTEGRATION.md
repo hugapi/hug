@@ -1,6 +1,15 @@
 # hug studio and hug
 
-[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/74fd4541ac1914c38a2d1edd415e8ce2ed7aad39/all) · [Evidence](IMPLEMENTATION_STATUS.md)
+[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/f488691924e21f4afa7265550ded2b1d96ee46e2/all) · [Evidence](IMPLEMENTATION_STATUS.md)
+
+## Native and web interfaces
+
+Protocol 24 pairs the CLI at `4fcfcd49` with the editor's isolated Python
+entry point. hug owns application widgets and the CLI flags. hug studio
+uses those inert widgets in a Qt window, with a private pipe to the same
+Rust project and transaction code used by the web editor. The pipe never
+listens on a network port. [Desktop checks and limits](docs/native.md)
+track the HOPE 326 requirements independently of browser evidence.
 
 ## Agreed on 25 December 2026
 

@@ -15,6 +15,14 @@ automation run is evidence for its specific inputs and environment.
 | M6 | [Benchmark protocols](BENCHMARKS.md), [trial kit](research/trials/README.md) | [Browser and startup checks](BENCHMARKS.md), [one sustained session and memory samples](benchmarks/session.md) and [scripted maintenance](research/layout-edits.md) | Owner walkthrough, repeated [two-hour sessions](benchmarks/retention.md), uncertainty and matched comparisons |
 | M7 | [Artifact checker](tools/check_install.py), [draft checks](../.github/workflows/hug-studio.yml) | Local packaging and failure exercises | Compatible candidate, full platform matrix, audit, real upgrades and release decision |
 
+## Desktop and browser
+
+The [native editor](docs/native.md) uses Qt Widgets and the shared Rust
+project. Installed Linux checks cover draft history, label and heading edits,
+new public pages, reversal, external edits and a round trip through the web
+editor API. Native workflow coverage, platform evidence, accessibility
+and timing remain open across the release gates.
+
 ## Creating applications
 
 | Scope | Implementation and evidence | Remaining work |

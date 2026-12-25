@@ -28,6 +28,10 @@ FILES = {
     "designer/pyproject.toml",
     "designer/hug_studio/__init__.py",
     "designer/hug_studio/__main__.py",
+    "designer/hug_studio/desktop.py",
+    "designer/hug_studio/session.py",
+    "designer/hug_studio/canvas.py",
+    "designer/hug_studio/new_page.py",
     *(f"crates/{crate}/Cargo.toml" for crate in CRATES),
 }
 TREES = {
@@ -92,6 +96,10 @@ def inputs(commit):
         "pyproject.toml",
         "hug_studio/__init__.py",
         "hug_studio/__main__.py",
+        "hug_studio/desktop.py",
+        "hug_studio/session.py",
+        "hug_studio/canvas.py",
+        "hug_studio/new_page.py",
     ):
         paths[name] = paths.pop("designer/" + name)
     config = paths["pyproject.toml"]
@@ -196,13 +204,15 @@ def inspect_archive(archive, files, *, raw=False):
         or info.get_all("Summary") != [project["description"]]
         or info["Version"] != project["version"]
         or info["Requires-Python"] != project["requires-python"]
-        or info.get_all("Requires-Dist") != project["dependencies"]
+        or info.get_all("Provides-Extra") != ["native"]
+        or info.get_all("Requires-Dist")
+        != project["dependencies"] + ['PySide6-Essentials<7,>=6.8; extra == "native"']
         or info["License-Expression"] != project["license"]
         or info.get_all("License-File") != project["license-files"]
         or members[egg + "PKG-INFO"] != members["PKG-INFO"]
         or members[egg + "top_level.txt"].strip() != b"hug_studio"
         or members[egg + "requires.txt"].decode().splitlines()
-        != project["dependencies"]
+        != project["dependencies"] + ["", "[native]", "PySide6-Essentials<7,>=6.8"]
         or members[egg + "dependency_links.txt"].strip()
         or members["setup.cfg"].split()
         != b"[egg_info] tag_build = tag_date = 0".split()

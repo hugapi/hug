@@ -1,0 +1,54 @@
+# Try the native editor
+
+Use a fresh virtual environment. Put matching protocol 24 hug and hug studio
+wheels, PySide6-Essentials (6.8 to below 7) and matching shiboken6 wheels
+for your Python and platform in a trusted wheelhouse. With that folder
+available as designer/wheelhouse, install from the checkout root.
+
+```sh
+python -m pip install --no-index --find-links designer/wheelhouse --pre "hug-studio[native]"
+cd examples/shipping
+hug design --native file.py:calculate_shipping
+```
+
+Work in a copy if you intend to save changes. Select Weight, change Label,
+then choose Review changes. The preview is inert. Review the exact TOML
+diff and save. Open the same file with `hug design --web file.py:calculate_shipping`.
+The new label should appear there too. To run a **trusted** example,
+use `hug ui --native calculate_shipping` or `hug ui --web calculate_shipping`.
+Running loads Python and can perform effects.
+
+In an empty directory use `hug design --native` and choose New page.
+Enter the heading and route, then Preview page. Inspect the proposed
+Python and access notes before approving the write. This creates a public
+page. Only connect functions safe for everyone who can reach that route.
+Use File → Undo page creation to review removal during this session.
+Any changes to the saved file can prevent removal.
+
+## How it works
+
+Qt Widgets provides the menus, shortcuts, tree, preview, property controls
+and dialogs. A single worker exchanges UTF-8 JSON lines with the installed
+Rust editor over private pipes. The desktop consumes static descriptions,
+never HTML or JavaScript. Both editors check the source revision and
+reviewed digest at save. Neither loads the project for discovery or preview.
+A clean editor reloads an external change. If you have a draft, compare it
+before choosing Reload, which discards unsaved changes.
+
+## Evidence and limits
+
+Linux x86-64, CPython 3.15.2, Qt and PySide6 6.11.2, hug at 4fcfcd49.
+The [installed desktop tests](../tests/qt_desktop.py) run offscreen.
+They exercise a canceled diff, label undo and redo, explicit save,
+a board heading, external conflicts, a new page and reviewed removal
+and restoration. A web editor API test reads the saved native label,
+writes another label and observes native reload. The [canvas checks](../tests/qt_canvas.py)
+include long forms, wide tables, inert file inputs and opaque controls.
+The [page dialog checks](../tests/qt_create.py) include a linked reader
+and refusal of an account-bound writer.
+
+These checks do not establish full parity or human usability. For now
+use the web editor for advanced page management, recovery, protected
+creation, typed function generation, editor handoff and managed runs.
+Native support for these workflows, further accessibility testing,
+performance measurements and platform verification remain release work.

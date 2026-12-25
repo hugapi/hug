@@ -93,6 +93,8 @@ class Installer(unittest.TestCase):
             f"Version: {version}",
             f"Requires-Python: {project['requires-python']}",
             *(f"Requires-Dist: {dep}" for dep in project["dependencies"]),
+            "Provides-Extra: native",
+            'Requires-Dist: PySide6-Essentials<7,>=6.8; extra == "native"',
         ]
         # PE32+ fixture header only. This test never installs or runs it.
         pe = bytearray(154)
@@ -111,7 +113,15 @@ class Installer(unittest.TestCase):
                     DESIGNER / "THIRD_PARTY_NOTICES.txt"
                 ).read_bytes(),
             }
-            for name in ("hug_studio/__init__.py", "hug_studio/__main__.py"):
+            for module in (
+                "__init__",
+                "__main__",
+                "desktop",
+                "canvas",
+                "new_page",
+                "session",
+            ):
+                name = f"hug_studio/{module}.py"
                 members[name] = (DESIGNER / name).read_bytes()
             record = f"{info}/RECORD"
             rows = [f"{record},,\n"]

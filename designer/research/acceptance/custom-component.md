@@ -29,7 +29,7 @@ def collection(*, desk: str, hours: str):
 
 In `welcome`, add this last child after `visitor_note(...)`.
 
-```python
+```text
         collection(desk="Workshop pickup", hours="Saturday from noon"),
 ```
 

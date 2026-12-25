@@ -15,6 +15,9 @@ license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.txt"]
 dependencies = ["hug==3.0.0a2"]
 
+[project.optional-dependencies]
+native = ["PySide6-Essentials>=6.8,<7"]
+
 [tool.setuptools]
 packages = ["hug_studio"]
 

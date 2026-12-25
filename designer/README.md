@@ -17,7 +17,11 @@ Run `hug design` from the project directory. Already have a development
 build? Follow the [replacement instructions](tools/README.md#moving-from-the-earlier-editor-name).
 Some older wheels have the same version number and lack the studio extra.
 
-For help while editing, open **Using hug studio** under Layers.
+Use `hug design --web` for the browser or [try the native editor](docs/native.md)
+with `hug design --native` and the optional Qt packages. The browser
+remains the default during development.
+
+For help while editing in the browser, open **Using hug studio** under Layers.
 The guide works offline. Open **Keyboard shortcuts** beside it to find
 commands for moving, copying and reviewing changes.
 

@@ -72,6 +72,17 @@ jobs:
         run: python -IB -m unittest discover -s designer/tests -p test_trials.py -v
       - name: Build both wheels, verify separate offline installs, reinstall and remove the editor
         run: python -IB designer/tools/check_install.py --build designer/wheelhouse
+      - name: Exercise the installed native editor with Qt Widgets
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -m pip install --no-index --only-binary=:all: --find-links designer/wheelhouse --pre hug-studio
+          python -m pip install --only-binary=:all: "PySide6-Essentials>=6.8,<7"
+          python -IB -c "from PySide6 import QtTest, QtWidgets"
+          python -IB designer/tests/test_studio_session.py -v
+          python -IB designer/tests/qt_canvas.py -v
+          python -IB designer/tests/qt_desktop.py -v
+          python -IB designer/tests/qt_create.py -v
       - name: Check the installed editor in Chromium
         if: runner.os == 'Linux'
         env:

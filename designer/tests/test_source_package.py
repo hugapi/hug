@@ -61,7 +61,17 @@ class SourcePackage(unittest.TestCase):
         )
         self.assertEqual(
             {name for name in members if name.startswith("hug_studio/")},
-            {"hug_studio/__main__.py", "hug_studio/__init__.py"},
+            {
+                f"hug_studio/{name}.py"
+                for name in (
+                    "__main__",
+                    "__init__",
+                    "desktop",
+                    "canvas",
+                    "new_page",
+                    "session",
+                )
+            },
         )
         self.assertFalse(any(name.startswith("python/") for name in members))
 

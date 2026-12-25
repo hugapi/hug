@@ -1,4 +1,4 @@
-//! Local editor. The web client can select a discovered target by ID only.
+//! Local editor. Both transports select discovered targets by ID.
 #![forbid(unsafe_code)]
 
 mod browser;
@@ -7,6 +7,7 @@ mod history;
 mod jump;
 mod layout;
 mod pages;
+mod pipe;
 mod repair;
 mod run;
 mod storage;
@@ -41,6 +42,7 @@ struct Session {
 }
 
 const BODY_LIMIT: usize = 256 * 1024;
+const INVALID_REQUEST: &str = "Use a valid hug studio request.";
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 async fn guard(State(session): State<Arc<Session>>, req: Request, next: Next) -> Response {
@@ -81,7 +83,7 @@ async fn api(State(session): State<Arc<Session>>, body: axum::body::Bytes) -> Re
     let Ok(action) = serde_json::from_slice::<Action>(&body) else {
         return (
             StatusCode::BAD_REQUEST,
-            Json(json!({"error":"Use a valid hug studio request."})),
+            Json(json!({"error":INVALID_REQUEST})),
         )
             .into_response();
     };
@@ -194,6 +196,10 @@ async fn run() -> Result<(), String> {
     if flag != "--hug-protocol" || tag != hug_core::PROTOCOL_TAG {
         return Err("Incompatible or missing hug protocol. Reinstall hug and hug-studio together from matching builds, then use hug design.".into());
     }
+    let (native, args) = match args {
+        [first, rest @ ..] if first == "--studio-pipe" => (true, rest),
+        _ => (false, args),
+    };
     // Only a separate reviewed Run action can start the installed sibling CLI.
     let project = match args {
         [a, directory, h, hug]
@@ -215,6 +221,10 @@ async fn run() -> Result<(), String> {
         _ => return Err("Use hug design [FUNCTION | .] [--no-open].".into()),
     };
     let hug = Path::new(args.last().ok_or("Missing hug CLI.")?);
+    let runner = std::sync::Mutex::new(run::Runner::new(hug));
+    if native {
+        return pipe::serve(&project, &runner).map_err(|e| e.to_string());
+    }
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .await
         .map_err(|e| e.to_string())?;
@@ -230,7 +240,7 @@ async fn run() -> Result<(), String> {
         host,
         token,
         project,
-        runner: std::sync::Mutex::new(run::Runner::new(hug)),
+        runner,
         slots: Arc::new(Semaphore::new(4)),
     }));
     println!("{url}");

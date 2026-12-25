@@ -84,6 +84,10 @@ def verify_editor(wheel):
     sources = {
         "hug_studio/__init__.py": DESIGNER / "hug_studio/__init__.py",
         "hug_studio/__main__.py": DESIGNER / "hug_studio/__main__.py",
+        **{
+            f"hug_studio/{part}.py": DESIGNER / f"hug_studio/{part}.py"
+            for part in ("desktop", "canvas", "new_page", "session")
+        },
         f"{info}/licenses/LICENSE": DESIGNER / "LICENSE",
         f"{info}/licenses/THIRD_PARTY_NOTICES.txt": DESIGNER
         / "THIRD_PARTY_NOTICES.txt",
@@ -105,7 +109,10 @@ def verify_editor(wheel):
             or tag.interpreter != "py3"
             or tag.abi != "none"
             or tag not in sys_tags()
-            or metadata.get_all("Requires-Dist") != project["dependencies"]
+            or metadata.get_all("Provides-Extra") != ["native"]
+            or metadata.get_all("Requires-Dist")
+            != project["dependencies"]
+            + ['PySide6-Essentials<7,>=6.8; extra == "native"']
             or details.get_all("Tag") != [str(tag)]
             or details["Root-Is-Purelib"] != "false"
             or tag.platform == "any"
@@ -204,6 +211,22 @@ def install_pair(hug, editor, previous, interpreter):
         source = (ROOT / "examples/shipping/file.py").read_bytes()
         (project / "file.py").write_bytes(source)
         settings = project / "file.hug.toml"
+        native = subprocess.run(
+            [cli, "design", "--native", NAME],
+            check=False,
+            cwd=project,
+            env=dict(env, HUG_PYTHON=str(both), QT_QPA_PLATFORM="offscreen"),
+            capture_output=True,
+            timeout=15,
+        )
+        if (
+            not native.returncode
+            or b"hug-studio[native]" not in native.stderr
+            or native.stdout
+        ):
+            raise RuntimeError(
+                "Native launch without Qt must give install help and stop."
+            )
         command = [cli, "design", NAME, "--no-open"]
         with server(project, *command, python=both) as url:
             state = api(url, "open", target=0)

@@ -14,6 +14,18 @@ def main():
     )
     if not binary.is_file():
         sys.exit("hug studio is missing. Reinstall hug-studio in this environment.")
+    if sys.argv[-1] == "--native":
+        try:
+            from hug._desktop import form_widget, page_widget
+
+            from .desktop import run
+        except (ImportError, OSError):
+            sys.exit(
+                'Native hug studio needs matching desktop packages. Install "hug-studio[native]" with the matching hug wheel, or select hug design --web.'
+            )
+        if not callable(form_widget) or not callable(page_widget):
+            sys.exit("Reinstall matching hug and hug-studio desktop builds.")
+        sys.exit(run(binary, sys.argv[1:-1]))
     command = [str(binary), *sys.argv[1:]]
     if os.name == "nt":
         # The Windows CRT execv can split a project path at spaces. Let
