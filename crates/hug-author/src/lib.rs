@@ -66,7 +66,7 @@ pub use change_route::change_route;
 pub use target::actor_candidate;
 
 mod connect;
-pub use connect::connect;
+pub use connect::{connect, connect_with_actor};
 
 mod manage;
 pub use manage::{duplicate_page, page_references, remove_page, rename_page, PageReference};

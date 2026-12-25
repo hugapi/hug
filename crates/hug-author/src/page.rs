@@ -227,43 +227,27 @@ fn create(
     if newline == "\r\n" {
         page = page.replace('\n', newline);
     }
-    // Check the control tree separately. Guarded factories are intentionally
-    // opaque to source editing, even when generated in this call.
-    let registration = |provider: Option<&Target>| {
-        let (guard, params) = match provider {
-            Some(p) => (
-                format!(r#", provide={{"_actor": {}}}"#, p.name),
-                "*, _actor",
-            ),
-            None => (String::new(), ""),
-        };
-        format!("{text}{newline}{newline}@hug.page({}{guard}){newline}def {name}({params}):{newline}{page}", quoted(route))
+    let (guard, params) = match actor {
+        Some(p) => (
+            format!(r#", provide={{"_actor": {}}}"#, p.name),
+            "*, _actor",
+        ),
+        None => (String::new(), ""),
     };
-    let layout = registration(None);
+    let text = format!(
+        "{text}{newline}{newline}@hug.page({}{guard}){newline}def {name}({params}):{newline}{page}",
+        quoted(route)
+    );
     fn known(node: &LayoutNode) -> bool {
         node.kind != "opaque" && node.children.iter().all(known)
     }
-    let mut pages = hug_source::pages_in_workspace(Path::new(path), &layout, files)?;
+    let pages = project(files, path, &text, name, actor)?;
     if !pages
         .iter()
         .any(|p| p.name == name && p.route.as_deref() == Some(route) && known(&p.root))
     {
         return Err("Cannot verify the new layout against its sources. Review public targets, field names and bindings.".into());
     }
-    let text = if let Some(provider) = actor {
-        let text = registration(actor);
-        pages = hug_source::pages_in_workspace(Path::new(path), &text, files)?;
-        if !hug_source::stable_binding(&text, &provider.name)
-            || !pages
-                .iter()
-                .any(|p| p.name == name && p.route_span.is_some())
-        {
-            return Err("Cannot verify the selected request provider in this application.".into());
-        }
-        text
-    } else {
-        layout
-    };
     let mut updated = routes::inspect(path, &text)?;
     let added = updated.pop().ok_or("Missing new registration.")?;
     if (actor.is_some() && added.provider_declared != Some(true))
@@ -282,6 +266,40 @@ fn create(
         pages,
         review: draft.review,
     })
+}
+
+/// Only project the selected guarded page after confirming its exact provider.
+/// Other guarded pages stay opaque, even within the same module.
+pub(super) fn guarded(
+    files: &Workspace,
+    path: &str,
+    text: &str,
+    name: &str,
+    actor: &Target,
+) -> Result<PageLayout, String> {
+    hug_source::pages_with_actor_in_workspace(Path::new(path), text, files)?
+        .into_iter()
+        .find(|p| p.layout.name == name && p.actor.name == actor.name && p.actor.path == actor.path)
+        .map(|p| p.layout)
+        .ok_or_else(|| "Cannot verify the selected request provider in this application.".into())
+}
+
+pub(super) fn project(
+    files: &Workspace,
+    path: &str,
+    text: &str,
+    name: &str,
+    actor: Option<&Target>,
+) -> Result<Vec<PageLayout>, String> {
+    let mut pages = hug_source::pages_in_workspace(Path::new(path), text, files)?;
+    if let Some(provider) = actor {
+        let selected = pages
+            .iter_mut()
+            .find(|p| p.name == name)
+            .ok_or("Missing guarded page.")?;
+        *selected = guarded(files, path, text, name, provider)?;
+    }
+    Ok(pages)
 }
 
 fn names(values: &[String]) -> String {
