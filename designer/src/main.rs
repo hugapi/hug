@@ -266,9 +266,19 @@ async fn run() -> Result<(), String> {
 #[test]
 fn installed_adapter_names_the_compiled_protocol() {
     let tag = format!("PROTOCOL_TAG = {:?}", hug_core::PROTOCOL_TAG);
-    assert!(include_str!("../hug_studio/__init__.py")
-        .lines()
-        .any(|line| line == tag));
+    // Source distributions stage the Python package at the archive root.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let package = if root.join("pyproject.toml").is_file() {
+        root
+    } else {
+        root.parent().unwrap()
+    };
+    assert!(
+        std::fs::read_to_string(package.join("hug_studio/__init__.py"))
+            .unwrap()
+            .lines()
+            .any(|line| line == tag)
+    );
 }
 
 async fn shutdown() {

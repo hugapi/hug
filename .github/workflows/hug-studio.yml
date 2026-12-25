@@ -77,6 +77,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y libegl1 libgl1 libxkbcommon0 libdbus-1-3
+      - name: Create a private environment with sibling Python and hug executables
+        shell: python
+        run: |
+          import os
+          import venv
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"]) / "studio-runtime"
+          venv.create(root, with_pip=True)
+          with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as paths:
+              print(root / ("Scripts" if os.name == "nt" else "bin"), file=paths)
       - name: Exercise the installed native editor with Qt Widgets
         env:
           QT_QPA_PLATFORM: offscreen
