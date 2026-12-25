@@ -131,6 +131,7 @@ export function inspectPage({
     );
     if (definition) {
       info.append(row("Definition", model.settings + ":" + definition.line));
+      if (definition.help) info.append(el("p", "note", definition.help));
       if (definition.parameters.length) {
         const local = block();
         local.append(el("h3", "", "This use"));

@@ -340,7 +340,8 @@ export function insertComponent({
             "This adds a call to the same Python function. Review its content on every page that uses it.",
           ),
         );
-        const inputs = chosen.parameters.map(({ name, heading }) => {
+        if (chosen.help) detail.append(el("p", "note", chosen.help));
+        const inputs = chosen.parameters.map(({ name, heading, help }) => {
           const label = el(
             "label",
             "prop-heading",
@@ -353,6 +354,12 @@ export function insertComponent({
           input.oninput = validate;
           label.append(input);
           detail.append(label);
+          if (help) {
+            const note = el("p", "note", help);
+            note.id = "parameter-help-" + name;
+            input.setAttribute("aria-describedby", note.id);
+            detail.append(note);
+          }
           return [name, input];
         });
         function validate() {

@@ -21,9 +21,10 @@ export function editSection({
     node.children.forEach((child, i) => collect(child, [...path, i]));
   }
   if (placement) {
-    for (const { name, heading } of section.parameters)
+    for (const { name, heading, help } of section.parameters)
       entries.push({
         name,
+        help,
         kind: heading ? "heading" : "text",
         text: placement.node.properties["arg." + name].value,
       });
@@ -31,6 +32,8 @@ export function editSection({
   const panel = el("div", "manage");
   const choice = el("select");
   const field = el("textarea");
+  const help = el("p", "note");
+  help.id = "section-input-help";
   field.rows = 5;
   field.autocomplete = "off";
   const property = el(
@@ -57,24 +60,44 @@ export function editSection({
         String(i),
       ),
     );
+  const makeLocal = el("input");
+  makeLocal.type = "checkbox";
+  const toggle = el("label", "prop-heading local-choice");
+  toggle.append(makeLocal, " Give each use its own text");
+  const newName = el("input");
+  newName.autocomplete = "off";
+  const naming = el("label", "prop-heading local-name", "New Python parameter");
+  naming.append(newName);
+  const consequence = el(
+    "p",
+    "note",
+    "This adds a required keyword-only input. Known calls keep their text. Check external callers.",
+  );
   const review = button(
     placement ? "Review this use" : "Review shared change",
     () => {
       const entry = entries[choice.selectedIndex];
       reviewOperation(
-        placement
+        makeLocal.checked
           ? {
-              kind: "set_section_argument",
-              path: placement.path,
-              parameter: entry.name,
-              value: field.value,
-            }
-          : {
-              kind: "set_section_text",
+              kind: "parameterize_section",
               section: section.name,
               path: entry.path,
-              value: field.value,
-            },
+              parameter: newName.value.trim(),
+            }
+          : placement
+            ? {
+                kind: "set_section_argument",
+                path: placement.path,
+                parameter: entry.name,
+                value: field.value,
+              }
+            : {
+                kind: "set_section_text",
+                section: section.name,
+                path: entry.path,
+                value: field.value,
+              },
         undefined,
         show,
         placement ? "Back to this use" : "Back to shared text",
@@ -85,11 +108,18 @@ export function editSection({
   );
   field.oninput = () => {
     const entry = entries[choice.selectedIndex];
-    review.disabled =
-      entry.text === field.value ||
-      (entry.kind === "heading" && !field.value.trim());
-    choice.disabled = field.value !== entry.text;
-    reset.disabled = !choice.disabled;
+    const dirty = field.value !== entry.text;
+    const local = makeLocal.checked;
+    makeLocal.disabled = dirty;
+    reset.hidden = local;
+    field.readOnly = local;
+    field.rows = local ? 2 : 5;
+    naming.hidden = consequence.hidden = !local;
+    review.disabled = local
+      ? !newName.value.trim()
+      : !dirty || (entry.kind === "heading" && !field.value.trim());
+    choice.disabled = dirty || local;
+    reset.disabled = !dirty;
   };
   const reset = button(
     "Reset wording",
@@ -98,7 +128,12 @@ export function editSection({
     "reset",
   );
   choice.onchange = () => {
-    field.value = entries[choice.selectedIndex].text;
+    const entry = entries[choice.selectedIndex];
+    field.value = entry.text;
+    help.textContent = entry.help ?? "";
+    help.hidden = !entry.help;
+    if (entry.help) field.setAttribute("aria-describedby", help.id);
+    else field.removeAttribute("aria-describedby");
     field.oninput();
   };
   panel.append(
@@ -128,12 +163,28 @@ export function editSection({
     choice,
     label,
     field,
+    help,
     reset,
   );
+  if (!placement) {
+    panel.append(toggle, naming, consequence);
+    makeLocal.onchange = () => {
+      field.oninput();
+      if (makeLocal.checked) focusParameter();
+    };
+    newName.oninput = field.oninput;
+  }
+  function focusParameter() {
+    // Keep the new input and its explanation above the sticky dialog actions.
+    consequence.style.scrollMarginBottom = buttons.offsetHeight + 8 + "px";
+    consequence.scrollIntoView({ block: "nearest" });
+    newName.focus();
+  }
   function show() {
     dialog(placement ? "Edit this use" : "Edit shared text", panel);
     buttons.append(button("Cancel", close, "secondary"), review);
-    if (entries.length > 1 && !choice.disabled) choice.focus();
+    if (makeLocal.checked) focusParameter();
+    else if (entries.length > 1 && !choice.disabled) choice.focus();
     else field.focus();
   }
   choice.onchange();

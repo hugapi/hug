@@ -341,3 +341,28 @@ typing a layer query.
 | --- | --- |
 | hug `659740ae` | `5c491f3af57414ffbc924875eccab70a636b12f6b2869b4672b4e0fcf07979c5` |
 | hug designer | `05d7d7ec5b9cefb4e80a594f2a1ae925ae668aa9c5d9ba9e5c23c742d3582aad` |
+
+## Help for reusable sections and local wording
+
+With hug authoring at `6365b91f` and the installed runtime at `659740ae`,
+the [library desk](docs/components.md) exercise adds documented inputs to
+the chooser and the [print studio](tests/test_site_runtime.py) exercise
+changes one shared literal to a required keyword argument. A restricted
+selection, an invalid name, confirmation through another page and an
+edited identity provider all blocked the change. The original wording,
+guarded page and two public pages survived save, undo and redo.
+
+On Linux x86-64, 125 Rust and 217 installed tests passed with editor wheel
+`2908394500029c26374d144ff90399baa9942ed40d6c9d9d6375be743c76f158`.
+After shortening the notice and accounting for the sticky actions,
+`f09fb5460a18f045b79bef2ff007c548b0fc6a9297562321c3b953932ce99754`
+passed three targeted cases in each of Chromium, Firefox and WebKit.
+The 320-pixel test checks the full explanatory text remains visible.
+Automated axe checks of that dialog passed in Chromium at widths of
+320 and 1440. No real assistive technology was tested.
+
+The [guarded issue desk](research/acceptance/issue-desk.md) covers
+building both pages in the editor and recovering from a stale revision.
+The [earlier draft checks](https://github.com/hugapi/hug/actions/runs/51824828234)
+at `18f360ee` passed on Linux and Windows. No macOS runner was assigned.
+Separate Intel and arm64 jobs now track both architectures.

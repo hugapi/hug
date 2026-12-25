@@ -1024,6 +1024,20 @@ fieldset input[type="checkbox"],
 .manage select {
   width: 100%;
 }
+.manage .local-choice {
+  justify-content: flex-start;
+  gap: 10px;
+}
+.manage .local-choice input {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.manage .local-name {
+  display: grid;
+  justify-content: stretch;
+  min-width: 0;
+}
 #body .editor-link button {
   justify-self: start;
 }

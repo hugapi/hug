@@ -291,9 +291,17 @@ fn include_site(
                         .map(|u| json!({"page":u.page,"path":u.path}))
                         .collect();
                     let parameters: Vec<_> = s.parameters.iter().map(|name| {
-                        json!({"name":name,"heading":s.is_heading_parameter(name)})
+                        let mut param = json!({"name":name,"heading":s.is_heading_parameter(name)});
+                        if let Some(help) = s.parameter_help(name) {
+                            param["help"] = json!(help);
+                        }
+                        param
                     }).collect();
-                    json!({"name":s.name,"line":s.line,"root":s.root,"uses":uses,"parameters":parameters})
+                    let mut item = json!({"name":s.name,"line":s.line,"root":s.root,"uses":uses,"parameters":parameters});
+                    if let Some(help) = s.designer_help() {
+                        item["help"] = json!(help);
+                    }
+                    item
                 })
                 .collect(),
         );

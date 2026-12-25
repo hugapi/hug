@@ -206,7 +206,18 @@ export function palette(catalog, insert, sections = null) {
     list.replaceChildren();
     const query = search.value.toLowerCase().trim();
     function add(kind, name, detail, fn) {
-      if (!(name + " " + detail + " " + kind).toLowerCase().includes(query))
+      if (
+        ![
+          name,
+          detail,
+          kind,
+          fn?.help,
+          ...(fn?.parameters ?? []).flatMap((p) => [p.name, p.help]),
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(query)
+      )
         return;
       const position = matches++;
       if (position < offset || position >= offset + pageSize) return;
@@ -231,7 +242,7 @@ export function palette(catalog, insert, sections = null) {
         add(
           "section",
           s.name,
-          s.parameters.map((p) => p.name).join(", ") || "Shared text",
+          s.help || s.parameters.map((p) => p.name).join(", ") || "Shared text",
           s,
         );
       }

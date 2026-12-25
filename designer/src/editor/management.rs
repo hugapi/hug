@@ -49,6 +49,11 @@ pub enum Operation {
         parameter: String,
         value: String,
     },
+    ParameterizeSection {
+        section: String,
+        path: Vec<usize>,
+        parameter: String,
+    },
     SetSectionText {
         section: String,
         path: Vec<usize>,
@@ -510,6 +515,10 @@ impl Project {
         } else {
             None
         };
+        let shared_edit = matches!(
+            op,
+            Operation::SetSectionText { .. } | Operation::ParameterizeSection { .. }
+        );
         let mut focus = Some(page.as_str());
         let proposal = match &op {
             Operation::Site { site } => {
@@ -570,7 +579,8 @@ impl Project {
                     &files, path, page, placement, parameter, value, actor.as_ref()
                 )
             }
-            Operation::SetSectionText {section, path: indices, value} => {
+            Operation::SetSectionText {section, path: indices, ..}
+            | Operation::ParameterizeSection {section, path: indices, ..} => {
                 let visible = self.visible_pages(&selected)?;
                 let helper = catalog.sections.iter().find(|s| s.name == *section).ok_or(CHECK)?;
                 let users: BTreeSet<_> = helper.uses.iter().map(|u| u.page.clone()).collect();
@@ -580,7 +590,13 @@ impl Project {
                     return Err("Reopen the module and review every page that uses this section.".into());
                 }
                 affected.extend(users.into_iter().filter(|name| name != page).map(|name|(path.to_owned(),name)));
-                hug_author::set_section_text(&files, path, section, indices, value)
+                match &op {
+                    Operation::SetSectionText { value, .. } =>
+                        hug_author::set_section_text(&files, path, section, indices, value),
+                    Operation::ParameterizeSection { parameter, .. } =>
+                        hug_author::parameterize_section(&files, path, section, indices, parameter),
+                    _ => unreachable!(),
+                }
             }
             Operation::SetTableFilters{path:indices,filters}=>{
                 let actor=provider(&files,path,page)?;
@@ -708,10 +724,8 @@ impl Project {
         }
         // A shorter replacement can fit while the original exceeds the
         // combined preview limit. Verify the inverse before offering a save.
-        if matches!(
-            op,
-            Operation::SetSectionText { .. } | Operation::RepairFields { .. }
-        ) && !matches!(mode, Mode::Preview)
+        if (shared_edit || matches!(op, Operation::RepairFields { .. }))
+            && !matches!(mode, Mode::Preview)
         {
             let prior = super::existing_site(&files, path)?;
             preview_page(&files, path, focus, prior.as_ref(), &affected)?;
@@ -744,10 +758,7 @@ impl Project {
                     .chain_update(prior.review.as_deref().unwrap_or_default())
                     .finalize()
             )
-        } else if matches!(
-            op,
-            Operation::Site { .. } | Operation::SetSectionText { .. }
-        ) {
+        } else if shared_edit || matches!(op, Operation::Site { .. }) {
             // A shared edit can produce identical module bytes when reviewed
             // through two different pages. Bind approval to the chosen page.
             format!(
@@ -771,10 +782,7 @@ impl Project {
             if digest.as_deref() != Some(&expected) || !acknowledged {
                 return Err(CHECK.into());
             }
-            if matches!(
-                op,
-                Operation::SetSectionText { .. } | Operation::RepairFields { .. }
-            ) {
+            if shared_edit || matches!(op, Operation::RepairFields { .. }) {
                 preview_page(&files, path, focus, site.as_ref(), &affected)?;
             }
             let helper = match &op {

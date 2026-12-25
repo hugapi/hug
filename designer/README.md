@@ -151,3 +151,6 @@ and [renamed fields](docs/page-repair.md).
 - [Board with two readers, draft preservation and a real refresh interval](research/acceptance/board-watch.md)
 - [Two-desk library exercise](research/acceptance/README.md)
 - [Personal expenses and approval queue](research/acceptance/expenses.md)
+- [Reporting and reviewing issues with separate access checks](research/acceptance/issue-desk.md)
+- [CSV conversion](research/acceptance/converters.md) and [choosing a PNG](research/acceptance/png-picker.md)
+- [Reusable components with documented inputs](docs/components.md)

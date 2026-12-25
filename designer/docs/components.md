@@ -12,7 +12,11 @@ hug.site(accent="#245c90", font="serif-headings")
 
 
 def desk_notice(*, location: str, hours: str):
-    """Developer-only instructions."""
+    """Show desk details to visitors.
+
+    Designer: Display visitor directions at pickup.
+    Designer.hours: List staffed times in local time.
+    """
     return hug.column(
         hug.heading(location, level=2),
         hug.text(hours),
@@ -50,6 +54,30 @@ def returns():
 4. **Edit shared text** offers only the card reminder. Review both
    pages before saving a [shared change](sections.md). Use **Undo page
    change** to review and reverse a saved edit.
+
+## Help someone place the notice
+
+Search for `staffed` in **Reusable sections**. The search includes both
+the section description and the help attached to each input. When you
+add the notice, the hours field explains which time zone to use. The
+editor displays only explicit [help lines](../../docs/section-help.md).
+Keep docstrings safe to publish. They can appear in generated reference
+documentation even when the rendered page leaves them out.
+
+## Give each desk its own reminder
+
+After adding the second notice above, choose **Edit shared text**.
+Select **Give each use its own text**. Enter `reminder` as the new Python
+parameter and choose **Review shared change**. The helper now requires
+a keyword-only string. Both calls should pass the original card reminder.
+Check the diff, preview both pages and look for external callers before
+saving. A caller outside the inspected files may need an update.
+
+Choose **Edit this use** on the returns page, select **reminder** and
+enter `Drop boxes accept books only.` Review and save. The main desk
+should still show its card reminder. Try this on a disposable copy first.
+The editor refuses hidden callers it can identify, including known
+imports from other project files, and rechecks access providers on save.
 
 ## What the palette recognizes
 

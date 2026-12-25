@@ -1767,6 +1767,59 @@ def home():
         self.approve("Undo page change")
         self.assertEqual(self.source.read_bytes(), source)
 
+    def test_turn_a_shared_caption_into_a_local_input(self):
+        source = b"""import hug
+
+def notice():
+    return hug.column(hug.heading("Pickup",level=2),hug.text("Monday"))
+
+@hug.page("/")
+def home():
+    return hug.column(hug.heading("Reservations"),notice())
+
+@hug.page("/east")
+def east():
+    return hug.column(hug.heading("East desk"),notice())
+"""
+        self.source.write_bytes(source)
+        self.start(".")
+        p = self.page
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_role("button", name="east").click()
+        section = self.preview.locator("[data-hug-section=notice]")
+        section.get_by_text("Monday").click()
+        p.get_by_role("button", name="Edit shared text").press("Enter")
+        dialog.get_by_label("Text to change").select_option(index=1)
+        p.set_viewport_size({"width": 320, "height": 820})
+        dialog.get_by_role("checkbox", name="Give each use its own text").press("Space")
+        field = dialog.get_by_label("New Python parameter")
+        expect(field).to_be_focused()
+        hint = dialog.get_by_text("This adds a required keyword-only input")
+        bounds = hint.bounding_box()
+        self.assertLessEqual(
+            bounds["y"] + bounds["height"],
+            p.locator("#buttons").bounding_box()["y"] + 1,
+        )
+        p.set_viewport_size({"width": 1440, "height": 940})
+        review = dialog.get_by_role("button", name="Review shared change")
+        expect(review).to_be_disabled()
+        field.fill("day")
+        review.press("Enter")
+        expect(dialog.locator("pre")).to_contain_text("def notice(*, day: str)")
+        expect(dialog.get_by_label("Preview affected page")).to_be_visible()
+        self.assertEqual(self.source.read_bytes(), source)
+        self.approve()
+        expect(section).to_contain_text("Monday")
+        section.get_by_text("Monday").click()
+        p.get_by_role("button", name="Edit this use").press("Enter")
+        dialog.get_by_label("Text for this use").fill("Tuesday")
+        dialog.get_by_role("button", name="Review this use").press("Enter")
+        self.approve()
+        expect(section).to_contain_text("Tuesday")
+        updated = self.source.read_bytes()
+        self.assertIn(b'notice(day="Tuesday")', updated)
+        self.assertIn(b'notice(day="Monday")', updated)
+
     def test_reuse_notice_with_different_inputs(self):
         source = b'''import hug
 
@@ -1774,7 +1827,11 @@ hug.site(accent="#245c90", font="serif-headings")
 
 
 def desk_notice(*, location: str, hours: str):
-    """Developer-only instructions."""
+    """Developer-only instructions.
+
+    Designer: Display visitor directions at pickup.
+    Designer.hours: List staffed times in local time.
+    """
     return hug.column(
         hug.heading(location, level=2),
         hug.text(hours),
@@ -1802,13 +1859,18 @@ def returns():
         p, frame = self.page, self.preview
         dialog = p.get_by_role("dialog")
         dialog.get_by_role("button", name="returns").click()
-        p.get_by_label("Search components").fill("hours")
+        p.get_by_label("Search components").fill("staffed")
+        expect(p.locator("#palette-list")).to_contain_text("Display visitor directions")
         p.get_by_role("button", name="Add section · desk_notice").press("Enter")
         expect(dialog.get_by_label("Section function")).to_have_value("desk_notice")
         review = dialog.get_by_role("button", name="Review insertion")
         expect(review).to_be_disabled()
         dialog.get_by_label("location · Heading").fill("East entrance")
         hours = dialog.get_by_label("hours · Text")
+        expect(hours).to_have_accessible_description(
+            "List staffed times in local time."
+        )
+        expect(dialog).not_to_contain_text("Developer-only instructions")
         hours.fill("Saturday, 9 am to noon")
         review.press("Enter")
         expect(dialog.locator("pre")).to_contain_text("East entrance")

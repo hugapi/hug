@@ -592,6 +592,71 @@ def collection():
             )
             self.check(inserted.replace(b"Friday", b"Sunday"))
 
+    def test_shared_literal_to_required_input_preserves_all_pages(self):
+        self.app.write_bytes(WITH_SECTION)
+        operation = {
+            "kind": "parameterize_section",
+            "section": "colophon",
+            "path": [1],
+            "parameter": "credit",
+        }
+        with self.editor("app.py:marsh") as url:
+            _, current = self.select(url, "marsh")
+            api(
+                url, "manage", operation=operation, mode="review", status=409, **current
+            )
+        with self.editor() as url:
+            page, selected = self.select(url, "studio")
+            for bad in ("", "_actor", "class", "x.y"):
+                api(
+                    url,
+                    "manage",
+                    mode="review",
+                    status=409,
+                    operation=dict(operation, parameter=bad),
+                    **selected,
+                )
+            draft = dict(selected, operation=operation)
+            review = api(url, "manage", mode="review", **draft)
+            self.assertEqual(
+                {view["name"] for view in review["affected"]}, {"marsh", "pier"}
+            )
+            self.assertIn("identify", str(review["review"]))
+            save = {
+                "mode": "save",
+                "digest": review["digest"],
+                "acknowledged": True,
+                "operation": operation,
+            }
+            _, wrong = self.select(url, "pier")
+            api(url, "manage", **save, **wrong, status=409)
+            self.auth.write_bytes(AUTH + b"\n# changed\n")
+            api(url, "manage", **save, **selected, status=409)
+            self.auth.write_bytes(AUTH)
+            self.check(WITH_SECTION)
+            saved = api(url, "manage", **save, **selected)
+            original = (
+                WITH_SECTION.replace(
+                    b"def colophon():", b"def colophon(*, credit: str):"
+                )
+                .replace(b'hug.text("' + OLD.encode() + b'")', b"hug.text(credit)")
+                .replace(b"colophon()", b'colophon(credit="' + OLD.encode() + b'")')
+            )
+            self.check(original)
+            fresh, _ = self.select(url, "studio")
+            self.assertEqual(fresh["actor"], page["actor"])
+            for expected in (WITH_SECTION, original):
+                token = saved["reverse"]
+                back = api(url, "reverse", token=token)
+                saved = api(
+                    url,
+                    "reverse",
+                    token=token,
+                    digest=back["digest"],
+                    acknowledged=True,
+                )
+                self.check(expected)
+
     def test_one_caption_on_two_public_prints_and_a_guarded_studio(self):
         self.app.write_bytes(STYLED)
         with self.editor() as url:
