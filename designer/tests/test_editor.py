@@ -140,6 +140,39 @@ def quote(parcel: Parcel, insured: bool=False):
         p.get_by_role("button", name="Stop app").click()
         expect(p.locator("#status")).to_have_text("Stopped")
 
+    def test_required_weight_is_invalid_only_after_a_real_rejection(self):
+        self.start()
+        with (
+            server(
+                self.project, HUG, "ui", NAME, "--no-open", python=sys.executable
+            ) as url,
+            self.browser.new_page(java_script_enabled=False) as app,
+        ):
+            app.goto(url.geturl())
+            submit = app.get_by_role("button", name="Calculate Shipping")
+            for surface in (self.preview, app):
+                weight = surface.get_by_role("spinbutton", name="Weight")
+                expect(weight).to_have_attribute("aria-required", "true")
+                expect(
+                    surface.locator("[required], :invalid, [aria-invalid=true]")
+                ).to_have_count(0)
+                expect(surface.get_by_role("checkbox")).not_to_have_attribute(
+                    "aria-required", "true"
+                )
+            expect(self.preview.locator("form")).to_have_count(0)
+            submit.click()
+            # Rejected numbers become text inputs so invalid drafts stay visible.
+            weight = app.get_by_role("textbox", name="Weight")
+            expect(weight).to_have_attribute("aria-invalid", "true")
+            expect(weight).to_have_attribute("aria-required", "true")
+            weight.fill("10")
+            submit.click()
+            expect(app.locator("#hug-result")).to_have_text("12.5")
+            expect(app.locator("[aria-invalid=true], :invalid")).to_have_count(0)
+            expect(self.preview.locator("[aria-invalid=true], :invalid")).to_have_count(
+                0
+            )
+
     def test_custom_form_identity_guidance_and_live_result(self):
         self.start()
         p, frame = self.page, self.preview

@@ -265,3 +265,20 @@ uses the source-declared public columns as spelling suggestions and
 adds no column until the author explicitly chooses it. Shared form
 repair checks each caller, current writer and provider before applying
 a reviewed edit to clear and focus names.
+
+## Required fields and keyboard reload
+
+At `4aed4f11`, protocol 23 remains unchanged. Required controls in
+novalidate forms use `aria-required="true"`. The [shipping test](tests/test_editor.py)
+checks both synthetic and live controls before submission. A rejected
+numeric input becomes a text box so it can retain an invalid draft.
+After correction the result is 12.5 and the error clears.
+
+The Linux wheel pair at `293eac36` passed this test and the
+[shared component exercise](research/acceptance/custom-component.md)
+in Chromium, Firefox and WebKit on CPython 3.12.16.
+
+| Distribution | SHA-256 |
+| --- | --- |
+| hug | `dab3b2340252ab6314d5edea8bc4e7ed1491c2caeedee21087a6eef339c33544` |
+| hug-studio | `ec3a9c5d6666fb8550eb796d4e40208657a4ed333479bc89405b726faf3cec4b` |

@@ -6,7 +6,9 @@ with a working application. The [maintenance exercise](board-maintenance.md)
 follows ten changes to a saved board. The [Vim exercise](vim.md)
 checks source locations and competing edits. The [keyboard focus study](accessibility.md)
 checks Chromium’s accessibility tree. The [Linux platform check](assistive.md)
-follows review and save through AT-SPI. The [Fifteen-Minute Application
+follows review and save through AT-SPI. The [print collection notice](custom-component.md)
+traces a heading warning on two pages to a shared Python helper and
+checks keyboard focus through the repair. The [Fifteen-Minute Application
 protocol](../trials/README.md) records separate human and scripted trials.
 
 | Task | Observed outcome | Limits of this evidence |
