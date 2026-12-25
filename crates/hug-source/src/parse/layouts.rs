@@ -1,6 +1,8 @@
 //! Read-only source identities for the literal subset of authored pages.
 //! A span locates syntax in one exact byte sequence. It grants no write access.
-use super::{bindings::Names, checks, exports, parse_source, signature, source};
+use super::{
+    aliases, bindings::Names, checks, exports, parse_source, signature_with_aliases, source,
+};
 use ruff_python_ast::{
     helpers::any_over_expr,
     visitor::{self, Visitor},
@@ -51,11 +53,19 @@ pub struct LayoutNode {
     pub binding: Option<String>,
     pub target: Option<String>,
     pub fields: Vec<String>,
+    #[serde(skip)]
+    success_fields: BTreeSet<String>,
     pub properties: BTreeMap<String, LayoutProperty>,
     pub children: Vec<LayoutNode>,
 }
 
 impl LayoutNode {
+    /// A public parameter can expand into a record of controls. Keep its name
+    /// in previews but only offer verified controls for reset or focus edits.
+    pub fn accepts_success_field(&self, name: &str) -> bool {
+        self.kind == "form" && self.success_fields.contains(name)
+    }
+
     fn opaque(expr: &impl Ranged) -> Self {
         Self {
             kind: "opaque".into(),
@@ -65,6 +75,7 @@ impl LayoutNode {
             reference: None,
             target: None,
             fields: vec![],
+            success_fields: BTreeSet::new(),
             properties: BTreeMap::new(),
             children: vec![],
         }
@@ -160,7 +171,9 @@ fn project(
             catalog.record(&path.to_string_lossy(), function);
         }
     }
+    let hints = aliases::collect(body, &public, &mut None);
     let mut base = Scope {
+        hints: &hints,
         functions: &functions,
         names: &names,
         imported: &imported,
@@ -256,12 +269,26 @@ fn project(
 
 // Copy public field names. The optional actor catalog keeps provider
 // identifiers separately, qualified by their own source path.
+type FormFields = (Vec<String>, BTreeSet<String>);
+
+fn form_fields(function: &StmtFunctionDef, hints: &aliases::Aliases<'_>) -> FormFields {
+    let mut fields = Vec::new();
+    let mut controls = BTreeSet::new();
+    for field in signature_with_aliases(function, hints).1 {
+        if field.control.is_some() {
+            controls.insert(field.name.clone());
+        }
+        fields.push(field.name);
+    }
+    (fields, controls)
+}
+
 fn sibling_fields<'a>(
     path: &Path,
     body: &'a [Stmt],
     files: &BTreeMap<String, String>,
     mut catalog: Option<&mut actor::Catalog>,
-) -> BTreeMap<&'a str, Vec<String>> {
+) -> BTreeMap<&'a str, FormFields> {
     let mut fields = BTreeMap::new();
     let Some(name) = path.to_str() else {
         return fields;
@@ -335,6 +362,7 @@ fn sibling_fields<'a>(
         {
             continue;
         }
+        let hints = aliases::collect(body, &public, &mut None);
         for stmt in body {
             let Stmt::FunctionDef(f) = stmt else { continue };
             let Some(&id) = targets.get(f.name.as_str()) else {
@@ -350,12 +378,7 @@ fn sibling_fields<'a>(
                 if let Some(catalog) = &mut catalog {
                     catalog.record(&sibling, f);
                 }
-                let names = f
-                    .parameters
-                    .iter()
-                    .map(|p| p.name())
-                    .filter(|n| !n.starts_with('_'));
-                fields.insert(id, names.map(|name| name.to_string()).collect());
+                fields.insert(id, form_fields(f, &hints));
             }
         }
     }
@@ -536,9 +559,10 @@ fn literal(expr: &Expr) -> Option<String> {
 }
 
 struct Scope<'a> {
+    hints: &'a aliases::Aliases<'a>,
     names: &'a Names<'a>,
     functions: &'a BTreeMap<&'a str, &'a StmtFunctionDef>,
-    imported: &'a BTreeMap<&'a str, Vec<String>>,
+    imported: &'a BTreeMap<&'a str, FormFields>,
     locals: BTreeMap<String, LayoutNode>,
     sections: Option<&'a BTreeMap<String, Section>>,
 }
@@ -658,12 +682,12 @@ impl Scope<'_> {
                         return None;
                     }
                     if kind == "form" {
-                        node.fields = signature(function).1.into_iter().map(|f| f.name).collect();
+                        (node.fields, node.success_fields) = form_fields(function, self.hints);
                     }
                 } else {
                     let fields = self.imported.get(target.id.as_str())?;
                     if kind == "form" {
-                        node.fields = fields.clone();
+                        (node.fields, node.success_fields) = fields.clone();
                     }
                 }
             }
@@ -788,6 +812,44 @@ mod tests {
         assert_eq!(table.properties["refresh_on"].value, "composer.success");
         assert_eq!(table.fields, ["created", "text"]);
         assert_eq!(table.properties["page_size"].value, "20");
+    }
+
+    #[test]
+    fn visible_fields_need_a_known_control_before_suggesting_a_reset() {
+        let actions = r#"from typing import Literal
+Tool = Literal["Tile cutter", "Bike pump"]
+def save(tool: Tool, note: str, data: Unknown, qty=1, _hidden=0): pass
+"#;
+        let page = "@hug.page('/')\ndef home(): return hug.form(save, focus_on_success='data')";
+        let imported = format!("import hug\nfrom actions import save\n{page}");
+        let mut files = BTreeMap::from([("actions.py".into(), actions.to_owned())]);
+        let project = |files: &BTreeMap<String, String>| {
+            pages_in_workspace(Path::new("app.py"), &imported, files)
+                .unwrap()
+                .remove(0)
+                .root
+        };
+        for node in [
+            read(&format!("import hug\n{actions}\n{page}")).root,
+            project(&files),
+        ] {
+            assert_eq!(node.fields, ["tool", "note", "data", "qty"]);
+            assert_eq!(node.properties["focus_on_success"].value, "data");
+            for name in ["tool", "note", "qty"] {
+                assert!(node.accepts_success_field(name), "{name}");
+            }
+            for name in ["data", "_hidden", "data.value"] {
+                assert!(!node.accepts_success_field(name), "{name}");
+            }
+            let json = serde_json::to_string(&node).unwrap();
+            assert!(!json.contains("success_fields"));
+            assert!(!json.contains("Bike pump"));
+        }
+        files.insert(
+            "actions.py".into(),
+            actions.replace("tool: Tool", "tool: Loan"),
+        );
+        assert!(!project(&files).accepts_success_field("tool"));
     }
 
     #[test]

@@ -25,12 +25,12 @@ pub fn set_form_success(
         let mut seen = BTreeSet::new();
         if clear_on_success
             .iter()
-            .any(|s| !form.fields.contains(s) || !seen.insert(s))
+            .any(|s| !form.accepts_success_field(s) || !seen.insert(s))
         {
-            return Err("Choose each public field to clear at most once from this form.".into());
+            return Err("Choose each known public input at most once. Review nested or unresolved fields in Python.".into());
         }
-        if focus_on_success.is_some_and(|s| !form.fields.iter().any(|f| f == s)) {
-            return Err("Choose a public field on this form to receive focus.".into());
+        if focus_on_success.is_some_and(|s| !form.accepts_success_field(s)) {
+            return Err("Choose a known public input for focus. Review nested or unresolved fields in Python.".into());
         }
         let clear = (!clear_on_success.is_empty()).then(|| clear_on_success.join(", "));
         let focus = focus_on_success.map(str::to_owned);
@@ -45,14 +45,18 @@ pub fn set_form_success(
                 "Focus",
             ),
         ] {
-            let old = form.properties.get(key).map(|p| p.value.as_str());
+            let old = form
+                .properties
+                .get(key)
+                .map(|p| p.value.as_str())
+                .filter(|s| !s.is_empty());
             if old == value.as_deref() {
                 continue;
             }
             updated = set_keyword(&updated, key, value.as_ref().map(|_| literal.as_str()))?;
             review.push(format!(
                 "{action} after success on {page}{node:?} changes from {} to {}.",
-                old.filter(|s| !s.is_empty()).unwrap_or("none"),
+                old.unwrap_or("none"),
                 value.as_deref().unwrap_or("none")
             ));
             if let Some(value) = value {

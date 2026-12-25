@@ -2,13 +2,14 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from test_runtime import HUG, api_request, server
+from test_runtime import HUG, api_request, request, server
 
 SOURCE = """from __future__ import annotations
 from dataclasses import dataclass, field
@@ -220,6 +221,49 @@ def second(text: Annotated[str, hug.NonEmpty()] = "   "):
             issue = self.cli("run", function, status=2)
             self.assertIn(reason, issue)
             self.assertNotIn("Traceback", issue)
+
+    def test_reset_and_focus_require_a_record_leaf(self):
+        self.source.write_text(
+            """from dataclasses import dataclass
+from pathlib import Path
+import hug
+
+@dataclass
+class Parcel:
+    weight: int
+    note: str
+
+def ship(parcel: Parcel):
+    Path("sent").write_text(parcel.note)
+
+@hug.page("/")
+def home():
+    return hug.form(ship, clear_on_success=["parcel.weight"], focus_on_success="parcel.weight")
+
+@hug.page("/bad")
+def invalid():
+    return hug.form(ship, focus_on_success="parcel")
+"""
+        )
+        with server(self.root, "file.py", dev=True) as host:
+            self.assertEqual(request(host, path="/bad")[0], 500)
+            self.assertFalse((self.root / "sent").exists())
+            status, cookie, html = request(host)
+            self.assertEqual(status, 200)
+            session = {"Cookie": cookie.split(";")[0]}
+            fields = {
+                "_hug_csrf": re.search(r'name="_hug_csrf" value="([^"]+)"', html)[1],
+                "_hug_form": "ship",
+                "parcel.weight": "42",
+                "parcel.note": "fragile",
+            }
+            self.assertEqual(request(host, fields, **session)[0], 303)
+            self.assertEqual((self.root / "sent").read_text(), "fragile")
+            status, _, html = request(host, **session)
+            self.assertEqual(status, 200)
+            self.assertIn('name="parcel.weight" autofocus', html)
+            self.assertNotIn('value="42"', html)
+            self.assertIn('value="fragile"', html)
 
     def test_bound_total_expansion(self):
         source = SOURCE + "\n@dataclass\nclass R0:\n    value: int\n"

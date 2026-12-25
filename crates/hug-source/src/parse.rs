@@ -158,10 +158,6 @@ fn documentation(body: &[Stmt]) -> &str {
 
 // Render only supported facts. Copying an entire signature from source would
 // expose private arguments, inline comments and executable default expressions.
-fn signature(function: &StmtFunctionDef) -> (String, Vec<StaticField>) {
-    signature_with_aliases(function, &aliases::Aliases::new())
-}
-
 fn signature_with_aliases(
     function: &StmtFunctionDef,
     aliases: &aliases::Aliases<'_>,
