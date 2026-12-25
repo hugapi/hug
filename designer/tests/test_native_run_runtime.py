@@ -7,6 +7,7 @@ import time
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Timer
 from unittest.mock import patch
 
 from hug_studio.session import Session, StudioError
@@ -41,8 +42,16 @@ app = QApplication.instance() or QApplication([])
 Path("imported").touch()
 print("private-app-output", flush=True)
 
+app.aboutToQuit.connect(lambda: Path("closed").touch())
+
 def _check():
     if any(w.isVisible() for w in app.topLevelWidgets()):
+        login = app.activeModalWidget()
+        if login is not None and login.windowTitle() == "Sign in":
+            login.rejected.connect(lambda: Path("rejected").touch())
+            Path("sign-in").touch()
+            if Path("cancel").exists():
+                login.reject()
         Path("ready").write_text(str(os.getpid()))
         if Path("quit").exists():
             app.quit()
@@ -53,6 +62,34 @@ FORM = b"""
 def calculate_shipping(weight: float, international: bool = False):
     Path("called").touch()
     return weight * (4.50 if international else 1.25)
+"""
+# Keep the worker busy until Stop has had time to reach the Qt event loop.
+PENDING = b"""
+def calculate_shipping(weight: float):
+    import time
+    with Path("working").open("a") as handle:
+        handle.write(str(weight))
+    deadline = time.monotonic() + 3
+    while not Path("release").exists():
+        if time.monotonic() >= deadline:
+            raise TimeoutError
+        time.sleep(0.01)
+    return weight * 1.25
+"""
+SUBMIT = b"""
+from PySide6.QtWidgets import QLineEdit, QPlainTextEdit, QPushButton
+
+def _submit():
+    window = next(w for w in app.topLevelWidgets() if w.isVisible())
+    result = window.findChild(QPlainTextEdit, "result")
+    def _record():
+        if result.toPlainText():
+            Path("result").write_text(result.toPlainText())
+    result.textChanged.connect(_record)
+    window.findChild(QLineEdit, "weight").setText("10")
+    window.findChild(QPushButton, "submit").click()
+
+QTimer.singleShot(0, _submit)
 """
 PAGE = b"""import hug
 from rates import calculate_shipping
@@ -173,23 +210,16 @@ class NativeRun(Project):
             ask("run", ok=False, **proposal, sign_in=False)
         self.assertEqual(list(self.project.iterdir()), [self.source])
 
-    @unittest.skipUnless(QT, "Requires PySide6 with an offscreen platform")
-    def test_guarded_run_opens_login_and_cancel_never_calls_provider(self):
+    def guarded(self):
         self.source.write_bytes(
             b"import observer\nfrom pathlib import Path\n" + GUARDED
         )
-        (self.project / "observer.py").write_bytes(
-            OBSERVE
-            + b"""
-def _dismiss():
-    login = app.activeModalWidget()
-    if login is not None and login.windowTitle() == "Sign in":
-        Path("sign-in").touch()
-        login.reject()
+        (self.project / "observer.py").write_bytes(OBSERVE)
 
-QTimer.singleShot(0, _dismiss)
-"""
-        )
+    @unittest.skipUnless(QT, "Requires PySide6 with an offscreen platform")
+    def test_guarded_run_opens_login_and_cancel_never_calls_provider(self):
+        self.guarded()
+        (self.project / "cancel").touch()
         with self.editor("home") as ask:
             self.start(ask, self.review(ask, page=True, sign_in=True))
             deadline = time.monotonic() + 8
@@ -198,6 +228,47 @@ QTimer.singleShot(0, _dismiss)
                 time.sleep(0.05)
             self.assertTrue((self.project / "sign-in").exists())
             self.assertFalse((self.project / "identity").exists())
+
+    @unittest.skipUnless(QT and os.name == "posix", "Requires Qt and POSIX SIGINT")
+    def test_stop_rejects_open_sign_in_without_calling_provider(self):
+        self.guarded()
+        with self.editor("home") as ask:
+            run = self.start(ask, self.review(ask, page=True, sign_in=True))
+            self.ready(ask, run)
+            self.assertTrue((self.project / "sign-in").exists())
+            self.assertFalse((self.project / "rejected").exists())
+            self.assertEqual(ask("stop", id=run["id"]), {"running": False})
+            self.assertTrue((self.project / "rejected").exists())
+            self.assertFalse((self.project / "identity").exists())
+
+    @unittest.skipUnless(QT and os.name == "posix", "Requires Qt and POSIX SIGINT")
+    def test_stop_waits_for_in_flight_result_before_qt_shutdown(self):
+        self.source.write_bytes(
+            b"import observer\nfrom pathlib import Path\n" + PENDING
+        )
+        (self.project / "observer.py").write_bytes(OBSERVE + SUBMIT)
+        with self.editor() as ask:
+            run = self.start(ask, self.review(ask))
+            self.ready(ask, run)
+            working = self.project / "working"
+            deadline = time.monotonic() + 8
+            while not working.exists():
+                self.assertEqual(ask("runstatus"), run)
+                self.assertLess(time.monotonic(), deadline, "Submission never started")
+                time.sleep(0.01)
+            self.assertFalse((self.project / "result").exists())
+            release = Timer(0.5, (self.project / "release").touch)
+            release.start()
+            try:
+                self.assertEqual(ask("stop", id=run["id"]), {"running": False})
+            finally:
+                release.join()
+            self.assertEqual(working.read_text(), "10.0")
+            result = self.project / "result"
+            self.assertTrue(result.exists(), "Qt exited before displaying the result")
+            self.assertEqual(result.read_text(), "12.5")
+            self.assertTrue((self.project / "closed").exists())
+            self.assertEqual(ask("runstatus"), {"running": False})
 
     def test_web_form_and_command_bindings_are_not_temporary_native_forms(self):
         for decorator in ('@hug.ui("/quotes")', '@hug.cli("quote")'):
@@ -251,6 +322,9 @@ QTimer.singleShot(0, _dismiss)
                     ask("run", ok=False, **proposal)
                 # For the page, closing the pipe must reap the child.
             if os.name == "posix":
+                # Reaping alone also succeeds if studio had to force termination.
+                self.assertTrue((self.project / "closed").exists())
+                (self.project / "closed").unlink()
                 with self.assertRaises(ProcessLookupError):
                     os.kill(pid, 0)
             (self.project / "ready").unlink()
