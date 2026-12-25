@@ -226,3 +226,11 @@ Granian trials had dispatch p99s above 118 ms. Percentiles are independent
 and cannot be subtracted. Builds and other tests overlapped this run on
 an unpinned host. The large scheduling delays prevent attributing the
 observed differences to the servers. Bursts include client overhead.
+
+### Idle development watcher
+
+In a five-second Linux tmpfs sample, the supervisor used 0.4% of one CPU
+at 40 imports and 3.2% at 400 imports with 39 KB padding each. That larger
+graph still cost 14.88 MiB/s in logical reads for content verification.
+See [the watcher experiment](benchmarks/watch.md) for the script, over-limit
+behavior and limits of this short measurement.

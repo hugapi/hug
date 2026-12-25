@@ -9,9 +9,11 @@ use std::path::Path;
 mod checks;
 mod exports;
 mod hover;
+mod imports;
 mod script;
 pub use checks::{analyze_editor, check, check_text, Diagnostic, EditorAnalysis, Span};
 pub use hover::FieldHover;
+pub use imports::local_imports;
 pub use script::ScriptMetadata;
 
 fn parse_source(

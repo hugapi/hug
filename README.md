@@ -181,9 +181,10 @@ keeps the previous page visible with a warning. Open the exported
 reference. Choose a new output directory each time. The Python equivalent
 is `hug.docs.build(".", output="site")`.
 
-`hug dev timer.py` watches the selected file for saves. On an error it
-stops serving the old application until a successful edit. Restart after
-editing imported modules. In-flight work gets two seconds to finish before
+`hug dev timer.py` watches that file and the local modules it imports at
+the top level. On an error it stops serving the old application until a
+successful edit. See [reload limits](docs/troubleshooting.md#the-app-stopped-responding-after-a-save).
+In-flight work gets two seconds to finish before
 the supervisor stops the old worker. Check the outcome of interrupted writes.
 
 ## Build a message board

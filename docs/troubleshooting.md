@@ -73,9 +73,20 @@ Send one JSON object to the POST path with `Content-Type: application/json`.
 
 ## The app stopped responding after a save
 
-`hug dev` watches the selected app file. On a failed reload it reports the
-error and waits for another edit. Correct and save that file. Restart the
-command for changes confined to imported modules. After a restart, open a
+`hug dev` watches your app and follows ordinary top-level imports through
+local UTF-8 Python modules. If `app.py` imports `calculate_shipping` from
+`file.py`, editing either file reloads the app. A syntax error keeps the
+old version offline. Fix the error and save again. Missing files can be
+restored without touching the entry file.
+
+Hug checks likely local paths, including package initializers, even if
+Python ultimately resolves an import elsewhere. Keep watched files and
+directories free of symbolic links. A single app can watch up to 1,024
+candidate paths and 16 MiB of local Python source. Restart for changes to
+dynamic imports, imports inside functions or conditionals, installed
+packages or data loaded at startup.
+
+After a restart, open a
 fresh form so the session belongs to the new worker. For a busy worker,
 [local profiling](profile.md) can show how many responses returned 503.
 

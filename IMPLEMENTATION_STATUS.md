@@ -536,3 +536,14 @@ All gates are open. No deferrals have been approved.
 - M6/315. The first full HTTP protocol run passed all correctness checks
   but missed the scheduled latency goal on one Hug trial. See BENCHMARKS.md
   for all three stacks and the limits imposed by client scheduling.
+
+### Local reload and static checking
+
+- M3/302/306. tests/test_reload.py checks transitive top-level imports,
+  relative package imports and initializers, recovery after syntax errors
+  and recreation, same-size atomic edits, unrelated files and Unix link
+  replacement. See ARCHITECTURE.md and docs/troubleshooting.md for bounds.
+  Windows listener handoff and dynamic imports remain outside this coverage.
+- M3/318/324. tests/test_route_checks.py compares editor and CLI diagnostics
+  for registered GET, POST, page and stream conflicts and public selections.
+  Computed selections remain unresolved until trusted registration checks.

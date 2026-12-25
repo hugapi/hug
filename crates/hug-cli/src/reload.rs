@@ -2,9 +2,10 @@
 mod endpoint;
 #[cfg(unix)]
 mod unavailable;
+mod watch;
 use endpoint::{Endpoint, Worker};
 use std::{
-    fs, io,
+    io,
     path::Path,
     process::Command,
     time::{Duration, Instant},
@@ -13,15 +14,6 @@ use tokio::time::{sleep, sleep_until};
 
 const POLL: Duration = Duration::from_millis(40);
 const DRAIN: Duration = Duration::from_secs(2);
-
-fn source(path: &Path) -> Result<Vec<u8>, String> {
-    let diagnostic = |e: io::Error| format!("{}: {e}", path.display());
-    let file = fs::symlink_metadata(path).map_err(diagnostic)?;
-    if !file.is_file() || path.canonicalize().map_err(diagnostic)? != path {
-        return Err(format!("Restore {} without symlinks.", path.display()));
-    }
-    fs::read(path).map_err(diagnostic)
-}
 
 async fn drain(worker: Worker) -> io::Result<()> {
     let mut worker = worker.stop();
@@ -77,7 +69,8 @@ pub fn supervise(
             };
             let mut endpoint = Endpoint::bind()?;
             endpoint.pause()?;
-            let mut previous = None;
+            let mut previous: Option<watch::Snapshot> = None;
+            let mut verified = Instant::now();
             let mut worker: Option<Worker> = None;
             let mut next_poll = tokio::time::Instant::now();
             loop {
@@ -101,9 +94,22 @@ pub fn supervise(
                         worker = None;
                     }
                 }
-                let current = source(path);
+                // Poll cheap metadata first. Also compare bytes periodically
+                // for coarse timestamps, and always before granting readiness.
+                if !ready
+                    && verified.elapsed() < Duration::from_secs(1)
+                    && matches!(&previous, Some(Ok(graph)) if graph.unchanged(path))
+                {
+                    continue;
+                }
+                let current = watch::snapshot(path, previous.as_ref());
+                verified = Instant::now();
+                if current.is_err() {
+                    next_poll = tokio::time::Instant::now() + Duration::from_millis(500);
+                }
                 if previous.as_ref() == Some(&current) {
-                    // Recheck the pinned file after imports and before
+                    previous = Some(current);
+                    // Recheck the local source graph after imports and before
                     // releasing the worker. Edits during startup win.
                     if let Some(next) = worker.as_mut().filter(|_| ready) {
                         if let Err(error) = endpoint.activate(next).await {
@@ -132,7 +138,7 @@ pub fn supervise(
                     .as_ref()
                     .map_err(Clone::clone)
                     .and_then(|_| launch());
-                if source(path) != current {
+                if current.is_ok() && watch::snapshot(path, Some(&current)) != current {
                     previous = None;
                     next_poll = tokio::time::Instant::now();
                     continue;

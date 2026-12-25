@@ -1,6 +1,7 @@
 """Exercise dev reload across real process and loopback boundaries."""
 
 import os
+import py_compile
 import signal
 import subprocess
 import sys
@@ -102,12 +103,15 @@ class ReloadTests(unittest.TestCase):
                     self.child.wait(timeout=5)
 
     def save(self, text):
-        temporary = self.root / "edit.tmp"
+        self.replace(self.path, text)
+
+    def replace(self, path, text):
+        temporary = path.with_name("edit.tmp")
         temporary.write_text(text, encoding="utf-8")
-        if self.path.is_file():
-            stamp = self.path.stat().st_mtime_ns
+        if not path.is_symlink() and path.is_file():
+            stamp = path.stat().st_mtime_ns
             os.utime(temporary, ns=(stamp, stamp))
-        temporary.replace(self.path)
+        temporary.replace(path)
 
     def wait_for(self, predicate):
         deadline = time.monotonic() + 10
@@ -185,6 +189,84 @@ while not Path("allow-import").exists():
             self.events.read_text().splitlines(),
             ["start 1", "stop 1", "start 2", "stop 2", "start 3", "stop 3"],
         )
+
+    def import_rate(self):
+        rate = self.root / "tariff.py"
+        self.replace(rate, "rate = 2\n")
+        self.replace(self.root / "helper.py", "import tariff\nrate = tariff.rate\n")
+        self.save("from helper import rate\n" + APP.replace("N", "rate"))
+        self.wait_for(lambda: self.request() == (200, b"2"))
+        return rate
+
+    def test_transitive_import_atomic_edit_failure_and_recovery(self):
+        rate = self.import_rate()
+        py_compile.compile(
+            str(rate),
+            doraise=True,
+            invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP,
+        )
+        # Preserve even the nanosecond mtime. No edit touches the entry file
+        # or the intermediate import after the first successful request.
+        self.replace(rate, "rate = 3\n")
+        self.wait_for(lambda: self.request() == (200, b"3"))
+        self.replace(rate, "rate = (\n")
+        self.wait_for(lambda: "Unavailable until edited" in self.err.read_text())
+        self.assertTrue(self.unavailable())
+        self.replace(rate, "rate = 4\n")
+        self.wait_for(lambda: self.request() == (200, b"4"))
+        before = self.err.stat().st_size
+        rate.unlink()
+        self.wait_for(
+            lambda: b"Unavailable until edited" in self.err.read_bytes()[before:]
+        )
+        self.assertTrue(self.unavailable())
+        self.replace(rate, "rate = 5\n")
+        self.wait_for(lambda: self.request() == (200, b"5"))
+
+    def test_package_relative_imports_and_initializer(self):
+        package = self.root / "prices"
+        package.mkdir()
+        init = package / "__init__.py"
+        self.replace(init, "from .quotes import rate\n")
+        self.replace(package / "quotes.py", "from .rates import domestic as rate\n")
+        rate = package / "rates.py"
+        self.replace(rate, "domestic = 2\n")
+        self.save("from prices import rate\n" + APP.replace("N", "rate"))
+        self.wait_for(lambda: self.request() == (200, b"2"))
+        self.replace(rate, "domestic = 3\n")
+        self.wait_for(lambda: self.request() == (200, b"3"))
+        self.replace(init, "from .quotes import rate\nrate += 1\n")
+        self.wait_for(lambda: self.request() == (200, b"4"))
+
+    def test_unrelated_python_file_does_not_restart_worker(self):
+        notes = self.root / "notes.py"
+        self.replace(notes, "unrelated = 1\n")
+        rate = self.import_rate()
+        before = self.events.read_text()
+        self.replace(notes, "unrelated = (\n")
+        # Observe several 40 ms supervisor polls, then prove that a real
+        # dependency change still reaches this same browser address.
+        time.sleep(0.4)
+        self.assertEqual(self.request(), (200, b"2"))
+        self.assertEqual(self.events.read_text(), before)
+        self.replace(rate, "rate = 3\n")
+        self.wait_for(lambda: self.request() == (200, b"3"))
+
+    @unittest.skipIf(os.name == "nt", "Creating symlinks may require elevation")
+    def test_dependency_symlink_replacement_stays_unavailable(self):
+        rate = self.import_rate()
+        other = Path(self.enterContext(tempfile.TemporaryDirectory())) / "external.py"
+        other.write_text(
+            'from pathlib import Path\nPath("wrong-module").touch()\nrate = 9\n'
+        )
+        link = self.root / "replacement"
+        link.symlink_to(other)
+        link.replace(rate)
+        self.wait_for(lambda: "Unavailable until edited" in self.err.read_text())
+        self.assertTrue(self.unavailable())
+        self.replace(rate, "rate = 3\n")
+        self.wait_for(lambda: self.request() == (200, b"3"))
+        self.assertFalse((self.root / "wrong-module").exists())
 
     @unittest.skipIf(os.name == "nt", "Creating symlinks may require elevation")
     def test_path_replacement_never_switches_to_a_namesake(self):

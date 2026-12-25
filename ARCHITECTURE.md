@@ -170,3 +170,26 @@ before closing the generator and exiting providers. Disconnect handling
 checks this phase on the event loop. User code inside a generator can
 still be cancelled during any await, including an ordinary return through
 a finally block. Use a provider for essential asynchronous teardown.
+
+### Local import changes
+
+The Rust development supervisor follows syntactic top-level imports,
+including relative package imports, without running Python. It watches
+bounded local candidate paths, including missing ones. The interpreter
+still decides which modules it imports. This deliberately errs toward
+an extra restart when the same import could name several local files.
+Dynamic imports, imports inside conditionals and changes in installed
+dependencies require a manual restart.
+
+The supervisor polls metadata every 40 ms, verifies content at least
+once per second during normal polling, and checks bytes again before
+granting Unix worker readiness. A failed source scan backs off for half
+a second. An unchanged graph retains its parsed import relationships.
+Each snapshot is limited to 1,024 candidate paths and 16 MiB of source.
+
+The Python worker uses a project-local source loader through
+[FileFinder](https://docs.python.org/3/library/importlib.html#importlib.machinery.FileFinder).
+Same-size saves can preserve the timestamp used to validate a bytecode
+cache. The loader compiles local source directly while installed modules
+and the standard library can use normal caches. Each worker generation
+is a separate process.

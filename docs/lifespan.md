@@ -30,8 +30,8 @@ def rate(country: str):
 Put `{"CA": 450, "US": 125}` in `rates.json` beside the app.
 Run `hug dev app.py` and open `/rate?country=CA` on the printed local
 address. Expect 450. To refresh the rates after editing the JSON, restart
-the command. The source watcher currently tracks only the selected Python
-file. Treat shared data as read-only while serving.
+the command. The [source watcher](troubleshooting.md#the-app-stopped-responding-after-a-save)
+tracks local Python imports and ignores JSON data. Treat shared data as read-only while serving.
 
 ## What runs and when
 

@@ -1,6 +1,7 @@
 """Load one explicitly selected, trusted callable in its own interpreter."""
 
 import importlib
+import importlib.machinery
 import importlib.util
 import inspect
 import os
@@ -45,20 +46,55 @@ def _handshake(tag):
     )
 
 
+class _LocalSource(importlib.machinery.SourceFileLoader):
+    # -B suppresses writes, but the normal loader can still read stale
+    # timestamp-based bytecode after a same-size edit in the same second.
+    def get_code(self, fullname):
+        return self.source_to_code(self.get_data(self.path), self.path)
+
+
+def _use_live_source(root):
+    from importlib import machinery
+
+    finder = machinery.FileFinder.path_hook(
+        (machinery.ExtensionFileLoader, machinery.EXTENSION_SUFFIXES),
+        (_LocalSource, machinery.SOURCE_SUFFIXES),
+        (machinery.SourcelessFileLoader, machinery.BYTECODE_SUFFIXES),
+    )
+    # Keep the interpreter's standard library and installed packages on
+    # their normal import path, including a .venv under the project.
+    installed = tuple(
+        Path(p)
+        for p in sys.path
+        if p and Path(p).is_relative_to(root) and Path(p) != root
+    )
+
+    def local(directory):
+        path = Path(directory)
+        if not path.is_relative_to(root) or any(
+            path.is_relative_to(base) for base in installed
+        ):
+            raise ImportError
+        return finder(directory)
+
+    sys.path_hooks.insert(0, local)
+    sys.path_importer_cache.pop(str(root), None)
+
+
 def _load(path: Path):
-    # -B suppresses writes but Python may still read stale timestamp-based
-    # bytecode. Use a non-directory prefix so imports read live source.
-    sys.pycache_prefix = str(path)
     parent = path.parent
     parts = [] if path.name == "__init__.py" else [path.stem]
     while (parent / "__init__.py").is_file():
         parts.insert(0, parent.name)
         parent = parent.parent
+    _use_live_source(parent)
     sys.path.insert(0, str(parent))
     if parent != path.parent:
         module = importlib.import_module(".".join(parts))
     else:
-        spec = importlib.util.spec_from_file_location("_hug_target", path)
+        spec = importlib.util.spec_from_file_location(
+            "_hug_target", path, loader=_LocalSource("_hug_target", str(path))
+        )
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module
         spec.loader.exec_module(module)
