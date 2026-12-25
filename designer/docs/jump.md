@@ -106,3 +106,7 @@ On Linux, Vim 9.2 and Neovim 0.13.0 each passed all four cases in Chromium,
 Firefox and WebKit with the development wheel. Vim used silent Ex mode.
 Neovim ran headlessly from verified Fedora packages in a temporary directory.
 Graphical launches and native desktop integration need separate checks.
+
+The [five-case Vim rehearsal](../research/acceptance/vim.md) adds a
+board heading edited in two places. It records the new line number,
+the rejected save and the final Python diff after reopening the page.

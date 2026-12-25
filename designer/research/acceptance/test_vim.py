@@ -12,7 +12,7 @@ from unittest.mock import patch
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
-from test_runtime import HUG, NAME, Project, api, server
+from test_runtime import EXAMPLES, HUG, NAME, Project, api, server
 
 KIND = os.environ.get("GUIBUILDER_TEST_VIM_KIND", "vim")
 TOOL = os.environ.get("GUIBUILDER_TEST_VIM")
@@ -43,6 +43,30 @@ write
 call writefile(seen, $OBSERVED)
 quit
 """
+BOARD_EDIT = """if &modeline || &exrc || &tabstop != 8
+  cquit 11
+endif
+if getline('.') !=# 'def home():'
+  cquit 12
+endif
+let seen = [expand('%:p'), string(line('.')), getline('.')]
+let heading = search('hug.heading(', 'nW')
+if !heading
+  cquit 13
+endif
+call cursor(heading, 1)
+if getline(heading) ==# '        hug.heading("Post board"),'
+  normal! f"ci"Pine notices
+  call append(0, '# Preserve the first shift note.')
+elseif getline(heading) ==# '        hug.heading("Pine notices"),'
+  normal! f"ci"Evening deliveries
+else
+  cquit 14
+endif
+write
+call writefile(seen, $OBSERVED, 'a')
+quit
+"""
 LAUNCHER = """import os, subprocess, sys
 from pathlib import Path
 tools = Path(__file__).parent
@@ -50,7 +74,7 @@ home = Path(os.environ['HOME'])
 assert home == tools / 'home'
 assert 'GUIBUILDER_TEST_SECRET' not in os.environ
 line, separator, target = sys.argv[1:]
-assert line == '+4' and separator == '--'
+assert line.startswith('+') and line[1:].isdecimal() and separator == '--'
 assert Path(target).is_absolute()
 with (tools / 'calls').open('a') as log:
     print(line, file=log)
@@ -63,7 +87,7 @@ env = {
     'TERM': 'dumb', 'LC_ALL': 'C',
     'OBSERVED': str(tools / 'observed'),
 }
-flags = ['-es', '-N', '-X'] if kind == 'vim' else ['--headless']
+flags = ['-Z', '-es', '-N', '-X'] if kind == 'vim' else ['--headless']
 child = subprocess.run([
     editor, *flags, '-u', 'NONE', '-i', 'NONE', '-n', '--noplugin',
     '--cmd', 'set nomodeline noexrc noswapfile nobackup nowritebackup noundofile',
@@ -118,7 +142,7 @@ class SourceWorkflow(Project):
         self.errors = []
         self.addCleanup(self.assertEqual, self.errors, [])
 
-    def start(self, label="Weight"):
+    def start(self, label="Weight", *, name=NAME):
         env = {
             "HOME": str(self.home),
             "PATH": "",
@@ -133,7 +157,7 @@ class SourceWorkflow(Project):
                     self.project,
                     HUG,
                     "design",
-                    f"{self.source.name}:{NAME}",
+                    f"{self.source.name}:{name}",
                     "--no-open",
                     python=sys.executable,
                 )
@@ -143,31 +167,41 @@ class SourceWorkflow(Project):
         p.set_default_timeout(6000)
         p.on("pageerror", lambda err: self.errors.append(str(err)))
         p.goto(self.url.geturl())
-        expect(p.locator("#prop-label")).to_have_value(label)
+        if name == NAME:
+            expect(p.locator("#prop-label")).to_have_value(label)
+        else:
+            expect(p.locator("#function")).to_have_text(name)
         return p
 
-    def jump(self):
+    def jump(self, line=4, calls=""):
         p = self.page
         p.locator("#source").press("Enter")
         where = p.get_by_label("Source location")
-        expect(where).to_have_value(self.source.name + ":4")
-        self.assertFalse((self.tools / "calls").exists())
+        expect(where).to_have_value(f"{self.source.name}:{line}")
+        record = self.tools / "calls"
+        if calls:
+            self.assertEqual(record.read_text(), calls)
+        else:
+            self.assertFalse(record.exists())
         label = "Vim" if KIND == "vim" else "Neovim"
         p.get_by_role("button", name="Open in " + label).press("Enter")
 
-    def check_edit(self):
+    def check_edit(self, changed=CHANGED, lines=None, calls="+4\n"):
+        if lines is None:
+            lines = [
+                str(self.source.resolve()),
+                "4",
+                "def calculate_shipping(weight: float):",
+            ]
         record = self.tools / "observed"
         deadline = time.monotonic() + 6
         while time.monotonic() < deadline:
-            if record.exists() and len(record.read_text().splitlines()) == 3:
+            if record.exists() and len(record.read_text().splitlines()) == len(lines):
                 break
             time.sleep(0.02)
-        self.assertEqual(
-            record.read_text().splitlines(),
-            [str(self.source.resolve()), "4", "def calculate_shipping(weight: float):"],
-        )
-        self.assertEqual(self.source.read_bytes(), CHANGED)
-        self.assertEqual((self.tools / "calls").read_text(), "+4\n")
+        self.assertEqual(record.read_text().splitlines(), lines)
+        self.assertEqual(self.source.read_bytes(), changed)
+        self.assertEqual((self.tools / "calls").read_text(), calls)
         self.assertFalse((self.home / "unexpected").exists())
         for location in (self.tools, self.project):
             for name in ("imported", "called"):
@@ -228,6 +262,69 @@ class SourceWorkflow(Project):
             {NAME: {"fields": {"mass": {"label": "Parcel weight"}}}},
         )
         self.assertCountEqual(self.project.iterdir(), [self.source, self.settings])
+
+    def test_page_reloads_then_the_same_heading_conflicts_at_the_moved_definition(self):
+        self.source = self.source.rename(self.project / "district board.py")
+        source = (EXAMPLES / "board/board.py").read_bytes().replace(b"\r\n", b"\n")
+        source += b'\nfrom pathlib import Path\nPath("imported").touch()\n# vim: set tabstop=3 :\n'
+        first = b"# Preserve the first shift note.\n" + source.replace(
+            b'"Post board"', b'"Pine notices"'
+        )
+        second = first.replace(b'"Pine notices"', b'"Evening deliveries"')
+        line = source.splitlines().index(b"def home():") + 1
+        self.source.write_bytes(source)
+        (self.tools / "change.vim").write_text(BOARD_EDIT)
+        p = self.start(name="home")
+        heading = p.frame_locator("#preview").locator("h1")
+        expect(heading).to_have_text("Post board")
+        previous = api(self.url, "open", target=0)
+        self.jump(line)
+        expect(heading).to_have_text("Pine notices", timeout=8000)
+        expected = [str(self.source.resolve()), str(line), "def home():"]
+        calls = f"+{line}\n"
+        self.check_edit(first, expected, calls)
+        api(self.url, "jump", target=0, revision=previous["revision"], status=409)
+
+        def draft(title):
+            p.locator('#tree [data-key="0.0"]').press("Enter")
+            p.get_by_role("button", name="Edit layout").press("Enter")
+            p.locator("#prop-text").fill(title)
+            expect(heading).to_have_text(title)
+
+        draft("Morning deliveries")
+        self.jump(line + 1, calls)
+        expect(p.locator("#compare")).to_be_visible(timeout=8000)
+        expected.extend([str(self.source.resolve()), str(line + 1), "def home():"])
+        calls += f"+{line + 1}\n"
+        self.check_edit(second, expected, calls)
+        expect(p.locator("#run")).to_be_disabled()
+        p.keyboard.press("Control+s")
+        dialog = p.get_by_role("dialog")
+        for title in ("Morning deliveries", "Evening deliveries"):
+            expect(dialog).to_contain_text(title)
+        expect(dialog.get_by_role("button", name="Save changes")).to_have_count(0)
+        dialog.get_by_role("button", name="Keep draft").press("Enter")
+        expect(p.locator("#prop-text")).to_have_value("Morning deliveries")
+        self.assertEqual(self.source.read_bytes(), second)
+        p.locator("#compare").press("Enter")
+        dialog.get_by_role("button", name="Discard draft and reopen").press("Enter")
+        expect(heading).to_have_text("Evening deliveries")
+
+        draft("Morning and evening deliveries")
+        p.keyboard.press("Control+s")
+        expect(dialog.locator("pre")).to_contain_text("Evening deliveries")
+        expect(dialog.locator("pre")).to_contain_text("Morning and evening deliveries")
+        self.assertEqual(self.source.read_bytes(), second)
+        dialog.get_by_role("button", name="Save changes").press("Enter")
+        expect(p.locator("#status")).to_have_text("Saved")
+        self.check_edit(
+            second.replace(
+                b'"Evening deliveries"', b'"Morning and evening deliveries"'
+            ),
+            expected,
+            calls,
+        )
+        self.assertEqual(list(self.project.iterdir()), [self.source])
 
     def test_missing_launcher_interpreter_keeps_copyable_location(self):
         self.launcher.write_text("#!/no-such-hug-designer-editor-interpreter\n")
