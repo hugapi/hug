@@ -2,6 +2,7 @@
 
 import os
 import sqlite3
+from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 
@@ -48,7 +49,7 @@ def may_approve(actor: Actor, expense: sqlite3.Row) -> bool:
 
 
 @contextmanager
-def _ledger():
+def _ledger() -> Iterator[sqlite3.Connection]:
     with closing(sqlite3.connect("expenses.sqlite3")) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("""
@@ -100,6 +101,8 @@ def submit(purpose: str, amount_cents: int) -> int:
             "INSERT INTO expenses (team, submitted_by, purpose, amount_cents) VALUES (?, ?, ?, ?)",
             (actor.team, actor.id, purpose.strip(), amount_cents),
         )
+        if row.rowcount != 1 or row.lastrowid is None:
+            raise RuntimeError("Expense was not recorded.")
         return row.lastrowid
 
 
@@ -153,8 +156,10 @@ def approve(expense_id: int) -> str:
         ).fetchone()
         if expense is None or not may_approve(actor, expense):
             raise PermissionError("Approval denied.")
-        db.execute(
+        update = db.execute(
             "UPDATE expenses SET approved_by = ? WHERE team = ? AND id = ?",
             (actor.id, actor.team, expense_id),
         )
+        if update.rowcount != 1:
+            raise RuntimeError("Approval was not recorded.")
     return "Approved"

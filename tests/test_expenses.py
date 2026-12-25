@@ -58,6 +58,26 @@ class Expenses(unittest.TestCase):
             "Approval denied", self.command(actor, "approve", expense, status=1)
         )
 
+    def test_ignored_writes_never_report_success(self):
+        ticket = self.command("alex", "submit", "Train", 500)
+        with closing(sqlite3.connect(self.root / "expenses.sqlite3")) as db:
+            db.executescript("""
+                CREATE TRIGGER skip_insert BEFORE INSERT ON expenses
+                BEGIN SELECT RAISE(IGNORE); END;
+                CREATE TRIGGER skip_update BEFORE UPDATE ON expenses
+                BEGIN SELECT RAISE(IGNORE); END;
+            """)
+        self.assertIn(
+            "Expense was not recorded",
+            self.command("alex", "submit", "Hotel", 750, status=1),
+        )
+        self.assertIn(
+            "Approval was not recorded",
+            self.command("max", "approve", ticket, status=1),
+        )
+        [row] = self.rows("alex")
+        self.assertEqual((row["purpose"], row["status"]), ("Train", "pending"))
+
     def test_inclusive_limit_and_personal_totals(self):
         exact = self.command("alex", "submit", "Train", 50_000)
         above = self.command("alex", "submit", "Hotel", 50_001)
