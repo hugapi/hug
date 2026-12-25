@@ -11,6 +11,7 @@ const titles = {
   table: "Table",
   section: "Shared section",
   table_section: "Shared table",
+  form_section: "Shared form",
   link: "Page link",
   image: "Image",
   opaque: "Read-only section",
@@ -20,7 +21,37 @@ const movable = (node) => node.kind === "text" || node.kind === "heading";
 const container = (node) => node.kind === "column" || node.kind === "row";
 const get = (node, key) => node.properties[key]?.value;
 
-export function readerDetails(panel, { reader, root }) {
+export function sectionDetails(panel, { reader, writer, root }) {
+  if (writer) {
+    const form = root.children[1];
+    panel.append(
+      row(
+        "Writer",
+        writer.target +
+          " · " +
+          writer.path +
+          (writer.line ? ":" + writer.line : ""),
+      ),
+      row("Inputs", form.fields.join(", ")),
+      row("Form key", get(form, "key")),
+    );
+    for (const [key, label] of [
+      ["button", "Submit"],
+      ["clear_on_success", "Clear on success"],
+      ["focus_on_success", "Focus on success"],
+    ])
+      if (get(form, key)) panel.append(row(label, get(form, key)));
+    panel.append(
+      el(
+        "p",
+        "note",
+        writer.receives_actor
+          ? "The writer receives the current account as _actor. Check permissions and side effects before running the app."
+          : "The writer receives no account. Check who can submit and what the action changes.",
+      ),
+    );
+    return;
+  }
   if (!reader) return;
   const table = root.children[1];
   panel.append(
@@ -216,7 +247,9 @@ export function inspectPage({
       ),
     );
   }
-  const sharedSection = kind === "section" || kind === "table_section";
+  const sharedSection = ["section", "table_section", "form_section"].includes(
+    kind,
+  );
   if (sharedSection) {
     const name = get(node, "section");
     const definition = model.sections?.find((s) => s.name === name);
@@ -231,7 +264,7 @@ export function inspectPage({
     );
     if (definition) {
       info.append(row("Definition", model.settings + ":" + definition.line));
-      readerDetails(info, definition);
+      sectionDetails(info, definition);
       if (definition.help) info.append(el("p", "note", definition.help));
       if (definition.parameters.length) {
         const local = block();
@@ -262,6 +295,7 @@ export function inspectPage({
         );
       else if (
         !definition.reader &&
+        !definition.writer &&
         hasSharedText(definition.root) &&
         !definition.partial &&
         !model.site_repair
@@ -274,7 +308,11 @@ export function inspectPage({
             "text",
           ),
         );
-      else if (!definition.reader && hasSharedText(definition.root))
+      else if (
+        !definition.reader &&
+        !definition.writer &&
+        hasSharedText(definition.root)
+      )
         info.append(
           el(
             "p",

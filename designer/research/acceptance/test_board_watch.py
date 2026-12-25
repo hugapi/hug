@@ -24,13 +24,13 @@ ENTRY = (
 # The observer prepares this failure fixture separately. Remove one marker to
 # fail just the first table read after a write, leaving the application intact.
 RETRY = POSTS.replace(
-    b"    page = posts.recent",
+    b"    return posts.recent",
     b"""    from pathlib import Path
     flag = Path("fail-once")
     if flag.exists():
         flag.unlink()
         raise RuntimeError("observer-only failure")
-    page = posts.recent""",
+    return posts.recent""",
 )
 EMAIL = "writer@example.org"
 DRAFT = "A note still in progress"

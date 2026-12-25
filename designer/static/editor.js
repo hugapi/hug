@@ -5,6 +5,7 @@ import {
   extractSection,
   insertComponent,
   moveComponent,
+  publicColumns,
   repairField,
 } from "./insert.js";
 import { clearExample, illustrate } from "./examples.js";
@@ -2519,10 +2520,7 @@ function insert({ kind, fn }, atKey = null) {
       "Enter the public field names to display, separated by commas. Check the reader’s permissions before exposing any data.",
     ),
   );
-  const columns = el("input");
-  columns.setAttribute("aria-label", "Public columns");
-  columns.placeholder = "created, text";
-  body.append(columns);
+  const columns = publicColumns(body, fn);
   buttons.append(
     button("Cancel", close, "secondary"),
     button(

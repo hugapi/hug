@@ -12,28 +12,38 @@ function collect(doc, tree, fields, sections) {
   if (tree) {
     for (const [key, layer] of tree) {
       let { node, title } = layer;
-      if (node.kind === "table_section") {
+      if (["table_section", "form_section"].includes(node.kind)) {
+        const form = node.kind === "form_section";
         const section = sections?.find(
-          (s) => s.name === property(node, "section") && s.reader,
+          (s) =>
+            s.name === property(node, "section") &&
+            (form ? s.writer : s.reader),
         );
         if (!section) {
           add(
             issues,
             key,
-            "Shared table",
-            "Open the full module to review this reader and its columns.",
+            form ? "Shared form" : "Shared table",
+            form
+              ? "Open the full module to review this writer and its fields."
+              : "Open the full module to review this reader and its columns.",
           );
           continue;
         }
         node = section.root.children[1];
-        title = section.reader.target;
+        const control = section.writer || section.reader;
+        title = control.target;
         add(
           effects,
           key,
           "Access · " + title,
-          section.reader.receives_actor
-            ? "Receives the current account as _actor. Verify row access in Python."
-            : "Receives no account. Verify that all visitors to this page may see these rows.",
+          form
+            ? control.receives_actor
+              ? "Receives the current account as _actor. Verify submission permissions."
+              : "Receives no account. Review submission permissions."
+            : control.receives_actor
+              ? "Receives the current account as _actor. Verify row access in Python."
+              : "Receives no account. Verify that all visitors to this page may see these rows.",
         );
       }
       if (node.kind === "opaque")
@@ -144,7 +154,9 @@ function collect(doc, tree, fields, sections) {
       headings,
       key,
       h.tagName + " · " + title,
-      ["section", "table_section"].includes(tree?.get(key)?.node.kind)
+      ["section", "table_section", "form_section"].includes(
+        tree?.get(key)?.node.kind,
+      )
         ? "Shared section"
         : "Heading",
     );

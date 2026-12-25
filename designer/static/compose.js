@@ -255,9 +255,9 @@ export function palette(
         add(
           "section",
           s.name,
-          s.reader
-            ? "Table · " +
-                s.reader.target +
+          s.reader || s.writer
+            ? (s.writer ? "Form · " : "Table · ") +
+                (s.writer || s.reader).target +
                 " · " +
                 s.root.children[1].fields.join(", ")
             : s.help ||

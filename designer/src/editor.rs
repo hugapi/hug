@@ -158,6 +158,7 @@ struct Target {
     retired_by_scan: bool,
     fields: Vec<String>,
     filters: Vec<String>,
+    table_columns: Vec<String>,
     standalone_only: bool,
     success_inputs: Vec<String>,
     surfaces: Vec<&'static str>,
@@ -166,7 +167,23 @@ struct Target {
 
 impl From<Symbol> for Target {
     fn from(s: Symbol) -> Self {
+        // The source projection also describes single record results.
+        // Only offer names from declared rows, never from example values.
+        let table_columns = s
+            .output_fields
+            .filter(|_| {
+                s.authored_surfaces.is_empty()
+                    && s.warnings.is_empty()
+                    && s.return_type
+                        .as_deref()
+                        .is_some_and(|t| t.starts_with("list[") || t.starts_with("hug.Page["))
+            })
+            .into_iter()
+            .flatten()
+            .map(|field| field.name)
+            .collect();
         Self {
+            table_columns,
             source: s.path,
             name: s.name,
             line: s.line,

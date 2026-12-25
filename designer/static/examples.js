@@ -143,7 +143,9 @@ export function illustrate(panel, frame, tree, selection) {
   panel.append(controls);
   const choices = tree
     ? [...tree.values()].filter((v) =>
-        ["form", "table", "table_section"].includes(v.node.kind),
+        ["form", "table", "table_section", "form_section"].includes(
+          v.node.kind,
+        ),
       )
     : [];
   if (tree && !choices.length) {

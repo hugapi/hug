@@ -161,7 +161,7 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
         return Err(reason.into());
     }
     // Keep definitions, call sites, and guarded controls on one exact snapshot.
-    let catalog = hug_source::table_section_catalog(name_only, text, &inputs.files)?;
+    let catalog = hug_source::control_section_catalog(name_only, text, &inputs.files)?;
     let resolved = &catalog.pages;
     // Ordinary inspection keeps guarded factories opaque. Opt in only
     // when the framework can prove the literal provider binding and tree.
@@ -292,18 +292,25 @@ fn include_site(
         .get("actor")
         .and_then(|_| catalog.guarded.iter().find(|p| p.layout.name == page.name))
         .map(|p| &p.actor);
-    let tables = catalog
+    let controls = catalog
         .tables
         .iter()
-        .filter(|t| !t.reader.receives_actor || actor.is_some());
+        .map(|t| (&t.section, "reader", &t.reader))
+        .chain(
+            catalog
+                .forms
+                .iter()
+                .map(|f| (&f.section, "writer", &f.writer)),
+        )
+        .filter(|(_, _, control)| !control.receives_actor || actor.is_some());
     let used = |s: &hug_source::Section| s.uses.iter().any(|u| u.page == page.name);
-    let uses_table = tables.clone().any(|t| used(&t.section));
-    let shared = uses_table || catalog.sections.iter().any(used);
+    let uses_control = controls.clone().any(|(section, _, _)| used(section));
+    let shared = uses_control || catalog.sections.iter().any(used);
     let sections = catalog
         .sections
         .iter()
         .map(|s| (s, None))
-        .chain(tables.map(|t| (&t.section, Some(&t.reader))))
+        .chain(controls.map(|(section, role, control)| (section, Some((role, control)))))
         .collect::<Vec<_>>();
     if !sections.is_empty() {
         // Use the paths and display literals. The server retrieves new
@@ -311,7 +318,7 @@ fn include_site(
         result["sections"] = Value::Array(
             sections
                 .into_iter()
-                .map(|(s,reader)| {
+                .map(|(s,evidence)| {
                     let uses: Vec<_> = s
                         .uses
                         .iter()
@@ -325,10 +332,10 @@ fn include_site(
                         param
                     }).collect();
                     let mut item = json!({"name":s.name,"line":s.line,"root":s.root,"uses":uses,"parameters":parameters});
-                    if let Some(reader) = reader {
-                        let line = files.get(&reader.path).and_then(|t| t.get(..reader.definition.start))
+                    if let Some((role,control)) = evidence {
+                        let line = files.get(&control.path).and_then(|t| t.get(..control.definition.start))
                             .map(|prefix| 1 + prefix.bytes().filter(|c| *c == b'\n').count());
-                        item["reader"] = json!({"target":reader.target,"path":reader.path,"line":line,"receives_actor":reader.receives_actor});
+                        item[role] = json!({"target":control.target,"path":control.path,"line":line,"receives_actor":control.receives_actor});
                     }
                     if let Some(help) = s.designer_help() {
                         item["help"] = json!(help);
@@ -343,7 +350,7 @@ fn include_site(
         if result.get("actor").is_none() {
             result["edit_display"] = json!(result["readonly"].is_null());
         }
-        if uses_table || result.get("site_error").is_some() {
+        if uses_control || result.get("site_error").is_some() {
             result["edit_display"] = json!(false);
         }
         result["readonly"] = json!(

@@ -351,7 +351,7 @@ pub(super) fn preview_page(
         return Ok(json!({"page":null,"html":null,"settings":path, "site":site}));
     };
     let text = files.get(path).ok_or(CHECK)?;
-    let catalog = hug_source::table_section_catalog(Path::new(path), text, files)?;
+    let catalog = hug_source::control_section_catalog(Path::new(path), text, files)?;
     let provider = |name: &str| catalog.guarded.iter().find(|p| p.layout.name == name);
     let resolved = provider(name);
     let page = resolved
@@ -379,7 +379,7 @@ pub(super) fn preview_page(
         if file == path {
             continue;
         }
-        let other = hug_source::table_section_catalog(
+        let other = hug_source::control_section_catalog(
             Path::new(file),
             files.get(file).ok_or(CHECK)?,
             files,
@@ -525,7 +525,7 @@ impl Project {
         }
         let (mut files, dependencies) = inputs(&selected.source, &snapshot)?;
         let page = &selected.name;
-        let catalog = hug_source::table_section_catalog(Path::new(path), &files[path], &files)?;
+        let catalog = hug_source::control_section_catalog(Path::new(path), &files[path], &files)?;
         let guarded = catalog.guarded.iter().find(|p| &p.layout.name == page);
         let layout = guarded
             .map(|p| &p.layout)
@@ -627,9 +627,10 @@ impl Project {
                 hug_author::remove_page(&files, path, page)
             }
             Operation::InsertSection { parent, index, section, arguments } => {
+                let form = catalog.forms.iter().any(|f| f.section.name == *section);
                 let table = catalog.tables.iter().any(|t| t.section.name == *section);
                 if !self.visible_sections(&selected)?.contains(section)
-                    || !table && !catalog.sections.iter().any(|s| s.name == *section)
+                    || !form && !table && !catalog.sections.iter().any(|s| s.name == *section)
                 {
                     return Err("Open the whole module and choose a visible section in this file.".into());
                 }
@@ -639,7 +640,7 @@ impl Project {
                     path: p.actor.path.clone(),
                     name: p.actor.name.clone(),
                 });
-                let insert = if table { hug_author::insert_table_section } else { hug_author::insert_section_with_args };
+                let insert = if form { hug_author::insert_form_section } else if table { hug_author::insert_table_section } else { hug_author::insert_section_with_args };
                 insert(
                     &files, path, page, parent, *index, section, arguments, actor.as_ref()
                 )
@@ -651,13 +652,14 @@ impl Project {
                 let matches = |s: &hug_source::Section| visible.contains(&s.name)
                     && s.uses.iter().any(|u| u.page == *page && u.path == *placement && u.arguments.contains_key(parameter));
                 let table = catalog.tables.iter().any(|t| matches(&t.section));
-                if !table && !catalog.sections.iter().any(matches) {
+                let form = catalog.forms.iter().any(|f| matches(&f.section));
+                if !form && !table && !catalog.sections.iter().any(matches) {
                     return Err("Open the module and choose a visible section input on this page.".into());
                 }
                 let actor = guarded.map(|p| hug_author::Target {
                     path: p.actor.path.clone(), name: p.actor.name.clone(),
                 });
-                let edit = if table { hug_author::set_table_section_argument } else { hug_author::set_section_argument };
+                let edit = if form { hug_author::set_form_section_argument } else if table { hug_author::set_table_section_argument } else { hug_author::set_section_argument };
                 edit(
                     &files, path, page, placement, parameter, value, actor.as_ref()
                 )

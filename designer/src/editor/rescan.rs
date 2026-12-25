@@ -121,6 +121,7 @@ impl Project {
                 } else if old.line != target.line
                     || old.fields != target.fields
                     || old.filters != target.filters
+                    || old.table_columns != target.table_columns
                     || old.standalone_only != target.standalone_only
                     || old.success_inputs != target.success_inputs
                     || old.surfaces != target.surfaces
@@ -158,6 +159,7 @@ impl Project {
                     line: old.line,
                     fields: vec![],
                     filters: vec![],
+                    table_columns: vec![],
                     standalone_only: false,
                     success_inputs: vec![],
                     surfaces: vec![],
@@ -173,12 +175,16 @@ impl Project {
             .iter()
             .map(|target| {
                 let file = target.source.strip_prefix(&self.root).map_err(|_| MOVED)?;
-                Ok(json!({
+                let mut item = json!({
                     "name":target.name, "file":file.to_string_lossy(), "line":target.line,
                     "surfaces":target.surfaces, "fields":target.fields, "filters":target.filters,
                     "standalone_only":target.standalone_only, "success_inputs":target.success_inputs,
                     "removed":target.removed.load(Ordering::Relaxed)
-                }))
+                });
+                if !target.table_columns.is_empty() {
+                    item["table_columns"] = json!(target.table_columns);
+                }
+                Ok(item)
             })
             .collect::<Result<_, &str>>()?;
         let mut response = json!({"version":1,"targets":items,"recovery":recovery});

@@ -1,7 +1,7 @@
 // Placement and source are explicit. hug verifies all names, imports,
 // provider identity and the resulting layout before showing the diff.
 import { el, row, button } from "./controls.js";
-import { readerDetails } from "./layout.js";
+import { sectionDetails } from "./layout.js";
 import { reader } from "./filters.js";
 import { makeComponent } from "./compose.js";
 function field(panel, label, options, value = "") {
@@ -15,6 +15,53 @@ function field(panel, label, options, value = "") {
   group.append(control);
   panel.append(group);
   return control;
+}
+
+// Only the editable list is sent for review. A declaration suggests
+// spelling, but the author still chooses every column and its position.
+export function publicColumns(panel, fn) {
+  const group = el("div", "insert-panel");
+  panel.append(group);
+  const columns = field(group, "Public columns", null);
+  columns.placeholder = "created, text";
+  if (!fn.table_columns?.length) return columns;
+
+  columns.placeholder = "Names separated by commas";
+  const controls = el("div", "project-filter");
+  const choice = el("select");
+  choice.setAttribute("aria-label", "Declared field");
+  choice.add(new Option("Choose a declared field", ""));
+  for (const name of fn.table_columns) choice.add(new Option(name, name));
+  const status = el("p", "note");
+  status.setAttribute("role", "status");
+  const add = button(
+    "Add column",
+    () => {
+      const name = choice.value;
+      const current = columns.value.trimEnd();
+      const separator = !current ? "" : current.endsWith(",") ? " " : ", ";
+      columns.value = current + separator + name;
+      choice.value = "";
+      sync();
+      status.textContent = "Added " + name + " to Public columns.";
+      choice.focus();
+    },
+    "secondary",
+    "plus",
+  );
+  function sync() {
+    const used = new Set(columns.value.split(",").map((name) => name.trim()));
+    for (const option of choice.options)
+      option.disabled = Boolean(option.value) && used.has(option.value);
+    add.disabled = !choice.value || used.has(choice.value);
+    status.textContent =
+      "Add a field from the reader’s return type or type column names above.";
+  }
+  columns.oninput = choice.onchange = sync;
+  controls.append(choice, add);
+  group.append(controls, status);
+  sync();
+  return columns;
 }
 
 function imageFields(panel, mounts, submit, node) {
@@ -503,7 +550,7 @@ export function insertComponent({
             "This adds a call to the same Python function. Review its content on every page that uses it.",
           ),
         );
-        readerDetails(detail, chosen);
+        sectionDetails(detail, chosen);
         if (chosen.help) detail.append(el("p", "note", chosen.help));
         const inputs = chosen.parameters.map(({ name, heading, help }) => {
           const label = el(
@@ -637,8 +684,7 @@ export function insertComponent({
             button: caption.value || null,
           });
         } else {
-          const columns = field(options, "Public columns", null);
-          columns.placeholder = "created, text";
+          const columns = publicColumns(options, fn);
           const size = field(options, "Rows per page", null, "20");
           size.type = "number";
           size.min = "1";
