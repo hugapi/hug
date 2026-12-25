@@ -1,0 +1,287 @@
+"""Trusted native launches through the installed editor's private pipe."""
+
+import importlib.util
+import os
+import sys
+import time
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import patch
+
+from hug_studio.session import Session, StudioError
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_runtime import (
+    HUG,
+    NAME,
+    SCRIPTS,
+    SUFFIX,
+    Project,
+    protocol_args,
+    source_argument,
+)
+
+QT = importlib.util.find_spec("PySide6") is not None
+MARKER = b"""from pathlib import Path
+Path("imported").touch()
+"""
+# These reviewed test modules refuse to create real windows. Use Qt's event
+# loop to distinguish an opened window from a process that merely started.
+OBSERVE = b"""import os
+from pathlib import Path
+if os.getenv("QT_QPA_PLATFORM") != "offscreen":
+    raise RuntimeError("Expected an isolated offscreen test")
+if any(k in os.environ for k in ("STUDIO_TEST_SECRET", "QT_PLUGIN_PATH", "PYTHONPATH", "BROWSER")):
+    Path("leaked").touch()
+from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QTimer
+
+app = QApplication.instance() or QApplication([])
+Path("imported").touch()
+print("private-app-output", flush=True)
+
+def _check():
+    if any(w.isVisible() for w in app.topLevelWidgets()):
+        Path("ready").write_text(str(os.getpid()))
+        if Path("quit").exists():
+            app.quit()
+
+QTimer.singleShot(0, _check)
+"""
+FORM = b"""
+def calculate_shipping(weight: float, international: bool = False):
+    Path("called").touch()
+    return weight * (4.50 if international else 1.25)
+"""
+PAGE = b"""import hug
+from rates import calculate_shipping
+
+@hug.page("/")
+def home():
+    return hug.column(hug.heading("Quotes"), hug.form(calculate_shipping))
+
+@hug.page("/notes")
+def notes():
+    return hug.heading("Notes")
+"""
+
+
+GUARDED = b"""import hug
+
+def identify(request) -> str:
+    Path("identity").touch()
+    raise PermissionError
+
+@hug.page("/", provide={"_actor":identify})
+def home(*, _actor):
+    return hug.heading("Private")
+"""
+
+
+class NativeRun(Project):
+    @contextmanager
+    def editor(self, name=NAME):
+        args = [
+            "--source",
+            source_argument(self.source),
+            "--function",
+            name,
+            "--hug",
+            str(HUG),
+            *protocol_args(),
+        ]
+        with (
+            patch.dict(
+                os.environ,
+                QT_QPA_PLATFORM="offscreen",
+                STUDIO_TEST_SECRET="private",
+                QT_PLUGIN_PATH="unused",
+                PYTHONPATH="unused",
+                BROWSER="unused",
+            ),
+            Session(SCRIPTS / f"hug-studio{SUFFIX}", args, native=True) as session,
+        ):
+
+            def ask(op, *, ok=True, **payload):
+                if ok:
+                    return session.request(op, **payload)
+                with self.assertRaises(StudioError) as err:
+                    session.request(op, **payload)
+                return str(err.exception)
+
+            yield ask
+
+    def review(self, ask, *, page=False, sign_in=False):
+        selection = {"target": 0, "revision": ask("open", target=0)["revision"]}
+        review = ask("runreview", **selection)
+        self.assertEqual(review["kind"], "native")
+        self.assertEqual(review["route"], "/" if page else None)
+        self.assertIs(review["sign_in"], sign_in)
+        file = Path(review["file"])
+        self.assertEqual(file.name, self.source.name)
+        self.assertFalse(file.is_absolute())
+        self.assertNotIn("..", file.parts)
+        if file.parent != Path("."):
+            self.assertEqual(file.resolve(), self.source.resolve())
+        self.assertNotIn("url", review)
+        self.assertNotIn(str(self.project), str(review))
+        return selection | {"approval": review["approval"], "trust": True}
+
+    def test_approval_single_use_stale_source_settings_and_no_client_paths(self):
+        self.source.write_bytes(MARKER + FORM)
+        with self.editor() as ask:
+            self.assertEqual(ask("runstatus"), {"running": False})
+            first = self.review(ask)
+            for unknown in (
+                {"argv": []},
+                {"kind": "dev"},
+                {"source": "other.py"},
+                {"sign_in": True},
+            ):
+                ask("run", ok=False, **first, **unknown)
+            ask("run", ok=False, **(first | {"trust": False}))
+            ask("run", ok=False, **first)
+            for bad in ({"revision": "older"}, {"approval": "other"}, {"target": 3}):
+                ask("run", ok=False, **(self.review(ask) | bad))
+            start = self.review(ask)
+            self.settings.write_text('[calculate_shipping]\nbutton="Quote"\n')
+            ask("run", ok=False, **start)
+            start = self.review(ask)
+            self.source.write_bytes(MARKER + FORM + b"# changed\n")
+            ask("run", ok=False, **start)
+            self.assertEqual(ask("runstatus"), {"running": False})
+        self.assertCountEqual(self.project.iterdir(), [self.source, self.settings])
+
+    def test_page_approval_binds_sibling_and_never_substitutes_a_root(self):
+        rates = self.project / "rates.py"
+        rates.write_bytes(self.original)
+        self.source.write_bytes(MARKER + PAGE)
+        with self.editor("notes") as ask:
+            rev = ask("open", target=0)["revision"]
+            self.assertIn("at /", ask("runreview", ok=False, target=0, revision=rev))
+        with self.editor("home") as ask:
+            proposal = self.review(ask, page=True)
+            rates.write_bytes(self.original + b"# external change\n")
+            ask("run", ok=False, **proposal)
+        self.assertCountEqual(self.project.iterdir(), [self.source, rates])
+
+    def test_guarded_root_approval_is_explicit_and_does_not_sign_in(self):
+        self.source.write_bytes(MARKER + GUARDED)
+        with self.editor("home") as ask:
+            proposal = self.review(ask, page=True, sign_in=True)
+            ask("run", ok=False, **proposal, sign_in=False)
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
+    @unittest.skipUnless(QT, "Requires PySide6 with an offscreen platform")
+    def test_guarded_run_opens_login_and_cancel_never_calls_provider(self):
+        self.source.write_bytes(
+            b"import observer\nfrom pathlib import Path\n" + GUARDED
+        )
+        (self.project / "observer.py").write_bytes(
+            OBSERVE
+            + b"""
+def _dismiss():
+    login = app.activeModalWidget()
+    if login is not None and login.windowTitle() == "Sign in":
+        Path("sign-in").touch()
+        login.reject()
+
+QTimer.singleShot(0, _dismiss)
+"""
+        )
+        with self.editor("home") as ask:
+            self.start(ask, self.review(ask, page=True, sign_in=True))
+            deadline = time.monotonic() + 8
+            while ask("runstatus")["running"]:
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.05)
+            self.assertTrue((self.project / "sign-in").exists())
+            self.assertFalse((self.project / "identity").exists())
+
+    def test_web_form_and_command_bindings_are_not_temporary_native_forms(self):
+        for decorator in ('@hug.ui("/quotes")', '@hug.cli("quote")'):
+            self.source.write_text(
+                "import hug\n"
+                + decorator
+                + "\ndef calculate_shipping(weight: float): pass\n"
+            )
+            with self.editor() as ask:
+                rev = ask("open", target=0)["revision"]
+                ask("runreview", ok=False, target=0, revision=rev)
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
+    def start(self, ask, proposal):
+        run = ask("run", **proposal)
+        self.assertEqual(run["kind"], "native")
+        self.assertTrue(run["running"])
+        for name in ("approval", "url", "private-app-output"):
+            self.assertNotIn(name, str(run))
+        return run
+
+    def ready(self, ask, run):
+        deadline = time.monotonic() + 8
+        marker = self.project / "ready"
+        while not marker.exists() or not marker.stat().st_size:
+            self.assertEqual(ask("runstatus"), run)
+            self.assertLess(time.monotonic(), deadline, "Native window did not appear")
+            time.sleep(0.05)
+        self.assertFalse((self.project / "called").exists())
+        self.assertFalse((self.project / "leaked").exists())
+        return int(marker.read_text())
+
+    @unittest.skipUnless(QT, "Requires PySide6 with an offscreen platform")
+    def test_live_form_and_root_page_with_scoped_stop_and_session_cleanup(self):
+        (self.project / "rates.py").write_bytes(self.original)
+        (self.project / "observer.py").write_bytes(OBSERVE)
+        for name, source in ((NAME, FORM), ("home", PAGE)):
+            self.source.write_bytes(
+                b"import observer\nfrom pathlib import Path\n" + source
+            )
+            with self.editor(name) as ask:
+                proposal = self.review(ask, page=name == "home")
+                self.assertFalse((self.project / "imported").exists())
+                run = self.start(ask, proposal)
+                pid = self.ready(ask, run)
+                ask("run", ok=False, **proposal)
+                ask("stop", ok=False, id="another-window")
+                self.assertEqual(ask("runstatus"), run)
+                if name == NAME:
+                    self.assertEqual(ask("stop", id=run["id"]), {"running": False})
+                    ask("run", ok=False, **proposal)
+                # For the page, closing the pipe must reap the child.
+            if os.name == "posix":
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(pid, 0)
+            (self.project / "ready").unlink()
+            (self.project / "imported").unlink()
+
+    @unittest.skipUnless(QT, "Requires PySide6 with an offscreen platform")
+    def test_normal_exit_and_failed_import_have_distinct_private_status(self):
+        self.source.write_bytes(OBSERVE + FORM)
+        (self.project / "quit").touch()
+        with self.editor() as ask:
+            self.start(ask, self.review(ask))
+            deadline = time.monotonic() + 8
+            while ask("runstatus")["running"]:
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.05)
+            self.assertTrue((self.project / "ready").exists())
+            self.source.write_bytes(b'raise RuntimeError("failure-canary")\n' + FORM)
+            self.start(ask, self.review(ask))
+            deadline = time.monotonic() + 8
+            while True:
+                try:
+                    status = ask("runstatus")
+                except StudioError as error:
+                    self.assertIn("native application", str(error))
+                    self.assertNotIn("failure-canary", str(error))
+                    break
+                self.assertTrue(status["running"])
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.05)
+            self.assertEqual(ask("runstatus"), {"running": False})
+
+
+if __name__ == "__main__":
+    unittest.main()

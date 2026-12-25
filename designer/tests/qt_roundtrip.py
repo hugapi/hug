@@ -134,6 +134,46 @@ class Board(unittest.TestCase):
             self.wait(lambda: w.draft and not w.saving and not w.pending)
             self.linked(w.draft.opened["page"])
 
+    def test_website_and_native_site_share_source(self):
+        from PySide6.QtGui import QFont
+        from PySide6.QtWidgets import QLabel
+        from test_site_runtime import AUTH, SITE, STYLED
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        source = root / "app.py"
+        source.write_bytes(STYLED)
+        (root / "auth.py").write_bytes(AUTH)
+        with self.native(
+            "--source", source_argument(source), "--function", "home"
+        ) as w:
+            self.wait(lambda: w.draft is not None)
+            self.assertEqual(w.draft.opened["site"], SITE)
+            menu = w.canvas.findChild(QLabel, "siteNavigation")
+            self.assertEqual(
+                menu.text(), "Portfolio   ·   Shows & classes   ·   Studio"
+            )
+            self.assertEqual(menu.textFormat(), Qt.TextFormat.PlainText)
+            title = next(
+                l for l in w.canvas.findChildren(QLabel) if l.text() == "Nora Vale"
+            )
+            self.assertEqual(title.font().styleHint(), QFont.StyleHint.Serif)
+            with server(
+                root,
+                HUG,
+                "design",
+                "--web",
+                "--no-open",
+                "app.py:home",
+                python=sys.executable,
+            ) as url:
+                opened = api(url, "open", target=0)
+                self.assertEqual(w.draft.opened["revision"], opened["revision"])
+                self.assertEqual(opened["site"], SITE)
+                self.assertIn("Shows &amp; classes", opened["html"])
+                self.assertIn("#245c90", opened["html"].lower())
+        self.assertEqual(source.read_bytes(), STYLED)
+        self.assertEqual({p.name for p in root.iterdir()}, {"app.py", "auth.py"})
+
     def test_link_survives_web_revision_and_fresh_native_session(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         source = root / "app.py"

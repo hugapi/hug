@@ -92,6 +92,146 @@ class Request(QRunnable):
             self.reply.done.emit(result, None)
 
 
+class NativeRun(QObject):
+    """Approve one saved selection and supervise only its own process."""
+
+    def __init__(self, window, menu):
+        super().__init__(window)
+        self.window = window
+        self.action = menu.addAction("Run app")
+        self.action.setShortcut("Ctrl+Return")
+        window.toolbar.addAction(self.action)
+        self.action.triggered.connect(self.choose)
+        self.process = None
+        self.failure = None
+        self.busy = False
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.poll)
+        self.timer.setInterval(1000)
+
+    def update(self, clean):
+        self.action.setText("Stop app" if self.process else "Run app")
+        self.action.setEnabled(
+            not self.busy
+            and (
+                self.process is not None
+                or (
+                    clean
+                    and self.window.target is not None
+                    and not self.window.conflict
+                )
+            )
+        )
+
+    def choose(self):
+        w = self.window
+        if self.process:
+            if self.confirm_stop():
+                self.busy = True
+                w.controls()
+                w.request("stop", {"id": self.process}, self.status)
+            return
+        self.busy = True
+        self.failure = None
+        w.controls()
+        token = w.generation
+        selection = {"target": w.target, "revision": w.draft.opened["revision"]}
+
+        def review(data, error):
+            if (
+                error
+                or token != w.generation
+                or w.conflict
+                or data.get("kind") != "native"
+            ):
+                self.busy = False
+                w.controls()
+                w.message(
+                    error or "Select a current saved native target before running."
+                )
+                return
+            dialog = QDialog(w)
+            dialog.setWindowTitle("Run saved Python")
+            dialog.setMinimumWidth(460)
+            box = QVBoxLayout(dialog)
+            box.addWidget(label(f"{data['file']} · {data['name']}", True))
+            if data.get("sign_in"):
+                box.addWidget(
+                    label(
+                        "The root page requests sign-in. The Python provider checks access."
+                    )
+                )
+            box.addWidget(
+                label(
+                    "Running imports the saved module and its dependencies with your account’s permissions. This can change files, contact services or expose data. Review the project first. Changes made later require a restart."
+                )
+            )
+            consent = QCheckBox("I trust this project and its imports.")
+            box.addWidget(consent)
+            buttons = QDialogButtonBox(BUTTON.Cancel)
+            start = buttons.addButton("Run app", QDialogButtonBox.ButtonRole.AcceptRole)
+            start.setEnabled(False)
+            consent.toggled.connect(start.setEnabled)
+            buttons.accepted.connect(dialog.accept)
+            buttons.rejected.connect(dialog.reject)
+            buttons.button(BUTTON.Cancel).setDefault(True)
+            box.addWidget(buttons)
+
+            def decide(result):
+                dialog.deleteLater()
+                if result and consent.isChecked() and token == w.generation:
+                    w.request(
+                        "run",
+                        selection | {"approval": data["approval"], "trust": True},
+                        self.status,
+                    )
+                else:
+                    self.busy = False
+                    w.controls()
+
+            dialog.finished.connect(decide)
+            dialog.open()
+
+        w.request("runreview", selection, review)
+
+    def confirm_stop(self):
+        return (
+            QMessageBox.question(
+                self.window,
+                "Stop application?",
+                "Stopping can force the application to quit and interrupt writes. Check pending work before continuing.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel,
+            )
+            == QMessageBox.StandardButton.Yes
+        )
+
+    def poll(self):
+        if self.process and not self.busy and not self.window.pending:
+            self.window.request("runstatus", {}, self.status)
+
+    def status(self, data, error):
+        w = self.window
+        self.busy = False
+        if error:
+            self.failure = error
+            w.message(error)
+            if self.process:
+                self.timer.start()
+        elif data.get("running"):
+            if not self.process:
+                w.message(
+                    "Application process started. Check its window for readiness."
+                )
+            self.process = data["id"]
+            self.timer.start()
+        else:
+            self.timer.stop()
+            self.process = None
+            w.message(self.failure or "Application process stopped.")
+        w.controls()
+
+
 class Studio(QMainWindow):
     """One local project. Serialize work without blocking Qt's event loop."""
 
@@ -164,6 +304,7 @@ class Studio(QMainWindow):
             edit, "Reset", "Ctrl+Shift+Backspace", lambda: self.history("reset")
         )
         self.review_action = action(file, "Review changes", keys.Save, self.review)
+        self.runner = NativeRun(self, file)
         file.addSeparator()
         file.addAction("Close", self.close, QKeySequence(keys.Close))
         split = QSplitter()
@@ -229,6 +370,8 @@ class Studio(QMainWindow):
         )
         idle = self.ready and not self.saving and not self.loading
         clean = idle and not (self.draft and self.draft.dirty)
+        self.runner.update(clean)
+        clean = clean and not self.runner.process and not self.runner.busy
         self.new_action.setEnabled(clean)
         self.function_action.setEnabled(clean)
         self.source_action.setEnabled(
@@ -377,7 +520,11 @@ class Studio(QMainWindow):
             self.reverse_function.setText("Undo function creation")
             self.saving = True
             self.controls()
-            target = dialog.target
+            target = (
+                dialog.target
+                if dialog.function_target is None
+                else dialog.function_target
+            )
 
             def refresh(project, error):
                 self.saving = False
@@ -503,7 +650,17 @@ class Studio(QMainWindow):
             save.setEnabled(False)
             if operation == "reverse":
                 save.setText("Restore function" if data["redo"] else "Remove function")
-                approve.setText("I reviewed the function and the exact file change.")
+                if data.get("files"):
+                    approve.setText(
+                        "I reviewed both files, the public route and the function."
+                    )
+                    save.setText(
+                        "Restore both files" if data["redo"] else "Remove both files"
+                    )
+                else:
+                    approve.setText(
+                        "I reviewed the function and the exact file change."
+                    )
             else:
                 save.setText("Remove page" if data.get("removing") else "Save page")
             approve.toggled.connect(save.setEnabled)
@@ -1029,14 +1186,21 @@ class Studio(QMainWindow):
 
         self.request("status", {"target": self.target}, checked)
 
-    def activeModalChild(self):
+    def active_modal_child(self):
         dialog = QApplication.activeModalWidget()
         return dialog is not None and self.isAncestorOf(dialog)
 
     def closeEvent(self, event):
-        if self.saving or self.activeModalChild() or not self.discard_ok():
+        if (
+            self.saving
+            or self.runner.busy
+            or self.active_modal_child()
+            or not self.discard_ok()
+            or (self.runner.process and not self.runner.confirm_stop())
+        ):
             event.ignore()
             return
+        self.runner.timer.stop()
         self.watch.stop()
         self.preview_timer.stop()
         self.pool.clear()
@@ -1058,7 +1222,7 @@ class Studio(QMainWindow):
 def run(binary, args):
     app = QApplication(["hug studio"])
     app.setApplicationName("hug studio")
-    with Session(binary, args) as session:
+    with Session(binary, args, native=True) as session:
         window = Studio(session)
         window.show()
         return app.exec()

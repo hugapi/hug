@@ -94,6 +94,7 @@ class TypedFunction(unittest.TestCase):
             field.nullable,
             field.mode,
             field.flag,
+            d.pair,
         ):
             self.assertTrue(widget.hasFocus())
             QTest.keyClick(widget, KEY.Key_Tab)
@@ -287,6 +288,147 @@ class TypedFunction(unittest.TestCase):
         self.dispatch(*pending.pop())
         self.assertIsNone(d.target)
         self.assertFalse(self.path.exists())
+
+    def test_optional_page_uses_public_route_and_both_exact_diffs(self):
+        other = self.root / "other.py"
+        other.write_bytes(MARKER + b"def sibling(): pass\n")
+        d = self.dialog()
+        self.assertNotIn("page", d.payload())
+        self.assertFalse(d.page_box.isVisible())
+        d.pair.setFocus()
+        QTest.keyClick(d.pair, KEY.Key_Space)
+        self.assertTrue(d.page_box.isVisible())
+        self.assertIn("without signing in", d.note.text())
+        for control, text in (
+            (d.page.heading, "Freight estimates"),
+            (d.page.path, "shipping.py"),
+            (d.page.name, "estimate"),
+            (d.page.route, "/estimate"),
+        ):
+            QTest.keyClick(self.app.focusWidget(), KEY.Key_Tab)
+            self.assertTrue(control.hasFocus())
+            control.selectAll()
+            QTest.keyClicks(control, text)
+        QTest.keyClick(d.page.route, KEY.Key_Tab)
+        self.assertTrue(d.primary.hasFocus())
+        QTest.keyClick(d.primary, KEY.Key_Return)
+        self.assertFalse(d.primary.isEnabled())
+        self.assertTrue(d.back.hasFocus())
+        self.assertIn("Public page at /estimate", d.warning.text())
+        notes = d.access.toPlainText()
+        for detail in (
+            "GET and POST /estimate",
+            "No access provider",
+            "Review permissions",
+            "import hug",
+            "from actions import calculate_shipping",
+            "weight, international",
+        ):
+            self.assertIn(detail, notes)
+        diff = d.tabs.widget(0).toPlainText()
+        self.assertIn("+++ actions.py", diff)
+        self.assertIn("+++ shipping.py", diff)
+        self.assertIn('+@hug.page("/estimate")', diff)
+        self.assertTrue(d.tabs.isTabVisible(2))
+        d.tabs.setCurrentIndex(2)
+        self.app.processEvents()
+        self.assertTrue(d.canvas.isVisible())
+        self.assertEqual(list(self.root.iterdir()), [other])
+        d.acknowledge.click()
+        d.primary.click()
+        self.assertEqual(d.result(), QDialog.DialogCode.Accepted)
+        self.assertNotEqual(d.target, d.function_target)
+        self.assertEqual(
+            self.session.request("open", target=d.target)["page"]["route"], "/estimate"
+        )
+        self.assertEqual(
+            self.session.request("open", target=d.function_target)["name"],
+            "calculate_shipping",
+        )
+        page = self.root / "shipping.py"
+        self.assertEqual(self.path.read_bytes(), SOURCE.encode())
+        self.assertEqual(
+            page.read_text(encoding="utf-8"),
+            """import hug
+from actions import calculate_shipping
+
+
+@hug.page("/estimate")
+def estimate():
+    form = hug.form(calculate_shipping)
+    return hug.column(
+        hug.heading("Freight estimates"),
+        form,
+    )
+""",
+        )
+        self.assertCountEqual(self.root.iterdir(), [self.path, page, other])
+        undo = self.session.request("reverse", token=d.reverse)
+        self.assertCountEqual(
+            [f["path"] for f in undo["files"]], ["shipping.py", "actions.py"]
+        )
+        self.session.request(
+            "reverse", token=d.reverse, digest=undo["digest"], acknowledged=True
+        )
+        self.assertEqual(list(self.root.iterdir()), [other])
+
+    def test_pair_validates_both_paths_rechecks_and_keeps_page_details(self):
+        d = self.dialog()
+        d.pair.click()
+        for control, bad in (
+            (d.page.heading, " "),
+            (d.page.path, "Actions.py"),
+            (d.page.name, "calculate_shipping"),
+            (d.page.route, "bad//route"),
+        ):
+            before = control.text()
+            control.setText(bad)
+            self.assertFalse(d.primary.isEnabled())
+            control.setText(before)
+            self.assertTrue(d.primary.isEnabled())
+        d.page.route.setText("/delivery")
+        draft = d.payload()
+        d.pair.click()
+        self.assertNotIn("page", d.payload())
+        d.pair.click()
+        self.assertEqual(d.payload(), draft)
+        d.primary.click()
+        page = self.root / "app.py"
+        page.write_bytes(MARKER)
+        d.acknowledge.click()
+        d.primary.click()
+        self.assertEqual(d.payload(), draft)
+        self.assertIsNone(d.function_target)
+        self.assertIsNone(d.target)
+        self.assertFalse(d.acknowledge.isChecked())
+        self.assertIn("unused", d.problem.text())
+        self.assertEqual(list(self.root.iterdir()), [page])
+        self.assertEqual(page.read_bytes(), MARKER)
+        d.pair.click()
+        d.primary.click()
+        self.assertFalse(d.tabs.isTabVisible(2))
+        self.assertFalse(d.access.isVisible())
+        self.assertNotIn("/delivery", d.tabs.widget(0).toPlainText())
+        self.assertEqual(list(self.root.iterdir()), [page])
+
+    def test_stale_route_and_incomplete_pair_cannot_enable_save(self):
+        pending = []
+        d = self.dialog(lambda op, data, cb: pending.append((op, data, cb)))
+        d.pair.click()
+        d.primary.click()
+        op, payload, reply = pending.pop()
+        result = self.session.request(op, **payload)
+        d.page.route.setText("/elsewhere")
+        reply(result, None)
+        self.assertIn("changed", d.problem.text())
+        d.primary.click()
+        op, payload, reply = pending.pop()
+        result = self.session.request(op, **payload)
+        result["files"].pop()
+        reply(result, None)
+        self.assertIn("verify", d.problem.text())
+        self.assertEqual(d.steps.currentIndex(), 0)
+        self.assertFalse(list(self.root.iterdir()))
 
 
 if __name__ == "__main__":

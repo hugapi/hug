@@ -196,9 +196,10 @@ async fn run() -> Result<(), String> {
     if flag != "--hug-protocol" || tag != hug_core::PROTOCOL_TAG {
         return Err("Incompatible or missing hug protocol. Reinstall hug and hug-studio together from matching builds, then use hug design.".into());
     }
-    let (native, args) = match args {
-        [first, rest @ ..] if first == "--studio-pipe" => (true, rest),
-        _ => (false, args),
+    let (pipe, native, args) = match args {
+        [first, rest @ ..] if first == "--studio-native-pipe" => (true, true, rest),
+        [first, rest @ ..] if first == "--studio-pipe" => (true, false, rest),
+        _ => (false, false, args),
     };
     // Only a separate reviewed Run action can start the installed sibling CLI.
     let project = match args {
@@ -221,8 +222,12 @@ async fn run() -> Result<(), String> {
         _ => return Err("Use hug design [FUNCTION | .] [--no-open].".into()),
     };
     let hug = Path::new(args.last().ok_or("Missing hug CLI.")?);
-    let runner = std::sync::Mutex::new(run::Runner::new(hug));
-    if native {
+    let runner = std::sync::Mutex::new(if native {
+        run::Runner::native(hug)
+    } else {
+        run::Runner::new(hug)
+    });
+    if pipe {
         return pipe::serve(&project, &runner).map_err(|e| e.to_string());
     }
     let listener = TcpListener::bind(("127.0.0.1", 0))

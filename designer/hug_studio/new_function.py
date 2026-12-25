@@ -1,5 +1,7 @@
 """Collect a typed signature. Only the Rust editor produces or writes Python."""
 
+from itertools import pairwise
+
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
@@ -21,7 +23,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .new_page import _module, _note, _public
+from .canvas import Canvas
+from .new_page import PageFields, _module, _note, _public, _row
 
 _TYPES = ["str", "int", "float", "bool", "list[str]"]
 
@@ -32,12 +35,6 @@ def _combo(options, selected=None):
     if selected:
         control.setCurrentText(selected)
     return control
-
-
-def _row(form, title, widget):
-    widget.setAccessibleName(title.replace("&", ""))
-    form.addRow(title, widget)
-    return widget
 
 
 class _Input(QWidget):
@@ -153,7 +150,8 @@ class NewFunction(QDialog):
     def __init__(self, parent, targets, request):
         super().__init__(parent)
         self.request = request
-        self.target = self.body_line = self.reverse = self.saved = None
+        self.target = self.function_target = self.body_line = None
+        self.reverse = self.saved = None
         self.saving = False
         self._pending = self._review = None
         self._files = {t["file"].casefold() for t in targets if not t.get("removed")}
@@ -208,17 +206,36 @@ class NewFunction(QDialog):
         self.fields = QStackedWidget()
         parts.addWidget(self.fields, 3)
         self.inputs.currentRowChanged.connect(self._select)
-        note = _note()
-        note.setText(
-            "No route is registered. Write the function body in Python after saving. Use only public defaults and choices."
-        )
-        form.addWidget(note)
+        self.pair = QCheckBox("Create a &page for this function")
+        form.addWidget(self.pair)
+        self.note = _note()
+        form.addWidget(self.note)
+        self.page_box = QWidget()
+        page_form = QFormLayout(self.page_box)
+        page_form.setContentsMargins(0, 0, 0, 0)
+        self.page = PageFields(page_form, paired=True)
+        form.addWidget(self.page_box)
+        for edit in (
+            self.page.heading,
+            self.page.path,
+            self.page.name,
+            self.page.route,
+        ):
+            edit.textChanged.connect(self._update)
+        self.pair.toggled.connect(self._pair)
 
         review = QWidget()
         self.steps.addWidget(review)
         details = QVBoxLayout(review)
         self.warning = _note()
         details.addWidget(self.warning)
+        self.access = QPlainTextEdit()
+        self.access.setAccessibleName("Registration, access and imports")
+        self.access.setReadOnly(True)
+        self.access.setTabChangesFocus(True)
+        self.access.setMinimumHeight(120)
+        self.access.setMaximumHeight(155)
+        details.addWidget(self.access)
         tabs = QTabWidget()
         details.addWidget(tabs)
         for title in ("Python changes", "New file"):
@@ -229,6 +246,8 @@ class NewFunction(QDialog):
             area.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
             area.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
             tabs.addTab(area, title)
+        self.canvas = Canvas()
+        tabs.addTab(self.canvas, "Page layout")
         self.tabs = tabs
         self.acknowledge = QCheckBox(
             "I reviewed the Python and will implement the function body."
@@ -251,16 +270,41 @@ class NewFunction(QDialog):
         self.name.textChanged.connect(self._update)
         self.path.textChanged.connect(self._update)
         self.return_type.currentIndexChanged.connect(self._update)
+        self._pair()
         self._edit()
         self.path.setFocus()
         self.path.selectAll()
+
+    def _pair(self):
+        paired = self.pair.isChecked()
+        self.page_box.setVisible(paired)
+        if paired and self.height() < 715:
+            self.resize(
+                self.width(), min(715, self.screen().availableGeometry().height() - 60)
+            )
+        self.note.setText(
+            "Anyone reaching the running page can submit this function without signing in. Use only public inputs, defaults and choices."
+            if paired
+            else "No route is registered. Write the function body in Python after saving. Use only public defaults and choices."
+        )
+        self._update()
 
     def _add(self, name="", kind="str", mode="Required"):
         editor = _Input(name, kind, mode)
         editor.changed.connect(self._update)
         self.fields.addWidget(editor)
-        QWidget.setTabOrder(editor.choice, self.primary)
-        QWidget.setTabOrder(self.primary, self.back)
+        order = [
+            editor.choice,
+            self.pair,
+            self.page.heading,
+            self.page.path,
+            self.page.name,
+            self.page.route,
+            self.primary,
+            self.back,
+        ]
+        for before, after in pairwise(order):
+            QWidget.setTabOrder(before, after)
         self.inputs.addItem("")
         self.inputs.setCurrentRow(self.inputs.count() - 1)
         editor.name.setFocus()
@@ -296,7 +340,7 @@ class NewFunction(QDialog):
         (self.inputs if self.inputs.count() else self.add).setFocus()
 
     def payload(self):
-        return {
+        payload = {
             "signature": {
                 "path": self.path.text(),
                 "name": self.name.text(),
@@ -309,6 +353,10 @@ class NewFunction(QDialog):
             }
         }
 
+        if self.pair.isChecked():
+            payload["page"] = self.page.payload()
+        return payload
+
     def _issue(self):
         if not _module(self.path.text()):
             return "Use a new sibling Python file such as actions.py."
@@ -316,6 +364,14 @@ class NewFunction(QDialog):
             return "That file already exists. Choose another filename."
         if not _public(self.name.text()):
             return "Enter a public Python function name."
+        if self.pair.isChecked():
+            if problem := self.page.problem(self._files):
+                return problem
+            page = self.page.payload()
+            if page["path"].casefold() == self.path.text().casefold():
+                return "Use separate files for the function and page."
+            if page["name"] == self.name.text():
+                return "Use different function names for the page and its action."
         names = set()
         for index, field in enumerate(self.payload()["signature"]["fields"], 1):
             reason = _problem(field)
@@ -338,6 +394,10 @@ class NewFunction(QDialog):
             self.inputs.item(i).setText(
                 f"{i + 1}. {field.name.text() or 'New input'} · {field.kind.currentText()}"
             )
+        if self._review is None:
+            self.primary.setText(
+                "Review both files" if self.pair.isChecked() else "Review function"
+            )
         issue = self._issue()
         self.problem.setText(issue)
         self.problem.setVisible(bool(issue))
@@ -352,7 +412,6 @@ class NewFunction(QDialog):
         self._review = None
         self.steps.setCurrentIndex(0)
         self.steps.setEnabled(True)
-        self.primary.setText("Review function")
         self.primary.setDefault(True)
         self.back.setText("Cancel")
         self.back.setEnabled(True)
@@ -367,17 +426,19 @@ class NewFunction(QDialog):
     def _submit(self):
         if self._pending is not None or self._issue():
             return
-        payload = self.payload()
+        draft = self.payload()
         self.saving = self._review is not None
         if self.saving:
-            signature, review = self._review
-            if not self.acknowledge.isChecked() or payload != signature:
+            reviewed, review = self._review
+            if not self.acknowledge.isChecked() or draft != reviewed:
                 self.saving = False
                 self._edit("The draft changed. Review it again before saving.")
                 return
-            payload.update(mode="save", digest=review["digest"], acknowledged=True)
+            payload = dict(
+                draft, mode="save", digest=review["digest"], acknowledged=True
+            )
         else:
-            payload["mode"] = "review"
+            payload = dict(draft, mode="review")
         self._pending = ticket = object()
         self.primary.setEnabled(False)
         self.back.setEnabled(not self.saving)
@@ -394,12 +455,30 @@ class NewFunction(QDialog):
                 self._edit(error)
             elif saving:
                 self._saved(data)
-            elif payload["signature"] != self.payload()["signature"]:
+            elif draft != self.payload():
                 self._edit("The draft changed. Review the current inputs.")
             else:
                 self._reviewed(data)
 
         self.request("stub", payload, finished)
+
+    def _matches_page(self, data):
+        if not self.pair.isChecked():
+            return not any(key in data for key in ("page_file", "page", "files"))
+        expected = self.page.payload()
+        try:
+            function, page = data["files"]
+            return (
+                function["path"] == self.path.text()
+                and page["path"] == data["page_file"] == expected["path"]
+                and function["diff"]
+                and page["diff"]
+                and function["diff"] + page["diff"] == data["diff"]
+                and data["page"]["name"] == expected["name"]
+                and data["page"]["route"] == expected["route"]
+            )
+        except (KeyError, TypeError, ValueError):
+            return False
 
     def _reviewed(self, data):
         if not (
@@ -414,33 +493,60 @@ class NewFunction(QDialog):
             and data["body_line"] > 0
             and isinstance(data.get("review"), list)
             and data["review"]
-            and all(isinstance(note, str) for note in data["review"])
+            and all(isinstance(note, str) and note for note in data["review"])
+            and self._matches_page(data)
         ):
             self._edit(
                 "Could not verify the proposed Python. Review the inputs and try again."
             )
             return
-        self._review = (self.payload(), data)
-        self.warning.setText(
-            f"{data['settings']} · Implement at line {data['body_line']}\n"
-            + "\n".join(data["review"])
+        paired = self.pair.isChecked()
+        location = f"{data['settings']} · Implement at line {data['body_line']}"
+        notes = "\n".join(data["review"])
+        self.access.setVisible(paired)
+        self.tabs.setTabVisible(2, paired)
+        if paired:
+            try:
+                self.canvas.show_model(data, {}, data, "0")
+            except (AttributeError, KeyError, TypeError, ValueError):
+                self._edit("Could not verify the page preview. Review the page again.")
+                return
+            self.warning.setText(
+                f"{location}\nPublic page at {data['page']['route']} in {data['page_file']}. Anyone reaching it can submit the form."
+                "\nPage layout shows input names only. Check their types in Function source."
+            )
+            self.access.setPlainText(notes)
+        else:
+            self.warning.setText(f"{location}\n{notes}")
+        self.acknowledge.setText(
+            "I reviewed both files, the public route, permissions and imports."
+            if paired
+            else "I reviewed the Python and will implement the function body."
         )
+        self._review = (self.payload(), data)
+        self.tabs.setTabText(1, "Function source" if paired else "New file")
         self.tabs.widget(0).setPlainText(data["diff"])
         self.tabs.widget(1).setPlainText(data["source"])
         self.tabs.setCurrentIndex(0)
         self.steps.setCurrentIndex(1)
         self.steps.setEnabled(True)
         self.back.setText("Back to inputs")
-        self.primary.setText("Save function")
+        self.primary.setText("Save both files" if paired else "Save function")
         self.back.setDefault(True)
         self._update()
         self.back.setFocus()
 
     def _saved(self, data):
+        function = data.get("function_target") if isinstance(data, dict) else None
         if not (
             isinstance(data, dict)
             and type(data.get("target")) is int
             and data["target"] >= 0
+            and (
+                type(function) is int and function >= 0 and function != data["target"]
+                if "page" in self._review[0]
+                else function is None
+            )
             and type(data.get("body_line")) is int
             and data["body_line"] == self._review[1]["body_line"]
             and isinstance(data.get("reverse"), str)
@@ -452,6 +558,7 @@ class NewFunction(QDialog):
             )
             return
         self.target = data["target"]
+        self.function_target = function
         self.body_line = data["body_line"]
         self.reverse = data["reverse"]
         self.saved = data

@@ -1,5 +1,7 @@
 //! Explicitly trusted local runs. Neither a draft nor an opened project
 //! authorizes an import. The browser never supplies a path or an argument.
+mod native;
+
 use crate::{pages, storage::Snapshot};
 use serde_json::{json, Value};
 use std::{
@@ -59,6 +61,7 @@ struct Review {
     revision: String,
     kind: &'static str,
     page: bool,
+    sign_in: bool,
     route: Option<String>,
     approval: String,
     issued: Instant,
@@ -70,10 +73,14 @@ impl Review {
             .ok()
             .and_then(|cwd| self.source.strip_prefix(cwd).ok())
             .unwrap_or_else(|| Path::new(self.source.file_name().unwrap_or_default()));
-        json!({
+        let mut description = json!({
             "target":self.target, "file": file.to_string_lossy(), "name": self.name,
             "kind":self.kind, "route":self.route,
-        })
+        });
+        if self.kind == "native" {
+            description["sign_in"] = json!(self.sign_in);
+        }
+        description
     }
 
     fn command(&self, hug: &Path) -> Result<Command, String> {
@@ -90,7 +97,18 @@ impl Review {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        if self.kind == "dev" {
+        if self.kind == "native" {
+            native::display(&mut cmd)?;
+            cmd.stdout(Stdio::null()).args(["ui", "--native"]);
+            if self.page {
+                cmd.arg(format!("./{file}"));
+                if self.sign_in {
+                    cmd.arg("--sign-in");
+                }
+            } else {
+                cmd.arg(format!("./{file}:{}", self.name));
+            }
+        } else if self.kind == "dev" {
             cmd.args(["dev", &format!("./{file}")]);
         } else {
             cmd.args(["ui", "--no-open", &format!("./{file}:{}", self.name)]);
@@ -155,11 +173,23 @@ impl Running {
         {
             return Err(STALE.into());
         }
+        let start_error = if review.kind == "native" {
+            native::FAILED
+        } else {
+            START
+        };
         let mut run = Self {
             id,
-            child: cmd.spawn().map_err(|_| START)?,
+            child: cmd.spawn().map_err(|_| start_error)?,
             details: review.describe(),
         };
+        run.details["running"] = json!(true);
+        run.details["id"] = json!(run.id);
+        // Native launch has no address or readiness message. Track process
+        // lifetime only. The next status poll reports a failed startup.
+        if review.kind == "native" {
+            return Ok(run);
+        }
         let output = run.child.stdout.take().ok_or(START)?;
         let (tx, rx) = mpsc::sync_channel(1);
         thread::Builder::new()
@@ -184,8 +214,6 @@ impl Running {
         if let Some(route) = review.route {
             url.push_str(&route[1..]);
         }
-        run.details["running"] = json!(true);
-        run.details["id"] = json!(run.id);
         run.details["url"] = json!(url);
         Ok(run)
     }
@@ -243,6 +271,7 @@ impl Drop for Running {
 
 // The session mutex also serializes grouped saves with any launch.
 pub struct Runner {
+    native: bool,
     hug: PathBuf,
     review: Option<Review>,
     running: Option<Running>,
@@ -251,16 +280,27 @@ pub struct Runner {
 impl Runner {
     pub fn new(hug: &Path) -> Self {
         Self {
+            native: false,
             hug: hug.to_owned(),
             review: None,
             running: None,
         }
     }
 
+    pub fn native(hug: &Path) -> Self {
+        Self {
+            native: true,
+            ..Self::new(hug)
+        }
+    }
+
     fn reap(&mut self) -> Result<(), String> {
         if let Some(run) = &mut self.running {
-            if !run.live()? {
+            if let Some(status) = run.child.try_wait().map_err(|_| STOP)? {
                 self.running = None;
+                if self.native && !status.success() {
+                    return Err(native::FAILED.into());
+                }
             }
         }
         Ok(())
@@ -295,11 +335,21 @@ impl Runner {
         if version(source, &snapshot, page)? != revision {
             return Err(STALE.into());
         }
-        let kind = if page || surfaces.contains(&"ui") {
+        let mut sign_in = false;
+        let kind = if self.native && page {
+            sign_in = native::sign_in(source, name, &snapshot)?;
+            "native"
+        } else if self.native && surfaces.contains(&"ui") {
+            return Err("This function has a registered web form. Use hug design --web to run its verified route.".into());
+        } else if page || surfaces.contains(&"ui") {
             "dev"
         } else if surfaces.is_empty() {
             hug_render::preview::candidate(&symbol, snapshot.toml()).map_err(|_| STALE)?;
-            "ui"
+            if self.native {
+                "native"
+            } else {
+                "ui"
+            }
         } else {
             return Err("This function has authored bindings without a visual interface. Use its registered interface.".into());
         };
@@ -331,6 +381,7 @@ impl Runner {
             revision: revision.into(),
             kind,
             page,
+            sign_in,
             route,
             approval: nonce()?,
             issued: Instant::now(),
@@ -447,6 +498,7 @@ mod tests {
             revision: "revision".to_owned(),
             kind: "ui",
             page: false,
+            sign_in: false,
             route: None,
             approval: "approval".to_owned(),
             issued: Instant::now(),

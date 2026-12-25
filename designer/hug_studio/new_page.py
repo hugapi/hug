@@ -40,6 +40,48 @@ def _note():
     return label
 
 
+def _row(form, title, widget):
+    widget.setAccessibleName(title.replace("&", ""))
+    form.addRow(title, widget)
+    return widget
+
+
+class PageFields:
+    """The registration is explicit in both standalone and paired creation."""
+
+    def __init__(self, form, *, paired=False):
+        self.heading = _row(form, "Page &heading", QLineEdit("Welcome"))
+        self.path = _row(
+            form, "Page fi&le" if paired else "New Python &file", QLineEdit("app.py")
+        )
+        self.name = _row(
+            form, "Page funct&ion" if paired else "Page f&unction", QLineEdit("home")
+        )
+        self.route = _row(form, "R&oute" if paired else "&Route", QLineEdit("/"))
+
+    def payload(self):
+        return {
+            "heading": self.heading.text(),
+            "path": self.path.text().strip(),
+            "name": self.name.text().strip(),
+            "route": self.route.text().strip(),
+        }
+
+    def problem(self, files):
+        page = self.payload()
+        if not page["heading"].strip():
+            return "Enter a heading for the new page."
+        if not _module(page["path"]):
+            return "Use a new sibling file such as app.py. The name hug.py is reserved."
+        if page["path"].casefold() in files:
+            return "That file already exists in the project. Enter a new filename."
+        if not _public(page["name"]) or page["name"] == "hug":
+            return "Give the page a public Python name such as home."
+        if not page["route"].startswith("/") or "//" in page["route"]:
+            return "Start the route with / and use single slashes."
+        return ""
+
+
 class NewPage(QDialog):
     """Choose public siblings from the same project catalog as the web editor."""
 
@@ -60,20 +102,16 @@ class NewPage(QDialog):
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
 
-        def row(caption, control):
-            control.setAccessibleName(caption.replace("&", ""))
-            form.addRow(caption, control)
-            return control
-
-        self.heading = row("Page &heading", QLineEdit("Welcome"))
-        self.path = row("New Python &file", QLineEdit("app.py"))
-        self.name = row("Page f&unction", QLineEdit("home"))
-        self.route = row("&Route", QLineEdit("/"))
-        self.text = row("&Text", QLineEdit())
+        self.page = PageFields(form)
+        self.heading = self.page.heading
+        self.path = self.page.path
+        self.name = self.page.name
+        self.route = self.page.route
+        self.text = _row(form, "&Text", QLineEdit())
         self.text.setPlaceholderText("Optional instructions below the heading")
 
-        self.writer = row("Form &action", QComboBox())
-        self.reader = row("Ta&ble reader", QComboBox())
+        self.writer = _row(form, "Form &action", QComboBox())
+        self.reader = _row(form, "Ta&ble reader", QComboBox())
         self.writer.addItem("No form")
         self.reader.addItem("No table")
         for combo in (self.writer, self.reader):
@@ -173,15 +211,9 @@ class NewPage(QDialog):
         return [part.strip() for part in self.columns.text().split(",")]
 
     def _problem(self):
-        if not self.heading.text().strip():
-            return "Enter a heading for the new page."
-        if not _module(self.path.text().strip()):
-            return "Use a new sibling file such as app.py. The name hug.py is reserved."
-        if self.path.text().strip().casefold() in self._files:
-            return "That file already exists in the project. Enter a new filename."
+        if problem := self.page.problem(self._files):
+            return problem
         name = self.name.text().strip()
-        if not _public(name) or name == "hug":
-            return "Give the page a public Python name such as home."
         names = [name] + [
             t["name"]
             for t in (self.reader.currentData(), self.writer.currentData())
@@ -189,9 +221,6 @@ class NewPage(QDialog):
         ]
         if len(names) != len(set(names)):
             return "Choose different function names for the page, form and table."
-        route = self.route.text().strip()
-        if not route.startswith("/") or "//" in route:
-            return "Start the route with / and use single slashes."
         if self.reader.currentData():
             columns = self._names()
             if not all(map(_public, columns)) or len(set(columns)) != len(columns):
@@ -234,7 +263,8 @@ class NewPage(QDialog):
 
     def payload(self) -> dict:
         """Return the draft for a create request. Rust validates the full proposal."""
-        children = [{"kind": "heading", "level": 1, "text": self.heading.text()}]
+        page = self.page.payload()
+        children = [{"kind": "heading", "level": 1, "text": page.pop("heading")}]
         if self.text.text().strip():
             children.append({"kind": "text", "text": self.text.text()})
         writer, reader = self.writer.currentData(), self.reader.currentData()
@@ -265,9 +295,7 @@ class NewPage(QDialog):
         return {
             "intent": {
                 "kind": "create_page",
-                "path": self.path.text().strip(),
-                "name": self.name.text().strip(),
-                "route": self.route.text().strip(),
+                **page,
                 "root": {"kind": "column", "children": children},
             },
             "filters": [],

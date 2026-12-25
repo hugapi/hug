@@ -221,19 +221,33 @@ class Canvas(QScrollArea):
         from hug._desktop import form_widget, page_widget
 
         labels = {}
+        navigation = ()
         if opened.get("source_only") or opened.get("repair"):
             view = QLabel()
             view.setTextFormat(Qt.PlainText)
             view.setWordWrap(True)
             view.setText(opened.get("source_only") or "Repair this form to preview it.")
         elif "page" in projected:
-            view = page_widget(
-                _page(
-                    projected["page"]["root"],
-                    labels,
-                    placements=_placements(opened, projected),
-                )
+            tree = _page(
+                projected["page"]["root"],
+                labels,
+                placements=_placements(opened, projected),
             )
+            site = projected.get("site", opened.get("site"))
+            if site:
+                if not (opened.get("site_repair") or projected.get("site_repair")):
+                    navigation = tuple(
+                        tuple(pair) for pair in site.get("navigation", ())
+                    )
+                theme = (
+                    navigation,
+                    site.get("accent"),
+                    site.get("font"),
+                    site.get("spacing"),
+                )
+                view = page_widget(tree, site=theme)
+            else:
+                view = page_widget(tree)
         else:
             form = _form(opened, overrides)
             labels = {
@@ -257,6 +271,15 @@ class Canvas(QScrollArea):
         note = QLabel("Design preview   ·   " + notice, objectName="previewNote")
         note.setWordWrap(True)
         layout.addWidget(note)
+        if navigation:
+            menu = QLabel(objectName="siteNavigation")
+            menu.setTextFormat(Qt.PlainText)
+            menu.setWordWrap(True)
+            menu.setText("   ·   ".join(title for title, _ in navigation))
+            menu.setAccessibleDescription(
+                "Site navigation preview. Links are disabled."
+            )
+            layout.addWidget(menu)
         layout.addWidget(view)
         layout.addStretch()
         self._handles = {}

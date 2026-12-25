@@ -30,7 +30,7 @@ def _close(stream):
 class Session:
     """One child process per project. Only one request can be in flight."""
 
-    def __init__(self, binary: Path, args: list[str]):
+    def __init__(self, binary: Path, args: list[str], *, native=False):
         if not binary.is_absolute():
             raise StudioError(_LAUNCH)
         self._requests = Lock()
@@ -40,7 +40,11 @@ class Session:
         self._clean_exit = False
         try:
             self._child = subprocess.Popen(
-                [str(binary), "--studio-pipe", *args],
+                [
+                    str(binary),
+                    "--studio-native-pipe" if native else "--studio-pipe",
+                    *args,
+                ],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,

@@ -11,6 +11,16 @@ Rust project and transaction code used by the web editor. The pipe never
 listens on a network port. [Desktop checks and limits](docs/native.md)
 track the HOPE 326 requirements independently of browser evidence.
 
+At `f8a794a9`, the [native preview](hug_studio/canvas.py) passes validated
+site preferences to hug's page widgets and shows inert navigation labels.
+The desktop pipe uses a separate [native runner](src/run/native.rs).
+The web editor retains its loopback runner. Neither transport lets a
+client set the executable path or switch the launch mode. A local
+Linux pair (hug `0119a27d`, studio `7178a1ff`, wheel SHA-256 prefixes)
+passed 58 installed tests in the six qt_ scripts, the native run
+suite, and the two session and pipe suites. These included canceling
+a guarded login and reopening a linked board after a web API edit.
+
 ## Agreed on 25 December 2026
 
 Timothy commissioned hug studio as an optional first-class product. hug owns

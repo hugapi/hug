@@ -58,7 +58,9 @@ class Desktop(unittest.TestCase):
             "--hug-protocol",
             tag,
         ]
-        self.session = self.enterContext(Session(BIN / ("hug-studio" + SUFFIX), args))
+        self.session = self.enterContext(
+            Session(BIN / ("hug-studio" + SUFFIX), args, native=True)
+        )
         w = self.window = Studio(self.session)
         w.show()
         self.addCleanup(w.hide)
@@ -176,6 +178,48 @@ class Desktop(unittest.TestCase):
         self.assertEqual(path.read_bytes(), revised)
         self.assertEqual(backup.read_bytes(), b"opaque data")
 
+    def test_function_and_page(self):
+        from PySide6.QtWidgets import QCheckBox
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        w = self.project(root)
+        self.wait(w.function_action.isEnabled)
+        w.function_action.trigger()
+        dialog = self.app.activeModalWidget()
+        dialog.pair.click()
+        dialog.page.path.setText("shipping.py")
+        dialog.primary.click()
+        self.wait(lambda: dialog.steps.currentIndex() == 1)
+        self.assertFalse(list(root.iterdir()))
+        dialog.acknowledge.click()
+        dialog.primary.click()
+        self.wait(lambda: w.draft and not w.pending)
+        self.assertEqual(w.draft.opened["name"], "calculate_shipping")
+        contents = {p.name: p.read_bytes() for p in root.iterdir()}
+        self.assertEqual(set(contents), {"actions.py", "shipping.py"})
+        for removing in (True, False):
+            w.reverse_function.trigger()
+            self.wait(lambda: self.app.activeModalWidget() is not None)
+            review = self.app.activeModalWidget()
+            checkbox = review.findChild(QCheckBox)
+            self.assertIn("both", checkbox.text())
+            changes = next(
+                c.toPlainText()
+                for c in review.findChildren(QPlainTextEdit)
+                if c.accessibleName() == "Python changes"
+            )
+            self.assertIn("actions.py", changes)
+            self.assertIn("shipping.py", changes)
+            checkbox.click()
+            review.findChild(QDialogButtonBox).button(
+                QDialogButtonBox.StandardButton.Save
+            ).click()
+            self.wait(lambda: not w.saving and not w.pending)
+            self.assertEqual(
+                {p.name: p.read_bytes() for p in root.iterdir()},
+                {} if removing else contents,
+            )
+
     def test_public_page(self):
         from PySide6.QtWidgets import QCheckBox
 
@@ -221,6 +265,49 @@ class Desktop(unittest.TestCase):
         w.reverse_action.trigger()
         decide(True)
         self.assertEqual(path.read_bytes(), original)
+
+    def test_native_run(self):
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QCheckBox, QMessageBox, QPushButton
+
+        w = self.open("shipping/file.py", "calculate_shipping")
+        marker = self.path.parent / "imported"
+
+        def review(approve, stale=False):
+            w.runner.action.trigger()
+            self.wait(lambda: self.app.activeModalWidget() is not None)
+            dialog = self.app.activeModalWidget()
+            self.assertEqual(dialog.windowTitle(), "Run saved Python")
+            start = next(
+                b for b in dialog.findChildren(QPushButton) if b.text() == "Run app"
+            )
+            self.assertFalse(start.isEnabled())
+            self.assertFalse(marker.exists())
+            if approve:
+                dialog.findChild(QCheckBox).click()
+                if stale:
+                    self.path.write_bytes(self.original + b"# external revision\n")
+                start.click()
+            else:
+                dialog.reject()
+            self.wait(lambda: not w.runner.busy)
+
+        review(False)
+        review(True, True)
+        self.assertFalse(marker.exists())
+        self.assertIsNone(w.runner.process)
+        w.reload()
+        self.wait(lambda: not w.pending)
+        review(True)
+        self.wait(lambda: marker.exists() and w.runner.process)
+        self.assertFalse(w.function_action.isEnabled())
+        with patch.object(
+            QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes
+        ):
+            w.runner.action.trigger()
+        self.wait(lambda: not w.runner.busy and w.runner.process is None)
+        self.assertTrue(w.function_action.isEnabled())
 
     def test_web_round_trip(self):
         sys.path.insert(0, str(Path(__file__).resolve().parent))

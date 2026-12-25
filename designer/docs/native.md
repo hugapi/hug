@@ -35,6 +35,29 @@ Press F4 for the saved definition's file and line. Use a
 in Python before running it. Undo function creation requires a separate
 review and refuses to remove the function once it has changed on disk.
 
+To create a page at the same time, enable the optional public page
+in New function. Review both Python files and the unguarded route.
+Save opens the function so you can implement it first. Use Open to
+switch to the page. Reversing an unchanged pair reviews both files
+again before removing or restoring them.
+
+## Run a saved application
+
+Select a saved standalone function or the verified root page at `/`.
+Use Run app (Ctrl+Return). Review the file and target before granting
+trust. A guarded root opens a sign-in prompt. Canceling that prompt
+does not call the identity provider. A started process does not mean
+the window is ready. Look for the application window and check for a
+startup error if it closes. The editor does not relay private console
+output or automatically retry.
+
+Use the application's own close command after pending work finishes.
+Stop app can force termination, interrupt writes and leave external
+effects in place. The editor does not automatically restart a running
+desktop application after changes. Stop it before grouped writes.
+Use the web editor for registered standalone web forms or a specific
+non-root page.
+
 If opening the project reveals an interrupted save, follow the recovery
 guide. Back up the project first. The guide shows relative marker names
 and does not open or restore the staged contents. Refresh the list after
@@ -67,6 +90,6 @@ The [page dialog checks](../tests/qt_create.py) include a linked reader
 and refusal of an account-bound writer.
 
 These checks do not establish full parity or human usability. For now
-use the web editor for advanced page management, protected creation and managed runs.
+use the web editor for advanced page management and protected creation.
 Native support for these workflows, further accessibility testing,
 performance measurements and platform verification remain release work.

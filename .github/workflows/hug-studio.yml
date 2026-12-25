@@ -91,6 +91,7 @@ jobs:
           python -IB designer/tests/qt_roundtrip.py -v
           python -IB designer/tests/qt_function.py -v
           python -IB designer/tests/qt_recovery.py -v
+          python -IB designer/tests/test_native_run_runtime.py -v
       - name: Check the installed editor in Chromium
         if: runner.os == 'Linux'
         env:
