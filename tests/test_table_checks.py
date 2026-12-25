@@ -109,6 +109,9 @@ class TableChecks(unittest.TestCase):
             "writer = hug.form(send)\ndef home(writer): return hug.row(writer, hug.table(rows, refresh_on=writer.success))",
             "writer = hug.form(send)\nwriter = other\nhug.row(writer, hug.table(rows, refresh_on=writer.success))",
             "writer = hug.form(send)\nhug.table(rows, refresh_on=writer.success)",
+            "writer = hug.form(send)\nhug.row(writer, hug.column(writer), hug.table(rows, refresh_on=writer.success))",
+            "writer = hug.form(send)\nhug.row(hug.column(writer if allowed else other), hug.table(rows, refresh_on=writer.success))",
+            "writer = hug.form(send)\nhug.row(hug.column(writer), wrap(hug.column(hug.table(rows, refresh_on=writer.success))))",
             "writer = hug.form(send)\nhug.row(writer, wrap(hug.table(rows, refresh_on=writer.success)))",
             "writer = hug.form(send)\nf = lambda writer: hug.row(writer, hug.table(rows, refresh_on=writer.success))",
             "writer = hug.form(send)\n[hug.row(writer, hug.table(rows, refresh_on=writer.success)) for writer in items]",
@@ -117,6 +120,17 @@ class TableChecks(unittest.TestCase):
                 (item,) = self.check(source, strict=False)
                 self.assertEqual(item["code"], "HUG-TABLE-005")
                 self.assertEqual(item["severity"], "unresolved")
+
+    def test_form_and_readers_in_distinct_columns(self):
+        source = """import hug
+def library(lend, active, history):
+    loan = hug.form(lend)
+    return hug.row(
+        hug.column(hug.heading('Tools'), hug.table(active, refresh_on=loan.success)),
+        hug.column(loan, hug.row(hug.table(history, invalidate_on=loan.success))),
+    )
+"""
+        self.assertEqual(self.check(source), [])
 
     def test_known_options_and_real_board(self):
         guide = (ROOT / "docs/table-checks.md").read_text(encoding="utf-8")
