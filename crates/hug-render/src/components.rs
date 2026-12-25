@@ -1,0 +1,193 @@
+//! Server-rendered components (HOPE 309–311). Only `body` arguments
+//! accept previously rendered, trusted markup. All application data is text.
+
+use super::{fields, humanize, local_path, Escape, FormState};
+use hug_core::Plan;
+use serde_json::Value;
+use std::fmt::Write;
+
+pub fn page(title: &str, action: &str, _token: &str, body: &str, nonce: &str) -> String {
+    if !local_path(action) {
+        return super::expired(action);
+    }
+    let title = Escape(title);
+    let nonce = Escape(nonce);
+    let forms = include_str!("form.css");
+    let layout = include_str!("components.css");
+    let enhance = include_str!("components.js");
+    let illustration = include_str!("masthead.svg");
+    format!(
+        r#"<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title} · hug</title>
+<style nonce="{nonce}">{forms}{layout}</style></head>
+<body class="hug composed"><main><header>{illustration}</header>
+<p class="announce" role="status"></p>{body}</main>
+<script nonce="{nonce}">{enhance}</script></body></html>"#
+    )
+}
+
+pub fn heading(text: &str) -> String {
+    format!("<h1>{}</h1>", Escape(text))
+}
+
+pub fn text(value: &str) -> String {
+    format!("<p>{}</p>", Escape(value))
+}
+
+pub fn group(kind: &str, body: &str) -> String {
+    let layout = if kind == "row" { "row" } else { "column" };
+    format!(r#"<div class="{layout}">{body}</div>"#)
+}
+
+pub struct FormOptions<'a> {
+    pub plan: &'a Plan,
+    pub key: &'a str,
+    pub button: Option<&'a str>,
+    pub action: &'a str,
+    pub focus: Option<&'a str>,
+    pub success: bool,
+}
+
+pub fn form(options: FormOptions<'_>, state: &FormState<'_>) -> String {
+    if !local_path(options.action) {
+        return text("This form is unavailable.");
+    }
+    let label = humanize(&options.plan.name);
+    let button = Escape(options.button.unwrap_or(&label));
+    let action = Escape(options.action);
+    let key = Escape(options.key);
+    let token = Escape(state.token);
+    let success = options.success && state.errors.is_empty();
+    let mut html = format!(
+        r#"<form data-hug-form="{key}" method="post" action="{action}" aria-label="{button}" novalidate>
+<input type="hidden" name="_hug_csrf" value="{token}">
+<input type="hidden" name="_hug_form" value="{key}">"#
+    );
+    if success {
+        html.push_str(r#"<div class="result" data-success role="status">"#);
+        if let Some(result) = state.result {
+            write!(html, "<h2>Result</h2><pre>{}</pre>", Escape(result)).unwrap();
+        } else {
+            html.push_str("Saved.");
+        }
+        html.push_str("</div>");
+    }
+    // A key may contain separators. Encode it once to preserve uniqueness in
+    // every label, error link and aria-describedby target.
+    let mut prefix = String::from("hug");
+    for byte in options.key.as_bytes() {
+        write!(prefix, "{byte:02x}").unwrap();
+    }
+    let focus = if success { options.focus } else { None };
+    let submitted = FormState {
+        result: if success { Some("") } else { state.result },
+        ..*state
+    };
+    fields(&mut html, options.plan, &submitted, &prefix, focus);
+    write!(
+        html,
+        r#"<p class="feedback" role="status"></p><button type="submit">{button}</button></form>"#
+    )
+    .unwrap();
+    html
+}
+
+pub struct TableOptions<'a> {
+    pub key: &'a str,
+    pub columns: &'a [String],
+    pub rows: &'a [Value],
+    pub next_url: Option<&'a str>,
+    pub newest_url: &'a str,
+    pub refresh_url: &'a str,
+    pub refresh_every: Option<u32>,
+    pub failed: bool,
+    pub refresh_on: Option<&'a str>,
+    pub invalidate_on: Option<&'a str>,
+}
+
+fn navigation(html: &mut String, which: &str, url: &str, label: &str) {
+    if local_path(url) {
+        write!(
+            html,
+            r#"<a data-page="{which}" href="{}">{label}</a>"#,
+            Escape(url)
+        )
+        .unwrap();
+    }
+}
+
+pub fn table(options: TableOptions<'_>) -> String {
+    let title = humanize(options.key);
+    let name = Escape(&title);
+    let mut html = format!(
+        r#"<section class="reader" data-hug-table="{}" aria-label="{name}""#,
+        Escape(options.key)
+    );
+    if let Some(seconds) = options.refresh_every.filter(|s| *s > 0) {
+        write!(html, r#" data-seconds="{seconds}""#).unwrap();
+    }
+    for (attr, key) in [
+        ("refresh-on", options.refresh_on),
+        ("invalidate-on", options.invalidate_on),
+    ] {
+        if let Some(key) = key {
+            write!(html, r#" data-{attr}="{}""#, Escape(key)).unwrap();
+        }
+    }
+    write!(
+        html,
+        r#"><h2>{name}</h2><p class="feedback" role="status"></p>"#
+    )
+    .unwrap();
+    let failed = options.failed
+        || options.columns.iter().any(|col| {
+            col.starts_with('_') || options.rows.iter().any(|row| row.get(col).is_none())
+        });
+    if failed {
+        html.push_str(r#"<p class="issue" data-failed>Could not load this table.</p>"#);
+    } else if options.rows.is_empty() {
+        html.push_str("<p>No entries yet.</p>");
+    } else {
+        write!(html,r#"<div class="scroll" tabindex="0" role="region" aria-label="{name}"><table><thead><tr>"#).unwrap();
+        for column in options.columns {
+            write!(
+                html,
+                r#"<th scope="col">{}</th>"#,
+                Escape(&humanize(column))
+            )
+            .unwrap();
+        }
+        html.push_str("</tr></thead><tbody>");
+        for row in options.rows {
+            html.push_str("<tr>");
+            for column in options.columns {
+                let value = &row[column];
+                let cell = match value {
+                    Value::String(s) => s.as_str(),
+                    Value::Null => "",
+                    _ => &value.to_string(),
+                };
+                write!(html, "<td>{}</td>", Escape(cell)).unwrap();
+            }
+            html.push_str("</tr>");
+        }
+        html.push_str("</tbody></table></div>");
+    }
+    write!(html, r#"<nav aria-label="{name} pages">"#).unwrap();
+    navigation(
+        &mut html,
+        "refresh",
+        options.refresh_url,
+        if failed { "Retry" } else { "Refresh" },
+    );
+    if options.refresh_url != options.newest_url {
+        navigation(&mut html, "newest", options.newest_url, "Newest");
+    }
+    if let Some(next) = options.next_url {
+        navigation(&mut html, "older", next, "Older");
+    }
+    html.push_str("</nav></section>");
+    html
+}

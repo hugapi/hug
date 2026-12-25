@@ -6,7 +6,7 @@ import inspect
 import os
 import sys
 from pathlib import Path
-from typing import Literal, get_args, get_origin
+from typing import Annotated, Literal, get_args, get_origin
 
 from . import _native
 from ._projection import ProjectionError, compile_result
@@ -53,6 +53,29 @@ def _fields(signature, overrides):
         if annotation is empty and param.default is not empty:
             annotation = type(param.default)
         choices = []
+        kind = None
+        if get_origin(annotation) is Annotated:
+            from ._components import Email, NonEmpty, TextArea
+
+            annotation, *metadata = get_args(annotation)
+            checks = [hint for hint in metadata if isinstance(hint, (Email, NonEmpty))]
+            controls = [hint for hint in metadata if isinstance(hint, TextArea)]
+            if (checks or controls) and (
+                annotation is not str or len(checks) > 1 or len(controls) > 1
+            ):
+                raise ValueError(
+                    f"{name}: choose one text rule and one control for str"
+                )
+            if checks:
+                kind = "email" if isinstance(checks[0], Email) else "nonempty"
+            if controls:
+                if kind == "email":
+                    raise ValueError(f"{name}: email addresses require a single line")
+                choices = [str(controls[0].rows)]
+                kind = "nonempty_textarea" if kind else "textarea"
+        if annotation == (str | None):
+            annotation = str
+            kind = "default_null_text" if param.default is None else "nullable_text"
         if get_origin(annotation) is Literal:
             choices = list(get_args(annotation))
             if not choices or not all(type(option) is str for option in choices):
@@ -62,14 +85,18 @@ def _fields(signature, overrides):
             raise ValueError(
                 f"{name}: choose a supported Python type such as {name}: str"
             )
-        if param.default is not empty and (
-            type(param.default) is not annotation
-            or (choices and param.default not in choices)
+        if (
+            kind != "default_null_text"
+            and param.default is not empty
+            and (
+                type(param.default) is not annotation
+                or (kind is None and choices and param.default not in choices)
+            )
         ):
             raise ValueError(f"{name}: default does not match the declared type")
         yield (
             name,
-            annotation.__name__,
+            kind or annotation.__name__,
             choices,
             None if param.default is empty else param.default,
             param.kind == param.KEYWORD_ONLY,
@@ -170,7 +197,10 @@ def main():
         )
 
     try:
-        if any(inspect.iscoroutinefunction(fn) for fn, _ in selected):
+        if any(
+            inspect.iscoroutinefunction(fn) or (reg and reg.kind == "page")
+            for fn, reg in selected
+        ):
             return _async_worker(execute)
         return execute()
     except KeyboardInterrupt:
@@ -215,7 +245,13 @@ def _select(target, action, name):
 
 def _inspect(selected):
     for function, entry in selected:
-        methods = {"ui": "GET POST", "cli": "CLI", "get": "GET", "post": "POST"}
+        methods = {
+            "page": "PAGE",
+            "ui": "GET POST",
+            "cli": "CLI",
+            "get": "GET",
+            "post": "POST",
+        }
         print(
             f"{function.__name__}    {methods[entry.kind]} {entry.name} (line {entry.line})"
         )
@@ -271,6 +307,17 @@ def _handler(function, signature, action, binding, await_result):
             or set(binding.name.split("/")) & {".", ".."}
         ):
             raise ValueError("Use a literal local route such as /timer.")
+    if binding and binding.kind == "page":
+        from ._pages import describe
+
+        if signature.parameters:
+            raise ValueError("Page factories currently take no arguments.")
+        return (
+            describe(function, await_result, _handler),
+            function.__name__,
+            inspect.getdoc(function) or "",
+            [],
+        )
     unknown = set(overrides) - {
         k for k in signature.parameters if not k.startswith("_")
     }

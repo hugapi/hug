@@ -37,7 +37,10 @@ pub fn schema(plan: &Plan, path: &str) -> Value {
         let mut schema = match &field.kind {
             Kind::Integer => json!({"type":"integer","format":"int64"}),
             Kind::Float => json!({"type":"number","format":"double"}),
-            Kind::Text => json!({"type":"string"}),
+            Kind::Email => json!({"type":"string","format":"email"}),
+            Kind::NullableText => json!({"type":["string","null"]}),
+            Kind::NonEmpty | Kind::NonEmptyTextArea(_) => json!({"type":"string","pattern":r"\S"}),
+            Kind::Text | Kind::TextArea(_) => json!({"type":"string"}),
             Kind::Boolean => json!({"type":"boolean"}),
             Kind::Choices(options) => json!({"type":"string","enum":options}),
         };

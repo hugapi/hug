@@ -82,3 +82,4 @@ venv/
 /wheelhouse/
 .env
 __pycache__/
+/examples/board/board.sqlite3*

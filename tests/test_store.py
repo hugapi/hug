@@ -1,0 +1,242 @@
+"""The message board needs the same append-only behavior on both adapters."""
+
+from __future__ import annotations
+
+import io
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import chdir, closing, redirect_stderr
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+from hug import store
+
+EMAIL = "private@example.invalid"
+WHEN = datetime(2026, 12, 25, 10, 30, 45, 123, tzinfo=timezone(timedelta(hours=3)))
+
+
+@dataclass(slots=True)
+class Post:
+    _email: str
+    text: str
+    created: datetime
+
+
+@dataclass(frozen=True)
+class Reading:
+    count: int
+    value: float
+    valid: bool
+
+
+def post(number):
+    return Post(EMAIL, str(number), WHEN)
+
+
+class CollectionTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "board.sqlite3"
+
+    def stores(self):
+        yield store.memory()
+        yield store.sqlite(self.path)
+
+    def test_identical_timestamps_interleaved_insert_and_reopen(self):
+        for db in self.stores():
+            posts = db.collection("posts", Post)
+            self.assertEqual(len(posts.recent().items), 0)
+            ids = {posts.add(post(i)) for i in range(21)}
+            self.assertEqual(len(ids), 21)
+            first = posts.recent()
+            self.assertEqual(list(first.items), [post(i) for i in range(20, 0, -1)])
+            self.assertIsInstance(first.next_cursor, str)
+            posts.add(post(21))
+            last = posts.recent(cursor=first.next_cursor)
+            self.assertEqual(list(last.items), [post(0)])
+            self.assertIsNone(last.next_cursor)
+        reopened = store.sqlite(self.path).collection("posts", Post)
+        self.assertEqual(
+            list(reopened.recent(limit=22).items),
+            [post(i) for i in reversed(range(22))],
+        )
+
+    def test_private_fields_and_timestamps_are_snapshots(self):
+        for db in self.stores():
+            posts = db.collection("posts", Post)
+            original = post(1)
+            posts.add(original)
+            original._email = "changed"
+            saved = posts.recent().items[0]
+            self.assertEqual(saved._email, EMAIL)
+            self.assertEqual(saved.created.isoformat(), WHEN.isoformat())
+            saved.text = "changed"
+            self.assertEqual(posts.recent().items[0], post(1))
+
+    def test_cursor_scope_and_bounds(self):
+        for db in self.stores():
+            posts = db.collection("posts", Post)
+            other = db.collection("other", Post)
+            posts.add(post(1))
+            other.add(post(2))
+            posts.add(post(3))
+            cursor = posts.recent(limit=1).next_cursor
+            with self.assertRaisesRegex(ValueError, "cursor"):
+                other.recent(cursor)
+            self.assertEqual(list(posts.recent(cursor).items), [post(1)])
+            for invalid in (
+                "",
+                1,
+                "01",
+                "+1",
+                "０",
+                "1.0",
+                "900",
+                str(2**63),
+                "9" * 5000,
+            ):
+                with self.assertRaisesRegex(ValueError, "cursor"):
+                    posts.recent(invalid)
+            for invalid in (0, -1, 101, False, 2.0):
+                with self.assertRaisesRegex(ValueError, "limit"):
+                    posts.recent(limit=invalid)
+
+    def test_schema_changes_fail_without_writes(self):
+        for db in self.stores():
+            posts = db.collection("posts", Post)
+            posts.add(post(1))
+            changed = db.collection("posts", Reading)
+            with self.assertRaisesRegex(ValueError, "Migrate"):
+                changed.add(Reading(42, 1.0, True))
+            with self.assertRaisesRegex(ValueError, "Migrate"):
+                changed.recent()
+            self.assertEqual(list(posts.recent().items), [post(1)])
+
+    def test_types_are_checked_before_storage(self):
+        @dataclass
+        class Unsupported:
+            payload: dict
+
+        for db in self.stores():
+            with self.assertRaises(TypeError):
+                db.collection("bad", Unsupported)
+            posts = db.collection("posts", Post)
+            with self.assertRaisesRegex(ValueError, "timezone"):
+                posts.add(Post(EMAIL, "sample", WHEN.replace(tzinfo=None)))
+            readings = db.collection("readings", Reading)
+            for invalid in (
+                Reading(True, 1.0, True),
+                Reading(2, float("nan"), False),
+                Reading(3, 1.5, EMAIL),
+            ):
+                with self.assertRaises(ValueError) as caught:
+                    readings.add(invalid)
+                self.assertNotIn(EMAIL, str(caught.exception))
+            with self.assertRaises(TypeError):
+                readings.add(post(1))
+        self.assertFalse(self.path.exists())
+
+    def test_concurrent_appends(self):
+        for db in self.stores():
+            readings = db.collection("readings", Reading)
+            data = [Reading(i, i / 2, i % 2 == 0) for i in range(20)]
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                ids = list(pool.map(readings.add, data))
+            self.assertEqual(len(set(ids)), 20)
+            self.assertCountEqual(readings.recent().items, data)
+
+    def test_failed_sqlite_commit_is_not_retried(self):
+        posts = store.sqlite(self.path).collection("posts", Post)
+        posts.add(post(1))
+        connect = sqlite3.connect
+        commits = []
+
+        def reject_commit(action, operation, *unused):
+            if action == sqlite3.SQLITE_TRANSACTION and operation == "COMMIT":
+                commits.append(operation)
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        def failing(*args, **kwargs):
+            connection = connect(*args, **kwargs)
+            connection.set_authorizer(reject_commit)
+            return connection
+
+        with (
+            patch.object(sqlite3, "connect", failing),
+            self.assertRaises(sqlite3.DatabaseError),
+        ):
+            posts.add(post(2))
+        self.assertEqual(commits, ["COMMIT"])
+        self.assertEqual(list(posts.recent().items), [post(1)])
+
+    def test_path_is_resolved_at_binding_and_creation_is_lazy(self):
+        log = io.StringIO()
+        with redirect_stderr(log), patch.dict(os.environ, HUG_INTERNAL_PORT="1234"):
+            with chdir(self.path.parent):
+                posts = store.sqlite(self.path.name).collection("posts", Post)
+                posts.recent()
+                self.assertFalse(self.path.exists())
+            posts.add(post(1))
+            posts.recent()
+        self.assertTrue(self.path.exists())
+        self.assertEqual(log.getvalue().count(str(self.path.resolve())), 1)
+        self.assertNotIn(EMAIL, log.getvalue())
+
+    def test_import_and_binding_need_no_sqlite_or_file(self):
+        source = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from dataclasses import dataclass
+from hug import store
+@dataclass
+class Item:
+    text: str
+posts = store.sqlite('board.sqlite3').collection('posts', Item)
+if 'sqlite3' in sys.modules:
+    raise RuntimeError('eager sqlite3 import')
+"""
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                "-c",
+                source,
+                Path(store.__file__).resolve().parents[1],
+            ],
+            check=True,
+            cwd=self.path.parent,
+            timeout=10,
+        )
+        self.assertEqual(list(self.path.parent.iterdir()), [])
+
+    def test_snapshot_read_does_not_replay_initialization(self):
+        @dataclass
+        class Entry:
+            value: int
+
+            def __post_init__(self):
+                self.value += 1
+
+        for db in self.stores():
+            entries = db.collection("items", Entry)
+            entries.add(Entry(2))
+            self.assertEqual(entries.recent().items[0].value, 3)
+
+    def test_corrupt_storage_diagnostics_do_not_echo_private_data(self):
+        posts = store.sqlite(self.path).collection("posts", Post)
+        posts.add(post(1))
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE hug_records SET payload=?", (EMAIL,))
+        with self.assertRaises(ValueError) as caught:
+            posts.recent()
+        self.assertNotIn(EMAIL, str(caught.exception))

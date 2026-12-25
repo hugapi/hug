@@ -4,8 +4,11 @@ import inspect
 import math
 import sys
 from dataclasses import fields, is_dataclass
+from datetime import datetime
 from types import MemberDescriptorType, NoneType, SimpleNamespace, UnionType
 from typing import Annotated, Any, Union, get_args, get_origin, get_type_hints
+
+from ._components import Page
 
 
 class ProjectionError(ValueError):
@@ -147,6 +150,10 @@ def compile_result(annotation, include=None):
             return _scalar(value, kind, path)
         if kind is list or kind is tuple or kind is dict:
             return containers[kind](value, path, active)
+        if kind is datetime:
+            return timestamp(value, path, active)
+        if kind is Page:
+            return page(value, path, active)
         if is_dataclass(kind):
             plan = dynamic_records.get(kind)
             if plan is None:
@@ -158,6 +165,18 @@ def compile_result(annotation, include=None):
                 dynamic_records[kind] = plan
             return plan(value, path, active)
         raise ProjectionError(f"{path}: convert unsupported result to plain data")
+
+    def timestamp(value, path, active):
+        if type(value) is not datetime or value.utcoffset() is None:
+            raise ProjectionError(f"{path}: expected an aware datetime")
+        return value.isoformat()
+
+    @guarded
+    def page(value, path, active):
+        return {
+            "items": dynamic(value.items, path + ".items", active),
+            "next_cursor": dynamic(value.next_cursor, path + ".next_cursor", active),
+        }
 
     def build(hint, path, records, selection=None):
         if hint is inspect.Signature.empty or hint is Any:
@@ -172,6 +191,26 @@ def compile_result(annotation, include=None):
             item = build(next(t for t in args if t is not NoneType), path, records)
             return lambda v, p, a: None if v is None else item(v, p, a)
         kind = origin or hint
+        if kind is datetime:
+            return timestamp
+        if kind is Page:
+            item = build(args[0], path + ".items[]", records) if args else dynamic
+
+            @guarded
+            def typed_page(value, path, active):
+                if type(value) is not Page:
+                    raise ProjectionError(f"{path}: expected Page")
+                return {
+                    "items": [
+                        item(v, f"{path}.items[{i}]", active)
+                        for i, v in enumerate(value.items)
+                    ],
+                    "next_cursor": dynamic(
+                        value.next_cursor, path + ".next_cursor", active
+                    ),
+                }
+
+            return typed_page
         if kind in (NoneType, bool, int, float, str):
 
             def scalar(value, location, active):

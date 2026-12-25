@@ -9,7 +9,13 @@ from typing import TypeVar
 _F = TypeVar("_F", bound=Callable)
 _Defaults = Mapping[str, str | int | float | bool | None]
 _Include = list[str] | tuple[str, ...]
-_METHODS = {"cli": ("CLI",), "get": ("GET",), "post": ("POST",), "ui": ("GET", "POST")}
+_METHODS = {
+    "page": ("GET", "POST"),
+    "cli": ("CLI",),
+    "get": ("GET",),
+    "post": ("POST",),
+    "ui": ("GET", "POST"),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,3 +112,8 @@ def post(path: str, include: _Include | None = None) -> Callable[[_F], _F]:
 def ui(path: str) -> Callable[[_F], _F]:
     """Register a form and its submission handler at the same path."""
     return _register("ui", path)
+
+
+def page(path: str) -> Callable[[_F], _F]:
+    """Bind a read-only page factory and its component actions."""
+    return _register("page", path)

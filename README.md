@@ -181,3 +181,24 @@ is `hug.docs.build(".", output="site")`.
 stops serving the old application until a successful edit. Restart after
 editing imported modules. In-flight work gets two seconds to finish before
 the supervisor stops the old worker. Check the outcome of interrupted writes.
+
+## Build a message board
+
+With a development wheel installed, try the [board](https://github.com/hugapi/hug/blob/codex/hug-3/examples/board/board.py)
+from a fresh directory.
+
+```sh
+hug dev board.py
+```
+
+Visit the printed address in two browsers. Submit a fictional email and a
+message. The submitting form keeps the email, clears the message and
+focuses it for the next post. With JavaScript enabled the second browser
+checks for new messages every 30 seconds. Without it use Refresh.
+Stop the server with Ctrl+C and run `hug run recent_posts` to see the same
+messages in the terminal.
+
+This is an unauthenticated local example. Anyone who can reach the server
+can read and post. It stores the email in plaintext in `board.sqlite3`
+in the working directory. Public rows show only the timestamp and message.
+Use disposable data.

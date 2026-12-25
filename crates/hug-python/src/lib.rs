@@ -64,6 +64,7 @@ impl App {
         let kwargs = PyDict::new(py);
         for (name, v) in args {
             match v {
+                Value::Null => kwargs.set_item(name, py.None())?,
                 Value::Bool(x) => kwargs.set_item(name, x)?,
                 Value::Number(n) if n.is_i64() => kwargs.set_item(name, n.as_i64())?,
                 Value::Number(n) => kwargs.set_item(name, n.as_f64())?,
@@ -90,6 +91,20 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
         .into_iter()
         .map(|(name, ty, choices, default, keyword_only)| {
             let kind = match ty.as_str() {
+                "email" => Kind::Email,
+                "nonempty" => Kind::NonEmpty,
+                "nullable_text" | "default_null_text" => Kind::NullableText,
+                "textarea" | "nonempty_textarea" => {
+                    let rows = choices
+                        .first()
+                        .and_then(|v| v.parse().ok())
+                        .ok_or_else(|| PyValueError::new_err("Expected textarea height"))?;
+                    if ty == "textarea" {
+                        Kind::TextArea(rows)
+                    } else {
+                        Kind::NonEmptyTextArea(rows)
+                    }
+                }
                 "int" => Kind::Integer,
                 "float" => Kind::Float,
                 "bool" => Kind::Boolean,
@@ -101,7 +116,11 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
                     )))
                 }
             };
-            let default = default.map(|x| scalar(x.bind(py))).transpose()?;
+            let default = if ty == "default_null_text" {
+                Some(Value::Null)
+            } else {
+                default.map(|x| scalar(x.bind(py))).transpose()?
+            };
             Ok(Field {
                 name,
                 kind,
@@ -149,6 +168,9 @@ fn execute(
                         field.name.clone()
                     };
                     match &field.kind {
+                        Kind::NullableText => {
+                            println!("  {flag} TEXT / --null-{}", field.name.replace('_', "-"))
+                        }
                         Kind::Choices(values) => println!("  {flag} {{{}}}", values.join(",")),
                         Kind::Boolean if field.default.is_some() => {
                             println!("  {flag} / --no-{}", field.name.replace('_', "-"))

@@ -16,6 +16,11 @@ pub struct Field {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Text,
+    Email,
+    NonEmpty,
+    NonEmptyTextArea(u16),
+    NullableText,
+    TextArea(u16),
     Integer,
     Float,
     Boolean,
@@ -43,9 +48,35 @@ pub enum Source {
     Json,
 }
 
+/// A pragmatic address syntax check. No mailbox or DNS lookup.
+fn email(address: &str) -> bool {
+    let Some((user, host)) = address.split_once('@') else {
+        return false;
+    };
+    address.len() <= 254
+        && !user.is_empty()
+        && user.len() <= 64
+        && !user.starts_with('.')
+        && !user.ends_with('.')
+        && !user.contains("..")
+        && user
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".!#$%&'*+/=?^_`{|}~-".contains(&b))
+        && host.contains('.')
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+
 impl Field {
     pub fn named(&self) -> bool {
-        self.keyword_only || self.default.is_some()
+        self.keyword_only || self.default.is_some() || self.kind == Kind::NullableText
     }
 
     fn parse(&self, raw: &Value, source: Source) -> Result<Value, FieldError> {
@@ -57,8 +88,18 @@ impl Field {
             message: format!("{} must be {expected}.", self.name),
         };
         match &self.kind {
-            Kind::Text if text.is_some() => Ok(raw.clone()),
-            Kind::Text => Err(error("invalid_text", "text")),
+            Kind::Email => text
+                .filter(|s| email(s))
+                .map(|_| raw.clone())
+                .ok_or_else(|| error("invalid_email", "an email address such as name@example.org")),
+            Kind::NullableText if raw.is_null() || raw.is_string() => Ok(raw.clone()),
+            Kind::NullableText => Err(error("invalid_text", "text or null")),
+            Kind::NonEmpty | Kind::NonEmptyTextArea(_) => text
+                .filter(|s| !s.trim().is_empty())
+                .map(|_| raw.clone())
+                .ok_or_else(|| error("empty", "more than whitespace")),
+            Kind::Text | Kind::TextArea(_) if text.is_some() => Ok(raw.clone()),
+            Kind::Text | Kind::TextArea(_) => Err(error("invalid_text", "text")),
             Kind::Choices(options) => text
                 .filter(|s| options.iter().any(|o| o == s))
                 .map(|_| raw.clone())
@@ -89,6 +130,15 @@ impl Plan {
         let mut args = Inputs::new();
         let mut errors = Errors::new();
         for name in input.keys() {
+            if source == Source::Form
+                && name.strip_prefix("_hug_null.").is_some_and(|key| {
+                    self.fields
+                        .iter()
+                        .any(|f| f.name == key && f.kind == Kind::NullableText)
+                })
+            {
+                continue;
+            }
             if !self.fields.iter().any(|f| f.name == *name) {
                 errors.push(FieldError {
                     field: name.clone(),
@@ -99,6 +149,20 @@ impl Plan {
         }
         for field in &self.fields {
             let name = &field.name;
+            if field.kind == Kind::NullableText && source == Source::Form {
+                if let Some(marker) = input.get(&format!("_hug_null.{name}")) {
+                    if marker == "true" {
+                        args.insert(name.clone(), Value::Null);
+                    } else {
+                        errors.push(FieldError {
+                            field: name.clone(),
+                            code: "invalid_null",
+                            message: "Invalid null selection.".into(),
+                        });
+                    }
+                    continue;
+                }
+            }
             let parsed = match input.get(name) {
                 Some(raw) => field.parse(raw, source),
                 None if source == Source::Form
@@ -134,7 +198,10 @@ impl Plan {
         let mut flags = std::collections::BTreeSet::from(["--help".to_owned()]);
         for field in self.fields.iter().filter(|f| f.named()) {
             let name = field.name.replace('_', "-");
-            for prefix in ["--", "--no-"] {
+            for prefix in ["--", "--no-", "--null-"] {
+                if prefix == "--null-" && field.kind != Kind::NullableText {
+                    continue;
+                }
                 if prefix == "--no-" && !(field.kind == Kind::Boolean && field.default.is_some()) {
                     continue;
                 }
@@ -161,6 +228,16 @@ impl Plan {
                     return Err(format!("Use {} instead of {arg}", arg.replace('_', "-")));
                 }
                 let option = arg[2..].replace('-', "_");
+                if let Some(name) = option.strip_prefix("null_").filter(|key| {
+                    self.fields
+                        .iter()
+                        .any(|f| f.kind == Kind::NullableText && f.name == *key)
+                }) {
+                    if input.insert(name.to_owned(), Value::Null).is_some() {
+                        return Err(format!("{name} was supplied twice"));
+                    }
+                    continue;
+                }
                 let (name, negated) = match option.strip_prefix("no_") {
                     Some(name) if !self.fields.iter().any(|f| f.name == option) => (name, true),
                     _ => (option.as_str(), false),

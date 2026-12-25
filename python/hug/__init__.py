@@ -1,8 +1,38 @@
 """Hug 3 • native interfaces for ordinary Python functions."""
 
-from ._registry import cli, get, post, ui
+from ._components import (
+    Email,
+    NonEmpty,
+    Page,
+    TextArea,
+    column,
+    form,
+    heading,
+    row,
+    table,
+    text,
+)
+from ._pages import HTML as html
+from ._registry import cli, get, page, post, ui
 
-__all__ = ["cli", "get", "post", "ui"]
+__all__ = [
+    "Email",
+    "NonEmpty",
+    "Page",
+    "TextArea",
+    "cli",
+    "column",
+    "form",
+    "get",
+    "heading",
+    "html",
+    "page",
+    "post",
+    "row",
+    "table",
+    "text",
+    "ui",
+]
 
 
 def __getattr__(name: str):

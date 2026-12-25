@@ -48,7 +48,7 @@
 }
 .hug label, .hug h2 { font-size: 1rem; font-weight: 630; }
 .hug small { color: var(--hug-muted); font-size: .875rem; font-weight: 400; }
-.hug input, .hug select, .hug button {
+.hug input, .hug select, .hug textarea, .hug button {
   display: block;
   width: 100%;
   margin: .45rem 0 0;
@@ -59,6 +59,7 @@
   background-color: var(--hug-paper);
   font: inherit;
 }
+.hug textarea { resize: vertical; }
 .hug .check {
   display: flex;
   align-items: center;
@@ -89,15 +90,15 @@
 }
 .hug button:hover { filter: brightness(.88); }
 .hug button:active { filter: brightness(.76); }
-.hug :focus-visible, .hug #hug-errors:focus {
+.hug :focus-visible, .hug .errors:focus {
   outline: 3px solid var(--hug-accent);
   outline-offset: 3px;
 }
 .hug [aria-invalid] { border: 2px solid var(--hug-danger); }
-.hug #hug-errors, .hug .issue { color: var(--hug-danger); font-size: .9375rem; }
+.hug .errors, .hug .issue { color: var(--hug-danger); font-size: .9375rem; }
 .hug .issue { margin-top: .45rem; }
-.hug #hug-errors { background: #fff3f1; border-radius: .65rem; padding: 1rem; }
-.hug #hug-errors ul { padding-inline-start: 1.25rem; margin-top: .3rem; }
+.hug .errors { background: #fff3f1; border-radius: .65rem; padding: 1rem; }
+.hug .errors ul { padding-inline-start: 1.25rem; margin-top: .3rem; }
 .hug a { color: inherit; text-underline-offset: .2em; }
 .hug .recover {
   display: block;

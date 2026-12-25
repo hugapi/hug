@@ -1,4 +1,5 @@
 //! One loopback listener for the selected function. Never expose sibling routes.
+mod pages;
 use super::App;
 use axum::{
     extract::{DefaultBodyLimit, State},
@@ -23,12 +24,17 @@ use tokio::sync::Semaphore;
 const BODY_LIMIT: usize = 64 * 1024;
 type Fields = BTreeMap<String, String>;
 type Shared = Arc<Site>;
+struct Session {
+    created: Instant,
+    token: String,
+    page: pages::State,
+}
 struct Site {
     app: App,
     host: String,
     path: String,
     cookie: String,
-    sessions: Mutex<BTreeMap<String, (Instant, String)>>,
+    sessions: Mutex<BTreeMap<String, Session>>,
     capacity: Arc<Semaphore>,
 }
 
@@ -69,7 +75,7 @@ async fn protect(
         header::CACHE_CONTROL,
         header::HeaderValue::from_static("no-store"),
     );
-    headers.insert(header::CONTENT_SECURITY_POLICY,header::HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"));
+    headers.entry(header::CONTENT_SECURITY_POLICY).or_insert(header::HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"));
     response
 }
 
@@ -80,13 +86,13 @@ fn session_id<'a>(headers: &'a HeaderMap, cookie: &str) -> Option<&'a str> {
 }
 const LIFETIME: Duration = Duration::from_secs(1800);
 
-async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response, StatusCode> {
+fn session(site: &Site, headers: &HeaderMap) -> Result<(String, String), StatusCode> {
     let mut sessions = site
         .sessions
         .lock()
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    sessions.retain(|_, (start, _)| start.elapsed() < LIFETIME);
-    let id = match session_id(&headers, &site.cookie).filter(|id| sessions.contains_key(*id)) {
+    sessions.retain(|_, session| session.created.elapsed() < LIFETIME);
+    let id = match session_id(headers, &site.cookie).filter(|id| sessions.contains_key(*id)) {
         Some(id) => id.to_owned(),
         None => {
             if sessions.len() >= 512 {
@@ -94,12 +100,23 @@ async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response
             }
             let id = nonce().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
             let token = nonce().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-            sessions.insert(id.clone(), (Instant::now(), token));
+            sessions.insert(
+                id.clone(),
+                Session {
+                    created: Instant::now(),
+                    token,
+                    page: pages::State::default(),
+                },
+            );
             id
         }
     };
-    let token = sessions[&id].1.clone();
-    drop(sessions);
+    let token = sessions[&id].token.clone();
+    Ok((id, token))
+}
+
+async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response, StatusCode> {
+    let (id, token) = session(&site, &headers)?;
     let html = form_at(
         &site.app.plan,
         &FormState {
@@ -120,12 +137,12 @@ async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response
         .into_response())
 }
 
-async fn submit(
-    State(site): State<Shared>,
-    headers: HeaderMap,
-    body: String,
-) -> Result<Response, StatusCode> {
-    let mime = header_value(&headers, "content-type")
+fn submission(
+    site: &Site,
+    headers: &HeaderMap,
+    body: &str,
+) -> Result<(String, String, Fields), StatusCode> {
+    let mime = header_value(headers, "content-type")
         .unwrap_or("")
         .split(';')
         .next()
@@ -140,18 +157,34 @@ async fn submit(
         }
     }
     let token = values.remove("_hug_csrf").unwrap_or_default();
-    let id = session_id(&headers, &site.cookie).unwrap_or_default();
+    let id = session_id(headers, &site.cookie).unwrap_or_default();
     let valid = site
         .sessions
         .lock()
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .get(id)
-        .is_some_and(|(start, expected)| {
-            start.elapsed() < LIFETIME && bool::from(expected.as_bytes().ct_eq(token.as_bytes()))
+        .is_some_and(|session| {
+            session.created.elapsed() < LIFETIME
+                && bool::from(session.token.as_bytes().ct_eq(token.as_bytes()))
         });
     if !valid {
-        return Ok((StatusCode::FORBIDDEN, Html(expired(&site.path))).into_response());
+        return Err(StatusCode::FORBIDDEN);
     }
+    Ok((id.to_owned(), token, values))
+}
+
+async fn submit(
+    State(site): State<Shared>,
+    headers: HeaderMap,
+    body: String,
+) -> Result<Response, StatusCode> {
+    let (_, token, values) = match submission(&site, &headers, &body) {
+        Ok(valid) => valid,
+        Err(StatusCode::FORBIDDEN) => {
+            return Ok((StatusCode::FORBIDDEN, Html(expired(&site.path))).into_response())
+        }
+        Err(error) => return Err(error),
+    };
     let inputs: Inputs = values
         .iter()
         .map(|(k, v)| (k.clone(), v.clone().into()))
@@ -254,6 +287,7 @@ pub fn listen(routes: Vec<(String, String, App)>, api: bool, open: bool) -> io::
                     capacity: capacity.clone(),
                 });
                 let (methods, endpoint) = match kind.as_str() {
+                    "page" => ("GET POST", get(pages::get).post(pages::post)),
                     "ui" => ("GET POST", get(show).post(submit)),
                     "post" => ("POST", axum::routing::post(operation)),
                     "get" => (

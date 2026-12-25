@@ -1,0 +1,248 @@
+"""Immutable page descriptions. Describing a component never executes its action."""
+
+import inspect
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from typing import Generic, TypeVar
+
+T = TypeVar("T")
+
+
+@dataclass(frozen=True, slots=True)
+class Page(Generic[T]):
+    """One bounded read and an opaque continuation for the next read."""
+
+    items: Sequence[T]
+    next_cursor: str | None = None
+
+    def __post_init__(self):
+        if not isinstance(self.items, Sequence) or isinstance(self.items, (str, bytes)):
+            raise TypeError("Page items must be a bounded sequence")
+        object.__setattr__(self, "items", tuple(self.items))
+        if self.next_cursor is not None and (
+            not isinstance(self.next_cursor, str) or not self.next_cursor
+        ):
+            raise ValueError("next_cursor must be nonempty text or None")
+
+
+@dataclass(frozen=True, slots=True)
+class Email:
+    """Check email syntax when binding external inputs."""
+
+
+@dataclass(frozen=True, slots=True)
+class NonEmpty:
+    """Reject blank text without trimming valid input."""
+
+
+@dataclass(frozen=True, slots=True)
+class TextArea:
+    """Present a str parameter as a multiline field in a browser."""
+
+    rows: int = 4
+
+    def __post_init__(self):
+        if type(self.rows) is not int or self.rows < 1:
+            raise ValueError("TextArea rows must be a positive integer")
+
+
+class _Success:
+    """Identity belongs to one form instance, even for a shared action."""
+
+    __slots__ = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Form:
+    function: Callable
+    key: str | None
+    button: str | None
+    clear_on_success: tuple[str, ...]
+    focus_on_success: str | None
+    success: _Success = field(default_factory=_Success, init=False, repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class Table:
+    reader: Callable
+    key: str | None
+    columns: tuple[str, ...] | None
+    page_size: int
+    refresh_on: _Success | None
+    invalidate_on: _Success | None
+    refresh_every: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Layout:
+    kind: str
+    children: tuple
+    key: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Text:
+    kind: str
+    value: str
+
+
+def column(*children, key: str | None = None) -> _Layout:
+    """Stack children in reading order."""
+    return _Layout("column", children, key)
+
+
+def row(*children, key: str | None = None) -> _Layout:
+    """Place related children side by side when space permits."""
+    return _Layout("row", children, key)
+
+
+def heading(text: str) -> _Text:
+    """Name a section with plain text."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Use a nonempty heading")
+    return _Text("heading", text)
+
+
+def text(value: str) -> _Text:
+    """Describe literal text to be escaped by the renderer."""
+    if not isinstance(value, str):
+        raise TypeError("Expected a string for text")
+    return _Text("text", value)
+
+
+def _names(values, option):
+    if not isinstance(values, (list, tuple)):
+        raise TypeError(f"Use a list or tuple of public field names for {option}")
+    if any(type(v) is not str or not v.strip() or v.startswith("_") for v in values):
+        raise ValueError(f"Only public field names are allowed in {option}")
+    if len(set(values)) != len(values):
+        raise ValueError(f"Remove duplicate fields from {option}")
+    return tuple(values)
+
+
+def form(
+    function: Callable,
+    *,
+    key: str | None = None,
+    button: str | None = None,
+    clear_on_success: Sequence[str] = (),
+    focus_on_success: str | None = None,
+) -> Form:
+    """Describe one action and which controls reset after its successful submission."""
+    if not callable(function):
+        raise TypeError("Pass a callable to form")
+    if button is not None and (not isinstance(button, str) or not button.strip()):
+        raise ValueError("Use a nonempty button label")
+    clear = _names(clear_on_success, "clear_on_success")
+    focus = (
+        ()
+        if focus_on_success is None
+        else _names((focus_on_success,), "focus_on_success")
+    )
+    if clear or focus:
+        parameters = inspect.signature(function).parameters
+        for option, fields in (
+            ("clear_on_success", clear),
+            ("focus_on_success", focus),
+        ):
+            for name in fields:
+                if name not in parameters:
+                    public = ", ".join(p for p in parameters if not p.startswith("_"))
+                    raise ValueError(
+                        f"Unknown {option} field {name!r}. Public parameters: {public or 'none'}"
+                    )
+    return Form(function, key, button, clear, focus_on_success)
+
+
+def table(
+    reader: Callable,
+    *,
+    key: str | None = None,
+    columns: Sequence[str] | None = None,
+    page_size: int = 20,
+    refresh_on: _Success | None = None,
+    invalidate_on: _Success | None = None,
+    refresh_every: int | None = None,
+) -> Table:
+    """Describe a public projection and optional read-only updates."""
+    if not callable(reader):
+        raise TypeError("Pass a callable to table")
+    selected = None if columns is None else _names(columns, "columns")
+    if type(page_size) is not int or not 1 <= page_size <= 100:
+        raise ValueError("page_size must be an integer from 1 to 100")
+    if refresh_every is not None and (
+        type(refresh_every) is not int or refresh_every < 1
+    ):
+        raise ValueError("refresh_every must be a positive integer in seconds")
+    if refresh_on is not None and invalidate_on is not None:
+        raise ValueError("Choose either refresh_on or invalidate_on")
+    for event in (refresh_on, invalidate_on):
+        if event is not None and not isinstance(event, _Success):
+            raise TypeError("Use a form's .success to connect a table to a submission")
+    return Table(
+        reader, key, selected, page_size, refresh_on, invalidate_on, refresh_every
+    )
+
+
+def flatten(tree) -> tuple:
+    """Validate one page, returning nested tuples for the native renderer.
+
+    Explicit layout keys create namespaces. Unkeyed layouts are transparent,
+    so moving a heading or wrapping a form does not change the target path.
+    """
+    paths = set()
+    handlers = {}
+    events = set()
+    links = []
+
+    def claim(parent, key):
+        if (
+            type(key) is not str
+            or not key
+            or any(not c.isalnum() and c not in "_-" for c in key)
+        ):
+            raise ValueError(
+                "Supply key= using letters, numbers, underscores or hyphens"
+            )
+        path = f"{parent}.{key}" if parent else key
+        if path in paths:
+            raise ValueError(
+                f"Duplicate component key {path!r}. Give repeated components distinct key= values."
+            )
+        paths.add(path)
+        return path
+
+    def visit(node, parent):
+        if isinstance(node, str):
+            return ("text", node)
+        if isinstance(node, _Text):
+            return (node.kind, node.value)
+        if isinstance(node, _Layout):
+            path = parent if node.key is None else claim(parent, node.key)
+            return (node.kind, [visit(child, path) for child in node.children])
+        if not isinstance(node, (Form, Table)):
+            raise TypeError("Expected a component or plain text on this page")
+        function = node.function if isinstance(node, Form) else node.reader
+        identity = (parent, id(function))
+        explicit = node.key is not None
+        if identity in handlers and not (handlers[identity] and explicit):
+            raise ValueError("Give every repeated component a distinct explicit key=")
+        handlers[identity] = explicit
+        path = claim(
+            parent, node.key if explicit else getattr(function, "__name__", None)
+        )
+        if isinstance(node, Form):
+            if node.success in events:
+                raise ValueError("Create a separate form instance for each placement")
+            events.add(node.success)
+            return ("form", path, node)
+        event = node.refresh_on or node.invalidate_on
+        if event is not None:
+            links.append((path, event))
+        return ("table", path, node)
+
+    result = visit(tree, "")
+    for path, event in links:
+        if event not in events:
+            raise ValueError(f"Table {path!r} refers to a form outside this page")
+    return result

@@ -198,3 +198,22 @@ All gates are open. No deferrals have been approved.
   rebuilds remain open. Exports refuse existing destinations.
 - 82 installed-wheel tests, 26 Rust tests and three Chromium tests passed on
   Linux. New server behavior requires cross-platform CI.
+
+### Board and application components
+
+- M4/305/308–312/316/317. examples/board/board.py is the reference board.
+  docs/2.-message-board.md covers a second edit. The installed app tests
+  exercise 21 records and restart, privacy, server errors, nullable text,
+  repeated forms, changed targets, directed refreshes and two independent
+  tables. Storage tests include commit failure and concurrent inserts.
+- The browser tests use a one-second poll and a one-record page to exercise
+  two sessions quickly. The unmodified example uses 30 seconds and 20 rows.
+  JavaScript-disabled submission, focus, validation, pagination and recovery
+  from a read failure passed. The second-edit HTTP test uses ten rows and
+  a nonempty multiline control.
+- Linux CPython 3.12 passed 30 Rust tests and six browser tests. The full
+  local discovery run passed 116 tests with two optional image checks skipped.
+  These include work on the utility examples. Neither unaided timing nor
+  deployment has been evaluated. Access revocation, a lost write response,
+  human review trials, screen readers, full website support and production
+  isolation are open. The message board is local and unauthenticated.

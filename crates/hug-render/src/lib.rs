@@ -1,6 +1,8 @@
 //! Standalone HTML forms. See HOPE 305, 307 and 311.
 #![forbid(unsafe_code)]
 
+pub mod components;
+
 use hug_core::{Field, Kind, Plan};
 use serde_json::Value;
 use std::borrow::Cow;
@@ -142,13 +144,26 @@ pub fn form_at(plan: &Plan, state: &FormState<'_>, action: &str) -> String {
     )
     .unwrap();
 
+    fields(&mut html, plan, state, "hug", None);
+    write!(html, r#"<button type="submit">{title}</button></form>"#).unwrap();
+    html.push_str("</main></body></html>");
+    html
+}
+
+fn fields(
+    html: &mut String,
+    plan: &Plan,
+    state: &FormState<'_>,
+    prefix: &str,
+    focus: Option<&str>,
+) {
     if !state.errors.is_empty() {
-        html.push_str(r#"<section id="hug-errors" aria-labelledby="hug-error-title" tabindex="-1" autofocus><h2 id="hug-error-title">Check your submission</h2><ul>"#);
+        write!(html, r#"<section id="{prefix}-errors" class="errors" aria-labelledby="{prefix}-error-title" tabindex="-1" autofocus><h2 id="{prefix}-error-title">Check your submission</h2><ul>"#).unwrap();
         for (name, error) in state.errors {
             if plan.fields.iter().any(|field| field.name == *name) {
                 write!(
                     html,
-                    r##"<li><a href="#hug-field-{}">{}</a></li>"##,
+                    r##"<li><a href="#{prefix}-field-{}">{}</a></li>"##,
                     Escape(name),
                     Escape(&message(name, error, true))
                 )
@@ -160,11 +175,8 @@ pub fn form_at(plan: &Plan, state: &FormState<'_>, action: &str) -> String {
         html.push_str("</ul></section>");
     }
     for field in &plan.fields {
-        control(&mut html, field, state);
+        control(html, field, state, prefix, focus == Some(&field.name));
     }
-    write!(html, r#"<button type="submit">{title}</button></form>"#).unwrap();
-    html.push_str("</main></body></html>");
-    html
 }
 
 fn field_value<'a>(field: &'a Field, state: &'a FormState<'_>) -> Cow<'a, str> {
@@ -183,13 +195,16 @@ fn field_value<'a>(field: &'a Field, state: &'a FormState<'_>) -> Cow<'a, str> {
     }
 }
 
-fn control(html: &mut String, field: &Field, state: &FormState<'_>) {
+fn control(html: &mut String, field: &Field, state: &FormState<'_>, prefix: &str, focus: bool) {
     let name = Escape(&field.name);
-    let id = format!("hug-field-{name}");
+    let id = format!("{prefix}-field-{name}");
     let label = humanize(&field.name);
     let value = field_value(field, state);
     let error = state.errors.get(&field.name);
     let mut attrs = format!(r#"id="{id}" name="{name}""#);
+    if focus && state.errors.is_empty() {
+        attrs.push_str(" autofocus");
+    }
     if error.is_some() {
         write!(
             attrs,
@@ -210,6 +225,30 @@ fn control(html: &mut String, field: &Field, state: &FormState<'_>) {
         }
         html.push_str("</label>");
         match &field.kind {
+            Kind::TextArea(rows) | Kind::NonEmptyTextArea(rows) => {
+                if matches!(field.kind, Kind::NonEmptyTextArea(_)) {
+                    attrs.push_str(r#" data-check="nonempty""#);
+                }
+                // HTML discards the first newline immediately inside a textarea.
+                write!(
+                    html,
+                    r#"<textarea rows="{rows}" {attrs}>
+{}</textarea>"#,
+                    Escape(&value)
+                )
+                .unwrap();
+            }
+            Kind::NullableText => {
+                let marker = format!("_hug_null.{}", field.name);
+                let initial = state.errors.is_empty()
+                    && state.result.is_none()
+                    && !state.values.contains_key(&field.name);
+                let null = state.values.get(&marker).is_some_and(|v| v == "true")
+                    || (initial && field.default == Some(Value::Null));
+                let checked = if null { " checked" } else { "" };
+                write!(html, r#"<input type="text" {attrs} value="{}">
+<label class="check" for="{id}-null"><input type="checkbox" id="{id}-null" name="{}" value="true"{checked}>Use null for {}</label>"#,Escape(&value),Escape(&marker),Escape(&label)).unwrap();
+            }
             Kind::Boolean | Kind::Choices(_) => {
                 write!(html, "<select {attrs}>").unwrap();
                 // Browsers select the first enabled option by default. A
@@ -244,6 +283,8 @@ fn control(html: &mut String, field: &Field, state: &FormState<'_>) {
                 // A number input silently erases malformed values. Use text
                 // during correction to preserve exactly what was entered.
                 let input = match (kind, error) {
+                    (Kind::Email, _) => r#"type="email" autocomplete="email" data-check="email""#,
+                    (Kind::NonEmpty, _) => r#"type="text" data-check="nonempty""#,
                     (Kind::Integer, None) => r#"type="number" step="1""#,
                     (Kind::Float, None) => r#"type="number" step="any""#,
                     (Kind::Integer | Kind::Float, Some(_)) => r#"type="text" inputmode="decimal""#,

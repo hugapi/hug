@@ -18,3 +18,25 @@ trusted files. Keep sessions and input values outside any shared plan.
 
 See [the roadmap](ROADMAP.md) for component dependencies and [the scorecard](BENCHMARKS.md)
 for measurements. Record behavior changes with a focused example and a failing test.
+
+## Authored pages
+
+Explicit bindings live in the declaring Python module. The worker captures
+a signature and result projection, leaving ordinary Python callers untouched.
+A page factory can describe a different tree on each request. Python retains
+callable identities and caches the adapters for component functions. Rust
+constructs the current tree, checks the session and target, binds form data,
+and renders HTML from projected values. Component forms still rebuild native
+field descriptions with each tree. Avoid caching user-dependent state to
+optimize this work.
+
+A submission and its follow-up read are distinct requests. Successful
+submissions redirect with 303. Per-form feedback stays in the server
+session and expires after 60 seconds. Changed targets invalidate stale form
+tokens. Progressive updates use the same submission path, request linked
+tables by key, and replace only the affected regions. Server-side helpers
+remain responsible for access rules. The demo does not supply authentication.
+
+The optional Python store uses SQLite in the project interpreter to persist
+typed dataclasses. Storage is independent of public projection. A private
+field remains in the database even when excluded from public rows.

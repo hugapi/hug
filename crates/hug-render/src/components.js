@@ -1,0 +1,211 @@
+// Progressive enhancement. Native forms and links are the complete fallback.
+(() => {
+  const tables = () => document.querySelectorAll("[data-hug-table]");
+  const match = (doc, kind, key) =>
+    Array.from(doc.querySelectorAll("[data-hug-" + kind + "]"))
+      .find(node => node.getAttribute("data-hug-" + kind) === key);
+  const html = async response =>
+    new DOMParser().parseFromString(await response.text(), "text/html");
+  const report = (node, message) => {
+    node.querySelector(".feedback").textContent = message;
+  };
+  const announce = message => {
+    document.querySelector(".announce").textContent = message;
+  };
+
+  // Each table controls exactly one cursor. A response can predate a change
+  // to a sibling, so merge only this table's cursor into the current URL.
+  function withCursor(base, name, target) {
+    const url = new URL(base);
+    const cursor = new URL(target).searchParams.get(name);
+    if (cursor === null) url.searchParams.delete(name);
+    else url.searchParams.set(name, cursor);
+    return url;
+  }
+  function syncLinks() {
+    for (const form of document.querySelectorAll("form[data-hug-form]")) {
+      form.setAttribute("action", location.pathname + location.search);
+    }
+    for (const table of tables()) {
+      const name = "cursor." + table.dataset.hugTable;
+      for (const link of table.querySelectorAll("a[data-page]")) {
+        link.href = withCursor(location.href, name, link.href);
+      }
+    }
+  }
+
+  // Pending reads belong to this exact DOM node. A newer request or a
+  // replacement invalidates its predecessor, even for the same table key.
+  const reads = new WeakMap();
+  const timers = new WeakMap();
+  function schedule(table, failures = 0) {
+    clearTimeout(timers.get(table));
+    const seconds = Number(table.dataset.seconds);
+    const link = table.querySelector('[data-page="refresh"]');
+    if (!seconds || !link || !table.isConnected) return;
+    const delay = Math.min(seconds * 1000 * 2 ** Math.min(5, failures), 2147483647);
+    timers.set(table, setTimeout(() => {
+      if (!table.isConnected) return;
+      if (document.hidden) schedule(table, failures);
+      else read(table, link, true, failures);
+    }, delay));
+  }
+  function install(table, next, failures) {
+    clearTimeout(timers.get(table));
+    const focused = table.contains(document.activeElement) && document.activeElement;
+    const scroll = table.querySelector(".scroll")?.scrollLeft;
+    table.replaceWith(next);
+    syncLinks();
+    if (scroll && next.querySelector(".scroll")) next.querySelector(".scroll").scrollLeft = scroll;
+    if (focused) {
+      const control = focused.dataset.page
+        ? next.querySelector('[data-page="' + focused.dataset.page + '"]')
+        : next.querySelector(".scroll");
+      (control || next.querySelector("a"))?.focus({ preventScroll: true });
+    }
+    schedule(next, next.querySelector("[data-failed]") ? failures + 1 : 0);
+  }
+  async function read(table, link, poll = false, failures = 0) {
+    clearTimeout(timers.get(table));
+    const key = table.dataset.hugTable;
+    const target = link.href;
+    const request = new AbortController();
+    reads.get(table)?.abort();
+    reads.set(table, request);
+    const current = () => table.isConnected && reads.get(table) === request;
+    if (!poll) {
+      report(table, "Refreshing…");
+      table.setAttribute("aria-busy", "true");
+    }
+    try {
+      const response = await fetch(target, {
+        headers: { "X-Hug-Table": key }, signal: request.signal, mode: "same-origin",
+      });
+      if (!current()) return;
+      if ([401, 403, 404].includes(response.status)) {
+        table.removeAttribute("aria-busy");
+        table.removeAttribute("data-hug-table");
+        table.replaceChildren("This table is no longer available.");
+        return;
+      }
+      const next = match(await html(response), "table", key);
+      if (!current()) return;
+      if (!next) throw new Error();
+      if (!poll) {
+        const url = withCursor(location.href, "cursor." + key, target);
+        history.replaceState(null, "", url);
+        announce(next.querySelector("[data-failed]") ? "Refresh failed." : "Table refreshed.");
+      }
+      install(table, next, failures);
+    } catch {
+      if (!current()) return;
+      table.removeAttribute("aria-busy");
+      report(table, "Could not refresh. Use Refresh to try again.");
+      schedule(table, failures + 1);
+    }
+  }
+  document.addEventListener("click", event => {
+    const link = event.target.closest("a[data-page]");
+    if (!link || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    read(link.closest("[data-hug-table]"), link);
+  });
+  for (const table of tables()) schedule(table);
+
+  function afterSave(doc, key) {
+    for (const table of tables()) {
+      if (table.dataset.invalidateOn === key) {
+        clearTimeout(timers.get(table));
+        reads.get(table)?.abort();
+        reads.delete(table);
+        table.removeAttribute("aria-busy");
+        report(table, "New data available. Refresh to update.");
+      } else if (table.dataset.refreshOn === key) {
+        const name = table.dataset.hugTable;
+        const next = match(doc, "table", name);
+        const url = next?.querySelector('[data-page="refresh"]')?.getAttribute("href");
+        const cursor = "cursor." + name;
+        if (url && new URL(url, location.href).searchParams.get(cursor)
+            === new URL(location.href).searchParams.get(cursor)) {
+          install(table, next, 0);
+        } else {
+          read(table, table.querySelector('[data-page="refresh"]'));
+        }
+      }
+    }
+  }
+
+  document.addEventListener("submit", async event => {
+    const form = event.target;
+    if (!form.matches("[data-hug-form]")) return;
+    event.preventDefault();
+    if (form.hasAttribute("aria-busy")) return;
+    const key = form.dataset.hugForm;
+    const body = new URLSearchParams(new FormData(form));
+    const controls = form.querySelectorAll("input:enabled, textarea:enabled, select:enabled, button:enabled");
+    form.querySelector("[data-success]")?.remove();
+    form.setAttribute("aria-busy", "true");
+    for (const control of controls) control.disabled = true;
+    report(form, "Submitting…");
+    try {
+      // The browser follows the server's 303. Never retry this write.
+      const response = await fetch(form.getAttribute("action"), {
+        method: "POST", body, mode: "same-origin", headers: { "X-Hug-Form": key },
+      });
+      if ([401, 403, 409].includes(response.status)) {
+        report(form, "Form unavailable. Reload the page to start again.");
+        return;
+      }
+      const doc = await html(response);
+      const next = match(doc, "form", key);
+      if (!next) throw new Error();
+      const success = response.ok && next.querySelector("[data-success]");
+      if (!success && !next.querySelector(".errors")) throw new Error();
+      const focus = next.querySelector("[autofocus]");
+      focus?.removeAttribute("autofocus");
+      const active = document.activeElement;
+      const move = active === document.body || form.contains(active);
+      form.replaceWith(next);
+      if (success) {
+        afterSave(doc, key);
+        announce(success.textContent);
+      }
+      syncLinks();
+      if (move) focus?.focus();
+    } catch {
+      report(form, "Could not confirm submission. Refresh the list before trying again.");
+    } finally {
+      for (const control of controls) control.disabled = false;
+      form.removeAttribute("aria-busy");
+    }
+  });
+
+  // Pure local hints only. The server validates every submission.
+  function check(field) {
+    const value = field.value;
+    const invalid = field.dataset.check === "email"
+      ? !value || field.validity.typeMismatch || !value.split("@")[1]?.includes(".")
+      : !value.trim();
+    let issue = field.parentElement.querySelector(".issue");
+    if (!invalid) {
+      issue?.remove();
+      field.removeAttribute("aria-invalid");
+      field.removeAttribute("aria-describedby");
+      return;
+    }
+    if (!issue) {
+      issue = document.createElement("p");
+      issue.className = "issue";
+      issue.id = field.id + "-error";
+      field.insertAdjacentElement("afterend", issue);
+    }
+    issue.textContent = field.dataset.check === "email"
+      ? "Enter an email address such as name@example.org."
+      : "Enter more than whitespace.";
+    field.setAttribute("aria-invalid", "true");
+    field.setAttribute("aria-describedby", issue.id);
+  }
+  document.addEventListener("input", event => {
+    if (event.target.matches("[data-check]")) check(event.target);
+  });
+})();
