@@ -13,7 +13,7 @@ Start at the checkout root with the [wheel tools](README.md), Git,
 CPython 3.12 and Rust. Install `build==1.6.1` in the build environment.
 Cache locked Cargo dependencies for the root and the editor first.
 The offline procedure uses a disposable tree for
-[Hug's normal build](../../packaging/README.md) and a separate target for
+[hug's normal build](../../packaging/README.md) and a separate target for
 each wheel. Only extract source archives you have verified and trust.
 
 ```sh
@@ -51,7 +51,7 @@ The staged Python project points setuptools at `designer/Cargo.toml`.
 A short root setup script delegates to the same editor build hook as
 a checkout build. The original checkout stays untouched.
 
-The archive excludes the Hug CLI and Python extension, registry sources,
+The archive excludes the hug CLI and Python extension, registry sources,
 unrelated examples, research data, frontend dependencies and build outputs.
 Developers still need Rust and the locked Cargo dependencies to compile it.
 Users installing platform wheels need neither. The installed Python and
@@ -60,7 +60,7 @@ browser suites use the matching full checkout for fixtures.
 The checker compares every staged file, verifies the manifest, checks the
 generated metadata and rejects unknown files, links and duplicate names.
 Normalized archives use fixed ownership, modes and timestamps. The editor
-and Hug license text must match, and both packages and all four local
+and hug license text must match, and both packages and all four local
 crates must declare MIT. The installed checks verify wheel RECORDs and
 look for checkout, temporary build and Cargo paths in the native payload.
 These checks cannot identify every possible machine-specific string.
@@ -68,7 +68,7 @@ See [the regression tests](../tests/test_source_package.py).
 
 ## Private rehearsal on 25 December 2026
 
-Both builds used `25ac88aec3ab88b97abaaec1481f38f2a3f2c83e` (Hug
+Both builds used `25ac88aec3ab88b97abaaec1481f38f2a3f2c83e` (hug
 `8e5faade`), CPython 3.12.16, rustc 1.100.0, setuptools 84.2.1,
 setuptools-rust 1.14.0 and build 1.6.1. The editor staging helper was
 developed separately against this revision. Two fresh editor builds
@@ -76,7 +76,7 @@ produced identical 281,261-byte normalized source archives with 109
 regular files. The SHA-256 of `SOURCES.txt` was
 `7ce23865d2484003a9b9ee54958aadf31e1923f0ca73b400fe82c816b9524588`.
 The original setuptools archives contained local account names in tar
-headers. Hug's unmodified source archive remains a private build input.
+headers. hug's unmodified source archive remains a private build input.
 Its release process needs a clean builder. The editor executable differed
 between a raw sdist build and a separate pip build from normalized
 sources. The archive comparison establishes no binary reproducibility.
@@ -91,12 +91,12 @@ in the harness. This was a development pair and a same-version reinstall.
 
 | Private artifact | SHA-256 |
 | --- | --- |
-| Hug source | `27bca1f7885a64043f5802fdadbd846eb8ca5bf76ed731c624691c8ec0a505e6` |
-| GuiBuilder source | `e8f939fb0e7b11ae2d6529ded41ee7a890bb941991806b05db5665620dc0bcde` |
-| Hug host wheel | `c5db28c3d007addc2d459b5b964fe14e298ee38b015527cb0f58fb09455ae446` |
-| GuiBuilder host wheel | `7897ba90b3967d8b35c1d6aee99c0b0098d77c5b70fe5ee1acd0cdc3691e2e02` |
-| Hug manylinux wheel | `f560f96d7cd78f34e7c512991eb40820424058a6c5b83850d318fbc1fd35c2d8` |
-| GuiBuilder manylinux wheel | `6a4248ab07527d77b6d01f5cc39710415d11b60fd360dd15a5f5bf4e74e7a85d` |
+| hug source | `27bca1f7885a64043f5802fdadbd846eb8ca5bf76ed731c624691c8ec0a505e6` |
+| hug designer source | `e8f939fb0e7b11ae2d6529ded41ee7a890bb941991806b05db5665620dc0bcde` |
+| hug host wheel | `c5db28c3d007addc2d459b5b964fe14e298ee38b015527cb0f58fb09455ae446` |
+| hug designer host wheel | `7897ba90b3967d8b35c1d6aee99c0b0098d77c5b70fe5ee1acd0cdc3691e2e02` |
+| hug manylinux wheel | `f560f96d7cd78f34e7c512991eb40820424058a6c5b83850d318fbc1fd35c2d8` |
+| hug designer manylinux wheel | `6a4248ab07527d77b6d01f5cc39710415d11b60fd360dd15a5f5bf4e74e7a85d` |
 
 From the unpacked editor, `cargo metadata --frozen --format-version 1
 --filter-platform x86_64-unknown-linux-gnu --manifest-path designer/Cargo.toml`

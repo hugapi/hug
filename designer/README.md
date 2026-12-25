@@ -1,8 +1,8 @@
-# GuiBuilder for Hug 3
+# hug designer for hug 3
 
 Open an existing Python function, select its controls, and review the change
-before saving. For a literal Hug page, inspect the layout and follow the
-relationships between a form and its readers. GuiBuilder is an optional
+before saving. For a literal hug page, inspect the layout and follow the
+relationships between a form and its readers. hug designer is an optional
 local editor under development. See [what works](IMPLEMENTATION_STATUS.md)
 and [known limitations](BACKLOG.md) before using it on a project.
 
@@ -12,7 +12,7 @@ With the matching development pair installed, run `hug design`. Choose
 **New function** to define inputs and preview the resulting form. Review
 the generated Python before saving. Use your editor to replace the
 placeholder. Follow [the typed function tutorial](docs/functions.md)
-through a real submission in an installation with Hug alone. To create
+through a real submission in an installation with hug alone. To create
 both a function and its own page, try [a print studio quote](research/acceptance/paired.md).
 That option adds an unguarded route. Review both files before saving.
 
@@ -51,7 +51,7 @@ editor session can write to the selected project. Stop it with Ctrl+C.
    for `file.hug.toml`, then choose **Save changes**. No Python changes
    are needed for this form.
 
-The resulting companion contains only the choices that differ from Hug's
+The resulting companion contains only the choices that differ from hug's
 defaults. A new file for this exercise looks like this.
 
 ```toml
@@ -73,7 +73,7 @@ the scope before deleting any file by hand.
 For multiline inputs, [try the CSV converter](docs/text.md). You can
 adjust the height of a text area and keep wide result lines together.
 
-When you add or rename Python functions outside GuiBuilder, open
+When you add or rename Python functions outside hug designer, open
 **Choose a function or page** and [refresh the list](docs/rescan.md).
 A single-function launch stays scoped to its original name and file.
 
@@ -125,7 +125,7 @@ Open a composed page with **Manage page** → **Site appearance**.
 Choose **Classic blue** for serif headings and a deep blue accent, or
 set the accent, typography and spacing independently. Each option applies
 to the composed pages in this module. The default app starts with your
-content. GuiBuilder branding stays in the editor.
+content. hug designer branding stays in the editor.
 
 Use [a reusable Python section](docs/components.md) to give two pages
 the same layout and different hours. Edit one call or review a shared
@@ -145,7 +145,7 @@ and [renamed fields](docs/page-repair.md).
 ## Further reading
 
 - [Design principles](VISION.md), [roadmap](ROADMAP.md) and [research](RESEARCH.md)
-- [Architecture](ARCHITECTURE.md), [Hug compatibility](INTEGRATION.md) and [security](SECURITY.md)
+- [Architecture](ARCHITECTURE.md), [hug compatibility](INTEGRATION.md) and [security](SECURITY.md)
 - [Contributing](CONTRIBUTING.md), [timings](BENCHMARKS.md) and [maintenance trials](research/trials/README.md)
 - [Board with two readers, draft preservation and a real refresh interval](research/acceptance/board-watch.md)
 - [Two-desk library exercise](research/acceptance/README.md)

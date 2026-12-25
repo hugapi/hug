@@ -315,7 +315,7 @@ def main():
         environment["load_start"] = os.getloadavg()
     try:
         with (
-            tempfile.TemporaryDirectory(prefix="GuiBuilder session ") as folder,
+            tempfile.TemporaryDirectory(prefix="hug designer session ") as folder,
             sync_playwright() as playwright,
             playwright.chromium.launch() as browser,
         ):

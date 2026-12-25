@@ -1,7 +1,7 @@
-# Editing a Hug presentation file
+# Editing a hug presentation file
 
-GuiBuilder changes the same sibling `file.hug.toml` used by
-[Hug](../../docs/presentation.md). Your Python stays untouched. Open a
+hug designer changes the same sibling `file.hug.toml` used by
+[hug](../../docs/presentation.md). Your Python stays untouched. Open a
 function from `file.py`, review the proposed changes and save explicitly.
 You can inspect the result without importing the application.
 
@@ -22,10 +22,10 @@ hug ui --preview calculate_shipping
   list because the notes stay with their positions.
 - An empty result leaves an empty settings file. A project with no
   settings file and no edits stays that way. An empty file and an absent
-  one both render with Hug defaults.
+  one both render with hug defaults.
 - Use a regular, writable UTF-8 file no larger than 64 KiB. Mixed line
   endings and interleaved dotted keys can prevent a faithful round trip.
-  If GuiBuilder refuses a layout, edit it by hand and reopen the form.
+  If hug designer refuses a layout, edit it by hand and reopen the form.
 
 ## Resolving conflicts
 
@@ -38,11 +38,11 @@ A busy directory can be retried once the other save finishes.
 
 ## If one save stops partway through
 
-On start and [Refresh list](rescan.md), GuiBuilder reports regular files
+On start and [Refresh list](rescan.md), hug designer reports regular files
 named `.guibuilder-<id>.tmp` in the selected project. The identifier has
 32 hexadecimal digits. A file with this name may contain an incomplete
 proposal, a complete draft or a displaced original. It could also have
-been placed there by another program. GuiBuilder lists relative paths
+been placed there by another program. hug designer lists relative paths
 and leaves these files untouched.
 
 An active save can briefly create the same kind of file. Let the save
@@ -76,7 +76,7 @@ temporary files. Inspect those directories manually after a crash.
 ## Implementation and evidence
 
 [The storage module](../src/storage.rs) receives a canonical source path
-from discovery. It edits a TOML syntax tree for one function. Hug validates
+from discovery. It edits a TOML syntax tree for one function. hug validates
 the original and proposed documents. The editor binds its review to the
 revision and the proposed bytes. On save the server stages and syncs those
 bytes, then rereads both files under a lock before publishing.
@@ -105,7 +105,7 @@ Run the tests from `designer/`.
 cargo test --locked storage::tests
 ```
 
-The Linux tests exercise actual Hug reopening, inline tables, quoted
+The Linux tests exercise actual hug reopening, inline tables, quoted
 paths, comments, conflicts, linked files, directory replacement,
 competing saves and an external edit just after the final comparison.
 During a real staged save, a child process exits after sync but before

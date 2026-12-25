@@ -9,7 +9,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hug-designer"
 version = "0.1.0a1"
-description = "GuiBuilder, a local visual editor for Hug 3"
+description = "hug designer, a local visual editor for hug 3"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]

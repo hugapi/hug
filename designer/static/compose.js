@@ -329,7 +329,7 @@ function pointerDrag(button, choice) {
   };
 }
 
-// Controls change structured choices only. Hug validates every proposal.
+// Controls change structured choices only. hug validates every proposal.
 export function properties({
   intent,
   actor,

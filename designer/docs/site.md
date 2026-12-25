@@ -75,7 +75,7 @@ Confirm the review and choose **Save page change**. Reopen `home`,
 choose **Edit layout** and replace `Field prints` with
 `Linocuts of the estuary`. Review and save the wording change. The
 menu and theme should stay in place. The
-[Hug site guide](../../docs/site-authoring.md) lists supported
+[hug site guide](../../docs/site-authoring.md) lists supported
 typography, spacing and color choices.
 
 ## Follow the links and check access
@@ -164,7 +164,7 @@ Set up the [two environments](runtime.md) and run the test module.
 On 25 December 2026 all ten tests passed on Linux x86-64 with
 CPython 3.12.16. They covered saved menus, linked route changes,
 provider and source conflicts, an outside alias, a newly added page,
-restricted selection and undo. The Hug-only worker served the updated
+restricted selection and undo. The hug-only worker served the updated
 wording on both public print pages and inside the studio. Anonymous
 access to the studio was refused before reading proofs.
 
@@ -176,5 +176,5 @@ disabled, keyboard navigation reached the calendar and **Marsh** at
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug 3.0.0a2 at `d01b0a80` | `f3c657628dc3b017903d16494614fe9654616f30af82b334c2996006b4a4fad6` |
+| hug 3.0.0a2 at `d01b0a80` | `f3c657628dc3b017903d16494614fe9654616f30af82b334c2996006b4a4fad6` |
 | hug-designer 0.1.0a1, py3-none | `320bf79e2d0df9e167f5a3bd99811683f1b537c7d5168f8423e88fa388490943` |

@@ -1,6 +1,6 @@
 # Following changes on disk
 
-GuiBuilder watches the selected file and its presentation companion while
+hug designer watches the selected file and its presentation companion while
 the tab is visible. For a composed page it also checks the direct sibling
 modules used for projection. It never imports an application to check
 whether it changed. To find new, renamed or removed functions, use
@@ -39,7 +39,7 @@ on the next check.
 
 The backend reads a fresh snapshot even if file timestamps and sizes
 match. For page status it remembers the last module revision and the
-bounded set of import candidates computed by Hug. A change of file or
+bounded set of import candidates computed by hug. A change of file or
 revision replaces that entry. No sibling bytes, rendered controls,
 permissions or save decisions are cached there. Missing sibling modules
 remain candidates. A new directory shadowing a candidate also invalidates

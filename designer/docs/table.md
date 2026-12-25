@@ -66,7 +66,7 @@ viewer's access on every request.
   positions. Check that any column-specific notes still make sense.
   If the reader, page or provider changed during review, reopen the
   page, select the table again and inspect the new diff. See
-  [Hug's table rules](../../docs/table-options.md).
+  [hug's table rules](../../docs/table-options.md).
 
 ## Installed checks
 

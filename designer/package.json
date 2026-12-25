@@ -1,5 +1,5 @@
 {
-  "name": "guibuilder-checks",
+  "name": "hug-designer-checks",
   "private": true,
   "type": "module",
   "scripts": {

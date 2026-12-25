@@ -124,7 +124,7 @@ pub fn revision(path: &Path, snapshot: &Snapshot) -> Result<String, String> {
 
 pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<Value>, String> {
     let bytes = snapshot.source_bytes()?;
-    // Hug form discovery also accepts non-UTF-8 sources. Only exact UTF-8
+    // hug form discovery also accepts non-UTF-8 sources. Only exact UTF-8
     // spans can participate in the separate Python editing workflow.
     let Ok(text) = std::str::from_utf8(&bytes) else {
         return Ok(None);

@@ -1,5 +1,5 @@
 // Keep blank text, an omitted argument and an explicit None distinct.
-// Hug validates the actual Python signature and parses typed defaults.
+// hug validates the actual Python signature and parses typed defaults.
 import { el, button } from "./controls.js";
 
 const types = [

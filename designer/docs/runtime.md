@@ -1,7 +1,7 @@
-# Check the installed editor against Hug
+# Check the installed editor against hug
 
 The [runtime suite](../tests/test_runtime.py) uses real executables and
-disposable copies of [Hug's examples](../../examples). Run it on every
+disposable copies of [hug's examples](../../examples). Run it on every
 integration, including after either wheel changes. The standard-library
 driver uses Python 3.11 or newer.
 
@@ -25,7 +25,7 @@ export GUIBUILDER_HUG_ONLY_PYTHON="$CHECK/only/bin/python"
 ```
 
 Keep the combined environment for `hug design` and point the live worker at
-the clean Hug-only installation. The suite checks that the second interpreter
+the clean hug-only installation. The suite checks that the second interpreter
 cannot launch the editor, then submits a form through that worker. Leaving
 the variable unset tests both products together and omits this independence
 check. The environment choice is part of the result.
@@ -33,14 +33,14 @@ check. The environment choice is part of the result.
 In a development build, set `GUIBUILDER_BIN` to the absolute path of the
 native editor to bypass the optional launcher. This tests the service and
 persistence, leaving package installation and launch unverified. With just
-Hug installed and no override, the designer cases skip. Any skipped editor
+hug installed and no override, the designer cases skip. Any skipped editor
 case means the paired release check is incomplete.
 
 ## What the checks prove
 
 - In a project whose import and writer each leave a distinct marker, the
   editor previews, reviews, saves and reopens a design without producing
-  either marker. Hug's own preview must return identical HTML. It has no
+  either marker. hug's own preview must return identical HTML. It has no
   submission form and rejects POST. Only the reviewed TOML may appear.
 - The trusted shipping fixture is checked byte for byte before executing
   it. Live form checks submit one invalid value and one domestic quote.
@@ -57,7 +57,7 @@ case means the paired release check is incomplete.
   behavior of a registered page, a file upload or persistent application
   state.
 
-For separate framework checks, follow [Hug's contribution
+For separate framework checks, follow [hug's contribution
 guide](../../CONTRIBUTING.md) and [browser instructions](../../browser_tests/README.md).
 Run the two test directories in **separate** discovery commands. Each has a
 module named `test_runtime`.
@@ -66,7 +66,7 @@ module named `test_runtime`.
 
 All eight checks passed on the [recorded Linux wheel
 pair](../benchmarks/startup.md#first-installed-pair) using the real
-`hug design` launch command and a separate Hug-only worker. In addition
+`hug design` launch command and a separate hug-only worker. In addition
 to the form checks, project selection distinguished two functions with the
 same name, skipped a private helper and honored an empty `__all__`. A local
 `hug_designer.py` could not shadow the installed editor. Missing or foreign
@@ -75,13 +75,13 @@ rejected private fields, handler keys, incomplete or duplicate field order
 and multiline labels without writing to disk. This exercises specific
 denials. It does not certify a hostile multi-user environment.
 
-Hug's separate verification on that framework revision passed formatting,
+hug's separate verification on that framework revision passed formatting,
 Clippy with warnings denied and 67 workspace tests using Rust 1.100.1.
 The CPython 3.12 installed suite ran 384 checks with nine skips. Seven
 opt-in editor checks passed in a separate experimental build. The deferred
 annotation and optional conventional comparison cases were outside this
 run. The framework's Chromium suite passed 30 checks, skipping a WebKit-only
-probe. These framework results cover Hug's existing browser interfaces.
+probe. These framework results cover hug's existing browser interfaces.
 Manual editor accessibility and browser evaluation require their own evidence.
 
 ## Clean install at b560ba7a
@@ -90,18 +90,18 @@ On 25 December 2026 the [offline installer check](../tools/README.md)
 rebuilt both wheels from the files at `b560ba7a` in a directory with spaces
 in its name. The build used Rust 1.100.0, cached Cargo dependencies and
 CPython 3.12.16 on Fedora Linux x86-64. All eight form and four
-[page](layout.md) checks passed, including a separate Hug-only worker.
+[page](layout.md) checks passed, including a separate hug-only worker.
 Reinstalling the same editor version preserved the reviewed shipping
 design. Removing the editor left the Python source and companion intact
-and Hug still reported the saved button. An upgrade from an older editor
+and hug still reported the saved button. An upgrade from an older editor
 version remains untested.
 
 | Linux wheel | Bytes | SHA-256 |
 | --- | ---: | --- |
-| Hug 3.0.0a2, cp311-abi3 | 5,224,277 | `693801608a259fe673990d8809a0c20ab74cb092976f3727760df5031598df18` |
+| hug 3.0.0a2, cp311-abi3 | 5,224,277 | `693801608a259fe673990d8809a0c20ab74cb092976f3727760df5031598df18` |
 | hug-designer 0.1.0a1, cp312-cp312 | 2,985,581 | `bb23c6254b11dbfd32be9f26c472a47eb5738db2d86d45365101648318948c62` |
 
-The framework checks used a separate build of Hug `1be1b99c` with SHA-256
+The framework checks used a separate build of hug `1be1b99c` with SHA-256
 `071e4fb31861af3182deacc5f0c030148d1210d748e07d5d99d6327ec983f719`.
 All unpacked wheel members were byte-identical to those in the table.
 Ruff checked 169 files. Rust 1.100.1 passed formatting, Clippy with
@@ -154,6 +154,15 @@ installation checks.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug at `a223d906` | `c109d0e7da2389ec00240c11dcd485baa08046808db655a55360f2d4ddf6c78d` |
+| hug at `a223d906` | `c109d0e7da2389ec00240c11dcd485baa08046808db655a55360f2d4ddf6c78d` |
 | Editor, 11 cases | `70046f8ba1d2878db238bfa5455af672b8d5a3e510e63e3ce082c1b0052b7824` |
 | Editor, 12 cases | `24e133024cf7d65f4e7ad1e82bd063dc0c65c53163e4e4aaa929ebc2d2a35fc8` |
+
+## Opening the editor
+
+Use `hug design . --no-open` to copy the printed private link into a local
+browser yourself. Keep the entire link private. Automatic opening uses the
+system desktop utility at a fixed location outside the launch directory
+with a restricted environment. It ignores custom `BROWSER` commands and
+project programs on `PATH`. If the utility is unavailable, the printed
+link still works while the editor is running.

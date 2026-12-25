@@ -70,7 +70,7 @@ fn name(path: &Path, module: bool) -> Result<String, String> {
 
 impl Transaction {
     /// This checks file identity and exact preimages. It does not validate
-    /// Python semantics. Hug must validate each proposed file before review.
+    /// Python semantics. hug must validate each proposed file before review.
     pub fn prepare(
         root: &Path,
         changes: Vec<Change>,
@@ -383,7 +383,7 @@ impl Slot {
 }
 
 /// A directory launch also sees nested projects, including folders where a
-/// crash left no source files. Match Hug discovery exclusions. Never open a
+/// crash left no source files. Match hug discovery exclusions. Never open a
 /// manifest, read a staging file or accept a path from a recovery record.
 pub fn pending(root: &Path, recursive: bool) -> Result<Vec<String>, String> {
     let mut names = Vec::new();

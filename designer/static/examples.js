@@ -1,4 +1,4 @@
-// Temporary illustrations in Hug's inert document. No app inputs, storage,
+// Temporary illustrations in hug's inert document. No app inputs, storage,
 // navigation, network requests, validation functions or simulated actions.
 import { el, button } from "./controls.js";
 

@@ -1,4 +1,4 @@
-//! Repair only names that Hug previously accepted for this exact companion.
+//! Repair only names that hug previously accepted for this exact companion.
 //! A failed open can offer choices, never a proposed edit or a save.
 
 use crate::storage::Snapshot;
@@ -92,7 +92,7 @@ enum Order {
 }
 
 impl Baseline {
-    /// Call after a successful open, including Hug validation, rendering and
+    /// Call after a successful open, including hug validation, rendering and
     /// a revision recheck. Require the separately loaded sparse overrides to
     /// reproduce exactly the text we validated, even during an external edit.
     pub fn remember(symbol: &Symbol, snapshot: &Snapshot, overrides: &Value) -> Option<Self> {

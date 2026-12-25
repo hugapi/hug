@@ -1,13 +1,13 @@
 # Build a message board from two Python functions
 
-Start with a writer and a reader. Use GuiBuilder to put them on the
+Start with a writer and a reader. Use hug designer to put them on the
 same page, refresh the table after a successful post and keep the
-sender's email out of the public list. The result is an ordinary Hug
+sender's email out of the public list. The result is an ordinary hug
 app with a SQLite database. Use fictional messages in this local demo.
 
 ## Start without a page
 
-Activate an environment with the [paired Hug and GuiBuilder
+Activate an environment with the [paired hug and hug designer
 wheels](../tools/README.md). Create an empty folder and work there.
 For example, in a POSIX shell run the following.
 
@@ -53,9 +53,9 @@ def recent_posts(cursor: str | None = None, limit: int = 20):
     return hug.Page(page.items, next_cursor=page.next_cursor)
 ```
 
-`create_post` validates its inputs through Hug and writes a row.
+`create_post` validates its inputs through hug and writes a row.
 `recent_posts` reads newest first. The underscore marks `_email` as
-private for Hug's output projection. The address **is still stored**
+private for hug's output projection. The address **is still stored**
 in `board.sqlite3`. This example has no sign-in or row access checks.
 
 ## Make the draft
@@ -107,7 +107,7 @@ continuing.
 ## Review the Python
 
 Press Ctrl+S or choose **Review changes**. Compare the proposed
-`app.py` with the following code. GuiBuilder writes this file for you.
+`app.py` with the following code. hug designer writes this file for you.
 
 ```python
 import hug
@@ -164,7 +164,7 @@ See [how the local process works](run.md).
    Choose **Share a post** once. Look for the timestamp and message
    without the address in the table. The form should keep the address,
    clear the message and return focus to the message field.
-3. Return to GuiBuilder and choose **Stop app**. Closing the application
+3. Return to hug designer and choose **Stop app**. Closing the application
    tab alone leaves the worker running.
 
 ## Undo the file creation
@@ -177,7 +177,7 @@ created file**. If a file changed in another editor, preserve the newer
 work and compare it with the proposal before retrying.
 
 The restored `app.py` also runs with `hug dev app.py` in an environment
-with Hug alone. End local servers with Ctrl+C. To add a separate archive
+with hug alone. End local servers with Ctrl+C. To add a separate archive
 to a board, continue with [Manage pages](manage.md).
 
 ## Protect a different page
@@ -198,7 +198,7 @@ account may perform that operation. The form should offer only `text`.
 A [shared reader](../../docs/guarded-readers.md) must be safe for every
 account admitted to the page. For a [scoped reader](../../docs/scoped-readers.md),
 accept a required `_actor: str` keyword argument and restrict the query
-to that account before applying pagination. Hug passes the verified
+to that account before applying pagination. hug passes the verified
 identity. The reader must still decide which records to return.
 
 On reopen, check **Identity provider** and **Provider source** against
@@ -221,12 +221,12 @@ membership. Run these checks with the [paired environments](runtime.md).
 ```
 
 All seven protected-page tests passed on Linux x86-64 with CPython 3.12.16
-and Hug revision `3e292eb2`. These are the wheel digests for this separate
+and hug revision `3e292eb2`. These are the wheel digests for this separate
 exercise.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug 3.0.0a2 | `bf97b26ed3b7075e9118d12db96b9022455026ac6e2154fc41820f38401b2fe5` |
+| hug 3.0.0a2 | `bf97b26ed3b7075e9118d12db96b9022455026ac6e2154fc41820f38401b2fe5` |
 | hug-designer 0.1.0a1 | `30c3e01b61a92e6357cb641234aaad9e761ad75851a7e99470ea17669f29661e` |
 
 ## Verification
@@ -236,7 +236,7 @@ for draft creation, review, save, run, stop, undo and redo. Both Python
 files matched the snippets above. A malformed post returned HTTP 400.
 A valid message appeared in the table, the address stayed in the form
 and the cleared text field regained focus. Undo and redo left both
-`posts.py` and the database byte-for-byte unchanged. The restored page also ran under Hug alone. This used the
+`posts.py` and the database byte-for-byte unchanged. The restored page also ran under hug alone. This used the
 [installed management pair](manage.md#repeat-the-installed-checks).
 
 The [protocol exercises](../research/acceptance/creation.md) also check

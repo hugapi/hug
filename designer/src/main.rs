@@ -1,6 +1,7 @@
 //! Local editor. The web client can select a discovered target by ID only.
 #![forbid(unsafe_code)]
 
+mod browser;
 mod editor;
 mod history;
 mod jump;
@@ -26,7 +27,7 @@ use std::{
     env,
     io::{self, Write},
     path::Path,
-    process::{Command, ExitCode, Stdio},
+    process::ExitCode,
     sync::Arc,
 };
 use tokio::{net::TcpListener, sync::Semaphore};
@@ -71,7 +72,7 @@ async fn api(State(session): State<Arc<Session>>, body: axum::body::Bytes) -> Re
     let Ok(action) = serde_json::from_slice::<Action>(&body) else {
         return (
             StatusCode::BAD_REQUEST,
-            Json(json!({"error":"Use a valid GuiBuilder request."})),
+            Json(json!({"error":"Use a valid hug designer request."})),
         )
             .into_response();
     };
@@ -166,24 +167,6 @@ fn router(session: Arc<Session>) -> Router {
         .with_state(session)
 }
 
-fn open_editor(url: String) {
-    #[cfg(windows)]
-    let launcher = "explorer.exe";
-    #[cfg(target_os = "macos")]
-    let launcher = "/usr/bin/open";
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let launcher = "xdg-open";
-    let result = Command::new(launcher)
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-    if !result.is_ok_and(|s| s.success()) {
-        eprintln!("Open the private link above in a local browser.");
-    }
-}
-
 async fn run() -> Result<(), String> {
     let mut args: Vec<_> = env::args().skip(1).collect();
     let open = !args.last().is_some_and(|s| s == "--no-open");
@@ -210,7 +193,7 @@ async fn run() -> Result<(), String> {
         }
         _ => return Err("Use hug design [FUNCTION | .] [--no-open].".into()),
     };
-    let hug = Path::new(args.last().ok_or("Missing Hug CLI.")?);
+    let hug = Path::new(args.last().ok_or("Missing hug CLI.")?);
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .await
         .map_err(|e| e.to_string())?;
@@ -232,7 +215,7 @@ async fn run() -> Result<(), String> {
     println!("{url}");
     io::stdout().flush().map_err(|e| e.to_string())?;
     if open {
-        std::thread::spawn(move || open_editor(url));
+        browser::open(url);
     }
     axum::serve(listener, service)
         .with_graceful_shutdown(shutdown())
@@ -258,7 +241,7 @@ async fn main() -> ExitCode {
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            eprintln!("GuiBuilder: {message}");
+            eprintln!("hug designer: {message}");
             ExitCode::FAILURE
         }
     }

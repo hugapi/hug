@@ -282,7 +282,7 @@ fn provider(
 
 /// An address change can reveal a computed argument on the same line
 /// as the path. Require a literal page or an existing, verified provider.
-/// Hug permits unannotated providers on whole-page edits only.
+/// hug permits unannotated providers on whole-page edits only.
 fn check_route(files: &Workspace, path: &str, page: &hug_source::PageLayout) -> Result<(), String> {
     fn literal(node: &hug_source::LayoutNode) -> bool {
         node.kind != "opaque" && node.children.iter().all(literal)
@@ -540,7 +540,7 @@ impl Project {
                     return Err("Open the whole module and choose a visible section in this file.".into());
                 }
                 // Only the opt-in catalog identifies providers on pages
-                // already using sections. Hug verifies this match again.
+                // already using sections. hug verifies this match again.
                 let actor = guarded.map(|p| hug_author::Target {
                     path: p.actor.path.clone(),
                     name: p.actor.name.clone(),

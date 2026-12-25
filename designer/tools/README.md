@@ -2,7 +2,7 @@
 
 Use a clean checkout and a disposable CPython 3.12 build environment. The
 editor wheel contains an isolated Python launcher and the native editor
-with embedded browser assets. Hug is a separate wheel. Build from the
+with embedded browser assets. hug is a separate wheel. Build from the
 entire checkout so Cargo can find the shared framework crates. For a
 standalone source archive, use [the source distribution helper](source.md)
 to stage the required crates from a single Git revision.
@@ -18,7 +18,7 @@ The build uses the locked Cargo dependencies and may need network access
 to obtain crates. Both native build hooks remap local source, Cargo and
 target paths, including when building the editor wheel separately from a
 full checkout. Choose a fresh output directory for every build. Omit
-`--build` to check an existing pair. Keep exactly one current Hug wheel
+`--build` to check an existing pair. Keep exactly one current hug wheel
 and one current editor wheel together. In particular, keep older
 `cp312-cp312` editor builds separate. Use artifacts built from trusted
 source. A matching RECORD can detect accidental corruption but cannot
@@ -33,7 +33,7 @@ virtual environments from local files with pip's indexes disabled. It
 saves a shipping design, reinstalls the editor, opens the same design and
 runs [form](../docs/runtime.md) and [page](../docs/layout.md) checks first.
 It then runs each remaining backend suite in its own process. Each one has
-a separate Hug-only Python available for checking the saved application.
+a separate hug-only Python available for checking the saved application.
 
 Name a new backend suite `test_*_runtime.py` in [tests](../tests). The
 checker picks it up automatically. The browser-only
@@ -42,15 +42,15 @@ checker picks it up automatically. The browser-only
 The suggestions suite reads the [tool library fixture](../research/acceptance/library.py).
 The clean test environments contain neither test code nor Playwright.
 
-After removing GuiBuilder, the checker confirms that the launcher module
-and executable are gone, the project bytes are unchanged and Hug still
+After removing hug designer, the checker confirms that the launcher module
+and executable are gone, the project bytes are unchanged and hug still
 reads the button.
 
 ## Test one pair on several interpreters
 
-GuiBuilder runs Rust as a separate process. Its standard-library launcher
+hug designer runs Rust as a separate process. Its standard-library launcher
 loads no Python extension, so the editor wheel uses `py3-none` and keeps
-its native platform tag. `Requires-Python` sets a 3.11 floor. Hug supplies
+its native platform tag. `Requires-Python` sets a 3.11 floor. hug supplies
 the CPython extension in its own `cp311-abi3` wheel. Both packages must
 be compatible with the destination interpreter, OS and architecture.
 
@@ -66,10 +66,10 @@ python -IB designer/tools/check_install.py designer/wheelhouse \
 
 ### Linux x86-64 rehearsal, 25 December 2026
 
-A private build of `b434a49a` (Hug `e90cdcf6`) with the new editor
+A private build of `b434a49a` (hug `e90cdcf6`) with the new editor
 tag and installer changes passed on CPython 3.11.15, 3.12.16, 3.13.18,
 3.14.10 and 3.15.2. Each used the exact pair below. All 78 backend tests
-passed on each interpreter, 390 in total. Each run checked the Hug-only
+passed on each interpreter, 390 in total. Each run checked the hug-only
 and paired installs, a same-version reinstall and removal. A separate
 negative check changed the native script bytes in a copy of the editor
 wheel and kept its original RECORD. Verification rejected the copy
@@ -87,8 +87,8 @@ architectures, browser behavior or later source changes.
 ### manylinux x86-64 rehearsal, 25 December 2026
 
 Start with the build image pinned in
-[Hug's portable driver](../../packaging/portable.sh). That driver builds
-Hug alone. For a pair, use the full checkout and the two-wheel build above
+[hug's portable driver](../../packaging/portable.sh). That driver builds
+hug alone. For a pair, use the full checkout and the two-wheel build above
 with the image's glibc 2.28 development libraries. Verify both wheels before
 and after repair, using a new output directory. In a shell with
 `auditwheel` available, run the following from the checkout root.
@@ -117,7 +117,7 @@ the repaired RECORDs. It accepts explicit empty directory entries only
 when they contain expected files.
 
 For this rehearsal the host's native wheels required glibc 2.39. We
-rebuilt from `831893bc` (Hug `8a729bb7`) offline with rustc 1.100.0 and
+rebuilt from `831893bc` (hug `8a729bb7`) offline with rustc 1.100.0 and
 GCC 16.2.1. The host linker used a private sysroot containing
 `usr/include`, `usr/lib64` and `lib64` from the pinned image. It used
 that sysroot's startup objects and `libgcc_s.so.1`. All 94 backend
@@ -134,7 +134,7 @@ wheel. Only WHEEL and RECORD changed. No shared libraries were bundled.
 The repaired pair passed all 94 backend tests on each of CPython 3.11.18,
 3.12.16, 3.13.18, 3.14.11 and 3.15.3, totaling 470 checks without skips.
 The checker included the directory validation above. Each run exercised
-a separate Hug-only installation, reinstall and removal. This verifies a
+a separate hug-only installation, reinstall and removal. This verifies a
 development pair on AlmaLinux 8.10 in an offline container. The build used
 a host compiler and a local sysroot. A release candidate still needs its
 own isolated build, provenance, matrix and upgrade checks.
@@ -147,7 +147,7 @@ When an older compatible editor wheel is available, supply it separately.
 python -IB designer/tools/check_install.py designer/wheelhouse --previous "$OLDER_EDITOR_WHEEL"
 ```
 
-This requires an earlier editor version that works with the same Hug wheel
+This requires an earlier editor version that works with the same hug wheel
 and supports the shipping review and save operations. It checks the older
 wheel's RECORD before installation and runs `pip check` after each install.
 Without `--previous` the check is a same-version reinstall. A passing
@@ -159,10 +159,10 @@ Both revisions declare `0.1.0a1`. In an isolated copy of the second
 revision we added a local version identifier to the editor's Python
 metadata so pip would see a newer wheel. No checkout version changed.
 The earlier build predates connected-group copying and the Vim adapters.
-Both builds use the same Hug `3.0.0a2` from `9716e626`. This checks an
+Both builds use the same hug `3.0.0a2` from `9716e626`. This checks an
 upgrade between development builds with compatible data formats.
-Release migration, a change to the receipt format and upgrading Hug
-together with GuiBuilder remain unverified.
+Release migration, a change to the receipt format and upgrading hug
+together with hug designer remain unverified.
 
 To repeat the installed checks on Linux, start at the repository root
 in the build environment above with the locked Cargo dependencies
@@ -201,15 +201,15 @@ editor. These SHA-256 values identify this run. A rebuild can differ.
 
 | Private wheel | SHA-256 |
 | --- | --- |
-| Hug `3.0.0a2` | `0c32d7d4982c48dc5191ff81763791e644a53921659c2183a4f7c8a428f00d7c` |
-| GuiBuilder `0.1.0a1` at `55f3a383` | `f60fe4b2f2d6b1556cf4edf49a0c7b607d51ca07d82b031ac4304df308557f69` |
-| GuiBuilder `0.1.0a1+trial.ga002676d` | `ff39be14214476467ade79717720552a139f553f25463a65610f80e3d303f419` |
+| hug `3.0.0a2` | `0c32d7d4982c48dc5191ff81763791e644a53921659c2183a4f7c8a428f00d7c` |
+| hug designer `0.1.0a1` at `55f3a383` | `f60fe4b2f2d6b1556cf4edf49a0c7b607d51ca07d82b031ac4304df308557f69` |
+| hug designer `0.1.0a1+trial.ga002676d` | `ff39be14214476467ade79717720552a139f553f25463a65610f80e3d303f419` |
 
 A separate [restart history](../docs/history.md) exercise used the same
 three wheels and the [shipping fixture](../tests/test_history_runtime.py).
 To repeat it, use a disposable project and private history directory.
 Stop the editor between package changes and use pip with `--no-index`
-and explicit wheel paths. Keep Hug unchanged throughout.
+and explicit wheel paths. Keep hug unchanged throughout.
 
 1. With the earlier build, save the button label **Estimate shipping**,
    create the fixture's **Shipping quotes** page with history enabled
@@ -220,13 +220,13 @@ and explicit wheel paths. Keep Hug unchanged throughout.
 3. Install the earlier editor with `--no-deps`, review redo and restore
    the page. Compare it byte for byte with the original.
 4. Upgrade again, forget the receipt and remove only `hug-designer`.
-   Verify that Hug can still inspect the saved button. This exercise
+   Verify that hug can still inspect the saved button. This exercise
    preserved the Python and TOML bytes and removed only the receipt
    when asked to forget history.
 
 ## Continuous integration
 
-The [workflow](../../.github/workflows/guibuilder.yml) has read-only
+The [workflow](../../.github/workflows/hug-designer.yml) has read-only
 repository permissions and no publication step. It tests CPython 3.12 on
 Linux, macOS and Windows. It checks [suite discovery and build
 flags](../tests/test_installer.py) on all three. Linux also checks

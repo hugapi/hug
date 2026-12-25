@@ -98,7 +98,7 @@ fn module(path: &str) -> Result<&str, String> {
     {
         return Err(NAME.into());
     }
-    // Check import syntax, including reserved words, using Hug's source parser.
+    // Check import syntax, including reserved words, using hug's source parser.
     let imports = hug_source::local_imports(&format!("import {stem}"), Path::new("check.py"))?;
     if !imports.iter().any(|item| item == Path::new(path)) {
         return Err(NAME.into());

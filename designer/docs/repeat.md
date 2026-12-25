@@ -77,7 +77,7 @@ to inspect and restore the previous identity. To make a default key
 explicit without changing it, keep the inferred name in **New key**.
 
 [Moving a group](move.md) within its current key scope preserves its
-existing keys. Check both events after a move. [Hug's key guide](../../docs/placement-key.md)
+existing keys. Check both events after a move. [hug's key guide](../../docs/placement-key.md)
 covers collisions and keyed groups.
 
 ## Check independent behavior
@@ -100,5 +100,5 @@ accounts, undo and conflicting edits.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug 3.0.0a2 at `8a729bb7` | `0729b5edc6a47d522826e0997459218c8b49ebd8319e1e3fa065cc7377078d21` |
+| hug 3.0.0a2 at `8a729bb7` | `0729b5edc6a47d522826e0997459218c8b49ebd8319e1e3fa065cc7377078d21` |
 | hug-designer 0.1.0a1, py3-none | `8bcb00347658db88529308143f3497e9e3dbeff858a50fda7cc542d66ad5bdb0` |

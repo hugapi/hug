@@ -3,7 +3,7 @@
 Use **Manage page** → **Insert component** to add one control to an
 existing literal row or column. Review each insertion separately. A
 protected page can have a read-only layout while allowing this operation
-when Hug can resolve the provider and the proposed target.
+when hug can resolve the provider and the proposed target.
 
 ## Prepare a local exercise
 
@@ -44,7 +44,7 @@ hug design .
 3. Under **Parent**, keep the outer column. Set **Position** to
    **After My tasks · 1**. Use **Review insertion**.
 4. Check the proposed import, `editor = hug.form(save)` and the placement
-   above the note. The public input should be `text`. Hug supplies
+   above the note. The public input should be `text`. hug supplies
    `_actor` from the request provider. Check how `save` restricts writing
    before acknowledging the review and choosing **Save page change**.
 
@@ -114,5 +114,5 @@ and restored it. No import, read or write markers appeared during editing.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug 3.0.0a2 at `957a232e` | `7a4e32822d20081fec2ecdd7645c5cab2ad9f7bfc5a3104d1f06b94cc6d5ec02` |
+| hug 3.0.0a2 at `957a232e` | `7a4e32822d20081fec2ecdd7645c5cab2ad9f7bfc5a3104d1f06b94cc6d5ec02` |
 | hug-designer 0.1.0a1 | `da189d615682353fb0c5d9e1338b7d189485a8e66991b57355278ce6c68546b6` |

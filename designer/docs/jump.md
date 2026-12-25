@@ -7,21 +7,25 @@ on disk yet. Save the reviewed page first.
 
 ## Configure an editor
 
+Existing `GUIBUILDER_EDITOR` and `GUIBUILDER_EDITOR_KIND` settings work
+together when both new variables are absent. Switch both at once. A
+partial new configuration leaves the location available to copy.
+
 To make the editor open a location directly, choose a trusted executable
-outside the project. Set both variables in the shell that starts GuiBuilder.
+outside the project. Set both variables in the shell that starts hug designer.
 For example, from [the shipping directory](../../examples/shipping) on a
 system where the VS Code command is installed at the given path, run
 
 ```sh
-export GUIBUILDER_EDITOR=/usr/bin/code
-export GUIBUILDER_EDITOR_KIND=vscode
+export HUG_DESIGNER_EDITOR=/usr/bin/code
+export HUG_DESIGNER_EDITOR_KIND=vscode
 hug design calculate_shipping
 ```
 
 Use your installation's absolute path. Supply the program only. The adapter
 builds the argument list from the saved location.
 
-| `GUIBUILDER_EDITOR_KIND` | Button | Arguments for line 23 |
+| `HUG_DESIGNER_EDITOR_KIND` | Button | Arguments for line 23 |
 | --- | --- | --- |
 | `vscode` | Open in VS Code | `--goto` and `/path/file.py:23` |
 | `sublime` | Open in Sublime Text | `/path/file.py:23` |
@@ -32,13 +36,13 @@ builds the argument list from the saved location.
 
 For Vim or Neovim, choose a graphical executable that accepts these
 arguments, or a trusted launcher outside the project that opens its own
-terminal and passes the arguments through unchanged. GuiBuilder detaches
+terminal and passes the arguments through unchanged. hug designer detaches
 standard input, output and error. A normal terminal-only Vim command has
 no interactive terminal here. Try the command independently first.
 You can also copy the location into an existing editor.
 
 Opening the details only looks up the location. Choose **Open in …**
-to start the configured program. GuiBuilder checks the target against
+to start the configured program. hug designer checks the target against
 the selected revision again and sends the absolute path as a literal
 argument. If the file changed, reopen it and check the new location.
 If the program cannot start or returns an error in the first 200 ms,
@@ -52,12 +56,12 @@ unfamiliar code.
 
 Use the copyable location and check the executable, its permissions and
 the adapter name. On Windows use an executable ending in `.exe`. Batch
-and command files are unsupported. Restart GuiBuilder after changing
-the environment. GuiBuilder ignores project configuration, `PATH`,
+and command files are unsupported. Restart hug designer after changing
+the environment. hug designer ignores project configuration, `PATH`,
 `EDITOR` and `VISUAL` for this choice. It starts the program from the
 installation directory with selected user, language and desktop session
 variables. A command that needs additional environment settings may
-require manual use. Closing GuiBuilder leaves your editor running.
+require manual use. Closing hug designer leaves your editor running.
 
 ## Test the adapter
 
@@ -94,7 +98,7 @@ Playwright engines. The [rehearsal](../research/acceptance/test_vim.py)
 uses a temporary home and a test-only launcher with configuration,
 plugins, modelines and editor history disabled. The editor verifies the
 cursor location, renames a Python parameter and writes the file.
-GuiBuilder must reload a clean form, refuse an outdated jump, preserve a
+hug designer must reload a clean form, refuse an outdated jump, preserve a
 draft for reviewed reapplication and ask before remapping a saved label.
 A broken launcher must leave the location available.
 

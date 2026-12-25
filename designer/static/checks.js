@@ -71,7 +71,7 @@ function collect(doc, tree, fields) {
         continue;
       }
       if (!fields.has(key)) continue;
-      // Hug appends the required marker as a separate hidden element.
+      // hug appends the required marker as a separate hidden element.
       const label = layer.querySelector("label,legend");
       const text = Array.from(label?.childNodes ?? [])
         .filter((n) => n.nodeType === Node.TEXT_NODE)

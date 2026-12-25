@@ -1,4 +1,4 @@
-//! One explicitly selected literal page. All offsets come from Hug's source
+//! One explicitly selected literal page. All offsets come from hug's source
 //! inspection of the current draft, never from an editor or browser.
 use hug_source::{ByteSpan, LayoutNode, PageLayout, Section};
 use serde::Deserialize;
@@ -222,7 +222,7 @@ pub(super) fn display_eligible(
         if display(node) && (node.reference.is_some() || node.binding.is_some()) {
             return Err(OPAQUE.into());
         }
-        // Hug already rejects implicit concatenation. Keep ambiguous
+        // hug already rejects implicit concatenation. Keep ambiguous
         // multi-line literal spans with possible comments read-only too.
         for property in node.properties.values() {
             let raw = source

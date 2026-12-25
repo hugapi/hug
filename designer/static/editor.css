@@ -158,6 +158,7 @@ footer span,
   gap: 18px;
 }
 .brand {
+  white-space: nowrap;
   gap: 10px;
   font-weight: 710;
   font:

@@ -49,6 +49,7 @@ class Restart(Project):
     @contextmanager
     def designer(self, selection=".", *, configured=True):
         with patch.dict(os.environ):
+            os.environ.pop("HUG_DESIGNER_HISTORY_DIR", None)
             if configured:
                 os.environ[LOCATION] = str(self.state)
             else:

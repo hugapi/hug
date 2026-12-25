@@ -1,4 +1,4 @@
-"""Time fresh GuiBuilder processes in a running headless Chromium browser."""
+"""Time fresh hug designer processes in a running headless Chromium browser."""
 
 import argparse
 import hashlib
@@ -133,7 +133,7 @@ def trial(browser, fields):
     row = {}
     operations = Counter()
     errors = []
-    with tempfile.TemporaryDirectory(prefix="GuiBuilder browser ") as folder:
+    with tempfile.TemporaryDirectory(prefix="hug designer browser ") as folder:
         root = Path(folder)
         script, settings = root / "file.py", root / "file.hug.toml"
         script.write_bytes(source)

@@ -12,9 +12,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-const INSTALL: &str = "Run requires Hug, Python and GuiBuilder in one trusted environment. Install both wheels together and reopen the editor.";
+const INSTALL: &str = "Run requires hug, Python and hug designer in one trusted environment. Install both wheels together and reopen the editor.";
 const STALE: &str = "Reopen the saved target and review the local run again.";
-const START: &str = "Hug did not report a local address. Check the trusted project, its imports and dependencies in a terminal.";
+const START: &str = "hug did not report a local address. Check the trusted project, its imports and dependencies in a terminal.";
 const STOP: &str = "Could not confirm shutdown. Check the local application before trying again.";
 const TTL: Duration = Duration::from_secs(60);
 const START_LIMIT: Duration = Duration::from_secs(8);
@@ -109,7 +109,7 @@ impl Review {
     }
 }
 
-// Never look up Hug or Python on PATH or trust an interpreter override from
+// Never look up hug or Python on PATH or trust an interpreter override from
 // the project. A venv's python may itself be a symlink. Preserve that path.
 fn installation(hug: &Path) -> Result<(PathBuf, PathBuf), String> {
     let editor = env::current_exe().map_err(|_| INSTALL)?;
@@ -205,7 +205,7 @@ impl Running {
         {
             use rustix::process::{kill_process_group, Pid, Signal};
             let group = Pid::from_child(&self.child);
-            // Let Hug drain in-flight work. Its development supervisor
+            // Let hug drain in-flight work. Its development supervisor
             // also closes the private channel to its own Python worker.
             let _ = kill_process_group(group, Signal::INT);
             let deadline = Instant::now() + Duration::from_secs(3);

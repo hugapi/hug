@@ -1,13 +1,13 @@
-# GuiBuilder and Hug
+# hug designer and hug
 
-[Hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/3607942c901bcebba9a34cf9982f876a60d33852/all) · [Evidence](IMPLEMENTATION_STATUS.md)
+[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/3607942c901bcebba9a34cf9982f876a60d33852/all) · [Evidence](IMPLEMENTATION_STATUS.md)
 
 ## Agreed on 25 December 2026
 
-Timothy commissioned GuiBuilder as an optional first-class product. Hug owns
+Timothy commissioned hug designer as an optional first-class product. hug owns
 HOPE 300 and 313 revisions, discovery, signatures, application descriptions,
 components, rendering, validation, runtime policy, diagnostics and the public
-CLI. GuiBuilder owns this directory, the separate distribution, editor,
+CLI. hug designer owns this directory, the separate distribution, editor,
 review, undo and conflict-checked presentation writes. Coordinate changes in
 the two development threads and update this log at each integration.
 Development branches are `codex/hug-3` and `codex/hug-3-designer`. Compare
@@ -15,11 +15,11 @@ committed revisions. Do not copy changes out of another checkout.
 
 | Boundary | Agreement | Evidence needed |
 | --- | --- | --- |
-| Launcher | Hug resolves the target. Invoke the selected interpreter with `-I -m hug_designer --source ABSOLUTE_PY_FILE --function NAME --hug ABSOLUTE_HUG_CLI [--no-open]`. Omit the function pair for a file. For a directory or empty invocation replace source and function with `--project ABSOLUTE_DIRECTORY`. | Test missing and installed optional package, namesakes and local shadow packages. |
+| Launcher | hug resolves the target. Invoke the selected interpreter with `-I -m hug_designer --source ABSOLUTE_PY_FILE --function NAME --hug ABSOLUTE_HUG_CLI [--no-open]`. Omit the function pair for a file. For a directory or empty invocation replace source and function with `--project ABSOLUTE_DIRECTORY`. | Test missing and installed optional package, namesakes and local shadow packages. |
 | Static input | Use hug-source public symbols, never import to infer, never execute to preview. | Project, single target, import marker, private names, stale source. |
-| Form | Hug owns hug-render preview feature. Call preview::candidate on the full proposed TOML, preview::render for inert HTML and describe_presentation for value origins. | Compare with `hug ui --preview`, `hug inspect --presentation --json` and trusted `hug ui` after explicit save. |
+| Form | hug owns hug-render preview feature. Call preview::candidate on the full proposed TOML, preview::render for inert HTML and describe_presentation for value origins. | Compare with `hug ui --preview`, `hug inspect --presentation --json` and trusted `hug ui` after explicit save. |
 | Disk | Beside a selected source only, at most 64 KiB UTF-8. Preserve comments and unrelated functions. The editor can change title, button, order, input labels, hints, plain text height and result presentation on a temporary form. | Refuse stale source, stale TOML and unsafe files. Delete overrides and check original behavior. |
-| Application | A temporary form says nothing about registered page layouts or permissions. Hug supplies pages_from_text and preview::page, including opaque components and read-only bindings. | Compare reviewed Python bytes and independently exercise the board and access denial. |
+| Application | A temporary form says nothing about registered page layouts or permissions. hug supplies pages_from_text and preview::page, including opaque components and read-only bindings. | Compare reviewed Python bytes and independently exercise the board and access denial. |
 
 ## Revision ledger
 
@@ -33,7 +33,7 @@ committed revisions. Do not copy changes out of another checkout.
   The [HOPE 313 scope](https://github.com/hugapi/HOPE/blob/087fbe4c9665e737840cbda24aefd98b1ce7b3f0/all/HOPE-313--Visual-Interface-Authoring.md)
   covers reviewed display changes within a selected literal page.
 - `1be1b99c` matches the blue application and page previews and read-only
-  success metadata. The brand stays in GuiBuilder. [Packaging evidence](docs/runtime.md)
+  success metadata. The brand stays in hug designer. [Packaging evidence](docs/runtime.md)
   covers the corresponding installer.
 - `a223d906` in `635e67b2` includes local Literal aliases, cross-group
   success edges, stronger opaque handling, denial behavior and an explicit
@@ -48,7 +48,7 @@ committed revisions. Do not copy changes out of another checkout.
 - `9a4aa648` adds application-owned browser titles, explicit providers,
   repeated forms, page rename, reference checks and signature reporting.
   The editor's [status](IMPLEMENTATION_STATUS.md) distinguishes integrated
-  features from APIs available only in Hug.
+  features from APIs available only in hug.
 
 - `34cb702b` adds ordered Literal choices to typed stubs and an opt-in
   guarded projection. `3e292eb2` distinguishes shared and account-scoped
@@ -62,8 +62,8 @@ committed revisions. Do not copy changes out of another checkout.
 ## Application authoring
 
 [HOPE 325](https://github.com/hugapi/HOPE/blob/087fbe4c9665e737840cbda24aefd98b1ce7b3f0/all/HOPE-325--Application-Authoring.md) and the amendment to HOPE 313 authorize full page creation, registration and reactive authoring.
-Hug owns the shared `hug-author` plan, type proposals, Python projection,
-source diagnostics and runtime behavior. GuiBuilder owns the structured
+hug owns the shared `hug-author` plan, type proposals, Python projection,
+source diagnostics and runtime behavior. hug designer owns the structured
 intent, canvas, review, guarded writes and undo, explicit run and editor
 workflows. The first creation case is a new module next to user-selected
 functions. Show imports, route, inputs, columns, bindings and relationships.
@@ -74,7 +74,7 @@ candidate bytes and observed dependency set. Check the updated proposal pin with
 
 ## Repeat for each integration
 
-1. Read Hug's roadmap, status, current pin and relevant proposals. Review
+1. Read hug's roadmap, status, current pin and relevant proposals. Review
    the diff in the shared crates and launcher. Agree on changes before use.
 2. Build both wheels from the same checkout in separate target directories.
    Recreate a clean environment and run the installed tests outside the tree.
@@ -91,7 +91,7 @@ candidate bytes and observed dependency set. Check the updated proposal pin with
 - `c94d690d` and `3c538cea` add removal, provider indexing and exact
   checks of surviving controls. The [guarded caption](docs/guarded-display.md)
   and [removal](docs/remove.md) exercises record the matched wheel hashes.
-- `c4e77a8c` changes the worker protocol to 13. Install both sides of Hug
+- `c4e77a8c` changes the worker protocol to 13. Install both sides of hug
   from the same wheel. [Site settings](../docs/site-authoring.md) use
   explicit local links, validated colors and named fonts and spacing.
   A theme alone adds no navigation or framework banner.
@@ -105,7 +105,7 @@ candidate bytes and observed dependency set. Check the updated proposal pin with
 - At HOPE `087fbe4`, [311](https://github.com/hugapi/HOPE/blob/087fbe4c9665e737840cbda24aefd98b1ce7b3f0/all/HOPE-311--Semantic-Design-System.md)
   keeps application identity separate from editor controls. HOPE 325
   specifies explicit shared calls and review of all affected pages.
-  Hug `d01b0a80` supplies the section catalog, insertion, shared literal
+  hug `d01b0a80` supplies the section catalog, insertion, shared literal
   changes and inspection for repairing a broken menu. The editor checks
   selection scope, displays each candidate and reviews the inverse.
 - `8e5faade` canonicalizes the trusted root for Windows file launches.
@@ -124,7 +124,7 @@ candidate bytes and observed dependency set. Check the updated proposal pin with
   [display helpers](docs/components.md). Static discovery never calls a
   helper or displays its docstring as a property. Review each placement
   separately from changes to literals in the definition.
-- `fbf18fb8` coordinates interrupted single-file saves with Hug dev.
+- `fbf18fb8` coordinates interrupted single-file saves with hug dev.
   It includes `9bd300ec` for saved [form resets](../docs/form-success.md)
   and [table settings](../docs/table-options.md). Supply the existing
   identity provider on guarded pages and recheck the source before save.
@@ -133,3 +133,14 @@ candidate bytes and observed dependency set. Check the updated proposal pin with
 - `9716e626` supplies [saved copies and section extraction](docs/components.md#copy-a-saved-layer)
   plus chained polling timers. Guarded content cannot be extracted into
   a public helper. Verify new helpers in the selection after undo and redo.
+
+## Product name
+
+The editor is **hug designer** in the header, tab, launcher and distribution
+description. Install `hug-designer`, import `hug_designer` and start with
+`hug design`. Existing project files need no migration. The private request
+header, transaction fingerprints, recovery names and locks retain their
+original spelling so existing receipts and unfinished saves remain valid.
+The [editor](docs/jump.md) and [history](docs/history.md) options accept
+the earlier environment settings. The historical GuiBuilder project in the
+[research notes](research/lineage.md) keeps its original name.

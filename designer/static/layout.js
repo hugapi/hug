@@ -1,4 +1,4 @@
-// Addresses refer to the current Hug preview. A structural edit always
+// Addresses refer to the current hug preview. A structural edit always
 // waits for a new inspection before permitting the next move.
 import { el, button, row, icon } from "./controls.js";
 

@@ -1,4 +1,4 @@
-"""Check trusted local Hug and GuiBuilder wheels, an offline upgrade and removal."""
+"""Check trusted local hug and hug designer wheels, an offline upgrade and removal."""
 
 import argparse
 import hashlib
@@ -76,7 +76,7 @@ def verify_editor(wheel):
     name, version, _, tags = parse_wheel_filename(wheel.name)
     project = tomllib.loads((DESIGNER / "pyproject.toml").read_text("utf-8"))["project"]
     if name != "hug-designer" or project["version"] != str(version) or len(tags) != 1:
-        raise ValueError("Expected the current GuiBuilder wheel for one platform.")
+        raise ValueError("Expected the current hug designer wheel for one platform.")
     (tag,) = tags
     info = f"hug_designer-{version}.dist-info"
     record = f"{info}/RECORD"
@@ -165,7 +165,7 @@ def check(wheels, previous, interpreters):
     if previous:
         name, old, _, _ = parse_wheel_filename(previous.name)
         if name != "hug-designer" or old >= version:
-            raise ValueError("Expected an older GuiBuilder wheel.")
+            raise ValueError("Expected an older hug designer wheel.")
         with zipfile.ZipFile(previous) as archive:
             verify_record(archive, f"hug_designer-{old}.dist-info/RECORD", {})
     for file in (hug, editor, previous):
@@ -184,7 +184,7 @@ def install_pair(hug, editor, previous, interpreter):
     with tempfile.TemporaryDirectory(prefix="gui install ") as folder:
         # Expand Windows short directory aliases before creating either venv.
         root = Path(folder).resolve(strict=True)
-        only, _, install_only = environment(root / "Hug only", interpreter)
+        only, _, install_only = environment(root / "hug only", interpreter)
         both, env, pip = environment(root / "with editor", interpreter)
         install = ["install", "--no-index", "--only-binary=:all:"]
         install_only(*install, hug)
@@ -262,7 +262,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--previous",
         type=Path,
-        help="Trusted older editor wheel compatible with the same Hug.",
+        help="Trusted older editor wheel compatible with the same hug.",
     )
     parser.add_argument(
         "--python",

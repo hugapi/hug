@@ -48,7 +48,7 @@ new page does not apply to this pair.
 
 ## If a save stops partway through
 
-GuiBuilder checks for interrupted saves before writing or running an
+hug designer checks for interrupted saves before writing or running an
 application. A project launch checks nested project folders too, even
 if an interrupted change left one without Python files. A single-file
 or function launch checks its directory. The check ignores unrelated
@@ -82,7 +82,7 @@ steps](storage.md#if-one-save-stops-partway-through). For a
    Reconstruct one consistent version in a separate working copy. Keep
    newer work and resolve conflicts by hand. Never replace a changed
    module by replaying the recovery folder.
-6. Inspect the result with Hug's source tools and review the entire
+6. Inspect the result with hug's source tools and review the entire
    project diff before resuming work. Once you have verified the result
    and retained a trusted backup, move the recovery data out of the
    project into private storage. Exclude recovery files from version
@@ -92,7 +92,7 @@ For example, if `shipping.py` was replaced and `home.py` was about to
 be created, the proposed shipping code might already be in the project,
 the prior shipping code in `0.old` and the proposed page in `1.new`.
 Check whether someone has since written a new `home.py` before considering
-any action. GuiBuilder never treats an on-disk recovery record as
+any action. hug designer never treats an on-disk recovery record as
 permission to write or run code.
 
 ### Rehearse an interrupted pair
@@ -116,7 +116,7 @@ intact. A real recovery may require a different decision.
 ## Guarantees and limits
 
 - The [authoring contract](https://github.com/hugapi/HOPE/blob/087fbe4c9665e737840cbda24aefd98b1ce7b3f0/all/HOPE-325--Application-Authoring.md)
-  assigns Python validation, registration and route analysis to Hug.
+  assigns Python validation, registration and route analysis to hug.
   The caller must validate the proposed code, review every diff, bind the
   approval to the transaction digest and pass all planning inputs as
   dependencies. The storage code cannot detect a missing dependency,

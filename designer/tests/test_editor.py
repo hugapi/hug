@@ -481,7 +481,7 @@ class Editor(Project):
         expect(app.locator("body > :first-child")).to_have_js_property(
             "tagName", "MAIN"
         )
-        expect(app.locator("body")).not_to_contain_text("GuiBuilder")
+        expect(app.locator("body")).not_to_contain_text("hug designer")
         expect(app.locator("body")).not_to_contain_text("Hug")
         app.get_by_role("spinbutton").fill("10")
         app.get_by_role("button", name="Calculate Shipping").click()
@@ -1194,7 +1194,9 @@ def home():
 
         with (
             tempfile.TemporaryDirectory() as private,
-            patch.dict(os.environ, GUIBUILDER_HISTORY_DIR=str(Path(private).resolve())),
+            patch.dict(
+                os.environ, HUG_DESIGNER_HISTORY_DIR=str(Path(private).resolve())
+            ),
         ):
             self.start(".")
             p = self.page
@@ -2013,14 +2015,15 @@ def archive():
 
     def test_brand_stays_with_the_editor(self):
         self.start()
-        expect(self.page.locator(".brand")).to_have_text("GuiBuilder")
+        expect(self.page.locator(".brand")).to_have_text("hug designer")
+        self.assertTrue(self.page.title().endswith(" · hug designer"))
         doc = self.preview
         expect(doc.locator("body > :first-child")).to_have_js_property(
             "tagName", "MAIN"
         )
         expect(doc.locator("main h1")).to_have_text("Calculate Shipping")
         expect(doc.locator("main + footer")).to_contain_text("Preview only")
-        expect(doc.locator("body")).not_to_contain_text("GuiBuilder")
+        expect(doc.locator("body")).not_to_contain_text("hug designer")
         expect(doc.locator("body")).not_to_contain_text("Hug")
         expect(doc.locator("title")).not_to_contain_text("Hug")
 

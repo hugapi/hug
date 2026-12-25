@@ -1,1 +1,1 @@
-"""GuiBuilder's optional launch adapter for Hug."""
+"""hug designer's optional launch adapter for hug."""

@@ -1,4 +1,4 @@
-# 001 · A separate distribution in the Hug checkout
+# 001 · A separate distribution in the hug checkout
 
 Accepted for development on 25 December 2026. Revisit with installation,
 browser accessibility and interoperability results.
@@ -8,10 +8,10 @@ by the installed framework. A second renderer or independent source parser
 would give a misleading preview when binding or publication rules change.
 
 Keep the Rust crate, lockfile, tests, distribution and frontend under
-`designer/`. Link the Hug crates from the same checkout and install the
+`designer/`. Link the hug crates from the same checkout and install the
 editor through a separate wheel. Serve embedded assets on loopback. Use
 ordinary DOM controls and a sandboxed document for the actual preview.
-Store sparse form choices in Hug TOML and limit Python writes to an
+Store sparse form choices in hug TOML and limit Python writes to an
 explicitly selected supported page, with a diff and a second validation.
 
 A separate repository would need versioned source and renderer artifacts

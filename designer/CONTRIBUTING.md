@@ -1,6 +1,6 @@
-# Work on GuiBuilder
+# Work on hug designer
 
-Read the [Hug guide](../CONTRIBUTING.md), [roadmap](ROADMAP.md),
+Read the [hug guide](../CONTRIBUTING.md), [roadmap](ROADMAP.md),
 [status](IMPLEMENTATION_STATUS.md) and [compatibility log](INTEGRATION.md).
 Use a separate checkout, Rust target and disposable environments. Keep the
 editor optional. Changes to the shared CLI, Python API, components and
@@ -10,10 +10,10 @@ rendering need a coordinated framework review.
 
 Start with the [build and install rehearsal](tools/README.md) from the
 repository root. Use a fresh wheel directory on each build. Keep separate
-installed environments for the designer and the Hug-only runtime as
+installed environments for the designer and the hug-only runtime as
 described in [the test guide](docs/runtime.md). In the combined environment
 install the development check tools shown in
-[the workflow](../.github/workflows/guibuilder.yml). From this directory
+[the workflow](../.github/workflows/hug-designer.yml). From this directory
 run the following.
 
 ```sh

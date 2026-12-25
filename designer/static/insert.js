@@ -1,4 +1,4 @@
-// Placement and source are explicit. Hug verifies all names, imports,
+// Placement and source are explicit. hug verifies all names, imports,
 // provider identity and the resulting layout before showing the diff.
 import { el, row, button } from "./controls.js";
 import { makeComponent } from "./compose.js";

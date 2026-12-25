@@ -2,7 +2,7 @@
 
 Use an empty disposable folder and a matching [installed pair](../tools/README.md).
 If you want **Open in …**, configure your [editor](jump.md) before starting.
-This example uses the real Hug renderer with sample inputs. It cannot calculate
+This example uses the real hug renderer with sample inputs. It cannot calculate
 a price until you implement the function.
 
 ```sh
@@ -32,12 +32,12 @@ def calculate_shipping(
     return weight * (4.50 if international else 1.25)
 ```
 
-5. Save in your editor. Return to GuiBuilder to see the active function
+5. Save in your editor. Return to hug designer to see the active function
    reload. The preview still uses synthetic values. Review the trusted
    [run workflow](run.md) and try 10 with International unchecked.
    Expect 12.5. Stop the local process.
-6. Close GuiBuilder. In the same folder run
-   `hug ui actions.py:calculate_shipping` with Hug alone. Check the box
+6. Close hug designer. In the same folder run
+   `hug ui actions.py:calculate_shipping` with hug alone. Check the box
    this time. A weight of 10 should return 45.0.
 
 ## Add a page during creation

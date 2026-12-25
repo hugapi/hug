@@ -1,6 +1,6 @@
 # 002 · Recheck page ownership and access on every management edit
 
-Accepted for development on 25 December 2026. Revisit when Hug can
+Accepted for development on 25 December 2026. Revisit when hug can
 resolve more forms of registration or the project editor supports
 changes spanning package directories.
 
@@ -15,7 +15,7 @@ line number cannot establish that the original approval still applies.
 The browser submits a selected target, a revision and a typed operation.
 For example, a move names a child, a destination group and a gap in the
 original layout. The server obtains paths and source bytes from the
-project. Hug owns the Python syntax, component identities, links and
+project. hug owns the Python syntax, component identities, links and
 registration checks. It returns a candidate and review notes without
 importing the application. The editor never accepts replacement Python
 or user-supplied byte offsets.
@@ -30,8 +30,8 @@ paths are visitor-visible, even when the destination requires access.
 
 For operations that need the page's provider, first find one direct
 registration with known access settings. When it declares a provider,
-require Hug's guarded layout for that exact page and pass its verified
-provider module and function back to Hug. A missing guarded layout
+require hug's guarded layout for that exact page and pass its verified
+provider module and function back to hug. A missing guarded layout
 can mean unresolved access. Never fall back to editing the page as
 public in that case. A new page requires a separate decision about
 access. Naming an existing provider also requires a visible target.
@@ -64,7 +64,7 @@ even when the files later contain identical bytes.
 A management save retains one inverse in the editor process. A new
 management save replaces it. [Undo and redo](../../src/editor/reversal.rs)
 rescan siblings, verify the expected revision and render the exact
-candidate with Hug. The review identifies links to guarded destinations
+candidate with hug. The review identifies links to guarded destinations
 that undo would expose again. Each confirmation is valid for the latest
 inverse review. A successful change rotates its token and retains the
 opposite operation. Restoring a field reference leaves an external Python

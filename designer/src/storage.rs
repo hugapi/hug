@@ -1,5 +1,5 @@
 //! Edit one function's display settings and commit exactly the reviewed text.
-//! Hug owns presentation validation. Neither paths nor file bodies come from the browser.
+//! hug owns presentation validation. Neither paths nor file bodies come from the browser.
 
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
@@ -40,7 +40,7 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// The caller selects a canonical source file through Hug discovery.
+    /// The caller selects a canonical source file through hug discovery.
     pub fn read(source: &Path) -> Result<Self, String> {
         Self::read_into(source, None)
     }

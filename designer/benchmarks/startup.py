@@ -30,7 +30,7 @@ def assets():
             raise ValueError("Unexpected symlink in the asset directory.")
         if path.is_file() and path != directory / "index.html":
             files["/" + path.relative_to(directory).as_posix()] = path.read_bytes()
-    if b"GuiBuilder" not in files["/"] or not all(files.values()):
+    if b"hug designer" not in files["/"] or not all(files.values()):
         raise ValueError("Missing editor shell or empty local asset.")
     return files
 
@@ -129,7 +129,7 @@ def launch(root, target, count, mode, files):
         if "Weight (kg)" not in edited["html"] or "<form" in edited["html"]:
             raise ValueError("Draft preview did not apply the edit safely.")
     if (root / "imported").exists():
-        raise ValueError("GuiBuilder imported application code.")
+        raise ValueError("hug designer imported application code.")
     return {
         "url": ready - start,
         "project": listed - start,
@@ -180,7 +180,7 @@ def main():
     if hasattr(os, "getloadavg"):
         environment["load_start"] = os.getloadavg()
     samples = {"function": [], "project": []}
-    with tempfile.TemporaryDirectory(prefix="guibuilder benchmark ") as folder:
+    with tempfile.TemporaryDirectory(prefix="hug-designer benchmark ") as folder:
         root = Path(folder)
         target = generate(root, args.files)
         digest = fingerprint(root)

@@ -1,4 +1,4 @@
-"""Stage only the tracked GuiBuilder source and its local Rust dependencies."""
+"""Stage only the tracked hug designer source and its local Rust dependencies."""
 
 import argparse
 import gzip
@@ -70,7 +70,7 @@ def inputs(commit):
     hug = metadata("pyproject.toml")["project"]
     editor = metadata("designer/pyproject.toml")["project"]
     if editor["dependencies"] != ["hug==" + hug["version"]]:
-        raise ValueError("Review the exact Hug version required by this editor.")
+        raise ValueError("Review the exact hug version required by this editor.")
     if (
         paths["LICENSE"] != paths["designer/LICENSE"]
         or hug["license"] != editor["license"]
@@ -83,7 +83,7 @@ def inputs(commit):
             for crate in CRATES
         )
     ):
-        raise ValueError("Review the shared Hug and designer licenses.")
+        raise ValueError("Review the shared hug and designer licenses.")
     for name in (
         "LICENSE",
         "pyproject.toml",
@@ -102,12 +102,12 @@ from runpy import run_path
 
 run_path(str(Path(__file__).parent / "designer/setup.py"), run_name="__main__")
 """
-    paths["README.md"] = f"""# GuiBuilder for Hug 3
+    paths["README.md"] = f"""# hug designer for hug 3
 
 This source package contains the editor and its local Rust dependencies.
 Build from this folder using Python 3.11 or later and a stable Rust toolchain.
 Use cargo test --locked --manifest-path designer/Cargo.toml for native tests.
-Install the matching Hug wheel and run hug design from your application.
+Install the matching hug wheel and run hug design from your application.
 
 Source revision {commit}
 """.encode()

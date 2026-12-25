@@ -33,8 +33,8 @@ class Jump(Project):
                 os.environ,
                 HOME=str(self.tools),
                 USERPROFILE=str(self.tools),
-                GUIBUILDER_EDITOR=str(program),
-                GUIBUILDER_EDITOR_KIND=kind,
+                HUG_DESIGNER_EDITOR=str(program),
+                HUG_DESIGNER_EDITOR_KIND=kind,
                 GUIBUILDER_TEST_SECRET="not forwarded",
                 EDITOR="unavailable",
                 VISUAL="unavailable",
@@ -78,6 +78,35 @@ class Jump(Project):
                 api(url, "jump", status=400, **selection, line=1)
                 api(url, "location", status=400, **selection, path="other.py")
         self.assertEqual(self.source.read_bytes(), TRIPWIRE)
+
+    def test_editor_settings_are_never_mixed_across_names(self):
+        with patch.dict(
+            os.environ, GUIBUILDER_EDITOR=sys.executable, GUIBUILDER_EDITOR_KIND="vim"
+        ):
+            for name in ("HUG_DESIGNER_EDITOR", "HUG_DESIGNER_EDITOR_KIND"):
+                os.environ.pop(name, None)
+
+            def check(expected):
+                with server(
+                    self.project,
+                    HUG,
+                    "design",
+                    f"{self.source.name}:{NAME}",
+                    "--no-open",
+                    python=sys.executable,
+                ) as url:
+                    opened = api(url, "open", target=0)
+                    location = api(
+                        url, "location", target=0, revision=opened["revision"]
+                    )
+                    self.assertEqual(location["editor"] is not None, expected)
+
+            check(True)
+            os.environ["HUG_DESIGNER_EDITOR_KIND"] = "vscode"
+            check(False)
+            del os.environ["HUG_DESIGNER_EDITOR_KIND"]
+            os.environ["HUG_DESIGNER_EDITOR"] = sys.executable
+            check(False)
 
     def test_failed_dispatch_preserves_copyable_location(self):
         if os.name == "nt":

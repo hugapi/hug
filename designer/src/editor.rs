@@ -1,4 +1,4 @@
-//! Read through Hug, edit sparse TOML, then ask Hug to validate the exact candidate.
+//! Read through hug, edit sparse TOML, then ask hug to validate the exact candidate.
 use crate::{layout, pages, repair, storage::Snapshot};
 use hug_render::{describe_presentation, load_presentation, preview, Presentation};
 use hug_source::Symbol;
@@ -636,7 +636,7 @@ impl Target {
         // Never turn a malformed or stale file into an implicit reset.
         preview::candidate(&symbol, snapshot.toml()).map_err(|_| INVALID)?;
         serde_json::from_value::<Presentation>(overrides.clone())
-            .map_err(|_| "Use only Hug presentation properties supported by this form.")?;
+            .map_err(|_| "Use only hug presentation properties supported by this form.")?;
         let text = snapshot.edit(&self.name, &overrides)?;
         let presentation = preview::candidate(&symbol, &text)?;
         let html = preview::render(&symbol, &presentation)?;

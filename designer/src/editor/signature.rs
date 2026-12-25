@@ -1,4 +1,4 @@
-//! Convert explicit control choices into Hug's typed function proposal.
+//! Convert explicit control choices into hug's typed function proposal.
 //! Values arrive as text so integer defaults never pass through a JS float.
 use hug_author::stubs::{self, Field, Kind, Stub};
 use hug_render::preview;

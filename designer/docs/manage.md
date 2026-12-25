@@ -148,18 +148,18 @@ The [driver](../tests/test_manage_runtime.py) replays each reviewed diff
 against the original bytes. It compares the result, the saved file and
 an independently specified Python fixture. It checks runtime registrations
 with `hug inspect --runtime board.py --json` before serving those verified
-fixtures with Hug alone. One test starts the board through the editor
+fixtures with hug alone. One test starts the board through the editor
 and verifies that a running app blocks a route change.
 A test-only actor provider exercises denied reads and writes, authorized
 submission, protected moves and shared records after copying. Copying
 and removing pages also exercise undo, redo and stale reviews.
 
 All nine tests passed on 25 December 2026 with CPython 3.12.16 on Linux
-x86-64, Hug revision `9a4aa648` and the following wheels.
+x86-64, hug revision `9a4aa648` and the following wheels.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug 3.0.0a2 | `86c5b15cd5013e9a70db998914db2fa907fe5d1de2e9f4d48ad7f920c365f2ab` |
+| hug 3.0.0a2 | `86c5b15cd5013e9a70db998914db2fa907fe5d1de2e9f4d48ad7f920c365f2ab` |
 | hug-designer 0.1.0a1 | `0d27d0b691badb6b1bcb245be5ad4b131496786667f6c4e384ed46da9c295085` |
 
 A separate Chromium rehearsal on this pair used the keyboard to attach

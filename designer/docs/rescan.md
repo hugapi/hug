@@ -1,7 +1,7 @@
 # Refresh the list after editing Python
 
 Open **Choose a function or page** in the top bar and choose **Refresh
-list**. GuiBuilder asks Hug to read the source files again. Check the
+list**. hug designer asks hug to read the source files again. Check the
 counts, search by file or function, then choose what to open. Refresh
 does not import your application, run a handler or write project files.
 
@@ -34,7 +34,7 @@ their old lists. Refresh each one as needed.
 
 | Launch | Refresh includes |
 | --- | --- |
-| `hug design .` | Public functions and pages in the chosen directory tree, using Hug's discovery rules |
+| `hug design .` | Public functions and pages in the chosen directory tree, using hug's discovery rules |
 | `hug design file.py` | Public functions and pages in that file |
 | `hug design file.py:calculate_shipping` | That public function in that file |
 
@@ -45,7 +45,7 @@ Undoing their creation keeps those entries inactive. Other names added by hand
 beside them stay outside that selection. Open the containing directory to
 work with more files.
 
-Hug skips hidden entries, virtual environments, build outputs and links
+hug skips hidden entries, virtual environments, build outputs and links
 during directory discovery. A change to a module's `__all__` can remove
 a function from the list. If discovery fails, the previous list stays in
 place. Check syntax, duplicate definitions, permissions and the original

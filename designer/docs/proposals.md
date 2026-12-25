@@ -107,12 +107,12 @@ Run the [four checks](../tests/test_suggest_runtime.py) with the
 All four passed on Linux x86-64 with CPython 3.12.16 on 25 December 2026.
 They exercised the installed proposal protocol, deterministic ordering,
 a hidden import marker, denied and stale selections, the board grouping
-hint and the actual Python above in a Hug-only worker. Invalid slip text
+hint and the actual Python above in a hug-only worker. Invalid slip text
 returned HTTP 400. A wrong return slip gave HTTP 403 and left the loan in
 place. The tests checked table fragments and the single SQLite record.
 They do not measure time to learn or complete the task.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug 3.0.0a2 at `3e292eb2` | `bf97b26ed3b7075e9118d12db96b9022455026ac6e2154fc41820f38401b2fe5` |
+| hug 3.0.0a2 at `3e292eb2` | `bf97b26ed3b7075e9118d12db96b9022455026ac6e2154fc41820f38401b2fe5` |
 | hug-designer 0.1.0a1 | `a95e1e4c98d09a764de29e4079aec016f68f74abe0a945c652a16c3ef8af1594` |

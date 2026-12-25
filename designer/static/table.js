@@ -1,4 +1,4 @@
-// Only rearrange the explicit columns Hug found in this saved table.
+// Only rearrange the explicit columns hug found in this saved table.
 // The reader, policy, key and event connections stay in Python.
 import { button, el, row } from "./controls.js";
 

@@ -1,4 +1,4 @@
-# GuiBuilder research
+# hug designer research
 
 Which edit can a Python developer make twice, with confidence, in a
 normal project? Start with the weight label. Then try changing which
@@ -9,7 +9,7 @@ the application does. They need different review experiences.
 [The original screencast](research/screencast.md) ·
 [Board representation experiment](research/page-representation.md) ·
 [Ten board edits and three form repairs](research/layout-edits.md) ·
-[Hug integration and ownership](INTEGRATION.md)
+[hug integration and ownership](INTEGRATION.md)
 
 These notes distinguish product requirements from recommendations.
 [HOPE 313 at revision 12a90f7](https://github.com/hugapi/HOPE/blob/12a90f755eeb979f22dc08f6e6345125364540d2/all/HOPE-313--Visual-Interface-Authoring.md)
@@ -22,7 +22,7 @@ comparative speed results here.
 ## Three decisions to test first
 
 1. **Share the renderer.** Use a local browser for editing and a synthetic
-   Hug preview. Treat field selection and device size as editor state.
+   hug preview. Treat field selection and device size as editor state.
    Never serialize the preview DOM. An unresolved type needs a location
    and correction. Running the app must be a separate, deliberate step.
 2. **Save less.** A Weight (kg) label belongs in the function's sibling
@@ -52,7 +52,7 @@ to test with people.
 | Risk | Maintenance task | Evidence to collect |
 | --- | --- | --- |
 | Generated code grows opaque or overwrites edits | Change a hint after someone added comments and a second target by hand. | Unrelated changed bytes, files touched, ability to recover a conflict. |
-| A visual tool restricts custom behavior or locks in a team | Remove GuiBuilder. Change the approval rule, run tests, then reopen the project. | Required packages, missed denials, lost fields and whether the developer could stay in their editor. |
+| A visual tool restricts custom behavior or locks in a team | Remove hug designer. Change the approval rule, run tests, then reopen the project. | Required packages, missed denials, lost fields and whether the developer could stay in their editor. |
 | A convincing preview diverges from the application | Predict the board's failed refresh after a committed post. Repeat in a disposable real application. | Wrong predictions, writes, focus, draft retention and privacy of response bytes. |
 | Debugging a connection requires opening every panel | Identify which instance refreshes which table and what happens on denial. | Time, wrong targets and locations visited before finding the Python declaration. |
 | Large projects make iteration costly | Rename a parameter while a preview is pending in a thousand-field project. | Input-to-paint latency, stale results shown, memory growth and wrong-target saves. |
@@ -67,7 +67,7 @@ Record wrong predictions alongside speed on changes 2, 5 and 10.
 
 ## Interaction patterns worth adapting
 
-| Task | Observed approach | GuiBuilder experiment |
+| Task | Observed approach | hug designer experiment |
 | --- | --- | --- |
 | Arrange a page | [Figma auto layout](https://help.figma.com/hc/en-us/articles/360040451373-Guide-to-auto-layout-in-Figma) uses direction, spacing and alignment. [Interface Builder](https://developer.apple.com/library/archive/documentation/UserExperience/Conceptual/AutolayoutPG/ConflictingLayouts.html) identifies some constraint conflicts before runtime. | Drag into a row or column, show the insertion point and preserve reading order. Test wrapping with a very long hint before considering a constraint solver. |
 | Change one size or instance | [Webflow breakpoints](https://help.webflow.com/hc/en-us/articles/33961300305811-Breakpoints-overview) expose cascading values. [Framer variants](https://www.framer.com/academy/lessons/component-variants-in-framer) support resetting an override to inheritance. [Penpot tokens](https://help.penpot.app/user-guide/design-systems/design-tokens/) name shared style decisions. | Keep viewport simulation separate from persisted overrides. Label the active scope. For a shared token, list affected pages before editing and show the resolved value after reset. |
@@ -83,7 +83,7 @@ Record wrong predictions alongside speed on changes 2, 5 and 10.
 and [Builder.io](https://www.builder.io/c/docs/custom-components-setup)
 describe component inputs for a visual editor. [Puck](https://puckeditor.com/docs/editor/components-and-fields/component-configuration)
 separates editor configuration and saved data. Its [migration guide](https://puckeditor.com/docs/editor/migrations/data-migration)
-calls out property renames. Start with a Hug-owned description of supported
+calls out property renames. Start with a hug-owned description of supported
 properties, defaults, sources, valid children and relationships. A realistic
 extension test is a currency summary in the expense tracker. Let author
 code choose units, rounding, visibility and permitted inputs. A static
@@ -124,12 +124,12 @@ time and responsiveness need measured comparisons.
 
 | Candidate | Benefit | Cost or reason to revisit |
 | --- | --- | --- |
-| Rust service and bundled browser UI | Reuses Hug's static analysis, renderer and the user's browser. Can ship without application frontend tooling. | Requires a protected loopback API, browser focus management and browser-specific tests. Preferred first experiment. |
+| Rust service and bundled browser UI | Reuses hug's static analysis, renderer and the user's browser. Can ship without application frontend tooling. | Requires a protected loopback API, browser focus management and browser-specific tests. Preferred first experiment. |
 | Native widgets with [Qt](https://doc.qt.io/qtforpython-6/deployment/index.html) | Desktop integration and native controls. | A faithful web canvas still needs a web renderer. Revisit if native file handling or assistive technology materially improves real tasks. |
 | Hybrid shell with [Tauri](https://v2.tauri.app/concept/architecture/) or [Electron](https://www.electronjs.org/docs/latest/tutorial/process-model) | Dedicated window, operating system integration and explicit process boundaries. | Adds webview or Chromium distribution, update and permission concerns. Compare when a browser-only task fails. |
 | Small browser modules with native controls | Direct access to focus and DOM APIs. Low initial tooling for maintainers. | Track synchronization bugs. Use [Web Components](https://developer.mozilla.org/en-US/docs/Web/API/Web_components/Using_shadow_DOM) for repeated isolated controls only after checking label and focus behavior. |
 | [React](https://react.dev/learn/preserving-and-resetting-state) or [Svelte](https://svelte.dev/docs/svelte/overview) | Keyed rendering or compiled components can simplify repeated inspector and tree updates. | Compare a real nested tree with the small implementation. Verify selection, input composition and native text history after reordering. Keep any build inside the designer package. |
-| [Leptos with WebAssembly](https://book.leptos.dev/csr_wrapping_up.html) | Rust models on the browser side. | Adds a separate build target. First show a useful shared computation beyond what Hug already does on the host. |
+| [Leptos with WebAssembly](https://book.leptos.dev/csr_wrapping_up.html) | Rust models on the browser side. | Adds a separate build target. First show a useful shared computation beyond what hug already does on the host. |
 
 For a fair comparison, replay selection, typing, moving, undo and review
 on the same large document. Record latency through the next painted frame,

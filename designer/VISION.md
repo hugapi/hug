@@ -4,14 +4,14 @@ A developer opening a function should immediately recognize the fields,
 understand where their values came from and know what a save will change.
 A reviewer should be able to follow a submission from the visible control
 to the Python that enforces permissions, validates data and writes it.
-A maintainer should be able to uninstall GuiBuilder and continue working.
+A maintainer should be able to uninstall hug designer and continue working.
 
 ## Decisions the product must make visible
 
 - Who owns this value? Show the source, inferred default, saved override
   or unsaved change. Describe unknown behavior as unknown.
 - What will happen on submit? Show the callable, data selection, reset and
-  focus targets and dependent readers that Hug can resolve. Leave policy,
+  focus targets and dependent readers that hug can resolve. Leave policy,
   access, storage and effects in ordinary Python.
 - What will run? Use synthetic data in the editor and require deliberate
   launch of trusted code outside the design session.

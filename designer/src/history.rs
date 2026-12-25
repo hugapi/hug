@@ -44,7 +44,7 @@ pub struct Receipt<T> {
 }
 
 impl<T> Receipt<T> {
-    /// Regenerate from these choices with the current Hug planner. Independently
+    /// Regenerate from these choices with the current hug planner. Independently
     /// validate its output, then compare before showing a fresh review.
     pub fn verify(&self, candidate: &Transaction) -> Result<(), String> {
         if self.direction != Direction::of(candidate)? || self.digest != candidate.digest() {

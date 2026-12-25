@@ -257,7 +257,8 @@ impl Project {
     // A trusted launch can supply a directory. Recording a page still
     // requires a separate affirmative choice when saving.
     fn store(&self) -> Result<Option<Store>, String> {
-        std::env::var_os("GUIBUILDER_HISTORY_DIR")
+        std::env::var_os("HUG_DESIGNER_HISTORY_DIR")
+            .or_else(|| std::env::var_os("GUIBUILDER_HISTORY_DIR"))
             .map(|path| Store::open(&self.root, Path::new(&path)))
             .transpose()
     }

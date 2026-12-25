@@ -72,13 +72,13 @@ keep its children together. A group cannot enter its own descendants.
 A keyed group changes the identity of its contents, so crossing that
 boundary requires a decision in Python. Keep comments attached to the
 intended statements and resolve unknown controls or providers in the
-source. [Hug's movement guide](../../docs/movement.md) explains how
+source. [hug's movement guide](../../docs/movement.md) explains how
 positions are counted before the move.
 
 ## Check the saved result
 
 Use the [paired test environments](runtime.md) to verify the saved
-Python with a separate Hug worker.
+Python with a separate hug worker.
 
 ```sh
 "$CHECK/both/bin/python" -IB "$ROOT/designer/tests/test_move_runtime.py" -v
@@ -94,5 +94,5 @@ not see those notes and the worker refused a revoked account.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug 3.0.0a2 at `e90cdcf6` | `865c50992d0fa888a24411e61306c0c3ec1902445d82d1d1ddfe2888a91b783f` |
+| hug 3.0.0a2 at `e90cdcf6` | `865c50992d0fa888a24411e61306c0c3ec1902445d82d1d1ddfe2888a91b783f` |
 | hug-designer 0.1.0a1 | `8bc83f2ad4854edc0eac41baf7b59b29c70556f10cbf7516d3942f1ddb150766` |

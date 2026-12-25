@@ -36,7 +36,7 @@ updating the preview and rebuilding Layers during drag, undo and save.
 The ten-sample browser run is a smoke measurement. Use the full driver
 on a reserved host before setting latency budgets.
 
-The harness was staged at `e5a69dc6` with Hug `957a232e`. SHA-256 for
+The harness was staged at `e5a69dc6` with hug `957a232e`. SHA-256 for
 the installed executables, shared by both drivers, identifies the exact
 build even when development version numbers repeat.
 

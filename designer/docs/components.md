@@ -64,7 +64,7 @@ Keep access checks and behavior in Python. A protected page still needs
 its original provider. Computed calls and unsupported definitions remain
 opaque. Opening the palette and reviewing the layout execute no helper.
 The Python diff and preview show the actual text, so keep secrets out of
-these inputs. See [Hug's input rules](../../docs/section-arguments.md)
+these inputs. See [hug's input rules](../../docs/section-arguments.md)
 and the [installed tests](../tests/test_site_runtime.py).
 
 ## Start from a group you already designed
@@ -77,7 +77,7 @@ public name such as `pickup`, then choose **Review section**.
 The [example Python diff](../../docs/extract-section.md) adds a
 function and replaces the group with a call. Check the helper name,
 any comments and the wording. A helper can be imported elsewhere.
-GuiBuilder keeps protected wording inside guarded pages and refuses
+hug designer keeps protected wording inside guarded pages and refuses
 to extract a group with actions or readers. Save to see the new
 helper in **Reusable sections**. Undo removes the new definition and
 restores the group. Redo makes it available again.

@@ -213,7 +213,7 @@ class HugOnly(Project):
 
 @unittest.skipUnless(
     DIRECT or (SCRIPTS / f"hug-designer{SUFFIX}").is_file(),
-    "Install GuiBuilder or set GUIBUILDER_BIN to an absolute development binary",
+    "Install hug designer or set GUIBUILDER_BIN to an absolute development binary",
 )
 class Designer(Project):
     def contract(self):
@@ -399,7 +399,8 @@ class Designer(Project):
         self.save()
         if RUNTIME != sys.executable:
             missing = self.hug("design", NAME, "--no-open", python=RUNTIME, status=2)
-            self.assertIn("GuiBuilder is optional", missing)
+            self.assertIn("is optional. Install it separately", missing)
+            self.assertIn("hug_designer", missing)
         self.assertEqual(
             self.inspect()["presentation"]["button"],
             {"source": self.settings.name, "value": "Get quote"},

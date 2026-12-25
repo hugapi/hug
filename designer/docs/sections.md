@@ -43,7 +43,7 @@ Open **classes** and choose **Insert component**. Set **Component** to
 the class description. **Review insertion** should add a single call to
 `visiting_hours()` in the column. Check the position and who can see
 the content. The app will call the helper when it builds the page.
-GuiBuilder reads its literal layout without running it.
+hug designer reads its literal layout without running it.
 
 Acknowledge the change, then choose **Save page change**. Select
 **Visit the studio** on the canvas. The heading and hours share one
@@ -61,7 +61,7 @@ layer, with the definition's filename and line in Properties. Follow the
 3. **Back to shared text** keeps your edits. Once you are satisfied,
    review and acknowledge the change, then save it. **Undo page change**
    offers a reviewed inverse of the latest saved operation in this session.
-4. In a trusted copy, run `hug dev file.py` with Hug alone. Check both
+4. In a trusted copy, run `hug dev file.py` with hug alone. Check both
    `/` and `/classes`. Each starts with its own title. To offer a menu,
    [choose links explicitly](site.md).
 
@@ -83,7 +83,7 @@ provider changes on disk, reopen the page and review access again.
 
 Use a public, undecorated function in the same module. It can take no
 arguments or [named text inputs](components.md). Keep its body to a literal return of headings, text, rows
-or columns. The [Hug section guide](../../docs/sections.md) describes
+or columns. The [hug section guide](../../docs/sections.md) describes
 the recognized calls. Restrict insertion and shared edits to simple ASCII
 function names. Computed content and actions stay in Python.
 

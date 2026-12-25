@@ -11,7 +11,7 @@ runtime examples. Do not serve the editor through a public proxy.
   Requests to the API require the exact host, origin and token. Anyone
   with the link may be able to read or edit the selected project. Stop
   the session when finished. Do not paste the link into reports or logs.
-- **Discovery.** Hug reads public symbols statically. Source metadata,
+- **Discovery.** hug reads public symbols statically. Source metadata,
   labels and documentation may still contain information the developer
   considers sensitive. Keep credentials out of all display properties.
   A public name establishes no access rules.

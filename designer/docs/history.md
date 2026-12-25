@@ -1,8 +1,12 @@
-# Remember a page creation after closing GuiBuilder
+# Remember a page creation after closing hug designer
 
 [Grouped saves](transaction.md) provide an in-memory undo proposal. The
 [optional history module](../src/history.rs) can also remember one page
 creation per project after the editor process exits.
+
+Existing history stays in its current folder. Set `HUG_DESIGNER_HISTORY_DIR`
+to that same location or keep the previous `GUIBUILDER_HISTORY_DIR`
+setting. The new name takes precedence if both are present.
 
 ## Decide whether to keep history
 
@@ -31,8 +35,8 @@ On Unix, create a dedicated private directory outside your project once.
 For example, from the project directory run the following in a POSIX shell.
 
 ```sh
-mkdir -m 700 "$HOME/.guibuilder-history"
-GUIBUILDER_HISTORY_DIR="$HOME/.guibuilder-history" hug design .
+mkdir -m 700 "$HOME/.hug-designer-history"
+HUG_DESIGNER_HISTORY_DIR="$HOME/.hug-designer-history" hug design .
 ```
 
 Use the same launch command when returning to the project. Choose an
@@ -62,13 +66,13 @@ The caller must follow these steps when offering restart undo or redo.
 2. For a confirmed save with history enabled, call `History::open` before
    the project write and retain that handle until the history update
    finishes. After successful creation, call `History::record` with the
-   inverse transaction and original typed Hug intent. If recording fails,
+   inverse transaction and original typed hug intent. If recording fails,
    report that the page was already saved. Never retry the application
    write to repair missing history.
 3. On reopening, load a `Receipt<hug_author::Intent>` only for the
    selected project. Treat its contents as untrusted input. Resolve all
    module choices again and recheck collisions, routes and dependencies.
-   Rebuild the candidate with Hug's import-free planner. For undo compare
+   Rebuild the candidate with hug's import-free planner. For undo compare
    the generated file with the entire current module. For redo require
    an unused destination.
 4. Prepare a new transaction with the same ordered dependencies.
@@ -95,7 +99,7 @@ private stage is synced, renamed under a directory lock and followed
 by a directory sync. The current code refuses to enable this feature
 on platforms where it cannot verify private storage.
 
-For a creation, undo or redo that records history, GuiBuilder acquires
+For a creation, undo or redo that records history, hug designer acquires
 the session's history mutex, then the private directory lock, then the
 project writer lock. Each directory lock fails fast on contention.
 Other projects sharing the same private directory may also need to
@@ -105,7 +109,7 @@ operation is in progress, wait for it to finish and retry.
 
 The project and private directory can be on different filesystems. A
 project write can succeed even if recording history fails. In that case
-GuiBuilder reports the saved change and a separate warning. Check the
+hug designer reports the saved change and a separate warning. Check the
 current source before doing anything else. The session can still have
 its own in-memory undo, but you should treat restart history as stale.
 
@@ -119,7 +123,7 @@ from [interrupted project saves](transaction.md).
 ## Evidence
 
 Run `cargo test --locked history::tests` in `designer/`. Seven Linux tests
-use Hug's page planner and temporary projects. They check undo and redo,
+use hug's page planner and temporary projects. They check undo and redo,
 changed inputs, corrupt and oversized records, links, moved directories,
 private file modes and deletion. A contention test attempts Forget after
 the project commit and before replacing its receipt. A child exits after
@@ -134,7 +138,7 @@ Use the [installed editor environment](runtime.md) for the
 "$CHECK/both/bin/python" -IB "$ROOT/designer/tests/test_history_runtime.py" -v
 ```
 
-Eight checks passed on Linux with CPython 3.12 and Hug at `8fea26e4`.
+Eight checks passed on Linux with CPython 3.12 and hug at `8fea26e4`.
 The tests start separate editor processes, require new reviews for undo
 and redo, check the catalog, reject private inputs and limited selections,
 and confirm that forgetting history in another process invalidates a

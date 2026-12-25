@@ -1,4 +1,4 @@
-name: GuiBuilder
+name: hug designer
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
     branches: [codex/hug-3]
     types: [opened, reopened, synchronize, converted_to_draft]
     paths:
-      - .github/workflows/guibuilder.yml
+      - .github/workflows/hug-designer.yml
       - designer/**
       - crates/hug-author/**
       - crates/hug-cli/src/designer.rs
@@ -22,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: guibuilder-${{ github.ref }}
+  group: hug-designer-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

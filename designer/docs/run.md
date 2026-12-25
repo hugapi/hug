@@ -1,6 +1,6 @@
 # Run a trusted application
 
-The canvas uses an inert preview. **Run locally** starts a separate Hug
+The canvas uses an inert preview. **Run locally** starts a separate hug
 process that imports Python from disk. An import can already read files,
 access the network, write data or start other programs with your user
 permissions. Only do this with a project, environment and dependencies you
@@ -20,21 +20,21 @@ trust. The editor never grants permission to publish or deploy.
 4. Enter `10` and submit the real form. Expect `12.5` for domestic shipping
    and `45.0` with **International** checked. Submitting calls the function.
    A different function can have persistent effects.
-5. Return to GuiBuilder and choose **Stop app**. If you left the dialog,
+5. Return to hug designer and choose **Stop app**. If you left the dialog,
    choose **Running · Stop** first. Stopping cannot undo a completed action.
    Restart the temporary form to pick up source or settings changes.
 
 ## Know what will run
 
-| Selection | Hug command | Scope |
+| Selection | hug command | Scope |
 | --- | --- | --- |
 | Ordinary function | `hug ui --no-open ./file.py:calculate_shipping` | The saved module and a live form for the selected function |
 | Registered page or UI | `hug dev ./file.py` | The saved application, all its registered web routes and automatic reload of watched local edits |
 
-Hug supplies the registered surfaces it recognizes. A known CLI-only,
+hug supplies the registered surfaces it recognizes. A known CLI-only,
 HTTP-only or stream-only registration cannot start a temporary form
 through this workflow. An empty list of recognized registrations does
-not prove that there are none. Hug checks actual bindings at runtime.
+not prove that there are none. hug checks actual bindings at runtime.
 An unrecognized binding can prevent startup after module code has run.
 
 In development mode a safe literal page path is appended to the reported
@@ -42,7 +42,7 @@ address when available. Otherwise the link points to the application root.
 Refresh the application tab after editing source externally. A failed
 reload can leave the worker unavailable until the file is corrected.
 A running process alone does not establish a healthy route. Stop it before
-saving grouped Python changes in GuiBuilder.
+saving grouped Python changes in hug designer.
 
 The process runs in the selected file's directory with a cleared environment,
 the adjacent Python interpreter and, on Windows, the system root. Credentials
@@ -53,7 +53,7 @@ environment variables or if you need its diagnostic output.
 
 ## Lifecycle and verification
 
-The [runner](../src/run.rs) checks that the launcher's Hug executable
+The [runner](../src/run.rs) checks that the launcher's hug executable
 is the installed sibling of the editor. It never searches the project or
 `PATH` for an executable. The authenticated review uses a server-selected
 target and a one-time approval that expires after 60 seconds. A new review
@@ -68,7 +68,7 @@ A concurrent file replacement after the check can still change what runs.
 
 Only one process can run per editor session. The first stdout line must
 be a loopback address reported within eight seconds. Import-time prints,
-failed imports and slow startup can prevent this. GuiBuilder discards
+failed imports and slow startup can prevent this. hug designer discards
 application output and never follows the link automatically. The Stop
 request identifies one run, so a stale tab cannot stop its replacement.
 Closing an app tab or the editor tab does not stop the server. Use **Stop

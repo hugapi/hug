@@ -83,9 +83,9 @@ completed, with one-minute boundary loads of 4.03–8.31.
 
 | Installed wheel | SHA-256 |
 | --- | --- |
-| Earlier Hug `957a232e` | `7a4e32822d20081fec2ecdd7645c5cab2ad9f7bfc5a3104d1f06b94cc6d5ec02` |
+| Earlier hug `957a232e` | `7a4e32822d20081fec2ecdd7645c5cab2ad9f7bfc5a3104d1f06b94cc6d5ec02` |
 | Earlier editor | `da189d615682353fb0c5d9e1338b7d189485a8e66991b57355278ce6c68546b6` |
-| Title Hug `7e9ca7d8` rebuilt from source | `bfc8e90cfcabdaedfade5b50f4103127acfb9288e2a2ec190633c2d6da900462` |
+| Title hug `7e9ca7d8` rebuilt from source | `bfc8e90cfcabdaedfade5b50f4103127acfb9288e2a2ec190633c2d6da900462` |
 | Title editor | `ae7d127eba97ae5cabdb1d9ee05952dc5a483d7770c2608c23fef78a6e9bd8da` |
 
 Pooled action latency in milliseconds, given as p50 / p95 / p99.
@@ -112,7 +112,7 @@ browser probe observed 1,003 new Layers buttons for one change.
 For the second comparison the only installed source change was
 [the ordinary form optimization](../static/editor.js) from `407e6044` to
 `f5d80027`. Both builds used Fedora rustc 1.100.0 with the manifest's
-release profile. Both used the same Hug executable and the session harness
+release profile. Both used the same hug executable and the session harness
 from `407e6044`. The layout, editable controls and selected label still
 had to pass the same checks. The implementation indexes field metadata
 and reuses unchanged buttons for an unfiltered form with stable order.
@@ -120,7 +120,7 @@ Filtering, reordering and replacing the model still rebuild the list.
 
 | Installed wheel | SHA-256 |
 | --- | --- |
-| Hug `8fea26e4` | `521f23fea8e80aaaf664294feeaf2ba6581c635157328d044bc9e5e36ab65833` |
+| hug `8fea26e4` | `521f23fea8e80aaaf664294feeaf2ba6581c635157328d044bc9e5e36ab65833` |
 | Before `407e6044` | `ead1dabde65c590188f1563f5e9f6f42f16bed72d54dffe27a231019b70f6c67` |
 | Reuse `f5d80027` | `7268e7ca6d228c49b7c1dc43fdc516dc6ddcbab1338a05b0c4bcb4c9546ec22b` |
 

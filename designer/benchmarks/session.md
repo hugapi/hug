@@ -106,7 +106,7 @@ share development version numbers.
 
 | Artifact | Compiler | SHA-256 |
 | --- | --- | --- |
-| Hug 3.0.0a2, revision `3e292eb2` | rustc 1.100.0 | `bf97b26ed3b7075e9118d12db96b9022455026ac6e2154fc41820f38401b2fe5` |
+| hug 3.0.0a2, revision `3e292eb2` | rustc 1.100.0 | `bf97b26ed3b7075e9118d12db96b9022455026ac6e2154fc41820f38401b2fe5` |
 | hug-designer 0.1.0a1 | rustc 1.100.1 | `30c3e01b61a92e6357cb641234aaad9e761ad75851a7e99470ea17669f29661e` |
 | session.py | | `ae213a9ed7238fd431eb35fd2af2cae3e738a40c3311ab4889e7b281bfc9a37d` |
 
@@ -162,7 +162,7 @@ The independent cache for page import candidates was outside this
 ordinary-function workload.
 
 The comparison repeated the 100-file command above. Both runs used the
-same Hug wheel, harness files, generated tree hash, CPU affinity, browser,
+same hug wheel, harness files, generated tree hash, CPU affinity, browser,
 viewport, Python and filesystem. The second run's one-minute load averages
 were 4.46 and 3.98. Time across all phases was 50.23 seconds. The browser
 made 126 status calls, compared with 123 in the baseline. Each issued

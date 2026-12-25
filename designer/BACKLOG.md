@@ -2,13 +2,13 @@
 
 See [status](IMPLEMENTATION_STATUS.md) for tested scope. The editor team
 owns the local tool. Changes to runtime behavior or static semantics go
-through the [Hug integration agreement](INTEGRATION.md).
+through the [hug integration agreement](INTEGRATION.md).
 
 ## Next integration
 
 | Owner | Deliverable | Evidence to collect |
 | --- | --- | --- |
-| Hug authoring | Provider-aware editing, signature checks, reusable components and semantic styling | Denial on identity change, stale actions, unsupported bodies and component preservation |
+| hug authoring | Provider-aware editing, signature checks, reusable components and semantic styling | Denial on identity change, stale actions, unsupported bodies and component preservation |
 | Editor | Author a custom component with per-use properties and review keyboard navigation | Verified keys, independent refreshes and focus, no handler activity or inferred access |
 | Storage | Extend verified inverses across multiple modules and source edits | Concurrent writers, changed source and companion, link substitution, interrupted install and recovery |
 | Workflow | Exercise editor jumps and live synchronization with more complex changes | Trusted editor setup, failed starts, stale signatures, multi-window reconciliation |

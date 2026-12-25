@@ -34,7 +34,7 @@ that form by referring to `composer`. Its success event still refreshes
 the table. The selected columns, reset and focus behavior, route, post
 validation and storage remain as written in Python.
 
-Hug's [inert sketch](../../docs/page-preview.md) shows declared labels and
+hug's [inert sketch](../../docs/page-preview.md) shows declared labels and
 structure. It does not call the page function, submit a form, fetch data
 or prove authorization. Only start a trusted application deliberately.
 With the editor closed, run `hug dev board.py` to exercise your own copy.
@@ -68,7 +68,7 @@ account-field edit and a provider change between review and save.
 [The Rust transformer](../src/layout.rs) accepts a specific page and
 ordered operations on the current draft. Each operation addresses the
 result of the preceding one. The root is `[]` and the second child of
-the first group is `[0, 1]`. The browser supplies intentions. Only Hug's
+the first group is `[0, 1]`. The browser supplies intentions. Only hug's
 import-free description supplies source offsets.
 
 | Operation | Scope |
@@ -112,7 +112,7 @@ Run the [installed page checks](../tests/test_layout_runtime.py) in the
 "$CHECK/both/bin/python" -IB "$ROOT/designer/tests/test_layout_runtime.py" -v
 ```
 
-Four checks passed on Linux with CPython 3.12 and a separate Hug-only
+Four checks passed on Linux with CPython 3.12 and a separate hug-only
 worker at 4f264394. They compare exact bytes through preview, review,
 save and reopen. The second edit changes **Share** to **Send**. An
 import marker stays absent. A conditional page remains opaque, including

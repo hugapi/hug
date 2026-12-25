@@ -1,5 +1,5 @@
 // Site options are local to this dialog until the exact module change is saved.
-// The only HTML shown here comes from Hug's inert renderer.
+// The only HTML shown here comes from hug's inert renderer.
 import { el, button } from "./controls.js";
 
 const defaults = { navigation: [], accent: null, font: null, spacing: null };

@@ -22,13 +22,13 @@ parameter `mass` in Python.
    verify the labels, hints and order. Run `hug inspect calculate_shipping
    --presentation` or `hug ui --preview calculate_shipping` independently.
 
-GuiBuilder changes only the [sibling TOML](storage.md). The Python rename
+hug designer changes only the [sibling TOML](storage.md). The Python rename
 itself may affect callers, CLI arguments, public data or other application
 code. Check those contracts separately.
 
 ## When automatic repair is unavailable
 
-The editor remembers which properties Hug accepted for a public form
+The editor remembers which properties hug accepted for a public form
 during this session. A stale-key notice shows names and property types.
 It does not show the saved text, comments, unrelated tables or a guessed
 preview. Opening a stale form never rewrites it.
@@ -53,7 +53,7 @@ Run `cargo test --locked repair::tests` from `designer/`. Those tests
 exercise source-only renames, removal of the last override, added and
 removed fields, collisions, malformed input and reuse on another target.
 The [installed checks](../tests/test_repair_runtime.py) exercise the
-local server and compare the resulting preview with Hug. Use the
+local server and compare the resulting preview with hug. Use the
 [installed test environments](runtime.md).
 
 ```sh

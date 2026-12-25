@@ -1,8 +1,8 @@
-# GuiBuilder evidence
+# hug designer evidence
 
 25 December 2026 · Development builds on Linux x86-64, CPython 3.12.
 All [release gates](ROADMAP.md) remain open. No deferrals recorded.
-See [Hug revision ledger](INTEGRATION.md) for pairing. A successful
+See [hug revision ledger](INTEGRATION.md) for pairing. A successful
 automation run is evidence for its specific inputs and environment.
 
 | Scope | Implementation | Available evidence | Still needed |
@@ -13,7 +13,7 @@ automation run is evidence for its specific inputs and environment.
 | M3 · HOPE 313, 318 | [Board effects](docs/layout.md) shown from static metadata | Inspected success, clear and focus edges and verified the saved layout in a separate runtime. [Tool library](research/acceptance/README.md) exercises two desks, a stale slip and restart. | Verify more connections and complete the timed task |
 | M4–M5 | [Acceptance work](research/acceptance/), [page representation](research/page-representation.md) | [Site appearance](static/site.js) and [page management](src/editor/management.rs) cover explicit navigation, shared styling, protected links and source review. Dynamic helpers remain opaque. | Custom components, deeper role-sensitive review and synchronized workflows |
 | M6 | [Benchmark protocols](BENCHMARKS.md), [trial kit](research/trials/README.md) | [Browser and startup checks](BENCHMARKS.md), [one sustained session and memory samples](benchmarks/session.md) and [scripted maintenance](research/layout-edits.md) | Independent human results, multi-hour sessions, uncertainty and matched comparisons |
-| M7 | [Artifact checker](tools/check_install.py), [draft checks](../.github/workflows/guibuilder.yml) | Local packaging and failure exercises | Compatible candidate, full platform matrix, audit, real upgrades and release decision |
+| M7 | [Artifact checker](tools/check_install.py), [draft checks](../.github/workflows/hug-designer.yml) | Local packaging and failure exercises | Compatible candidate, full platform matrix, audit, real upgrades and release decision |
 
 ## Creating applications
 
@@ -25,12 +25,12 @@ automation run is evidence for its specific inputs and environment.
 
 - [New function](docs/functions.md) uses the [typed generator](src/editor/signature.rs),
   [guarded write](src/editor/stub_save.rs) and [signature editor](static/signature.js).
-  With Hug `9a4aa648` and editor wheel
+  With hug `9a4aa648` and editor wheel
   `f5953583de3a5c0a5e97b706a0b71cc31a2a64922a7c51abb4f4d57d14d95496`,
   59 Rust tests and 70 installed checks passed. A separate run passed
   21 editor and four new-function tests on each of Chromium, Firefox
   and WebKit before Literal support. An externally implemented shipping
-  function survived a refused undo and returned 12.5 for 10 in Hug alone.
+  function survived a refused undo and returned 12.5 for 10 in hug alone.
 - [Protected pages](tests/test_actor_runtime.py) cover two accounts,
   access revocation, scoped readers, repeated placements, attachment,
   refresh changes and renaming. The inspector shows the provider's file
@@ -38,27 +38,27 @@ automation run is evidence for its specific inputs and environment.
 
 ## Reproduction log
 
-- `cf09ae89` with Hug `1be1b99c`. Eleven Chromium tests passed including
+- `cf09ae89` with hug `1be1b99c`. Eleven Chromium tests passed including
   the shipping and page tasks. The app title led the page at 320 and 375
   pixels. The editor also had no horizontal overflow at 850 and 1280.
   The board's staged bytes matched the literal replacement fixture.
-- `635e67b2` with Hug `a223d906`. Eleven Chromium tests including the
+- `635e67b2` with hug `a223d906`. Eleven Chromium tests including the
   optional axe checks, eight form integration cases, four page cases and
   four library cases passed. The same eleven browser cases passed on
   Firefox 162.0.1 and WebKit 27.2. Build identifiers are in [integration](INTEGRATION.md).
   This is a developer build. Use the remapping installer when evaluating
   a distributable artifact.
 
-- [Field rename repair](docs/repair.md) with Hug `a223d906` and local
+- [Field rename repair](docs/repair.md) with hug `a223d906` and local
   editor wheel SHA-256 `24e133024cf7d65f4e7ad1e82bd063dc0c65c53163e4e4aaa929ebc2d2a35fc8`.
   Thirty Rust tests and 33 installed checks passed, including twelve in
   Chromium and four [repair integration tests](tests/test_repair_runtime.py).
   Cold sessions and externally changed companions require manual repair.
 
 - Editor wheel `0d27d0b691badb6b1bcb245be5ad4b131496786667f6c4e384ed46da9c295085`
-  built from the Hug `9a4aa648` checkout. The local suite ran 52 Rust
+  built from the hug `9a4aa648` checkout. The local suite ran 52 Rust
   tests and 65 installed tests including 21 Chromium tests. A repeat
-  with Hug wheel `86c5b15cd5013e9a70db998914db2fa907fe5d1de2e9f4d48ad7f920c365f2ab`
+  with hug wheel `86c5b15cd5013e9a70db998914db2fa907fe5d1de2e9f4d48ad7f920c365f2ab`
   passed the same 65 tests. A ninth management test subsequently passed
   in its own suite. The
   management dialog had no automated axe findings or horizontal overflow
@@ -71,21 +71,21 @@ private session links and source. See [open work](BACKLOG.md).
 
 ## Guarded authoring check
 
-At Hug `3e292eb2` the Linux pair below passed 63 Rust tests and 84
+At hug `3e292eb2` the Linux pair below passed 63 Rust tests and 84
 installed checks, including Chromium and the scoped reader scenario.
 These checks used CPython 3.12, `cargo test --locked` and
-`python -IB -m unittest discover -s tests -v` with a separate Hug-only
+`python -IB -m unittest discover -s tests -v` with a separate hug-only
 interpreter and an axe script. Static checks passed. This was a
 development build and does not establish platform or release readiness.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug | `bf97b26ed3b7075e9118d12db96b9022455026ac6e2154fc41820f38401b2fe5` |
-| GuiBuilder | `30c3e01b61a92e6357cb641234aaad9e761ad75851a7e99470ea17669f29661e` |
+| hug | `bf97b26ed3b7075e9118d12db96b9022455026ac6e2154fc41820f38401b2fe5` |
+| hug designer | `30c3e01b61a92e6357cb641234aaad9e761ad75851a7e99470ea17669f29661e` |
 
 ## Reopening and revising applications
 
-With Hug `957a232e` and the Linux pair below, 66 Rust tests passed. The
+With hug `957a232e` and the Linux pair below, 66 Rust tests passed. The
 installed run initially timed out locating a select by its label. The
 test now locates the named combobox. On the same wheels, all 98 installed
 checks then passed, including Chromium. [Selection](docs/proposals.md),
@@ -97,17 +97,17 @@ not measure human understanding or certify deployment readiness.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug | `7a4e32822d20081fec2ecdd7645c5cab2ad9f7bfc5a3104d1f06b94cc6d5ec02` |
-| GuiBuilder | `da189d615682353fb0c5d9e1338b7d189485a8e66991b57355278ce6c68546b6` |
+| hug | `7a4e32822d20081fec2ecdd7645c5cab2ad9f7bfc5a3104d1f06b94cc6d5ec02` |
+| hug designer | `da189d615682353fb0c5d9e1338b7d189485a8e66991b57355278ce6c68546b6` |
 
 ## Shared site appearance and author-owned apps
 
-At Hug `c4e77a8c`, 76 Rust tests and 119 installed tests passed on
+At hug `c4e77a8c`, 76 Rust tests and 119 installed tests passed on
 Linux x86-64 with CPython 3.12.16. Three focused browser checks ran in
 each of Chromium, Firefox and WebKit. These covered the site workflow,
 guarded edits and removal, and copying a group with its reader after
 removing the original reader. The original two-reader case exposed a
-Hug limitation, tracked separately for the next pair.
+hug limitation, tracked separately for the next pair.
 
 The [site exercise](tests/test_editor.py) rejects a light accent,
 reviews and saves blue accents with serif headings, adds explicitly
@@ -120,12 +120,12 @@ and independent human trials remain open.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug | `e243e0674725cfec66252c96596ddb634bed11d994efbf17fa56c940c889c6d5` |
-| GuiBuilder | `8c1e876009b87441630cdb9afa37679110243079f670994366d172ea8d980efc` |
+| hug | `e243e0674725cfec66252c96596ddb634bed11d994efbf17fa56c940c889c6d5` |
+| hug designer | `8c1e876009b87441630cdb9afa37679110243079f670994366d172ea8d980efc` |
 
 ## Repeated rows and linked moves
 
-Hug `e90cdcf6` and the optional editor built from the same checkout
+hug `e90cdcf6` and the optional editor built from the same checkout
 passed 80 Rust tests, strict Clippy and 135 installed tests on Linux
 x86-64 with CPython 3.12. The six additional site and movement cases
 were included on the paired rerun. Three browser exercises passed
@@ -139,12 +139,12 @@ backs off between unchanged reads.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug | `865c50992d0fa888a24411e61306c0c3ec1902445d82d1d1ddfe2888a91b783f` |
-| GuiBuilder | `8bc83f2ad4854edc0eac41baf7b59b29c70556f10cbf7516d3942f1ddb150766` |
+| hug | `865c50992d0fa888a24411e61306c0c3ec1902445d82d1d1ddfe2888a91b783f` |
+| hug designer | `8bc83f2ad4854edc0eac41baf7b59b29c70556f10cbf7516d3942f1ddb150766` |
 
 ## Repeated controls and sample states
 
-The Hug `8a729bb7` pair passed 84 Rust tests and 144 installed tests
+The hug `8a729bb7` pair passed 84 Rust tests and 144 installed tests
 on Linux x86-64 with CPython 3.12.16. Three targeted tests also passed
 in each of Chromium, Firefox and WebKit. The first development pass
 failed a fixture assertion because the test had omitted its import
@@ -161,12 +161,12 @@ They do not establish actual runtime or screen reader behavior.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug | `0729b5edc6a47d522826e0997459218c8b49ebd8319e1e3fa065cc7377078d21` |
-| GuiBuilder | `e9ed114fbdbe433f2813dbcbf3b339650b61d9e8833639c5a4561550d4f5b9fe` |
+| hug | `0729b5edc6a47d522826e0997459218c8b49ebd8319e1e3fa065cc7377078d21` |
+| hug designer | `e9ed114fbdbe433f2813dbcbf3b339650b61d9e8833639c5a4561550d4f5b9fe` |
 
 ## Shared content and menu repair
 
-Hug `d01b0a80` and the editor pair below passed 96 Rust tests, strict
+hug `d01b0a80` and the editor pair below passed 96 Rust tests, strict
 Clippy and 152 installed checks on Linux x86-64, CPython 3.12.16. The
 first installed pass exposed an ambiguous browser selector, a changed
 provider warning and two outdated assumptions about pages containing
@@ -174,7 +174,7 @@ helpers. The rerun includes the corrected tests and three additional
 [portfolio cases](docs/site.md). [Shared text](docs/sections.md) and
 menu repair also passed on Chromium, Firefox and WebKit. In Chromium
 the inspector, edit dialog and multi-page review showed no automated
-axe findings. A separate Hug-only worker with JavaScript disabled
+axe findings. A separate hug-only worker with JavaScript disabled
 served the updated hours on both routes, each with its own browser
 title and no masthead.
 
@@ -186,12 +186,12 @@ remain necessary.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug | `f3c657628dc3b017903d16494614fe9654616f30af82b334c2996006b4a4fad6` |
-| GuiBuilder | `320bf79e2d0df9e167f5a3bd99811683f1b537c7d5168f8423e88fa388490943` |
+| hug | `f3c657628dc3b017903d16494614fe9654616f30af82b334c2996006b4a4fad6` |
+| hug designer | `320bf79e2d0df9e167f5a3bd99811683f1b537c7d5168f8423e88fa388490943` |
 
 ## Function and page creation, spreadsheet input and result wrapping
 
-On Linux x86-64, CPython 3.12.16, Hug `ebbfefe2` with the editor below
+On Linux x86-64, CPython 3.12.16, hug `ebbfefe2` with the editor below
 passed 102 Rust tests, strict Clippy and 154 installed tests. The
 [print studio](research/acceptance/paired.md) adds five acceptance cases.
 The first paired browser test exposed a missing editor action after redo.
@@ -207,16 +207,16 @@ and result settings at 1440 CSS pixels and the narrow canvas at 375
 reported no violations. The spreadsheet preview used synthetic choices
 and displayed the first delimiter until the user selected another.
 The app default comes from Python. The heading used inferred title
-case even for acronyms. Both issues are with the Hug team.
+case even for acronyms. Both issues are with the hug team.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug | `165aa9c19796c5dc0573aa0113091e0a8d2e21ac946b7efa6eb82146fef524b9` |
-| GuiBuilder | `f6630cb0aaa6714b8896d43981ca54f18f7a0c43e758d414a0e73786e468d367` |
+| hug | `165aa9c19796c5dc0573aa0113091e0a8d2e21ac946b7efa6eb82146fef524b9` |
+| hug designer | `f6630cb0aaa6714b8896d43981ca54f18f7a0c43e758d414a0e73786e468d367` |
 
 ## Repair input references on multiple pages
 
-On Hug `ebbfefe2` and Linux x86-64, GuiBuilder wheel SHA-256
+On hug `ebbfefe2` and Linux x86-64, hug designer wheel SHA-256
 `39785e9b547076c3fb1793cf7301385a06bf56c6a6487126b37f9b4981ac1746`
 passed 105 Rust tests, Clippy, 164 installed tests, and separate single
 and multi-file browser cases in Chromium, Firefox and WebKit. The
@@ -240,10 +240,10 @@ submits the saved form with JavaScript disabled and checks that markup
 in the guidance stays plain text. The CSV preview now shows the declared
 tab choice without changing the menu.
 
-On Linux x86-64 with CPython 3.12.16 and Hug `7e9ca7d8`, 105 Rust tests
+On Linux x86-64 with CPython 3.12.16 and hug `7e9ca7d8`, 105 Rust tests
 and 166 installed checks passed. The initial installed run was interrupted
 by a host restart. The numbers refer to the fresh run after rebuilding
-the Hug wheel. The shared and local heading workflow and shipping title
+the hug wheel. The shared and local heading workflow and shipping title
 passed in Chromium, Firefox and WebKit. The local heading, shared selection
 and diff in Chromium had no automated axe findings.
 
@@ -254,8 +254,8 @@ checks locally after the fix. Repeat on Windows before claiming support.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug | `bfc8e90cfcabdaedfade5b50f4103127acfb9288e2a2ec190633c2d6da900462` |
-| GuiBuilder | `501ccf51fa17522d7720369c1fec01968c1ffae2df3903989fb0563942c74e7b` |
+| hug | `bfc8e90cfcabdaedfade5b50f4103127acfb9288e2a2ec190633c2d6da900462` |
+| hug designer | `501ccf51fa17522d7720369c1fec01968c1ffae2df3903989fb0563942c74e7b` |
 
 ### Reuse, saved behavior and interrupted writes
 
@@ -268,7 +268,7 @@ checks locally after the fix. Repeat on Windows before claiming support.
   `8fea26e4`. A separate Chromium drag, inspector, 320 px modal and
   review check had no automated axe findings.
 - [Table settings](docs/table.md) and [form success](docs/layout.md#reset-a-shared-kiosk-after-each-post)
-  passed their browser cases in all three engines with Hug `fbf18fb8`
+  passed their browser cases in all three engines with hug `fbf18fb8`
   and editor `d095dfb1` (wheel SHA-256 prefix). The kiosk fixture verifies
   failure, correction, refresh, cleared inputs, focus and undo. The
   [protected case](tests/test_actor_runtime.py) exercises two placements,
@@ -283,7 +283,7 @@ checks locally after the fix. Repeat on Windows before claiming support.
   checks ten edits and renamed fields. These are scripted exercises.
 - The [hosted editor jobs](https://github.com/hugapi/hug/actions/runs/51819064901)
   at `d2bc2a3c` passed Linux and Windows. The macOS job was canceled
-  before assignment. Two separate Hug jobs failed on this older pair.
+  before assignment. Two separate hug jobs failed on this older pair.
   Repeat on a common candidate before relying on platform support.
 
 The combined Linux build at `5c642763` passed 118 Rust tests and
@@ -292,5 +292,5 @@ CPython 3.12.16, Linux x86-64, Chromium for installed browser tests.
 
 | Wheel | SHA-256 |
 | --- | --- |
-| Hug `fbf18fb8` | `6fe06a48b042f36b79c3a204a20395ca1359636a08c9ca96a44a38d6b26f692d` |
-| GuiBuilder | `69163206dbdde8bdb66ac946870fcb605417391f4d20cb2e5e9ba63390d758ea` |
+| hug `fbf18fb8` | `6fe06a48b042f36b79c3a204a20395ca1359636a08c9ca96a44a38d6b26f692d` |
+| hug designer | `69163206dbdde8bdb66ac946870fcb605417391f4d20cb2e5e9ba63390d758ea` |

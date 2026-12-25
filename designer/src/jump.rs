@@ -11,7 +11,7 @@ use std::{
 };
 
 const STALE: &str = "Reopen the saved source to get its current location.";
-const CONFIG: &str = "Set GUIBUILDER_EDITOR to a trusted absolute executable outside the project and GUIBUILDER_EDITOR_KIND to vscode, sublime, jetbrains, emacs, vim or nvim. Restart GuiBuilder or copy the location.";
+const CONFIG: &str = "Set HUG_DESIGNER_EDITOR to a trusted absolute executable outside the project and HUG_DESIGNER_EDITOR_KIND to vscode, sublime, jetbrains, emacs, vim or nvim. Restart hug designer or copy the location.";
 const LAUNCH: &str =
     "Could not start the configured editor. Check its permissions or copy the location.";
 const EXIT: &str =
@@ -60,7 +60,19 @@ struct Editor {
 impl Editor {
     // Ignore PATH, EDITOR, project files and relative executable names.
     fn configured(root: &Path) -> Option<Self> {
-        let adapter = match env::var("GUIBUILDER_EDITOR_KIND").ok()?.as_str() {
+        // Never combine a legacy executable with a new adapter or vice versa.
+        let (program, kind) = match (
+            env::var_os("HUG_DESIGNER_EDITOR"),
+            env::var_os("HUG_DESIGNER_EDITOR_KIND"),
+        ) {
+            (None, None) => (
+                env::var_os("GUIBUILDER_EDITOR")?,
+                env::var_os("GUIBUILDER_EDITOR_KIND")?,
+            ),
+            (Some(program), Some(kind)) => (program, kind),
+            _ => return None,
+        };
+        let adapter = match kind.to_str()? {
             "vscode" => Adapter::Code,
             "sublime" => Adapter::Sublime,
             "jetbrains" => Adapter::JetBrains,
@@ -69,7 +81,7 @@ impl Editor {
             "nvim" => Adapter::Neovim,
             _ => return None,
         };
-        let configured = PathBuf::from(env::var_os("GUIBUILDER_EDITOR")?);
+        let configured = PathBuf::from(program);
         if !configured.is_absolute() {
             return None;
         }
@@ -127,7 +139,7 @@ impl Editor {
         }
         let mut editor = cmd.spawn().map_err(|_| LAUNCH)?;
         // Catch immediate errors from launchers as well as spawn failures.
-        // A working editor can outlive GuiBuilder. Never wait for the user
+        // A working editor can outlive hug designer. Never wait for the user
         // to close a window or relay the launcher's private output.
         let (sender, receiver) = mpsc::sync_channel(1);
         std::thread::Builder::new()

@@ -58,7 +58,7 @@ Resetting the whole result also removes its heading and hint. Check the diff
 for preserved unrelated hints, labels and other functions before saving.
 Choosing **Always wrap** records an explicit true value.
 
-Hug accepts 2 through 40 visible rows for plain text and nullable text.
+hug accepts 2 through 40 visible rows for plain text and nullable text.
 A choice, number or checkbox cannot have this setting. If a text input
 becomes numeric in Python while the form is open, review the suggested
 removal of the incompatible row count. Check the field order too.

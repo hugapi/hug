@@ -845,10 +845,10 @@ function inspector() {
         "span",
         "",
         text && draft.fields?.[k]?.rows
-          ? "Hug inferred a text input from " +
+          ? "hug inferred a text input from " +
               f.reason +
               ". Visible rows makes it multiline."
-          : "Hug chose this control from " + f.reason + ".",
+          : "hug chose this control from " + f.reason + ".",
       ),
     );
     binding.append(reason);
@@ -910,7 +910,7 @@ function inspector() {
       el(
         "p",
         "note",
-        "This sample stays in this tab. No application code runs. Hug formats actual results at runtime.",
+        "This sample stays in this tab. No application code runs. hug formats actual results at runtime.",
       ),
     );
   }
@@ -1172,7 +1172,7 @@ async function addEditorLink() {
         el(
           "p",
           "note",
-          "Set GUIBUILDER_EDITOR and GUIBUILDER_EDITOR_KIND before launch to open this location in your editor.",
+          "Set HUG_DESIGNER_EDITOR and HUG_DESIGNER_EDITOR_KIND before launch to open this location in your editor.",
         ),
       );
       return;
@@ -1235,7 +1235,7 @@ function source() {
       el(
         "p",
         "",
-        "GuiBuilder reads the layout from source. The sketch contains no live rows or submission controls.",
+        "hug designer reads the layout from source. The sketch contains no live rows or submission controls.",
       ),
       el("h3", "", "Run separately in a trusted terminal"),
       el(
@@ -1270,7 +1270,7 @@ function source() {
     el(
       "p",
       "",
-      "Hug reads public annotations and displays synthetic values. Database reads, permissions and side effects depend on your Python code.",
+      "hug reads public annotations and displays synthetic values. Database reads, permissions and side effects depend on your Python code.",
     ),
     el("h3", "", "Inspect without importing"),
     el("pre", "", "hug inspect " + localTarget + " --presentation"),
@@ -1317,7 +1317,7 @@ function describeRun(state) {
       "p",
       "note",
       state.kind === "dev"
-        ? "Hug reloads code changes. Reload your app tab to use the new version. Stop this run before saving Python changes in GuiBuilder."
+        ? "hug reloads code changes. Reload your app tab to use the new version. Stop this run before saving Python changes in hug designer."
         : "Stop and restart to pick up changes to this form.",
     ),
     link,
@@ -1369,8 +1369,8 @@ $("run").onclick = async () => {
         "p",
         "",
         dev
-          ? "Hug will serve every registered route in this module on loopback and reload local edits. Opening a page can read data."
-          : "Hug will serve a live local form. Submitting it calls your function and can change data.",
+          ? "hug will serve every registered route in this module on loopback and reload local edits. Opening a page can read data."
+          : "hug will serve a live local form. Submitting it calls your function and can change data.",
       ),
       el(
         "p",
@@ -1724,7 +1724,7 @@ function apply(next, keepHistory = false) {
   $("source").disabled = false;
   $("file").textContent = model.create ? model.settings : targets[target].file;
   $("function").textContent = model.name;
-  document.title = model.name + " · GuiBuilder";
+  document.title = model.name + " · hug designer";
   $("empty").hidden = true;
   $("framebox").hidden = false;
   $("filter").value = "";
@@ -1768,7 +1768,7 @@ async function open(id) {
     }
   }
 }
-// New pages use a structured Hug intent. The editor never constructs
+// New pages use a structured hug intent. The editor never constructs
 // Python expressions or simulates a component render.
 const catalog = () =>
   targets.map((t, id) => ({ ...t, id })).filter((t) => !t.removed);
@@ -2014,7 +2014,7 @@ function clearSelection(title, text) {
   empty(title, text);
   $("empty").append(button("Browse project", project, "primary"));
   $("discard").hidden = true;
-  document.title = "GuiBuilder";
+  document.title = "hug designer";
   conflict = false;
   notice();
   controls();
@@ -2477,7 +2477,7 @@ function project() {
         const result = await api("rescan");
         if (!modal.open || !bar.isConnected) return;
         if (result.version !== 1)
-          throw Error("Reopen GuiBuilder with a matching version of Hug.");
+          throw Error("Reopen hug designer with a matching version of hug.");
         // A second window can have refreshed first. Compare this tab's
         // last visible catalog with the new one using stable server IDs.
         let added = 0,
@@ -2830,7 +2830,7 @@ async function watch() {
     if (!conflict) {
       delay = activeDelay;
       notice(
-        "Files changed outside GuiBuilder. Your draft is preserved.",
+        "Files changed outside hug designer. Your draft is preserved.",
         true,
       );
     }
@@ -2867,7 +2867,7 @@ try {
   const receipt = await api("historyinfo").catch((e) => ({ error: e.message }));
   const data = await api("project");
   if (data.version !== 1)
-    throw Error("Reopen GuiBuilder with a matching version of Hug.");
+    throw Error("Reopen hug designer with a matching version of hug.");
   targets = data.targets;
   const visible = catalog();
   if (receipt.target != null) historyButton(receipt.target, !receipt.removing);
