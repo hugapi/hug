@@ -96,10 +96,48 @@ class DiffTests(unittest.TestCase):
             "redacted", self.cli("diff", "--strict", "b.json", "b.json", status=1)
         )
 
+    def test_direct_registrations_change_without_signature_change(self):
+        body = "def quote(x: int): pass"
+        self.save("a.json", 'import hug\n@hug.cli("quote")\n' + body)
+        self.save(
+            "b.json", "import hug\n" + body + '\nhug.post("/sensitive-string")(quote)'
+        )
+        report = self.compare("--strict", status=1)
+        self.assertEqual(
+            [c["kind"] for c in report["changes"]],
+            ["surface_removed", "surface_added", "unknown"],
+        )
+        self.assertIn("hug.cli", report["changes"][0]["message"])
+        self.assertIn("hug.post", report["changes"][1]["message"])
+        self.assertEqual(
+            report,
+            json.loads(self.cli("inspect", "quote", "--against", "a.json", "--json")),
+        )
+
+    def test_summary_and_registration_order(self):
+        body = 'def quote(x: int): "A quote."'
+        self.save(
+            "a.json",
+            "import hug\n" + body + '\nhug.ui("/")(quote)\nhug.get("/api")(quote)',
+        )
+        self.save(
+            "b.json",
+            "import hug\n"
+            + body.replace("A quote.", "Another quote.")
+            + '\nhug.get("/api")(quote)\nhug.ui("/")(quote)',
+        )
+        (change,) = self.compare("--strict")["changes"]
+        self.assertEqual(change["kind"], "summary")
+        self.assertNotIn("Another quote.", self.cli("diff", "a.json", "b.json"))
+
     def test_reject_bad_snapshots_without_echoing_values(self):
         snapshot = self.save("a.json", "def quote(x: int): pass")
         for update in [
             {"version": 200},
+            {"authored_surfaces": ["sensitive-string"]},
+            {"authored_surfaces": ["cli", "cli"]},
+            {"authored_surfaces": "cli"},
+            {"doc": []},
             {"evidence": "runtime"},
             {"target": "other.py:quote"},
             {"fields": [*snapshot["fields"], *snapshot["fields"]]},

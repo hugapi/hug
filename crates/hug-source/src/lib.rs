@@ -35,6 +35,9 @@ pub fn valid_component_key(key: &str) -> bool {
         })
 }
 
+/// Direct Hug registrations recognized in source inspection snapshots.
+pub const AUTHORED_SURFACES: [&str; 6] = ["cli", "ui", "get", "post", "stream", "page"];
+
 /// A source fact, not permission to publish or import a callable.
 #[derive(Clone, Debug, Serialize)]
 pub struct Symbol {
