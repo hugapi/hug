@@ -61,6 +61,43 @@ Check CLI help, select choices and the POST schema against the same rules.
 Local command examples and board behavior are also covered by
 [installed tests](../../tests/test_runtime.py).
 
+### Score the primary five offline
+
+Use a private copy of [scores.csv](scores.csv) outside the checkout. Keep
+the header unchanged. In the original first session use one summary row
+per study ID per card. Set `cohort=primary`, `stack=hug`, `visit=1` and
+`starting_point=empty` throughout A–C. Put A, B or C in `task`. Leave
+`check` and `ai_tokens` blank on these rows. The [scorer](score.py) ignores
+rows outside that selection, including individual checks. Keep paired,
+assisted continuation and rehearsal sessions in separate cohorts.
+
+Record `elapsed_s` from each reveal and `first_result_s` for the first
+correct unaided result on A and B. Use `pass` only after every check.
+If recording check counts for a pass, enter both and make sure they
+agree. Run from the repository root with the private CSV's actual path.
+
+```sh
+python -I research/usability/score.py /path/to/private/scores.csv
+```
+
+The helper reads locally and prints aggregate JSON without IDs or notes.
+Check `observed` against the session count. A header-only file or no
+eligible rows gives an unmeasured threshold and no outcomes. Duplicate
+card summaries, more than five IDs and invalid timings stop scoring.
+
+- `full_on_time` requires a pass within the card's own timebox. Of the
+  five planned observations, all others count as `incomplete`, including
+  `missing` summaries. See `statuses` for the recorded outcomes.
+- `first_on_time` credits a demonstrated result within 300 seconds even
+  if a later check failed or timed out. Leave the time blank if no first
+  result was seen. Use `unverified` if the observation is uncertain.
+- `same_person` counts an on-time A first result and a full on-time B
+  pass under the same ID. C stays separate. Missing A or B, assisted,
+  stopped or unverified outcomes and passes missing elapsed time or A's
+  first-result time leave the pair `unresolved`. The threshold remains
+  `unmeasured` until all five pairs are resolved. Four or five qualifying
+  pairs meet the proposed threshold for this group only.
+
 ## Board session · separate 15-minute local exercise
 
 Give D alone with another empty directory. Give everyone the same offline
