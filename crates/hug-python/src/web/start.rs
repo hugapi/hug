@@ -21,14 +21,16 @@ pub(crate) fn start(
             let listener = reserved.listen()?;
             println!("Ready for https://{authority}");
             io::stdout().flush()?;
-            axum::serve(listener, router)
-                .with_graceful_shutdown(async move {
-                    tokio::select! {
-                        _ = term.recv() => (),
-                        _ = interrupt.recv() => (),
-                    }
-                    shutdown.store(true, Ordering::Release);
-                })
-                .await
+            let stop = async move {
+                tokio::select! {
+                    _ = term.recv() => (),
+                    _ = interrupt.recv() => (),
+                }
+                shutdown.store(true, Ordering::Release);
+            };
+            super::drain::serve(stop, |closed| {
+                axum::serve(listener, router).with_graceful_shutdown(closed)
+            })
+            .await
         })
 }
