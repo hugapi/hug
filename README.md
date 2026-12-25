@@ -181,6 +181,10 @@ keeps the previous page visible with a warning. Open the exported
 reference. Choose a new output directory each time. The Python equivalent
 is `hug.docs.build(".", output="site")`.
 
+From a Hug checkout, run `python -IB tools/check_docs.py site` to verify
+the export's internal links, heading targets, navigation, assets and search
+index offline. It skips external links.
+
 `hug dev timer.py` watches that file and the local modules it imports at
 the top level. On an error it stops serving the old application until a
 successful edit. See [reload limits](docs/troubleshooting.md#the-app-stopped-responding-after-a-save).
@@ -260,19 +264,19 @@ runtime checks answer different questions. Run both when reviewing an app.
 Application imports and annotations can run arbitrary Python. A successful
 check leaves permissions and dynamic page content unverified.
 
-For the [disposable shipping checks](https://github.com/hugapi/hug/blob/codex/hug-3/docs/fixtures.md),
+For the [disposable shipping checks](docs/fixtures.md),
 run `hug test calculate_shipping --interfaces` in `examples/shipping`.
-To [see where time goes](https://github.com/hugapi/hug/blob/codex/hug-3/docs/profile.md),
+To [see where time goes](docs/profile.md),
 run `hug profile timer.py` in `examples/timer` and open the timer route.
 
-A [string-valued Enum](https://github.com/hugapi/hug/blob/codex/hug-3/docs/enums.md)
+A [string-valued Enum](docs/enums.md)
 gives the same choices to the CLI, dropdown and HTTP endpoint.
-[Adjust the shipping form](https://github.com/hugapi/hug/blob/codex/hug-3/docs/presentation.md)
+[Adjust the shipping form](docs/presentation.md)
 with a sibling `file.hug.toml` to change a caption, field order or hint.
 
-See [local date and time inputs](https://github.com/hugapi/hug/blob/codex/hug-3/docs/temporal.md)
+See [local date and time inputs](docs/temporal.md)
 for a pickup scheduler. To review changes to public record fields,
-[compare saved registrations](https://github.com/hugapi/hug/blob/codex/hug-3/docs/runtime-diff.md)
+[compare saved registrations](docs/runtime-diff.md)
 with `hug diff --strict before.json after.json`.
 
 [Group inputs with dataclasses](docs/records.md) to use the same nested
