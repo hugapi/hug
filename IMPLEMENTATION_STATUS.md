@@ -693,3 +693,21 @@ All gates are open. No deferrals have been approved.
   wheel and optional dependencies. Runtime checks identify missing
   template support without repeating application exceptions. Site
   tests execute the rendered shipping change and typed examples.
+
+### Application authoring and review (HOPEs 301, 309, 313, 317, 325)
+
+The [authoring guide](docs/application-authoring.md) links the Rust
+planner, import checks, typed stubs, page management, projections and
+signature review. The Linux installed-worker fixtures exercise generated
+shipping and board pages, archive attachment and moves, guarded creation
+and attachment, duplication, rename, removal and repeated actions. The
+actor fixture checks spoofing, account changes, denial and revocation.
+The repeated form fixture checks independent feedback and success links.
+These are automated exercises with fictional data.
+
+GuiBuilder separately reported a browser exercise with the planner at
+df46f06c. It created a board from two functions, saved and ran it, posted
+a row, retained email, cleared and focused text, then undid and redid the
+save. This does not establish first-use timing, human comprehension or
+complete editor coverage. Guarded layout edits, multi-file recovery,
+cross-platform installation and independent human trials remain open.
