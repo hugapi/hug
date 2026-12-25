@@ -10,6 +10,7 @@ import hug
 __all__ = ["approve", "recent", "submit", "totals"]
 
 MANAGER_LIMIT_CENTS = 50_000
+ACCOUNT_LIMIT_CENTS = 2**63 - 1  # Keep every possible subtotal a signed 64-bit integer.
 
 
 @dataclass(frozen=True)
@@ -63,15 +64,38 @@ def _ledger():
         yield db
 
 
+def _totals(db: sqlite3.Connection, actor: Actor) -> dict[str, int]:
+    # Python integers can sum older ledgers that overflow SQLite's SUM.
+    totals = {"pending": 0, "approved": 0}
+    rows = db.execute(
+        "SELECT amount_cents, approved_by FROM expenses WHERE team = ? AND submitted_by = ?",
+        (actor.team, actor.id),
+    )
+    for amount, approver in rows:
+        totals["pending" if approver is None else "approved"] += amount
+    if sum(totals.values()) > ACCOUNT_LIMIT_CENTS:
+        raise ValueError(
+            f"Existing expenses exceed the account limit of {ACCOUNT_LIMIT_CENTS} cents. "
+            "Use recent to review the ledger."
+        )
+    return totals
+
+
 @hug.cli()
 def submit(purpose: str, amount_cents: int) -> int:
     """Record a pending USD expense and return its ID."""
     actor = _actor()
     if not purpose.strip():
         raise ValueError("Describe the expense.")
-    if type(amount_cents) is not int or not 0 <= amount_cents < 2**63:
+    if type(amount_cents) is not int or amount_cents < 0:
         raise ValueError("Enter a nonnegative amount in whole USD cents.")
     with _ledger() as db:
+        # Concurrent submissions must check the balance under the same write lock.
+        db.execute("BEGIN IMMEDIATE")
+        if sum(_totals(db, actor).values()) + amount_cents > ACCOUNT_LIMIT_CENTS:
+            raise ValueError(
+                f"This expense would exceed the account limit of {ACCOUNT_LIMIT_CENTS} cents."
+            )
         row = db.execute(
             "INSERT INTO expenses (team, submitted_by, purpose, amount_cents) VALUES (?, ?, ?, ?)",
             (actor.team, actor.id, purpose.strip(), amount_cents),
@@ -113,15 +137,7 @@ def totals() -> dict[str, int]:
     """Total your own pending and approved expenses in USD cents."""
     actor = _actor()
     with _ledger() as db:
-        row = db.execute(
-            """
-            SELECT COALESCE(SUM(amount_cents) FILTER (WHERE approved_by IS NULL), 0) AS pending,
-                   COALESCE(SUM(amount_cents) FILTER (WHERE approved_by IS NOT NULL), 0) AS approved
-            FROM expenses WHERE team = ? AND submitted_by = ?
-            """,
-            (actor.team, actor.id),
-        ).fetchone()
-        return dict(row)
+        return _totals(db, actor)
 
 
 @hug.cli()

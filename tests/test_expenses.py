@@ -3,17 +3,20 @@
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import sysconfig
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from threading import Barrier
 
 HUG = Path(sysconfig.get_path("scripts")) / ("hug.exe" if os.name == "nt" else "hug")
 APP = Path(__file__).resolve().parents[1] / "examples/expenses/expenses.py"
+LIMIT = 2**63 - 1
 
 
 class Expenses(unittest.TestCase):
@@ -119,6 +122,65 @@ class Expenses(unittest.TestCase):
         self.command("alex", "submit", "   ", 100, status=1)
         self.command("alex", "submit", "Courtesy ticket", 0)
         self.assertEqual([row["amount_cents"] for row in self.rows("alex")], [0])
+
+    def test_combined_limit_is_inclusive_and_per_account(self):
+        first = self.command("alex", "submit", "First", LIMIT - 1)
+        self.command("lee", "approve", first)
+        last = self.command("alex", "submit", "Last", 1)
+        self.assertEqual(
+            json.loads(self.command("alex", "totals")),
+            {"pending": 1, "approved": LIMIT - 1},
+        )
+        error = self.command("alex", "submit", "One too many", 1, status=1)
+        self.assertIn(f"would exceed the account limit of {LIMIT} cents", error)
+        self.command("lee", "approve", last)
+        self.command("alex", "submit", "Free", 0)
+        self.assertEqual(
+            json.loads(self.command("alex", "totals")),
+            {"pending": 0, "approved": LIMIT},
+        )
+        self.assertEqual(len(self.rows("alex")), 3)
+        self.command("jo", "submit", "Separate account", LIMIT)
+        self.assertEqual(json.loads(self.command("jo", "totals"))["pending"], LIMIT)
+
+    def test_legacy_over_limit_ledger_is_readable_and_preserved(self):
+        self.command("alex", "submit", "Original", LIMIT)
+        self.command("jo", "submit", "Original", LIMIT)
+        path = self.root / "expenses.sqlite3"
+        # Old versions could overflow one subtotal or only the combined amount.
+        with closing(sqlite3.connect(path)) as db, db:
+            db.executemany(
+                "INSERT INTO expenses (team, submitted_by, purpose, amount_cents, approved_by) "
+                "VALUES ('studio', ?, 'Legacy', 1, ?)",
+                [("alex", None), ("jo", "lee")],
+            )
+        before = path.read_bytes()
+        for actor in ("alex", "jo"):
+            for args in [("totals",), ("submit", "Free", 0)]:
+                error = self.command(actor, *args, status=1)
+                self.assertIn("Existing expenses exceed the account limit", error)
+                self.assertIn("Use recent", error)
+                self.assertNotIn("OperationalError", error)
+            self.assertEqual(
+                [row["amount_cents"] for row in self.rows(actor)], [1, LIMIT]
+            )
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_concurrent_submitters_cannot_spend_the_last_cent_twice(self):
+        self.command("alex", "submit", "First", LIMIT - 1)
+        start = Barrier(2)
+
+        def submit(purpose):
+            start.wait(timeout=5)
+            return self.invoke("alex", "run", "expenses.py", "submit", purpose, "1")
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(submit, ("Train", "Bus")))
+        codes = [result.returncode for result in results]
+        self.assertCountEqual(codes, [0, 1], results)
+        self.assertIn("would exceed the account limit", results[codes.index(1)].stderr)
+        self.assertEqual(json.loads(self.command("alex", "totals"))["pending"], LIMIT)
+        self.assertEqual(len(self.rows("alex")), 2)
 
     def test_concurrent_approvers_commit_once(self):
         expense = self.command("alex", "submit", "Travel", 2000)
