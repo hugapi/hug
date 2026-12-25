@@ -6,7 +6,7 @@ use crate::{
 use hug_source::{section_catalog, ActorPageLayout, LayoutNode};
 use ruff_python_ast::{Stmt, StmtFunctionDef};
 use ruff_text_size::Ranged;
-use std::{borrow::Cow, path::Path};
+use std::{borrow::Cow, collections::BTreeSet, path::Path};
 
 pub(crate) mod references;
 pub use references::PageReference;
@@ -58,27 +58,60 @@ fn literal(node: &LayoutNode) -> bool {
     node.kind != "opaque" && node.children.iter().all(literal)
 }
 
+// The page provider controls entry. A particular reader or action might
+// still be shared. Report each distinct handler in the copied subtree once.
+pub(super) fn copied_controls(page: &ActorPageLayout, node: &[usize]) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    let mut review = Vec::new();
+    for control in &page.controls {
+        if !control.node.starts_with(node)
+            || !seen.insert((&control.kind, &control.path, &control.target))
+        {
+            continue;
+        }
+        let handler = format!("{} / {}", control.path, control.target);
+        let role = if control.kind == "form" {
+            "action"
+        } else {
+            "reader"
+        };
+        review.push(if control.receives_actor {
+            format!("The copied {role} {handler} receives _actor. Verify it enforces the intended permissions.")
+        } else if role == "action" {
+            format!("Shared action {handler} receives no account. Verify every admitted user may perform it.")
+        } else {
+            format!("Shared reader {handler} receives no account. Verify every admitted user may see its rows.")
+        });
+    }
+    review
+}
+
 // Keep the actual decorator and signature in the inspected source. An
 // expression in a decorator runs each time Python creates a declaration.
 fn check_body(
     files: &Workspace,
     path: &str,
-    selected: &Selected<'_>,
+    selected: &mut Selected<'_>,
     f: &StmtFunctionDef,
 ) -> Result<(), String> {
-    if !f.is_async
-        && f.returns.is_none()
-        && (literal(&selected.root)
-            || selected.guarded.is_some()
-            || ActorPageLayout::existing(
-                Path::new(path),
-                selected.source,
-                files,
-                &selected.route.name,
-            )?
-            .is_some())
-    {
-        return Ok(());
+    if !f.is_async && f.returns.is_none() {
+        match selected.route.provider_declared {
+            Some(false) if literal(&selected.root) => return Ok(()),
+            Some(true) => {
+                if selected.guarded.is_none() {
+                    selected.guarded = ActorPageLayout::existing(
+                        Path::new(path),
+                        selected.source,
+                        files,
+                        &selected.route.name,
+                    )?;
+                }
+                if selected.guarded.is_some() {
+                    return Ok(());
+                }
+            }
+            _ => {}
+        }
     }
     Err("Review the page body and provider in Python. Use a literal layout, a named provider and resolved actions.".into())
 }
@@ -132,7 +165,7 @@ fn require_unreferenced(
 }
 
 fn propose(files: &Workspace, path: &str, page: &str, edit: Edit<'_>) -> Result<Proposal, String> {
-    let selected = select(files, path, page)?;
+    let mut selected = select(files, path, page)?;
     let source = selected.source;
     let parsed = ruff_python_parser::parse_module(source).map_err(|_| "Check Python syntax.")?;
     let f = parsed
@@ -144,7 +177,7 @@ fn propose(files: &Workspace, path: &str, page: &str, edit: Edit<'_>) -> Result<
             _ => None,
         })
         .ok_or("Select a page declaration.")?;
-    check_body(files, path, &selected, f)?;
+    check_body(files, path, &mut selected, f)?;
     let start = f.decorator_list[0].start().to_usize();
     let end = f.end().to_usize();
     let old = &selected.route.path;
@@ -203,11 +236,12 @@ fn propose(files: &Workspace, path: &str, page: &str, edit: Edit<'_>) -> Result<
         claims.insert(selected.index, selected.route.clone());
         claims.insert(selected.index + 1, new);
         review.push(format!("Copy {page} at {old} to {name} at {route}. Both pages call the same handlers and share their effects."));
-        review.push(if selected.route.provider_declared == Some(true) {
-            "The copy retains the same actor provider. Review its permissions and the new proxy rules.".into()
+        if let Some(guard) = &selected.guarded {
+            review.push(format!("The copy retains the same actor provider {} / {}. Review its permissions and the new proxy rules.", guard.actor.path, guard.actor.name));
+            review.extend(copied_controls(guard, &[]));
         } else {
-            "The copy has no access provider. Review who can reach its controls at the new address.".into()
-        });
+            review.push("The copy has no access provider. Review who can reach its controls at the new address.".into());
+        }
         let mut masked = source.to_owned();
         masked.replace_range(selected.span.start..selected.span.end, "");
         links(files, path, &masked, old, &mut review);

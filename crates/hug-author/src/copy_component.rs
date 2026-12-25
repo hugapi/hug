@@ -133,6 +133,10 @@ fn copy(
     let selected = select(files, path, page)?;
     let source = selected.source;
     check_lines(source)?;
+    let access = selected
+        .guarded
+        .as_ref()
+        .map(|layout| crate::manage::copied_controls(layout, node));
     let root = match actor {
         Some(provider) => guarded(selected.guarded, provider)?.root,
         None => selected.root,
@@ -188,9 +192,10 @@ fn copy(
     )];
     if let Some(provider) = actor {
         review.push(format!(
-            "Keep {} as the actor provider for this page.",
-            provider.name
+            "Keep {} as the actor provider for this page ({}).",
+            provider.name, provider.path
         ));
+        review.extend(access.unwrap_or_default());
     }
     let contents = walk(original);
     if contents.iter().any(|n| n.kind == "table") {
