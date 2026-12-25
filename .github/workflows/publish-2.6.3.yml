@@ -1,0 +1,24 @@
+name: Publish verified hug 2.6.3 artifacts
+on: workflow_dispatch
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'hugapi/hug' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    environment: pypi-2.6.3
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download and verify the two tested release files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir dist
+          cd dist
+          gh release download 2.6.3 --repo hugapi/hug --pattern hug-2.6.3-py2.py3-none-any.whl --pattern hug-2.6.3.tar.gz
+          sha256sum --check --strict <<'HASHES'
+          3ac3ebf62074e1884de304ec1b904ffa7c566adde8b505f5374ce252488c0718  hug-2.6.3-py2.py3-none-any.whl
+          d148b36c19df826ed9217c62454286b5424e74a666199042091247488b97e681  hug-2.6.3.tar.gz
+          HASHES
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
