@@ -3,7 +3,7 @@ include tools/check_wheel.py tools/check_docs.py tools/check_proxy.py tools/chec
 include benchmarks/board.py benchmarks/compare.py benchmarks/http.py benchmarks/profile.py
 include benchmarks/editor.py benchmarks/editor_siblings.py
 include benchmarks/retention.py benchmarks/overload.py benchmarks/reload.py benchmarks/cpu.py
-include benchmarks/board_html.py benchmarks/board_overlap.py benchmarks/html_project.py benchmarks/html_oracle.py benchmarks/summarize_html.py
+include benchmarks/board_html.py benchmarks/board_overlap.py benchmarks/storage_commit.py benchmarks/storage_admission.py benchmarks/html_project.py benchmarks/html_oracle.py benchmarks/summarize_html.py
 include benchmarks/html_replay.py benchmarks/html_writes.py benchmarks/html_browser.py
 include benchmarks/html_control.py benchmarks/html_control.html benchmarks/html-requirements.txt
 graft crates
