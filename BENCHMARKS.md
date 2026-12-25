@@ -307,7 +307,19 @@ The [editor exercise](benchmarks/editor.md) measures stale, syntactically
 broken and repaired unsaved buffers. It verifies hover, completion and
 navigation on the same inputs. These timings exclude editor UI work.
 
-The [protected HTML board](benchmarks/board_html.md) exercises complete
-page reads, independent table updates and POST followed by confirmation.
-It verifies keyboard use, revocation and commit counts before comparison.
-Keep the three workloads separate when interpreting the reports.
+## Protected HTML board
+
+[Procedure and all five pairs](benchmarks/board_html.md#full-page-results) · [Raw full-page samples, gzip](benchmarks/results/linux-html-full-530264b7.json.gz)
+
+| Full page at 50 GETs/s | p50 | p95 | p99 | Mean body bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Hug 3.0.0a2 | 2.340 ms | 2.899 ms | 3.070 ms | 22,481 |
+| FastAPI + Uvicorn + Jinja2 | 2.282 ms | 3.339 ms | 3.642 ms | 22,369 |
+
+These are medians of five run percentiles from scheduled send to the last
+body byte on a shared Linux workstation. Each server completed 15,000
+verified reads without drops. Hug had lower p95 in all five pairs, lower
+p99 in four and lower p50 only in the first two pairs.
+This measures one fixed load with a local development
+worker. Browser rendering, capacity, independent table updates and writes
+are outside this result.
