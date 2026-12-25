@@ -78,7 +78,8 @@ separate build for older Linux hosts.
 From the root of a clean checkout on x86-64 Linux, run either command
 with a new destination directory. Omit the argument to discard artifacts
 after testing, as the [workflow](../.github/workflows/portable.yml) does.
-It runs manually or when the workflow or packaging scripts change on
+It runs manually or when the workflow, packaging scripts, Cargo.lock
+or pyproject.toml change on
 `codex/hug-3`. Nothing is published.
 
 ```sh
@@ -117,3 +118,7 @@ local development snapshot separate from the historical build above.
 | --- | ---: | --- |
 | `hug-3.0.0a1.tar.gz` | 289,134 | `5d59048faf08a4a96cf4247c3bda79563ef6b8fbd8aaec2159ad96b9d1b37e4f` |
 | `hug-3.0.0a1-cp311-abi3-manylinux_2_28_x86_64.whl` | 4,704,469 | `3d6574367898a70ec1d859b4abaaf746cabfce3fbb30688a7353ce78fc08b7ed` |
+
+The historical artifacts above predate the PyO3 update in the
+[dependency review](dependencies.md). Keep them as test evidence only.
+Use a fresh build for verification and distribution.

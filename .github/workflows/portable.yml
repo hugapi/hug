@@ -7,6 +7,8 @@ on:
     paths:
       - .github/workflows/portable.yml
       - packaging/*.sh
+      - Cargo.lock
+      - pyproject.toml
 
 permissions:
   contents: read
