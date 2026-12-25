@@ -10,6 +10,8 @@ from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
+from test_packaging_tags import elf, pe
+
 CHECK = runpy.run_path(
     str(Path(__file__).resolve().parents[1] / "tools/check_wheel.py")
 )
@@ -23,17 +25,19 @@ class WheelHygiene(unittest.TestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         self.root = Path(work.name)
-        self.wheel = self.root / "hug-3.0.0a1-cp311-abi3-test.whl"
+        platform = "win_amd64" if os.name == "nt" else "linux_x86_64"
+        header = pe(0x8664) if os.name == "nt" else elf(62)
+        self.wheel = self.root / f"hug-3.0.0a1-cp311-abi3-{platform}.whl"
         (self.root / "pyproject.toml").write_text('[project]\nversion = "3.0.0a1"')
         (self.root / "LICENSE").write_bytes(b"License")
         (self.root / "python/hug").mkdir(parents=True)
         (self.root / "python/hug/__init__.py").write_bytes(b"pass\r\n")
         self.payload = {
             "hug/__init__.py": b"pass\n",
-            NATIVE: b"extension",
-            BINARY: b"command",
+            NATIVE: header + b"extension",
+            BINARY: header + b"command",
             f"{INFO}/licenses/LICENSE": b"License",
-            f"{INFO}/WHEEL": b"Wheel-Version: 1.0\n",
+            f"{INFO}/WHEEL": f"Wheel-Version: 1.0\nTag: cp311-abi3-{platform}\n".encode(),
             f"{INFO}/METADATA": b"Name: hug\nVersion: 3.0.0a1\n",
         }
 
@@ -68,7 +72,9 @@ class WheelHygiene(unittest.TestCase):
         def lipo(command, *, text):
             self.assertEqual(command[:2], ["/usr/bin/lipo", "-archs"])
             self.assertTrue(text)
-            return {b"extension": native, b"command": binary}[command[2].read_bytes()]
+            return {self.payload[NATIVE]: native, self.payload[BINARY]: binary}[
+                command[2].read_bytes()
+            ]
 
         with patch("subprocess.check_output", side_effect=lipo):
             return self.archive()

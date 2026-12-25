@@ -1,0 +1,66 @@
+# Open a form in GuiBuilder
+
+`hug design` launches a separately installed GuiBuilder that supports Hug 3.
+Hug includes the launcher. The editor and its visual tools are optional.
+You can always [edit and preview a form by hand](presentation.md).
+
+From `examples/shipping`, choose a public function or ask the editor to open
+the current project.
+
+```sh
+hug design calculate_shipping
+hug design file.py:calculate_shipping --no-open
+hug design .
+```
+
+Omitting the target also opens the current project. Add `--no-open` to ask
+the editor to skip launching a browser. For a function, Hug reads source
+without importing the app. If several files define the name, select one of
+the printed `file.py:function` targets. The same export rules as `hug list`
+apply, including private names and `__all__`.
+
+## If GuiBuilder is missing
+
+Choose a trusted environment with the Hug 3 editor installed. Hug checks
+`HUG_PYTHON` first, then an active virtual environment, then Python beside
+the Hug executable. The editor must provide a runnable `hug_designer`
+module in that environment. A file in your project or a `PYTHONPATH` entry
+does not install the module. Hug installs nothing automatically.
+
+You can continue without the editor. Read the inferred settings and see
+an inert form filled with example values.
+
+```sh
+hug inspect calculate_shipping --presentation
+hug ui --preview calculate_shipping
+```
+
+## Launcher contract for editor developers
+
+Hug starts the selected interpreter in isolated mode. It hands off the
+absolute path to this Hug executable so the editor can use the same
+inspection and preview commands. The current working directory stays
+unchanged. The following shows the two argument lists using example paths.
+
+```text
+python -I -m hug_designer --source /project/file.py --function calculate_shipping --hug /env/bin/hug
+python -I -m hug_designer --project /project --hug /env/bin/hug
+```
+
+When requested, `--no-open` is the last argument. Hug passes each argument
+directly, including paths with spaces, and returns the editor's exit code.
+The launcher never writes project files. The editor runs with your local
+permissions. Review its changes before saving.
+
+## Preview a draft in Rust
+
+Enable the `preview` feature of `hug-render` in the editor build. Resolve
+a public `hug_source::Symbol` from the same revision. Pass the full UTF-8
+companion text to `hug_render::preview::candidate(&symbol, text)`.
+The result validates the selected target. Unrelated targets retain
+their settings. Use empty text for the inferred presentation. Pass the
+result to `hug_render::preview::render(&symbol, &presentation)` to obtain
+synthetic HTML. Neither call loads the project or writes files. Serve
+the output in an inert preview with form submission and scripts disabled.
+Validate again after any source change. Keep the editable draft separate
+from the last saved file until the developer reviews and saves it.

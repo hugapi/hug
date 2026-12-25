@@ -76,11 +76,15 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         }
         ("inspect", Some("--runtime")) => {}
         ("inspect", Some(_)) => add("--json --presentation --against"),
+        ("profile", Some(_)) => add("--export"),
         ("start", Some(_)) => add("--origin --socket"),
         ("test", Some(_)) => add("--interfaces"),
         ("docs", Some(".")) => add("--build --explain --no-open"),
         ("ui", None | Some("--no-open" | "--preview"))
-        | ("inspect" | "run" | "docs" | "serve" | "test", None) => {
+        | ("inspect" | "run" | "docs" | "serve" | "test" | "design", None) => {
+            if command == "design" {
+                add("--no-open .");
+            }
             if command == "ui" {
                 add("--no-open --preview");
             }

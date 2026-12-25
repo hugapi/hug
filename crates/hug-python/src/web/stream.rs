@@ -186,7 +186,7 @@ pub(super) async fn serve(
                 });
                 result
                     .map(|_| ())
-                    .map_err(|e| application_error(py, e, site.origin.secure))
+                    .map_err(|e| application_error(py, e, site.quiet_errors()))
             })
         })
     });

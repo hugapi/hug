@@ -27,10 +27,16 @@ Experimental Unix worker for registered applications. No TCP listener or reload.
 Choose a new socket inside a private directory. A separate trusted reverse
 proxy must terminate HTTPS, preserve Host and enforce the intended access policy."
         }
+        "design" => {
+            "Usage: hug design [TARGET | .] [--no-open]
+Open optional GuiBuilder for a public function or the current project.
+The editor runs in the selected Python environment without importing the app."
+        }
         "profile" => {
-            "Usage: hug profile FILE.py
+            "Usage: hug profile FILE.py [--export NEW.jsonl]
 Serve a trusted application on loopback with local startup and request
-timings on stderr. No reload. Stop with Ctrl+C for remaining samples."
+timings on stderr. --export saves aggregate route snapshots to a new local file.
+No reload. Stop with Ctrl+C for remaining samples."
         }
         "test" => {
             "Usage: hug test TARGET [--interfaces]

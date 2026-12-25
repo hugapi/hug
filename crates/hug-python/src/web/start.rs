@@ -17,7 +17,7 @@ pub(crate) fn start(
             let mut interrupt = signal(SignalKind::interrupt())?;
             let shutdown = cancel::Flag::default();
             let origin = Origin::https(authority.clone());
-            let router = build_router(routes, false, assets, origin, 0, false, shutdown.clone())?;
+            let router = build_router(routes, false, assets, origin, 0, None, shutdown.clone())?;
             let listener = reserved.listen()?;
             println!("Ready for https://{authority}");
             io::stdout().flush()?;

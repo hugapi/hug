@@ -1,0 +1,10 @@
+[spreadsheet_to_csv]
+order = ["trim", "text"]
+button = "Convert to CSV"
+
+[spreadsheet_to_csv.fields.text]
+label = "Spreadsheet cells"
+hint = "Paste cells with tabs between columns."
+
+[spreadsheet_to_csv.fields.trim]
+label = "Trim surrounding spaces"

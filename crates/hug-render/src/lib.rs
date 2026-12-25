@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 
 pub mod components;
+#[cfg(feature = "preview")]
+pub mod preview;
 mod settings;
 pub use settings::load_presentation;
 

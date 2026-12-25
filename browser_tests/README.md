@@ -45,6 +45,30 @@ load this file into the disposable browser and verify its version. Without
 it the focus, landmark and keyboard regressions still run. Check any
 incomplete findings manually, including content outside the viewport.
 
+## Synthetic preview checks
+
+Run the keyboard and privacy checks independently with the same installed
+wheel and engine settings.
+
+```sh
+python -I -m unittest discover -s browser_tests -p test_inert_preview.py -v
+```
+
+At 320 CSS pixels, Tab through the configured order, edit the example
+email, multiline text and list item, press Enter, select a delivery method
+by initial and toggle the checkbox. Run this with scripts enabled and
+disabled. The test records page requests, blocks destinations outside the
+preview URL and expects one GET. It also checks for empty cookies and
+local storage, unchanged project files and absence of markers for imports,
+default evaluation and writes. A separate check breaks a setting by naming
+a private field, verifies the old content disappears and activates the
+recovery link from the keyboard after repairing the file.
+
+Both tests passed separately on the three engines below using the Hug CLI
+from wheel `c2abceeeed148820691c6a2e5f74076f9eafc65aa49ac7155cd3953b749ac2f4`.
+These checks use clean browser contexts. They do not cover extensions,
+saved autofill profiles or browser history on a user's machine.
+
 ## Local compatibility run
 
 Linux x86-64, CPython 3.12.16, Playwright 1.66.1, Jinja2 and offline

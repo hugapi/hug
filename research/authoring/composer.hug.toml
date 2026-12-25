@@ -1,0 +1,10 @@
+[create_post]
+order = ["text", "email"]
+button = "Publish message"
+
+[create_post.fields.text]
+label = "Message for the board"
+
+[create_post.fields.email]
+label = "Contact email"
+hint = "Only the message and time appear on the board."

@@ -17,7 +17,7 @@ serde.workspace = true
 toml = { version="1", default-features=false, features=["parse","serde","std"] }
 tempfile = "3"
 hug-source = { path = "../hug-source" }
-hug-render = { path = "../hug-render" }
+hug-render = { path = "../hug-render", features = ["preview"] }
 hug-core = { path = "../hug-core" }
 serde_json.workspace = true
 [[bin]]

@@ -75,7 +75,7 @@ raw defaults, choice values and private provider names.
 
 Strict review covers new registrations, changed handler names, new public
 inputs or outputs, relaxed requiredness, input or result type changes,
-expanded choices, fewer providers and unresolved comparisons. An optional
+expanded choices, changes in provider count and unresolved comparisons. An optional
 input with a hidden default requires review even when both snapshots hide
 it. Re-exporting identical opaque evidence cannot establish equivalence.
 A changed known default, reordered arguments, removals or narrower choices
@@ -85,6 +85,32 @@ Provider counts cannot establish who has access. A provider might acquire
 a database connection, check a permission or do both. Review authorization
 and side effects in application code and test actual responses. Hug never
 updates a baseline automatically.
+
+## Review an approval change
+
+The expense review fixture in `research/review/baseline.py.txt` has a
+manager limit of $500 and forbids self-approval. The regression tests in `tests/test_review_diff.py`
+compare saved registrations offline and separately send requests to each
+revision. These are three useful checks for a reviewer.
+
+* **Check replaced providers.** A finance-only provider on `POST /approve`
+  is replaced by an account lookup and a ledger provider. A manager can now
+  approve a $500 expense that previously returned 403. The report says
+  `provider count changed from 1 to 2` and strict mode exits 1. Read the
+  provider and handler code to determine which checks still run.
+* **Test the write directly.** If the handler drops the self-approval check
+  while the action list keeps it, the submitter still sees no Approve action.
+  A direct POST now succeeds. The registrations are identical and strict
+  mode exits 0. Changing a limit inside the handler or replacing a provider
+  one-for-one can also leave no trace in the report.
+* **Check the response.** Making `_internal_note` public as `internal_note`
+  adds a field on `GET /expense`. Removing the return annotation in the
+  same edit leaves the field visible in the response. Hug can only report
+  that the after snapshot has unknown output. The message identifies which
+  snapshot lacks evidence, including when both do. Check the response as
+  each relevant actor before updating the baseline.
+
+## Other snapshot details
 
 For a single source function, save both snapshots with
 `hug inspect FUNCTION --json` instead. Source inference and runtime

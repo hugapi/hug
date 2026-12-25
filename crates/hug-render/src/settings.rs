@@ -47,11 +47,15 @@ fn read(path: &Path, file: &str) -> Result<Table, String> {
         .take(LIMIT + 1)
         .read_to_end(&mut raw)
         .map_err(unreadable)?;
+    parse_bytes(&raw, file)
+}
+
+fn parse_bytes(raw: &[u8], file: &str) -> Result<Table, String> {
     if raw.len() as u64 > LIMIT {
         return Err(format!("{file}: limit presentation settings to 64 KiB."));
     }
     let malformed = || format!("{file}: check UTF-8, TOML syntax and duplicate keys.");
-    let text = std::str::from_utf8(&raw).map_err(|_| malformed())?;
+    let text = std::str::from_utf8(raw).map_err(|_| malformed())?;
     toml::from_str(text).map_err(|_| malformed())
 }
 
@@ -141,7 +145,16 @@ pub fn load_presentation(source: &Path, name: &str, fields: &[String]) -> Result
         .to_string_lossy()
         .escape_debug()
         .to_string();
-    let data = read(&path, &file)?;
+    selected(read(&path, &file)?, &file, name, fields)
+}
+
+#[cfg(feature = "preview")]
+pub(super) fn candidate(raw: &str, name: &str, fields: &[String]) -> Result<Value, String> {
+    let file = "Draft";
+    selected(parse_bytes(raw.as_bytes(), file)?, file, name, fields)
+}
+
+fn selected(data: Table, file: &str, name: &str, fields: &[String]) -> Result<Value, String> {
     if data
         .iter()
         .any(|(target, value)| !public(target) || !value.is_table())

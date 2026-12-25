@@ -76,3 +76,31 @@ extension and installed package files excluding bytecode caches. The
 package manifest digest covers the sorted JSON mapping of paths to hashes.
 The driver checks these fingerprints again after measurement. Wheel
 identity comes from installation metadata when available.
+
+## Local JSONL export
+
+Run the three modes with separate Linux CPU sets. Choose available
+cores for this host. The recorded runs used the following command.
+
+```sh
+taskset -c 4 python -I benchmarks/profile.py --worker-cpus 6,7 --export --pairs 24
+```
+
+Each block uses a fresh server for development, local profiling and
+profiling with export. Rotate through all six orders four times. Each
+run checks 1,024 warmups and 5,000 timed quotes. Validate exported
+snapshot counts against the local reports after graceful shutdown.
+All 433,728 requests passed on the Linux protocol 12 development wheel.
+See [raw results](results/linux-profile-export.json.gz) for hashes,
+environment, load, order, stderr reports and individual timings.
+
+| Median within-block difference | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: |
+| Local minus dev | +2.675 µs | +4.121 µs | −11.575 µs |
+| Export minus local | +1.095 µs | −0.960 µs | −21.855 µs |
+
+The host was shared with ongoing development. Export p50 was higher
+in 13 of 24 blocks. The negative tails give no basis for a speedup
+claim. Export sorts and writes snapshots at powers of two, so most
+requests incur no export work. The test does not measure a slow disk
+or isolate reporting requests. Repeat with release artifacts.

@@ -32,10 +32,6 @@ jobs:
       - run: cargo +1.100.0 clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo +1.100.0 test --workspace --locked
       - run: cargo +1.100.0 test --lib -p hug-python --locked
-      - name: Test profile recorder outside the Python extension
-        run: |
-          rustc +1.100.0 --edition=2021 --test crates/hug-python/src/web/profile.rs -o "$RUNNER_TEMP/profile-tests"
-          "$RUNNER_TEMP/profile-tests"
       - name: Exercise experimental editor protocol
         env:
           HUG_BIN: ${{ github.workspace }}/target/debug/hug

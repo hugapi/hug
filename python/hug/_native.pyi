@@ -33,9 +33,10 @@ def execute(
     settings: str | None,
     visible_defaults: list[str],
 ) -> int: ...
+def profiler(path: Path | None) -> object: ...
 def dev(
     routes: list[tuple[str, str, _Handler, int | None, str | None, str | None]],
     assets: list[tuple[str, str]],
-    profile: bool,
+    profile: object | None,
     proxy: object | None,
 ) -> None: ...

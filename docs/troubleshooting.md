@@ -51,6 +51,26 @@ This imports the module. A `@hug.cli()` registration is selected with
 `hug dev timer.py` and open the declared path. The printed server origin
 can return 404 when the app declares no home page.
 
+## My home page works but the form link gives 404
+
+Run `hug check app.py` before starting the site. If you see
+`HUG-BINDING-001`, a call like `hug.ui("/calculator")` produced a decorator
+and discarded it. The app still has no form at that path. Apply the
+decorator to your imported function with a second pair of parentheses.
+
+```python
+import hug
+from file import calculate_shipping
+
+hug.ui("/calculator")(calculate_shipping)
+```
+
+If the function lives in this file, you can instead put
+`@hug.ui("/calculator")` directly above its definition. Keep your link's
+`href` equal to `/calculator`. For trusted code, `hug inspect --runtime app.py`
+shows which routes were actually registered. A runtime check alone can't
+see a decorator you discarded.
+
 ## A value was rejected
 
 Run `hug run calculate_shipping --help` to see the live parameter names.

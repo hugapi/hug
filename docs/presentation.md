@@ -32,8 +32,14 @@ illustrative. Hug reads the source and TOML without importing the module
 or evaluating Python defaults. If a control needs runtime information,
 preview reports the unresolved field.
 
-Refresh to see saved changes to the selected file or its settings. If
-an edit breaks the preview, fix the reported issue and refresh again.
+Refresh to see saved changes to the selected file or its settings.
+For example, renaming `weight` to `mass` leaves the saved label pointing
+at the old field. The preview shows recovery instructions and the terminal
+identifies `file.hug.toml [calculate_shipping.fields.weight]`. Review the
+change, update both the field table and the `order` list, then follow
+**refresh the preview**. To discard all overrides for this function, remove
+its table and subtables instead. Hug leaves the files untouched.
+
 Stop with Ctrl+C. Add `--no-open` to print the URL only.
 
 ## Try a real quote
@@ -60,7 +66,11 @@ unchecked still returns 12.5. Labelling the unit never converts a number.
 
 This experiment applies only to temporary forms. Authored pages and routes,
 Python calls, command options and the HTTP schema keep their own definitions.
-A visual editor is still under consideration.
+For working examples, see `research/authoring` in the checkout. The
+fixtures cover delivery options, spreadsheet text and the board's
+standalone composer. They change labels, hints and order. The spreadsheet
+editor height stays in its Python annotation. A visual editor is still
+under development as an optional GuiBuilder integration.
 
 ## Give a registered form its own title and button
 

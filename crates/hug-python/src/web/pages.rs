@@ -324,7 +324,7 @@ impl Request {
         } else {
             Some(
                 App::kwargs(py, args)
-                    .map_err(|e| super::application_error(py, e, site.origin.secure))?,
+                    .map_err(|e| super::application_error(py, e, site.quiet_errors()))?,
             )
         };
         let (actor, root): (Option<String>, Node) = site
@@ -341,7 +341,7 @@ impl Request {
                     Node::load(&tree.get_item(1)?)?,
                 ))
             })
-            .map_err(|e| super::application_error(py, e, site.origin.secure))?;
+            .map_err(|e| super::application_error(py, e, site.quiet_errors()))?;
         for param in cursors.keys() {
             if !param
                 .strip_prefix("cursor.")
@@ -400,7 +400,7 @@ impl Request {
                     }
                     Ok(bound) => match form.app.call(py, bound, actor.as_deref()) {
                         Err(e) => {
-                            status = super::application_error(py, e, site.origin.secure);
+                            status = super::application_error(py, e, site.quiet_errors());
                             if status == StatusCode::FORBIDDEN {
                                 return Err(status);
                             }
@@ -485,7 +485,7 @@ impl Request {
             })?;
         }
         let view = View {
-            quiet: site.origin.secure,
+            quiet: site.quiet_errors(),
             path: &site.path,
             url: &location,
             filters: &filters,

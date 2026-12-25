@@ -211,6 +211,7 @@ authorization policy. Set the API version before publishing.
 
 `hug profile FILE.py` serves the registered routes with local timings.
 Run `hug profile timer.py`, request `/seconds?minutes=2` and read stderr.
+Add `--export samples.jsonl` to save aggregate snapshots to a new file.
 Restart the profiler after edits. [Reading profiles](profile.md) explains
 which observations contribute to each percentile.
 
@@ -276,3 +277,10 @@ HTTPS reverse proxy. Read [the local proxy exercise](proxy.md) before
 using it. The worker opens a private Unix socket, never a public TCP port.
 It serves all registered web routes, with no development watcher.
 Use `hug start --help` for required options.
+
+## hug design
+
+Launch the separately installed [GuiBuilder editor](designer.md) with
+`hug design calculate_shipping` or choose a target in the current project
+with `hug design .`. Use `--no-open` to skip automatic browser launch.
+For a read-only preview without GuiBuilder, use `hug ui --preview TARGET`.

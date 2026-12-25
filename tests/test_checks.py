@@ -104,6 +104,38 @@ class CheckTests(unittest.TestCase):
         )
         self.assertTrue(all(d["severity"] == "unresolved" for d in findings))
 
+    def test_missing_function_in_the_offline_shipping_site(self):
+        site = (
+            Path(__file__).resolve().parents[1]
+            / "research/usability/fixtures/registered.py"
+        ).read_text(encoding="utf-8")
+        self.write(site)
+        self.assertEqual(self.diagnostics("--strict"), [])
+        working = 'hug.ui("/calculator")(calculate_shipping)'
+        self.write(site.replace(working, 'hug.ui("/calculator")'))
+        (finding,) = self.diagnostics(status=1)
+        self.assertEqual(finding["code"], "HUG-BINDING-001")
+        self.assertEqual(finding["severity"], "error")
+        self.assertEqual(finding["line"], site.splitlines().index(working) + 1)
+        human = self.cli("check", "board.py", status=1)
+        self.assertIn(finding["correction"], human.stderr)
+        self.assertIn("@hug.ui", finding["correction"])
+        self.assertIn(working, self.cli("check", "--help").stdout)
+
+    def test_discarded_registrations_do_not_echo_options(self):
+        for kind in ("ui", "page", "get", "post", "stream", "cli"):
+            with self.subTest(kind=kind):
+                self.write(
+                    'open("imported", "w").close()\n'
+                    f'hug.{kind}("/never-render")\n'
+                    f'bind = hug.{kind}("/later")\n'
+                    "bind(action)\n"
+                )
+                (finding,) = self.diagnostics(status=1)
+                self.assertEqual(finding["code"], "HUG-BINDING-001")
+                self.assertEqual(finding["line"], 2)
+                self.assertIn(f"@hug.{kind}", finding["correction"])
+
     def test_export_errors_syntax_and_unicode_spans(self):
         line = 'π = 1; __all__ = ["item", "item"]'
         self.write(f"def item(): pass\n{line}")

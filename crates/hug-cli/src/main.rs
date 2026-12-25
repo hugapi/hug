@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 mod completion;
 mod design;
+mod designer;
 mod diff;
 mod docs;
 mod help;
@@ -19,12 +20,13 @@ use std::{
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 // Keep the protocol in the version argument so older workers reject this
 // launcher even when both artifacts report the same release.
-const WORKER_TAG: &str = concat!(env!("CARGO_PKG_VERSION"), "+protocol.11");
+const WORKER_TAG: &str = concat!(env!("CARGO_PKG_VERSION"), "+protocol.12");
 const HELP: &str = "Hug · turn a Python function into a tool
 
 Usage: hug <command> [options] <name | file.py:name | module.name>
 
   completion Print Bash suggestions for commands, targets and options
+  design     Open optional GuiBuilder for a function or project
   diff       Compare two saved function descriptions offline
   dev        Run explicitly registered routes from an app file
   inspect --runtime FILE.py [FUNCTION] [--json | --openapi]   Import and list live bindings
@@ -156,6 +158,7 @@ fn dispatch() -> Result<u8, String> {
         #[cfg(feature = "experimental-lsp")]
         "lsp" => return lsp::run(args),
         "completion" => return completion::run(args),
+        "design" => return designer::run(args),
         "diff" => return diff::run(args),
         "check" | "list" => return static_tools::run(&action, args),
         "inspect" | "docs" | "run" | "ui" | "serve" | "test" | "dev" | "profile" | "start" => {}
@@ -241,14 +244,21 @@ fn dispatch() -> Result<u8, String> {
             );
         }
         if action == "profile" {
-            if args.peek().is_some() {
-                return Err("Usage: hug profile FILE.py".into());
-            }
+            let options = args.collect::<Vec<_>>();
+            let export = match options.as_slice() {
+                [] => None,
+                [flag, path]
+                    if flag == "--export" && path.ends_with(".jsonl") && !path.starts_with('-') =>
+                {
+                    Some(path.clone())
+                }
+                _ => return Err(help::command("profile").into()),
+            };
             eprintln!(
                 "hug profile startup discovery={}us",
                 discovery.elapsed().as_micros()
             );
-            return worker("profile", &path, "", metadata.as_ref(), args);
+            return worker("profile", &path, "", metadata.as_ref(), export.into_iter());
         }
         if runtime {
             let mut selector = None;

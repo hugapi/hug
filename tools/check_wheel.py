@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import tomllib
@@ -50,7 +51,11 @@ def verify_native_tags(archive, info, platform, extension, script):
             native = Path(archive.extract(extension, tmp))
             binary = Path(archive.extract(script, tmp))
             actual = macos_platform(platform, native, binary)
-    elif platform.startswith(("linux_", "manylinux", "musllinux", "win_")):
+    elif re.fullmatch(
+        r"(?:linux|manylinux(?:1|2010|2014)|(?:manylinux|musllinux)_\d+_\d+)_(?:x86_64|aarch64)"
+        r"|win_(?:amd64|arm64)",
+        platform,
+    ):
         windows = platform.startswith("win_")
         machines = (
             {0x8664: "amd64", 0xAA64: "arm64"}
@@ -85,7 +90,7 @@ def verify_native_tags(archive, info, platform, extension, script):
             if arch is None or not platform.endswith("_" + arch):
                 raise ValueError(f"Architecture of {name} does not match {platform}")
     else:
-        return
+        raise ValueError("Expected one supported native platform tag for Hug.")
 
     tags = BytesHeaderParser().parsebytes(archive.read(f"{info}/WHEEL"))
     if actual != platform or tags.get_all("Tag") != [f"cp311-abi3-{actual}"]:
@@ -151,6 +156,34 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
         platform = wheel.stem.rsplit("-", 1)[1]
         verify_native_tags(archive, info, platform, extensions.pop(), script)
         return sum(item.file_size for item in archive.infolist())
+
+
+def verify_sdist(archive: Path, checkout: Path = ROOT):
+    """Check that the documented exercises still work from the source archive."""
+    expected = [
+        path
+        for pattern in (
+            "tools/check_docs.py",
+            "tools/check_proxy.py",
+            "research/authoring/*.hug.toml",
+            "research/usability/score.py",
+        )
+        for path in checkout.glob(pattern)
+    ]
+    with tarfile.open(archive, "r:gz") as source:
+        for path in expected:
+            name = path.relative_to(checkout).as_posix()
+            try:
+                member = source.getmember(
+                    f"{archive.name.removesuffix('.tar.gz')}/{name}"
+                )
+            except KeyError:
+                raise ValueError(f"Missing source archive file: {name}") from None
+            if (
+                not member.isfile()
+                or source.extractfile(member).read() != path.read_bytes()
+            ):
+                raise ValueError(f"Source archive differs from checkout: {name}")
 
 
 def verify_record(archive: zipfile.ZipFile, record: str, sources: dict[str, Path]):
@@ -287,4 +320,7 @@ if __name__ == "__main__":
                 f"Expected exactly one Hug 3 wheel in {path}, found {len(wheels)}"
             )
         path = wheels[0]
+        source = path.with_name(path.name.split("-cp311-", 1)[0] + ".tar.gz")
+        if source.exists():
+            verify_sdist(source)
     check(path)

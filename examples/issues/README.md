@@ -2,7 +2,9 @@
 
 Run this disposable example on a trusted local machine. It uses plain HTTP
 on loopback. Use fictional issues and fresh random tokens for this run.
-All issues disappear when the worker reloads or stops.
+All issues and revocations disappear when the worker reloads or stops.
+A new worker will accept the configured tokens again. Rotate both tokens
+before another trial.
 
 From the checkout root with Hug installed, use a Bash shell to start the
 server in the background. Keep this shell open for the requests below.
@@ -23,8 +25,8 @@ read -r -p 'Local Hug URL: ' url
 issues_as() {
     local token="$1"
     shift
-    [[ "$1" =~ ^http://127\.0\.0\.1:[0-9]+/issues(/status)?$ ]] || return 1
-    printf 'Authorization: Bearer %s\n' "$token" | curl -q -sS --noproxy '*' --header @- "$@"
+    [[ "$1" =~ ^http://127\.0\.0\.1:[0-9]+/issues(/status|/revoke)?$ ]] || return 1
+    printf 'Authorization: Bearer %s\n' "$token" | curl -q -sS --noproxy '*' -w '\nHTTP %{http_code}' --header @- "$@"
     printf '\n'
 }
 
@@ -33,19 +35,67 @@ issues_as "$ISSUES_ADA_TOKEN" "${url}issues"
 issues_as "$ISSUES_LIN_TOKEN" "${url}issues"
 ```
 
-Ada sees one open issue. Lin sees an empty list. Copy Ada's `issue_id`
-to close her issue. The same request with Lin's token returns HTTP 403.
+Ada sees one open issue at revision 1. Lin sees an empty list.
+
+## Recover from a stale edit
+
+Copy Ada's `issue_id`. Try to close it as Lin and then as Ada.
 
 ```bash
 read -r -p 'Issue ID: ' issue_id
-issues_as "$ISSUES_ADA_TOKEN" "${url}issues/status" \
-    --json "{\"issue_id\":\"$issue_id\",\"status\":\"closed\"}"
+change_status() {
+    [[ "$issue_id" =~ ^[0-9a-f]{32}$ ]] || return 1
+    issues_as "$1" "${url}issues/status" \
+        --json "{\"issue_id\":\"$issue_id\",\"status\":\"$2\",\"revision\":$3}"
+}
+
+change_status "$ISSUES_LIN_TOKEN" closed 1
+change_status "$ISSUES_ADA_TOKEN" closed 1
+change_status "$ISSUES_ADA_TOKEN" open 1
+```
+
+Lin receives HTTP 403, just as for an unknown issue. Ada's first update
+returns `applied: true` and the closed issue at revision 2. The next request
+simulates a second tab that still has revision 1. It receives `applied: false`
+with the current issue. Both owner responses use HTTP 200, so check
+`applied` before telling the user the change succeeded.
+
+Review the returned issue. If you still intend to reopen it, submit the
+revision you just reviewed. Never retry a stale change automatically.
+
+```bash
+change_status "$ISSUES_ADA_TOKEN" open 2
+issues_as "$ISSUES_ADA_TOKEN" "${url}issues"
+```
+
+Ada sees the open issue at revision 3. Each accepted edit consumes one
+revision, even if the requested status already matches.
+
+## Revoke your own token
+
+```bash
+issues_as "$ISSUES_ADA_TOKEN" "${url}issues/revoke" --json '{}'
+issues_as "$ISSUES_ADA_TOKEN" "${url}issues"
+issues_as "$ISSUES_LIN_TOKEN" "${url}issues"
 kill -INT "$server_pid"
 wait "$server_pid"
 unset ISSUES_ADA_TOKEN ISSUES_LIN_TOKEN
 ```
 
-The provider reads the authorization header and supplies `_actor`.
-Every operation selects that account's dictionary before reading or writing.
-The empty `__all__` keeps automatic UI and API discovery disabled.
-Only the three explicitly registered routes serve application data.
+The revocation returns `true`. Ada now gets HTTP 403. Lin can still
+read Lin's list. A request cannot select another account to revoke.
+
+The provider identifies the caller from the authorization header.
+Under one lock, each operation checks revocation before accessing
+that account's issues. A status change checks ownership before comparing
+revisions. A write that already committed stands. A request still waiting
+for account access when revocation commits is denied, even if its token
+already matched. Earlier responses may still be in transit.
+
+The empty `__all__` keeps automatic discovery disabled. Four explicit
+HTTP operations expose the example. Run the installed worker checks
+from the repository root to rehearse concurrent edits and revocation.
+
+```bash
+python -IB -m unittest discover -s tests -p test_issues.py
+```

@@ -216,15 +216,24 @@ fn reserve(authority: String, path: std::path::PathBuf) -> PyResult<Upstream> {
     })
 }
 
+#[pyclass(frozen)]
+struct Profiler(web::profile::Output);
+
+#[pyfunction]
+fn profiler(path: Option<std::path::PathBuf>) -> PyResult<Profiler> {
+    Ok(Profiler(web::profile::Output::new(path)?))
+}
+
 #[pyfunction]
 fn dev(
     py: Python<'_>,
     routes: Vec<Route>,
     assets: Vec<(String, std::path::PathBuf)>,
-    profile: bool,
+    profile: Option<PyRef<'_, Profiler>>,
     proxy: Option<PyRefMut<'_, Upstream>>,
 ) -> PyResult<()> {
-    let started = profile.then(std::time::Instant::now);
+    let profile = profile.map(|p| p.0.clone());
+    let started = profile.is_some().then(std::time::Instant::now);
     let routes = routes
         .into_iter()
         .map(|(kind, path, handler, timeout_ms, title, button)| {
@@ -403,7 +412,8 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "11")?;
+    module.add("PROTOCOL", "12")?;
+    module.add_function(wrap_pyfunction!(profiler, module)?)?;
     #[cfg(unix)]
     module.add_function(wrap_pyfunction!(prepare_dev, module)?)?;
     #[cfg(unix)]

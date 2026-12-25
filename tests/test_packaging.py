@@ -31,6 +31,9 @@ class InstalledPackageTests(unittest.TestCase):
     def test_incompatible_worker_stops_before_import(self):
         version = _native.version()
         tag = f"{version}+protocol.{_native.PROTOCOL}"
+        # A relative venv path can contain ".." that the child normalizes.
+        # Resolving symlinks here would bypass the venv.
+        python = os.path.normpath(sys.executable)
         # Simulate a partial upgrade only inside a fresh interpreter. The
         # installed files stay untouched, including in a shared environment.
         for case, cli, reason in (
@@ -51,7 +54,7 @@ class InstalledPackageTests(unittest.TestCase):
                 )
                 result = subprocess.run(
                     [
-                        sys.executable,
+                        python,
                         "-I",
                         "-B",
                         "-c",
@@ -89,7 +92,7 @@ sys.exit(_worker.main())
                 for expected in (
                     version,
                     reason,
-                    sys.executable,
+                    python,
                     "pip install",
                     "HUG_PYTHON",
                 ):

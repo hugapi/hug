@@ -30,7 +30,7 @@ impl Client {
             vec![],
             super::Origin::local(HOST.into()),
             0,
-            false,
+            None,
             Default::default(),
         )?;
         Ok(Self {
