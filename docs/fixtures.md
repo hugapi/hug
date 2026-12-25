@@ -78,13 +78,27 @@ Install the browser extra from the checkout with
 ```
 
 Use text for input and select values, and booleans for checkboxes. Omitted
-controls retain their rendered defaults. The optional adapter runs offline
-Chromium with JavaScript disabled. It checks accessible names, tabs through
-the controls, submits with Enter and checks the result or focused error
-summary. Hug intercepts navigation and passes the form through the native
-router in memory, including its session cookie and CSRF check. The browser
-never needs a live server. Asset loading and browser cookie policies need
-separate live-server tests.
+controls retain their rendered defaults. Hug checks accessible names, tabs
+through the controls, submits with Enter and checks the result or focused
+error summary.
+
+Chromium is the default. To use another engine, install it locally and set
+`HUG_BROWSER` to `firefox` or `webkit` in the environment running the test.
+For example, in a POSIX shell run the following commands.
+
+```sh
+python -m playwright install firefox webkit
+HUG_BROWSER=firefox hug test calculate_shipping --interfaces
+HUG_BROWSER=webkit hug test calculate_shipping --interfaces
+```
+
+The adapter disables JavaScript and service workers. Before creating the
+page it intercepts every request. Only the fixture GET and POST go to
+Hug's in-memory router, including its session cookie and CSRF check.
+Unexpected requests are blocked and fail the case. Chromium and WebKit
+also use Playwright's offline mode. Firefox rejects navigation before
+interception in that mode, so it relies on interception alone. No fixture
+needs a live server. Test asset loading and cookie policies separately.
 
 | Exit code | Meaning |
 | --- | --- |

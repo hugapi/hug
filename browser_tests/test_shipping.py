@@ -1,4 +1,4 @@
-"""Exercise the installed CLI and the standalone shipping form in Chromium."""
+"""Exercise the installed CLI and the standalone shipping form in the selected browser."""
 
 import os
 import re
@@ -11,6 +11,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
+
+from hug._browser_fixture import browser_name, launch_browser
 
 
 @contextmanager
@@ -70,7 +72,7 @@ def ui_server(folder, *options):
 class ShippingBrowserTests(unittest.TestCase):
     def test_keyboard_submission_and_recovery(self):
         with shipping_server() as url, sync_playwright() as playwright:
-            browser = playwright.chromium.launch()
+            browser = launch_browser(playwright)
             try:
                 for width in (960, 320):
                     with self.subTest(width=width):
@@ -138,6 +140,9 @@ class ShippingBrowserTests(unittest.TestCase):
 
         summary.get_by_role("link").click()
         expect(weight).to_be_focused()
+        if browser_name() == "webkit":
+            # See WebKitFragmentTests. Restore the editing selection.
+            page.keyboard.press("ControlOrMeta+a")
         page.keyboard.type("10")
         page.keyboard.press("Enter")
         expect(result.locator("pre")).to_have_text(re.compile(r"^45(?:\.0+)?$"))
@@ -149,6 +154,27 @@ class ShippingBrowserTests(unittest.TestCase):
             page.emulate_media(forced_colors="active")
             page.evaluate("document.documentElement.style.fontSize = '200%'")
             check_layout("large-text")
+
+
+@unittest.skipUnless(browser_name() == "webkit", "WebKit fragment behavior")
+class WebKitFragmentTests(unittest.TestCase):
+    @unittest.expectedFailure
+    def test_typing_immediately_after_a_native_link_to_an_input(self):
+        # Independent of Hug markup. Unexpected success means we should
+        # remove the WebKit selection workaround from both shipping flows.
+        with sync_playwright() as playwright:
+            browser = launch_browser(playwright)
+            try:
+                page = browser.new_page(java_script_enabled=False)
+                page.set_content('<a href="#a">Weight</a><input id="a">')
+                page.keyboard.press("Tab")
+                page.keyboard.press("Enter")
+                field = page.locator("#a")
+                expect(field).to_be_focused()
+                page.keyboard.type("12")
+                self.assertEqual(field.input_value(), "12")
+            finally:
+                browser.close()
 
 
 class SyntheticPreviewTests(unittest.TestCase):
@@ -167,7 +193,7 @@ class SyntheticPreviewTests(unittest.TestCase):
             )
             settings = project / "file.hug.toml"
             settings.write_text(sample)
-            browser = playwright.chromium.launch()
+            browser = launch_browser(playwright)
             try:
                 with ui_server(project, "--preview") as url:
                     for width in (960, 320):

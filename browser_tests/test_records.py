@@ -6,6 +6,8 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
+from hug._browser_fixture import launch_browser
+
 if __package__:
     from .test_shipping import ui_server
 else:
@@ -45,7 +47,7 @@ class RecordForms(unittest.TestCase):
         (folder / "file.py").write_text(SHIPPING)
         constructed = folder / "constructed"
         url = self.enterContext(ui_server(folder))
-        browser = self.enterContext(sync_playwright()).chromium.launch()
+        browser = launch_browser(self.enterContext(sync_playwright()))
         self.addCleanup(browser.close)
         page = browser.new_page(
             java_script_enabled=False, viewport={"width": 320, "height": 640}

@@ -65,7 +65,7 @@ class RevocationTests(DevServerTests):
         # An access denial ends polling. A transient read error instead backs off.
         page.clock.fast_forward(300_000)
         self.assertEqual(polls, [self.url])
-        # Check the partial route directly too. Chromium need not retain an
+        # Check the partial route directly too. The browser need not retain an
         # empty HTTP 403 response body for its network inspector.
         direct = page.request.get(self.url, headers={"X-Hug-Table": "entries"})
         self.assertEqual(direct.status, 403)

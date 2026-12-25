@@ -162,6 +162,9 @@ def _check(cli, source, name, adapter, case):
         keys = ("SYSTEMROOT", "WINDIR", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "LANG")
         env = {k: os.environ[k] for k in keys if k in os.environ}
         if adapter == "browser":
+            from ._browser_fixture import browser_name
+
+            env["HUG_BROWSER"] = browser_name()
             if "PLAYWRIGHT_BROWSERS_PATH" in os.environ:
                 env["PLAYWRIGHT_BROWSERS_PATH"] = os.environ["PLAYWRIGHT_BROWSERS_PATH"]
             else:
@@ -228,9 +231,16 @@ def run(path: Path, name: str, cli: Path) -> int:
     if any("browser" in case for case in fixture["cases"]):
         from importlib.util import find_spec
 
+        from ._browser_fixture import browser_name
+
+        try:
+            engine = browser_name()
+        except ValueError as error:
+            print(str(error), file=sys.stderr)
+            return 2
         if find_spec("playwright") is None:
             print(
-                "Install Hug with the browser extra and run python -m playwright install chromium.",
+                f"Install Hug with the browser extra and run python -m playwright install {engine}.",
                 file=sys.stderr,
             )
             return 2

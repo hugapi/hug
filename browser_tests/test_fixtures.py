@@ -1,4 +1,4 @@
-"""Install Hug with the browser extra and run playwright install chromium."""
+"""Verify disposable browser cases in the selected Playwright engine."""
 
 import json
 import os
@@ -8,6 +8,7 @@ import sysconfig
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from hug._browser_fixture import run
 
@@ -34,6 +35,36 @@ class BrowserFixtures(unittest.TestCase):
             )
             self.assertEqual(set(Path(root).iterdir()), before)
             return result
+
+    def test_unsupported_engine_is_rejected_before_running_cases(self):
+        with patch.dict(os.environ, HUG_BROWSER="not-an-engine"):
+            result = self.interfaces(
+                SHIPPING.read_text(encoding="utf-8"),
+                [{"browser": {"weight": "10"}, "expect": 12.5}],
+            )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("HUG_BROWSER", result.stderr)
+        self.assertNotIn("not-an-engine", result.stderr)
+
+    def test_unexpected_submission_destination_is_blocked(self):
+        def demo():
+            raise AssertionError("A rejected request must not call the action")
+
+        calls = []
+
+        def intercept(function, exercise):
+            def request(body=None):
+                calls.append(body)
+                return (
+                    200,
+                    '<form action="/unexpected" method="post"><button>Demo</button></form>',
+                )
+
+            return exercise(request)
+
+        with patch("hug._browser_fixture._worker.fixture_ui", intercept):
+            self.assertFalse(run(demo, {"browser": {}, "expect": "unused"}))
+        self.assertEqual(calls, [None])
 
     def test_shipping_in_disposable_processes(self):
         result = self.interfaces(

@@ -16,6 +16,8 @@ from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 
+from hug._browser_fixture import launch_browser
+
 PROJECT = Path(__file__).resolve().parents[1]
 EXAMPLES = PROJECT / "examples"
 AXE = os.environ.get("HUG_AXE_JS")
@@ -29,7 +31,7 @@ class AccessibilityTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         playwright = self.enterContext(sync_playwright())
-        self.browser = playwright.chromium.launch()
+        self.browser = launch_browser(playwright)
         self.addCleanup(self.browser.close)
         self.page = self.browser.new_page(viewport={"width": 320, "height": 820})
 
@@ -78,6 +80,7 @@ class AccessibilityTests(unittest.TestCase):
         for path in ("/", "/about"):
             if path != "/":
                 page.get_by_role("link", name="About").click()
+                page.wait_for_url("**/about")
             page.keyboard.press("Tab")
             expect(page.get_by_role("link", name="Skip to content")).to_be_focused()
             page.keyboard.press("Enter")

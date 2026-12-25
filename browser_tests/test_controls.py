@@ -8,6 +8,8 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
+from hug._browser_fixture import browser_name, launch_browser
+
 if __package__:
     from .test_shipping import ui_server
 else:
@@ -34,7 +36,7 @@ def calculate_shipping(
 class ShippingEditTests(unittest.TestCase):
     def test_second_edit_and_keyboard_recovery(self):
         with tempfile.TemporaryDirectory() as folder, sync_playwright() as playwright:
-            browser = playwright.chromium.launch()
+            browser = launch_browser(playwright)
             try:
                 page = browser.new_page(
                     java_script_enabled=False, viewport={"width": 320, "height": 568}
@@ -94,6 +96,9 @@ class ShippingEditTests(unittest.TestCase):
         expect(summary.get_by_role("link")).to_be_focused()
         page.keyboard.press("Enter")
         expect(weight).to_be_focused()
+        if browser_name() == "webkit":
+            # See WebKitFragmentTests. Restore the editing selection.
+            page.keyboard.press("ControlOrMeta+a")
         page.keyboard.type("heavy")
         page.keyboard.press("Enter")
         expect(weight).to_have_value("heavy")

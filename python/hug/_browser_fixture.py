@@ -1,14 +1,26 @@
 """Run one explicitly selected form case in an offline browser."""
 
 import json
+import os
 
 from . import _worker
 from ._fixtures import _equal
 
 # This address is only a document origin. Route interception supplies every
-# response, even the first navigation, and the context is offline as well.
+# response, even the first navigation. No request is continued to a server.
 _ORIGIN = "http://hug.invalid/"
 _CONTROLS = "form input:not([type=hidden]), form select, form textarea"
+
+
+def browser_name():
+    name = os.environ.get("HUG_BROWSER", "chromium")
+    if name not in ("chromium", "firefox", "webkit"):
+        raise ValueError("Set HUG_BROWSER to chromium, firefox or webkit.")
+    return name
+
+
+def launch_browser(playwright):
+    return getattr(playwright, browser_name()).launch()
 
 
 def _label(name):
@@ -102,6 +114,7 @@ def run(function, case: dict) -> bool:
                 or not req.is_navigation_request()
                 or methods not in (["GET"], ["GET", "POST"])
             ):
+                methods.append("rejected")
                 route.abort()
                 return
             status, html = request(req.post_data)
@@ -110,13 +123,18 @@ def run(function, case: dict) -> bool:
             )
 
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch()
+            browser = launch_browser(playwright)
             try:
-                page = browser.new_page(
-                    offline=True, java_script_enabled=False, service_workers="block"
+                # Firefox rejects offline loads before interception. Install
+                # the deny-by-default route before creating any page.
+                context = browser.new_context(
+                    offline=browser.browser_type.name != "firefox",
+                    java_script_enabled=False,
+                    service_workers="block",
                 )
+                context.route("**/*", route_form)
+                page = context.new_page()
                 page.set_default_timeout(3000)
-                page.context.route("**/*", route_form)
                 first = page.goto(_ORIGIN)
                 if first.status != 200 or not _enter(page, case, expect):
                     return False

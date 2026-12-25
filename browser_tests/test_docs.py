@@ -5,10 +5,13 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
+
+from hug._browser_fixture import launch_browser
 
 
 class DocumentationTests(unittest.TestCase):
@@ -44,7 +47,7 @@ class DocumentationTests(unittest.TestCase):
 
     def test_offline_reading_and_search(self):
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch()
+            browser = launch_browser(playwright)
             try:
                 for scripts, width in ((True, 1160), (True, 320), (False, 320)):
                     with self.subTest(scripts=scripts, width=width):
@@ -122,7 +125,13 @@ class DocumentationTests(unittest.TestCase):
             table = main.get_by_role("region", name="Parameters")
             table.press("ArrowRight")
             expect(table).to_be_focused()
-            expect(table).not_to_have_js_property("scrollLeft", 0)
+            # Firefox can stall Playwright's property matcher on a file://
+            # document with scripts off. Observe actual keyboard scrolling.
+            deadline = time.monotonic() + 3
+            while table.evaluate("node => node.scrollLeft") == 0:
+                if time.monotonic() >= deadline:
+                    self.fail("ArrowRight did not scroll the parameter table")
+                time.sleep(0.02)
         if scripts:
             # A nested page needs a different relative path back to its peers.
             query.fill("packed parcel")

@@ -1,4 +1,4 @@
-"""Launch the installed dev server and an isolated Chromium browser per test."""
+"""Launch the installed dev server and an isolated browser per test."""
 
 import os
 import shutil
@@ -12,6 +12,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
+
+from hug._browser_fixture import launch_browser
 
 
 class DevServerTests(unittest.TestCase):
@@ -45,7 +47,7 @@ class DevServerTests(unittest.TestCase):
         else:
             self.fail(self.log.read_text())
         playwright = self.enterContext(sync_playwright())
-        self.browser = playwright.chromium.launch()
+        self.browser = launch_browser(playwright)
         self.addCleanup(self.browser.close)
 
     def stop(self):
