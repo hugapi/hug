@@ -6,12 +6,17 @@ use std::{
     env,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::mpsc,
+    time::Duration,
 };
 
 const STALE: &str = "Reopen the saved source to get its current location.";
-const CONFIG: &str = "Set GUIBUILDER_EDITOR to a trusted absolute executable outside the project and GUIBUILDER_EDITOR_KIND to vscode, sublime, jetbrains or emacs. Restart GuiBuilder or copy the location.";
+const CONFIG: &str = "Set GUIBUILDER_EDITOR to a trusted absolute executable outside the project and GUIBUILDER_EDITOR_KIND to vscode, sublime, jetbrains, emacs, vim or nvim. Restart GuiBuilder or copy the location.";
 const LAUNCH: &str =
     "Could not start the configured editor. Check its permissions or copy the location.";
+const EXIT: &str =
+    "The configured editor closed with an error. Check the launcher or copy the location.";
+const STARTUP: Duration = Duration::from_millis(200);
 
 #[derive(Clone, Copy)]
 enum Adapter {
@@ -19,6 +24,8 @@ enum Adapter {
     Sublime,
     JetBrains,
     Emacs,
+    Vim,
+    Neovim,
 }
 
 impl Adapter {
@@ -28,6 +35,8 @@ impl Adapter {
             Self::Sublime => "Sublime Text",
             Self::JetBrains => "JetBrains",
             Self::Emacs => "Emacs",
+            Self::Vim => "Vim",
+            Self::Neovim => "Neovim",
         }
     }
 
@@ -38,6 +47,7 @@ impl Adapter {
             Self::Sublime => vec![format!("{file}:{line}")],
             Self::JetBrains => vec!["--line".into(), line.to_string(), file.into_owned()],
             Self::Emacs => vec![format!("+{line}"), file.into_owned()],
+            Self::Vim | Self::Neovim => vec![format!("+{line}"), "--".into(), file.into_owned()],
         }
     }
 }
@@ -55,6 +65,8 @@ impl Editor {
             "sublime" => Adapter::Sublime,
             "jetbrains" => Adapter::JetBrains,
             "emacs" => Adapter::Emacs,
+            "vim" => Adapter::Vim,
+            "nvim" => Adapter::Neovim,
             _ => return None,
         };
         let configured = PathBuf::from(env::var_os("GUIBUILDER_EDITOR")?);
@@ -114,12 +126,20 @@ impl Editor {
             }
         }
         let mut editor = cmd.spawn().map_err(|_| LAUNCH)?;
-        // A GUI may outlive GuiBuilder. Reap launchers without blocking
-        // the editor session or taking ownership of a user's open window.
-        std::thread::spawn(move || {
-            let _ = editor.wait();
-        });
-        Ok(())
+        // Catch immediate errors from launchers as well as spawn failures.
+        // A working editor can outlive GuiBuilder. Never wait for the user
+        // to close a window or relay the launcher's private output.
+        let (sender, receiver) = mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .spawn(move || {
+                let _ = sender.send(editor.wait());
+            })
+            .map_err(|_| LAUNCH)?;
+        match receiver.recv_timeout(STARTUP) {
+            Ok(Ok(status)) if status.success() => Ok(()),
+            Err(mpsc::RecvTimeoutError::Timeout) => Ok(()),
+            _ => Err(EXIT.into()),
+        }
     }
 }
 
@@ -196,5 +216,8 @@ mod tests {
             ["--line", "23", raw]
         );
         assert_eq!(Adapter::Emacs.arguments(path, 23), ["+23", raw]);
+        for adapter in [Adapter::Vim, Adapter::Neovim] {
+            assert_eq!(adapter.arguments(path, 23), ["+23", "--", raw]);
+        }
     }
 }

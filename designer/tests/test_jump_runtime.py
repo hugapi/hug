@@ -31,6 +31,8 @@ class Jump(Project):
         with (
             patch.dict(
                 os.environ,
+                HOME=str(self.tools),
+                USERPROFILE=str(self.tools),
                 GUIBUILDER_EDITOR=str(program),
                 GUIBUILDER_EDITOR_KIND=kind,
                 GUIBUILDER_TEST_SECRET="not forwarded",
@@ -77,6 +79,31 @@ class Jump(Project):
                 api(url, "location", status=400, **selection, path="other.py")
         self.assertEqual(self.source.read_bytes(), TRIPWIRE)
 
+    @unittest.skipUnless(os.name == "posix", "POSIX executable failure cases")
+    def test_missing_interpreter_and_immediate_failure_keep_location_available(self):
+        for command, message in [
+            ("#!/no-such-guibuilder-editor-interpreter\n", "Could not start"),
+            ("#!/bin/sh\necho private-canary >&2\nexit 23\n", "closed with an error"),
+        ]:
+            self.program.write_text(command)
+            self.program.chmod(0o700)
+            with (
+                self.subTest(message=message),
+                self.designer(self.program, "vim") as (
+                    url,
+                    selection,
+                ),
+            ):
+                location = api(url, "location", **selection)
+                self.assertEqual(location["editor"], "Vim")
+                denial = api(url, "jump", **selection, status=409)
+                self.assertIn(message, denial)
+                self.assertNotIn("private-canary", denial)
+                self.assertNotIn(str(self.tools), denial)
+                self.assertNotIn(str(self.project), denial)
+                self.assertEqual(api(url, "location", **selection), location)
+                self.assertEqual(self.source.read_bytes(), TRIPWIRE)
+
     @unittest.skipUnless(os.name == "posix", "POSIX recorder with a shebang")
     def test_only_explicit_jump_dispatches_exact_arguments(self):
         python = Path(sys.executable).resolve()
@@ -100,6 +127,8 @@ class Jump(Project):
             ("sublime", [line]),
             ("jetbrains", ["--line", "4", str(self.source.resolve())]),
             ("emacs", ["+4", str(self.source.resolve())]),
+            ("vim", ["+4", "--", str(self.source.resolve())]),
+            ("nvim", ["+4", "--", str(self.source.resolve())]),
         ):
             with (
                 self.subTest(kind=kind),

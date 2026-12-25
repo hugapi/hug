@@ -27,13 +27,24 @@ builds the argument list from the saved location.
 | `sublime` | Open in Sublime Text | `/path/file.py:23` |
 | `jetbrains` | Open in JetBrains | `--line`, `23` and `/path/file.py` |
 | `emacs` | Open in Emacs | `+23` and `/path/file.py` |
+| `vim` | Open in Vim | `+23`, `--` and `/path/file.py` |
+| `nvim` | Open in Neovim | `+23`, `--` and `/path/file.py` |
+
+For Vim or Neovim, choose a graphical executable that accepts these
+arguments, or a trusted launcher outside the project that opens its own
+terminal and passes the arguments through unchanged. GuiBuilder detaches
+standard input, output and error. A normal terminal-only Vim command has
+no interactive terminal here. Try the command independently first.
+You can also copy the location into an existing editor.
 
 Opening the details only looks up the location. Choose **Open in …**
 to start the configured program. GuiBuilder checks the target against
 the selected revision again and sends the absolute path as a literal
 argument. If the file changed, reopen it and check the new location.
-Launching a program cannot confirm that its window opened or that it
-accepted the command. A configured editor can activate its own plugins
+If the program cannot start or returns an error in the first 200 ms,
+the location stays available with an error message. A successful request
+cannot confirm that a window opened or detect a later failure.
+A configured editor can activate its own plugins
 or project settings. Check its workspace trust options before opening
 unfamiliar code.
 
@@ -57,8 +68,31 @@ Use the combined environment from [the runtime checks](runtime.md).
 ```
 
 The [tests](../tests/test_jump_runtime.py) replace the editor configuration
-and use a disposable recorder on POSIX systems. They check all four argument
+and use a disposable recorder on POSIX systems. They check all six argument
 lists, spaces and shell punctuation in names, rejected editor paths, stale
-source and the absence of application imports. They never launch a GUI.
+source, launch failures and the absence of application imports.
 The recorder requires a Python path suitable for an executable shebang.
-Real editor versions and desktop integration require separate checks.
+
+## Rehearse a round trip through Vim
+
+Use an absolute path to a trusted system Vim on POSIX. Install Playwright
+and its Chromium browser in the combined test environment first.
+
+```sh
+GUIBUILDER_TEST_VIM=/usr/bin/vim GUIBUILDER_TEST_VIM_KIND=vim \
+  "$CHECK/both/bin/python" -IB "$ROOT/designer/research/acceptance/test_vim.py" -v
+```
+
+To check Neovim, set the path to its executable and use `nvim` for the
+kind. Set `GUIBUILDER_BROWSER` to `firefox` or `webkit` for the additional
+Playwright engines. The [rehearsal](../research/acceptance/test_vim.py)
+uses a temporary home and a test-only launcher with configuration,
+plugins, modelines and editor history disabled. The editor verifies the
+cursor location, renames a Python parameter and writes the file.
+GuiBuilder must reload a clean form, refuse an outdated jump, preserve a
+draft for reviewed reapplication and ask before remapping a saved label.
+A broken launcher must leave the location available.
+
+On Linux, Vim 9.2 passed all four cases in Chromium, Firefox and WebKit
+with the development wheel. This checks the real editor in silent Ex mode.
+Graphical launches and native desktop integration need separate checks.
