@@ -10,6 +10,10 @@ use std::{
 /// Check declaration shape only. The caller must also establish binding
 /// identity and review any authorization decisions inside the provider.
 pub fn actor_provider(function: &StmtFunctionDef) -> bool {
+    provider_shape(function, false)
+}
+
+fn provider_shape(function: &StmtFunctionDef, allow_unannotated: bool) -> bool {
     let params = &function.parameters;
     !function.is_async
         && function.type_params.is_none()
@@ -18,7 +22,8 @@ pub fn actor_provider(function: &StmtFunctionDef) -> bool {
         && params.args.len() == 1
         && params.args[0].name().as_str() == "request"
         && params.args[0].default.is_none()
-        && matches!(function.returns.as_deref(), Some(Expr::Name(n)) if n.id=="str")
+        && ((allow_unannotated && function.returns.is_none())
+            || matches!(function.returns.as_deref(), Some(Expr::Name(n)) if n.id=="str"))
         && !generator(function)
 }
 
@@ -52,22 +57,51 @@ pub fn pages_with_actor_in_workspace(
     text: &str,
     files: &BTreeMap<String, String>,
 ) -> Result<Vec<ActorPageLayout>, String> {
+    inspect(path, text, files, None)
+}
+
+impl ActorPageLayout {
+    /// Check one existing declaration before a whole-page edit. Handwritten
+    /// pages may spell out path= and omit the provider return annotation.
+    /// Keep generation and control rewiring on the stricter workspace API.
+    pub fn existing(
+        path: &Path,
+        text: &str,
+        files: &BTreeMap<String, String>,
+        page: &str,
+    ) -> Result<Option<Self>, String> {
+        Ok(inspect(path, text, files, Some(page.into()))?.pop())
+    }
+}
+
+fn inspect(
+    path: &Path,
+    text: &str,
+    files: &BTreeMap<String, String>,
+    existing: Option<String>,
+) -> Result<Vec<ActorPageLayout>, String> {
     let Some(name) = path.to_str() else {
         return Ok(Vec::new());
     };
     if name.contains([':', '\\']) || name.split('/').any(|p| matches!(p, "" | "." | "..")) {
         return Err("Use a workspace-relative path for provider references.".into());
     }
-    let mut pages = Vec::new();
-    project(path, text, files, Some(&mut pages))?;
-    pages.sort_by_key(|page| page.layout.line);
-    Ok(pages)
+    let mut catalog = Catalog {
+        existing,
+        ..Default::default()
+    };
+    project(path, text, files, Some(&mut catalog))?;
+    catalog.pages.sort_by_key(|page| page.layout.line);
+    Ok(catalog.pages)
 }
 
 /// Keep only declaration facts from the same pass that supplied field names.
 /// No sibling AST or provider body crosses the source boundary.
 #[derive(Default)]
 pub(super) struct Catalog {
+    existing: Option<String>,
+    pub(super) pages: Vec<ActorPageLayout>,
+    readers: BTreeSet<String>,
     providers: BTreeMap<String, (String, ByteSpan)>,
     actions: BTreeSet<String>,
 }
@@ -84,7 +118,7 @@ impl Catalog {
             return;
         }
         let name = function.name.as_str();
-        if actor_provider(function) {
+        if provider_shape(function, self.existing.is_some()) {
             self.providers
                 .insert(name.into(), (path.into(), span(&function.name)));
         }
@@ -105,13 +139,30 @@ impl Catalog {
                 return;
             }
         }
+        // Match reader signature.bind(**inputs) in _pages.py. Hug supplies
+        // cursor and limit only as a pair. Other public inputs need defaults.
+        let paged = params.includes("cursor") && params.includes("limit");
+        if params.iter().all(|p| {
+            let id = p.name().as_str();
+            if paged && matches!(id, "cursor" | "limit") {
+                !params.posonlyargs.iter().any(|p| p.name().as_str() == id)
+            } else {
+                id == "_actor" || p.default().is_some()
+            }
+        }) {
+            self.readers.insert(name.into());
+        }
         self.actions.insert(name.into());
     }
 
     fn resolved(&self, node: &LayoutNode, actor: &str) -> bool {
         match node.kind.as_str() {
             "opaque" => false,
-            "form" | "table" => node
+            "table" => node
+                .target
+                .as_deref()
+                .is_some_and(|t| t != actor && self.readers.contains(t)),
+            "form" => node
                 .target
                 .as_deref()
                 .is_some_and(|t| t != actor && self.actions.contains(t)),
@@ -133,8 +184,12 @@ impl Catalog {
         layout.route_span?;
         let args = &call.arguments;
         let params = &function.parameters;
-        if args.args.len() != 1
-            || args.keywords.len() != 1 + usize::from(layout.title.is_some())
+        if self
+            .existing
+            .as_ref()
+            .is_some_and(|name| name != &layout.name)
+            || (self.existing.is_none() && args.args.len() != 1)
+            || args.args.len() + args.keywords.len() != 2 + usize::from(layout.title.is_some())
             || function.is_async
             || function.returns.is_some()
             || params.len() != 1
