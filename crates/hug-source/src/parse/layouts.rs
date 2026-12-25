@@ -1065,6 +1065,7 @@ def save(tool: Tool, note: str, data: Unknown, qty=1, _hidden=0): pass
             r"'Next\u202epage', '/'",
             "label, '/'",
             "'Books', destination",
+            "'History', book, book_id=7",
             "'Books', f'/books/{item}'",
             "'Books', '/books/{item}'",
             "'Books', '/x' '/y'",

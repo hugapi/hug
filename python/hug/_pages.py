@@ -109,7 +109,31 @@ def _read_columns(read, declared, columns, cursor, limit, filters):
     return page
 
 
-def describe(factory, await_result, handler, *, desktop=False, session=None):
+def _destination(function, entries, arguments):
+    """Resolve by identity in this application's registration snapshot only."""
+    from . import _native
+    from ._worker import _fields
+
+    matches = [
+        entry
+        for entry in entries
+        if entry.kind == "page" and entry.function is function
+    ]
+    if len(matches) != 1 or matches[0].template:
+        raise ValueError("hug.link: choose one unambiguous registered component page.")
+    entry = matches[0]
+    signature = resolved_signature(function)
+    params = [p for p in signature.parameters.values() if p.name not in entry.provide]
+    if any(p.kind == p.POSITIONAL_ONLY or p.name.startswith("_") for p in params):
+        raise ValueError("hug.link: choose a page with named public path arguments.")
+    fields = list(_fields(signature.replace(parameters=params), entry.defaults))
+    plan = (function, function.__name__, "", fields)
+    return entry, _native.page_address(entry.name, plan, arguments)
+
+
+def describe(
+    factory, await_result, handler, *, desktop=False, session=None, destinations=()
+):
     def call(function, /, **kwargs):
         value = function(**kwargs)
         return await_result(value) if inspect.isawaitable(value) else value
@@ -237,6 +261,12 @@ def describe(factory, await_result, handler, *, desktop=False, session=None):
 
         def adapt(node):
             kind = node[0]
+            if kind == "page_link":
+                arguments = dict(node[3])
+                entry, address = _destination(node[2], destinations, arguments)
+                if desktop:
+                    return (kind, node[1], address, entry, arguments)
+                return (kind, node[1], address, entry.name)
             if kind in ("text", "heading", "link", "image"):
                 return node
             if kind in ("row", "column"):

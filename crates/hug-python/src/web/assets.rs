@@ -8,6 +8,7 @@ use axum::{
     routing::get,
     Router,
 };
+use pyo3::{exceptions::PyValueError, prelude::*, types::PyBytes};
 use std::{
     fs::{self, File},
     io::{self, Read},
@@ -51,7 +52,7 @@ fn mime(name: &str) -> Option<&'static str> {
 }
 
 #[cfg(unix)]
-struct Directory(File);
+pub(super) struct Directory(File);
 
 #[cfg(unix)]
 impl Directory {
@@ -94,7 +95,7 @@ impl Directory {
 }
 
 #[cfg(not(unix))]
-struct Directory(PathBuf);
+pub(super) struct Directory(PathBuf);
 
 #[cfg(not(unix))]
 impl Directory {
@@ -135,6 +136,34 @@ impl Directory {
     }
 }
 
+impl Directory {
+    fn read(&self, name: &str) -> Result<Vec<u8>, StatusCode> {
+        let file = self.file(name).map_err(|_| StatusCode::NOT_FOUND)?;
+        let metadata = file.metadata().map_err(|_| StatusCode::NOT_FOUND)?;
+        if !metadata.is_file() {
+            return Err(StatusCode::NOT_FOUND);
+        }
+        if metadata.len() > MAX_BYTES {
+            return Err(StatusCode::PAYLOAD_TOO_LARGE);
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| StatusCode::NOT_FOUND)?;
+        if bytes.len() as u64 > MAX_BYTES {
+            return Err(StatusCode::PAYLOAD_TOO_LARGE);
+        }
+        Ok(bytes)
+    }
+}
+
+fn content_type(name: &str) -> Option<&'static str> {
+    name.split('/')
+        .all(safe_segment)
+        .then(|| mime(name))
+        .flatten()
+}
+
 struct Assets {
     origin: Origin,
     directory: Directory,
@@ -154,10 +183,7 @@ async fn serve(
 ) -> Result<Response, StatusCode> {
     // Axum has already percent-decoded the path. Reject every empty segment,
     // dot name, backslash and drive separator before touching the filesystem.
-    if !name.split('/').all(safe_segment) {
-        return Err(StatusCode::NOT_FOUND);
-    }
-    let content_type = mime(&name).ok_or(StatusCode::NOT_FOUND)?;
+    let content_type = content_type(&name).ok_or(StatusCode::NOT_FOUND)?;
     let permit = site
         .capacity
         .clone()
@@ -165,25 +191,7 @@ async fn serve(
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let bytes = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let file = site
-            .directory
-            .file(&name)
-            .map_err(|_| StatusCode::NOT_FOUND)?;
-        let metadata = file.metadata().map_err(|_| StatusCode::NOT_FOUND)?;
-        if !metadata.is_file() {
-            return Err(StatusCode::NOT_FOUND);
-        }
-        if metadata.len() > MAX_BYTES {
-            return Err(StatusCode::PAYLOAD_TOO_LARGE);
-        }
-        let mut bytes = Vec::new();
-        file.take(MAX_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| StatusCode::NOT_FOUND)?;
-        if bytes.len() as u64 > MAX_BYTES {
-            return Err(StatusCode::PAYLOAD_TOO_LARGE);
-        }
-        Ok(bytes)
+        site.directory.read(&name)
     })
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
@@ -203,34 +211,98 @@ async fn serve(
         .into_response())
 }
 
-pub(super) fn mount(
-    router: Router,
-    origin: &Origin,
-    prefix: &str,
-    root: PathBuf,
-) -> io::Result<Router> {
-    if !prefix
-        .strip_prefix('/')
-        .is_some_and(|s| s.is_ascii() && !s.contains(' ') && s.split('/').all(safe_segment))
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Use a literal asset prefix such as /assets without a trailing slash.",
-        ));
+pub(super) fn open_mounts<'a>(
+    mounts: Vec<(String, PathBuf)>,
+    routes: impl Iterator<Item = &'a str> + Clone,
+) -> io::Result<Vec<(String, Directory)>> {
+    let mut opened: Vec<(String, Directory)> = Vec::with_capacity(mounts.len());
+    for (prefix, root) in mounts {
+        if routes
+            .clone()
+            .any(|path| hug_core::route::touches_mount(path, &prefix))
+            || opened
+                .iter()
+                .any(|(path, _)| overlaps(&prefix, path) || overlaps(path, &prefix))
+        {
+            return Err(io::Error::other(format!(
+                "Overlapping asset mount {prefix}"
+            )));
+        }
+        if !prefix
+            .strip_prefix('/')
+            .is_some_and(|s| s.is_ascii() && !s.contains(' ') && s.split('/').all(safe_segment))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Use a literal asset prefix such as /assets without a trailing slash.",
+            ));
+        }
+        if !root.is_absolute() || !fs::symlink_metadata(&root)?.is_dir() || root.parent().is_none()
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Expected a named asset directory.",
+            ));
+        }
+        opened.push((prefix, Directory::new(root)?));
     }
-    if !root.is_absolute() || !fs::symlink_metadata(&root)?.is_dir() || root.parent().is_none() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Expected a named asset directory.",
-        ));
-    }
+    Ok(opened)
+}
+
+pub(super) fn mount(router: Router, origin: &Origin, prefix: &str, directory: Directory) -> Router {
     let site = Arc::new(Assets {
         origin: origin.clone(),
-        directory: Directory::new(root)?,
+        directory,
         capacity: Arc::new(Semaphore::new(16)),
     });
     let endpoint = get(serve)
         .layer(middleware::from_fn_with_state(site.clone(), protect))
         .with_state(site);
-    Ok(router.route(&format!("{prefix}/{{*name}}"), endpoint))
+    router.route(&format!("{prefix}/{{*name}}"), endpoint)
+}
+
+/// Pin the same approved directories as the web server without starting one.
+#[pyclass(frozen)]
+pub(crate) struct DesktopImages(Vec<(String, Directory)>);
+
+#[pyfunction]
+pub(crate) fn desktop_images(
+    mounts: Vec<(String, PathBuf)>,
+    routes: Vec<String>,
+) -> PyResult<DesktopImages> {
+    open_mounts(mounts, routes.iter().map(String::as_str))
+        .map(DesktopImages)
+        .map_err(|_| PyValueError::new_err("Use distinct local hug.assets directories and routes."))
+}
+
+impl DesktopImages {
+    fn resolve<'a>(&self, path: &'a str) -> PyResult<(&Directory, &'a str)> {
+        if hug_core::route::image_path(path) {
+            for (prefix, directory) in &self.0 {
+                if let Some(name) = path.strip_prefix(prefix).and_then(|s| s.strip_prefix('/')) {
+                    if content_type(name).is_some() {
+                        return Ok((directory, name));
+                    }
+                }
+            }
+        }
+        Err(PyValueError::new_err(
+            "hug.image: use a local PNG, JPEG, GIF or WebP under an explicit hug.assets mount.",
+        ))
+    }
+}
+
+#[pymethods]
+impl DesktopImages {
+    fn check(&self, path: &str) -> PyResult<()> {
+        self.resolve(path).map(|_| ())
+    }
+
+    fn read<'py>(&self, py: Python<'py>, path: &str) -> PyResult<Option<Bound<'py, PyBytes>>> {
+        let (directory, name) = self.resolve(path)?;
+        Ok(py
+            .detach(|| directory.read(name))
+            .ok()
+            .map(|bytes| PyBytes::new(py, &bytes)))
+    }
 }

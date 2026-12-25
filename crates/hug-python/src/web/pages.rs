@@ -129,12 +129,24 @@ impl Node {
             "heading" => Node::Heading(value.extract()?, node.get_item(2)?.extract()?),
             "link" => {
                 let path: String = node.get_item(2)?.extract()?;
-                if !site.page_paths.contains(&path) {
+                if path.contains('{') || !site.page_paths.contains(&path) {
                     return Err(PyValueError::new_err(
                         "hug.link: choose a fixed @hug.page path in this application.",
                     ));
                 }
                 Node::Static(ui::link(&value.extract::<String>()?, &path))
+            }
+            "page_link" => {
+                let path: String = node.get_item(2)?.extract()?;
+                let pattern: String = node.get_item(3)?.extract()?;
+                if !site.page_paths.contains(&pattern)
+                    || super::paths::values(&pattern, &path).is_err()
+                {
+                    return Err(PyValueError::new_err(
+                        "hug.link: choose a registered component page.",
+                    ));
+                }
+                Node::Static(ui::resolved_link(&value.extract::<String>()?, &path))
             }
             "image" => {
                 let path: String = value.extract()?;

@@ -1,4 +1,5 @@
 //! The extension owns live references and calls the selected function in-process.
+mod address;
 mod api;
 mod desktop;
 mod web;
@@ -585,12 +586,14 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(reserve, module)?)?;
     module.add("PlanError", module.py().get_type::<PlanError>())?;
     module.add_function(wrap_pyfunction!(version, module)?)?;
+    module.add_function(wrap_pyfunction!(address::page_address, module)?)?;
     module.add_function(wrap_pyfunction!(check_route, module)?)?;
     module.add_function(wrap_pyfunction!(route_overlap, module)?)?;
     module.add_function(wrap_pyfunction!(cancelled, module)?)?;
     module.add_function(wrap_pyfunction!(dev, module)?)?;
     module.add_function(wrap_pyfunction!(check_plan, module)?)?;
     module.add_function(wrap_pyfunction!(prepare_form, module)?)?;
+    module.add_function(wrap_pyfunction!(web::assets::desktop_images, module)?)?;
     module.add_function(wrap_pyfunction!(desktop::desktop_form, module)?)?;
     module.add_function(wrap_pyfunction!(desktop::desktop_submit, module)?)?;
     module.add_function(wrap_pyfunction!(openapi_operation, module)?)?;

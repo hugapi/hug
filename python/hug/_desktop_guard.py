@@ -96,13 +96,13 @@ class Session(QObject):
             self.check(layout=False)
 
 
-def protected_page(factory, await_result, provider):
+def protected_page(factory, await_result, provider, *, images=None):
     value = authorization()
     if value is None:
         return None
     try:
         session = Session(provider, value, factory, await_result)
-        body = build_page(factory, await_result, session=session)
+        body = build_page(factory, await_result, session=session, images=images)
     except Exception:  # noqa: BLE001 - hide exception text from the protected factory
         raise PermissionError from None
     panel = QWidget()

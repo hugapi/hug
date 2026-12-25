@@ -554,12 +554,14 @@ def launch(plan, settings):
     return _show(lambda: form_widget(description, submit=prepared.submit))
 
 
-def launch_protected(root, site, await_result):
+def launch_protected(root, site, await_result, *, images=None):
     from ._desktop_guard import protected_page
     from ._desktop_theme import apply_theme
 
     def build():
-        body = protected_page(root.function, await_result, root.provide["_actor"])
+        body = protected_page(
+            root.function, await_result, root.provide["_actor"], images=images
+        )
         if body is not None:
             apply_theme(body, site)
             if root.title:
@@ -569,7 +571,7 @@ def launch_protected(root, site, await_result):
     return _show(build)
 
 
-def launch_site(bindings, site, await_result):
+def launch_site(bindings, site, await_result, *, images=None):
     from ._desktop_navigation import build_site
 
-    return _show(lambda: build_site(bindings, site, await_result))
+    return _show(lambda: build_site(bindings, site, await_result, images=images))

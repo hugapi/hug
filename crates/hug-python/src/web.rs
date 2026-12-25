@@ -1,6 +1,6 @@
 //! One loopback listener for the selected function. Never expose sibling routes.
 mod admission;
-mod assets;
+pub(crate) mod assets;
 mod cancel;
 #[cfg_attr(windows, path = "web/windows_control.rs")]
 mod control;
@@ -789,28 +789,16 @@ fn build_router(
 ) -> io::Result<Router> {
     let mut router = Router::new();
     let capacity = Arc::new(Capacity::worker());
-    for (i, (prefix, root)) in mounts.iter().enumerate() {
-        if routes
-            .iter()
-            .any(|(_, path, _)| hug_core::route::touches_mount(path, prefix))
-            || mounts[..i]
-                .iter()
-                .any(|(path, _)| assets::overlaps(prefix, path) || assets::overlaps(path, prefix))
-        {
-            return Err(io::Error::other(format!(
-                "Overlapping asset mount {prefix}"
-            )));
-        }
-        router = assets::mount(router, &origin, prefix, root.clone())?;
+    let mounts = assets::open_mounts(mounts, routes.iter().map(|(_, path, _)| path.as_str()))?;
+    let asset_prefixes: Arc<[String]> = mounts.iter().map(|(prefix, _)| prefix.clone()).collect();
+    for (prefix, directory) in mounts {
+        router = assets::mount(router, &origin, &prefix, directory);
         eprintln!("Assets {prefix}");
     }
-    let asset_prefixes: Arc<[String]> = mounts.iter().map(|(prefix, _)| prefix.clone()).collect();
     let page_paths = Arc::new(
         routes
             .iter()
-            .filter(|(kind, path, _)| {
-                matches!(kind.as_str(), "page" | "template") && !path.contains('{')
-            })
+            .filter(|(kind, path, _)| kind == "page" || (kind == "template" && !path.contains('{')))
             .map(|(_, path, _)| path.clone())
             .collect::<std::collections::BTreeSet<_>>(),
     );

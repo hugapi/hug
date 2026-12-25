@@ -257,12 +257,33 @@ class _Table(QGroupBox):
             self.timer.start()
 
 
-def build_page(factory, await_result, *, session=None, navigate=None):
+def build_page(
+    factory,
+    await_result,
+    *,
+    session=None,
+    navigate=None,
+    images=None,
+    destinations=(),
+    arguments=None,
+):
     """Build one selected page. Registration is checked by the launcher."""
-    if isinstance(factory, partial) or (session is None and shape(factory).parameters):
-        raise ValueError("Use a public page without parameters on desktop.")
-    build = describe(factory, await_result, _handler, desktop=True, session=session)
-    root = build() if session is None else build(_actor=session.actor)
+    arguments = arguments or {}
+    if isinstance(factory, partial) or (
+        session is None and shape(factory).parameters.keys() != arguments.keys()
+    ):
+        raise ValueError(
+            "Use a public page without parameters on desktop or supply typed link arguments."
+        )
+    build = describe(
+        factory,
+        await_result,
+        _handler,
+        desktop=True,
+        session=session,
+        destinations=destinations,
+    )
+    root = build(**arguments) if session is None else build(_actor=session.actor)
     listeners = {}
     title = None
 
@@ -291,8 +312,12 @@ def build_page(factory, await_result, *, session=None, navigate=None):
             return _desktop.label(node[1], level=node[2])
         if kind == "text" and not isinstance(node[1], HTML):
             return _desktop.label(node[1])
-        if kind == "link" and navigate is not None and session is None:
-            return navigate(node[1], node[2])
+        if kind == "image":
+            from ._desktop_image import Image
+
+            return Image(images, node[1], node[2])
+        if kind in ("link", "page_link") and navigate is not None and session is None:
+            return navigate(*node[1:])
         if kind == "table":
             table = _Table(node)
             event = node[6] or node[7]

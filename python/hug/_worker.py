@@ -463,12 +463,20 @@ def _application(filename, name, action, args, profile, proxy, source=None):
             # and registrations selected for this window.
             prepare_site(target)
             site = vars(target).get("__hug_site__")
+            images = _native.desktop_images(
+                vars(target).get("__hug_assets__", []),
+                [item.name for item in entries if item.kind != "cli"],
+            )
 
             def show_page(await_result):
                 with resources(registered(target), await_result):
                     if sign_in:
-                        return _desktop.launch_protected(root, site, await_result)
-                    return _desktop.launch_site(entries, site, await_result)
+                        return _desktop.launch_protected(
+                            root, site, await_result, images=images
+                        )
+                    return _desktop.launch_site(
+                        entries, site, await_result, images=images
+                    )
 
             try:
                 return _async_worker(show_page)
@@ -499,6 +507,9 @@ def _application(filename, name, action, args, profile, proxy, source=None):
             with planning():
                 signatures = {}
                 plans = []
+                destinations = tuple(
+                    entry for _, entry in selected if entry and entry.kind == "page"
+                )
                 for function, registration in selected:
                     if id(function) not in signatures:
                         signatures[id(function)] = resolved_signature(function)
@@ -508,6 +519,7 @@ def _application(filename, name, action, args, profile, proxy, source=None):
                         action,
                         registration,
                         await_result,
+                        destinations=destinations,
                     )
                     if source:
                         import json
@@ -727,7 +739,7 @@ def _sensitive(name):
     ) or any(word in lower.split("_") for word in ("pin", "otp", "pwd"))
 
 
-def _handler(function, signature, action, binding, await_result):
+def _handler(function, signature, action, binding, await_result, *, destinations=()):
     from ._providers import bind, partition
 
     providers = binding.provide if binding else {}
@@ -761,7 +773,13 @@ def _handler(function, signature, action, binding, await_result):
             ]
         )
     handler, name, doc, fields = _adapter(
-        function, signature, action, binding, await_result, scoped=bool(asynchronous)
+        function,
+        signature,
+        action,
+        binding,
+        await_result,
+        scoped=bool(asynchronous),
+        destinations=destinations,
     )
     if binding and binding.kind != "cli":
         from ._registry import _RouteError
@@ -784,7 +802,9 @@ def _handler(function, signature, action, binding, await_result):
 
 
 @planning()
-def _adapter(function, signature, action, binding, await_result, *, scoped=False):
+def _adapter(
+    function, signature, action, binding, await_result, *, scoped=False, destinations=()
+):
     overrides = binding.defaults if binding else {}
     include = binding.include if binding else None
     unknown = set(overrides) - {
@@ -856,7 +876,7 @@ def _adapter(function, signature, action, binding, await_result, *, scoped=False
                 raise ValueError(
                     "Rename the record. Pages reserve cursor.* and filter.* for tables."
                 )
-            render = describe(call, await_result, _handler)
+            render = describe(call, await_result, _handler, destinations=destinations)
         return render, function.__name__, inspect.getdoc(function) or "", fields
 
     if binding and binding.kind == "stream":
