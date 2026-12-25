@@ -27,17 +27,15 @@ cannot establish that files within a mount stayed unchanged.
    now flags matching nonzero counts as `providers_unknown`. This leaves
    the actual decision to reviewers. Record a reviewable declaration of
    required access where available. Preserve direct denial tests for both the
-   original and edited actions. The [UI registration](../python/hug/_registry.py)
-   accepts presentation settings only. Demonstrate protected GET and POST
-   with a revoked session before promising that capability for standalone
-   forms. The [tracker](../examples/issues/) exercises a composed page.
+   original and edited actions. The [registered form tests](../tests/test_form_identity.py)
+   now cover protected GET and POST, identity changes, and revocation. The [tracker](../examples/issues/) exercises a composed page.
 2. **Reload guarantees differ by OS (302, 320, 321).** The
    [Unix handoff](../ARCHITECTURE.md#development-worker-handoff)
-   retains a listener. Windows rebinds the port. Run the currently
-   [Unix-only tests](../tests/test_reload.py) against a Windows handoff,
-   including imports interrupted by a second save, refused requests and
-   a slow write. Require one durable outcome per ticket and zero replay.
-   Until then bound availability claims by OS.
+   retains a listener. Windows rebinds the port after a supervisor
+   grant. The [reload tests](../tests/test_reload.py) now cover interrupted
+   import and recovery, failed startup, refused requests and a durable
+   write log on both platforms. Check the [Windows runner results and
+   remaining limits](windows-reload.md) before making availability claims.
 
 ## Close before calling the experience complete
 
@@ -54,17 +52,16 @@ cannot establish that files within a mount stayed unchanged.
   to source reads and router construction across a reload.
 - **Routing diagnostics (308, 318).** A literal
   `@hug.page('/hello/{person}')` with `person: str` passed strict source
-  check. Runtime check returned the generic `HUG-PLAN-001`. Share the
-  [address rules](../docs/routes.md) with diagnostics. Report unsupported
-  syntax at the decorator, and resolve the requested path binding contract
+  check. Runtime check returned the generic `HUG-PLAN-001`. [Source checks](../docs/routes.md) now report invalid literals
+  at the decorator. Resolve the remaining path binding contract
   alongside the [tested query behavior](../tests/test_website.py).
 - **Recovery and parity (305, 307, 320).** The
   [WebKit reproduction](webkit-fragments.md) still needs a keyboard
   workaround after a no-script error link. Verify real assistive technology
   before promising equivalent recovery. [Fixture checks](../docs/fixtures.md)
-  cover opted-in adapters independently. Add one maintained matrix tying
-  schema-derived negatives to expected errors, zero invocation and the
-  resulting public bytes, including a renamed field on a paged record.
+  cover opted-in adapters independently. The [catalog matrix](parity-matrix.md) now ties schema-derived
+  negatives to diagnostics, zero invocations and public response bytes,
+  including a renamed field on a paged record.
 - **Distribution and scripts (321, 322).** Repeat the
   [manual trial](../packaging/manual.md) and [upgrade checks](../packaging/upgrade.md)
   on the exact candidate per supported platform. Run
