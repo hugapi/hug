@@ -3,7 +3,7 @@
 A studio employee wants to record costs, file them privately and see
 what remains pending. A second page lets a manager approve eligible
 expenses. Start with ordinary Python actions, create both pages in
-hug designer, then run the saved application with Hug alone.
+hug studio, then run the saved application with Hug alone.
 
 This exercise uses fictional data and **one demo account per local
 process**. Anyone who can reach its local address shares that account.
@@ -45,6 +45,7 @@ No database is needed for design.
 | --- | --- | --- |
 | Form · `record` | Record expense | Clear `purpose` and `amount_cents`. Focus `purpose`. |
 | Table · `mine` | `id, purpose, amount_cents, status` | Refresh after `record_form.success`. |
+| Text | Use filing revision 0 for new entries. To refile, choose Show report and enter the latest revision. | |
 | Form · `categorize` | Set category | Clear and focus `expense_id`. |
 | Form · `report` | Show report | Leave the filters selected. |
 
@@ -88,11 +89,12 @@ reported loopback address. All workers share `expenses.sqlite3`.
    and leave the table empty. Correct it to `50000`. Add **Lunch** for
    `850` and **Hotel** for `50001`. Each save clears both inputs,
    focuses purpose and refreshes the personal table.
-2. On a fresh ledger, file expense 1 under **Supplies** with **Previous
-   Category** set to **Unfiled**. To change it to **Travel**, enter 1
-   again and select **Supplies** as the previous category. Use **Unfiled**
-   for expense 2 and file it under **Meals**. Leave 3 unfiled.
-   Choose **Show report** after changes. All expenses total
+2. On a fresh ledger, file expense 1 under **Supplies** with **Filing
+   Revision** set to 0. Choose **Show report** and find revision 1
+   beside the train. To change it to **Travel**, enter expense 1 and
+   filing revision 1. That saves revision 2. File expense 2 under
+   **Meals** with revision 0 and leave expense 3 unfiled.
+   Choose **Show report** again. All expenses total
    100,851 cents. Filter on **Pending** and **Travel** to see only the
    50,000-cent train. Alex should receive HTTP 403 at `/review`.
 3. Run `EXPENSES_ACTOR=max hug dev app.py` and open `/review`. Max can
@@ -110,16 +112,21 @@ reported loopback address. All workers share `expenses.sqlite3`.
 - The shared [ledger rules](../../../examples/expenses/README.md) control
   team boundaries, self-approval, completed reviews and the manager limit.
   Only the owner can replace a category. The write transaction checks
-  the team, submitter and previous value. A new expense remains **Unfiled**
-  until the owner files it. If a category changed, request a new report
-  and review the current value before trying again.
+  the team, submitter and filing revision. An unfiled expense starts at
+  revision 0. Every successful filing increments its revision, including
+  a return to a previous category. If a form is stale, choose **Show
+  report** and read the revision on that expense before trying again.
+  Use status and category filters to find older expenses.
 - **Show report** recalculates totals across every matching expense
   before displaying the twenty newest matches. The personal table shows
   the twenty newest entries. Refresh it after an external decision.
   Changing a category or receiving approval in another session does
   not rerun a previously displayed report.
-- The first filing or report initializes a local `filing` table. The
-  actions depend on the ledger's `_actor`, `_ledger` and schema.
+- The first filing or report initializes a local `filing` table. On
+  older scratch ledgers it adds a revision column under a write lock,
+  starting existing filings at 1. Close older workers before upgrading.
+  Their code would change a category without incrementing the revision.
+  The actions depend on the ledger's `_actor`, `_ledger` and schema.
   Protect the unencrypted local database and review changes to either
   module together. The demo sends no payments.
 
@@ -140,8 +147,8 @@ decision from a stale form. Two further cases use the checked entry
 source. They verify self-approval, forged identity, cross-team and
 cross-account denials and a 21-row report whose oldest item still counts.
 
-The [newer run](expense-sessions.md#evidence) includes the previous
-category check and the account-limit field error. In the original run
+The [newer run](expense-sessions.md#evidence) includes the filing
+revision check and the account-limit field error. In the original run
 all three cases passed on 25 December 2026 on Linux x86-64, CPython
 3.12.16, Playwright 1.66.1 and Chromium 161.0.8219.4. This is scripted
 evidence for a disposable project and local roles.
@@ -149,4 +156,4 @@ evidence for a disposable project and local roles.
 | Wheel | SHA-256 |
 | --- | --- |
 | Hug 3.0.0a2 at `7e9ca7d8` | `bfc8e90cfcabdaedfade5b50f4103127acfb9288e2a2ec190633c2d6da900462` |
-| hug-designer 0.1.0a1 | `ae7d127eba97ae5cabdb1d9ee05952dc5a483d7770c2608c23fef78a6e9bd8da` |
+| hug-studio 0.1.0a1 | `ae7d127eba97ae5cabdb1d9ee05952dc5a483d7770c2608c23fef78a6e9bd8da` |

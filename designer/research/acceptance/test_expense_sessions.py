@@ -86,8 +86,8 @@ def signed_project():
             b"_together()\n        number = ledger.submit(purpose, amount_cents, actor=owner)",
         ),
         (
-            b'db.execute("BEGIN IMMEDIATE")',
-            b'_together()\n        db.execute("BEGIN IMMEDIATE")',
+            b"_filing_table(db, writing=True)",
+            b"_together()\n        _filing_table(db, writing=True)",
         ),
         (
             b"_reviewer(_actor)\n    return ledger.approve(expense_id)",
@@ -270,7 +270,8 @@ class Sessions(unittest.TestCase):
                 ("alex", {"expense_id": 1, "category": "Supplies"}),
                 (303, 400),
             )
-            [(number, current)] = self.sql("SELECT * FROM filing")
+            [(number, current, revision)] = self.sql("SELECT * FROM filing")
+            self.assertEqual(revision, 1)
             self.assertIn(current, ("Meals", "Supplies"))
             page = self.page("alex")
             filing = page.locator('[data-hug-form="categorize"]')
@@ -278,17 +279,71 @@ class Sessions(unittest.TestCase):
             filing.locator('[name="category"]').select_option("Travel")
             change = filing.get_by_role("button", name="Set category")
             change.press("Enter")
-            previous = filing.locator('[name="previous_category"]')
-            expect(previous).to_have_attribute("aria-invalid", "true")
-            expect(filing).to_contain_text("Category changed")
+            version = filing.locator('[name="filing_revision"]')
+            expect(version).to_have_attribute("aria-invalid", "true")
+            expect(filing).to_contain_text("Filing changed")
             page.get_by_role("button", name="Show report").press("Enter")
             expect(page.locator('[data-hug-form="report"] pre')).to_contain_text(
-                current
+                f"{current} · Filing revision 1"
             )
-            previous.select_option(current)
+            version.fill("1")
             change.press("Enter")
             expect(filing).to_contain_text("Filed expense 1 under Travel.")
-            self.assertEqual(self.sql("SELECT * FROM filing"), [(1, "Travel")])
+            self.assertEqual(self.sql("SELECT * FROM filing"), [(1, "Travel", 2)])
+
+    def test_legacy_filing_and_stale_revision_after_a_round_trip(self):
+        with self.run_app():
+            self.assertEqual(
+                self.send("alex", "record", purpose="Rail", amount_cents=1400), 303
+            )
+            with closing(sqlite3.connect(self.db)) as db, db:
+                db.execute("""CREATE TABLE filing (
+                    expense_id INTEGER PRIMARY KEY REFERENCES expenses(id),
+                    category TEXT NOT NULL CHECK (category IN ('Meals','Supplies','Travel'))
+                )""")
+                db.execute("INSERT INTO filing VALUES (1, 'Travel')")
+            page = self.page("alex")
+            report = page.get_by_role("button", name="Show report")
+            details = page.locator('[data-hug-form="report"] pre')
+            report.press("Enter")
+            expect(details).to_contain_text(
+                "Travel · Filing revision 1 · 1,400 cents · Rail"
+            )
+            filing = page.locator('[data-hug-form="categorize"]')
+            filing.locator('[name="expense_id"]').fill("1")
+            filing.locator('[name="category"]').select_option("Supplies")
+            version = filing.locator('[name="filing_revision"]')
+            version.fill("1")
+
+            def change(user, revision, category):
+                return self.send(
+                    user,
+                    "categorize",
+                    expense_id=1,
+                    category=category,
+                    filing_revision=revision,
+                )
+
+            self.assertEqual(change("alex", 1, "Meals"), 303)
+            self.assertEqual(change("alex", 2, "Travel"), 303)
+            # The category on screen matches again. The revision no longer does.
+            filing.get_by_role("button", name="Set category").press("Enter")
+            expect(version).to_have_attribute("aria-invalid", "true")
+            expect(version).to_have_value("1")
+            expect(filing).to_contain_text("Filing changed")
+            for bad in (-1, 0, 4, "other"):
+                self.assertEqual(change("alex", bad, "Supplies"), 400)
+            self.assertEqual(change("jo", 3, "Supplies"), 403)
+            self.assertEqual(change("pat", -1, "Meals"), 403)
+            self.assertEqual(self.sql("SELECT * FROM filing"), [(1, "Travel", 3)])
+        with self.run_app():
+            page = self.page("alex")
+            page.get_by_role("button", name="Show report").press("Enter")
+            expect(page.locator('[data-hug-form="report"] pre')).to_contain_text(
+                "Travel · Filing revision 3"
+            )
+            self.assertEqual(change("alex", 3, "Supplies"), 303)
+            self.assertEqual(self.sql("SELECT * FROM filing"), [(1, "Supplies", 4)])
 
     def test_race_for_the_last_cent_and_detect_an_inconsistent_ledger(self):
         with self.run_app():

@@ -1,4 +1,4 @@
-"""Build two protected pages in hug designer, then run them with Hug alone."""
+"""Build two protected pages in hug studio, then run them with Hug alone."""
 
 import os
 import re
@@ -48,6 +48,7 @@ def personal(*, _actor):
             page_size=20,
             refresh_on=record_form.success,
         ),
+        hug.text("Use filing revision 0 for new entries. To refile, choose Show report and enter the latest revision."),
         categorize_form,
         report_form,
     )
@@ -161,6 +162,11 @@ class Expenses(unittest.TestCase):
             draft("personal", "/", "My expenses", "account")
             form("record", "Record expense", "purpose", "amount_cents")
             table("mine", "id, purpose, amount_cents, status", "record")
+            page.get_by_label("Search components").fill("")
+            button("Add text").press("Enter")
+            page.get_by_label("Text", exact=True).fill(
+                "Use filing revision 0 for new entries. To refile, choose Show report and enter the latest revision."
+            )
             form("categorize", "Set category", "expense_id")
             form("report", "Show report")
             save("personal", "account", "record")
@@ -234,16 +240,25 @@ class Expenses(unittest.TestCase):
                 expect(purpose).to_be_focused()
                 expect(amount).not_to_have_attribute("aria-invalid", "true")
             filing = page.locator('[data-hug-form="categorize"]')
-            for number, previous, value in (
-                (1, "Unfiled", "Supplies"),
-                (1, "Supplies", "Travel"),
-                (2, "Unfiled", "Meals"),
+            expect(
+                page.get_by_text(
+                    "Use filing revision 0 for new entries. To refile, choose Show report and enter the latest revision.",
+                    exact=True,
+                )
+            ).to_be_visible()
+            expect(filing.locator('[name="filing_revision"]')).to_have_value("0")
+            for number, revision, value in (
+                (1, 0, "Supplies"),
+                (1, 1, "Travel"),
+                (2, 0, "Meals"),
             ):
                 filing.locator('[name="expense_id"]').fill(str(number))
-                filing.locator('[name="previous_category"]').select_option(previous)
+                filing.locator('[name="filing_revision"]').fill(str(revision))
                 filing.locator('[name="category"]').select_option(value)
                 self.click(page, "Set category")
-                expect(filing).to_contain_text(f"Filed expense {number} under {value}.")
+                expect(filing).to_contain_text(
+                    f"Filed expense {number} under {value}. Filing revision {revision + 1}."
+                )
             self.report(
                 page,
                 "All",
@@ -254,9 +269,9 @@ class Expenses(unittest.TestCase):
                     "Travel  50,000 cents",
                     "Unfiled  50,001 cents",
                     "Showing 3 of 3",
-                    "#3 Pending · Unfiled · 50,001 cents · Hotel",
-                    "#2 Pending · Meals · 850 cents · Lunch",
-                    "#1 Pending · Travel · 50,000 cents · Train",
+                    "#3 Pending · Unfiled · Filing revision 0 · 50,001 cents · Hotel",
+                    "#2 Pending · Meals · Filing revision 1 · 850 cents · Lunch",
+                    "#1 Pending · Travel · Filing revision 2 · 50,000 cents · Train",
                 ],
             )
             self.report(
@@ -267,7 +282,7 @@ class Expenses(unittest.TestCase):
                     "Status Pending · Category Travel · 50,000 cents",
                     "Travel  50,000 cents",
                     "Showing 1 of 1",
-                    "#1 Pending · Travel · 50,000 cents · Train",
+                    "#1 Pending · Travel · Filing revision 2 · 50,000 cents · Train",
                 ],
             )
 
@@ -297,8 +312,8 @@ class Expenses(unittest.TestCase):
                     "Travel  50,000 cents",
                     "Unfiled  50,001 cents",
                     "Showing 2 of 2",
-                    "#3 Approved · Unfiled · 50,001 cents · Hotel",
-                    "#1 Approved · Travel · 50,000 cents · Train",
+                    "#3 Approved · Unfiled · Filing revision 0 · 50,001 cents · Hotel",
+                    "#1 Approved · Travel · Filing revision 2 · 50,000 cents · Train",
                 ],
             )
             self.report(
@@ -366,7 +381,7 @@ class Expenses(unittest.TestCase):
                 [("Personal taxi", "max", None)],
             )
             self.assertEqual(
-                db.execute("SELECT * FROM filing").fetchall(), [(1, "Travel")]
+                db.execute("SELECT * FROM filing").fetchall(), [(1, "Travel", 1)]
             )
 
     def test_filter_before_limiting_and_total_all_matching_rows(self):
@@ -394,7 +409,7 @@ class Expenses(unittest.TestCase):
                     "Unfiled  230 cents",
                     "Showing 20 of 21",
                     *(
-                        f"#{n} Pending · Unfiled · {n} cents · Supply {n}"
+                        f"#{n} Pending · Unfiled · Filing revision 0 · {n} cents · Supply {n}"
                         for n in range(21, 1, -1)
                     ),
                 ],
@@ -407,7 +422,7 @@ class Expenses(unittest.TestCase):
                     "Status All · Category Supplies · 1 cent",
                     "Supplies  1 cent",
                     "Showing 1 of 1",
-                    "#1 Pending · Supplies · 1 cent · Supply 1",
+                    "#1 Pending · Supplies · Filing revision 1 · 1 cent · Supply 1",
                 ],
             )
 

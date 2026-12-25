@@ -74,46 +74,65 @@ def mine(*, _actor: str):
         ]
 
 
-def _filing_table(db):
+def _filing_table(db, *, writing=False):
+    def current():
+        return any(
+            col["name"] == "revision" for col in db.execute("PRAGMA table_info(filing)")
+        )
+
+    if not writing and current():
+        return
+    # A report and a first filing can both discover a legacy ledger.
+    # Recheck under the same lock used for category changes.
+    db.execute("BEGIN IMMEDIATE")
+    if current():
+        return
     db.execute("""
         CREATE TABLE IF NOT EXISTS filing (
             expense_id INTEGER PRIMARY KEY REFERENCES expenses(id),
             category TEXT NOT NULL CHECK (category IN ('Meals', 'Supplies', 'Travel'))
         )
     """)
+    # Each existing row already represents a filing. Unfiled expenses have no row.
+    db.execute("""
+        ALTER TABLE filing ADD COLUMN revision INTEGER NOT NULL DEFAULT 1
+        CHECK (typeof(revision) = 'integer' AND revision > 0)
+    """)
 
 
 def categorize(
     expense_id: int,
     category: Literal["Meals", "Supplies", "Travel"],
-    previous_category: Literal["Unfiled", "Meals", "Supplies", "Travel"] = "Unfiled",
+    filing_revision: int = 0,
     *,
     _actor: str,
 ) -> str:
-    """Choose Unfiled for new entries. For changes, check the prior category in a report."""
+    """Use revision 0 for a first filing. To refile, use the revision from Show report."""
     owner = _owner(_actor)
     with ledger._ledger() as db:
-        _filing_table(db)
-        db.execute("BEGIN IMMEDIATE")
+        _filing_table(db, writing=True)
         current = db.execute(
-            """SELECT coalesce(f.category, 'Unfiled')
+            """SELECT coalesce(f.revision, 0)
                FROM expenses e LEFT JOIN filing f ON e.id = f.expense_id
                WHERE e.id = ? AND e.team = ? AND e.submitted_by = ?""",
             (expense_id, owner.team, owner.id),
         ).fetchone()
         if current is None:
             raise PermissionError
-        if previous_category != current[0]:
+        if filing_revision < 0:
+            raise hug.InputError("filing_revision", "Use revision 0 or higher.")
+        if filing_revision != current[0]:
             raise hug.InputError(
-                "previous_category",
-                "Category changed. Request a new report and choose the current category.",
+                "filing_revision",
+                "Filing changed. Choose Show report and check the latest revision before trying again.",
             )
         db.execute(
             """INSERT INTO filing (expense_id, category) VALUES (?, ?)
-               ON CONFLICT(expense_id) DO UPDATE SET category = excluded.category""",
+               ON CONFLICT(expense_id) DO UPDATE
+               SET category = excluded.category, revision = filing.revision + 1""",
             (expense_id, category),
         )
-    return f"Filed expense {expense_id} under {category}. Request a new report."
+    return f"Filed expense {expense_id} under {category}. Filing revision {filing_revision + 1}."
 
 
 def _money(amount):
@@ -136,7 +155,8 @@ def report(
         for row in db.execute(
             """SELECT e.id, e.purpose, e.amount_cents,
                       CASE WHEN e.approved_by IS NULL THEN 'Pending' ELSE 'Approved' END AS status,
-                      coalesce(f.category,'Unfiled') AS category
+                      coalesce(f.category,'Unfiled') AS category,
+                      coalesce(f.revision, 0) AS revision
                FROM expenses e LEFT JOIN filing f ON e.id = f.expense_id
                WHERE e.team = ? AND e.submitted_by = ? ORDER BY e.id DESC""",
             (owner.team, owner.id),
@@ -151,7 +171,7 @@ def report(
             if count <= 20:
                 details.append(
                     f"#{row['id']} {row['status']} · {row['category']} · "
-                    f"{_money(row['amount_cents'])} · {row['purpose']}"
+                    f"Filing revision {row['revision']} · {_money(row['amount_cents'])} · {row['purpose']}"
                 )
     return "\n".join(
         [
