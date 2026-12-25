@@ -77,6 +77,13 @@ jobs:
         run: python -m pip install --only-binary=":all:" Jinja2==3.1.6 Pillow==13.0.0
       - run: python -m pip install --no-index --only-binary=":all:" --find-links dist --pre hug
       - run: python -I -m unittest discover -s tests -v
+      - name: Run generated applications against the installed wheel
+        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
+        env:
+          HUG_AUTHOR_FIXTURE: ${{ github.workspace }}/target/debug/examples/author_fixture
+        run: |
+          cargo +1.100.0 build --locked -p hug-author --example author_fixture
+          python -IB -m unittest discover -s tests -p test_generated_app.py -v
       - name: Check installed wheel in Chromium, including offline docs
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
         run: |
