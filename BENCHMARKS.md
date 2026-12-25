@@ -292,8 +292,10 @@ audit covering assets, refused writes and recovery.
 
 [Memory retention](benchmarks/retention.md) tracks 30 overload cycles
 per worker, with and without a growing application history. Both returned
-to 12 file descriptors on every drain. A single pair cannot establish a
-long-term bound. [Local profiling](benchmarks/profile.md) includes a
+to 12 file descriptors on every drain. Two further pairs reversed the order and
+disconnected half the clients during 60 cycles per worker. The fixture
+recorded all 3,840 accepted writes once, including 1,920 without a client
+reply. RSS still increased with bounded history. No long-term bound follows. [Local profiling](benchmarks/profile.md) includes a
 24-block comparison with optional export and separate CPU sets.
 
 ## Existing applications and editor feedback
