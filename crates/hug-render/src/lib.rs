@@ -118,7 +118,9 @@ pub fn form(plan: &Plan, state: &FormState<'_>) -> String {
     }
     write!(html, r#"<button type="submit">{title}</button></form>"#).unwrap();
     if let (true, Some(result)) = (state.errors.is_empty(), state.result) {
-        write!(html, r#"<section class="result" aria-labelledby="hug-result-title" aria-live="polite"><h2 id="hug-result-title">Result</h2><pre id="hug-result">{}</pre></section>"#, Escape(result)).unwrap();
+        // A full-page POST resets scroll and focus. Bring the answer into
+        // view even when the form is taller than the viewport.
+        write!(html, r#"<section class="result" aria-labelledby="hug-result-title" tabindex="-1" autofocus><h2 id="hug-result-title">Result</h2><pre id="hug-result">{}</pre></section>"#, Escape(result)).unwrap();
     }
     html.push_str("</main></body></html>");
     html

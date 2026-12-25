@@ -17,47 +17,54 @@ from playwright.sync_api import expect, sync_playwright
 def shipping_server():
     """Launch in a clean folder containing just the published example."""
     example = Path(__file__).resolve().parents[1] / "examples" / "shipping" / "file.py"
+    with tempfile.TemporaryDirectory(prefix="hug shipping ") as folder:
+        shutil.copy(example, folder)
+        with ui_server(folder) as url:
+            yield url
+
+
+@contextmanager
+def ui_server(folder):
+    """Run the installed UI for the current version of calculate_shipping."""
     binary = shutil.which("hug")
     if not binary:
         raise RuntimeError("Install the Hug wheel and activate its environment.")
-    with tempfile.TemporaryDirectory(prefix="hug shipping ") as folder:
-        shutil.copy(example, folder)
-        with tempfile.TemporaryDirectory() as log_dir:
-            out, err = Path(log_dir) / "url", Path(log_dir) / "errors"
-            with out.open("wb") as stdout, err.open("wb") as stderr:
-                process = subprocess.Popen(
-                    [binary, "ui", "--no-open", "calculate_shipping"],
-                    cwd=folder,
-                    stdin=subprocess.DEVNULL,
-                    stdout=stdout,
-                    stderr=stderr,
-                )
-            try:
-                deadline = time.monotonic() + 15
-                while time.monotonic() < deadline and process.poll() is None:
-                    url = out.read_text().strip()
-                    if re.fullmatch(r"http://127\.0\.0\.1:\d+/", url):
-                        yield url
-                        return
-                    time.sleep(0.05)
-                raise RuntimeError(
-                    f"Hug did not start: {out.read_text()} {err.read_text()}"
-                )
-            finally:
-                if process.poll() is None:
-                    if os.name == "nt":
-                        # The Windows launcher owns a separate Python process.
-                        subprocess.run(
-                            ["taskkill", "/F", "/T", "/PID", str(process.pid)],
-                            check=True,
-                        )
-                    else:
-                        process.terminate()
-                    try:
-                        process.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait()
+    with tempfile.TemporaryDirectory() as log_dir:
+        out, err = Path(log_dir) / "url", Path(log_dir) / "errors"
+        with out.open("wb") as stdout, err.open("wb") as stderr:
+            process = subprocess.Popen(
+                [binary, "ui", "--no-open", "calculate_shipping"],
+                cwd=folder,
+                stdin=subprocess.DEVNULL,
+                stdout=stdout,
+                stderr=stderr,
+            )
+        try:
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline and process.poll() is None:
+                url = out.read_text().strip()
+                if re.fullmatch(r"http://127\.0\.0\.1:\d+/", url):
+                    yield url
+                    return
+                time.sleep(0.05)
+            raise RuntimeError(
+                f"Hug did not start: {out.read_text()} {err.read_text()}"
+            )
+        finally:
+            if process.poll() is None:
+                if os.name == "nt":
+                    # The Windows launcher owns a separate Python process.
+                    subprocess.run(
+                        ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                        check=True,
+                    )
+                else:
+                    process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
 
 
 class ShippingBrowserTests(unittest.TestCase):

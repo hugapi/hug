@@ -64,6 +64,7 @@ fn shipping_has_labeled_native_controls_without_scripts() {
     assert!(!page.contains("<script"));
     assert!(!page.contains("aria-invalid="));
     assert!(!page.contains("<pre"));
+    assert!(!page.contains("autofocus"));
 }
 
 #[test]
@@ -82,6 +83,7 @@ fn invalid_weight_retains_input_and_focuses_linked_summary_without_stale_result(
     assert!(page.contains(r#"value="not a number""#));
     assert!(page.contains("checked>International"));
     assert!(!page.contains("STALE"));
+    assert_eq!(page.matches("autofocus").count(), 1);
 }
 
 #[test]
@@ -144,6 +146,8 @@ fn preserve_false_zero_and_empty_input_instead_of_reapplying_defaults() {
     assert!(page.contains(r#"name="note" value="""#));
     assert!(page.contains(r#"<option value="false" selected>No</option>"#));
     assert!(page.contains(r#"<pre id="hug-result">0</pre>"#));
+    assert!(page.contains(r#"aria-labelledby="hug-result-title" tabindex="-1" autofocus"#));
+    assert_eq!(page.matches("autofocus").count(), 1);
 }
 
 #[test]

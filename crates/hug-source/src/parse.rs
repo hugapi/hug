@@ -3,7 +3,9 @@ use ruff_python_ast::{Expr, Parameter, Stmt, StmtFunctionDef};
 use ruff_text_size::Ranged;
 use std::path::Path;
 
+mod checks;
 mod exports;
+pub use checks::{check, Diagnostic, Span};
 
 pub(super) fn module(path: &Path, local: bool) -> Result<Vec<Symbol>, String> {
     let text = source::read(path)?;
@@ -13,7 +15,7 @@ pub(super) fn module(path: &Path, local: bool) -> Result<Vec<Symbol>, String> {
     })?;
     let body = &parsed.syntax().body;
     let exports =
-        exports::read(body).map_err(|message| format!("{}: {message}", path.display()))?;
+        exports::read(body).map_err(|err| format!("{}: {}", path.display(), err.reason))?;
     // A file picker must never offer two different line numbers that would
     // both resolve to the last Python binding after import.
     let mut lines = std::collections::BTreeMap::new();

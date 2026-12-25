@@ -4,6 +4,7 @@ use ruff_python_ast::{
     visitor::{self, Visitor},
     Expr, Stmt,
 };
+use ruff_text_size::{Ranged, TextRange};
 use std::collections::BTreeSet;
 
 #[derive(Default)]
@@ -25,10 +26,22 @@ impl Exports<'_> {
 
 const DYNAMIC: &str = "Unresolved __all__. Use one literal list or tuple of names, or an explicit application binding.";
 
-pub(super) fn read(body: &[Stmt]) -> Result<Exports<'_>, String> {
+pub(super) struct ExportError {
+    pub(super) reason: String,
+    pub(super) range: TextRange,
+    pub(super) unresolved: bool,
+}
+
+pub(super) fn read(body: &[Stmt]) -> Result<Exports<'_>, ExportError> {
+    let mut declaration_range = TextRange::default();
     let mut exports = Exports::default();
     let mut defined = BTreeSet::new();
     for stmt in body {
+        let dynamic = || ExportError {
+            reason: DYNAMIC.into(),
+            range: stmt.range(),
+            unresolved: true,
+        };
         let declaration = match stmt {
             Stmt::Assign(a) if matches!(a.targets.as_slice(), [Expr::Name(n)] if n.id == "__all__") => {
                 Some(a.value.as_ref())
@@ -39,22 +52,27 @@ pub(super) fn read(body: &[Stmt]) -> Result<Exports<'_>, String> {
             _ => None,
         };
         if let Some(value) = declaration {
+            declaration_range = stmt.range();
             if exports.names.is_some() {
-                return Err(DYNAMIC.into());
+                return Err(dynamic());
             }
             let items = match value {
                 Expr::List(x) => &x.elts,
                 Expr::Tuple(x) => &x.elts,
-                _ => return Err(DYNAMIC.into()),
+                _ => return Err(dynamic()),
             };
             let mut names = BTreeSet::new();
             for value in items {
                 let Expr::StringLiteral(s) = value else {
-                    return Err(DYNAMIC.into());
+                    return Err(dynamic());
                 };
                 let name = s.value.to_str();
                 if !names.insert(name) {
-                    return Err(format!("Duplicate export {name:?} in __all__."));
+                    return Err(ExportError {
+                        reason: format!("Duplicate export {name:?} in __all__."),
+                        range: value.range(),
+                        unresolved: false,
+                    });
                 }
                 if name.starts_with('_') {
                     exports
@@ -71,7 +89,7 @@ pub(super) fn read(body: &[Stmt]) -> Result<Exports<'_>, String> {
         let mut references = ExportReference(false);
         references.visit_stmt(stmt);
         if references.0 {
-            return Err(DYNAMIC.into());
+            return Err(dynamic());
         }
         // A later import or assignment can replace a definition. Don't
         // advertise its old signature or invoke the replacement by name.
@@ -124,13 +142,17 @@ pub(super) fn read(body: &[Stmt]) -> Result<Exports<'_>, String> {
             }
             _ => {}
         }
-    }
-    if defined.contains("__all__") {
-        return Err(DYNAMIC.into());
+        if defined.contains("__all__") {
+            return Err(dynamic());
+        }
     }
     if let Some(names) = &exports.names {
         if let Some(name) = names.difference(&defined).next() {
-            return Err(format!("No declaration for {name:?} listed in __all__."));
+            return Err(ExportError {
+                reason: format!("No declaration for {name:?} listed in __all__."),
+                range: declaration_range,
+                unresolved: false,
+            });
         }
     }
     Ok(exports)

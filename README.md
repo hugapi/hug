@@ -51,3 +51,18 @@ dropdown in `hug ui` and a flag in `hug run calculate_shipping --help`.
 
 [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) ·
 [Evidence and gaps](IMPLEMENTATION_STATUS.md) · [Measurements](BENCHMARKS.md)
+
+## Check a file offline
+
+```sh
+hug list
+hug inspect file.py --json
+hug check file.py
+hug check --strict --json file.py
+```
+
+These commands run without a Python interpreter. Check reports syntax
+errors, duplicate definitions and export problems. It also recognizes
+direct Hug route and form declarations in source, even though authored
+apps are still in development. It cannot verify live permissions or imports.
+Strict mode fails on unresolved findings as well as errors.

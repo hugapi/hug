@@ -5,6 +5,7 @@
 
 mod parse;
 mod source;
+pub use parse::{check, Diagnostic, Span};
 
 use serde::Serialize;
 use std::fs;

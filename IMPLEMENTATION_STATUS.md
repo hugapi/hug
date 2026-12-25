@@ -88,3 +88,16 @@ All gates are open. No deferrals have been approved.
   inputs, structured diagnostics and public application hosting remain open.
 - M0/321. See [packaging experiment](packaging/README.md) for the choice
   of a combined wheel and Linux checks across four Python versions.
+
+### Offline checks and narrow-screen recovery
+
+- M3/303/306/318. Six installed command tests in tests/test_checks.py
+  cover source diagnostics, unresolved exports, duplicate routes, selections,
+  form fields and listing. README documents the limits of static evidence.
+- M1/307/311. Browser testing caught an offscreen result at 320 × 568.
+  The result now receives focus after a successful submission. Both Chromium
+  tests passed with scripting disabled. Reload is still a manual restart.
+- Across this revision, 25 installed-wheel tests, 18 Rust tests, Clippy,
+  rustfmt, Ruff and both browser tests passed locally on Linux.
+- M6/315. benchmarks/README.md records 1,500 successful timed CLI launches
+  across Hug, Typer and a script. A dedicated reference run remains open.

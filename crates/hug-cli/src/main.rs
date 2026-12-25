@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod static_tools;
 use hug_source::{self as source, Symbol};
 use std::{
     env,
@@ -13,6 +14,8 @@ const HELP: &str = "Hug · turn a Python function into a tool
 Usage: hug <command> [options] <name | file.py:name | module.name>
 
   serve      Serve a local JSON POST endpoint and /openapi.json
+  list       Find public functions without importing the project
+  check      Check a Python file for interface mistakes (--strict, --json)
   inspect    Read a signature without importing the project (--json)
   docs       Print a function reference as Markdown
   run        Run a command with positional arguments and named options
@@ -120,6 +123,7 @@ fn dispatch() -> Result<u8, String> {
             println!("hug {VERSION}");
             return Ok(0);
         }
+        "check" | "list" => return static_tools::run(&action, args),
         "inspect" | "docs" | "run" | "ui" | "serve" => {}
         _ => return Err(format!("Unknown command {action:?}. Try hug --help.")),
     }
@@ -138,6 +142,9 @@ fn dispatch() -> Result<u8, String> {
     let root = env::current_dir()
         .and_then(|p| p.canonicalize())
         .map_err(|e| e.to_string())?;
+    if action == "inspect" && (target == "." || target.ends_with(".py")) {
+        return static_tools::list(&root, &target, json);
+    }
     let s = match action.as_str() {
         "ui" => pick(&root, &target)?,
         "docs" | "serve" => source::resolve(&root, &target)?,
