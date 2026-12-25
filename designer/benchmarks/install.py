@@ -51,7 +51,9 @@ def sample(mode, core, editor, files):
         before = fingerprint(project)
         directory = root / "environment"
         start = perf_counter_ns()
-        python, env, pip = environment(directory, sys.executable)
+        # Pipes let communicate() wait for EOF instead of polling the child
+        # throughout its run when this Python uses timed waitpid checks.
+        python, env, pip = environment(directory, sys.executable, capture_output=True)
         times = {"venv": perf_counter_ns() - start}
         sizes = {"venv": size(directory)}
         cli = python.with_name("hug" + SUFFIX)

@@ -7,6 +7,7 @@ separate. A local warm result cannot establish a cross-platform budget.
 
 | Question | Driver and method | Current evidence |
 | --- | --- | --- |
+| How long does a first local install take? | [Installation](benchmarks/install.md) measures empty environments, each offline pip step, first protocol open and a repeat. | In the revised 100 samples per path, installing both wheels together took 433.95 ms at p50 and 498.97 ms at p95. The first editable response took another 31.05 ms at p50. Host caches stayed warm. |
 | How soon does the editor return a form? | [Startup](benchmarks/startup.md) launches a fresh process, fetches assets and requests a target from a 100-file project. | 100 samples per mode, browser excluded. By name, p50 30.08 ms and p95 35.72 ms. Project p50 31.66 ms and p95 36.72 ms. First label preview p95 0.61 and 0.62 ms respectively. |
 | Can I refresh a large project without losing a draft? | [Discovery and refresh](benchmarks/rescan.md) checks 100 and 10,000 modules with additions, broken files, recovery and removal. | At 10,000 modules the protocol open p95 was 172.15 ms by name and 348.18 ms by project. Chromium resumed the draft through 100 measured cycles. |
 | Does drag location matter? | [Five alternating pairs](benchmarks/browser.md#paired-drag-trials-on-25-december-2026), 600 measured trials. | At two fields the canvas took 33.3 ms longer at p50. At 1,000 fields the two p95 values were within 0.4 ms on this host. |
