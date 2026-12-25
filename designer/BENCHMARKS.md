@@ -9,7 +9,7 @@ separate. A local warm result cannot establish a cross-platform budget.
 | --- | --- | --- |
 | How soon does the editor return a form? | [Startup](benchmarks/startup.md) launches a fresh process, fetches assets and requests a target from a 100-file project. | 100 samples per mode, browser excluded. By name, p50 30.08 ms and p95 35.72 ms. Project p50 31.66 ms and p95 36.72 ms. First label preview p95 0.61 and 0.62 ms respectively. |
 | When can a person see, edit, undo and reopen? | [Chromium](benchmarks/browser.md) checks observable DOM outcomes and paint opportunities for 2, 100 and 1,000 fields. | Ten samples per size. See the preliminary medians below. |
-| How does the editor behave during repeated edits and external changes? | [Session workload](benchmarks/session.md) exercises edits, history, disk changes, conflict visibility and recovery. | An installed Chromium session completed 100 external refreshes. At p95 a refresh took 1,614 ms with the 1,600 ms polling interval. |
+| How does the editor behave during repeated edits and external changes? | [Session workload](benchmarks/session.md) exercises edits, history, disk changes, conflict visibility and recovery. | In one 100-update burst per build, installed Chromium refresh p95 was 1,614 ms on a fixed interval and 167 ms with the adaptive watcher. A first change after idle can still wait for the long interval. |
 | Can a developer build and later change a board? | [Trial kit](research/trials/README.md) defines equivalent tasks, scoring, comparison groups and consent. | [Maintenance rehearsal](research/layout-edits.md) is scripted. There are no human five-minute creation or fifteen-minute deployment results. |
 
 ## Installed development pair, 25 December 2026

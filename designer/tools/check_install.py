@@ -8,11 +8,11 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-import venv
 import zipfile
 from email.parser import BytesHeaderParser
 from pathlib import Path
 
+from packaging.tags import sys_tags
 from packaging.utils import parse_wheel_filename
 
 DESIGNER = Path(__file__).resolve().parents[1]
@@ -85,6 +85,10 @@ def verify_editor(wheel):
         if (
             metadata["Name"] != name
             or metadata["Version"] != str(version)
+            or metadata["Requires-Python"] != project["requires-python"]
+            or tag.interpreter != "py3"
+            or tag.abi != "none"
+            or tag not in sys_tags()
             or metadata.get_all("Requires-Dist") != project["dependencies"]
             or details.get_all("Tag") != [str(tag)]
             or details["Root-Is-Purelib"] != "false"
@@ -101,10 +105,14 @@ def verify_editor(wheel):
     return version
 
 
-def environment(directory):
+def environment(directory, interpreter):
     # POSIX recorder fixtures need a resolved interpreter that fits a shebang.
     # Keep the installed commands and test projects in paths containing spaces.
-    venv.EnvBuilder(with_pip=False, symlinks=os.name == "posix").create(directory)
+    subprocess.run(
+        [interpreter, "-I", "-m", "venv", "--without-pip", directory],
+        check=True,
+        timeout=60,
+    )
     scripts = directory / ("Scripts" if os.name == "nt" else "bin")
     python = scripts / f"python{SUFFIX}"
     env = clean_environment(directory, scripts)
@@ -142,7 +150,7 @@ def runtime_suites(tests):
             yield path
 
 
-def check(wheels, previous):
+def check(wheels, previous, interpreters):
     (hug,) = wheels.glob("hug-*.whl")
     (editor,) = wheels.glob("hug_designer-*.whl")
     verify_payload(hug)
@@ -160,10 +168,16 @@ def check(wheels, previous):
                 flush=True,
             )
 
+    for interpreter in interpreters:
+        subprocess.run([interpreter, "-I", "--version"], check=True, timeout=10)
+        install_pair(hug, editor, previous, interpreter)
+
+
+def install_pair(hug, editor, previous, interpreter):
     with tempfile.TemporaryDirectory(prefix="gui install ") as folder:
         root = Path(folder)
-        only, _, install_only = environment(root / "Hug only")
-        both, env, pip = environment(root / "with editor")
+        only, _, install_only = environment(root / "Hug only", interpreter)
+        both, env, pip = environment(root / "with editor", interpreter)
         install = ["install", "--no-index", "--only-binary=:all:"]
         install_only(*install, hug)
         install_only("check")
@@ -242,11 +256,21 @@ if __name__ == "__main__":
         type=Path,
         help="Trusted older editor wheel compatible with the same Hug.",
     )
+    parser.add_argument(
+        "--python",
+        action="append",
+        dest="interpreters",
+        help="Trusted Python for the offline environments. Repeat to test the same wheel pair.",
+    )
     args = parser.parse_args()
     try:
         directory = args.wheels.resolve()
         if args.build:
             build(directory)
-        check(directory, args.previous.resolve(strict=True) if args.previous else None)
+        check(
+            directory,
+            args.previous.resolve(strict=True) if args.previous else None,
+            args.interpreters or [sys.executable],
+        )
     except (ValueError, OSError, zipfile.BadZipFile) as error:
         parser.error(str(error))

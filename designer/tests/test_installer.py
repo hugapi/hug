@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from setuptools import Distribution
+from setuptools.command.bdist_wheel import bdist_wheel
 from setuptools_rust import build_rust
 
 DESIGNER = Path(__file__).resolve().parents[1]
@@ -36,6 +37,33 @@ class Installer(unittest.TestCase):
         self.assertEqual(
             [file.name for file in runtime_suites(self.root)], first + more
         )
+
+    def test_wheel_keeps_native_platform_without_python_abi(self):
+        with patch("setuptools.setup") as setup:
+            runpy.run_path(str(DESIGNER / "setup.py"))
+        wheel = setup.call_args.kwargs["cmdclass"]["bdist_wheel"](Distribution())
+        for system, platform in (("linux", "linux_x86_64"), ("win32", "win_amd64")):
+            with (
+                self.subTest(system=system),
+                patch.object(sys, "platform", system),
+                patch.object(
+                    bdist_wheel, "get_tag", return_value=("cp312", "cp312", platform)
+                ),
+            ):
+                self.assertEqual(wheel.get_tag(), ("py3", "none", platform))
+        with (
+            patch.object(sys, "platform", "darwin"),
+            patch.object(
+                bdist_wheel,
+                "get_tag",
+                return_value=("cp312", "cp312", "macosx_11_0_universal2"),
+            ),
+            patch.object(
+                wheel, "macos_tag", return_value="macosx_13_0_arm64"
+            ) as native,
+        ):
+            self.assertEqual(wheel.get_tag(), ("py3", "none", "macosx_13_0_arm64"))
+            native.assert_called_once_with("macosx_11_0_universal2")
 
     def test_editor_build_remaps_paths_and_restores_custom_flags_on_failure(self):
         with patch("setuptools.setup") as setup:

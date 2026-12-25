@@ -58,9 +58,9 @@ See [browser timings](browser.md) for startup, review and save separately.
 `broken`, `repair` and `reload` start immediately before atomic replacement
 of a prepared module. They end when the stale notice and disabled Run, or
 the expected new default, field presence and preview selection, are
-observable. The editor checks disk every 1.6 seconds in an active tab.
+observable. The baseline checked disk every 1.6 seconds in an active tab.
 This serial workload makes the next change soon after the previous check,
-so results include nearly a full polling interval. It measures static
+so its results include nearly a full polling interval. It measures static
 editor refresh. It cannot establish application worker availability,
 HTTP reload latency or whether a request would succeed.
 
@@ -147,3 +147,40 @@ change. Among its nine snapshots, the largest editor RSS was 44.05 MiB
 and Chromium RSS was 758.17 MiB. This small sample checks correctness
 under scale. It cannot establish sustained large-project latency,
 multi-hour memory stability or a release budget.
+
+## Adaptive watcher comparison
+
+The [foreground watcher](../docs/watch.md) now checks again 150 ms after
+a detected change and backs off during idle periods. To isolate scheduling,
+the comparison used a private editor build from `4ecc1e91`. Every static
+asset in that revision first matched the installed baseline. The only
+source change for the comparison wheel was the watcher block of
+`static/editor.js` from `b6f32efd`. The editor was compiled with the same
+rustc 1.100.1. Its wheel SHA-256 was
+`b0afe2036d426aac0b2923c94ed17c5888ac81d04468aa7697b00b310ab3c1da`.
+The independent cache for page import candidates was outside this
+ordinary-function workload.
+
+The comparison repeated the 100-file command above. Both runs used the
+same Hug wheel, harness files, generated tree hash, CPU affinity, browser,
+viewport, Python and filesystem. The second run's one-minute load averages
+were 4.46 and 3.98. Time across all phases was 50.23 seconds. The browser
+made 126 status calls, compared with 123 in the baseline. Each issued
+103 opens, 500 previews, one review and one save.
+
+| Action | Samples | Adaptive p50 ms | Adaptive p95 ms | Adaptive p99 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Edit | 200 | 116.58 | 119.46 | 128.98 |
+| Undo | 150 | 33.27 | 38.11 | 50.30 |
+| Redo | 150 | 33.29 | 38.57 | 50.75 |
+| External refresh | 100 | 159.83 | 166.63 | 169.03 |
+
+For the serial burst, refresh p95 changed from 1,613.95 ms to 166.63 ms.
+The first invalidation after saving took 277.34 ms and the repair took
+164.40 ms. A first edit after a long idle can still wait up to a full
+1.6-second interval before checking begins. The highest observed editor
+and browser RSS were 10.04 and 615.74 MiB. The edit p99 increased from
+120.13 to 128.98 ms. Investigate this tail and RSS on a reserved runner
+before making a performance claim. One batch per build, run in fixed
+order on a shared host, cannot separate scheduling effects from system
+noise or establish a regression.

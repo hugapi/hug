@@ -1,4 +1,4 @@
-"""Remap build paths in the native editor and tag the staged macOS executable."""
+"""Build an interpreter-independent wheel containing a native editor script."""
 
 import os
 import runpy
@@ -32,11 +32,18 @@ class NativeBuild(build_rust):
                 del os.environ[key]
 
 
-class MacOSWheel(bdist_wheel):
+class NativeWheel(bdist_wheel):
     def get_tag(self):
+        # Rust runs in a separate process. The stdlib launcher imports no
+        # Python extension. Requires-Python sets the interpreter floor.
+        _, _, platform = super().get_tag()
+        if sys.platform == "darwin":
+            platform = self.macos_tag(platform)
+        return "py3", "none", platform
+
+    def macos_tag(self, platform):
         from wheel.macosx_libfile import extract_macosx_min_system_version
 
-        python, abi, platform = super().get_tag()
         binary = Path(self.bdist_dir) / self.data_dir / "scripts" / "hug-designer"
         # The optional package ships only one native artifact.
         native_tag = checker["macos_platform"]
@@ -48,14 +55,7 @@ class MacOSWheel(bdist_wheel):
             raise ValueError("Missing editor deployment target.")
         _, major, minor, arch = platform.split("_", 3)
         version = max((int(major), int(minor)), minimum[:2])
-        return (
-            python,
-            abi,
-            f"macosx_{version[0]}_{0 if version[0] > 10 else version[1]}_{arch}",
-        )
+        return f"macosx_{version[0]}_{0 if version[0] > 10 else version[1]}_{arch}"
 
 
-commands = {"build_rust": NativeBuild}
-if sys.platform == "darwin":
-    commands["bdist_wheel"] = MacOSWheel
-setup(cmdclass=commands)
+setup(cmdclass={"build_rust": NativeBuild, "bdist_wheel": NativeWheel})

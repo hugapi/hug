@@ -16,10 +16,12 @@ python -IB designer/tools/check_install.py --build designer/wheelhouse
 The build uses the locked Cargo dependencies and may need network access
 to obtain crates. Both native build hooks remap local source, Cargo and
 target paths, including when building the editor wheel separately from a
-full checkout. Choose a fresh output directory. Omit `--build` to check
-an existing pair. The checker expects exactly one current Hug wheel and
-one current editor wheel for this interpreter. Use artifacts built from trusted source. A matching RECORD
-can detect accidental corruption but cannot authenticate the builder.
+full checkout. Choose a fresh output directory for every build. Omit
+`--build` to check an existing pair. Keep exactly one current Hug wheel
+and one current editor wheel together. In particular, keep older
+`cp312-cp312` editor builds separate. Use artifacts built from trusted
+source. A matching RECORD can detect accidental corruption but cannot
+authenticate the builder.
 
 The checker verifies the wheel contents and metadata, including the two
 launcher files, a native script and the MIT license. It checks the Mac
@@ -40,6 +42,44 @@ The clean test environments contain neither test code nor Playwright.
 After removing GuiBuilder, the checker confirms that the launcher module
 and executable are gone, the project bytes are unchanged and Hug still
 reads the button.
+
+## Test one pair on several interpreters
+
+GuiBuilder runs Rust as a separate process. Its standard-library launcher
+loads no Python extension, so the editor wheel uses `py3-none` and keeps
+its native platform tag. `Requires-Python` sets a 3.11 floor. Hug supplies
+the CPython extension in its own `cp311-abi3` wheel. Both packages must
+be compatible with the destination interpreter, OS and architecture.
+
+Repeat `--python` for each trusted interpreter installed on this machine.
+The checker creates a new pair of environments for each one. Without
+`--python` it uses the interpreter running the checker.
+
+```sh
+python -IB designer/tools/check_install.py designer/wheelhouse \
+    --python python3.11 --python python3.12 --python python3.13 \
+    --python python3.14 --python python3.15
+```
+
+### Linux x86-64 rehearsal, 25 December 2026
+
+A private build of `b434a49a` (Hug `e90cdcf6`) with the new editor
+tag and installer changes passed on CPython 3.11.15, 3.12.16, 3.13.18,
+3.14.10 and 3.15.2. Each used the exact pair below. All 78 backend tests
+passed on each interpreter, 390 in total. Each run checked the Hug-only
+and paired installs, a same-version reinstall and removal. A separate
+negative check changed the native script bytes in a copy of the editor
+wheel and kept its original RECORD. Verification rejected the copy
+before installation.
+
+| Development wheel | SHA-256 |
+| --- | --- |
+| `hug-3.0.0a2-cp311-abi3-linux_x86_64.whl` | `865c50992d0fa888a24411e61306c0c3ec1902445d82d1d1ddfe2888a91b783f` |
+| `hug_designer-0.1.0a1-py3-none-linux_x86_64.whl` | `b0f407dd2c508c2cdbb7ced8927fba0022de58b1a640b11f59d22bc9da82a2a8` |
+
+These local native wheels exercise one Linux host. This run did not
+check manylinux compatibility, other operating systems, other CPU
+architectures, browser behavior or later source changes.
 
 ## Compare two editor versions
 
