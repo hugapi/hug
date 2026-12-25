@@ -46,3 +46,9 @@ cargo-manifest-args = ["--locked"]
 [tool.hug.docs]
 title = "Hug 3"
 modules = ["examples.shipping.file", "examples.express.file", "examples.timer.timer", "python.hug.docs"]
+
+[tool.ruff]
+src = ["python", "tests", "browser_tests"]
+
+[tool.ruff.lint]
+extend-select = ["I"]
