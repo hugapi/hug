@@ -1,0 +1,344 @@
+"""Rehearse protocol 14 to 16 and back with two trusted, private wheel pairs."""
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import tomllib
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+from packaging.utils import parse_wheel_filename
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from check_install import ROOT, environment, verify_record
+from test_layout_runtime import BOARD
+from test_runtime import (
+    EDIT,
+    NAME,
+    SUFFIX,
+    TRIPWIRE,
+    _stop_server,
+    api,
+    request,
+    server,
+)
+from test_table_runtime import FILTER, SHELVES
+
+SHIPPING = (ROOT / "examples/shipping/file.py").read_bytes()
+FIRST = EDIT
+SECOND = EDIT | {"button": "Estimate fee"}
+TITLE = {14: "GuiBuilder", 16: "hug designer"}
+SHELF = SHELVES.replace(b', filters=["category"]', b"")
+FILTERED = SHELF.replace(
+    b'columns=["title"]', b'columns=["title"], filters=["category"]', 1
+)
+
+
+def pair(directory):
+    try:
+        (core,) = directory.glob("hug-*.whl")
+        (editor,) = directory.glob("hug_designer-*.whl")
+    except ValueError:
+        raise ValueError(
+            "Choose exactly one hug and one hug designer wheel per directory."
+        ) from None
+    for wheel in (core, editor):
+        name, version, _, _ = parse_wheel_filename(wheel.name)
+        info = f"{name.replace('-', '_')}-{version}.dist-info"
+        with zipfile.ZipFile(wheel) as archive:
+            verify_record(archive, f"{info}/RECORD", {})
+        print(wheel.name, hashlib.sha256(wheel.read_bytes()).hexdigest(), flush=True)
+    return core, editor
+
+
+def install(venv, wheels, protocol):
+    python, env, pip = venv
+    pip(
+        "install",
+        "--no-index",
+        "--only-binary=:all:",
+        "--upgrade",
+        "--force-reinstall",
+        *wheels,
+    )
+    pip("check")
+    for wheel, name in zip(wheels, ("hug", "hug-designer"), strict=True):
+        command = python.with_name(name + SUFFIX)
+        with zipfile.ZipFile(wheel) as archive:
+            (script,) = [
+                s
+                for s in archive.namelist()
+                if s.endswith(f".data/scripts/{command.name}")
+            ]
+            if archive.read(script) != command.read_bytes():
+                raise ValueError("Installed command differs from its wheel.")
+    version = subprocess.check_output(
+        [python, "-I", "-c", "import hug._native; print(hug._native.PROTOCOL)"],
+        env=env,
+        timeout=10,
+    )
+    if int(version) != protocol:
+        raise ValueError(f"Expected worker protocol {protocol}.")
+
+
+def command(venv, root, *args, worker=None, status=0):
+    python, env, _ = venv
+    with subprocess.Popen(
+        [python.with_name("hug" + SUFFIX), *args],
+        cwd=root,
+        env=dict(env, HUG_PYTHON=str(worker or python)),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        encoding="utf-8",
+    ) as child:
+        try:
+            out, err = child.communicate(timeout=10)
+        finally:
+            if child.poll() is None:
+                _stop_server(child)
+        if child.returncode != status or (status and out):
+            raise ValueError(
+                f"Unexpected hug {args[0]} result, exit {child.returncode}."
+            )
+        return err if status else out
+
+
+def designer(venv, root, name):
+    python = venv[0]
+    return server(
+        root,
+        python.with_name("hug" + SUFFIX),
+        "design",
+        name,
+        "--no-open",
+        python=python,
+    )
+
+
+def files(root):
+    return {p.name: p.read_bytes() for p in root.iterdir()}
+
+
+def edit(venv, root, current, change, heading):
+    with designer(venv, root, NAME) as url:
+        opened = api(url, "open", target=0)
+        if opened["overrides"] != current:
+            raise ValueError("Unexpected starting design.")
+        draft = {"target": 0, "revision": opened["revision"], "overrides": change}
+        review = api(url, "review", **draft)
+        api(url, "save", digest=review["digest"], **draft)
+        api(url, "save", status=409, digest=review["digest"], **draft)
+    with designer(venv, root, "board.py:home") as url:
+        opened = api(url, "open", target=0)
+        edits = [{"op": "text", "path": [0], "value": heading}]
+        draft = {"target": 0, "revision": opened["revision"], "edits": edits}
+        review = api(url, "layout", mode="review", **draft)
+        api(url, "layout", mode="save", digest=review["digest"], **draft)
+        api(url, "layout", mode="save", status=409, digest=review["digest"], **draft)
+    saved = files(root)
+    expected = {
+        "file.py": SHIPPING,
+        "file.hug.toml": saved["file.hug.toml"],
+        "board.py": BOARD.replace(b'"Post board"', json.dumps(heading).encode()),
+    }
+    if saved != expected or tomllib.loads(saved["file.hug.toml"].decode()) != {
+        NAME: change
+    }:
+        raise ValueError("Unexpected changes to the project.")
+    return saved
+
+
+def runtime(venv, root, design, expected):
+    if files(root) != expected:
+        raise ValueError("The project changed between runs.")
+    report = json.loads(
+        command(venv, root, "inspect", NAME, "--presentation", "--json")
+    )
+    if report["presentation"]["button"]["value"] != design["button"]:
+        raise ValueError("The saved button did not survive.")
+    if command(venv, root, "run", NAME, "10", "--international").strip() != "45.0":
+        raise ValueError("Unexpected result from the shipping fixture.")
+    if files(root) != expected:
+        raise ValueError("Running the shipping fixture changed the project.")
+
+
+def reopen(venv, root, protocol, design, heading, expected):
+    with designer(venv, root, NAME) as url:
+        if (
+            f"<title>{TITLE[protocol]}</title>" not in request(url)[0]
+            or api(url, "project")["version"] != 1
+        ):
+            raise ValueError("Unexpected editor name or project format.")
+        if api(url, "open", target=0)["overrides"] != design:
+            raise ValueError("The editor lost the saved presentation.")
+    with designer(venv, root, "board.py:home") as url:
+        opened = api(url, "open", target=0)
+        if opened["readonly"] or heading not in opened["html"]:
+            raise ValueError("The board did not reopen for editing.")
+    runtime(venv, root, design, expected)
+
+
+def crossed(root, older, newer, before, after, guarded):
+    root.mkdir()
+    (root / "file.py").write_bytes(TRIPWIRE)
+    if (
+        guarded
+        and command(newer, root, "--protocol").strip() != "3.0.0-alpha.2+protocol.16"
+    ):
+        raise ValueError("Missing the launcher protocol tag.")
+
+    def launch(venv, worker, status, detail):
+        if guarded:
+            message = command(
+                venv, root, "design", NAME, "--no-open", worker=worker, status=status
+            )
+            if "reinstall" not in message.lower() or detail not in message:
+                raise ValueError("Missing launch mismatch guidance.")
+        else:
+            # Reproduce the historical failure using only an inert shell.
+            with server(
+                root,
+                venv[0].with_name("hug" + SUFFIX),
+                "design",
+                NAME,
+                "--no-open",
+                python=worker,
+            ) as url:
+                if not api(url, "project")["targets"]:
+                    raise ValueError("Inconclusive historical comparison.")
+        if files(root) != {"file.py": TRIPWIRE}:
+            raise ValueError("The launch touched the project.")
+
+    # Two intact installations with HUG_PYTHON pointing at the opposite one.
+    for venv, other in ((older, newer), (newer, older)):
+        message = command(venv, root, "run", NAME, "10", worker=other[0], status=1)
+        if not all(s in message for s in ("protocol 14", "protocol 16", "HUG_PYTHON")):
+            raise ValueError("Missing protocol mismatch guidance.")
+        if files(root) != {"file.py": TRIPWIRE}:
+            raise ValueError("The mismatched worker touched the project.")
+    launch(older, newer[0], 1, "missing hug protocol")
+    launch(newer, older[0], 2, "protocol 14")
+
+    # The pre-release versions match, so both partial replacements pass pip check.
+    install(older, (after[0], before[1]), 16)
+    launch(older, older[0], 2, "lacks the protocol check")
+    install(older, (before[0], after[1]), 14)
+    launch(older, older[0], 1, "missing hug protocol")
+
+
+def filter_page(venv, root, protocol, *, add=False):
+    with designer(venv, root, "shelf.py:home") as url:
+        opened = api(url, "open", target=0)
+        if add:
+            draft = {"target": 0, "revision": opened["revision"], "operation": FILTER}
+            review = api(url, "manage", mode="review", **draft)
+            api(
+                url,
+                "manage",
+                mode="save",
+                acknowledged=True,
+                digest=review["digest"],
+                **draft,
+            )
+            opened = api(url, "open", target=0)
+        if protocol == 14:
+            if not opened["readonly"] or "unsupported" not in opened["readonly"]:
+                raise ValueError("The earlier editor must flag unsupported filters.")
+            api(
+                url,
+                "layout",
+                mode="review",
+                target=0,
+                revision=opened["revision"],
+                edits=[{"op": "text", "path": [], "value": "Changed"}],
+                status=409,
+            )
+        elif (
+            opened["readonly"]
+            or opened["available_filters"]["0.0"][0]["name"] != "category"
+        ):
+            raise ValueError("The restored editor did not recover the table filter.")
+    if files(root) != {"shelf.py": FILTERED}:
+        raise ValueError("Unexpected changes to the filtered page.")
+
+
+def rehearse(before, after, interpreter, *, guarded=True):
+    with tempfile.TemporaryDirectory(prefix="paired upgrade ") as folder:
+        root = Path(folder).resolve(strict=True)
+        older = environment(root / "older", interpreter)
+        current = environment(root / "rolling", interpreter)
+        project = root / "shipping project"
+        project.mkdir()
+        (project / "file.py").write_bytes(SHIPPING)
+        (project / "board.py").write_bytes(BOARD)
+        library = root / "library"
+        library.mkdir()
+        (library / "shelf.py").write_bytes(SHELF)
+        python, env, pip = current
+        with patch.dict(os.environ, env, clear=True):
+            install(older, before, 14)
+            install(current, before, 14)
+            first = edit(current, project, {}, FIRST, "Dispatches")
+            reopen(current, project, 14, FIRST, "Dispatches", first)
+            install(current, after, 16)
+            crossed(root / "worker guard", older, current, before, after, guarded)
+            reopen(current, project, 16, FIRST, "Dispatches", first)
+            second = edit(current, project, FIRST, SECOND, "Notices")
+            reopen(current, project, 16, SECOND, "Notices", second)
+            filter_page(current, library, 16, add=True)
+            install(current, before, 14)
+            reopen(current, project, 14, SECOND, "Notices", second)
+            filter_page(current, library, 14)
+            install(current, after, 16)
+            reopen(current, project, 16, SECOND, "Notices", second)
+            filter_page(current, library, 16)
+            pip("uninstall", "-y", "hug-designer")
+            pip("check")
+            message = command(current, project, "design", NAME, "--no-open", status=2)
+            if (
+                "hug designer is optional" not in message
+                or python.with_name("hug-designer" + SUFFIX).exists()
+            ):
+                raise ValueError("The editor was not removed cleanly.")
+            runtime(current, project, SECOND, second)
+            if guarded:
+                print(
+                    "Paired upgrade, four launch refusals, fallback, recovery and removal passed.",
+                    flush=True,
+                )
+            else:
+                print(
+                    "Historical comparison reproduced four incompatible launches.",
+                    flush=True,
+                )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "before", type=Path, help="Trusted protocol 14 wheel directory."
+    )
+    parser.add_argument("after", type=Path, help="Trusted protocol 16 wheel directory.")
+    parser.add_argument(
+        "--python", action="append", help="Repeat for each trusted interpreter."
+    )
+    parser.add_argument(
+        "--compare",
+        type=Path,
+        help="Also reproduce incompatible launches with an earlier, unguarded protocol 16 pair.",
+    )
+    args = parser.parse_args()
+    before = pair(args.before.resolve(strict=True))
+    after = pair(args.after.resolve(strict=True))
+    historical = pair(args.compare.resolve(strict=True)) if args.compare else None
+    for interpreter in args.python or [sys.executable]:
+        subprocess.run([interpreter, "-I", "--version"], check=True, timeout=10)
+        if historical:
+            rehearse(before, historical, interpreter, guarded=False)
+        rehearse(before, after, interpreter)

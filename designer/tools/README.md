@@ -161,8 +161,10 @@ metadata so pip would see a newer wheel. No checkout version changed.
 The earlier build predates connected-group copying and the Vim adapters.
 Both builds use the same hug `3.0.0a2` from `9716e626`. This checks an
 upgrade between development builds with compatible data formats.
-Release migration, a change to the receipt format and upgrading hug
-together with hug designer remain unverified.
+The separate [paired upgrade check](paired-upgrade.md) changes both
+packages, exercises the protocol handoff and falls back to the earlier
+pair. Neither test establishes a release migration or a change to the
+receipt format.
 
 To repeat the installed checks on Linux, start at the repository root
 in the build environment above with the locked Cargo dependencies
