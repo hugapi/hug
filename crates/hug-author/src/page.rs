@@ -275,7 +275,7 @@ pub(super) fn project(
     Ok(pages)
 }
 
-fn names(values: &[String]) -> String {
+pub(crate) fn names(values: &[String]) -> String {
     format!(
         "[{}]",
         values

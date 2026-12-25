@@ -26,7 +26,25 @@ On Linux x86-64 with CPython 3.12 and Caddy 2.11.9, the timer returned
 the trial credential. The board rejected a wrong origin and a bad form
 token. An invalid email left storage untouched. A valid submission
 redirected to the board and showed the escaped message to a second client
-without the email. After a restart the message remained and the old form was rejected.
+without the email.
+
+## Recover the board
+
+The exercise takes a SQLite backup while the worker is running, then
+posts another message. A normal restart retained both messages and
+rejected the old form. The check stops that worker and restores the
+backup into a fresh private directory, leaving the newer database
+untouched. Both copies passed SQLite's integrity check. Through the
+same HTTPS address, a new worker served the first message, omitted
+the later one and accepted a fresh post. The public table still
+excluded the email.
+
+The missing second message illustrates the recovery point. A snapshot
+cannot recover later writes on its own. Protect backups like the database
+because they include private fields. This exercise uses one machine
+and temporary storage. It does not test host loss or off-site recovery.
+
+## Revoke access during a session
 
 The [themed site](site-authoring.md) trial shows Home and Archive to
 everyone admitted by the proxy. **A menu link reveals its label and path.**
@@ -37,7 +55,15 @@ session cookie without that identity failed for both the page and a table
 refresh. Importing the table reader from a sibling module left that
 module's own `/rows` route unregistered (404).
 
-All four workers exited cleanly on SIGTERM. Temporary files including
+The exercise then removes Ada's application grant, keeping the same
+worker, identity, proxy credential, session cookie and form token.
+The full page, table refresh and form submission all returned 403.
+The reader log stayed unchanged and the writer never ran. Restoring
+the grant allowed that same submission through once with a 303 redirect.
+This tests application policy on subsequent requests. It does not log
+the visitor out, cancel an in-flight operation or revoke a proxy credential.
+
+All five workers exited cleanly on SIGTERM. Temporary files including
 the key and database are removed when the check exits normally.
 
 ## How to connect a test worker
@@ -94,5 +120,5 @@ permissions. Review form defaults for sensitive values.
   starting a replacement. Socket disappearance alone is insufficient.
 
 This exercise has no provider account, public service or deployment timing.
-Supervision, certificate rotation, storage recovery, access revocation,
-overload limits and independent review remain release work.
+Supervision, certificate rotation, off-site recovery, proxy credential
+revocation, shutdown under load and independent review remain release work.

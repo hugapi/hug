@@ -26,8 +26,31 @@ The sample is a five-pixel-wide plus sign.
 
 Use `--invert` for a dark background or `--size 16` to fit within 16 by
 16 pixels. Each pixel takes two character columns. Smaller images keep
-their original dimensions. Try `hug ui png_to_text` and paste the same
-base64 string into the PNG field.
+their original dimensions. The [display settings](file.hug.toml)
+keep the thumbnail aligned on narrow screens. Tab to the result to scroll
+horizontally.
+
+## Correct a pasted image in the browser
+
+Run `hug ui thumbnail` and paste the sample string above into **PNG data**.
+Set **Size** to 81 and press **Convert PNG to text**. Follow the error link
+to **Size**, enter 40 and submit again. The plus sign should appear.
+
+The [optional adapter](app.py) translates two expected failures into field
+corrections. `InvalidPNG` identifies a problem with the pasted image and
+`InvalidSize` identifies the requested thumbnail size. Both are subclasses
+of `ValueError` in [file.py](file.py), which still works without Hug.
+Unexpected errors stay outside this correction path.
+
+Use a trusted, non-sensitive still PNG up to 24,000 bytes and one megapixel.
+Paste standard base64 on one line, up to 32,000 characters, without a data
+URL prefix. The form sends the entire encoded image, including metadata,
+and shows the pasted text again after submission. Some images near the
+limit exceed the 65,536-byte request limit because form encoding expands
+characters such as `+` and `/`. If the server returns HTTP 413, use a smaller
+image. Shell commands may have their own length limits.
+
+## Call the converter directly
 
 For a local file you choose, read it explicitly from your own Python code.
 This avoids putting image data in shell history.
@@ -41,12 +64,5 @@ icon = b64encode(Path("icon.png").read_bytes()).decode("ascii")
 print(png_to_text(icon, size=16))
 ```
 
-The callable accepts only standard base64 text for a still PNG, with no
-data URL prefix. Use a trusted, non-sensitive icon up to one megapixel and
-32,000 encoded characters. Shell and form size limits may be smaller.
-Transparency is composited over white. The function reads no paths, fetches
-no URLs and returns only text.
-
-Try `hug ui png_to_text` with the same sample. Paste the base64 data on
-one line. The [display settings](file.hug.toml) keep the thumbnail aligned
-even when the display is narrow. Tab to the result to scroll horizontally.
+Transparency is composited over white. The function reads no paths,
+fetches no URLs and returns only text.

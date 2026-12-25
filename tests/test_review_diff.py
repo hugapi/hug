@@ -32,7 +32,14 @@ class ReviewDiffTests(unittest.TestCase):
             check=True,
             timeout=10,
         ).stdout
-        self.assertNotIn("_internal_note", snapshot)
+        for private in (
+            "_internal_note",
+            "_actor",
+            "_finance_only",
+            "_ledger",
+            "Demo note",
+        ):
+            self.assertNotIn(private, snapshot)
         (self.root / f"{name}.json").write_text(snapshot, encoding="utf-8")
         return folder
 
@@ -59,34 +66,63 @@ class ReviewDiffTests(unittest.TestCase):
         self.assertEqual(report["review"], bool(status))
         return report
 
-    def test_extra_provider_does_not_establish_stronger_protection(self):
-        guard = """
-def finance(request):
+    def approvals(self, *, extra_provider):
+        prefix, handler = self.source.split('@hug.post("/approve", ')
+        prefix += """
+def _finance_only(request):
     actor = account(request)
     if ROLES[actor] != "finance":
         raise PermissionError
     return actor
 
-"""
-        prefix, handler = self.source.split('@hug.post("/approve", ')
+@hug.post("/approve", """
         before = self.export(
             "before",
-            prefix
-            + guard
-            + '@hug.post("/approve", '
-            + handler.replace("account", "finance"),
+            prefix + handler.replace('"_actor": account', '"_actor": _finance_only', 1),
         )
-        after = self.export(
-            "after",
-            prefix
-            + '@hug.post("/approve", '
-            + handler.replace(
-                '"_actor": account',
-                '"_actor": account, "_ledger": lambda request: ledger',
+        if extra_provider:
+            handler = (
+                handler.replace(
+                    '"_actor": account',
+                    '"_actor": account, "_ledger": lambda request: ledger',
+                )
+                .replace("*, _actor", "*, _actor, _ledger")
+                .replace("ledger[", "_ledger[")
             )
-            .replace("*, _actor", "*, _actor, _ledger")
-            .replace("ledger[", "_ledger["),
+        return before, self.export("after", prefix + handler)
+
+    def test_one_for_one_provider_change_requires_a_behavior_check(self):
+        before, after = self.approvals(extra_provider=False)
+        # Only the private provider reference changes. Even line numbers match.
+        self.assertEqual(
+            (self.root / "before.json").read_bytes(),
+            (self.root / "after.json").read_bytes(),
         )
+        report = self.compare("before", "after", status=0)
+        self.assertEqual(report["changes"], [])
+        self.assertIn("do not establish equivalent protection", report["scope"])
+
+        for folder, status, approver in [(before, 403, None), (after, 200, "max")]:
+            with (
+                self.subTest(revision=folder.name),
+                server(folder, "app.py", dev=True) as host,
+            ):
+                self.assertEqual(read(host, "actions", 1, "max"), ["Approve"])
+                self.assertEqual(approve(host, 1, "unknown")[0], 403)
+                self.assertEqual(approve(host, 1, "max")[0], status)
+                self.assertEqual(
+                    read(host, "expense", 1, "jo")["approved_by"], approver
+                )
+                # One cent over the limit, finance can still approve after a
+                # rejected manager attempt. Neither can change a settled entry.
+                self.assertEqual(approve(host, 2, "max")[0], 403)
+                self.assertEqual(approve(host, 2, "lee"), (200, "Approved"))
+                for actor in ("max", "lee"):
+                    self.assertEqual(approve(host, 2, actor)[0], 403)
+                self.assertEqual(read(host, "expense", 2, "jo")["approved_by"], "lee")
+
+    def test_extra_provider_does_not_establish_stronger_protection(self):
+        before, after = self.approvals(extra_provider=True)
         for folder, expected in [(before, 403), (after, 200)]:
             with server(folder, "app.py", dev=True) as host:
                 self.assertEqual(approve(host, 1, "max")[0], expected)

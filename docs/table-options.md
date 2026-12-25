@@ -1,0 +1,52 @@
+# Adjust a table without changing who sees what
+
+The board in `examples/board/board.py` shows the date before the message,
+loads 20 posts per page and checks for new posts every 30 seconds.
+For a quieter board, put the message first, show ten rows and turn off
+periodic reads. Keep the immediate refresh after a successful post.
+
+```python
+hug.table(
+    recent_posts,
+    columns=["text", "created"],
+    page_size=10,
+    refresh_on=composer.success,
+)
+```
+
+The reader and its access rules stay in Python. A visitor who wants to
+see someone else's new post can refresh the page. To resume periodic
+reads, add `refresh_every=30`. Review the cost of running the reader
+for each visitor before enabling polling.
+
+## Propose this edit from an editor
+
+The Rust authoring API takes a snapshot of the project's Python sources.
+The board's table is child 2 of the outer column, counting from zero.
+
+```rust
+let proposal = hug_author::set_table_options(
+    &files, "board.py", "home", &[2],
+    &["text".into(), "created".into()],
+    10, None, None,
+)?;
+```
+
+- Supply the existing explicit columns exactly once each in the desired
+  order. Changing the visible set or choosing columns for an implicit
+  projection requires separate review in Python.
+- Choose 1 through 100 rows. An omitted page size defaults to 20.
+  Choose a positive interval in seconds or pass `None` to remove polling.
+  Success links, placement keys and neighboring tables stay unchanged.
+- For a guarded page, the final argument must identify the exact reviewed
+  provider. An unknown provider or an opaque layout blocks the proposal.
+
+Hug reparses the result and compares the layout without running the app.
+Review the returned Python diff and the proposed settings. String literals
+move with their quotes and escapes. Comments stay in their original
+positions, so check any that describe a specific column. An edit that
+would erase a comment is refused.
+
+The proposal writes nothing. Compare the original workspace with the
+current files before saving. A child index can refer to a different
+table after an external edit. On conflict, reopen and reselect it.

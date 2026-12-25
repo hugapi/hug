@@ -49,8 +49,9 @@ app again. Editors that manage a worker must also follow this sequence
 for grouped undo and redo. If shutdown fails, resolve it before writing.
 
 As an extra precaution, `hug dev app.py` checks beside `app.py` for a
-directory named `.guibuilder-<32 hexadecimal digits>.recovery` before
-starting a worker, including on reload. On Unix it checks again before
+directory named `.guibuilder-<32 hexadecimal digits>.recovery` or a regular
+file named `.guibuilder-<32 hexadecimal digits>.tmp` before starting a
+worker, including on reload. On Unix it checks again before
 the worker accepts requests. While a save is pending, wait for it to
 finish. If the save was interrupted, stop Hug and review the affected
 files with GuiBuilder's recovery instructions. Keep the recovery data

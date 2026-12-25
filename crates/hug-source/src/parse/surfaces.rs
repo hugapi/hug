@@ -9,7 +9,7 @@ fn kind(expression: &Expr) -> Option<&'static str> {
     let Expr::Call(factory) = expression else {
         return None;
     };
-    ["cli", "ui", "get", "post", "stream", "page"]
+    crate::AUTHORED_SURFACES
         .into_iter()
         .find(|&kind| Some(kind) == member(factory))
 }

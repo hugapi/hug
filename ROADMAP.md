@@ -63,7 +63,8 @@ equivalent conventional-stack tasks before drawing comparisons.
 
 Prioritize the native Rust worker behind a reverse proxy. Repeat the
 [private HTTPS exercise](docs/proxy.md) with the release artifacts,
-then verify shutdown under load, access revocation and storage recovery.
+then verify shutdown under load. Repeat the local access revocation and
+SQLite restore checks with the release proxy and storage configuration.
 Keep provider setup, explicit publication and verification separately timed.
 
 ## GuiBuilder

@@ -6,13 +6,14 @@ import re
 import secrets
 import shutil
 import socket
+import sqlite3
 import ssl
 import stat
 import subprocess
 import sys
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from http.client import HTTPSConnection
 from pathlib import Path
 from urllib.parse import urlencode
@@ -208,6 +209,10 @@ def worker(root, origin, uds):
 def load(request, path):
     status, headers, body = request(path)
     assert status == 200, status
+    return session(headers, body)
+
+
+def session(headers, body):
     cookie = headers["Set-Cookie"]
     assert cookie.startswith("__Host-hug_session_")
     fields = set(cookie.split("; ")[1:])
@@ -230,16 +235,22 @@ def rows(*, _actor):
         print(_actor, file=file)
     return [{"note": "Trial notebook for " + _actor}]
 """)
-        (root / "app.py").write_text("""import hug
+        (root / "app.py").write_text("""from pathlib import Path
+
+import hug
 from library import rows
 
 hug.site(navigation=[("Home", "/"), ("Archive", "/archive")],
          accent="#245c90", font="serif-headings", spacing="spacious")
 
 def identify(request):
-    if request.authorization != "Trial Ada":
+    if request.authorization != "Trial Ada" or not Path("admitted").exists():
         raise PermissionError
     return "Ada"
+
+def add(note: str, *, _actor):
+    with Path("writes").open("a") as file:
+        print(_actor, note, file=file)
 
 @hug.page("/")
 def home():
@@ -247,9 +258,12 @@ def home():
 
 @hug.page("/archive", provide={"_actor": identify})
 def archive(*, _actor):
-    return hug.table(rows, columns=["note"])
+    return hug.column(hug.form(add), hug.table(rows, columns=["note"]))
 """)
         reads = root / "reads"
+        writes = root / "writes"
+        grant = root / "admitted"
+        grant.touch()
         with proxy(root, uds) as (origin, request), worker(root, origin, uds):
             # The proxy grants entry to the trial. The app still checks identity.
             status, _, denied = request("/archive")
@@ -267,7 +281,7 @@ def archive(*, _actor):
             status, headers, archive = request(destination, Authorization="Trial Ada")
             assert status == 200 and "Trial notebook for Ada" in archive
             assert "#245c90" in archive and "no-store" in headers["Cache-Control"]
-            cookie = headers["Set-Cookie"].split(";")[0]
+            cookie, token = session(headers, archive)
             status, _, denied = request(destination, Cookie=cookie)
             assert status == 403 and "Trial notebook" not in denied
             status, _, denied = request(
@@ -275,9 +289,45 @@ def archive(*, _actor):
             )
             assert status == 403 and "Trial notebook" not in denied
             assert reads.read_text().splitlines() == ["Ada"]
+            member = {"Authorization": "Trial Ada", "Cookie": cookie}
+            fragment = {"X-Hug-Table": "rows"}
+            form = {"_hug_form": "add", "_hug_csrf": token, "note": "Hello"}
+            status, _, body = request(destination, **member, **fragment)
+            assert status == 200 and "Trial notebook for Ada" in body
+
+            # Keep the identity, session, token and worker unchanged.
+            grant.unlink()
+            for data, extra in ((None, {}), (None, fragment), (form, {})):
+                status, _, denied = request(destination, data, **member, **extra)
+                assert status == 403 and "Trial notebook" not in denied
+            assert reads.read_text().splitlines() == ["Ada", "Ada"]
+            assert not writes.exists()
+            grant.touch()
+            assert request(destination, form, **member)[0] == 303
+            assert writes.read_text().splitlines() == ["Ada Hello"]
             print(
-                "Site HTTPS themed links, guarded reads, imported route 404", flush=True
+                "Site HTTPS themed links, imported route 404, revoked page, refresh "
+                "and write 403, readmitted write 303",
+                flush=True,
             )
+
+
+def snapshot(source, destination):
+    assert not destination.exists()
+    with (
+        closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db,
+        closing(sqlite3.connect(destination)) as copy,
+    ):
+        db.backup(copy)
+        assert copy.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+
+
+def check_board(request, *, later=False, fresh=False):
+    status, _, html = request("/")
+    assert status == 200 and "ada@example.org" not in html
+    assert html.count("&lt;b&gt;private trial&lt;/b&gt;") == 1
+    assert html.count("After snapshot") == int(later)
+    assert html.count("After restore") == int(fresh)
 
 
 def run_trial(name):
@@ -339,12 +389,11 @@ def run_trial(name):
                         status == 303 and headers.get("Location") == "/" and db.exists()
                     ), status
                     assert "ada@example.org" in request("/", Cookie=cookie)[2]
-                    status, _, html = request("/")
-                    assert (
-                        status == 200
-                        and html.count("&lt;b&gt;private trial&lt;/b&gt;") == 1
-                        and "ada@example.org" not in html
-                    )
+                    check_board(request)
+                    backup = root / "snapshot.sqlite3"
+                    snapshot(db, backup)
+                    later = dict(data, text="After snapshot")
+                    assert request("/", later, Cookie=cookie)[0] == 303
                     print(
                         "Board HTTPS cookie, origin and CSRF 403, invalid submission 400 before storage, 303 save, escaped public row, email retained privately",
                         flush=True,
@@ -352,16 +401,23 @@ def run_trial(name):
             if name == "board":
                 with worker(root, origin, uds):
                     assert request("/", data, Cookie=cookie)[0] == 403
-                    status, _, html = request("/")
-                    assert (
-                        status == 200
-                        and html.count("&lt;b&gt;private trial&lt;/b&gt;") == 1
-                        and "ada@example.org" not in html
-                    )
+                    check_board(request, later=True)
                     print(
                         "Board restart on same socket, persistent row and private email",
                         flush=True,
                     )
+                # Restore into an empty directory, leaving the newer data intact.
+                restored = root / "restored"
+                restored.mkdir(mode=0o700)
+                shutil.copyfile(root / "app.py", restored / "app.py")
+                snapshot(backup, restored / db.name)
+                with worker(restored, origin, uds):
+                    check_board(request)
+                    cookie, token = load(request, "/")
+                    fresh = dict(data, _hug_csrf=token, text="After restore")
+                    assert request("/", fresh, Cookie=cookie)[0] == 303
+                    check_board(request, fresh=True)
+                    print("Board snapshot restored, new write visible", flush=True)
 
 
 if __name__ == "__main__":

@@ -73,6 +73,47 @@ class DocumentationTests(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_keyboard_search_prefers_names_over_mentions(self):
+        # The real guide mentions both versions of calculate_shipping, as do
+        # unrelated pages that sort earlier than the two references.
+        site = Path(self.enterContext(tempfile.TemporaryDirectory())) / "site"
+        subprocess.run(
+            ["hug", "docs", ".", "--build", site],
+            cwd=Path(__file__).resolve().parents[1],
+            check=True,
+            timeout=20,
+        )
+        with sync_playwright() as playwright:
+            browser = launch_browser(playwright)
+            try:
+                page = browser.new_page(offline=True)
+                page.goto((site / "index.html").as_uri())
+                query = page.get_by_role("searchbox", name="Search docs")
+                results = page.locator("#hug-matches a")
+                page.keyboard.press("/")
+                query.fill("install")
+                expect(results.first).to_contain_text("Installation")
+                page.keyboard.press("Enter")
+                page.wait_for_url("**/docs/installation/index.html")
+                query.fill("CALCULATE_SHIPPING")
+                expect(results.first).to_contain_text("examples.shipping.file")
+                expect(results.nth(1)).to_contain_text("examples.express.file")
+                page.keyboard.press("ArrowDown")
+                page.keyboard.press("ArrowDown")
+                expect(results.nth(1)).to_be_focused()
+                page.keyboard.press("Enter")
+                page.wait_for_url("**/express/file/calculate_shipping/index.html")
+                expect(page.get_by_role("main")).to_contain_text("--speed")
+                query.fill("examples.shipping.file.calculate_shipping")
+                page.keyboard.press("Enter")
+                page.wait_for_url("**/shipping/file/calculate_shipping/index.html")
+                expect(page.get_by_role("main")).not_to_contain_text("--speed")
+                query.fill("examples/express/file.py:calculate_shipping")
+                page.keyboard.press("Enter")
+                page.wait_for_url("**/express/file/calculate_shipping/index.html")
+            finally:
+                browser.close()
+
     def read_site(self, page, scripts, width):
         def check_layout(name):
             self.assertLessEqual(

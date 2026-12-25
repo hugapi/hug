@@ -872,3 +872,21 @@ change. Six installed tests include a protected and public placement,
 an equal-length edit, denial, provider mismatch and stale layout checks.
 A local source, authoring and preview run passed 280 tests. Computed
 calls stay opaque. Integration into GuiBuilder remains a separate check.
+
+### Offline reference search (HOPE 314)
+
+The two shipping references previously followed twelve incidental mentions
+of `calculate_shipping`. Both now appear first, preserving navigation order
+within a tie. A fresh local wheel passed six installed documentation tests
+and two offline Chromium tests including keyboard selection by dotted name
+and CLI path. This measures lookup behavior, not human task completion.
+
+### Local HTTPS and recovery (M7)
+
+The [proxy exercise](docs/proxy.md) passed on Linux with Caddy 2.11.9.
+Revoking a grant while cookies and identity stayed the same denied the
+page, fragment and write. Handler logs stayed unchanged. Restoring the
+grant admitted one write. After a separate board restart, restoring the
+earlier SQLite backup recovered only the first row and accepted a fresh
+write. Five workers exited cleanly. This is local evidence. Proxy
+credential rotation, off-site recovery and production deployment remain open.

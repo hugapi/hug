@@ -1,7 +1,11 @@
 //! Compare two snapshots offline. Never load either project.
 mod runtime;
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 
 const HELP: &str = "Usage: hug diff [--strict] [--json] BEFORE.json AFTER.json
 Save both snapshots with hug inspect TARGET --json (source) or
@@ -38,6 +42,21 @@ fn read(path: &Path) -> Result<Value, String> {
 
 type Fields<'a> = BTreeMap<&'a str, &'a Value>;
 
+// The source picker deduplicates direct spellings. No claim about how many
+// routes are active, their paths or the policy applied to any of them.
+fn surfaces(snapshot: &Value) -> Result<BTreeSet<&str>, String> {
+    let mut result = BTreeSet::new();
+    if let Some(items) = snapshot.get("authored_surfaces") {
+        for item in items.as_array().ok_or(INVALID)? {
+            let name = item.as_str().ok_or(INVALID)?;
+            if !hug_source::AUTHORED_SURFACES.contains(&name) || !result.insert(name) {
+                return Err(INVALID.into());
+            }
+        }
+    }
+    Ok(result)
+}
+
 fn fields(snapshot: &Value) -> Result<Fields<'_>, String> {
     if snapshot["version"] != 1 {
         return Err(
@@ -53,6 +72,7 @@ fn fields(snapshot: &Value) -> Result<Fields<'_>, String> {
     if !snapshot["target"]
         .as_str()
         .is_some_and(|s| s.contains(".py:"))
+        || snapshot.get("doc").is_some_and(|doc| !doc.is_string())
         || !snapshot["public"].is_boolean()
         || !snapshot["is_async"].is_boolean()
         || !snapshot["warnings"].is_array()
@@ -188,6 +208,29 @@ pub fn against(before: &Path, after: &Value, strict: bool, json: bool) -> Result
         );
     }
     let mut report = Report::default();
+    let previous = surfaces(&before)?;
+    let current = surfaces(after)?;
+    for name in previous.difference(&current) {
+        report.add(
+            "surface_removed",
+            None,
+            &format!(
+                "direct hug.{name} declaration no longer detected, verify runtime registrations"
+            ),
+            true,
+        );
+    }
+    for name in current.difference(&previous) {
+        report.add(
+            "surface_added",
+            None,
+            &format!("direct hug.{name} declaration detected, verify runtime registrations"),
+            true,
+        );
+    }
+    if before["doc"] != after["doc"] {
+        report.add("summary", None, "function summary changed", false);
+    }
     if before["public"] != after["public"] {
         let exposed = after["public"] == true;
         report.add(

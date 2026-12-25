@@ -55,7 +55,7 @@ fn propose(
         return Err("Choose a different refresh event. This edit would change nothing.".into());
     }
     let selection = node.span.start..node.span.end;
-    let replacement = edit(&source[selection.clone()], event)?;
+    let replacement = set_keyword(&source[selection.clone()], "refresh_on", wanted.as_deref())?;
     let mut updated = source.to_owned();
     updated.replace_range(selection, &replacement);
 
@@ -147,36 +147,52 @@ pub(crate) fn check_controls(root: &LayoutNode) -> Result<BTreeSet<&str>, String
     Ok(forms)
 }
 
-// Reparse just the table expression. Keyword and separator tokens avoid
-// matching comments, quoted commas or nested column lists as arguments.
-fn edit(source: &str, event: Option<&str>) -> Result<String, String> {
-    const UNKNOWN: &str = "Cannot identify a single literal refresh argument.";
+// Reparse one component call. Callers supply generated literals or success
+// links. None removes the keyword. Refuse edits that would erase comments.
+pub(crate) fn set_keyword(source: &str, name: &str, value: Option<&str>) -> Result<String, String> {
+    const UNKNOWN: &str = "Cannot identify a single literal component argument.";
     let parsed = ruff_python_parser::parse_expression(source).map_err(|_| UNKNOWN)?;
     let Expr::Call(call) = parsed.syntax().body.as_ref() else {
         return Err(UNKNOWN.into());
     };
     let mut updated = source.to_owned();
+    let check_comments = |range: std::ops::Range<usize>| {
+        if parsed
+            .tokens()
+            .iter()
+            .any(|t| t.kind() == TokenKind::Comment && range.contains(&t.start().to_usize()))
+        {
+            return Err(format!(
+                "Move comments within {name} above the argument before editing it."
+            ));
+        }
+        Ok(())
+    };
     let mut tokens = parsed
         .tokens()
         .iter()
         .filter(|t| !t.kind().is_trivia() && t.end().to_usize() < source.len());
-    if let Some(keyword) = call.arguments.find_keyword("refresh_on") {
-        let Expr::Attribute(attr) = &keyword.value else {
-            return Err(UNKNOWN.into());
-        };
-        if let Some(name) = event {
-            // Only replace the identifier. Even comments inside the event
-            // expression and spaces around the dot survive a reassignment.
-            updated.replace_range(
-                attr.value.start().to_usize()..attr.value.end().to_usize(),
-                name,
-            );
+    if let Some(keyword) = call.arguments.find_keyword(name) {
+        if let Some(replacement) = value {
+            let (expr, text) = if name == "refresh_on" {
+                // Keep comments and spacing around the dot in the success link.
+                let Expr::Attribute(attr) = &keyword.value else {
+                    return Err(UNKNOWN.into());
+                };
+                (
+                    attr.value.as_ref(),
+                    replacement.strip_suffix(".success").ok_or(UNKNOWN)?,
+                )
+            } else {
+                (&keyword.value, replacement)
+            };
+            let range = expr.start().to_usize()..expr.end().to_usize();
+            check_comments(range.clone())?;
+            updated.replace_range(range, text);
         } else {
             let start = keyword.start().to_usize();
             let end = keyword.end().to_usize();
-            if source[start..end].contains('#') {
-                return Err("Move comments inside the event expression above the argument before disconnecting it.".into());
-            }
+            check_comments(start..end)?;
             let previous = tokens
                 .clone()
                 .rfind(|t| t.end().to_usize() <= start && t.kind() == TokenKind::Comma)
@@ -211,13 +227,8 @@ fn edit(source: &str, event: Option<&str>) -> Result<String, String> {
                 updated.replace_range(start..end, "");
             }
         }
-    } else {
-        let name = event.ok_or(UNKNOWN)?;
-        return append_keyword(
-            source,
-            parsed.tokens(),
-            &format!("refresh_on={name}.success"),
-        );
+    } else if let Some(text) = value {
+        return append_keyword(source, parsed.tokens(), &format!("{name}={text}"));
     }
     Ok(updated)
 }

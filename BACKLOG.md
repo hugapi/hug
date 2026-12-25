@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | HTML comparison and release checks | Review paired trials, platform failures and package boundaries |
-| Source | Shared section inspection | Preserve separate literal arguments and verify providers across edits |
-| Browser | Offline docs | Verify exact public name lookup, keyboard access and duplicate results |
-| Packaging | Reproducibility | Check sdist parity, browser dependencies and cross-platform installed tests |
+| Lead | Interface review and measurements | Compare direct source registrations and verify paired HTML workloads |
+| Source | Image utility | Exercise size, decoding and animation errors in the ordinary function and local form |
+| Browser | Authenticated tracker | Check recovery from invalid input and keyboard use with a signed-in actor |
+| Packaging | Reverse proxy | Revoke access in an open browser and recover a board from backup |
 | GuiBuilder team | Separate designer branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
 
 ## Ready to assign

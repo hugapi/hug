@@ -102,7 +102,9 @@ revision. These are three useful checks for a reviewer.
   while the action list keeps it, the submitter still sees no Approve action.
   A direct POST now succeeds. The registrations are identical and strict
   mode exits 0. Changing a limit inside the handler or replacing a provider
-  one-for-one can also leave no trace in the report.
+  one-for-one can also leave no trace in the report. In the latter test,
+  both exports are byte-for-byte identical. A manager's $500 approval goes
+  from 403 to 200 and the next read confirms the change in the ledger.
 * **Check the response.** Making `_internal_note` public as `internal_note`
   adds a field on `GET /expense`. Removing the return annotation in the
   same edit leaves the field visible in the response. Hug can only report
@@ -132,3 +134,21 @@ or reordering links triggers strict review. The report gives the old and
 new counts. Check the saved JSON or the Python diff for the exact links.
 Function-specific exports omit the menu. Compare two whole-app exports
 to review a menu change. Styling stays outside the snapshot.
+
+## Compare source without importing a module
+
+Save `hug inspect file.py:quote --json` before and after an edit, then run
+`hug diff --strict before.json after.json`. Adding `hug.post("/quotes")(quote)`
+to a module with a direct `import hug` produces a `surface_added` change.
+Removing the last detected POST declaration produces `surface_removed`.
+Both call for review. A missing declaration could also mean the source
+became too dynamic to resolve. A changed first line of the docstring
+produces a `summary` change without quoting the text.
+
+Source comparison checks the set of directly recognized registration
+kinds. Two GET routes count as one kind. Adding a second GET, changing
+its path or replacing its provider can leave this set unchanged. Older
+snapshots can also lack this evidence. Re-export both sides with the
+same Hug version and compare trusted runtime registrations for route
+details. A decorator still triggers the separate warning about possible
+changes to the Python signature.

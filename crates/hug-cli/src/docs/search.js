@@ -10,6 +10,7 @@
   if (!Array.isArray(window.hugIndex)) return;
   const pages = window.hugIndex.map(page => ({
     ...page,
+    name: page.title.toLowerCase(),
     words: (page.title + " " + page.text).toLowerCase(),
   }));
 
@@ -21,6 +22,15 @@
 
     const terms = query.split(/\s+/);
     const matches = pages.filter(page => terms.every(term => page.words.includes(term)));
+    // Enter opens the first result. Put named pages before passing mentions,
+    // preserving the generated navigation order for equally relevant pages.
+    const rank = page => {
+      if (page.name === query) return 0;
+      if (page.name.startsWith(query)) return 1;
+      if (terms.every(term => page.name.includes(term))) return 2;
+      return 3;
+    };
+    matches.sort((a, b) => rank(a) - rank(b));
     status.textContent = matches.length
       ? matches.length + (matches.length === 1 ? " result" : " results")
       : "No matches. Try a function or a shorter phrase.";
