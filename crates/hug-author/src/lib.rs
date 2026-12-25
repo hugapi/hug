@@ -1,6 +1,8 @@
 //! Deterministic proposals and Python source. No installation, imports or file writes.
 #![forbid(unsafe_code)]
 
+mod copy_component;
+pub use copy_component::copy_component;
 mod move_component;
 mod placement_key;
 mod repeat;
@@ -106,3 +108,6 @@ pub use actors::actor_candidates;
 
 mod form_success;
 pub use form_success::set_form_success;
+
+mod extract_section;
+pub use extract_section::extract_section;

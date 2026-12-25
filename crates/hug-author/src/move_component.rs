@@ -57,11 +57,13 @@ fn find(root: &mut LayoutNode, span: ByteSpan) -> Result<&mut LayoutNode, String
 
 // Keep the inner indentation of multiline controls moved between generated
 // groups. Do not rewrite lines inside a multiline string or escaped newline.
-fn expression(source: &str, span: ByteSpan, anchor: ByteSpan) -> String {
+pub(crate) fn reindent(source: &str, span: ByteSpan, after: &str) -> String {
     let raw = &source[span.start..span.end];
-    let indent = |at: usize| source[..at].rsplit('\n').next().unwrap_or_default();
-    let before = indent(span.start);
-    let after = indent(anchor.start);
+    let before = source[..span.start].rsplit('\n').next().unwrap_or_default();
+    indent_expression(raw, before, after)
+}
+
+pub(crate) fn indent_expression(raw: &str, before: &str, after: &str) -> String {
     if before == after
         || !before.trim().is_empty()
         || !after.trim().is_empty()
@@ -114,7 +116,11 @@ fn propose(
     }
     let cut = argument(source, origin, old)?;
     let anchor = placement(&destination.children[index.min(count - 1)]);
-    let value = expression(source, placement(child), anchor);
+    let indent = source[..anchor.start]
+        .rsplit('\n')
+        .next()
+        .unwrap_or_default();
+    let value = reindent(source, placement(child), indent);
     let newline = if source.contains("\r\n") {
         "\r\n"
     } else {

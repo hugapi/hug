@@ -174,7 +174,7 @@ pub(crate) fn set_keyword(source: &str, name: &str, value: Option<&str>) -> Resu
         .filter(|t| !t.kind().is_trivia() && t.end().to_usize() < source.len());
     if let Some(keyword) = call.arguments.find_keyword(name) {
         if let Some(replacement) = value {
-            let (expr, text) = if name == "refresh_on" {
+            let (expr, text) = if matches!(name, "refresh_on" | "invalidate_on") {
                 // Keep comments and spacing around the dot in the success link.
                 let Expr::Attribute(attr) = &keyword.value else {
                     return Err(UNKNOWN.into());

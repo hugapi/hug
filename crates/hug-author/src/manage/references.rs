@@ -93,7 +93,7 @@ impl<'a> SourceOrderVisitor<'a> for Scan<'_> {
     }
 }
 
-pub(super) fn scan(
+pub(crate) fn scan(
     file: &str,
     text: &str,
     name: &str,
