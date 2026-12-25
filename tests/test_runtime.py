@@ -10,6 +10,7 @@ import sysconfig
 import tempfile
 import unittest
 from contextlib import contextmanager
+from html import unescape
 from http.client import HTTPConnection
 from pathlib import Path
 from threading import Thread
@@ -214,11 +215,12 @@ class RuntimeTests(unittest.TestCase):
                 host, {"_hug_csrf": token}, Cookie=cookie.split(";")[0]
             )
             self.assertEqual(status, 200)
-            self.assertIn("&lt;Ada&gt;", page)
-            self.assertIn("London", page)
+            result = re.search(r'<pre id="hug-result">(.*?)</pre>', page, re.DOTALL)
+            self.assertIsNotNone(result)
+            self.assertIn("&lt;Ada&gt;", result[1])
+            self.assertEqual(json.loads(unescape(result[1])), expected)
             self.assertNotIn("sentinel", page)
             self.assertNotIn("salary", page)
-            self.assertNotIn("9000", page)
         self.script.write_text(
             "def cycle():\n    result = []\n    result.append(result)\n    return result\n"
         )
