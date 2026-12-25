@@ -90,6 +90,34 @@ class Watch(Project):
         expect(p.locator("#run")).to_be_enabled()
         self.assertIn(150, p.evaluate("delays"))
 
+    def test_escape_during_rescan_keeps_later_picker_usable(self):
+        p = self.page
+        self.label.fill("Mass in kilograms")
+        p.evaluate("window.hold = 'rescan'")
+        p.locator("#project").click()
+        modal = p.get_by_role("dialog")
+        refresh = modal.get_by_role("button", name="Refresh list")
+        refresh.click()
+        p.wait_for_function("() => typeof window.resume === 'function'")
+        expect(refresh).to_be_disabled()
+        p.keyboard.press("Escape")
+        p.locator("#project").click()
+        search = modal.get_by_role("searchbox")
+        search.fill("shipping")
+        with p.expect_response(
+            lambda r: (
+                r.url.endswith("/api") and '"rescan"' in (r.request.post_data or "")
+            )
+        ):
+            p.evaluate("window.resume()")
+        expect(search).to_have_value("shipping")
+        expect(refresh).to_be_enabled()
+        expect(modal.get_by_role("button", name="New function")).to_be_enabled()
+        expect(modal.get_by_role("status")).to_contain_text("Refresh after")
+        p.keyboard.press("Escape")
+        expect(self.label).to_have_value("Mass in kilograms")
+        expect(p.locator("#status")).to_have_text("Unsaved changes")
+
     def test_overlapping_focus_events_share_one_pending_check(self):
         p = self.page
         p.evaluate("requests.length = 0; window.hold = 'status'")

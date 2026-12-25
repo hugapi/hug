@@ -73,6 +73,10 @@ the scope before deleting any file by hand.
 For multiline inputs, [try the CSV converter](docs/text.md). You can
 adjust the height of a text area and keep wide result lines together.
 
+When you add or rename Python functions outside GuiBuilder, open
+**Choose a function or page** and [refresh the list](docs/rescan.md).
+A single-function launch stays scoped to its original name and file.
+
 ## Inspect the post board
 
 ```sh
@@ -134,5 +138,6 @@ and [renamed fields](docs/page-repair.md).
 - [Design principles](VISION.md), [roadmap](ROADMAP.md) and [research](RESEARCH.md)
 - [Architecture](ARCHITECTURE.md), [Hug compatibility](INTEGRATION.md) and [security](SECURITY.md)
 - [Contributing](CONTRIBUTING.md), [timings](BENCHMARKS.md) and [maintenance trials](research/trials/README.md)
+- [Board with two readers, draft preservation and a real refresh interval](research/acceptance/board-watch.md)
 - [Two-desk library exercise](research/acceptance/README.md)
 - [Personal expenses and approval queue](research/acceptance/expenses.md)

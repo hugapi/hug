@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 mod creation;
 mod management;
 pub(crate) use management::check_imports;
+mod rescan;
 mod reversal;
 mod signature;
 mod site;
@@ -27,6 +28,7 @@ const MISSING: &str =
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Action {
     Project,
+    Rescan {},
     Stub {
         signature: signature::Signature,
         page: Option<stub_save::Page>,
@@ -136,7 +138,7 @@ pub enum Action {
 
 pub struct Project {
     root: PathBuf,
-    recursive: bool,
+    scope: rescan::Scope,
     targets: Mutex<Vec<Arc<Target>>>,
     history: Mutex<Option<creation::History>>,
     reversal: Mutex<Option<reversal::Reversal>>,
@@ -150,9 +152,10 @@ struct Target {
     name: String,
     line: usize,
     removed: std::sync::atomic::AtomicBool,
+    retired_by_scan: bool,
     fields: Vec<String>,
     surfaces: Vec<&'static str>,
-    baseline: Mutex<Option<repair::Baseline>>,
+    baseline: Arc<Mutex<Option<repair::Baseline>>>,
 }
 
 impl From<Symbol> for Target {
@@ -162,9 +165,10 @@ impl From<Symbol> for Target {
             name: s.name,
             line: s.line,
             removed: std::sync::atomic::AtomicBool::new(false),
+            retired_by_scan: false,
             fields: s.fields.into_iter().map(|f| f.name).collect(),
             surfaces: s.authored_surfaces,
-            baseline: Mutex::default(),
+            baseline: Arc::default(),
         }
     }
 }
@@ -180,7 +184,7 @@ impl Project {
             .map(|s| Arc::new(Target::from(s)))
             .collect();
         Ok(Self {
-            recursive: true,
+            scope: rescan::Scope::Directory,
             root,
             targets: Mutex::new(targets),
             history: Mutex::default(),
@@ -206,7 +210,7 @@ impl Project {
             .map(|s| Arc::new(Target::from(s)))
             .collect();
         Ok(Self {
-            recursive: false,
+            scope: rescan::Scope::File(path.into()),
             root,
             targets: Mutex::new(targets),
             history: Mutex::default(),
@@ -225,7 +229,7 @@ impl Project {
             .to_owned();
         let symbol = find(path, name)?;
         Ok(Self {
-            recursive: false,
+            scope: rescan::Scope::Function(path.into(), name.into()),
             root,
             targets: Mutex::new(vec![Arc::new(symbol.into())]),
             history: Mutex::default(),
@@ -259,7 +263,7 @@ impl Project {
             })
         };
         let require_clear = || {
-            if !crate::transaction::pending(&self.root, self.recursive)?.is_empty() {
+            if !crate::transaction::pending(&self.root, self.scope.recursive())?.is_empty() {
                 return Err(crate::transaction::RECOVERY.to_owned());
             }
             Ok(())
@@ -276,8 +280,9 @@ impl Project {
         };
         let (id, revision, overrides, digest) = match action {
             Action::RunReview { target, revision } => {
+                let mut runner = control()?;
                 let t = self.target(target)?;
-                return control()?.review(target, &t.source, &t.name, &revision);
+                return runner.review(target, &t.source, &t.name, &revision);
             }
             Action::Run {
                 target,
@@ -287,6 +292,8 @@ impl Project {
             } => {
                 let mut runner = control()?;
                 require_clear()?;
+                // A refresh can retire a target without changing its bytes.
+                self.target(target)?;
                 return runner.start(target, &revision, &approval, trust);
             }
             Action::RunStatus => return control()?.status(),
@@ -379,18 +386,11 @@ impl Project {
                 };
                 return self.history(target, digest);
             }
-            Action::Project => {
-                let targets = self
-                    .targets.lock().map_err(|_|STALE)?
-                    .iter()
-                    .map(|t| {
-                        let file = t.source.strip_prefix(&self.root).unwrap_or(&t.source);
-                        json!({"name": t.name, "file": file.to_string_lossy(), "line": t.line, "surfaces":t.surfaces,"fields":t.fields,"removed":t.removed.load(std::sync::atomic::Ordering::Relaxed)})
-                    })
-                    .collect::<Vec<_>>();
-                return Ok(
-                    json!({"version":1, "targets":targets,"recovery":crate::transaction::pending(&self.root, self.recursive)?}),
-                );
+            Action::Project => return self.catalog(false),
+            Action::Rescan {} => {
+                // Keep discovery separate from the editor's grouped saves.
+                let _guard = control()?;
+                return self.catalog(true);
             }
             Action::Layout {
                 target,
@@ -400,9 +400,9 @@ impl Project {
                 mode,
                 digest,
             } => {
-                let t = self.target(target)?;
                 let saving = matches!(mode, pages::Mode::Save);
                 let _guard = if saving { Some(grouped()?) } else { None };
+                let t = self.target(target)?;
                 let result = pages::change(
                     &t.source,
                     &t.name,

@@ -81,6 +81,30 @@ impl Project {
         let mut slot = self.reversal.lock().map_err(|_| STALE)?;
         let entry = slot.as_mut().filter(|e| e.token == token).ok_or(STALE)?;
 
+        // An exact source match is insufficient when a later refresh
+        // retired a participating page. A removal has no current focus.
+        {
+            let targets = self.targets.lock().map_err(|_| STALE)?;
+            let visible = |source: &std::path::Path, name: &str| {
+                targets.iter().any(|t| {
+                    t.source == source
+                        && t.name == name
+                        && !t.removed.load(std::sync::atomic::Ordering::Relaxed)
+                })
+            };
+            if entry
+                .previous
+                .as_ref()
+                .is_some_and(|name| !visible(&entry.source, name))
+                || entry
+                    .affected
+                    .iter()
+                    .any(|(path, name)| !visible(&entry.source.with_file_name(path), name))
+            {
+                return Err(STALE.into());
+            }
+        }
+
         // Re-enumerate all sibling modules on review and again on save. A
         // newly appearing reference would be missing from the old snapshot.
         let snapshot = Snapshot::read(&entry.source)?;
@@ -277,11 +301,21 @@ def archive():
             json!({"kind":"duplicate","route":"/two","name":"second"}),
         );
         assert_eq!(copy["target"], 1);
+        let backup = file.with_extension("pending");
+        fs::rename(&file, &backup).unwrap();
+        assert_eq!(project.catalog(true).unwrap()["removed"], json!([0, 1]));
+        fs::rename(&backup, &file).unwrap();
+        assert!(project
+            .reverse(copy["reverse"].as_str().unwrap(), None, false)
+            .is_err());
+        assert_eq!(project.catalog(true).unwrap()["added"], json!([0, 1]));
+        assert_eq!(project.targets.lock().unwrap().len(), 2);
         let after = fs::read(&file).unwrap();
         let undo = reverse(&project, &copy);
         assert_eq!(undo["target"], 0);
         assert!(project.target(1).is_err());
         assert_eq!(fs::read_to_string(&file).unwrap(), PAGES);
+        assert_eq!(project.catalog(true).unwrap()["added"], json!([]));
         let redo = reverse(&project, &undo);
         assert_eq!(redo["target"], 1);
         assert_eq!(project.target(1).unwrap().name, "second");
@@ -400,6 +434,7 @@ def archive():
         assert_eq!(project.target(0).unwrap().name, "home");
         assert!(project.target(1).is_err());
         assert_eq!(fs::read_to_string(&file).unwrap(), PAGES);
+        assert_eq!(project.catalog(true).unwrap()["added"], json!([]));
         let redo = reverse(&project, &undo);
         assert_eq!(redo["target"], 1);
         assert!(project.target(0).is_err());

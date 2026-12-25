@@ -688,6 +688,77 @@ class Editor(Project):
         second.get_by_role("button", name="Discard draft").click()
         expect(second.locator("#prop-label")).to_have_value("Weight (kg)")
 
+    def test_refresh_list_keeps_search_and_restores_missing_target_with_draft(self):
+        self.start(".")
+        p = self.page
+        dialog = p.get_by_role("dialog")
+        p.locator("#prop-label").fill("Package weight")
+        p.locator("#project").click()
+        search = dialog.get_by_role("searchbox")
+        search.fill("express")
+        refresh = dialog.get_by_role("button", name="Refresh list")
+        extra = self.project / "express.py"
+        extra.write_bytes(
+            b'from pathlib import Path\nPath("imported").touch()\ndef express(urgent: bool): return urgent\n'
+        )
+        refresh.press("Enter")
+        status = dialog.get_by_role("status")
+        expect(status).to_contain_text("1 added")
+        expect(search).to_be_focused()
+        expect(search).to_have_value("express")
+        expect(dialog.locator(".target")).to_contain_text("express.py")
+        extra.write_bytes(b"def express(")
+        refresh.click()
+        expect(status).to_contain_text("previous list is unchanged")
+        expect(dialog.locator(".target")).to_contain_text("express.py")
+        extra.write_bytes(b"def express(count: int): return count\n")
+        self.source.write_bytes(
+            self.original.replace(b"calculate_shipping", b"_shipping")
+        )
+        refresh.click()
+        expect(status).to_contain_text("1 updated · 1 removed")
+        expect(status).to_contain_text("Your draft is still in this tab")
+        search.clear()
+        expect(dialog.locator(".target")).to_have_count(1)
+        dialog.locator(".target").click()
+        dialog.get_by_role("button", name="Keep editing").click()
+        expect(p.locator("#prop-label")).to_have_value("Package weight")
+        expect(p.locator("#compare")).to_be_visible()
+        self.assertFalse(self.settings.exists())
+        p.locator("#compare").click()
+        expect(dialog.locator("pre")).to_contain_text("Package weight")
+        self.source.write_bytes(self.original)
+        dialog.get_by_role("button", name="Browse project").click()
+        refresh.click()
+        expect(status).to_contain_text("1 added")
+        dialog.get_by_role("button", name=NAME).click()
+        expect(p.locator("#compare")).to_be_hidden()
+        expect(p.locator("#prop-label")).to_have_value("Package weight")
+        self.review()
+        self.save()
+        self.assertEqual(
+            tomllib.loads(self.settings.read_text())[NAME]["fields"]["weight"]["label"],
+            "Package weight",
+        )
+        self.assertFalse((self.project / "imported").exists())
+
+    def test_refresh_empty_project_and_choose_new_page(self):
+        self.source.write_bytes(b"# Work in progress\n")
+        self.start(".")
+        p = self.page
+        expect(p.locator("#empty")).to_contain_text("Start with a function or page")
+        p.locator("#project").click()
+        dialog = p.get_by_role("dialog")
+        self.source.write_bytes(
+            b'import hug\n@hug.page("/")\ndef collection():\n    return hug.heading("Portfolio")\n'
+        )
+        dialog.get_by_role("button", name="Refresh list").click()
+        expect(dialog.get_by_role("status")).to_contain_text("1 added")
+        expect(dialog.locator(".target .tag").first).to_have_text("page")
+        dialog.locator(".target").click()
+        expect(self.preview.locator("h1")).to_have_text("Portfolio")
+        self.assertFalse(self.settings.exists())
+
     def test_project_search_and_reload(self):
         (self.project / "other.py").write_text("def add(n: int): return n + 2\n")
         self.start(".")

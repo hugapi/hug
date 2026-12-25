@@ -2279,11 +2279,88 @@ function newActions(panel) {
 
 function project() {
   const input = el("input"),
-    list = el("div");
+    list = el("div", "project-results");
   input.placeholder = "Search files and functions";
   input.setAttribute("aria-label", input.placeholder);
   input.type = "search";
-  dialog("Choose a function or page", input, list);
+  const bar = el("div", "project-filter");
+  const summary = el("p", "note");
+  summary.setAttribute("role", "status");
+  const changes = new Map();
+  const refresh = button(
+    "Refresh list",
+    async () => {
+      // The footer is shared by every dialog. A slow refresh must not
+      // disable controls that replace this picker after Escape.
+      const actions = [...buttons.children];
+      for (const action of actions) action.disabled = true;
+      refresh.disabled = list.inert = true;
+      summary.className = "note";
+      summary.textContent = "Checking Python files…";
+      try {
+        const result = await api("rescan");
+        if (!modal.open || !bar.isConnected) return;
+        if (result.version !== 1)
+          throw Error("Reopen GuiBuilder with a matching version of Hug.");
+        // A second window can have refreshed first. Compare this tab's
+        // last visible catalog with the new one using stable server IDs.
+        let added = 0,
+          updated = 0,
+          removed = 0;
+        changes.clear();
+        result.targets.forEach((item, id) => {
+          const previous = targets[id];
+          if (item.removed) {
+            if (previous && !previous.removed) removed++;
+          } else if (!previous || previous.removed) {
+            added++;
+            changes.set(id, "New");
+          } else if (!equal(item, previous)) {
+            updated++;
+            changes.set(id, "Updated");
+          }
+        });
+        targets = result.targets;
+        summary.textContent =
+          added + " added · " + updated + " updated · " + removed + " removed";
+        if (targets[target]?.removed) {
+          summary.className = "warning";
+          summary.textContent +=
+            ". " +
+            model.name +
+            " is no longer available." +
+            (dirty()
+              ? " Your draft is still in this tab."
+              : " Choose another item.");
+        }
+        if (result.recovery.length) {
+          summary.className = "warning";
+          summary.textContent +=
+            ". Interrupted save found. Review " +
+            result.recovery.join(", ") +
+            " before editing.";
+        }
+        buttons.replaceChildren();
+        newActions(buttons);
+        render();
+      } catch (error) {
+        summary.className = "warning";
+        summary.textContent = error.message;
+      } finally {
+        if (bar.isConnected) {
+          refresh.disabled = list.inert = false;
+          for (const action of actions) action.disabled = false;
+          if (modal.open) input.focus();
+        }
+      }
+    },
+    "secondary",
+    "reset",
+  );
+  bar.append(input, refresh);
+  summary.textContent =
+    "Refresh after adding, renaming or removing Python functions in your editor.";
+  dialog("Choose a function or page", bar, summary, list);
   newActions(buttons);
   const render = () => {
     list.replaceChildren();
@@ -2299,7 +2376,7 @@ function project() {
           return;
         if (shown++ >= 100) return;
         const b = button(
-          name,
+          "",
           () => {
             if (i === target) return close();
             if (dirty()) {
@@ -2322,10 +2399,16 @@ function project() {
             } else open(i);
           },
           "target",
-          "form",
+          surfaces.includes("page") ? "column" : "form",
         );
-        if (surfaces.length) b.append(el("span", "tag", surfaces.join(", ")));
-        b.append(el("code", "", file + ":" + line), icon("right"));
+        const details = el("span", "target-details");
+        const title = el("span", "target-name");
+        title.append(el("span", "", name));
+        if (surfaces.length)
+          title.append(el("span", "tag", surfaces.join(", ")));
+        if (changes.has(i)) title.append(el("span", "tag", changes.get(i)));
+        details.append(title, el("code", "", file + ":" + line));
+        b.append(details, icon("right"));
         list.append(b);
       },
     );
@@ -2376,6 +2459,30 @@ function merge(base, local, disk, path = "", collisions = []) {
   return local;
 }
 async function compare() {
+  if (targets[target]?.removed) {
+    dialog(
+      "Selection unavailable",
+      el(
+        "p",
+        "warning",
+        model.name +
+          " is no longer listed in " +
+          targets[target].file +
+          ". Restore the same public name in Python and refresh the list to continue here.",
+      ),
+      el(
+        "h3",
+        "",
+        dirty() ? "Your unsaved changes" : "Last inspected settings",
+      ),
+      el("pre", "", JSON.stringify(draft, null, 2)),
+    );
+    buttons.append(
+      button("Return to canvas", close, "secondary"),
+      button("Browse project", project, "primary"),
+    );
+    return;
+  }
   dialog("Compare with disk", el("p", "", "Reading current files…"));
   try {
     const current = await api("open", { target });

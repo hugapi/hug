@@ -593,9 +593,42 @@ dialog h2 {
   padding: 20px;
   overflow-wrap: anywhere;
 }
+.project-filter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.project-filter input {
+  min-width: 0;
+}
+@media (max-width: 460px) {
+  .project-filter {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.project-results {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
 .target {
-  flex-wrap: wrap;
   border-color: var(--line);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.target-details {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.target-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+}
+.target-name > span:first-child {
+  font-weight: 620;
 }
 .dialog-actions {
   padding: 14px 20px;
@@ -918,12 +951,6 @@ fieldset input[type="checkbox"],
 }
 #new:enabled:hover {
   background: var(--soft);
-}
-#body .target .tag {
-  margin-left: auto;
-}
-#body .target .tag ~ i {
-  margin-left: 0;
 }
 @media (max-width: 600px) {
   .bottom {

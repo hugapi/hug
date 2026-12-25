@@ -53,6 +53,12 @@ pub struct History {
 
 impl History {
     fn verify(&self, project: &Project) -> Result<Transaction, String> {
+        let targets = project.targets.lock().map_err(|_| STALE)?;
+        let target = targets.get(self.target).ok_or(STALE)?;
+        if target.retired_by_scan || target.removed.load(Ordering::Relaxed) == self.removing {
+            return Err(STALE.into());
+        }
+        drop(targets);
         let (_, fresh) = project
             .candidate(&self.intent, self.removing)
             .map_err(|_| STALE)?;
@@ -342,14 +348,16 @@ impl Project {
             let source = self.root.join(path);
             let symbol = editor::find(&source, name)?;
             let mut targets = self.targets.lock().map_err(|_| STALE)?;
-            let target = targets
+            let target = if let Some(id) = targets
                 .iter()
                 .position(|t| t.source == source && t.name == *name)
-                .unwrap_or_else(|| {
-                    targets.push(std::sync::Arc::new(symbol.into()));
-                    targets.len() - 1
-                });
-            targets[target].removed.store(false, Ordering::Relaxed);
+            {
+                targets[id] = std::sync::Arc::new(symbol.into());
+                id
+            } else {
+                targets.push(std::sync::Arc::new(symbol.into()));
+                targets.len() - 1
+            };
             drop(targets);
             let mut response = json!({"target":target});
             let mut entry = History {
@@ -399,6 +407,9 @@ impl Project {
                 .iter()
                 .position(|t| t.source == source && &t.name == name)
             {
+                if targets[id].retired_by_scan {
+                    return Err(STALE.into());
+                }
                 id
             } else if removing {
                 // The current page is outside this launch's selection.
