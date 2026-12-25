@@ -291,6 +291,25 @@ def home(): pass
     }
 
     #[test]
+    fn standalone_form_identity_requires_explicit_evidence() {
+        let text = r#"import hug
+hug.ui("/public")(quote)
+hug.ui("/private", provide={"_actor": identify})(quote)
+hug.ui("/dynamic", provide=settings)(quote)
+hug.ui("/spread", provide={**settings})(quote)
+"#;
+        let claims = inspect("app.py", text).unwrap();
+        assert_eq!(
+            claims
+                .iter()
+                .map(|r| r.provider_declared)
+                .collect::<Vec<_>>(),
+            [Some(false), Some(true), None, None]
+        );
+        assert!(inspect("app.py", "import hug\nhug.ui('/unknown', **options)(quote)").is_err());
+    }
+
+    #[test]
     fn computed_provider_does_not_hide_a_known_path() {
         let text = "import hug\nhug.post('/send', provide={**options})(function=submit)";
         let routes = inspect("app.py", text).unwrap();

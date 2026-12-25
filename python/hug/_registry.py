@@ -179,7 +179,11 @@ def post(
 
 
 def ui(
-    path: str, *, title: str | None = None, button: str | None = None
+    path: str,
+    *,
+    title: str | None = None,
+    button: str | None = None,
+    provide: Mapping[str, Callable] | None = None,
 ) -> Callable[[_F], _F]:
     """Register a form. The heading and submit label apply only to this route."""
     for name, value in (("title", title), ("button", button)):
@@ -187,7 +191,11 @@ def ui(
             type(value) is not str or not value.strip() or not value.isprintable()
         ):
             raise ValueError(f"Use nonempty single-line text for {name}.")
-    return _register("ui", path, title=title, button=button)
+    if provide is not None and (
+        not isinstance(provide, Mapping) or (provide and set(provide) != {"_actor"})
+    ):
+        raise ValueError("Use a single _actor provider for a registered form.")
+    return _register("ui", path, title=title, button=button, provide=provide)
 
 
 def page(

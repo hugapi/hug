@@ -51,6 +51,7 @@ struct Session {
     created: Instant,
     token: String,
     page: pages::State,
+    form_actor: Option<String>,
 }
 struct Site {
     app: App,
@@ -70,6 +71,7 @@ impl Site {
         // File decoders can put samples of the uploaded bytes in an
         // exception message. Do not print those messages even on loopback.
         self.origin.secure
+            || self.app.form_identity.is_some()
             || self.profile.is_some()
             || self
                 .app
@@ -207,7 +209,11 @@ fn session_id<'a>(headers: &'a HeaderMap, cookie: &str) -> Option<&'a str> {
 }
 const LIFETIME: Duration = Duration::from_secs(1800);
 
-fn session(site: &Site, headers: &HeaderMap) -> Result<(String, String), StatusCode> {
+fn session(
+    site: &Site,
+    headers: &HeaderMap,
+    actor: Option<String>,
+) -> Result<(String, String), StatusCode> {
     let mut sessions = site
         .sessions
         .lock()
@@ -230,17 +236,56 @@ fn session(site: &Site, headers: &HeaderMap) -> Result<(String, String), StatusC
                     created: Instant::now(),
                     token,
                     page: pages::State::default(),
+                    form_actor: actor.clone(),
                 },
             );
             id
         }
     };
-    let token = sessions[&id].token.clone();
+    let current = sessions.get_mut(&id).ok_or(StatusCode::FORBIDDEN)?;
+    if current.form_actor != actor {
+        current.token = nonce().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        current.form_actor = actor;
+    }
+    let token = current.token.clone();
     Ok((id, token))
 }
 
+// Authenticate before showing any field, validation message or draft.
+// Never hold the session lock while running application code.
+async fn form_actor(
+    site: &Shared,
+    headers: &HeaderMap,
+    method: &'static str,
+) -> Result<Option<String>, StatusCode> {
+    if site.app.form_identity.is_none() {
+        return Ok(None);
+    }
+    let auth = authorization(headers)?;
+    let slot = site.admit(method).await?;
+    let worker = site.clone();
+    cancel::blocking(site.shutdown.clone(), move || {
+        let _slot = slot;
+        let provider = worker
+            .app
+            .form_identity
+            .as_ref()
+            .ok_or(StatusCode::FORBIDDEN)?;
+        Python::attach(|py| {
+            provider
+                .call1(py, (auth,))
+                .and_then(|actor| actor.extract::<String>(py))
+                .map(Some)
+                .map_err(|error| application_error(py, error, true))
+        })
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+}
+
 async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response, StatusCode> {
-    let (id, token) = session(&site, &headers)?;
+    let actor = form_actor(&site, &headers, "GET").await?;
+    let (id, token) = session(&site, &headers, actor)?;
     let html = site.measure("GET", "render", || {
         presented_form(
             &site.app.plan,
@@ -326,13 +371,27 @@ async fn submit(
         Submitted::Text(body) => (submission(&site, &headers, &body), None),
         Submitted::Multipart(values, upload) => (verify_form(&site, &headers, values), upload),
     };
-    let (_, token, mut values) = match submitted {
+    let (id, token, mut values) = match submitted {
         Ok(valid) => valid,
         Err(StatusCode::FORBIDDEN) => {
             return Ok((StatusCode::FORBIDDEN, Html(expired(&site.path))).into_response())
         }
         Err(error) => return Err(error),
     };
+    let actor = form_actor(&site, &headers, "POST").await?;
+    if actor.is_some() {
+        let sessions = site
+            .sessions
+            .lock()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let current = sessions.get(&id).ok_or(StatusCode::FORBIDDEN)?;
+        if current.form_actor != actor
+            || current.token != token
+            || current.created.elapsed() >= LIFETIME
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
+    }
     let edit = fields::edit(&site.app.plan, &mut values)?;
     let bound = edit.is_none().then(|| {
         site.measure("POST", "binding", || {
@@ -354,7 +413,7 @@ async fn submit(
                 None,
             )
         }
-        Some(Ok(args)) => match invoke(&site, args, None, "POST", upload).await {
+        Some(Ok(args)) => match invoke(&site, args, actor, "POST", upload).await {
             Ok(crate::Outcome::Rejected(error)) => {
                 codes.insert(error.field.clone(), error.code);
                 (
@@ -372,6 +431,7 @@ async fn submit(
                 };
                 (StatusCode::OK, Fields::new(), Some(output))
             }
+            Err(StatusCode::FORBIDDEN) => return Err(StatusCode::FORBIDDEN),
             Err(status) => {
                 let message = if status == StatusCode::SERVICE_UNAVAILABLE {
                     "Hug is busy. This call did not start. Wait a moment before submitting again."

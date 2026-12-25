@@ -75,6 +75,7 @@ struct App {
     response_schema: Option<Value>,
     plan: Plan,
     function: Py<PyAny>,
+    form_identity: Option<Py<PyAny>>,
 }
 
 enum Outcome {
@@ -233,6 +234,7 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
         response_schema: None,
         plan: Plan { name, doc, fields },
         function,
+        form_identity: None,
     })
 }
 
@@ -249,6 +251,7 @@ type Route = (
     Option<u32>,
     Option<String>,
     Option<String>,
+    Option<Py<PyAny>>,
 );
 
 // The Python worker keeps this reservation through lifespan teardown.
@@ -323,15 +326,18 @@ fn dev(
     let started = profile.is_some().then(std::time::Instant::now);
     let routes = routes
         .into_iter()
-        .map(|(kind, path, handler, timeout_ms, title, button)| {
-            let mut app = compile(py, handler)?;
-            app.presentation = hug_render::Presentation::registered(title, button);
-            if kind == "page" {
-                app.presentation.site = site.as_ref().map(|s| s.0.clone());
-            }
-            app.timeout = timeout_ms.map(|ms| std::time::Duration::from_millis(ms.into()));
-            Ok((kind, path, app))
-        })
+        .map(
+            |(kind, path, handler, timeout_ms, title, button, form_identity)| {
+                let mut app = compile(py, handler)?;
+                app.form_identity = form_identity;
+                app.presentation = hug_render::Presentation::registered(title, button);
+                if kind == "page" {
+                    app.presentation.site = site.as_ref().map(|s| s.0.clone());
+                }
+                app.timeout = timeout_ms.map(|ms| std::time::Duration::from_millis(ms.into()));
+                Ok((kind, path, app))
+            },
+        )
         .collect::<PyResult<Vec<_>>>()?;
     if let Some(start) = started {
         eprintln!(
@@ -526,7 +532,7 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "16")?;
+    module.add("PROTOCOL", "17")?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;
     module.add_function(wrap_pyfunction!(profiler, module)?)?;
     #[cfg(unix)]

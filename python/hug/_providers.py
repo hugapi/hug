@@ -69,6 +69,30 @@ async def _scoped(handler, providers, request, context, kwargs):
     raise PermissionError("Provider suppressed an application exception")
 
 
+def identify(provider, authorization):
+    try:
+        actor = provider(Request(authorization))
+    except PermissionError:
+        raise
+    except Exception:  # noqa: BLE001 - do not log credential-bearing failures
+        raise RuntimeError("Page identity provider failed") from None
+    if inspect.iscoroutine(actor):
+        actor.close()
+    if type(actor) is not str or not actor or actor == authorization:
+        raise PermissionError("Expected a stable account name")
+    return actor
+
+
+def protected_form(handler):
+    # The router verifies identity against the session before binding fields.
+    def invoke(actor, /, **kwargs):
+        if not actor:
+            raise PermissionError
+        return handler(_actor=actor, **kwargs)
+
+    return invoke
+
+
 def bind(handler, providers, *, page=False, asynchronous=None, bridge=None):
     if page:
         if providers and set(providers) != {"_actor"}:
@@ -77,16 +101,7 @@ def bind(handler, providers, *, page=False, asynchronous=None, bridge=None):
         def build(authorization=None, /, **kwargs):
             if not providers:
                 return None, handler(**kwargs)
-            try:
-                actor = providers["_actor"](Request(authorization))
-            except PermissionError:
-                raise
-            except Exception:  # noqa: BLE001 - keep untrusted exception text out of logs
-                raise RuntimeError("Page identity provider failed") from None
-            if inspect.iscoroutine(actor):
-                actor.close()
-            if type(actor) is not str or not actor or actor == authorization:
-                raise PermissionError("Expected a stable account name")
+            actor = identify(providers["_actor"], authorization)
             return actor, handler(_actor=actor, **kwargs)
 
         return build

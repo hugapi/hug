@@ -42,7 +42,17 @@ def prepare_site(
     spacing: str | None,
 ) -> object: ...
 def dev(
-    routes: list[tuple[str, str, _Handler, int | None, str | None, str | None]],
+    routes: list[
+        tuple[
+            str,
+            str,
+            _Handler,
+            int | None,
+            str | None,
+            str | None,
+            Callable[[str | None], str] | None,
+        ]
+    ],
     assets: list[tuple[str, str]],
     profile: object | None,
     proxy: object | None,
