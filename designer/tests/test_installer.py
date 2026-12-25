@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
 
 from setuptools import Distribution
@@ -14,8 +14,10 @@ from setuptools.command.bdist_wheel import bdist_wheel
 from setuptools_rust import build_rust
 
 DESIGNER = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(DESIGNER / "tests"))
 sys.path.insert(0, str(DESIGNER / "tools"))
 from check_install import runtime_suites, verify_source_paths, wheel_files
+from test_runtime import environment
 
 
 class Installer(unittest.TestCase):
@@ -23,6 +25,16 @@ class Installer(unittest.TestCase):
         self.root = Path(
             self.enterContext(tempfile.TemporaryDirectory(prefix="Wheel check "))
         )
+
+    def test_subprocess_interpreter_is_text_and_preserves_the_selected_venv(self):
+        windows = PureWindowsPath(r"C:\Users\RUNNER~1\Gui test\Démo\Scripts\python.exe")
+        for executable in (windows, self.root / "bin" / "python", sys.executable):
+            with self.subTest(executable=executable):
+                env = environment(executable)
+                self.assertIsInstance(env["HUG_PYTHON"], str)
+                self.assertEqual(env["HUG_PYTHON"], str(executable))
+        self.assertEqual(environment(None)["HUG_PYTHON"], "missing-interpreter")
+        self.assertEqual(environment(None)["PATH"], "")
 
     def test_new_backend_suites_are_staged_separately(self):
         first = ["test_runtime.py", "test_layout_runtime.py"]

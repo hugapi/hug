@@ -51,7 +51,8 @@ def source_argument(source):
 def environment(python):
     if python is None:
         return dict(os.environ, HUG_PYTHON="missing-interpreter", PATH="")
-    return dict(os.environ, HUG_PYTHON=python)
+    # CreateProcess requires strings. Keep the venv path even for symlinks.
+    return dict(os.environ, HUG_PYTHON=os.fsdecode(python))
 
 
 @contextmanager

@@ -186,7 +186,8 @@ def check(wheels, previous, interpreters):
 
 def install_pair(hug, editor, previous, interpreter):
     with tempfile.TemporaryDirectory(prefix="gui install ") as folder:
-        root = Path(folder)
+        # Expand Windows short directory aliases before creating either venv.
+        root = Path(folder).resolve(strict=True)
         only, _, install_only = environment(root / "Hug only", interpreter)
         both, env, pip = environment(root / "with editor", interpreter)
         install = ["install", "--no-index", "--only-binary=:all:"]
