@@ -1,0 +1,40 @@
+# Linux x86-64, CPython 3.12. Install alongside the measured Hug release
+# wheel in a fresh environment. Record the wheel SHA-256 with each run.
+# python -m pip install --only-binary=:all: -r benchmarks/html-requirements.txt wheelhouse/hug-*.whl
+# python -m playwright install --only-shell chromium
+
+# Keep the HTTP stack in sync with benchmarks/http.md.
+aiohappyeyeballs==2.7.1
+aiohttp==3.14.5
+aiosignal==1.4.0
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+attrs==26.1.0
+click==8.5.1
+fastapi==0.168.4
+frozenlist==1.8.0
+granian==2.8.10
+h11==0.16.0
+httptools==0.9.0
+idna==3.22
+multidict==7.3.0
+opentelemetry-api==1.46.2
+propcache==0.5.4
+psutil==7.2.2
+pydantic==2.14.4
+pydantic-core==2.50.5
+starlette==1.11.2
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+uvicorn==0.58.0
+yarl==1.25.1
+
+# HTML responses and conventional form decoding.
+Jinja2==3.1.6
+MarkupSafe==3.0.4
+python-multipart==0.0.31
+
+# Browser preflight only.
+greenlet==3.5.6
+playwright==1.66.1

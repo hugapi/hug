@@ -1,0 +1,46 @@
+{% if not fragment -%}
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>home</title>
+<style nonce="{{ nonce }}">{{ styles }}</style></head>
+<body class="hug composed"><main>
+<p class="announce" role="status"></p><div class="column"><h1>Post board</h1>
+<form data-hug-form="create_post" method="post" action="{{ action }}" aria-label="Create Post" novalidate>
+<input type="hidden" name="_hug_csrf" value="{{ token }}">
+<input type="hidden" name="_hug_form" value="create_post">
+{% if saved %}<div class="result" data-success role="status">Saved.</div>{% endif %}
+{% if errors %}
+<section id="errors" class="errors" aria-labelledby="error-title" tabindex="-1" autofocus>
+<h2 id="error-title">Check your submission</h2>
+<ul>{% for name, error in errors.items() %}<li><a href="#field-{{ name }}">{{ error[1] }}</a></li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% for name, value in [('email', email), ('text', text)] %}
+<div><label for="field-{{ name }}">{{ name|capitalize }} <small aria-hidden="true">(required)</small></label>
+<input type="{{ name }}" {% if name == 'email' %}autocomplete="email" data-check="email"{% else %}data-check="nonempty"{% endif %}
+ id="field-{{ name }}" name="{{ name }}"{% if saved and name == 'text' %} autofocus{% endif %}
+ {% if name in errors %}data-code="{{ errors[name][0] }}" aria-invalid="true" aria-describedby="field-{{ name }}-error" {% endif %}required value="{{ value }}">
+{% if name in errors %}<p class="issue" id="field-{{ name }}-error">{{ errors[name][1] }}</p>{% endif %}</div>
+{% endfor %}
+<p class="feedback" role="status"></p><button type="submit">Create Post</button></form>
+{%- endif %}
+{%- if page is not none -%}
+<section class="reader" data-hug-table="recent_posts" aria-label="Recent Posts" data-seconds="30" data-refresh-on="create_post">
+<h2>Recent Posts</h2><p class="feedback" role="status"></p>
+{% if page.items %}
+<div class="scroll" tabindex="0" role="region" aria-label="Recent Posts rows"><table>
+<thead><tr><th scope="col">Created</th><th scope="col">Text</th></tr></thead>
+<tbody>{% for row in page.items %}<tr><td>{{ row.created.isoformat() }}</td><td>{{ row.text }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p>No entries yet.</p>{% endif %}
+<nav aria-label="Recent Posts pages">
+<a data-page="refresh" href="{{ action }}">Refresh</a>
+{% if action != '/' %}<a data-page="newest" href="/">Newest</a>{% endif %}
+{% if older %}<a data-page="older" href="{{ older }}">Older</a>{% endif %}
+<noscript><a href="{{ action }}" target="_blank" rel="noopener noreferrer">Check updates in a new tab</a></noscript>
+</nav></section>
+{%- endif %}
+{%- if not fragment -%}
+</div></main>
+<script nonce="{{ nonce }}">{{ script }}</script></body></html>
+{%- endif %}
