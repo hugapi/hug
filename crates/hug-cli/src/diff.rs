@@ -1,9 +1,11 @@
-//! Compare source facts from two single-function snapshots. Do not load either project.
+//! Compare two snapshots offline. Never load either project.
+mod runtime;
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, fs, path::Path};
 
 const HELP: &str = "Usage: hug diff [--strict] [--json] BEFORE.json AFTER.json
-Save each snapshot with hug inspect TARGET --json. Compares source facts offline.
+Save both snapshots with hug inspect TARGET --json (source) or
+hug inspect --runtime app.py --json (trusted application registrations).
 --strict exits 1 for expanded public exposure or incomplete comparisons.";
 const INVALID: &str = "Invalid function snapshot. Export it with hug inspect TARGET --json.";
 const SCOPE: &str = "Source only. Runtime registrations, access rules, output fields and business behavior are unverified.";
@@ -86,6 +88,7 @@ fn fields(snapshot: &Value) -> Result<Fields<'_>, String> {
 struct Report {
     changes: Vec<Value>,
     review: bool,
+    binding: Option<Value>,
 }
 
 impl Report {
@@ -93,8 +96,11 @@ impl Report {
     // parameter name and what changed, never raw defaults or expressions.
     fn add(&mut self, kind: &str, field: Option<&str>, message: &str, review: bool) {
         self.review |= review;
-        self.changes
-            .push(json!({"kind":kind,"field":field,"message":message,"review":review}));
+        let mut item = json!({"kind":kind,"field":field,"message":message,"review":review});
+        if let Some(binding) = &self.binding {
+            item["binding"] = binding.clone();
+        }
+        self.changes.push(item);
     }
 
     fn compare(&mut self, name: &str, old: &Value, new: &Value) {
@@ -170,6 +176,9 @@ fn addition(name: &str, field: &Value) -> String {
 
 pub fn against(before: &Path, after: &Value, strict: bool, json: bool) -> Result<u8, String> {
     let before = read(before)?;
+    if before["evidence"] == "runtime" || after["evidence"] == "runtime" {
+        return runtime::compare(&before, after, strict, json);
+    }
     let old = fields(&before)?;
     let new = fields(after)?;
     if before["target"] != after["target"] {
