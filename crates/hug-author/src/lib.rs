@@ -20,8 +20,8 @@ pub use move_component::move_component;
 pub use placement_key::set_component_key;
 pub use repeat::insert_repeated_component;
 pub use section::{
-    insert_section, insert_section_with_args, insert_table_section, set_section_argument,
-    set_table_section_argument,
+    insert_form_section, insert_section, insert_section_with_args, insert_table_section,
+    set_form_section_argument, set_section_argument, set_table_section_argument,
 };
 pub use site::{existing_site, inspect_site, set_site, site_for_repair, site_routes, SiteRoute};
 pub mod stubs;

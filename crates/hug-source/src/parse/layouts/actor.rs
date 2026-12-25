@@ -121,6 +121,7 @@ struct Callable {
     definition: ByteSpan,
     provider: bool,
     reader: bool,
+    literal_defaults: bool,
     receives_actor: bool,
 }
 
@@ -171,9 +172,26 @@ impl Catalog {
                 definition: span(&function.name),
                 provider: provider_shape(function, self.existing.is_some()),
                 reader,
+                literal_defaults: params.iter().all(|p| {
+                    p.default().is_none_or(|v| {
+                        matches!(
+                            v,
+                            Expr::StringLiteral(_)
+                                | Expr::BooleanLiteral(_)
+                                | Expr::NoneLiteral(_)
+                                | Expr::NumberLiteral(_)
+                        )
+                    })
+                }),
                 receives_actor: params.includes("_actor"),
             },
         );
+    }
+
+    pub(super) fn literal_defaults(&self, target: &str) -> bool {
+        self.functions
+            .get(target)
+            .is_some_and(|f| f.literal_defaults)
     }
 
     // Traverse placements, not assignments or function names. A repeated

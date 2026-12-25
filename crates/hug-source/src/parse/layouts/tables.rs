@@ -1,4 +1,4 @@
-//! Opt-in projection of a single keyed read in a reusable page section.
+//! Opt-in projection of a single keyed control in a reusable page section.
 use super::{actor, sections, ActorControl, ActorPageLayout, LayoutNode, PageLayout, Section};
 use serde::Serialize;
 use std::{
@@ -14,10 +14,19 @@ pub struct TableSection {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct FormSection {
+    pub section: Section,
+    /// The node path is relative to the helper's returned layout.
+    pub writer: ActorControl,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct TableSectionCatalog {
     /// Display-only helpers stay distinct from sections that read data.
     pub sections: Vec<Section>,
     pub tables: Vec<TableSection>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub forms: Vec<FormSection>,
     pub pages: Vec<PageLayout>,
     pub guarded: Vec<ActorPageLayout>,
 }
@@ -29,12 +38,42 @@ pub fn table_section_catalog(
     text: &str,
     files: &BTreeMap<String, String>,
 ) -> Result<TableSectionCatalog, String> {
-    let catalog = sections::catalog(path, text, files, true)?;
+    collect(path, text, files, sections::ScopeKind::Tables)
+}
+
+/// Opt in to form placements in addition to the display and reader sections.
+/// This never authorizes a submission or runs an action.
+pub fn control_section_catalog(
+    path: &Path,
+    text: &str,
+    files: &BTreeMap<String, String>,
+) -> Result<TableSectionCatalog, String> {
+    collect(path, text, files, sections::ScopeKind::Controls)
+}
+
+fn collect(
+    path: &Path,
+    text: &str,
+    files: &BTreeMap<String, String>,
+    kind: sections::ScopeKind,
+) -> Result<TableSectionCatalog, String> {
+    let catalog = sections::catalog(path, text, files, kind)?;
+    let mut forms = Vec::new();
     let mut tables = Vec::new();
     let mut sections = Vec::new();
     for mut section in catalog.sections {
-        if let Some(reader) = section.reader.take() {
-            tables.push(TableSection { section, reader });
+        if let Some(control) = section.control.take() {
+            if control.kind == "form" {
+                forms.push(FormSection {
+                    section,
+                    writer: control,
+                });
+            } else {
+                tables.push(TableSection {
+                    section,
+                    reader: control,
+                });
+            }
         } else {
             sections.push(section);
         }
@@ -42,56 +81,73 @@ pub fn table_section_catalog(
     Ok(TableSectionCatalog {
         sections,
         tables,
+        forms,
         pages: catalog.pages,
         guarded: catalog.guarded,
     })
 }
 
-pub(super) fn reader(
+pub(super) fn control(
     actors: &actor::Catalog,
     name: &str,
     parameters: &[String],
     root: &LayoutNode,
+    kind: sections::ScopeKind,
 ) -> Option<ActorControl> {
-    let [title, table] = root.children.as_slice() else {
+    let [title, node] = root.children.as_slice() else {
         return None;
     };
-    let target = table.target.as_deref()?;
+    let target = node.target.as_deref()?;
     if root.kind != "column"
         || !root.properties.is_empty()
         || title.kind != "heading"
         || !sections::display(title)
         || (!parameters.is_empty() && parameters != ["title"])
-        || table.kind != "table"
         || target == name
         || parameters.iter().any(|s| s == target)
-        || !table
+        || !node
             .properties
             .get("key")
             .is_some_and(|p| crate::valid_component_key(&p.value))
-        || table
-            .properties
-            .keys()
-            .any(|k| !matches!(k.as_str(), "key" | "page_size" | "filters"))
-        || table
-            .properties
-            .get("page_size")
-            .is_some_and(|p| !matches!(p.value.parse::<u8>(), Ok(1..=100)))
-        || table.fields.is_empty()
-        || table.fields.iter().any(|s| s.trim().is_empty())
-        || table.fields.iter().collect::<BTreeSet<_>>().len() != table.fields.len()
     {
         return None;
+    }
+    match node.kind.as_str() {
+        "table" if valid_table(node) => (),
+        "form"
+            if kind == sections::ScopeKind::Controls
+                && actors.literal_defaults(target)
+                && node.fields.iter().all(|f| node.accepts_success_field(f))
+                && node
+                    .properties
+                    .get("button")
+                    .is_none_or(|p| !p.value.trim().is_empty()) => {}
+        _ => return None,
     }
     let mut controls = Vec::new();
     actors.controls(root, "", &mut Vec::new(), &mut controls)?;
     controls.pop()
 }
 
+fn valid_table(table: &LayoutNode) -> bool {
+    table
+        .properties
+        .keys()
+        .all(|k| matches!(k.as_str(), "key" | "page_size" | "filters"))
+        && table
+            .properties
+            .get("page_size")
+            .is_none_or(|p| matches!(p.value.parse::<u8>(), Ok(1..=100)))
+        && !table.fields.is_empty()
+        && table.fields.iter().all(|s| !s.trim().is_empty())
+        && table.fields.iter().collect::<BTreeSet<_>>().len() == table.fields.len()
+}
+
 type Index = BTreeMap<String, Section>;
 
-fn contains_read(root: &LayoutNode) -> bool {
-    root.kind == "table_section" || root.children.iter().any(contains_read)
+fn contains_control(root: &LayoutNode) -> bool {
+    matches!(root.kind.as_str(), "table_section" | "form_section")
+        || root.children.iter().any(contains_control)
 }
 
 // Each keyed group introduces a namespace. Its call start is unique within
@@ -101,7 +157,7 @@ struct Page<'a> {
     used: BTreeSet<&'a str>,
     keys: BTreeSet<(Option<usize>, &'a str)>,
     handlers: BTreeMap<(Option<usize>, &'a str), bool>,
-    reads: Vec<(&'a ActorControl, Vec<usize>)>,
+    placements: Vec<(&'a ActorControl, Vec<usize>)>,
 }
 
 impl<'a> Page<'a> {
@@ -115,13 +171,14 @@ impl<'a> Page<'a> {
         if node.kind == "opaque" {
             return None;
         }
-        let control = if node.kind == "table_section" {
+        let control = if matches!(node.kind.as_str(), "table_section" | "form_section") {
             let name = node.properties.get("section")?.value.as_str();
             if !self.used.insert(name) {
                 return None;
             }
             let helper = index.get(name)?;
-            self.reads.push((helper.reader.as_ref()?, path.clone()));
+            self.placements
+                .push((helper.control.as_ref()?, path.clone()));
             helper.root.children.get(1)?
         } else {
             node
@@ -157,13 +214,13 @@ pub(super) fn check_pages(
     pages: &mut [PageLayout],
     actors: &mut actor::Catalog,
 ) -> Result<(), String> {
-    for page in pages.iter_mut().filter(|p| contains_read(&p.root)) {
+    for page in pages.iter_mut().filter(|p| contains_control(&p.root)) {
         let mut projection = Page::default();
         let mut controls = Vec::new();
         if projection
             .walk(index, &page.root, None, &mut Vec::new())
             .is_none()
-            || projection.reads.iter().any(|(r, _)| r.receives_actor)
+            || projection.placements.iter().any(|(r, _)| r.receives_actor)
             || actors
                 .controls(&page.root, "", &mut Vec::new(), &mut controls)
                 .is_none()
@@ -175,26 +232,26 @@ pub(super) fn check_pages(
     let mut remaining = 4 * 1024 * 1024usize;
     let mut verified = Vec::new();
     for mut page in std::mem::take(&mut actors.pages) {
-        if contains_read(&page.layout.root) {
+        if contains_control(&page.layout.root) {
             let mut projection = Page::default();
             if projection
                 .walk(index, &page.layout.root, None, &mut Vec::new())
                 .is_none()
                 || projection
-                    .reads
+                    .placements
                     .iter()
                     .any(|(r, _)| r.target == page.actor.name)
             {
                 continue;
             }
-            for (reader, mut path) in projection.reads {
-                path.extend_from_slice(&reader.node);
+            for (control, mut path) in projection.placements {
+                path.extend_from_slice(&control.node);
                 remaining = remaining
-                    .checked_sub(64 + 8 * path.len() + reader.target.len() + reader.path.len())
-                    .ok_or("Table section controls exceed 4 MiB. Split this application module.")?;
+                    .checked_sub(64 + 8 * path.len() + control.target.len() + control.path.len())
+                    .ok_or("Section controls exceed 4 MiB. Split this application module.")?;
                 page.controls.push(ActorControl {
                     node: path,
-                    ..reader.clone()
+                    ..control.clone()
                 });
             }
             page.controls.sort_by(|a, b| a.node.cmp(&b.node));

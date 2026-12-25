@@ -12,8 +12,10 @@ pub use parse::{
     ActorControl, ActorPageLayout, ActorReference, ByteSpan, Diagnostic, EditorAnalysis,
     FieldHover, LayoutNode, LayoutProperty, PageLayout, ScriptMetadata, Span,
 };
+pub use parse::{
+    control_section_catalog, table_section_catalog, FormSection, TableSection, TableSectionCatalog,
+};
 pub use parse::{section_catalog, sections_in_workspace, Section, SectionCatalog, SectionUse};
-pub use parse::{table_section_catalog, TableSection, TableSectionCatalog};
 
 use serde::Serialize;
 use std::fs;
