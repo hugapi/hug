@@ -257,25 +257,30 @@
     const invalid = field.dataset.check === "email"
       ? !validEmail(field)
       : !value.trim();
-    let issue = field.parentElement.querySelector(".issue");
+    // Own only this control's error reference. Keep instructions and units.
+    const errorId = field.id + "-error";
+    const other = (field.getAttribute("aria-describedby") || "").split(/\s+/)
+      .filter(id => id && id !== errorId);
+    const descriptions = invalid ? [errorId, ...other] : other;
+    if (descriptions.length) field.setAttribute("aria-describedby", descriptions.join(" "));
+    else field.removeAttribute("aria-describedby");
+    let issue = document.getElementById(errorId);
     if (!invalid) {
       issue?.remove();
       field.removeAttribute("data-code");
       field.removeAttribute("aria-invalid");
-      field.removeAttribute("aria-describedby");
       return;
     }
     if (!issue) {
       issue = document.createElement("p");
       issue.className = "issue";
-      issue.id = field.id + "-error";
+      issue.id = errorId;
       field.insertAdjacentElement("afterend", issue);
     }
     issue.textContent = field.dataset.check === "email"
       ? "Enter an email address such as name@example.org."
       : "Enter more than whitespace.";
     field.setAttribute("aria-invalid", "true");
-    field.setAttribute("aria-describedby", issue.id);
   }
   document.addEventListener("input", event => {
     if (event.target.matches("[data-check]")) check(event.target);

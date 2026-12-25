@@ -44,6 +44,26 @@ class BoardTests(DevServerTests):
         self.start_board()
         self.exercise(self.open_board(False, 320), False)
 
+    def test_live_correction_keeps_additional_descriptions(self):
+        self.start_board()
+        page = self.open_board(True, 320)
+        email = page.get_by_label("Email")
+        # Simulate extra help supplied by a page integration.
+        email.evaluate("""field => {
+            field.insertAdjacentHTML("afterend",
+                '<small id="audience">Private</small><small id="usage">For replies</small>');
+            field.setAttribute("aria-describedby", "audience usage");
+        }""")
+        error = email.get_attribute("id") + "-error"
+        for value in ("bad", "still bad"):
+            email.fill(value)
+            expect(email).to_have_attribute(
+                "aria-describedby", f"{error} audience usage"
+            )
+        email.fill("reader@example.org")
+        expect(email).to_have_attribute("aria-describedby", "audience usage")
+        expect(email).to_have_accessible_description("Private For replies")
+
     def test_live_email_hint_matches_server(self):
         self.start_board()
         page = self.open_board(True, 320)
