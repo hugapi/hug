@@ -60,13 +60,29 @@ def memory(proc):
     }
 
 
-def sample(root, token):
+def chromium_role(proc):
+    """Keep just a fixed role label from an already verified Chromium child."""
+    names = {
+        b"--type=renderer": "renderer",
+        b"--type=gpu-process": "gpu",
+        b"--type=utility": "utility",
+        b"--type=zygote": "zygote",
+    }
+    # Chromium may rewrite argv into a single space-separated command.
+    for arg in (proc / "cmdline").read_bytes().replace(b"\0", b" ").split():
+        if arg.startswith(b"--type="):
+            return names.get(arg, "other")
+    return "browser"
+
+
+def sample(root, token, *, roles=False):
     if driver(root) != token:
         raise ValueError("The trial was replaced.")
     age = float((PROC / "uptime").read_text().split()[0]) - token[1] / os.sysconf(
         "SC_CLK_TCK"
     )
     editor, browser = Counter(), Counter()
+    groups = {}
     seen = set()
     pending = [(root, token[0])]
     skipped = 0
@@ -87,6 +103,7 @@ def sample(root, token):
             elif name in {"chrome-headless-shell", "headless_shell", "chrome"}:
                 target = browser
             counters = memory(proc) if target is not None else {}
+            role = chromium_role(proc) if roles and target is browser else None
             children = set()
             for thread in (proc / "task").iterdir():
                 try:
@@ -98,6 +115,8 @@ def sample(root, token):
                 continue
             if target is not None:
                 target.update(counters)
+            if role is not None:
+                groups.setdefault(role, Counter()).update(counters)
             pending.extend((PROC / child, int(proc.name)) for child in children)
         except (FileNotFoundError, ProcessLookupError, PermissionError):
             skipped += 1
@@ -108,6 +127,7 @@ def sample(root, token):
         "editor": editor,
         "chromium": browser,
         "skipped": skipped,
+        **({"chromium_roles": groups} if roles else {}),
     }
 
 
@@ -118,8 +138,13 @@ def main():
     parser.add_argument(
         "--interval", type=int, default=60, help="Seconds between samples"
     )
+    parser.add_argument(
+        "--roles",
+        action="store_true",
+        help="Report aggregate Chromium memory by process role.",
+    )
     args = parser.parse_args()
-    if min(vars(args).values()) <= 0:
+    if min(args.pid, args.samples, args.interval) <= 0:
         parser.error("Use positive counts and a positive process ID.")
     root = PROC / str(args.pid)
     try:
@@ -128,12 +153,13 @@ def main():
             "sha256": hashlib.sha256(HERE.read_bytes()).hexdigest(),
             "samples": args.samples,
             "interval": args.interval,
+            "roles": args.roles,
         }
         print(json.dumps(header), flush=True)
         start = time.monotonic()
         for i in range(args.samples):
             time.sleep(max(0, start + i * args.interval - time.monotonic()))
-            print(json.dumps(sample(root, token)), flush=True)
+            print(json.dumps(sample(root, token, roles=args.roles)), flush=True)
         print(json.dumps({"complete": True}), flush=True)
     except (OSError, ValueError, KeyError) as error:
         raise SystemExit(

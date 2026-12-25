@@ -64,6 +64,15 @@ The Python and Playwright drivers are excluded. Each line contains only
 metadata or aggregate counts and sizes. The elapsed seconds refer to the
 start of the driver process, including startup time.
 
+Add `--roles` to the sampler command to break down Chromium memory by
+process role. The sampler reads the role flag only for verified Chromium
+descendants, including when Chromium has packed its arguments into one
+string. It reports a fixed label for the browser, renderer, GPU, utility
+or zygote group and uses `other` for unrecognized roles. No arguments,
+paths or process IDs appear in the report. Check that the groups sum to
+the aggregate on each sample. Keep a late-starting observation separate
+from the earlier record. A role label cannot explain an allocation's cause.
+
 Linux `smaps_rollup` reports each process's resident memory and its
 proportional share of shared mappings. The anonymous and file columns
 break down PSS. Other mappings such as shared memory contribute to the

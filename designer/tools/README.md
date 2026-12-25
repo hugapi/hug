@@ -241,3 +241,37 @@ smoke checks. A green run on one architecture
 does not certify other architectures, Python versions or portable Linux
 compatibility. Retain the commit, platform and logged wheel hashes
 alongside each result.
+
+### Four-platform rehearsal on 25 December 2026
+
+[Draft run 51827129778](https://github.com/hugapi/hug/actions/runs/51827129778)
+built and tested development wheels at `974fe203`. Each job passed
+14 checks for installer behavior, source packaging and scoring. Linux
+also passed 72 Chromium and watcher tests plus the smoke workloads.
+The [companion hug run](https://github.com/hugapi/hug/actions/runs/51827129753)
+passed all six jobs. The table separates native Rust tests from the
+installed backend tests. The platform labels identify the runners.
+
+| Hosted job | CPython | Native passed | Installed passed | Installed skipped |
+| --- | --- | ---: | ---: | ---: |
+| [Ubuntu 24.04](https://github.com/hugapi/hug/actions/runs/51827129778/job/160227227921) | 3.12.16 | 125 | 133 | 0 |
+| [Windows](https://github.com/hugapi/hug/actions/runs/51827129778/job/160227228255) | 3.12.10 | 110 | 123 | 10 |
+| [Intel macOS 26](https://github.com/hugapi/hug/actions/runs/51827129778/job/160229820117) | 3.12.10 | 125 | 133 | 0 |
+| [arm64 macOS](https://github.com/hugapi/hug/actions/runs/51827129778/job/160231038686) | 3.12.10 | 125 | 133 | 0 |
+
+Windows skipped nine private Unix history tests and one jump test
+that uses a POSIX executable script. The wheel tags below identify the
+build targets. This rehearsal does not test the minimum macOS versions
+in those tags or establish Linux portability.
+
+| Wheel platform tag | hug SHA-256 | hug designer SHA-256 |
+| --- | --- | --- |
+| `linux_x86_64` | `5bda585809acd06d41a23677a1ac1e470c851fdb70d1e3c3e5294a7b972ff4fb` | `70aafa1a392453dc55e680b2e436899bbbdb50a84c68c29b87d1d0cf4a74afdd` |
+| `win_amd64` | `54bde705c7af6decc6f322ae9138092f870d75db9e20fc94707a456f25df6073` | `ac4652a565a97f975428f4525128989c2edb3446911a521faba5d59df7e05cd8` |
+| `macosx_10_13_x86_64` | `903b6c83e2020756524a6056a1d24cb2bfa0dab0b0f451d43fbe3b1125e486da` | `2dd0f067dccf7081dcddf028d59fccb51060e48dc4e8a90b2dadb857d01d524e` |
+| `macosx_11_0_arm64` | `125cea5e8570e2b37ada146d1e2147f3dd5a70fc269f69773460bac5a868e5e5` | `2116d5f7dd0d2d50ef8308326c5bcd6f0b3b652b1f947c6c238c2ad75e3d50a6` |
+
+This revision precedes the [paired launch check](paired-upgrade.md)
+and [Windows rejection fix](../docs/runtime.md). A [later Windows run](https://github.com/hugapi/hug/actions/runs/51828587131/job/160231881845)
+at `5e3f4d62` lost the connection while expecting a 403. Check the
+specific candidate's own run before relying on this coverage.
