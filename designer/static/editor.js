@@ -2798,7 +2798,13 @@ function newActions(panel) {
   );
 }
 
-function project() {
+function project({ reviewRecovery = false } = {}) {
+  const recovery = el("section", "recovery");
+  const updateRecovery = (expanded) => {
+    showRecovery(recovery, expanded);
+    if (recovery.hidden) input.removeAttribute("aria-describedby");
+    else input.setAttribute("aria-describedby", "recovery-message");
+  };
   const input = el("input"),
     list = el("div", "project-results");
   input.placeholder = "Search files and functions";
@@ -2854,14 +2860,12 @@ function project() {
               ? " Your draft is still in this tab."
               : " Choose another item.");
         }
+        const wasPending = pendingSaves.length > 0;
         recoveryNotice(result.recovery);
-        if (result.recovery.length) {
-          summary.className = "warning";
+        updateRecovery(recovery.querySelector("details")?.open);
+        if (wasPending && !pendingSaves.length)
           summary.textContent +=
-            ". Interrupted save found. Review " +
-            result.recovery.join(", ") +
-            " before editing.";
-        }
+            " No pending saves found. Review your changes before retrying.";
         buttons.replaceChildren();
         newActions(buttons);
         render();
@@ -2882,7 +2886,8 @@ function project() {
   bar.append(input, refresh);
   summary.textContent =
     "Refresh after adding, renaming or removing Python functions in your editor.";
-  dialog("Choose a function or page", bar, summary, list);
+  updateRecovery(reviewRecovery);
+  dialog("Choose a function or page", bar, summary, recovery, list);
   newActions(buttons);
   const render = () => {
     list.replaceChildren();
@@ -2942,7 +2947,9 @@ function project() {
   };
   input.oninput = render;
   render();
-  input.focus();
+  if (reviewRecovery && !recovery.hidden)
+    recovery.querySelector("summary").focus();
+  else input.focus();
 }
 $("project").onclick = project;
 window.onbeforeunload = (e) => {
@@ -3203,18 +3210,86 @@ checkTimer = setTimeout(watch, activeDelay);
 window.addEventListener("focus", wake);
 document.addEventListener("visibilitychange", wake);
 modal.addEventListener("close", wake);
-function recoveryNotice(names) {
-  $("save-recovery")?.remove();
-  if (!names?.length) return;
-  const alert = el(
-    "div",
-    "warning",
-    "Wait for any active save to finish. If these items remain, back up the project and inspect them before saving or running. " +
-      names.join(", "),
+// Only marker names are public. Never interpret a file or review record as
+// instructions, and keep unusual directory names on a single logical line.
+let pendingSaves = [];
+function recoveryPath(name) {
+  return name.replace(
+    /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu,
+    (ch) => "\\u" + ch.codePointAt(0).toString(16).padStart(4, "0"),
   );
-  alert.id = "save-recovery";
-  alert.setAttribute("role", "alert");
-  $("layers").prepend(alert);
+}
+function pendingTitle() {
+  return pendingSaves.length === 1
+    ? "One save needs review."
+    : pendingSaves.length + " saves need review.";
+}
+function recoveryNotice(names) {
+  pendingSaves = names || [];
+  $("save-recovery")?.remove();
+  if (!pendingSaves.length) return;
+  const panel = el("div", "recovery");
+  panel.id = "save-recovery";
+  const title = el("strong", "", pendingTitle());
+  title.setAttribute("role", "alert");
+  panel.append(
+    title,
+    el("code", "", recoveryPath(pendingSaves[0])),
+    button(
+      "Review recovery steps",
+      () => project({ reviewRecovery: true }),
+      "secondary",
+    ),
+  );
+  $("layers").prepend(panel);
+}
+function showRecovery(panel, expanded) {
+  panel.replaceChildren();
+  panel.hidden = !pendingSaves.length;
+  if (panel.hidden) return;
+  const details = el("details");
+  details.open = !!expanded;
+  details.append(
+    el("summary", "", "Review recovery steps"),
+    el(
+      "p",
+      "",
+      "Stop running apps and automatic reload. Pause writes from other editors. Back up the whole project privately, including hidden files.",
+    ),
+  );
+  const group = (suffix, title, help) => {
+    const names = pendingSaves.filter((name) => name.endsWith(suffix));
+    if (!names.length) return;
+    details.append(
+      el("h4", "", title),
+      el("pre", "", names.map(recoveryPath).join("\n")),
+      el("p", "", help),
+    );
+  };
+  group(
+    ".recovery",
+    "Grouped saves",
+    "Check each module against a trusted copy. The review.json file can be wrong. Never run recovery files or restore them automatically.",
+  );
+  group(
+    ".tmp",
+    "Temporary files",
+    "Compare each temporary file with the Python or .hug.toml files in its folder. The original may still be intact.",
+  );
+  details.append(
+    el(
+      "p",
+      "",
+      "Keep newer edits. Once you verify the project, move these items to private storage outside it. Choose Refresh list and review again.",
+    ),
+  );
+  const message = el(
+    "p",
+    "",
+    "New saves and runs are blocked. Wait for any active save to finish.",
+  );
+  message.id = "recovery-message";
+  panel.append(el("h3", "", pendingTitle()), message, details);
 }
 try {
   const receipt = await api("historyinfo").catch((e) => ({ error: e.message }));

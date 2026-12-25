@@ -618,6 +618,47 @@ dialog h2 {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.recovery {
+  background: #fff2de;
+  color: var(--warn);
+  padding: 12px 14px;
+  font-size: 13px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.recovery summary {
+  margin-top: 8px;
+  cursor: pointer;
+  color: var(--primary);
+  font-weight: 650;
+  scroll-margin-top: 64px;
+}
+.recovery p {
+  margin-top: 6px;
+}
+.recovery details {
+  color: var(--ink);
+}
+@media (max-width: 600px) {
+  dialog:has(.recovery details[open]) .dialog-actions {
+    position: static;
+  }
+}
+.recovery h4 {
+  margin: 12px 0 4px;
+}
+.recovery pre {
+  background: white;
+  color: var(--ink);
+  max-height: 20dvh;
+  padding: 8px 10px;
+}
+#save-recovery {
+  display: grid;
+  gap: 8px;
+  margin: 12px 12px 0;
+}
 .project-results {
   display: grid;
   gap: 6px;

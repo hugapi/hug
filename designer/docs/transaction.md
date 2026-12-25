@@ -55,10 +55,26 @@ or function launch checks its directory. The check ignores unrelated
 hidden folders, build output, caches, dependency directories and links.
 Writers check their destination directory again while holding its lock.
 The editor treats recovery data as evidence for manual inspection only.
-Let any active save finish and refresh the list. For a
-`.guibuilder-<id>.tmp` file, use the [single-file recovery
-steps](storage.md#if-one-save-stops-partway-through). For a
-`.guibuilder-<id>.recovery` folder, follow these steps.
+Wait for any active save to finish.
+
+Open the project picker using the name in the top bar. Choose **Refresh
+list**, then **Review recovery steps**. When a project opens with more
+than one target, the picker already shows a notice above the results.
+For a single target or an empty project, use **Review recovery steps**
+above Layers. This opens the same guide without changing your selection.
+Use Tab to reach the guide, Enter to expand it and Escape to return to
+your draft.
+
+The guide groups project-relative names by type. It reads no file
+contents from the recovery items. Control characters in a folder name
+appear as Unicode escapes, such as `\u000a` for a line break. Inspect
+the actual name in your file manager. Never run a command copied from
+a filename or a recovery record.
+
+- For a `.guibuilder-<id>.tmp` item under **Temporary files**, use the
+  [single-file recovery steps](storage.md#if-one-save-stops-partway-through).
+- For a `.guibuilder-<id>.recovery` folder under **Grouped saves**,
+  follow the steps below.
 
 1. Stop local reload, other editors and further saves. Make a private
    backup of the **whole directory**, including hidden files. Do not run
@@ -87,6 +103,11 @@ steps](storage.md#if-one-save-stops-partway-through). For a
    and retained a trusted backup, move the recovery data out of the
    project into private storage. Exclude recovery files from version
    control, diagnostic reports and deployment.
+7. Choose **Refresh list** again. Check that each item you moved has
+   disappeared. The picker keeps your search and the current tab keeps
+   your draft. A clear list confirms only that the editor found no
+   pending saves in scope. Review the current files and any conflicts
+   before choosing a fresh save or run. Nothing retries automatically.
 
 For example, if `shipping.py` was replaced and `home.py` was about to
 be created, the proposed shipping code might already be in the project,
@@ -152,6 +173,18 @@ writers before handling a real interruption.
   these guards on shared or untrusted filesystems.
 
 ## Verification
+
+With the [installed pair](runtime.md) and Playwright, run the
+[recovery guide checks](../tests/test_recovery_guide.py) from the
+repository root.
+
+```sh
+GUIBUILDER_BROWSER=chromium "$CHECK/both/bin/python" -IB designer/tests/test_recovery_guide.py -v
+```
+
+Repeat with Firefox and WebKit. These keyboard checks cover a project
+with no targets, mixed nested items, a refused save and preservation
+of the draft until an explicit retry.
 
 Run `cargo test --locked transaction::tests` from `designer/`. The Linux
 suite checks create, replace, delete, grouped undo and redo, permissions,
