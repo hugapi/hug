@@ -61,6 +61,23 @@ directly, including paths with spaces, and returns the editor's exit code.
 The launcher never writes project files. The editor runs with your local
 permissions. Review its changes before saving.
 
+## Label existing interfaces in a function picker
+
+Read `hug_source::Symbol::authored_surfaces` before offering a form
+preview. For example, `submit` in `examples/expenses/expenses.py` has
+`["cli"]`. Label it as a command and describe a generated form as a
+possible new interface. Its arguments alone cannot tell you that the
+application already has a form.
+
+`hug inspect TARGET --json` includes `authored_surfaces` when Hug
+recognizes direct declarations after `import hug`. These include
+`@hug.cli()` and a standalone `hug.cli()(submit)` referring to an earlier
+definition. Values are unique in source order and limited to `cli`,
+`ui`, `get`, `post`, `stream` and `page`. Aliased imports, indirect
+calls and conditional registration can go undetected. An absent field
+means unknown. These hints establish neither runtime access nor permission
+to call the function.
+
 ## Preview a draft in Rust
 
 Enable the `preview` feature of `hug-render` in the editor build. Resolve

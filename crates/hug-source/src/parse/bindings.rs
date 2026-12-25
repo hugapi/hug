@@ -65,7 +65,13 @@ impl<'a> SourceOrderVisitor<'a> for Names<'a> {
     }
 }
 
-impl Names<'_> {
+impl<'a> Names<'a> {
+    pub(super) fn collect(body: &'a [Stmt]) -> Self {
+        let mut names = Self::default();
+        names.visit_body(body);
+        names
+    }
+
     pub(super) fn unique(&self, name: &str) -> bool {
         !self.bindings.contains_key("*") && self.bindings.get(name) == Some(&1)
     }

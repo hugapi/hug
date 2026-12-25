@@ -2,17 +2,20 @@
 use super::{
     bindings::Names, exports::Exports, nullable_member, redaction, simple_type, typing_name,
 };
-use ruff_python_ast::{visitor::source_order::SourceOrderVisitor, Expr, Stmt};
+use ruff_python_ast::{Expr, Stmt};
 use ruff_text_size::Ranged;
 use std::collections::BTreeMap;
 
 pub(super) type Aliases<'a> = BTreeMap<&'a str, &'a Expr>;
 
-pub(super) fn collect<'a>(body: &'a [Stmt], exports: &Exports<'_>) -> Aliases<'a> {
+pub(super) fn collect<'a>(
+    body: &'a [Stmt],
+    exports: &Exports<'_>,
+    bindings: &mut Option<Names<'a>>,
+) -> Aliases<'a> {
     let mut aliases = Aliases::new();
     let mut literal = false;
     let mut typing = false;
-    let mut bindings = None;
     for stmt in body {
         match stmt {
             Stmt::ImportFrom(i)
@@ -45,11 +48,7 @@ pub(super) fn collect<'a>(body: &'a [Stmt], exports: &Exports<'_>) -> Aliases<'a
                 };
                 // Deferred annotations can see later assignments. Never choose
                 // between bindings, even if the declarations look identical.
-                let names = bindings.get_or_insert_with(|| {
-                    let mut names = Names::default();
-                    names.visit_body(body);
-                    names
-                });
+                let names = bindings.get_or_insert_with(|| Names::collect(body));
                 let id = name.id.as_str();
                 if !names.dynamic
                     && names.unique(origin)
