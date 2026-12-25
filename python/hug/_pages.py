@@ -1,8 +1,10 @@
 """Adapt trusted page factories to native components without resolving client names."""
 
 import inspect
-from functools import lru_cache
+from dataclasses import fields, is_dataclass
+from functools import lru_cache, partial
 from types import FunctionType
+from typing import Annotated, get_args, get_origin
 
 from ._components import Page, flatten, stable_function
 from ._projection import compile_result
@@ -13,8 +15,45 @@ class HTML(str):
     """Markup deliberately supplied by the site author."""
 
 
+def _declared_columns(annotation):
+    """A declared dataclass row has a public schema even on an empty page."""
+    while get_origin(annotation) is Annotated:
+        annotation = get_args(annotation)[0]
+    origin = get_origin(annotation)
+    args = get_args(annotation)
+    if not args or origin not in (list, tuple, Page):
+        return None
+    if origin is tuple and not (len(args) == 2 and args[1] is Ellipsis):
+        return None
+    row = args[0]
+    while get_origin(row) is Annotated:
+        row = get_args(row)[0]
+    if isinstance(row, type) and is_dataclass(row):
+        return tuple(f.name for f in fields(row) if not f.name.startswith("_"))
+    return None
+
+
+def _read_columns(read, declared, columns, cursor, limit):
+    # A reader can deny access. Check columns only after its own authorization
+    # and public projection, without probing the reader a second time.
+    page = read(cursor, limit)
+    for index, name in enumerate(columns):
+        if declared is not None:
+            if name in declared:
+                continue
+            hint = "Declared public fields: " + (", ".join(declared) or "(none)")
+        elif all(type(row) is dict and name in row for row in page["items"]):
+            continue
+        else:
+            hint = "Choose a public field present in every row."
+        # Never list observed keys. Even a dictionary key may be user data.
+        label = f" ({name!r})" if name.isidentifier() else ""
+        raise ValueError(f"hug.table: missing columns[{index}]{label}. {hint}")
+    return page
+
+
 def describe(factory, await_result, handler):
-    def call(function, **kwargs):
+    def call(function, /, **kwargs):
         value = function(**kwargs)
         return await_result(value) if inspect.isawaitable(value) else value
 
@@ -83,7 +122,7 @@ def describe(factory, await_result, handler):
                 "next_cursor": str(end) if end < len(values) else None,
             }
 
-        return read
+        return read, _declared_columns(signature.return_annotation)
 
     cached_action = lru_cache(maxsize=256)(action)
     cached_reader = lru_cache(maxsize=256)(reader)
@@ -131,12 +170,14 @@ def describe(factory, await_result, handler):
                     component.function,
                     component.destructive,
                 )
+            prepare = cached_reader if stable_function(component.reader) else reader
+            read, declared = prepare(component.reader)
+            if component.columns:
+                read = partial(_read_columns, read, declared, component.columns)
             return (
                 kind,
                 key,
-                (cached_reader if stable_function(component.reader) else reader)(
-                    component.reader
-                ),
+                read,
                 component.columns,
                 component.page_size,
                 component.refresh_every,
