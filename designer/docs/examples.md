@@ -15,6 +15,11 @@ Use **Preview state** to see what happens to the available space.
   groups of five. The editor creates just the visible rows from the
   table's displayed column labels. Your reader and page size stay
   unchanged. Try **Empty** to see the space without results.
+- On a form, compare **Temporarily unavailable** with **Request failed**.
+  The first illustrates a handler explicitly raising [`hug.Busy()`](../../research/busy.md)
+  before any change. An ordinary request failure can leave the outcome
+  unknown. Verify what happened before resubmitting. Neither example
+  sends or repeats a request.
 - Check **Loading**, **Access denied** and **Request failed**. Each
   example is labeled. Switch to **Default** or return to **Design**
   to clear the example. Escape also leaves the preview when focus is

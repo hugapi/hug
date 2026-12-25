@@ -6,7 +6,14 @@ const captions = {
   loading: ["Loading", "Waiting for a response…"],
   invalid: ["Invalid input", "Check this field and try again."],
   denied: ["Access denied", "You don’t have access to this content."],
-  failed: ["Request failed", "We couldn’t load the result. Try again later."],
+  busy: [
+    "Temporarily unavailable",
+    "The application is busy. Wait a moment, then submit again.",
+  ],
+  failed: [
+    "Request failed",
+    "The result is unknown. Check what happened before submitting again.",
+  ],
   empty: ["Empty", "No results to display."],
   long: [
     "Long content",
@@ -47,8 +54,10 @@ function drawExample(d, target, scenario, page, offset, selection) {
   message.textContent = captions[scenario][1];
   block.append(message);
   let invalid;
-  if (["denied", "failed", "invalid"].includes(scenario))
+  if (["denied", "failed", "invalid", "busy"].includes(scenario))
     message.className = "issue";
+  if (scenario === "busy" && target.querySelector('input[type="file"]'))
+    message.textContent += " Select your file again.";
   if (scenario === "rows") {
     const labels = [...table.querySelectorAll("li")].map(
       (item) => item.textContent,
@@ -133,7 +142,9 @@ export function illustrate(panel, frame, tree, selection) {
   );
   panel.append(controls);
   const choices = tree
-    ? [...tree.values()].filter((v) => ["form", "table"].includes(v.node.kind))
+    ? [...tree.values()].filter((v) =>
+        ["form", "table", "table_section"].includes(v.node.kind),
+      )
     : [];
   if (tree && !choices.length) {
     controls.append(
@@ -212,10 +223,12 @@ export function illustrate(panel, frame, tree, selection) {
     if (reveal) shown.block.scrollIntoView({ block: "nearest" });
   }
   function reset() {
-    const table = tree && tree.get(component.value)?.node.kind === "table";
+    const table =
+      tree &&
+      ["table", "table_section"].includes(tree.get(component.value)?.node.kind);
     state.replaceChildren(new Option("Default", ""));
     for (const [key, [name]] of Object.entries(captions)) {
-      if (key === "invalid" && table) continue;
+      if (["invalid", "busy"].includes(key) && table) continue;
       if (key === "rows" && !table) continue;
       state.add(new Option(name, key));
     }

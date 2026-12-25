@@ -495,7 +495,8 @@ def quote(parcel: Parcel, insured: bool=False):
         expect(self.preview.locator("[data-example]")).to_contain_text("Check Weight")
         for key, text in (
             ("loading", "Waiting"),
-            ("failed", "Try again"),
+            ("busy", "Wait a moment"),
+            ("failed", "Check what happened"),
             ("denied", "access"),
             ("empty", "No results"),
             ("long", "ExampleReference"),
@@ -714,6 +715,11 @@ def convert(png: Annotated[bytes, hug.File(max_bytes=24000, accept="image/png")]
         p.get_by_role("combobox", name="Preview state").select_option("invalid")
         expect(picker).to_have_attribute("aria-invalid", "true")
         expect(size).not_to_have_attribute("aria-invalid", "true")
+        p.get_by_role("combobox", name="Preview state").select_option("busy")
+        expect(self.preview.locator("[data-example]")).to_contain_text(
+            "Select your file again"
+        )
+        expect(picker).not_to_have_attribute("aria-invalid", "true")
         expect(picker).to_be_disabled()
         p.locator("#design").click()
         p.locator("#new").click()

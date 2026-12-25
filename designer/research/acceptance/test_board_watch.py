@@ -168,6 +168,45 @@ class BoardWatch(unittest.TestCase):
             self.assertIn("+00:00", item["created"])
         return result
 
+    def test_busy_before_write_keeps_draft_until_deliberate_submission(self):
+        # The developer adds a capacity decision to the existing writer.
+        limited = POSTS.replace(
+            b"    posts.add(",
+            b'    from pathlib import Path\n    if Path("paused").exists():\n'
+            b"        raise hug.Busy()\n    posts.add(",
+        )
+        self.source.write_bytes(limited)
+        paused = self.root / "paused"
+        paused.touch()
+        author_board(self.root, self.browser, HUG, sys.executable)
+        self.assertFalse(self.database.exists())
+        with self.run_board(limited) as url:
+            writer = self.open_page(self.reader, url, width=320)
+            posts = []
+            writer.on(
+                "request", lambda r: posts.append(r.url) if r.method == "POST" else None
+            )
+            writer.get_by_label("Email").fill(EMAIL)
+            self.post(writer, DRAFT, 503)
+            notice = writer.get_by_role("region", name="Temporarily unavailable")
+            expect(notice).to_be_focused()
+            expect(writer.get_by_label("Email")).to_have_value(EMAIL)
+            expect(writer.get_by_label("Text")).to_have_value(DRAFT)
+            expect(writer.locator('[aria-invalid="true"]')).to_have_count(0)
+            self.assertEqual(self.reader_output()["items"], [])
+            self.assertEqual(len(posts), 1)
+            paused.unlink()
+            writer.get_by_role("button", name="Share a post").press("Enter")
+            expect(writer.locator("tbody tr")).to_have_count(1)
+            expect(writer.locator("tbody")).to_contain_text(DRAFT)
+            expect(writer.get_by_label("Text")).to_have_value("")
+            expect(writer.get_by_label("Text")).to_be_focused()
+            expect(writer.get_by_label("Email")).to_have_value(EMAIL)
+            self.assertEqual(len(posts), 2)
+            self.assertEqual(
+                [r["text"] for r in self.reader_output()["items"]], [DRAFT]
+            )
+
     def test_real_poll_preserves_newest_and_older_drafts(self):
         self.author()
         with self.run_board() as url:

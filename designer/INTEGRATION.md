@@ -1,6 +1,6 @@
 # hug designer and hug
 
-[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/83496eb907cc0449d49e40c6311e66297c0ebd13/all) · [Evidence](IMPLEMENTATION_STATUS.md)
+[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/4ad5d040b866c6be3c486ad10b88fdcb096eb5a2/all) · [Evidence](IMPLEMENTATION_STATUS.md)
 
 ## Agreed on 25 December 2026
 
@@ -242,3 +242,12 @@ name or exact use path and dispatches to the matching hug planner.
 A [shared table](docs/components.md#reuse-an-inventory-table) keeps its
 reader in Python. Only its title argument is editable at a call site.
 The protocol stays at 22. Use a matched build for the new authoring APIs.
+
+## Declining work before effects
+
+Protocol 23 at `33103e71` adds [explicit refusal](../research/busy.md).
+The preview illustrates the distinction between this case and an
+unknown outcome. The application owns the decision. No editor action
+retries a submission. See the [board test](research/acceptance/board-watch.md#refusal-before-writing).
+At `0823798a`, a display section argument can change alongside a shared
+reader. Revision `d6070996` extends site inspection to those readers.

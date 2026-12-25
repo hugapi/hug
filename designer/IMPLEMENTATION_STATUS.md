@@ -497,3 +497,14 @@ The earlier walkthrough pair at `50bbe65e` also passed the 28 scripted
 [application cases](research/acceptance/README.md). The two-hour
 [retention report](benchmarks/retention.md) used a separate earlier
 pair. Repeat it on a release candidate.
+
+## Explicit refusal and uncertain results
+
+Protocol 23 at `33103e71` passed 273 installed checks on CPython 3.12
+and 149 isolated checks each on CPython 3.12 and 3.15. The
+[upgrade exercise](tools/paired-upgrade.md#protocols-22-and-23) rejected
+24 incompatible launches across four interpreters. [Board trials](research/acceptance/board-watch.md#refusal-before-writing)
+kept the draft on a pre-write refusal. [Synthetic examples](docs/examples.md)
+distinguish that refusal from an uncertain outcome. The preview adds no
+automatic retry. A separate browser check exercised synthetic rows in
+a shared table. These are Linux development builds.

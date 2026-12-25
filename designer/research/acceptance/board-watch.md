@@ -79,3 +79,23 @@ anyone who can reach the worker. Use fictional data only.
 | --- | --- |
 | Hug 3.0.0a2 at `7e9ca7d8` | `bfc8e90cfcabdaedfade5b50f4103127acfb9288e2a2ec190633c2d6da900462` |
 | hug-designer 0.1.0a1 | `ae7d127eba97ae5cabdb1d9ee05952dc5a483d7770c2608c23fef78a6e9bd8da` |
+
+## Refusal before writing
+
+With protocol 23, a separate exercise puts an explicit `hug.Busy()`
+before the example's write when a local pause marker exists. It builds
+the same board in the editor from the modified Python and starts it
+under a separate hug-only worker. On a 320-pixel viewport, the first
+POST returned 503, focused the refusal, preserved email and message,
+and left the store empty. Removing the marker and deliberately submitting
+again wrote one post, retained email, cleared the message and returned
+focus to it. Two POSTs were observed. This checks an explicit refusal.
+It gives no assurance about retrying a lost response after a write.
+
+The case passed on Chromium, Firefox and WebKit on Linux x86-64 with
+CPython 3.12 and hug `33103e71`. Set `GUIBUILDER_BOARD_READER` to each
+engine in turn and append the following test name to the earlier command.
+
+```text
+BoardWatch.test_busy_before_write_keeps_draft_until_deliberate_submission
+```

@@ -146,3 +146,16 @@ launcher file without updating RECORD stopped the check before installation.
 These are development replacements on one Linux host. Release-version
 migrations, other platforms, optional history and application data
 migrations require separate evidence.
+
+## Protocols 22 and 23
+
+The same exercise with `--protocols 22-23` passed on Linux x86-64 with
+CPython 3.11.15, 3.12.16, 3.14.10 and 3.15.2. Each interpreter rejected
+six incompatible or untagged launches and passed replacement, fallback,
+recovery and removal. These development wheels have identical package
+versions. Keep both files from each pair together.
+
+| Protocol | hug SHA-256 | hug designer SHA-256 |
+| --- | --- | --- |
+| 22 | `80b1c43ae7d13c1c8c23aa5d74cb34c2a73bbe4796ec34a7201e1d227bcd6fb1` | `e829bddfbd3a43bdbc33eec5215dd92be2571b3ed9d7a99eb592d015bc8d31d1` |
+| 23 | `7d4c588718022bc100152fbc260e23b1d0d551ace907e82c02f74198ddb78a49` | `06361cf81b496ed6b43ea9b8bb1d96f80b17bdb44c331f1d7b8ec83a86355dd2` |

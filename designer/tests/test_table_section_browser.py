@@ -210,6 +210,16 @@ class TableSection(Project):
         self.reader_details(info)
         expect(info.get_by_role("button", name="Edit shared text")).to_have_count(0)
 
+        self.page.locator("#try").click()
+        state = self.page.get_by_role("combobox", name="Preview state")
+        expect(state.locator('option[value="busy"]')).to_have_count(0)
+        state.select_option("rows")
+        expect(self.use.locator("tbody tr")).to_have_count(5)
+        expect(self.use.locator("table th")).to_have_text(["Isbn", "Shelf"])
+        expect(self.use).not_to_contain_text("private-")
+        self.page.locator("#design").click()
+        self.inert(self.use, TITLE)
+
         # Follow the report from another layer, even though the table lives in a helper.
         self.page.locator('#tree [data-key="0.0"]').click()
         self.page.get_by_role("button", name="Accessibility and behavior").click()

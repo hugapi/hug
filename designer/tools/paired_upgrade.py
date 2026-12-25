@@ -32,7 +32,7 @@ from test_table_runtime import FILTER, SHELVES
 SHIPPING = (ROOT / "examples/shipping/file.py").read_bytes()
 FIRST = EDIT
 SECOND = EDIT | {"button": "Estimate fee"}
-PROTOCOLS = {"14-16": (14, 16), "19-20": (19, 20)}
+PROTOCOLS = {"14-16": (14, 16), "19-20": (19, 20), "22-23": (22, 23)}
 SHELF = SHELVES.replace(b', filters=["category"]', b"")
 FILTERED = SHELF.replace(
     b'columns=["title"]', b'columns=["title"], filters=["category"]', 1
