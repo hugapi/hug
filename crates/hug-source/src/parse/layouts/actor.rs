@@ -98,17 +98,11 @@ fn inspect(
     files: &BTreeMap<String, String>,
     existing: Option<String>,
 ) -> Result<Vec<ActorPageLayout>, String> {
-    let Some(name) = path.to_str() else {
-        return Ok(Vec::new());
-    };
-    if name.contains([':', '\\']) || name.split('/').any(|p| matches!(p, "" | "." | "..")) {
-        return Err("Use a workspace-relative path for provider references.".into());
-    }
     let mut catalog = Catalog {
         existing,
         ..Default::default()
     };
-    project(path, text, files, Some(&mut catalog))?;
+    project(path, text, files, Some(&mut catalog), None)?;
     catalog.pages.sort_by_key(|page| page.layout.line);
     Ok(catalog.pages)
 }

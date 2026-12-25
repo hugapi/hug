@@ -166,3 +166,62 @@ fn preview_shares_live_settings_without_link_targets_or_scripts() {
         assert!(site.clone().prepare().is_err());
     }
 }
+
+#[test]
+fn section_preview_expands_only_the_verified_reference_without_child_edit_addresses() {
+    use hug_render::{preview, Site};
+    let source = r#"import hug
+
+def colophon():
+    return hug.column(hug.heading("Mika's work"), hug.text("Print <script> & type"))
+
+@hug.page("/")
+def home():
+    return hug.column(hug.text("Intro"), colophon())
+
+@hug.page("/archive")
+def archive():
+    return hug.row(colophon(), hug.text("Earlier work"))
+"#;
+    let mut catalog =
+        hug_source::section_catalog(Path::new("app.py"), source, &Default::default()).unwrap();
+    let site = Site {
+        font: Some("serif-headings".into()),
+        ..Site::default()
+    };
+    assert_eq!(catalog.sections[0].uses.len(), 2);
+    for layout in &catalog.pages {
+        let html = preview::page_with_sections(layout, &site, &catalog.sections).unwrap();
+        assert_eq!(
+            html,
+            preview::page_from_catalog(&catalog, &site, &layout.name, None).unwrap()
+        );
+        assert!(html.contains(r#"data-hug-section="colophon""#));
+        assert!(html.contains("Print &lt;script&gt; &amp; type"));
+        assert_eq!(html.matches("data-hug-node=").count(), 3);
+        assert!(!html.contains("<script"));
+        assert!(!html.contains("Read-only section"));
+        assert!(html.contains("ui-serif"));
+    }
+    let layout = &catalog.pages[0];
+    let duplicate = catalog.sections[0].clone();
+    catalog.sections.push(duplicate);
+    assert!(preview::page_with_sections(layout, &site, &catalog.sections).is_err());
+    catalog.sections.pop();
+    catalog.sections[0].uses[0].call.end += 1;
+    assert!(preview::page_with_sections(layout, &site, &catalog.sections).is_err());
+}
+
+#[test]
+fn reject_opaque_calls_and_bound_repeated_escaped_output() {
+    use hug_render::{preview, Site};
+    let source=format!("import hug\ndef banner(): return hug.text('{}')\n@hug.page('/')\ndef home(): return hug.column({})\n","<".repeat(65536),"banner(),".repeat(65));
+    let path = Path::new("app.py");
+    let catalog = hug_source::section_catalog(path, &source, &Default::default()).unwrap();
+    let site = Site::default();
+    let msg = preview::page_from_catalog(&catalog, &site, "home", None).unwrap_err();
+    assert!(msg.contains("16 MiB"));
+    let opaque = pages_from_text(path, &source.replace("banner(),", "danger(),")).unwrap();
+    let msg = preview::page_with_sections(&opaque[0], &site, &catalog.sections).unwrap_err();
+    assert!(msg.contains("Reinspect"));
+}
