@@ -229,6 +229,7 @@ open("imported","w").close()
         ack = self.dialog.get_by_role("checkbox", name="I reviewed")
         expect(ack).to_be_focused()
         self.assertTrue(self.node("dialog", "Review changes")["modal"])
+        self.node("region", "Proposed changes")
         self.focus(
             "checkbox", "I reviewed the imports, access and effects of this new page."
         )

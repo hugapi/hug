@@ -1395,10 +1395,13 @@ $("try").onclick = () => mode(true);
 const modal = $("modal"),
   body = $("body"),
   buttons = $("buttons");
-function dialog(title, ...content) {
+function prepareDialog(title, ...content) {
   $("title").textContent = title;
   body.replaceChildren(...content);
   buttons.replaceChildren();
+}
+function dialog(title, ...content) {
+  prepareDialog(title, ...content);
   if (!modal.open) modal.showModal();
 }
 const close = () => modal.close();
@@ -1756,6 +1759,8 @@ document.addEventListener("keydown", shortcuts);
 function showDiff(diff) {
   const pre = el("pre");
   pre.tabIndex = 0;
+  pre.setAttribute("role", "region");
+  pre.setAttribute("aria-label", "Proposed changes");
   for (const line of diff.trimEnd().split("\n"))
     pre.append(
       el(
@@ -1771,11 +1776,16 @@ async function review() {
   if ((!dirty() && !model?.repair) || saving) return;
   group = null;
   const data = payload();
-  dialog("Review changes", el("p", "", "Checking with hug…"));
+  const cancel = button("Back to design", close, "secondary");
+  cancel.autofocus = true;
+  prepareDialog("Review changes", el("p", "", "Checking with hug…"));
+  buttons.append(cancel);
+  if (modal.open) cancel.focus();
+  else modal.showModal();
   try {
     const result = await send("review", data);
     const { diff, digest } = result;
-    if (!modal.open || data.overrides !== draft) return;
+    if (!modal.open || !cancel.isConnected || data.overrides !== draft) return;
     if (model.page) projectPage(result);
     if (model.repair) {
       $("empty").hidden = true;
@@ -1873,19 +1883,17 @@ async function review() {
       },
       "primary",
     );
-    const cancel = button("Back to design", close, "secondary");
     save.disabled = !diff || Boolean(acknowledged);
     if (acknowledged)
       acknowledged.onchange = () => {
         save.disabled = !acknowledged.checked || !diff;
       };
-    buttons.append(cancel, save);
-    if (acknowledged) acknowledged.focus();
-    else cancel.focus();
+    buttons.append(save);
+    if (acknowledged && document.activeElement === cancel) acknowledged.focus();
   } catch (e) {
+    if (!modal.open || !cancel.isConnected) return;
     body.replaceChildren();
     failure(e.message);
-    buttons.append(button("Back to design", close, "secondary"));
   }
 }
 modal.oncancel = (e) => {

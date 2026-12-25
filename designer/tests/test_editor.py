@@ -1131,7 +1131,14 @@ def shelf(section: str):
         expect(self.preview.locator(".preview-fields")).to_contain_text("Weight")
         label.fill("Parcel mass")
         expect(p.locator("#notice")).to_be_hidden()
+        p.evaluate("""() => {
+            window.reviewFocus = [];
+            document.querySelector("#modal").addEventListener("focusin", event =>
+                window.reviewFocus.push(event.target.id || event.target.textContent));
+        }""")
         self.review()
+        expect(p.get_by_role("region", name="Proposed changes")).to_be_visible()
+        self.assertEqual(p.evaluate("window.reviewFocus"), ["Back to design"])
         external = '# human note\n[calculate_shipping]\nbutton = "Estimate"\n'
         self.settings.write_text(external)
         p.get_by_role("button", name="Save changes").click()
