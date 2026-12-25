@@ -24,7 +24,15 @@ editor API. The next installed Linux build passed 45 checks including
 [typed function creation](tests/qt_function.py), [manual recovery](tests/qt_recovery.py),
 source location and refusal to remove a changed implementation. See
 [Wayland accessibility](research/acceptance/assistive.md) for focus behavior
-and the open express selection issue. Native workflow coverage, platform evidence, accessibility
+and the open express selection issue.
+
+The protocol 24 Linux pair (studio wheel prefix `21e44f1d`, hug `e5aca13c`)
+passed 86 checks across twelve installed suites. They include
+[insertion](tests/qt_insert.py), [form and table options](tests/qt_options.py),
+[site settings](tests/qt_site.py), pipe behavior and local execution.
+The expanded [round trip](tests/qt_roundtrip.py) on that pair also checks
+single-target refusal and exact restoration of a multi-page site's CRLF source.
+Native workflow coverage, platform evidence, accessibility
 and timing remain open across the release gates.
 
 ## Creating applications

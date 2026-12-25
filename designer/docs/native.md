@@ -25,6 +25,24 @@ page. Only connect functions safe for everyone who can reach that route.
 Use File → Undo page creation to review removal during this session.
 Any changes to the saved file can prevent removal.
 
+## Change a saved page
+
+Open the whole Python file to work on links between its pages. In Layers,
+select a form or table and open its options in the Page menu. Choose the
+fields to clear or focus after success. For a table, review the visible
+column order, row count, refresh event and polling interval. Polling
+invokes the reader repeatedly when the app is running.
+
+Use Page to insert content, change the address, or copy or move a layer.
+Alt+Up and Alt+Down request a move among siblings. Clear the layer search
+first. On a standalone function, reordering fields changes the TOML draft.
+On a page, inspect the Python diff and access notes before you save.
+Edit → Undo page change opens another review for the last saved operation.
+
+Site appearance keeps existing navigation unless you change it. Every visitor
+can see the labels and paths in that menu. The destination still checks access.
+Open the full file if a saved destination falls outside a single-page selection.
+
 ## Start from a Python signature
 
 Use New function in an empty folder. Review the example shipping signature
@@ -75,7 +93,7 @@ before choosing Reload, which discards unsaved changes.
 
 ## Evidence and limits
 
-Linux x86-64, CPython 3.15.2, Qt and PySide6 6.11.2, hug at 4fcfcd49.
+Linux x86-64, CPython 3.15.2, Qt and PySide6 6.11.2, hug wheel from 06c5737c.
 The [installed desktop tests](../tests/qt_desktop.py) run offscreen.
 They exercise a canceled diff, label undo and redo, explicit save,
 a board heading, external conflicts, a new page and reviewed removal
@@ -90,6 +108,6 @@ The [page dialog checks](../tests/qt_create.py) include a linked reader
 and refusal of an account-bound writer.
 
 These checks do not establish full parity or human usability. For now
-use the web editor for advanced page management and protected creation.
+use the web editor for shared section editing and protected creation.
 Native support for these workflows, further accessibility testing,
 performance measurements and platform verification remain release work.

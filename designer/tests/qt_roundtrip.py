@@ -171,6 +171,64 @@ class Board(unittest.TestCase):
                 self.assertEqual(opened["site"], SITE)
                 self.assertIn("Shows &amp; classes", opened["html"])
                 self.assertIn("#245c90", opened["html"].lower())
+
+            w.commands["site"].trigger()
+            scoped = self.app.activeModalWidget()
+            self.assertFalse(scoped.review.isEnabled())
+            self.assertIn("full file", scoped.status.text())
+            scoped.reject()
+
+        with self.native("--source", source_argument(source)) as w:
+            from PySide6.QtWidgets import QLineEdit
+
+            def choose_home():
+                chooser = self.app.activeModalWidget()
+                if chooser is None:
+                    QTimer.singleShot(10, choose_home)
+                    return
+                chooser.findChild(QLineEdit).setText("home")
+                chooser.accept()
+
+            QTimer.singleShot(0, choose_home)
+            self.wait(lambda: w.draft is not None)
+
+            def save_review():
+                self.wait(
+                    lambda: (
+                        self.app.activeModalWidget() is not None
+                        and self.app.activeModalWidget() is not dialog
+                    )
+                )
+                review = self.app.activeModalWidget()
+                changes = next(
+                    c.toPlainText()
+                    for c in review.findChildren(QPlainTextEdit)
+                    if c.accessibleName() == "Python changes"
+                )
+                self.assertIn('spacing="compact"', changes)
+                review.findChild(QCheckBox).click()
+                review.findChild(QDialogButtonBox).button(
+                    QDialogButtonBox.StandardButton.Save
+                ).click()
+                self.wait(lambda: not w.saving and not w.pending)
+
+            self.assertTrue(w.commands["site"].isEnabled())
+            w.commands["site"].trigger()
+            dialog = self.app.activeModalWidget()
+            dialog.spacing.setCurrentIndex(dialog.spacing.findData("compact"))
+            self.assertTrue(dialog.review.isEnabled(), dialog.status.text())
+            dialog.review.click()
+            self.wait(lambda: not w.pending)
+            self.assertFalse(dialog.isVisible(), dialog.review_error.text())
+            save_review()
+            self.assertEqual(
+                source.read_bytes(),
+                STYLED.replace(b'spacing="comfortable"', b'spacing="compact"'),
+            )
+            self.assertEqual(w.draft.opened["site"], dict(SITE, spacing="compact"))
+            self.assertTrue(w.reverse_page.isEnabled())
+            w.reverse_page.trigger()
+            save_review()
         self.assertEqual(source.read_bytes(), STYLED)
         self.assertEqual({p.name for p in root.iterdir()}, {"app.py", "auth.py"})
 

@@ -45,7 +45,13 @@ class Desktop(unittest.TestCase):
 
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.path = root / "file.py"
-        self.original = MARKER + (ROOT / "examples" / example).read_bytes()
+        data = (ROOT / "examples" / example).read_bytes()
+        imports = b"from hug import store"
+        self.original = (
+            data.replace(imports, imports + b"\n" + MARKER)
+            if imports in data
+            else MARKER + data
+        )
         self.path.write_bytes(self.original)
         tag = subprocess.check_output([CLI, "--protocol"], text=True).strip()
         args = [
@@ -344,6 +350,140 @@ class Desktop(unittest.TestCase):
         self.assertFalse(w.draft.dirty)
         self.assertEqual(self.path.read_bytes(), self.original)
         self.assertFalse((self.path.parent / "imported").exists())
+
+    def test_move_form_field(self):
+        w = self.open("shipping/file.py", "calculate_shipping")
+        w.tree.setFocus()
+        QTest.keyClick(w.tree, Qt.Key.Key_Down, Qt.KeyboardModifier.AltModifier)
+        self.wait(
+            lambda: (
+                w.tree.topLevelItem(1).data(0, Qt.ItemDataRole.UserRole)
+                == "international"
+            )
+        )
+        self.assertTrue(w.draft.dirty)
+        w.tree.place.emit("weight", "international", "before")
+        self.wait(
+            lambda: w.tree.topLevelItem(1).data(0, Qt.ItemDataRole.UserRole) == "weight"
+        )
+        self.assertFalse(w.draft.dirty)
+        self.assertEqual(self.path.read_bytes(), self.original)
+
+    def test_move_on_board(self):
+        from PySide6.QtWidgets import QCheckBox
+
+        w = self.open("board/board.py", "home")
+
+        def approve(save):
+            self.wait(lambda: self.app.activeModalWidget() is not None)
+            dialog = self.app.activeModalWidget()
+            changes = next(
+                c.toPlainText()
+                for c in dialog.findChildren(QPlainTextEdit)
+                if c.accessibleName() == "Python changes"
+            )
+            self.assertIn("composer", changes)
+            if save:
+                dialog.findChild(QCheckBox).click()
+                dialog.findChild(QDialogButtonBox).button(
+                    QDialogButtonBox.StandardButton.Save
+                ).click()
+            else:
+                dialog.reject()
+            self.wait(lambda: not w.saving and not w.pending)
+
+        w.select("0.1")
+        w.tree.setFocus()
+        QTest.keyClick(w.tree, Qt.Key.Key_Down, Qt.KeyboardModifier.AltModifier)
+        approve(False)
+        self.assertEqual(self.path.read_bytes(), self.original)
+        w.tree.place.emit("0.1", "0.2", "after")
+        approve(True)
+        moved = self.path.read_bytes()
+        self.assertGreater(
+            moved.index(b"        composer,"), moved.index(b"hug.table(")
+        )
+        self.assertIn(b"refresh_on=composer.success", moved)
+        w.reverse_page.trigger()
+        approve(True)
+        self.assertEqual(self.path.read_bytes(), self.original)
+        w.reverse_page.trigger()
+        approve(True)
+        self.assertEqual(self.path.read_bytes(), moved)
+        self.assertFalse((self.path.parent / "imported").exists())
+
+    def test_page_commands(self):
+        from PySide6.QtWidgets import QCheckBox
+
+        w = self.open("board/board.py", "home")
+
+        def command(kind):
+            action = w.commands[kind]
+            self.assertTrue(action.isEnabled(), kind)
+            action.trigger()
+            return self.app.activeModalWidget()
+
+        def approve(dialog, expected, removing=False):
+            self.wait(
+                lambda: (
+                    self.app.activeModalWidget()
+                    and self.app.activeModalWidget() is not dialog
+                )
+            )
+            review = self.app.activeModalWidget()
+            diff = next(
+                c.toPlainText()
+                for c in review.findChildren(QPlainTextEdit)
+                if c.accessibleName() == "Python changes"
+            )
+            self.assertIn(expected, diff)
+            review.findChild(QCheckBox).click()
+            review.findChild(QDialogButtonBox).button(
+                QDialogButtonBox.StandardButton.Save
+            ).click()
+            self.wait(lambda: not w.saving and not w.pending)
+            self.assertEqual(expected in self.path.read_text(), not removing)
+
+        w.select("0.2")
+        table = command("options")
+        table.rows.setText("32")
+        table.review.click()
+        approve(table, "page_size=32")
+        w.select("0.1")
+        form = command("options")
+        form.focus.setCurrentIndex(0)
+        form.review.click()
+        approve(form, "focus_on_success", removing=True)
+        self.assertNotIn("focus_on_success", self.path.read_text())
+        w.select("0")
+        text = command("insert")
+        text.kind.setCurrentIndex(text.kind.findData("text"))
+        text.text.setText("Fictional messages only")
+        text.review.click()
+        approve(text, "Fictional messages only")
+        address = command("route")
+        address.route.setText("/news")
+        address.accept()
+        approve(address, "/news")
+        self.assertIn("refresh_on=composer.success", self.path.read_text())
+        self.assertFalse((self.path.parent / "imported").exists())
+
+    def test_wrapping_and_rows(self):
+        from PySide6.QtWidgets import QComboBox
+
+        w = self.open("shipping/file.py", "calculate_shipping")
+        self.path.write_bytes(self.original.replace(b"weight: float", b"weight: str"))
+        w.reload()
+        self.wait(lambda: not w.loading)
+        rows = w.inspector.widget().findChild(QComboBox, "prop-rows")
+        rows.setCurrentIndex(rows.findData(6))
+        self.wait(lambda: not w.preview_timer.isActive() and not w.pending)
+        self.assertIsNotNone(w.canvas.findChild(QPlainTextEdit, "weight"))
+        w.select("@result")
+        wrap = w.inspector.widget().findChild(QComboBox, "prop-wrap_result")
+        wrap.setCurrentIndex(1)
+        self.review("wrap_result = false")
+        self.assertIn("rows = 6", self.path.with_suffix(".hug.toml").read_text())
 
     def test_shipping(self):
         w = self.open("shipping/file.py", "calculate_shipping")

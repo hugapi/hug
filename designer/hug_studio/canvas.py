@@ -73,7 +73,16 @@ def _form(opened, overrides):
         if rows:
             item["rows"] = rows
         if choices:
-            item["default"] = choices[0] if field.get("choices") else "false"
+            index = field.get("default_choice")
+            if field.get("choices"):
+                item["default"] = (
+                    choices[index]
+                    if type(index) is int and 0 <= index < len(choices)
+                    else choices[0]
+                )
+            else:
+                item["boolean"] = True
+                item["default"] = "No"
         elif control in samples:
             item["default"] = samples[control]
         inputs.append(item)

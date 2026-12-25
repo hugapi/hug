@@ -4,8 +4,16 @@ from __future__ import annotations
 
 from functools import partial
 
-from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
-from PySide6.QtGui import QAction, QFontDatabase, QKeySequence
+from PySide6.QtCore import (
+    QMimeData,
+    QObject,
+    QRunnable,
+    Qt,
+    QThreadPool,
+    QTimer,
+    Signal,
+)
+from PySide6.QtGui import QAction, QDrag, QFontDatabase, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -42,6 +50,12 @@ QToolButton:hover,QToolButton:focus {background:#cce3fa}
 QLabel#wordmark {font-size:20px; padding:0 12px; color:#245c90}
 QWidget#panel {background:white; color:#17324b}
 QWidget#panel QLabel {color:#17324b}
+QWidget#panel QLabel#caption {color:#48637d; font-weight:600; padding-top:5px}
+QWidget#panel QPushButton {background:#eff6fd; border:1px solid #aac4db; color:#19456c; padding:6px 8px; border-radius:5px}
+QWidget#panel QPushButton:disabled {background:#f5f7f9; color:#74818e; border-color:#d9e2eb}
+QWidget#panel QPushButton:focus,QWidget#panel QPushButton:hover {border:2px solid #245c90; padding:5px 7px}
+QToolButton#run:enabled {color:white; background:#245c90}
+QToolButton#run:focus,QToolButton#run:hover {background:#173b5c}
 QLabel#heading {font-size:16px; font-weight:600; padding:8px 0}
 QWidget#panel QLineEdit, QWidget#panel QComboBox {background:white; color:#17324b; border:1px solid #809ab5; border-radius:5px; padding:6px}
 QWidget#panel QLineEdit:focus, QWidget#panel QComboBox:focus {border:2px solid #245c90; padding:5px}
@@ -92,6 +106,77 @@ class Request(QRunnable):
             self.reply.done.emit(result, None)
 
 
+class Layers(QTreeWidget):
+    """Request placement without letting Qt rewrite a source-backed tree."""
+
+    place = Signal(str, str, str)
+
+    def __init__(self):
+        super().__init__()
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(True)
+        self._moving = None
+
+    def startDrag(self, _actions):
+        item = self.currentItem()
+        if not item:
+            return
+        self._moving = item.data(0, ROLE)
+        drag = QDrag(self)
+        mime = QMimeData()
+        mime.setData("application/x-hug-layer", b"1")
+        drag.setMimeData(mime)
+        drag.setPixmap(self.viewport().grab(self.visualItemRect(item)))
+        try:
+            drag.exec(Qt.DropAction.CopyAction)
+        finally:
+            self._moving = None
+            drag.deleteLater()
+
+    def dragEnterEvent(self, event):
+        if self._moving and event.source() is self:
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event):
+        if (
+            self._moving
+            and event.source() is self
+            and self.itemAt(event.position().toPoint())
+        ):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event):
+        pos = event.position().toPoint()
+        item = self.itemAt(pos)
+        if not self._moving or event.source() is not self or not item:
+            event.ignore()
+            return
+        rect = self.visualItemRect(item)
+        offset = (pos.y() - rect.top()) / max(1, rect.height())
+        where = (
+            "inside"
+            if item.childCount() and 0.25 < offset < 0.75
+            else ("before" if offset < 0.5 else "after")
+        )
+        self.place.emit(self._moving, item.data(0, ROLE), where)
+        event.acceptProposedAction()
+
+    def keyPressEvent(self, event):
+        item = self.currentItem()
+        if (
+            item
+            and event.modifiers() == Qt.KeyboardModifier.AltModifier
+            and event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down)
+        ):
+            key = item.data(0, ROLE)
+            self.place.emit(key, key, "up" if event.key() == Qt.Key.Key_Up else "down")
+            return
+        super().keyPressEvent(event)
+
+
 class NativeRun(QObject):
     """Approve one saved selection and supervise only its own process."""
 
@@ -101,6 +186,7 @@ class NativeRun(QObject):
         self.action = menu.addAction("Run app")
         self.action.setShortcut("Ctrl+Return")
         window.toolbar.addAction(self.action)
+        window.toolbar.widgetForAction(self.action).setObjectName("run")
         self.action.triggered.connect(self.choose)
         self.process = None
         self.failure = None
@@ -251,6 +337,7 @@ class Studio(QMainWindow):
         self.selection = None
         self.targets = []
         self.created = None
+        self.page_token = None
         self.function_token = None
         self.ready = False
         self.loading = False
@@ -271,6 +358,23 @@ class Studio(QMainWindow):
         self.toolbar.addWidget(wordmark)
         file = self.menuBar().addMenu("&File")
         edit = self.menuBar().addMenu("&Edit")
+        page = self.menuBar().addMenu("&Page")
+        self.commands = {}
+        for kind, title in (
+            ("insert", "Insert component"),
+            ("options", "Form or table options"),
+            ("move_component", "Move layer"),
+            ("copy_component", "Copy layer"),
+            ("remove_component", "Remove layer"),
+            ("site", "Site appearance"),
+            ("route", "Change route"),
+            ("rename", "Rename page function"),
+            ("duplicate", "Duplicate page"),
+            ("remove", "Remove page"),
+        ):
+            item = page.addAction(title)
+            item.triggered.connect(lambda checked=False, k=kind: self.page_command(k))
+            self.commands[kind] = item
 
         def action(menu, title, shortcut, callback):
             item = QAction(title, self)
@@ -293,6 +397,12 @@ class Studio(QMainWindow):
         self.source_action = action(file, "Python source", "F4", self.source)
         self.recovery_action = file.addAction("Recovery")
         self.recovery_action.triggered.connect(self.recovery)
+        self.reverse_page = edit.addAction("Undo page change")
+        self.reverse_page.triggered.connect(
+            lambda: self.page_review(
+                "reverse", {"token": self.page_token}, managed=True
+            )
+        )
         self.reverse_action = file.addAction("Undo page creation")
         self.reverse_action.triggered.connect(
             lambda: self.page_review("history", {"target": self.created})
@@ -316,7 +426,11 @@ class Studio(QMainWindow):
         self.search.setAccessibleName("Search layers")
         self.search.textChanged.connect(self.filter_layers)
         layout.addWidget(self.search)
-        self.tree = QTreeWidget()
+        self.tree = Layers()
+        self.tree.place.connect(self.place)
+        self.tree.setAccessibleDescription(
+            "Drag layers to move them or use Alt+Up and Alt+Down."
+        )
         self.tree.setAccessibleName("Layers")
         self.tree.setHeaderHidden(True)
         self.tree.currentItemChanged.connect(self.chosen)
@@ -377,12 +491,14 @@ class Studio(QMainWindow):
         self.source_action.setEnabled(
             idle and self.target is not None and not self.conflict
         )
+        self.reverse_page.setEnabled(clean and self.page_token is not None)
         self.reverse_function.setEnabled(clean and self.function_token is not None)
         self.recovery_action.setEnabled(not self.saving and not self.loading)
         self.reverse_action.setEnabled(clean and self.created is not None)
         self.reload_action.setEnabled(self.target is not None and idle)
         self.choose_action.setEnabled(idle)
         self.inspector.setEnabled(editable)
+        self.page_controls()
 
     def editable(self):
         doc = self.draft.opened
@@ -557,7 +673,143 @@ class Studio(QMainWindow):
         dialog.finished.connect(ready)
         dialog.open()
 
-    def page_review(self, operation, payload, form=None):
+    def page_command(self, kind):
+        if not self.can_manage():
+            return
+        if kind == "site":
+            from .site import SiteDialog
+
+            form = SiteDialog(self, self.draft.opened)
+        elif kind == "options":
+            from .options import options_for
+
+            form = options_for(self, self.draft.opened, self.selection)
+            if form is None:
+                self.message(
+                    "No verified options for this layer. Check its saved Python definition."
+                )
+                return
+        elif kind == "insert":
+            from .insert import InsertDialog
+
+            form = InsertDialog(self, self.draft.opened, self.selection, self.targets)
+        else:
+            from .page_actions import PageCommand
+
+            form = PageCommand(self, kind)
+        diagnostic = label("")
+        diagnostic.setAccessibleName("Review error")
+        diagnostic.hide()
+        form.layout().addWidget(diagnostic)
+        form.review_error = diagnostic
+
+        def accepted():
+            diagnostic.hide()
+            self.manage(form.operation(), form)
+
+        form.accepted.connect(accepted)
+        form.rejected.connect(form.deleteLater)
+        form.open()
+
+    def page_controls(self):
+        enabled = self.can_manage()
+        doc = self.draft.opened if self.draft else {}
+        node = self.nodes.get(self.selection, {}) if enabled else {}
+        for kind, action in self.commands.items():
+            allowed = enabled
+            if kind == "site":
+                allowed = allowed and any(
+                    r["name"] == doc.get("name") for r in doc.get("site_routes", [])
+                )
+            if kind == "options":
+                allowed = allowed and node.get("kind") in ("table", "form")
+            if kind.endswith("_component"):
+                allowed = (
+                    allowed
+                    and self.selection != "0"
+                    and node.get("kind") not in (None, "opaque")
+                )
+            action.setEnabled(allowed)
+
+    def manage(self, operation, dialog=None):
+        self.page_review(
+            "manage",
+            {
+                "target": self.target,
+                "revision": self.draft.opened["revision"],
+                "operation": operation,
+                "mode": "review",
+            },
+            dialog,
+            managed=True,
+        )
+
+    def place(self, key, target, where):
+        if (
+            not self.draft
+            or self.conflict
+            or self.loading
+            or self.saving
+            or key not in self.rows
+            or target not in self.rows
+        ):
+            return
+        if self.search.text():
+            self.message("Clear the layer search before moving items.")
+            return
+        direction = {"up": -1, "down": 1}.get(where)
+        if not self.nodes:
+            if not self.editable() or key.startswith("@") or target.startswith("@"):
+                return
+            order = self.draft.overrides.get(
+                "order", self.draft.opened["defaults"]["order"]["value"]
+            )
+            start = order.index(key)
+            if direction:
+                end = start + direction
+            else:
+                gap = order.index(target) + (where == "after")
+                end = gap - (start < gap)
+            if start != end and 0 <= end < len(order):
+                self.move(key, end - start)
+            return
+        if not self.can_manage() or key == "0":
+            self.message(
+                "Save or reset the draft and stop any running app before moving a page layer."
+            )
+            return
+        path = [int(i) for i in key.split(".")[1:]]
+        if direction:
+            parent = path[:-1]
+            group = self.nodes[key.rsplit(".", 1)[0]]
+            if not 0 <= path[-1] + direction < len(group["children"]):
+                return
+            index = path[-1] + (2 if direction > 0 else -1)
+        elif where == "inside":
+            parent = [int(i) for i in target.split(".")[1:]]
+            index = len(self.nodes[target]["children"])
+        elif target != "0":
+            parts = [int(i) for i in target.split(".")[1:]]
+            parent, index = parts[:-1], parts[-1] + (where == "after")
+        else:
+            return
+        self.manage(
+            {"kind": "move_component", "path": path, "parent": parent, "index": index}
+        )
+
+    def can_manage(self):
+        return bool(
+            self.draft
+            and self.draft.opened.get("page")
+            and not self.draft.dirty
+            and not self.conflict
+            and not self.saving
+            and not self.loading
+            and not self.runner.process
+            and not self.runner.busy
+        )
+
+    def page_review(self, operation, payload, form=None, *, managed=False):
         self.saving = True
         self.controls()
 
@@ -571,8 +823,9 @@ class Studio(QMainWindow):
             finish(error)
             if form is not None:
                 if error:
-                    form.problem.setText(error)
-                    form.problem.show()
+                    note = form.review_error if managed else form.problem
+                    note.setText(error)
+                    note.show()
                 form.open()
 
         def saved(result, error):
@@ -582,7 +835,13 @@ class Studio(QMainWindow):
             if form is not None:
                 form.deleteLater()
             target = result["target"]
-            if operation == "reverse":
+            if managed:
+                self.page_token = result["reverse"]
+                self.reverse_page.setText(
+                    "Redo page change" if result["redo"] else "Undo page change"
+                )
+                removed = target is None
+            elif operation == "reverse":
                 self.function_token = result["reverse"]
                 removed = result["redo"]
                 self.reverse_function.setText(
@@ -609,7 +868,11 @@ class Studio(QMainWindow):
                     self.inspector.setWidget(QWidget())
                     self.canvas.clear_view()
                     self.setWindowTitle("hug studio")
-                    self.message("File removed. Use File to review restoration.")
+                    self.message(
+                        "Page removed. Use Edit to review restoration."
+                        if managed
+                        else "File removed. Use File to review restoration."
+                    )
                 else:
                     self.load(target)
                 finish()
@@ -648,7 +911,13 @@ class Studio(QMainWindow):
             buttons.accepted.connect(dialog.accept)
             save = buttons.button(BUTTON.Save)
             save.setEnabled(False)
-            if operation == "reverse":
+            if managed:
+                save.setText(
+                    ("Redo page change" if data["redo"] else "Undo page change")
+                    if operation == "reverse"
+                    else "Save page change"
+                )
+            elif operation == "reverse":
                 save.setText("Restore function" if data["redo"] else "Remove function")
                 if data.get("files"):
                     approve.setText(
@@ -670,7 +939,7 @@ class Studio(QMainWindow):
             def decision(result):
                 if result and approve.isChecked():
                     args = dict(payload, digest=data["digest"])
-                    if operation == "create":
+                    if operation in ("create", "manage"):
                         args.update(mode="save", acknowledged=True)
                     elif operation == "reverse":
                         args.update(acknowledged=True)
@@ -800,6 +1069,7 @@ class Studio(QMainWindow):
             self.selection = item.data(0, ROLE)
             self.canvas.select(self.selection)
             self.properties()
+            self.page_controls()
 
     def select(self, key):
         if key in self.rows:
@@ -885,7 +1155,7 @@ class Studio(QMainWindow):
             )
             return
         form = QFormLayout()
-        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         layout.addLayout(form)
 
         def entry(caption, prop, value, placeholder=""):
@@ -898,6 +1168,19 @@ class Studio(QMainWindow):
             edit.textChanged.connect(lambda value: self.change(key, prop, value))
             edit.editingFinished.connect(self.draft.end_group)
             form.addRow(caption, edit)
+
+        def choice(caption, prop, options, current):
+            control = QComboBox()
+            control.setObjectName("prop-" + prop)
+            control.setAccessibleName(caption)
+            for value, text in options:
+                control.addItem(text, value)
+                if type(value) is type(current) and value == current:
+                    control.setCurrentIndex(control.count() - 1)
+            control.currentIndexChanged.connect(
+                lambda _: self.change(key, prop, control.currentData())
+            )
+            form.addRow(caption, control)
 
         if self.nodes:
             node = self.nodes[key]
@@ -939,6 +1222,16 @@ class Studio(QMainWindow):
                 "Result label", "result_label", data.get("result_label", ""), "Result"
             )
             entry("Result hint", "result_hint", data.get("result_hint", ""))
+            choice(
+                "Line wrapping",
+                "wrap_result",
+                [
+                    (None, "Wrap by default"),
+                    (False, "Keep lines together"),
+                    (True, "Always wrap"),
+                ],
+                data.get("wrap_result"),
+            )
         else:
             field = next(f for f in doc["fields"] if f["name"] == key)
             defaults = doc["defaults"]["fields"][key]
@@ -952,6 +1245,13 @@ class Studio(QMainWindow):
                     prop,
                     overrides.get(prop, defaults[prop]["value"]) or "",
                 )
+            if field["control"] in ("text", "nullable_text"):
+                choice(
+                    "Visible rows",
+                    "rows",
+                    [(None, "Default"), *((n, f"{n} rows") for n in range(2, 41))],
+                    overrides.get("rows"),
+                )
             if field.get("reason"):
                 layout.addWidget(label(field["reason"]))
             order = data.get("order", doc["defaults"]["order"]["value"])
@@ -960,6 +1260,10 @@ class Studio(QMainWindow):
                 move.setEnabled(0 <= order.index(key) + delta < len(order))
                 move.clicked.connect(partial(self.move, key, delta))
                 layout.addWidget(move)
+        for i in range(form.rowCount()):
+            item = form.itemAt(i, QFormLayout.ItemRole.LabelRole)
+            if item and item.widget():
+                item.widget().setObjectName("caption")
         layout.addStretch()
         layout.addWidget(label(doc["settings"]))
 
@@ -987,14 +1291,16 @@ class Studio(QMainWindow):
                 edits.pop()
             edits.append({"op": prop, "path": path, "value": value})
         elif key.startswith("@"):
-            if value:
+            if value is not None and value != "":
                 data[prop] = value
             else:
                 data.pop(prop, None)
         else:
             fields = data.setdefault("fields", {})
             item = fields.setdefault(key, {})
-            default = self.draft.opened["defaults"]["fields"][key][prop]["value"]
+            default = (
+                self.draft.opened["defaults"]["fields"][key].get(prop, {}).get("value")
+            )
             if not value or default == value:
                 item.pop(prop, None)
             else:
