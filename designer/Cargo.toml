@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 axum = "0.8"
 getrandom = "0.4"
+hug-author = { path = "../crates/hug-author" }
 hug-render = { path = "../crates/hug-render", features = ["preview"] }
 hug-source = { path = "../crates/hug-source" }
 serde = { version = "1", features = ["derive"] }
@@ -21,7 +22,7 @@ toml_parser = "1.1"
 toml_edit = "0.25"
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "process"] }
 
 [profile.release]
 strip = true

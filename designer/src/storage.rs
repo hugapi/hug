@@ -202,6 +202,10 @@ impl Snapshot {
 }
 
 impl Snapshot {
+    pub fn companion_bytes(&self) -> Option<Vec<u8>> {
+        self.settings.as_ref().map(|s| s.as_bytes().to_vec())
+    }
+
     pub fn source_bytes(&self) -> Result<Vec<u8>, String> {
         let mut original = Vec::new();
         self.verify(Self::read_into(&self.source, Some(&mut original))?)?;

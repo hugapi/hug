@@ -1,8 +1,8 @@
 //! One explicitly selected literal page. All offsets come from Hug's source
 //! inspection of the current draft, never from an editor or browser.
-use hug_source::{pages_from_text, ByteSpan, LayoutNode, PageLayout};
+use hug_source::{pages_in_workspace, ByteSpan, LayoutNode, PageLayout};
 use serde::Deserialize;
-use std::{ops::Range, path::Path};
+use std::{collections::BTreeMap, ops::Range, path::Path};
 
 const UNKNOWN: &str = "Choose one unambiguous, literal @hug.page in this file.";
 const OPAQUE: &str = "This page contains dynamic or unsupported code. Edit it in Python.";
@@ -50,13 +50,24 @@ pub enum Edit {
 
 /// Paths use zero-based child indices in the result of each preceding edit.
 /// No file access, project import, handler evaluation or source regeneration.
-pub fn apply(path: &Path, original: &str, page: &str, edits: &[Edit]) -> Result<String, String> {
+#[cfg(test)]
+fn apply(path: &Path, original: &str, page: &str, edits: &[Edit]) -> Result<String, String> {
+    apply_in(&BTreeMap::new(), path, original, page, edits)
+}
+
+pub fn apply_in(
+    files: &BTreeMap<String, String>,
+    path: &Path,
+    original: &str,
+    page: &str,
+    edits: &[Edit],
+) -> Result<String, String> {
     // Bound repeated reparsing and growth from repeated duplicate operations.
     if edits.len() > 128 {
         return Err("Review and save a smaller set of page changes.".into());
     }
     let mut source = original.to_owned();
-    let mut layout = inspect(path, &source, page)?;
+    let mut layout = inspect_in(files, path, &source, page)?;
     for edit in edits {
         let (span, replacement) = change(&source, &layout.root, edit)?;
         source.get(span.clone()).ok_or(STALE)?;
@@ -64,7 +75,7 @@ pub fn apply(path: &Path, original: &str, page: &str, edits: &[Edit]) -> Result<
             return Err("Review and save a smaller set of page changes.".into());
         }
         source.replace_range(span, &replacement);
-        let next = inspect(path, &source, page)?;
+        let next = inspect_in(files, path, &source, page)?;
         if layout.route != next.route || protected(&layout.root) != protected(&next.root) {
             return Err(BEHAVIOR.into());
         }
@@ -74,8 +85,17 @@ pub fn apply(path: &Path, original: &str, page: &str, edits: &[Edit]) -> Result<
 }
 
 /// Return the exact layout accepted by the editor, or a read-only reason.
-pub fn inspect(path: &Path, source: &str, page: &str) -> Result<PageLayout, String> {
-    let mut pages = pages_from_text(path, source).map_err(|_| {
+#[cfg(test)]
+fn inspect(path: &Path, source: &str, page: &str) -> Result<PageLayout, String> {
+    inspect_in(&BTreeMap::new(), path, source, page)
+}
+pub fn inspect_in(
+    files: &BTreeMap<String, String>,
+    path: &Path,
+    source: &str,
+    page: &str,
+) -> Result<PageLayout, String> {
+    let mut pages = pages_in_workspace(path, source, files).map_err(|_| {
         "Check Python syntax, public names and source encoding before editing this page."
     })?;
     let index = pages.iter().position(|p| p.name == page).ok_or(UNKNOWN)?;

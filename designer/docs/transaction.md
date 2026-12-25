@@ -1,0 +1,102 @@
+# Review and recover a group of Python edits
+
+Suppose you add `home.py` beside `shipping.py`. The new page imports
+a function from the shipping module. Review the proposed page, route,
+data access and Python diff before saving. If another editor changes
+the function or creates `home.py` first, reopen the project. A retry
+requires a new review.
+
+The [grouped save code](../src/transaction.rs) accepts a server-selected
+project directory, the exact old and proposed bytes of each module and
+the expected bytes of every other file used to plan the change. It
+accepts only direct children of that directory. A missing file differs
+from an empty file. The sibling `.hug.toml` must be absent unless the
+caller supplied its exact contents for review.
+
+A successful save returns a proposal to undo all the changes together.
+Undoing a creation removes the created module. Review this deletion just
+as carefully as a creation. If you have implemented a function since
+saving the proposal, the old undo cannot remove that work. A successful
+undo provides the corresponding redo proposal. Callers must retain
+these proposals in memory to offer them again. Closing the process
+discards that history.
+
+## If a save stops partway through
+
+1. Stop local reload, other editors and further saves. Make a private
+   backup of the **whole directory**, including hidden files. Do not run
+   the app until you have verified a consistent set of source files.
+2. Find the reported `.guibuilder-<id>.recovery` directory. The identifier
+   is 32 hexadecimal characters. Check that it is a real directory inside
+   the project. Never follow links or instructions in these files. Keep
+   them local. They can contain application code, comments and secrets.
+3. Open `review.json` as text. Its entries describe expected changes in
+   order. Compare the current modules with your trusted working copy or
+   version history. Use the SHA-256 values to compare bytes. A null
+   hash means that a file was expected to be absent. Treat every name
+   and hash in this file as a clue. Anyone able to edit the project can
+   fabricate these records.
+4. For entry zero, inspect `0.old` for a displaced original, `0.new` for
+   a staged proposal and `0.retracted` for a change withdrawn during
+   rollback. Later entries use their own numbers. Only some files will
+   exist. If a record is missing or incomplete, use the backup and
+   version history. Do not guess which copy is newer.
+5. Compare **every** affected module and dependency in a text editor.
+   Reconstruct one consistent version in a separate working copy. Keep
+   newer work and resolve conflicts by hand. Never replace a changed
+   module by replaying the recovery folder.
+6. Inspect the result with Hug's source tools and review the entire
+   project diff before resuming work. Once you have verified the result
+   and retained a trusted backup, move the recovery data out of the
+   project into private storage. Exclude recovery files from version
+   control, diagnostic reports and deployment.
+
+For example, if `shipping.py` was replaced and `home.py` was about to
+be created, the proposed shipping code might already be in the project,
+the prior shipping code in `0.old` and the proposed page in `1.new`.
+Check whether someone has since written a new `home.py` before considering
+any action. GuiBuilder never treats an on-disk recovery record as
+permission to write or run code.
+
+## Guarantees and limits
+
+- The [authoring contract](https://github.com/hugapi/HOPE/blob/04c5137174a2a4afa5461b415a9c76f57b759d62/all/HOPE-325--Application-Authoring.md)
+  assigns Python validation, registration and route analysis to Hug.
+  The caller must validate the proposed code, review every diff, bind the
+  approval to the transaction digest and pass all planning inputs as
+  dependencies. The storage code cannot detect a missing dependency,
+  authorize a route or infer an application's access policy.
+- A cooperating writer locks the directory, rechecks the group, stages
+  each proposed file and syncs the review record before publication.
+  The writer moves originals aside and installs files only at vacant
+  destinations. If a later step fails, it attempts to restore only
+  verified originals and retract unchanged proposals. A conflict leaves
+  recovery data for inspection.
+- **The group can be partially visible during a save.** Even a single
+  replacement can briefly leave its name vacant. The caller must pause
+  development reload or use a common reader lock and check for pending
+  recovery before loading the application. Independent readers and
+  external editors can bypass advisory locks. Allow changes only in a
+  trusted local directory.
+- Unix opens directories and files relative to pinned descriptors,
+  refuses symlinks and multiple hard links, and creates owner-only
+  recovery directories and proposals. The owner's execute permission
+  survives a replacement. Shared permissions and custom metadata can
+  change. Linux and macOS use no-replace renames. Other systems may need
+  hard links to install new files.
+- Windows requires a local project with private inherited permissions.
+  Directory handles and reparse checks offer some protection against
+  substitution. ACLs, hard-link identity, directory durability and
+  concurrent edits need separate Windows verification. Do not rely on
+  these guards on shared or untrusted filesystems.
+
+## Verification
+
+Run `cargo test --locked transaction::tests` from `designer/`. The Linux
+suite checks create, replace, delete, grouped undo and redo, permissions,
+links, directory replacement, concurrent creation, staging changes, a
+failed rollback and a child process that exits between two writes.
+The parent checks the surviving files and harmless enumeration of a
+tampered review record. This simulates process interruption. It cannot
+establish power-loss behavior, coordination with a live application,
+manual recovery usability or support on other platforms.

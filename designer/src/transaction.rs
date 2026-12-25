@@ -1,0 +1,1051 @@
+//! A reviewed group in one trusted project directory. Byte sequences and
+//! names are constructed by the server, never deserialized from requests.
+//! A recovery directory is evidence for a human, never input to a write.
+
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeSet,
+    fs::{self, File},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+};
+
+const INVALID: &str = "Choose distinct Python modules directly inside the selected project.";
+const STALE: &str =
+    "A module, dependency or companion changed. Reopen the project and review again.";
+const UNSAFE: &str = "Use regular, unlinked project files and a writable project directory.";
+const WRITE: &str = "Cannot stage the reviewed changes. Check permissions and available space.";
+const BUSY: &str = "Another save may be in progress. Retry after it finishes.";
+const MANIFEST: &str = "review.json";
+
+pub struct Change {
+    pub path: PathBuf,
+    pub before: Option<Vec<u8>>,
+    pub after: Option<Vec<u8>>,
+}
+
+pub type Dependency = (PathBuf, Option<Vec<u8>>);
+
+pub struct Transaction {
+    root: PathBuf,
+    changes: Vec<Change>,
+    dependencies: Vec<Dependency>,
+    executable: Vec<bool>,
+    original: Vec<Option<Identity>>,
+    digest: String,
+}
+
+fn name(path: &Path, module: bool) -> Result<String, String> {
+    let raw = path.to_str().ok_or(INVALID)?;
+    let stem = raw
+        .strip_suffix(".py")
+        .or_else(|| {
+            if module {
+                None
+            } else {
+                raw.strip_suffix(".hug.toml")
+            }
+        })
+        .ok_or(INVALID)?;
+    if stem.is_empty()
+        || !stem
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
+    {
+        return Err(INVALID.into());
+    }
+    let lower = stem.to_lowercase();
+    if matches!(lower.as_str(), "aux" | "prn" | "nul" | "con")
+        || ((lower.starts_with("com") || lower.starts_with("lpt"))
+            && lower.chars().count() == 4
+            && lower.ends_with(char::is_numeric))
+    {
+        return Err(INVALID.into());
+    }
+    Ok(raw.to_lowercase())
+}
+
+impl Transaction {
+    /// This checks file identity and exact preimages. It does not validate
+    /// Python semantics. Hug must validate each proposed file before review.
+    pub fn prepare(
+        root: &Path,
+        changes: Vec<Change>,
+        mut dependencies: Vec<Dependency>,
+    ) -> Result<Self, String> {
+        if changes.is_empty() {
+            return Err(INVALID.into());
+        }
+        let dir = Directory::open(root).map_err(|_| UNSAFE)?;
+        let mut names = BTreeSet::new();
+        for change in &changes {
+            if change.before == change.after || !names.insert(name(&change.path, true)?) {
+                return Err(INVALID.into());
+            }
+        }
+        for (path, _) in &dependencies {
+            if !names.insert(name(path, false)?) {
+                return Err(INVALID.into());
+            }
+        }
+        // Never attach an existing, unreviewed companion to a new module.
+        for change in &changes {
+            let path = change.path.with_extension("hug.toml");
+            if names.insert(name(&path, false)?) {
+                dependencies.push((path, None));
+            } else if !dependencies.iter().any(|(provided, _)| *provided == path) {
+                return Err(INVALID.into());
+            }
+        }
+        let mut original = Vec::new();
+        let mut executable = Vec::new();
+        for change in &changes {
+            let tag = check(&dir, &change.path, change.before.as_deref(), true)?;
+            executable.push(tag.as_ref().is_some_and(|id| id.executable));
+            original.push(tag);
+        }
+        let mut transaction = Self {
+            root: root.to_owned(),
+            changes,
+            dependencies,
+            original,
+            executable,
+            digest: String::new(),
+        };
+        transaction.digest = transaction.seal(&dir)?;
+        Ok(transaction)
+    }
+
+    pub fn changes(&self) -> &[Change] {
+        &self.changes
+    }
+
+    pub fn digest(&self) -> &str {
+        &self.digest
+    }
+
+    // Include both the bytes and identity of every dependency. Boundaries
+    // distinguish absent, empty and adjacent byte strings.
+    fn seal(&self, dir: &Directory) -> Result<String, String> {
+        fn add(hash: &mut Sha256, bytes: &[u8]) {
+            hash.update((bytes.len() as u64).to_le_bytes());
+            hash.update(bytes);
+        }
+        fn content(hash: &mut Sha256, bytes: Option<&[u8]>) {
+            hash.update([u8::from(bytes.is_some())]);
+            if let Some(data) = bytes {
+                add(hash, data);
+            }
+        }
+        let mut hash = Sha256::new();
+        hash.update(b"GuiBuilder group 1");
+        add(&mut hash, self.root.as_os_str().as_encoded_bytes());
+        hash.update(dir.identity()?);
+        for (i, change) in self.changes.iter().enumerate() {
+            hash.update([b'C', u8::from(self.executable[i])]);
+            add(&mut hash, change.path.as_os_str().as_encoded_bytes());
+            content(&mut hash, change.before.as_deref());
+            content(&mut hash, change.after.as_deref());
+            let current = check(dir, &change.path, change.before.as_deref(), true)?;
+            if self.original[i] != current {
+                return Err(STALE.into());
+            }
+            if let Some(tag) = current {
+                hash.update(tag.bytes);
+            }
+        }
+        for (path, data) in &self.dependencies {
+            hash.update(b"D");
+            add(&mut hash, path.as_os_str().as_encoded_bytes());
+            content(&mut hash, data.as_deref());
+            if let Some(tag) = check(dir, path, data.as_deref(), false)? {
+                hash.update(tag.bytes);
+            }
+        }
+        Ok(format!("{:x}", hash.finalize()))
+    }
+
+    /// Commit only after checking the reviewed digest. The returned inverse
+    /// is a new proposal and requires its own review before undo or redo.
+    pub fn commit(self) -> Result<Self, String> {
+        self.commit_with(|_| Ok(()))
+    }
+
+    fn commit_with(
+        mut self,
+        mut between: impl FnMut(usize) -> Result<(), String>,
+    ) -> Result<Self, String> {
+        let dir = Directory::open(&self.root).map_err(|_| UNSAFE)?;
+        let _lock = dir.lock().map_err(|_| BUSY)?;
+        if self.seal(&dir)? != self.digest {
+            return Err(STALE.into());
+        }
+        let mut nonce = [0; 16];
+        getrandom::fill(&mut nonce).map_err(|_| WRITE)?;
+        let name = format!(".guibuilder-{:032x}.recovery", u128::from_be_bytes(nonce));
+        let folder = dir.create_folder(&name).map_err(|_| WRITE)?;
+        let mut slots = (0..self.changes.len()).map(Slot::new).collect::<Vec<_>>();
+        let manifest = self.manifest(&slots);
+        let result = self.publish(&dir, &folder, &mut slots, &manifest, &mut between);
+        let recover = || {
+            format!("Check the project files and {name} before continuing. Use the grouped save recovery instructions.")
+        };
+        if result.is_err() && !self.rollback(&dir, &folder, &mut slots) {
+            return Err(recover());
+        }
+        // Do not recursively delete a directory or consume an on-disk plan.
+        let review = Path::new(MANIFEST);
+        check(&folder, review, Some(manifest.as_bytes()), true).map_err(|_| recover())?;
+        for (i, slot) in slots.iter().enumerate() {
+            let change = &self.changes[i];
+            if slot.moved && result.is_ok() {
+                folder
+                    .discard(&slot.prior, &change.before, &self.original[i])
+                    .map_err(|_| recover())?;
+            }
+            if slot.identity.is_some() && result.is_err() {
+                let path = if slot.installed {
+                    &slot.retracted
+                } else {
+                    &slot.staged
+                };
+                folder
+                    .discard(path, &change.after, &slot.identity)
+                    .map_err(|_| recover())?;
+            }
+        }
+        folder.unlink(review).map_err(|_| recover())?;
+        drop(folder);
+        dir.remove_folder(&name)
+            .and_then(|_| dir.sync())
+            .map_err(|_| recover())?;
+        result?;
+        for (i, change) in self.changes.iter_mut().enumerate() {
+            std::mem::swap(&mut change.before, &mut change.after);
+            self.original[i] = slots[i].identity.take();
+        }
+        self.digest = self.seal(&dir).map_err(|_| {
+            "Changes saved. Reopen the project because another edit prevented undo."
+        })?;
+        Ok(self)
+    }
+
+    fn manifest(&self, slots: &[Slot]) -> String {
+        let hash = |data: &Option<Vec<u8>>| {
+            data.as_ref()
+                .map(|bytes| format!("{:x}", Sha256::digest(bytes)))
+        };
+        let entries = self
+            .changes
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                json!({
+                    "file": c.path, "original": slots[i].prior, "staged": slots[i].staged,
+                    "before": hash(&c.before), "after": hash(&c.after)
+                })
+            })
+            .collect::<Vec<_>>();
+        json!({"version":1,"changes":entries}).to_string()
+    }
+
+    fn publish(
+        &self,
+        dir: &Directory,
+        folder: &Directory,
+        slots: &mut [Slot],
+        manifest: &str,
+        between: &mut impl FnMut(usize) -> Result<(), String>,
+    ) -> Result<(), String> {
+        folder.write(Path::new(MANIFEST), manifest.as_bytes(), false)?;
+        for (i, change) in self.changes.iter().enumerate() {
+            if let Some(data) = &change.after {
+                let slot = &mut slots[i];
+                folder.write(&slot.staged, data, self.executable[i])?;
+                slot.identity = check(folder, &slot.staged, Some(data), true)?;
+            }
+        }
+        folder.sync().and_then(|_| dir.sync()).map_err(|_| WRITE)?;
+        between(0)?;
+        if dir.identity()? != Directory::open(&self.root).map_err(|_| STALE)?.identity()?
+            || self.seal(dir)? != self.digest
+        {
+            return Err(STALE.into());
+        }
+        for (i, change) in self.changes.iter().enumerate() {
+            let slot = &mut slots[i];
+            if change.before.is_some() {
+                if check(dir, &change.path, change.before.as_deref(), true)? != self.original[i] {
+                    return Err(STALE.into());
+                }
+                dir.transfer(&change.path, folder, &slot.prior)
+                    .map_err(|_| STALE)?;
+                slot.moved = true;
+                if check(folder, &slot.prior, change.before.as_deref(), true)? != self.original[i] {
+                    return Err(STALE.into());
+                }
+            }
+            if change.after.is_some() {
+                if !folder.matches(&slot.staged, &change.after, &slot.identity) {
+                    return Err(STALE.into());
+                }
+                folder
+                    .transfer(&slot.staged, dir, &change.path)
+                    .map_err(|_| STALE)?;
+                slot.installed = true;
+            }
+            folder.sync().and_then(|_| dir.sync()).map_err(|_| WRITE)?;
+            between(i + 1)?;
+        }
+        // Recheck nonparticipating inputs and every published file before
+        // discarding displaced bytes. Editors outside the lock may still race.
+        for (path, data) in &self.dependencies {
+            check(dir, path, data.as_deref(), false)?;
+        }
+        if dir.identity()? != Directory::open(&self.root).map_err(|_| STALE)?.identity()? {
+            return Err(STALE.into());
+        }
+        for (i, change) in self.changes.iter().enumerate() {
+            let slot = &slots[i];
+            if check(dir, &change.path, change.after.as_deref(), true)? != slot.identity
+                || (slot.moved
+                    && check(folder, &slot.prior, change.before.as_deref(), true)?
+                        != self.original[i])
+            {
+                return Err(STALE.into());
+            }
+        }
+        Ok(())
+    }
+
+    fn rollback(&self, dir: &Directory, folder: &Directory, slots: &mut [Slot]) -> bool {
+        let mut restored = true;
+        for (i, change) in self.changes.iter().enumerate().rev() {
+            let slot = &slots[i];
+            if slot.installed
+                && (!dir.matches(&change.path, &change.after, &slot.identity)
+                    || dir.transfer(&change.path, folder, &slot.retracted).is_err()
+                    || !folder.matches(&slot.retracted, &change.after, &slot.identity))
+            {
+                restored = false;
+                continue;
+            }
+            if slot.moved
+                && (!folder.matches(&slot.prior, &change.before, &self.original[i])
+                    || folder.transfer(&slot.prior, dir, &change.path).is_err())
+            {
+                restored = false;
+            }
+        }
+        dir.sync().is_ok() && folder.sync().is_ok() && restored
+    }
+}
+
+struct Slot {
+    staged: PathBuf,
+    prior: PathBuf,
+    retracted: PathBuf,
+    identity: Option<Identity>,
+    moved: bool,
+    installed: bool,
+}
+impl Slot {
+    fn new(index: usize) -> Self {
+        Self {
+            staged: format!("{index}.new").into(),
+            prior: format!("{index}.old").into(),
+            retracted: format!("{index}.retracted").into(),
+            identity: None,
+            moved: false,
+            installed: false,
+        }
+    }
+}
+
+/// Return directory names only. Never read a recovery manifest as instructions.
+pub fn pending(root: &Path) -> Result<Vec<String>, String> {
+    let dir = Directory::open(root).map_err(|_| UNSAFE)?;
+    let mut names = dir.recovery_folders().map_err(|_| UNSAFE)?;
+    names.sort();
+    Ok(names)
+}
+
+fn recovery_name(name: &str) -> bool {
+    name.strip_prefix(".guibuilder-")
+        .and_then(|s| s.strip_suffix(".recovery"))
+        .is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+#[derive(PartialEq, Eq)]
+struct Identity {
+    bytes: [u8; 32],
+    executable: bool,
+}
+
+fn check(
+    dir: &Directory,
+    path: &Path,
+    expected: Option<&[u8]>,
+    write: bool,
+) -> Result<Option<Identity>, String> {
+    let mut file = match dir.read(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound && expected.is_none() => return Ok(None),
+        Err(_) => return Err(STALE.into()),
+    };
+    let bytes = expected.ok_or(STALE)?;
+    let meta = file.metadata().map_err(|_| UNSAFE)?;
+    if !meta.is_file() || (write && meta.permissions().readonly()) {
+        return Err(UNSAFE.into());
+    }
+    let tag = identify(&meta, write)?;
+    if meta.len() != bytes.len() as u64 {
+        return Err(STALE.into());
+    }
+    let mut buf = [0; 8192];
+    for chunk in bytes.chunks(buf.len()) {
+        let piece = &mut buf[..chunk.len()];
+        file.read_exact(piece).map_err(|_| STALE)?;
+        if piece != chunk {
+            return Err(STALE.into());
+        }
+    }
+    if file.read(&mut buf[..1]).map_err(|_| STALE)? != 0 {
+        return Err(STALE.into());
+    }
+    Ok(Some(tag))
+}
+
+use platform::{identify, Directory};
+
+impl Directory {
+    fn write(&self, path: &Path, data: &[u8], executable: bool) -> Result<(), String> {
+        let mut file = self.create(path, executable).map_err(|_| WRITE)?;
+        file.write_all(data)
+            .and_then(|_| file.sync_all())
+            .map_err(|_| WRITE.into())
+    }
+
+    fn matches(&self, path: &Path, data: &Option<Vec<u8>>, identity: &Option<Identity>) -> bool {
+        matches!(check(self,path,data.as_deref(),true),Ok(ref actual) if actual == identity)
+    }
+
+    fn discard(
+        &self,
+        path: &Path,
+        data: &Option<Vec<u8>>,
+        identity: &Option<Identity>,
+    ) -> io::Result<()> {
+        if !self.matches(path, data, identity) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        self.unlink(path)
+    }
+}
+
+#[cfg(unix)]
+mod platform {
+    use super::*;
+    use rustix::fs::{openat, unlinkat, AtFlags, Mode, OFlags};
+    use std::os::unix::fs::MetadataExt;
+
+    const DIRECTORY: OFlags = OFlags::RDONLY
+        .union(OFlags::DIRECTORY)
+        .union(OFlags::NOFOLLOW)
+        .union(OFlags::CLOEXEC);
+    pub(super) struct Directory(File);
+
+    pub(super) fn identify(meta: &fs::Metadata, write: bool) -> Result<Identity, String> {
+        if meta.nlink() != 1 || (write && meta.mode() & 0o6200 != 0o200) {
+            return Err(UNSAFE.into());
+        }
+        let bytes = Sha256::new()
+            .chain_update(meta.dev().to_le_bytes())
+            .chain_update(meta.ino().to_le_bytes())
+            .chain_update(meta.mode().to_le_bytes())
+            .finalize()
+            .into();
+        Ok(Identity {
+            bytes,
+            executable: meta.mode() & 0o100 != 0,
+        })
+    }
+
+    impl Directory {
+        pub(super) fn open(path: &Path) -> io::Result<Self> {
+            if !path.is_absolute() || path.canonicalize()? != path {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            let mut dir = File::open("/")?;
+            for part in path.iter().skip(1) {
+                dir = openat(&dir, part, DIRECTORY, Mode::empty())?.into();
+            }
+            Ok(Self(dir))
+        }
+
+        pub(super) fn identity(&self) -> Result<[u8; 32], String> {
+            let meta = self.0.metadata().map_err(|_| UNSAFE)?;
+            Ok(Sha256::new()
+                .chain_update(meta.dev().to_le_bytes())
+                .chain_update(meta.ino().to_le_bytes())
+                .finalize()
+                .into())
+        }
+
+        pub(super) fn lock(&self) -> io::Result<File> {
+            let lock: File = openat(&self.0, ".", DIRECTORY, Mode::empty())?.into();
+            lock.try_lock()?;
+            Ok(lock)
+        }
+
+        pub(super) fn recovery_folders(&self) -> io::Result<Vec<String>> {
+            let mut names = Vec::new();
+            for entry in rustix::fs::Dir::read_from(&self.0)? {
+                let entry = entry?;
+                let Ok(name) = entry.file_name().to_str() else {
+                    continue;
+                };
+                if recovery_name(name) && openat(&self.0, name, DIRECTORY, Mode::empty()).is_ok() {
+                    names.push(name.to_owned());
+                }
+            }
+            Ok(names)
+        }
+
+        pub(super) fn create_folder(&self, name: &str) -> io::Result<Self> {
+            rustix::fs::mkdirat(&self.0, name, Mode::RWXU)?;
+            let file = openat(&self.0, name, DIRECTORY, Mode::empty())?;
+            rustix::fs::fchmod(&file, Mode::RWXU)?;
+            Ok(Self(file.into()))
+        }
+
+        pub(super) fn create(&self, path: &Path, executable: bool) -> io::Result<File> {
+            let mode = if executable {
+                Mode::RWXU
+            } else {
+                Mode::RUSR | Mode::WUSR
+            };
+            let file = openat(
+                &self.0,
+                path,
+                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
+                mode,
+            )?;
+            rustix::fs::fchmod(&file, mode)?;
+            Ok(file.into())
+        }
+
+        pub(super) fn read(&self, path: &Path) -> io::Result<File> {
+            Ok(openat(
+                &self.0,
+                path,
+                OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+                Mode::empty(),
+            )?
+            .into())
+        }
+
+        pub(super) fn unlink(&self, path: &Path) -> io::Result<()> {
+            Ok(unlinkat(&self.0, path, AtFlags::empty())?)
+        }
+
+        pub(super) fn remove_folder(&self, name: &str) -> io::Result<()> {
+            Ok(unlinkat(&self.0, name, AtFlags::REMOVEDIR)?)
+        }
+
+        pub(super) fn transfer(&self, from: &Path, to: &Directory, path: &Path) -> io::Result<()> {
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            rustix::fs::renameat_with(
+                &self.0,
+                from,
+                &to.0,
+                path,
+                rustix::fs::RenameFlags::NOREPLACE,
+            )?;
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            {
+                if path.extension().is_some_and(|ext| ext == "py") {
+                    rustix::fs::linkat(&self.0, from, &to.0, path, AtFlags::empty())?;
+                    self.unlink(from)?;
+                } else {
+                    // Capture a public name in the private recovery directory
+                    // in one operation, even when no-replace rename is absent.
+                    if !matches!(to.read(path),Err(e) if e.kind()==io::ErrorKind::NotFound) {
+                        return Err(io::ErrorKind::AlreadyExists.into());
+                    }
+                    rustix::fs::renameat(&self.0, from, &to.0, path)?;
+                }
+            }
+            Ok(())
+        }
+
+        pub(super) fn sync(&self) -> io::Result<()> {
+            self.0.sync_all()
+        }
+    }
+}
+
+#[cfg(not(unix))]
+mod platform {
+    use super::*;
+    #[cfg(windows)]
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+
+    pub(super) struct Directory(PathBuf, #[cfg(windows)] File);
+
+    fn regular(meta: &fs::Metadata) -> io::Result<()> {
+        #[cfg(windows)]
+        if meta.file_attributes() & 0x400 != 0 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if meta.is_symlink() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(())
+    }
+
+    fn id(meta: &fs::Metadata) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        #[cfg(windows)]
+        hash.update(meta.creation_time().to_le_bytes());
+        hash.update([u8::from(meta.permissions().readonly())]);
+        hash.finalize().into()
+    }
+
+    pub(super) fn identify(meta: &fs::Metadata, _: bool) -> Result<Identity, String> {
+        regular(meta).map_err(|_| UNSAFE)?;
+        Ok(Identity {
+            bytes: id(meta),
+            executable: false,
+        })
+    }
+
+    impl Directory {
+        pub(super) fn open(path: &Path) -> io::Result<Self> {
+            if !path.is_absolute() || path.canonicalize()? != path || !path.is_dir() {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            for parent in path.ancestors() {
+                regular(&fs::symlink_metadata(parent)?)?;
+            }
+            #[cfg(windows)]
+            {
+                // Pin the directory against deletion or replacement.
+                let handle = File::options()
+                    .read(true)
+                    .share_mode(3)
+                    .custom_flags(0x0200_0000 | 0x0020_0000)
+                    .open(path)?;
+                regular(&handle.metadata()?)?;
+                Ok(Self(path.to_owned(), handle))
+            }
+            #[cfg(not(windows))]
+            Ok(Self(path.to_owned()))
+        }
+
+        pub(super) fn identity(&self) -> Result<[u8; 32], String> {
+            #[cfg(windows)]
+            let meta = self.1.metadata().map_err(|_| UNSAFE)?;
+            #[cfg(not(windows))]
+            let meta = fs::symlink_metadata(&self.0).map_err(|_| UNSAFE)?;
+            Ok(id(&meta))
+        }
+
+        pub(super) fn lock(&self) -> io::Result<File> {
+            let mut options = File::options();
+            options.write(true).create_new(true);
+            #[cfg(windows)]
+            options.custom_flags(0x0400_0000);
+            options.open(self.0.join(".guibuilder.lock"))
+        }
+
+        pub(super) fn recovery_folders(&self) -> io::Result<Vec<String>> {
+            let mut names = Vec::new();
+            for entry in fs::read_dir(&self.0)? {
+                let entry = entry?;
+                let Ok(name) = entry.file_name().into_string() else {
+                    continue;
+                };
+                if recovery_name(&name) && Self::open(&entry.path()).is_ok() {
+                    names.push(name);
+                }
+            }
+            Ok(names)
+        }
+
+        pub(super) fn create_folder(&self, name: &str) -> io::Result<Self> {
+            let path = self.0.join(name);
+            fs::create_dir(&path)?;
+            Self::open(&path)
+        }
+
+        pub(super) fn create(&self, path: &Path, _: bool) -> io::Result<File> {
+            File::create_new(self.0.join(path))
+        }
+
+        pub(super) fn read(&self, path: &Path) -> io::Result<File> {
+            let mut options = File::options();
+            options.read(true);
+            #[cfg(windows)]
+            options.custom_flags(0x0020_0000);
+            let f = options.open(self.0.join(path))?;
+            regular(&f.metadata()?)?;
+            Ok(f)
+        }
+
+        pub(super) fn unlink(&self, path: &Path) -> io::Result<()> {
+            fs::remove_file(self.0.join(path))
+        }
+
+        pub(super) fn remove_folder(&self, name: &str) -> io::Result<()> {
+            fs::remove_dir(self.0.join(name))
+        }
+
+        pub(super) fn transfer(&self, from: &Path, to: &Directory, path: &Path) -> io::Result<()> {
+            // Never replace a project file with rename. Only move an
+            // original into a fresh slot inside our private directory.
+            if path.extension().is_some_and(|ext| ext == "py") {
+                fs::hard_link(self.0.join(from), to.0.join(path))?;
+                self.unlink(from)
+            } else if matches!(fs::symlink_metadata(to.0.join(path)),Err(e) if e.kind()==io::ErrorKind::NotFound)
+            {
+                fs::rename(self.0.join(from), to.0.join(path))
+            } else {
+                Err(io::ErrorKind::AlreadyExists.into())
+            }
+        }
+
+        pub(super) fn sync(&self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NEW: &[u8] = b"def home(): return 42\n";
+    const OLD: &[u8] = b"def quote(): return 1\n";
+
+    fn edit(path: &str, old: Option<&[u8]>, new: Option<&[u8]>) -> Change {
+        Change {
+            path: path.into(),
+            before: old.map(|b| b.to_owned()),
+            after: new.map(|b| b.to_owned()),
+        }
+    }
+
+    fn create(root: &Path) -> Transaction {
+        Transaction::prepare(
+            root,
+            vec![edit("home.py", None, Some(NEW))],
+            vec![("quote.py".into(), Some(OLD.to_owned()))],
+        )
+        .unwrap()
+    }
+
+    fn project() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        fs::write(root.join("quote.py"), OLD).unwrap();
+        (dir, root)
+    }
+
+    #[test]
+    fn review_creation_undo_and_redo_with_source_and_sibling_guards() {
+        let (_dir, root) = project();
+        let initial = create(&root);
+        assert_eq!(initial.changes().len(), 1);
+        let digest = initial.digest().to_owned();
+        assert_eq!(digest, create(&root).digest());
+        assert!(!root.join("home.py").exists());
+        let undo = initial.commit().unwrap();
+        assert_eq!(fs::read(root.join("home.py")).unwrap(), NEW);
+        assert_ne!(digest, undo.digest());
+        assert!(undo.changes()[0].after.is_none());
+        let redo = undo.commit().unwrap();
+        assert!(!root.join("home.py").exists());
+        let undo = redo.commit().unwrap();
+        fs::write(root.join("home.py"), b"manual").unwrap();
+        assert!(undo.commit().is_err());
+        assert_eq!(fs::read(root.join("home.py")).unwrap(), b"manual");
+        assert!(pending(&root).unwrap().is_empty());
+    }
+
+    #[test]
+    fn refuse_existing_new_destination_and_dependency_races() {
+        for file in ["quote.py", "home.py", "home.hug.toml"] {
+            for staged in [false, true] {
+                let (_dir, root) = project();
+                let target = root.join(file);
+                let initial = create(&root);
+                if staged {
+                    assert!(initial
+                        .commit_with(|_| {
+                            fs::write(&target, b"manual").unwrap();
+                            Ok(())
+                        })
+                        .is_err());
+                } else {
+                    fs::write(&target, b"manual").unwrap();
+                    assert!(initial.commit().is_err());
+                }
+                assert_eq!(fs::read(target).unwrap(), b"manual");
+                assert!(pending(&root).unwrap().is_empty());
+                if file != "home.py" {
+                    assert!(!root.join("home.py").exists());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn grouped_create_replace_delete_and_undo() {
+        let (_dir, root) = project();
+        fs::write(root.join("third.py"), b"pass").unwrap();
+        let tx = Transaction::prepare(
+            &root,
+            vec![
+                edit("home.py", None, Some(NEW)),
+                edit("quote.py", Some(OLD), Some(NEW)),
+                edit("third.py", Some(b"pass"), None),
+            ],
+            vec![],
+        )
+        .unwrap();
+        let undo = tx.commit().unwrap();
+        assert_eq!(fs::read(root.join("quote.py")).unwrap(), NEW);
+        assert!(!root.join("third.py").exists());
+        undo.commit().unwrap();
+        assert_eq!(fs::read(root.join("quote.py")).unwrap(), OLD);
+        assert_eq!(fs::read(root.join("third.py")).unwrap(), b"pass");
+        assert!(!root.join("home.py").exists());
+        assert!(pending(&root).unwrap().is_empty());
+    }
+
+    fn update(root: &Path) -> Transaction {
+        Transaction::prepare(
+            root,
+            vec![
+                edit("quote.py", Some(OLD), Some(NEW)),
+                edit("home.py", None, Some(NEW)),
+            ],
+            vec![],
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn fail_at_each_boundary_rolls_back_verified_files_only() {
+        for fail in 0..=2 {
+            let (_dir, root) = project();
+            let result = update(&root).commit_with(|index| {
+                if index == fail {
+                    Err("stopped".into())
+                } else {
+                    Ok(())
+                }
+            });
+            assert!(matches!(result,Err(msg) if msg=="stopped"));
+            assert_eq!(fs::read(root.join("quote.py")).unwrap(), OLD);
+            assert!(!root.join("home.py").exists());
+            assert!(pending(&root).unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn concurrent_creator_wins_and_previous_entry_is_restored() {
+        let (_dir, root) = project();
+        let result = update(&root).commit_with(|index| {
+            if index == 1 {
+                fs::write(root.join("home.py"), b"from another editor").unwrap();
+            }
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(
+            fs::read(root.join("home.py")).unwrap(),
+            b"from another editor"
+        );
+        assert_eq!(fs::read(root.join("quote.py")).unwrap(), OLD);
+        assert!(pending(&root).unwrap().is_empty());
+    }
+
+    #[test]
+    fn outside_edit_during_partial_failure_is_retained_alongside_recovery_files() {
+        let (_dir, root) = project();
+        let result = update(&root).commit_with(|index| {
+            if index == 1 {
+                fs::write(root.join("quote.py"), b"private-canary").unwrap();
+                return Err("stopped".into());
+            }
+            Ok(())
+        });
+        let names = pending(&root).unwrap();
+        assert_eq!(names.len(), 1);
+        assert!(matches!(result,Err(msg) if msg.contains(&names[0]) && !msg.contains("canary")));
+        let folder = root.join(&names[0]);
+        assert_eq!(fs::read(folder.join("0.old")).unwrap(), OLD);
+        assert_eq!(fs::read(root.join("quote.py")).unwrap(), b"private-canary");
+        assert!(!root.join("home.py").exists());
+    }
+
+    #[test]
+    fn refuse_changed_private_stage_before_publication() {
+        let (_dir, root) = project();
+        let result = create(&root).commit_with(|index| {
+            if index == 0 {
+                let folder = root.join(&pending(&root).unwrap()[0]);
+                fs::write(folder.join("0.new"), b"from outside").unwrap();
+            }
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert!(!root.join("home.py").exists());
+        let folder = root.join(&pending(&root).unwrap()[0]);
+        assert_eq!(fs::read(folder.join("0.new")).unwrap(), b"from outside");
+    }
+
+    #[test]
+    fn interrupted_process_leaves_a_local_review_but_never_replays_it() {
+        const CHILD: &str = "GUIBUILDER_TRANSACTION_INTERRUPTION_TEST";
+        if std::env::var_os(CHILD).is_some() {
+            let root = std::env::current_dir().unwrap().canonicalize().unwrap();
+            assert!(root.starts_with(std::env::temp_dir().canonicalize().unwrap()));
+            let _ = update(&root).commit_with(|index| {
+                if index == 1 {
+                    std::process::exit(61);
+                }
+                Ok(())
+            });
+            panic!("child failed to reach interruption point");
+        }
+        let (_dir, root) = project();
+        let status=std::process::Command::new(std::env::current_exe().unwrap())
+            .current_dir(&root).env(CHILD,"yes")
+            .arg("transaction::tests::interrupted_process_leaves_a_local_review_but_never_replays_it")
+            .status().unwrap();
+        assert_eq!(status.code(), Some(61));
+        let names = pending(&root).unwrap();
+        assert_eq!(names.len(), 1);
+        let folder = root.join(&names[0]);
+        let manifest = folder.join(MANIFEST);
+        let text = fs::read_to_string(&manifest).unwrap();
+        assert!(text.contains("quote.py") && !text.contains("def quote"));
+        assert_eq!(fs::read(root.join("quote.py")).unwrap(), NEW);
+        assert_eq!(fs::read(folder.join("0.old")).unwrap(), OLD);
+        assert_eq!(fs::read(folder.join("1.new")).unwrap(), NEW);
+        assert!(!root.join("home.py").exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for path in [&folder, &manifest, &folder.join("1.new")] {
+                assert_eq!(fs::metadata(path).unwrap().permissions().mode() & 0o077, 0);
+            }
+        }
+        fs::write(&manifest, b"invalid malicious ../instruction").unwrap();
+        assert_eq!(pending(&root).unwrap(), names);
+        assert_eq!(fs::read(root.join("quote.py")).unwrap(), NEW);
+        assert!(!root.join("home.py").exists());
+    }
+
+    #[test]
+    fn reject_traversal_aliases_devices_and_non_modules() {
+        let (_dir, root) = project();
+        for invalid in [
+            "../quote.py",
+            "/tmp/x.py",
+            "a/b.py",
+            "a\\b.py",
+            "con.py",
+            "COM2.py",
+            "a.py:stream",
+            "a.hug.toml",
+            ".hidden.py",
+            "./home.py",
+        ] {
+            let result = Transaction::prepare(&root, vec![edit(invalid, None, Some(NEW))], vec![]);
+            assert!(result.is_err(), "{invalid}");
+        }
+        assert!(Transaction::prepare(
+            &root,
+            vec![
+                edit("home.py", None, Some(NEW)),
+                edit("HOME.py", None, Some(NEW))
+            ],
+            vec![]
+        )
+        .is_err());
+        assert!(Transaction::prepare(
+            &root,
+            vec![edit("home.py", None, Some(NEW))],
+            vec![("HOME.hug.toml".into(), None)]
+        )
+        .is_err());
+        assert!(Transaction::prepare(
+            &root,
+            vec![edit("home.py", None, Some(NEW))],
+            vec![("../quote.py".into(), Some(OLD.to_owned()))]
+        )
+        .is_err());
+        assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reject_symlinks_hard_links_swapped_roots_and_busy_lock() {
+        use std::os::unix::fs::symlink;
+        let (_dir, root) = project();
+        let lock = File::open(&root).unwrap();
+        lock.try_lock().unwrap();
+        assert!(create(&root).commit().is_err());
+        lock.unlock().unwrap();
+        let tx = create(&root);
+        let external = root.join("quote.py");
+        symlink(&external, root.join("home.py")).unwrap();
+        assert!(tx.commit().is_err());
+        assert_eq!(fs::read(&external).unwrap(), OLD);
+        symlink(&root, root.join("alias")).unwrap();
+        assert!(pending(&root.join("alias")).is_err());
+        symlink(
+            &root,
+            root.join(".guibuilder-123456789012345678901234567890ab.recovery"),
+        )
+        .unwrap();
+        assert!(pending(&root).unwrap().is_empty());
+        fs::hard_link(&external, root.join("link.py")).unwrap();
+        assert!(
+            Transaction::prepare(&root, vec![edit("quote.py", Some(OLD), Some(NEW))], vec![])
+                .is_err()
+        );
+
+        let path = root.join("nested");
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("quote.py"), OLD).unwrap();
+        let tx = create(&path);
+        fs::rename(&path, root.join("original")).unwrap();
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("quote.py"), OLD).unwrap();
+        assert!(tx.commit().is_err());
+        assert!(!path.join("home.py").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn preserve_owner_execution_and_refuse_read_only_replacement() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_dir, root) = project();
+        let path = root.join("quote.py");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        let undo = update(&root).commit().unwrap();
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
+        assert!(undo.commit().is_err());
+        assert_eq!(fs::read(&path).unwrap(), NEW);
+    }
+}

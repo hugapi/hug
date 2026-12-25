@@ -403,6 +403,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "62d75c6c4b2ce8385bdbe2bd2355b3df6a50f75d42b18d460d05c6e094c025b3"
 
 [[package]]
+name = "hug-author"
+version = "3.0.0-alpha.2"
+dependencies = [
+ "hug-core",
+ "hug-source",
+ "ruff_python_ast",
+ "ruff_python_parser",
+ "ruff_text_size",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "hug-core"
 version = "3.0.0-alpha.2"
 dependencies = [
@@ -416,6 +429,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "axum",
  "getrandom",
+ "hug-author",
  "hug-render",
  "hug-source",
  "rustix",

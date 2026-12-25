@@ -17,6 +17,71 @@ pub enum Mode {
     Save,
 }
 
+// The same exact sibling bytes inform inspection, preview and commit.
+// Only direct Python files in this directory may participate.
+struct Sources {
+    files: std::collections::BTreeMap<String, String>,
+    dependencies: Vec<crate::transaction::Dependency>,
+    revision: String,
+}
+impl Sources {
+    fn load(path: &Path, snapshot: &Snapshot, source: &str) -> Result<Self, String> {
+        let module = local_name(path)?;
+        let root = path.parent().ok_or("Missing project directory.")?;
+        let mut files = std::collections::BTreeMap::new();
+        let mut dependencies = Vec::new();
+        let mut hash = Sha256::new().chain_update(snapshot.revision());
+        let mut remaining = 16usize * 1024 * 1024;
+        for input in hug_source::local_imports(source, module)? {
+            if input.components().count() != 1 || input == module {
+                continue;
+            }
+            let full = root.join(&input);
+            if !full
+                .try_exists()
+                .map_err(|_| "Check sibling permissions.")?
+            {
+                continue;
+            }
+            let sibling = Snapshot::read(&full)?;
+            let bytes = sibling.source_bytes()?;
+            remaining = remaining
+                .checked_sub(bytes.len())
+                .ok_or("Use fewer or smaller sibling modules.")?;
+            let name = input.to_str().ok_or("Use UTF-8 module names.")?.to_string();
+            hash.update(sibling.revision());
+            if let Ok(contents) = std::str::from_utf8(&bytes) {
+                files.insert(name, contents.to_string());
+            }
+            dependencies.push((input.with_extension("hug.toml"), sibling.companion_bytes()));
+            dependencies.push((input, Some(bytes)));
+        }
+        let revision = if dependencies.is_empty() {
+            snapshot.revision().to_string()
+        } else {
+            format!("{:x}", hash.finalize())
+        };
+        Ok(Self {
+            files,
+            dependencies,
+            revision,
+        })
+    }
+}
+fn local_name(path: &Path) -> Result<&Path, String> {
+    path.file_name()
+        .map(Path::new)
+        .ok_or_else(|| "Choose a module.".into())
+}
+
+pub fn revision(path: &Path, snapshot: &Snapshot) -> Result<String, String> {
+    let bytes = snapshot.source_bytes()?;
+    match std::str::from_utf8(&bytes) {
+        Ok(source) => Ok(Sources::load(path, snapshot, source)?.revision),
+        Err(_) => Ok(snapshot.revision().to_string()),
+    }
+}
+
 pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<Value>, String> {
     let bytes = snapshot.source_bytes()?;
     // Hug form discovery also accepts non-UTF-8 sources. Only exact UTF-8
@@ -30,18 +95,23 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
     let Some(page) = pages.into_iter().find(|p| p.name == name) else {
         return Ok(None);
     };
-    let readonly = layout::inspect(path, text, name).err();
-    Ok(Some(document(path, snapshot, &page, readonly)))
+    let inputs = Sources::load(path, snapshot, text)?;
+    let name_only = local_name(path)?;
+    let page = if inputs.files.is_empty() {
+        page
+    } else {
+        hug_source::pages_in_workspace(name_only, text, &inputs.files)?
+            .into_iter()
+            .find(|p| p.name == name)
+            .ok_or("Page changed. Reopen the module.")?
+    };
+    let readonly = layout::inspect_in(&inputs.files, name_only, text, name).err();
+    Ok(Some(document(path, &inputs.revision, &page, readonly)))
 }
 
-fn document(
-    path: &Path,
-    snapshot: &Snapshot,
-    page: &PageLayout,
-    readonly: Option<String>,
-) -> Value {
+fn document(path: &Path, revision: &str, page: &PageLayout, readonly: Option<String>) -> Value {
     json!({
-        "revision":snapshot.revision(), "name":page.name, "line":page.line,
+        "revision":revision, "name":page.name, "line":page.line,
         "settings":path.file_name().unwrap_or_default().to_string_lossy(),
         "html": preview::page(page), "page":page, "readonly":readonly,
         "overrides":{"edits":[]}
@@ -57,15 +127,17 @@ pub fn change(
     digest: Option<String>,
 ) -> Result<Value, String> {
     let snapshot = Snapshot::read(path)?;
-    if snapshot.revision() != revision {
+    let original =
+        String::from_utf8(snapshot.source_bytes()?).map_err(|_| "Page edits require UTF-8.")?;
+    let sources = Sources::load(path, &snapshot, &original)?;
+    if sources.revision != revision {
         return Err(
             "The page or companion changed. Reopen it and review your layout edits.".into(),
         );
     }
-    let original =
-        String::from_utf8(snapshot.source_bytes()?).map_err(|_| "Page edits require UTF-8.")?;
-    let candidate = layout::apply(path, &original, name, edits)?;
-    let layout = layout::inspect(path, &candidate, name)?;
+    let module = local_name(path)?;
+    let candidate = layout::apply_in(&sources.files, module, &original, name, edits)?;
+    let layout = layout::inspect_in(&sources.files, module, &candidate, name)?;
     let html = preview::page(&layout);
     if matches!(mode, Mode::Preview) {
         return Ok(json!({"page":layout,"html":html}));
@@ -90,13 +162,32 @@ pub fn change(
     if digest.as_deref() != Some(&expected) {
         return Err("Review this exact Python change before saving.".into());
     }
-    let (scope, replacement) = changed_range(&original, &candidate);
-    snapshot.save_layout(revision, scope, replacement)?;
+    if sources.dependencies.is_empty() {
+        let (scope, replacement) = changed_range(&original, &candidate);
+        snapshot.save_layout(revision, scope, replacement)?;
+    } else {
+        let mut dependencies = sources.dependencies;
+        dependencies.push((
+            module.with_extension("hug.toml"),
+            snapshot.companion_bytes(),
+        ));
+        let edit = crate::transaction::Change {
+            path: module.into(),
+            before: Some(original.into_bytes()),
+            after: Some(candidate.as_bytes().to_vec()),
+        };
+        let tx = crate::transaction::Transaction::prepare(
+            path.parent().ok_or("Missing project directory.")?,
+            vec![edit],
+            dependencies,
+        )?;
+        tx.commit()?;
+    }
     let saved = Snapshot::read(path)?;
     if saved.source_bytes()? != candidate.as_bytes() {
         return Err("The page changed again after saving. Check the file in your editor.".into());
     }
-    Ok(document(path, &saved, &layout, None))
+    describe(path, name, &saved)?.ok_or_else(|| "Saved page changed. Reopen the file.".into())
 }
 
 // A reviewed batch may change a local form declaration and its use site.

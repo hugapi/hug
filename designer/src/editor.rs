@@ -7,7 +7,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use similar::TextDiff;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+mod creation;
 
 const INVALID: &str = "Saved settings do not match this form. Check the sibling .hug.toml file for stale field names, unsupported properties and syntax errors.";
 const STALE: &str = "The source or settings changed. Compare with disk before saving.";
@@ -18,6 +19,31 @@ const MISSING: &str =
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Action {
     Project,
+    Create {
+        intent: hug_author::Intent,
+        mode: pages::Mode,
+        digest: Option<String>,
+        #[serde(default)]
+        acknowledged: bool,
+    },
+    History {
+        target: usize,
+        digest: Option<String>,
+    },
+    RunReview {
+        target: usize,
+        revision: String,
+    },
+    Run {
+        target: usize,
+        revision: String,
+        approval: String,
+        trust: bool,
+    },
+    RunStatus,
+    Stop {
+        id: String,
+    },
     Layout {
         target: usize,
         revision: String,
@@ -58,13 +84,15 @@ pub enum Action {
 
 pub struct Project {
     root: PathBuf,
-    targets: Vec<Target>,
+    targets: Mutex<Vec<Arc<Target>>>,
+    history: Mutex<Option<creation::History>>,
 }
 
 struct Target {
     source: PathBuf,
     name: String,
     line: usize,
+    fields: Vec<String>,
     surfaces: Vec<&'static str>,
     baseline: Mutex<Option<repair::Baseline>>,
 }
@@ -75,6 +103,7 @@ impl From<Symbol> for Target {
             source: s.path,
             name: s.name,
             line: s.line,
+            fields: s.fields.into_iter().map(|f| f.name).collect(),
             surfaces: s.authored_surfaces,
             baseline: Mutex::default(),
         }
@@ -89,9 +118,13 @@ impl Project {
         let targets = hug_source::discover(&root)?
             .into_iter()
             .filter(|s| s.public && s.path.starts_with(&root))
-            .map(Target::from)
+            .map(|s| Arc::new(Target::from(s)))
             .collect();
-        Ok(Self { root, targets })
+        Ok(Self {
+            root,
+            targets: Mutex::new(targets),
+            history: Mutex::default(),
+        })
     }
 
     pub fn file(path: &Path) -> Result<Self, String> {
@@ -106,9 +139,13 @@ impl Project {
         let targets = hug_source::discover_file(&root, path)?
             .into_iter()
             .filter(|s| s.public && s.path == path)
-            .map(Target::from)
+            .map(|s| Arc::new(Target::from(s)))
             .collect();
-        Ok(Self { root, targets })
+        Ok(Self {
+            root,
+            targets: Mutex::new(targets),
+            history: Mutex::default(),
+        })
     }
 
     pub fn one(path: &Path, name: &str) -> Result<Self, String> {
@@ -120,26 +157,95 @@ impl Project {
         let symbol = find(path, name)?;
         Ok(Self {
             root,
-            targets: vec![symbol.into()],
+            targets: Mutex::new(vec![Arc::new(symbol.into())]),
+            history: Mutex::default(),
         })
     }
 
-    fn target(&self, id: usize) -> Result<&Target, String> {
-        self.targets.get(id).ok_or_else(|| MISSING.into())
+    fn target(&self, id: usize) -> Result<Arc<Target>, String> {
+        self.targets
+            .lock()
+            .map_err(|_| STALE)?
+            .get(id)
+            .cloned()
+            .ok_or_else(|| MISSING.into())
     }
 
-    pub fn handle(&self, action: Action) -> Result<Value, String> {
+    pub fn handle(
+        &self,
+        action: Action,
+        runner: &Mutex<crate::run::Runner>,
+    ) -> Result<Value, String> {
+        // Serialize a run start with grouped commits. No child should
+        // observe half of a staged change through this editor.
+        let control = || {
+            runner.try_lock().map_err(|_| {
+                "Another application operation is in progress. Try again shortly.".to_owned()
+            })
+        };
+        let grouped = || {
+            let mut guard = control()?;
+            if guard.status()?["running"] == true {
+                return Err(
+                    "Stop the running application before changing its Python files.".to_owned(),
+                );
+            }
+            Ok(guard)
+        };
         let (id, revision, overrides, digest) = match action {
+            Action::RunReview { target, revision } => {
+                let t = self.target(target)?;
+                return control()?.review(target, &t.source, &t.name, &revision);
+            }
+            Action::Run {
+                target,
+                revision,
+                approval,
+                trust,
+            } => {
+                let mut runner = control()?;
+                if !crate::transaction::pending(&self.root)?.is_empty() {
+                    return Err(
+                        "Resolve interrupted saves before running this project.".to_string()
+                    );
+                }
+                return runner.start(target, &revision, &approval, trust);
+            }
+            Action::RunStatus => return control()?.status(),
+            Action::Stop { id } => return control()?.stop(&id),
+            Action::Create {
+                intent,
+                mode,
+                digest,
+                acknowledged,
+            } => {
+                let _guard = if matches!(mode, pages::Mode::Save) {
+                    Some(grouped()?)
+                } else {
+                    None
+                };
+                return self.create(intent, mode, digest, acknowledged);
+            }
+            Action::History { target, digest } => {
+                let _guard = if digest.is_some() {
+                    Some(grouped()?)
+                } else {
+                    None
+                };
+                return self.history(target, digest);
+            }
             Action::Project => {
                 let targets = self
-                    .targets
+                    .targets.lock().map_err(|_|STALE)?
                     .iter()
                     .map(|t| {
                         let file = t.source.strip_prefix(&self.root).unwrap_or(&t.source);
-                        json!({"name": t.name, "file": file.to_string_lossy(), "line": t.line, "surfaces":t.surfaces})
+                        json!({"name": t.name, "file": file.to_string_lossy(), "line": t.line, "surfaces":t.surfaces,"fields":t.fields})
                     })
                     .collect::<Vec<_>>();
-                return Ok(json!({"version":1, "targets":targets}));
+                return Ok(
+                    json!({"version":1, "targets":targets,"recovery":crate::transaction::pending(&self.root)?}),
+                );
             }
             Action::Layout {
                 target,
@@ -149,6 +255,11 @@ impl Project {
                 digest,
             } => {
                 let t = self.target(target)?;
+                let _guard = if matches!(mode, pages::Mode::Save) {
+                    Some(grouped()?)
+                } else {
+                    None
+                };
                 return pages::change(&t.source, &t.name, &revision, &edits, mode, digest);
             }
             Action::Repair {
@@ -164,6 +275,9 @@ impl Project {
                 let t = self.target(target)?;
                 let baseline = t.baseline.lock().map_err(|_| STALE)?;
                 let snapshot = Snapshot::read(&t.source)?;
+                if t.surfaces.contains(&"page") {
+                    return Ok(json!({"revision":pages::revision(&t.source,&snapshot)?}));
+                }
                 let revision = baseline
                     .as_ref()
                     .and_then(|b| b.issued_revision(&snapshot))

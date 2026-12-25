@@ -5,7 +5,9 @@ mod editor;
 mod layout;
 mod pages;
 mod repair;
+mod run;
 mod storage;
+mod transaction;
 
 use axum::{
     body::Body,
@@ -31,6 +33,7 @@ struct Session {
     host: String,
     token: String,
     project: Project,
+    runner: std::sync::Mutex<run::Runner>,
     slots: Arc<Semaphore>,
 }
 
@@ -75,7 +78,7 @@ async fn api(State(session): State<Arc<Session>>, body: axum::body::Bytes) -> Re
     };
     match tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        session.project.handle(action)
+        session.project.handle(action, &session.runner)
     })
     .await
     {
@@ -141,7 +144,7 @@ async fn run() -> Result<(), String> {
     if !open {
         args.pop();
     }
-    // The launcher identifies its installation. No CLI is executed by the editor.
+    // Only a separate reviewed Run action can start the installed sibling CLI.
     let project = match args.as_slice() {
         [a, directory, h, hug]
             if a == "--project" && h == "--hug" && Path::new(hug).is_absolute() =>
@@ -161,6 +164,7 @@ async fn run() -> Result<(), String> {
         }
         _ => return Err("Use hug design [FUNCTION | .] [--no-open].".into()),
     };
+    let hug = Path::new(args.last().ok_or("Missing Hug CLI.")?);
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .await
         .map_err(|e| e.to_string())?;
@@ -176,6 +180,7 @@ async fn run() -> Result<(), String> {
         host,
         token,
         project,
+        runner: std::sync::Mutex::new(run::Runner::new(hug)),
         slots: Arc::new(Semaphore::new(4)),
     }));
     println!("{url}");
@@ -184,11 +189,22 @@ async fn run() -> Result<(), String> {
         std::thread::spawn(move || open_editor(url));
     }
     axum::serve(listener, service)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
+        .with_graceful_shutdown(shutdown())
         .await
         .map_err(|e| e.to_string())
+}
+
+async fn shutdown() {
+    #[cfg(unix)]
+    if let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+    {
+        tokio::select! {
+            _=term.recv()=>{},
+            _=tokio::signal::ctrl_c()=>{},
+        }
+        return;
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 #[tokio::main(flavor = "current_thread")]

@@ -1,0 +1,440 @@
+//! Explicitly trusted local runs. Neither a draft nor an opened project
+//! authorizes an import. The browser never supplies a path or an argument.
+use crate::{pages, storage::Snapshot};
+use serde_json::{json, Value};
+use std::{
+    env,
+    io::{self, BufRead, BufReader, Read},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
+
+const INSTALL: &str = "Run requires Hug, Python and GuiBuilder in one trusted environment. Install both wheels together and reopen the editor.";
+const STALE: &str = "Reopen the saved target and review the local run again.";
+const START: &str = "Hug did not report a local address. Check the trusted project, its imports and dependencies in a terminal.";
+const STOP: &str = "Could not confirm shutdown. Check the local application before trying again.";
+const TTL: Duration = Duration::from_secs(60);
+const START_LIMIT: Duration = Duration::from_secs(8);
+
+fn nonce() -> Result<String, String> {
+    let mut bytes = [0; 32];
+    getrandom::fill(&mut bytes).map_err(|_| "Could not create a private run identifier.")?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+// Always derive the endpoint from a literal loopback address. In particular,
+// a module's output is never an arbitrary link, log or error in the editor.
+fn address(line: &str) -> Option<String> {
+    let line = line.strip_suffix('\n')?;
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let port = line.strip_prefix("http://127.0.0.1:")?.strip_suffix('/')?;
+    let number = port.parse::<u16>().ok()?;
+    (number >= 1024 && port == number.to_string()).then(|| line.to_owned())
+}
+
+fn safe_route(route: &str) -> bool {
+    route.starts_with('/')
+        && !route.contains("//")
+        && !route.split('/').any(|part| matches!(part, "." | ".."))
+        && route
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"/._-~".contains(&c))
+}
+
+fn version(path: &Path, snapshot: &Snapshot, page: bool) -> Result<String, String> {
+    if page {
+        pages::revision(path, snapshot).map_err(|_| STALE.into())
+    } else {
+        Ok(snapshot.revision().to_owned())
+    }
+}
+
+struct Review {
+    target: usize,
+    source: PathBuf,
+    name: String,
+    revision: String,
+    kind: &'static str,
+    page: bool,
+    route: Option<String>,
+    approval: String,
+    issued: Instant,
+}
+
+impl Review {
+    fn describe(&self) -> Value {
+        let file = env::current_dir()
+            .ok()
+            .and_then(|cwd| self.source.strip_prefix(cwd).ok())
+            .unwrap_or_else(|| Path::new(self.source.file_name().unwrap_or_default()));
+        json!({
+            "target":self.target, "file": file.to_string_lossy(), "name": self.name,
+            "kind":self.kind, "route":self.route,
+        })
+    }
+
+    fn command(&self, hug: &Path) -> Result<Command, String> {
+        let (hug, python) = installation(hug)?;
+        let mut cmd = Command::new(hug);
+        let file = self
+            .source
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or(STALE)?;
+        cmd.current_dir(self.source.parent().ok_or(STALE)?)
+            .env_clear()
+            .env("HUG_PYTHON", python)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        if self.kind == "dev" {
+            cmd.args(["dev", &format!("./{file}")]);
+        } else {
+            cmd.args(["ui", "--no-open", &format!("./{file}:{}", self.name)]);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.env("SystemRoot", system_root()?).creation_flags(0x200); // CREATE_NEW_PROCESS_GROUP
+        }
+        Ok(cmd)
+    }
+}
+
+// Never look up Hug or Python on PATH or trust an interpreter override from
+// the project. A venv's python may itself be a symlink. Preserve that path.
+fn installation(hug: &Path) -> Result<(PathBuf, PathBuf), String> {
+    let editor = env::current_exe().map_err(|_| INSTALL)?;
+    let sibling = |name: &str| editor.with_file_name(format!("{name}{}", env::consts::EXE_SUFFIX));
+    let expected = sibling("hug").canonicalize().map_err(|_| INSTALL)?;
+    if !hug.is_absolute()
+        || !hug.is_file()
+        || hug.is_symlink()
+        || hug.canonicalize().map_err(|_| INSTALL)? != expected
+    {
+        return Err(INSTALL.into());
+    }
+    let python = sibling("python");
+    if !python.is_file() {
+        return Err(INSTALL.into());
+    }
+    Ok((expected, python))
+}
+
+#[cfg(windows)]
+fn system_root() -> Result<PathBuf, String> {
+    env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute() && p.join("System32/taskkill.exe").is_file())
+        .ok_or_else(|| INSTALL.to_owned())
+}
+
+struct Running {
+    id: String,
+    child: Child,
+    details: Value,
+}
+
+impl Running {
+    fn launch(review: Review, hug: &Path) -> Result<Self, String> {
+        let mut cmd = review.command(hug)?;
+        let id = nonce()?;
+        if version(
+            &review.source,
+            &Snapshot::read(&review.source)?,
+            review.page,
+        )? != review.revision
+        {
+            return Err(STALE.into());
+        }
+        let mut run = Self {
+            id,
+            child: cmd.spawn().map_err(|_| START)?,
+            details: review.describe(),
+        };
+        let output = run.child.stdout.take().ok_or(START)?;
+        let (tx, rx) = mpsc::sync_channel(1);
+        thread::Builder::new()
+            .spawn(move || {
+                let mut reader = BufReader::new(output);
+                let mut line = String::new();
+                let reported = reader
+                    .by_ref()
+                    .take(64)
+                    .read_line(&mut line)
+                    .ok()
+                    .and_then(|_| address(&line));
+                let _ = tx.send(reported);
+                // Keep consuming stdout across reloads without retaining app logs.
+                let _ = io::copy(&mut reader, &mut io::sink());
+            })
+            .map_err(|_| START)?;
+        let mut url = rx.recv_timeout(START_LIMIT).ok().flatten().ok_or(START)?;
+        if !run.live()? {
+            return Err(START.into());
+        }
+        if let Some(route) = review.route {
+            url.push_str(&route[1..]);
+        }
+        run.details["running"] = json!(true);
+        run.details["id"] = json!(run.id);
+        run.details["url"] = json!(url);
+        Ok(run)
+    }
+
+    fn live(&mut self) -> Result<bool, String> {
+        self.child
+            .try_wait()
+            .map(|status| status.is_none())
+            .map_err(|_| STOP.into())
+    }
+
+    fn stop(&mut self) -> Result<(), String> {
+        if !self.live()? {
+            return Ok(());
+        }
+        #[cfg(unix)]
+        {
+            use rustix::process::{kill_process_group, Pid, Signal};
+            let group = Pid::from_child(&self.child);
+            // Let Hug drain in-flight work. Its development supervisor
+            // also closes the private channel to its own Python worker.
+            let _ = kill_process_group(group, Signal::INT);
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while self.live()? {
+                if Instant::now() >= deadline {
+                    kill_process_group(group, Signal::KILL).map_err(|_| STOP)?;
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
+        #[cfg(windows)]
+        {
+            // Include the venv redirector and the Python child.
+            let status = Command::new(system_root()?.join("System32/taskkill.exe"))
+                .args(["/T", "/F", "/PID", &self.child.id().to_string()])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map_err(|_| STOP)?;
+            if !status.success() && self.live()? {
+                return Err(STOP.into());
+            }
+        }
+        self.child.wait().map_err(|_| STOP)?;
+        Ok(())
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
+// The session mutex also serializes grouped saves with any launch.
+pub struct Runner {
+    hug: PathBuf,
+    review: Option<Review>,
+    running: Option<Running>,
+}
+
+impl Runner {
+    pub fn new(hug: &Path) -> Self {
+        Self {
+            hug: hug.to_owned(),
+            review: None,
+            running: None,
+        }
+    }
+
+    fn reap(&mut self) -> Result<(), String> {
+        if let Some(run) = &mut self.running {
+            if !run.live()? {
+                self.running = None;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn review(
+        &mut self,
+        target: usize,
+        source: &Path,
+        name: &str,
+        revision: &str,
+    ) -> Result<Value, String> {
+        self.reap()?;
+        if self.running.is_some() {
+            return Err("Stop the current application before starting another.".into());
+        }
+        self.review = None;
+        installation(&self.hug)?;
+        let snapshot = Snapshot::read(source)?;
+        let file = source.file_name().and_then(|s| s.to_str()).ok_or(STALE)?;
+        if file.contains([':', '\\']) || file.chars().any(char::is_control) {
+            return Err("Choose a conventional Python file name before running it.".into());
+        }
+        let symbol =
+            hug_source::resolve(source.parent().ok_or(STALE)?, &format!("./{file}:{name}"))
+                .map_err(|_| STALE)?;
+        if symbol.path != source || !symbol.public {
+            return Err(STALE.into());
+        }
+        let surfaces = &symbol.authored_surfaces;
+        let page = surfaces.contains(&"page");
+        if version(source, &snapshot, page)? != revision {
+            return Err(STALE.into());
+        }
+        let kind = if page || surfaces.contains(&"ui") {
+            "dev"
+        } else if surfaces.is_empty() {
+            hug_render::preview::candidate(&symbol, snapshot.toml()).map_err(|_| STALE)?;
+            "ui"
+        } else {
+            return Err("This function has authored bindings without a visual interface. Use its registered interface.".into());
+        };
+        let route = if page {
+            hug_source::pages(source)
+                .map_err(|_| STALE)?
+                .into_iter()
+                .find(|page| page.name == name)
+                .and_then(|page| page.route)
+                .filter(|path| safe_route(path))
+        } else {
+            None
+        };
+        if version(source, &Snapshot::read(source)?, page)? != revision {
+            return Err(STALE.into());
+        }
+        let review = Review {
+            target,
+            source: source.into(),
+            name: name.into(),
+            revision: revision.into(),
+            kind,
+            page,
+            route,
+            approval: nonce()?,
+            issued: Instant::now(),
+        };
+        let mut response = review.describe();
+        response["approval"] = json!(review.approval);
+        self.review = Some(review);
+        Ok(response)
+    }
+
+    pub fn start(
+        &mut self,
+        target: usize,
+        revision: &str,
+        approval: &str,
+        trust: bool,
+    ) -> Result<Value, String> {
+        self.reap()?;
+        let review = self.review.take().ok_or(STALE)?;
+        if !trust
+            || review.target != target
+            || review.revision != revision
+            || review.approval != approval
+            || review.issued.elapsed() >= TTL
+            || self.running.is_some()
+        {
+            return Err(STALE.into());
+        }
+        let run = Running::launch(review, &self.hug)?;
+        let result = run.details.clone();
+        self.running = Some(run);
+        Ok(result)
+    }
+
+    pub fn status(&mut self) -> Result<Value, String> {
+        self.reap()?;
+        Ok(self
+            .running
+            .as_ref()
+            .map(|run| run.details.clone())
+            .unwrap_or(json!({"running":false})))
+    }
+
+    pub fn stop(&mut self, id: &str) -> Result<Value, String> {
+        self.reap()?;
+        let run = self
+            .running
+            .as_mut()
+            .filter(|run| run.id == id)
+            .ok_or("The selected run is no longer active. Check its status.")?;
+        run.stop()?;
+        self.running = None;
+        Ok(json!({"running":false}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accept_only_explicit_loopback_addresses() {
+        for bad in [
+            "https://127.0.0.1:1234/\n",
+            "http://127.0.0.1:1234@elsewhere/\n",
+            "http://127.0.0.1:1234/?secret\n",
+            "http://127.0.0.1:1234/other\n",
+            "http://127.0.0.1:1234/",
+            "http://127.0.0.1:443/\n",
+            "http://127.0.0.1:07777/\n",
+            "http://127.0.0.1:65536/\n",
+            "http://0.0.0.0:3315/\n",
+        ] {
+            assert!(address(bad).is_none());
+        }
+        assert_eq!(
+            address("http://127.0.0.1:52431/\r\n").unwrap(),
+            "http://127.0.0.1:52431/"
+        );
+        for bad in [
+            "//other",
+            "/../route",
+            "/%3F",
+            r"/\host",
+            "/quote?token",
+            "/a#b",
+            "",
+        ] {
+            assert!(!safe_route(bad));
+        }
+        assert!(safe_route("/"));
+        assert!(safe_route("/quotes/box-size"));
+    }
+
+    #[test]
+    fn old_review_cannot_reach_a_command() {
+        let mut runner = Runner::new(Path::new("unavailable"));
+        runner.review = Some(Review {
+            target: 0,
+            source: "never.py".into(),
+            name: "quote".to_owned(),
+            revision: "revision".to_owned(),
+            kind: "ui",
+            page: false,
+            route: None,
+            approval: "approval".to_owned(),
+            issued: Instant::now() - TTL,
+        });
+        assert_eq!(
+            runner.start(0, "revision", "approval", true).unwrap_err(),
+            STALE
+        );
+        assert!(runner.review.is_none());
+    }
+}
