@@ -243,6 +243,18 @@ def report(
         self.assertIn("hug ui --web FILE.py", error)
         self.assertNotIn(other.name, error)
 
+    def test_single_authored_page_explains_the_application_before_import(self):
+        self.file.write_text(
+            'from pathlib import Path\nPath("imported").touch()\n'
+            'import hug\n@hug.page("/")\ndef home(): return hug.heading("Welcome")\n',
+            encoding="utf-8",
+        )
+        error = self.cli("ui", "file.py", "--no-open", status=2).stderr
+        self.assertIn("only public function declares a page", error)
+        self.assertIn("hug ui --web file.py", error)
+        self.assertNotIn("Choose a function", error)
+        self.assertNotIn("missing-python", error)
+
     def test_raw_defaults_and_private_fields_are_never_rendered(self):
         self.file.write_text(
             'def report(value=get("sentinel"), token=987654, _hidden=4): pass',
