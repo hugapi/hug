@@ -12,8 +12,10 @@ native unless the caller requests the browser. The studio handoff now
 always names the renderer. The Linux development wheel passed 115 of 118
 desktop cases with three skips in the desktop suite, including a native
 board alongside its browser version. [Public page startup](research/native-opening.md)
-also covers cancellation while Python is busy. The matching studio wheel,
-platform checks and owner walkthrough remain separate release gates.
+also covers cancellation while Python is busy. The [frozen pair](research/studio-pair26.md)
+passed both preview checks. See [upgrade and rollback](research/protocol26.md)
+for the development wheel. Platform checks and the owner walkthrough
+remain separate release gates.
 
 | HOPE | Gate and owner | Required evidence and documentation still owed |
 | --- | --- | --- |

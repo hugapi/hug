@@ -76,9 +76,11 @@ def home(*, _actor):
     open('called','w').close()
 """)
         self.assertIn("public", self.refuse("--native", "app.py"))
-        self.assertIn("public", self.refuse("app.py"))
-        self.source.write_text("__all__ = []\n" + self.source.read_text())
-        self.assertIn("public", self.refuse("app.py"))
+        source = self.source.read_text() + "\ndef quote(x: int): return x\n"
+        for exports in ("", "__all__ = []", "__all__ = ['quote']"):
+            with self.subTest(exports=exports):
+                self.source.write_text(source + exports)
+                self.assertIn("--sign-in", self.refuse("app.py"))
         self.source.write_text("""import hug
 
 def update(name: str, *, _actor):
@@ -89,3 +91,10 @@ def home():
     return hug.form(update)
 """)
         self.assertIn("Access required", self.refuse("app.py"))
+
+    @unittest.skipUnless(QT, "requires hug[native]")
+    def test_fixed_nonroot_page_explains_selection(self):
+        self.source.write_text(
+            'import hug\n@hug.page("/review")\ndef review(): open("called", "w").close()\n'
+        )
+        self.assertIn("hug ui --page /PATH FILE.py", self.refuse("app.py"))

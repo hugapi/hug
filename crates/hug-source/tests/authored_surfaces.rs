@@ -64,6 +64,38 @@ hug.cli()(submit)
 }
 
 #[test]
+fn repeated_plain_imports_preserve_page_evidence_without_granting_edit_access() {
+    let source =
+        "import hug\n@hug.page('/returns')\ndef submit(): return hug.text('Returns')\nimport hug\n";
+    assert_eq!(inspect(source).authored_surfaces, ["page"]);
+    let pages = hug_source::pages_from_text(std::path::Path::new("app.py"), source).unwrap();
+    assert_eq!(pages[0].route.as_deref(), Some("/returns"));
+    assert!(pages[0].route_span.is_none());
+    let calls = "import os, hug\ndef submit(): pass\nimport hug\nhug.cli()(submit)";
+    assert_eq!(inspect(calls).authored_surfaces, ["cli"]);
+}
+
+#[test]
+fn repeated_imports_do_not_excuse_uncertain_bindings_or_a_late_first_import() {
+    for statement in [
+        "import other as hug",
+        "import hug.tools",
+        "from plugin import *",
+        "if flag: import hug",
+        "hug.page = other",
+        "del hug",
+        "exec(code)",
+    ] {
+        let source = format!(
+            "import hug\n@hug.page('/returns')\ndef submit(): pass\n{statement}\nimport hug"
+        );
+        assert!(inspect(&source).authored_surfaces.is_empty(), "{source}");
+    }
+    let late = "@hug.page('/returns')\ndef submit(): pass\nimport hug\nimport hug";
+    assert!(inspect(late).authored_surfaces.is_empty());
+}
+
+#[test]
 fn ambiguous_or_indirect_calls_do_not_prove_an_authored_surface() {
     for source in [
         "import other as hug\n@hug.cli()\ndef submit(): pass",

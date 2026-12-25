@@ -1,0 +1,149 @@
+{
+  "environment": {
+    "system": "Linux-7.3.8-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "python": "3.12.16 (main, Oct 29 2026, 00:00:00) [GCC 16.2.1 20260819 (Red Hat 16.2.1-2)]",
+    "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+    "logical_cpus": 32,
+    "affinity": [
+      4,
+      20
+    ],
+    "cpu_max": "max 100000",
+    "memory_max": "max",
+    "packages": {
+      "pip": "26.1.2",
+      "typing_extensions": "4.16.0",
+      "python-multipart": "0.0.31",
+      "psutil": "7.2.2",
+      "propcache": "0.5.4",
+      "pillow": "13.0.0",
+      "packaging": "26.4",
+      "multidict": "7.3.0",
+      "MarkupSafe": "3.0.4",
+      "idna": "3.22",
+      "httptools": "0.9.0",
+      "h11": "0.16.0",
+      "greenlet": "3.5.6",
+      "frozenlist": "1.8.0",
+      "click": "8.5.1",
+      "attrs": "26.1.0",
+      "annotated-types": "0.8.0",
+      "annotated-doc": "0.0.7",
+      "aiohappyeyeballs": "2.7.1",
+      "yarl": "1.25.1",
+      "uvicorn": "0.58.0",
+      "typing-inspection": "0.4.5",
+      "pydantic_core": "2.50.5",
+      "playwright": "1.66.1",
+      "opentelemetry-api": "1.46.2",
+      "Jinja2": "3.1.6",
+      "granian": "2.8.10",
+      "anyio": "4.16.0",
+      "aiosignal": "1.4.0",
+      "starlette": "1.11.2",
+      "pydantic": "2.14.4",
+      "aiohttp": "3.14.5",
+      "fastapi": "0.168.4",
+      "hug": "3.0.0a2"
+    },
+    "hug_sha256": "84f3fde0c1c2c739a4dece67591827a9523bc0b245491a40e611776fb543ec0c",
+    "wheel_sha256": "04df2dd4abf6f52b911f4b22c7c1095388c0092145f3e4e4e122e03d069b1f33",
+    "fixture_sha256": "4e5e17002c7a4005403dff6b84b902fb7196bac528d82a38ac4b0447f3df1800",
+    "drivers": {
+      "capacity.py": "bd3ef4619580d335efc31df6f167f9e1d0ef1985bce00703e4853748f0fc6aed",
+      "warm_release.py": "3a364a05b1180dcb0eecaf5b84ef3702b391402dde7418d328e6a39fa19d9574",
+      "form.py": "41dd1eedddc7df434ad05421aba97b1c9a17741d86666b83892493d9299306b9",
+      "http.py": "284bde122b53b78b726c18dcb3bed47532170b778467471b1411b675bd6521cc",
+      "compare.py": "f8c8151c2c1868c2a2729994d67f06a2828a947a01913b74a83f338343ae63da"
+    }
+  },
+  "options": {
+    "rates": [
+      13000
+    ],
+    "worker_cpus": [
+      5,
+      21
+    ],
+    "connections": 16,
+    "warmup": 10,
+    "seconds": 60
+  },
+  "runs": [
+    {
+      "load_average": [
+        5.59033203125,
+        5.482421875,
+        5.4560546875
+      ],
+      "warm": {
+        "outcomes": {
+          "ok": 130000
+        },
+        "duration_ns": 10000069500,
+        "successes_per_second": 12999.909650627927,
+        "cpu_ms_per_success": 0.017846153846153845,
+        "rss_before_after": [
+          17743872,
+          18825216
+        ],
+        "dispatch_delay": {
+          "p50_ms": 0.027454,
+          "p95_ms": 0.058995,
+          "p99_ms": 0.113788
+        },
+        "request": {
+          "p50_ms": 0.255455,
+          "p95_ms": 0.45947,
+          "p99_ms": 0.868412
+        },
+        "total": {
+          "p50_ms": 0.274663,
+          "p95_ms": 0.493898,
+          "p99_ms": 1.049007
+        },
+        "late": {
+          "scheduled": 551,
+          "dispatch": 347,
+          "elapsed": 58
+        }
+      },
+      "fixed": {
+        "outcomes": {
+          "ok": 780000
+        },
+        "duration_ns": 60000017775,
+        "successes_per_second": 12999.996148751141,
+        "cpu_ms_per_success": 0.017730769230769234,
+        "rss_before_after": [
+          18825216,
+          18931712
+        ],
+        "dispatch_delay": {
+          "p50_ms": 0.027096,
+          "p95_ms": 0.064549,
+          "p99_ms": 4.834824
+        },
+        "request": {
+          "p50_ms": 0.265974,
+          "p95_ms": 0.513689,
+          "p99_ms": 1.135257
+        },
+        "total": {
+          "p50_ms": 0.300083,
+          "p95_ms": 0.560502,
+          "p99_ms": 6.030601
+        },
+        "late": {
+          "scheduled": 13177,
+          "dispatch": 10912,
+          "elapsed": 132
+        }
+      },
+      "recovery": "ok",
+      "peak_rss_kib": 18488,
+      "samples_sha256": "99391ba9a9efc5875fba4f1f660539a82e8f943234b4d4082f3cf7cb41d5eb6a",
+      "rate": 13000
+    }
+  ]
+}

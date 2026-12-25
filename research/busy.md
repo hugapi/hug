@@ -22,7 +22,7 @@ def reserve(title: str, copies: int = 1):
     return "Reserved"
 ```
 
-Create an empty file named `paused` next to `app.py`. Run `hug ui reserve`,
+Create an empty file named `paused` next to `app.py`. Run `hug ui --web reserve`,
 enter a title and press Enter. Expect **Temporarily unavailable**. Remove
 `paused` and check that no `orders` file appeared. Press Tab to return to
 the draft. Submit again once and check that `orders` contains one entry.

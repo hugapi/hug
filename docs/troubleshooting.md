@@ -20,6 +20,27 @@ small public function that calls it.
 - **Choose a function** in a noninteractive UI launch means Hug needs
   a specific target. Supply `hug ui --no-open file.py:calculate_shipping`.
 
+## I wanted a form but got the application
+
+Use `hug ui file.py:calculate_shipping` for the function alone. For the
+same form in a browser use `hug ui --web file.py:calculate_shipping`.
+A bare filename can open the whole registered application even when
+`__all__` lists just one helper. That list controls function discovery.
+The page decorator registers a route independently.
+
+If your app starts on a fixed route such as `/review`, run
+`hug ui --page /review app.py`. Add `--sign-in` when the page requires
+an actor. For indirect registrations the launcher cannot recognize from
+source, request the application explicitly with `hug ui --native app.py`.
+
+## I have no desktop display
+
+Use `hug ui --web --no-open file.py:calculate_shipping` for a form or
+`hug ui --web --no-open app.py` for a page application with a root route.
+Open the printed URL on the same machine. To edit the project without
+Qt, use `hug design --web --no-open .` with the matching [hug studio](designer.md)
+wheel. Keep the editor URL private.
+
 ## Inspection works but execution fails
 
 Source inspection works without Python. Execution requires the matching

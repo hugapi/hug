@@ -216,6 +216,7 @@ class WebApplication(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result)
         self.assertIn('@hug.page("/")', result.stderr)
         self.assertIn(str(self.file), result.stderr)
+        self.assertIn("hug ui --web --no-open FILE.py:FUNCTION", result.stderr)
         self.assertNotIn("http://", result.stdout)
         self.assertNotIn("Choose a function", result.stderr)
         # Following the suggested file:function selection opens just that form.

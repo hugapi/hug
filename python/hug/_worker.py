@@ -449,7 +449,9 @@ def _application(filename, name, action, args, profile, proxy, source=None):
             ]
             if len(roots) != 1 or roots[0].template:
                 raise ValueError(
-                    f"Native mode requires one fixed component page at {start!r}."
+                    f"Native mode requires one fixed component page at {start!r}. "
+                    "Choose a registered fixed route with hug ui --page /PATH FILE.py "
+                    "or a single function with hug ui FILE.py:FUNCTION."
                 )
             root = roots[0]
             signature = shape(root.function)
@@ -506,9 +508,10 @@ def _application(filename, name, action, args, profile, proxy, source=None):
                 if entry.kind == "page"
             ]
             if not any(entry.name == "/" for _, entry in selected):
+                flags = "--web --no-open" if "--no-open" in args else "--web"
                 raise ValueError(
                     'Add a root @hug.page("/") or choose a single function with '
-                    f'hug ui "{filename}:FUNCTION".'
+                    f"hug ui {flags} FILE.py:FUNCTION."
                 )
         else:
             selected = _select(target, action, name)

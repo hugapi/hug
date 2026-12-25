@@ -88,6 +88,10 @@ impl<'a> Names<'a> {
     }
 
     pub(super) fn unique(&self, name: &str) -> bool {
-        !self.bindings.contains_key("*") && self.bindings.get(name) == Some(&1)
+        self.bound_exactly(name, 1)
+    }
+
+    pub(super) fn bound_exactly(&self, name: &str, count: usize) -> bool {
+        !self.bindings.contains_key("*") && self.bindings.get(name) == Some(&count)
     }
 }
