@@ -47,6 +47,27 @@ impl Capacity {
 }
 
 impl super::Site {
+    // A page or identity check has no action deadline. Only the permit
+    // follows Python into the worker. The observation belongs to the
+    // waiting HTTP future, including when a provider refuses access.
+    pub(super) async fn blocking<T: Send + 'static>(
+        self: Arc<Self>,
+        method: &'static str,
+        stage: &'static str,
+        work: impl FnOnce(&super::Shared) -> Result<T, StatusCode> + Send + 'static,
+    ) -> Result<T, StatusCode> {
+        let (permit, waiting) = self.admit(method).await?;
+        let result = cancel::blocking(self.shutdown.clone(), move || {
+            let _permit = permit;
+            self.measure(method, stage, || work(&self))
+        })
+        .await;
+        if let Some(observation) = waiting {
+            observation.finish(false);
+        }
+        result.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    }
+
     pub(super) async fn admit(
         &self,
         method: &'static str,

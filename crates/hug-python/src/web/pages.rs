@@ -737,18 +737,10 @@ async fn dispatch(site: Shared, request: Request) -> Result<Response, StatusCode
     } else {
         "GET"
     };
-    let (permit, waiting) = site.admit(method).await?;
-    let result = super::cancel::blocking(site.shutdown.clone(), move || {
-        let _permit = permit;
-        site.measure(method, "page", || {
-            Python::attach(|py| request.handle(&site, py))
-        })
+    site.blocking(method, "page", move |worker| {
+        Python::attach(|py| request.handle(worker, py))
     })
-    .await;
-    if let Some(observation) = waiting {
-        observation.finish(false);
-    }
-    result.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .await
 }
 
 fn target(headers: &HeaderMap, name: &str) -> Result<Option<String>, StatusCode> {

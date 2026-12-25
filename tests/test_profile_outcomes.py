@@ -1,0 +1,137 @@
+"""Compare exported route counters with independently observed HTTP outcomes."""
+
+import json
+import os
+import re
+import socket
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import test_capacity
+import test_form_identity
+from test_runtime import HUG, request, server_process
+
+
+class ProfileOutcomes(unittest.TestCase):
+    submit = test_capacity.CapacityTests.submit
+    hold = test_capacity.CapacityTests.hold
+    release = test_capacity.CapacityTests.release
+    refused = test_capacity.CapacityTests.refused
+    assert_writes = test_capacity.CapacityTests.assert_writes
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.output = self.root / "samples.jsonl"
+
+    def profile(self, app):
+        (self.root / "app.py").write_text(app)
+        (self.root / "public").mkdir()
+        url = self.root / "url"
+        log = self.root / "log"
+        child = self.enterContext(
+            server_process(
+                [HUG, "profile", "app.py", "--export", self.output.name],
+                cwd=self.root,
+                env=dict(os.environ, HUG_PYTHON=sys.executable),
+                output=url,
+                errors=log,
+            )
+        )
+        deadline = time.monotonic() + 10
+        while child.poll() is None and time.monotonic() < deadline:
+            line = url.read_text()
+            if "\n" in line:
+                self.host = urlsplit(line.splitlines()[0]).netloc
+                return
+            time.sleep(0.01)
+        self.fail(log.read_text())
+
+    def snapshot(self, method, route, count):
+        # At powers of two the local writer emits a snapshot without shutdown.
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            contents = self.output.read_bytes()
+            for line in contents.split(b"\n")[:-1]:
+                item = json.loads(line)
+                if (item["method"], item["route"], item["requests"]) == (
+                    method,
+                    route,
+                    count,
+                ):
+                    return item
+            time.sleep(0.01)
+        self.fail(f"Missing {method} {route} snapshot at {count} requests")
+
+    def test_completed_identity_checks_do_not_report_lost_writes(self):
+        self.profile(test_form_identity.APP)
+        self.assertEqual(request(self.host, path="/cost")[0], 403)
+        status, header, page = request(self.host, path="/cost", Authorization="test a")
+        self.assertEqual(status, 200)
+        cookie = header.split(";")[0]
+        token = re.search(r'name="_hug_csrf" value="([^"]+)"', page)[1]
+        for auth, units, expected in [
+            ("test a", "draft-canary", 400),
+            ("test b", "3", 403),
+            ("broken", "3", 500),
+            ("test a", "3", 200),
+        ]:
+            fields = {"_hug_csrf": token, "units": units}
+            response = request(
+                self.host, fields, path="/cost", Cookie=cookie, Authorization=auth
+            )
+            self.assertEqual(response[0], expected)
+        self.assertEqual((self.root / "writes").read_text(), "Ada 3\n")
+        get = self.snapshot("GET", "/cost", 2)
+        post = self.snapshot("POST", "/cost", 4)
+        for row in (get, post):
+            self.assertEqual(row["abandoned"], 0, row)
+            self.assertEqual(row["unknown_writes"], 0)
+            self.assertEqual(row["active"], 0)
+            self.assertEqual(row["stages"]["identity"]["n"], row["requests"])
+        self.assertEqual(post["stages"]["admission"]["n"], 5)
+        self.assertEqual(post["stages"]["callback"]["n"], 1)
+        for hidden in (token, cookie, "test a", "Ada", "canary"):
+            self.assertNotIn(hidden, self.output.read_text())
+
+    def test_disconnected_write_counts_once_and_expired_wait_never_runs(self):
+        self.listener = self.enterContext(socket.socket())
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen()
+        self.listener.settimeout(5)
+        port = self.listener.getsockname()[1]
+        self.profile(test_capacity.APP.replace("PORT", str(port)))
+        pending = [self.hold(i) for i in range(test_capacity.CAPACITY)]
+        client, gate = pending[0]
+        client.close()
+        # Keep all slots occupied across independent probes. Check the
+        # disconnect was observed before letting its handler commit.
+        for ticket in range(100, 116):
+            self.refused(ticket)
+        full = self.snapshot("POST", "/write", 16)
+        self.assertEqual(full["active"], 16)
+        self.assertEqual(full["abandoned"], 1)
+        self.assertEqual(full["queue_expired"], 16)
+        self.assertEqual(full["stages"]["queue_wait"]["n"], 16)
+        gate.sendall(b"+")
+        self.assertEqual(gate.recv(1), b"!")
+        for ticket, call in enumerate(pending[1:], 1):
+            self.release(ticket, call)
+        self.release(16, self.hold(16))
+        self.assert_writes(range(17))
+        # Sixteen successes including recovery, plus sixteen refusals.
+        # The disconnected write committed without an HTTP response.
+        drained = self.snapshot("POST", "/write", 32)
+        self.assertEqual(drained["refused"], 16)
+        self.assertEqual(drained["abandoned"], 1)
+        self.assertEqual(drained["unknown_writes"], 1)
+        self.assertEqual(drained["deadlines"], 0)
+        self.assertEqual(drained["active"], 0)
+        self.assertEqual(drained["queued"], 0)
+        self.assertEqual(drained["queue_cancelled"], 0)
+        self.assertEqual(drained["stages"]["callback"]["n"], 17)
+        self.assertEqual(drained["stages"]["admission"]["n"], 33)
+        self.assertEqual(drained["stages"]["recovery"]["n"], 1)

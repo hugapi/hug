@@ -26,6 +26,14 @@ On a component page it covers the requested tree or table, including
 table reads. The `document` stage wraps that content in the full page.
 Both stages sit inside `page`. Individual child times remain unmeasured.
 
+A protected standalone form checks its account before showing the form
+or accepting a submission. The `identity` stage measures that check,
+including interpreter attachment. A successful POST has two admissions,
+one for identity and another for the action. A denied identity has no
+action sample. If the request disappears during the identity check,
+`unknown_writes` still counts the POST because provider code can have
+effects of its own.
+
 Hug's opt-in local profiler writes a summary to standard error for each
 registered route and method. For example, two completed requests to a
 shipping endpoint might produce this line.
