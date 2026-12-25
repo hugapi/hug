@@ -22,6 +22,16 @@ protocol](../trials/README.md) records separate human and scripted trials.
 | [7. Authenticated issue desk](issue-desk.md) | [Both guarded pages](test_issue_desk.py) kept reporter lists separate, omitted private contacts, allowed a reviewer to resolve a stale update through the status filter and rejected an open form after role withdrawal. | This check uses random test credentials and in-memory records. Production sign-in, persistence and session management are outside the fixture. |
 | [8. Tool library](lending.md) | The [handover study](lending_handover.md) checked simultaneous returns and a polled shelf alongside a shared snapshot. The [scripted exercise](test_lending.py) reused a section, changed one of three reminders and checked undo and redo without changing the open loan. A stale return failed after a second checkout. | The original positional helper needs a manual Python adaptation. The local SQLite demo assumes trusted operators and has no user accounts. |
 
+## Desktop and web together
+
+The [board](native_board.md) carries a Qt-authored layout through a web
+editor revision and two live clients. The [issue desk](native_issue.md)
+checks separate reporter and reviewer entry points, a stale write and
+access withdrawal. See also the [journal](native_blog.md) and
+[CSV and PNG trials](native_converters.md). The [expense ledger](native_expenses.md)
+opens a separate review session. The [lending desk](native_lending.md)
+checks stale slips and independent cursors.
+
 ## Protocol 25 retest
 
 The Linux retest covered all eight examples with 33 passing checks using

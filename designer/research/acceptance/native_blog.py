@@ -18,10 +18,10 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QDialogButtonBox,
     QLabel,
-    QLineEdit,
     QPlainTextEdit,
 )
 
+from hug_studio.chooser import Chooser
 from hug_studio.desktop import Studio
 from hug_studio.session import Session
 
@@ -63,8 +63,14 @@ def observe():
     app = QApplication.instance() or QApplication([])
 
     def visit():
+        windows = [
+            w for w in app.topLevelWidgets() if w.isVisible() and w.inherits("QScrollArea")
+        ]
+        if not windows:
+            QTimer.singleShot(10, visit)
+            return
         try:
-            window, = (w for w in app.topLevelWidgets() if w.isVisible())
+            window, = windows
             pages = []
             for path in ("/", "/archive", "/about"):
                 button = window.findChild(QPushButton, "link." + path)
@@ -132,23 +138,37 @@ class Journal(unittest.TestCase):
         ) as session:
             w = self.window = Studio(session)
             picker = QTimer(w)
+            deadline = time.monotonic() + 5
+            failed = False
 
             def choose():
-                dialog = self.app.activeModalWidget()
-                if dialog:
-                    picker.stop()
-                    search = dialog.findChild(QLineEdit)
-                    if not search:
-                        dialog.reject()
+                nonlocal failed
+
+                # Chooser.exec() runs a nested event loop. Bound it here,
+                # since the outer wait cannot time out while exec is active.
+                dialog = w.findChild(Chooser)
+                if dialog is None or not dialog.isVisible():
+                    return
+                if dialog.search.isEnabled() and dialog.search.hasFocus():
+                    QTest.keyClicks(dialog.search, page)
+                    QTest.keyClick(dialog.search, KEY.Key_Return)
+                    if not dialog.isVisible():
+                        picker.stop()
                         return
-                    QTest.keyClicks(search, page)
-                    QTest.keyClick(search, KEY.Key_Return)
+                elif time.monotonic() < deadline:
+                    return
+                picker.stop()
+                failed = True
+                dialog.reject()
 
             picker.timeout.connect(choose)
             picker.start(15)
             w.show()
             try:
-                self.wait(lambda: w.draft and not w.pending)
+                self.wait(lambda: failed or (w.draft and not w.pending))
+                self.assertFalse(
+                    failed, f"Could not select {page!r} in the project chooser"
+                )
                 self.assertEqual(w.draft.opened["name"], page)
                 yield w
             finally:

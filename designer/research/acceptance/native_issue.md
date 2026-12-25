@@ -56,15 +56,19 @@ everyone. Launching each command creates a fresh in-memory issue store.
 ## Evidence and limits
 
 On 25 December 2026 the browser exercise and three desktop checks passed
-together on Linux x86-64 with Chromium, Firefox and WebKit. Chromium
-also passed a repeat run. The web editor used CPython 3.12.16 and
-Playwright 1.66.1. The desktop editor and separate runtime used
-CPython 3.15.2 and Qt with PySide6 6.11.2. Both wheels used protocol 25.
+together on Linux x86-64 with Chromium, Firefox and WebKit on both
+protocols 25 and 26. Chromium also passed a repeat run on protocol 25.
+The web editor used CPython 3.12.16 and Playwright 1.66.1. The desktop
+editor and separate runtime used CPython 3.15.2 and Qt with PySide6 6.11.2.
+The test responds to the masked sign-in dialog first. It waits for the
+visible application window before looking for the table and form.
 
-| Installed wheel | SHA-256 |
-| --- | --- |
-| hug 3.0.0a2 | `906714e5b040b23720854271581c7eb88f58be48de3ee560ab7270e78c382a42` |
-| hug-studio 0.1.0a1 | `7690abcd0240791e58dc007d821f9e85c1c7c387e438dd03db7508e20c43924d` |
+| Protocol | Installed wheel | SHA-256 |
+| --- | --- | --- |
+| 26 | hug 3.0.0a2 | `a2cf83e9b31c50d49034edef9245b4c8263ae427b0a4ae473d5ae8e8c2c47369` |
+| 26 | hug-studio 0.1.0a1 | `c3ba08150a364679aead5dbf449d2c0462abc9ef927cec535292817430ab839c` |
+| 25 | hug 3.0.0a2 | `906714e5b040b23720854271581c7eb88f58be48de3ee560ab7270e78c382a42` |
+| 25 | hug-studio 0.1.0a1 | `7690abcd0240791e58dc007d821f9e85c1c7c387e438dd03db7508e20c43924d` |
 
 The [web driver](native_issue_web.py) returns the two files only after
 the browser test passes. The [Qt observer](native_issue_window.py) runs
