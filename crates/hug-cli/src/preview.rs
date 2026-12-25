@@ -11,7 +11,6 @@ use std::{
     collections::BTreeMap,
     io::{self, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     sync::Arc,
 };
 use tokio::sync::Mutex;
@@ -130,22 +129,7 @@ pub(super) fn serve(open: bool, build: impl FnOnce(String) -> Router) -> Result<
             println!("{url}");
             io::stdout().flush()?;
             if open {
-                std::thread::spawn(move || {
-                    #[cfg(windows)]
-                    let launcher = "explorer.exe";
-                    #[cfg(target_os = "macos")]
-                    let launcher = "open";
-                    #[cfg(not(any(windows, target_os = "macos")))]
-                    let launcher = "xdg-open";
-                    let opened = Command::new(launcher)
-                        .arg(&url)
-                        .stdin(Stdio::null())
-                        .stdout(Stdio::null())
-                        .status();
-                    if !opened.is_ok_and(|s| s.success()) {
-                        eprintln!("Open {url} in a browser.");
-                    }
-                });
+                hug_launch::open_local(listener.local_addr()?.port());
             }
             axum::serve(listener, router)
                 .with_graceful_shutdown(async {

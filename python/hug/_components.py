@@ -49,6 +49,33 @@ class TextArea:
             raise ValueError("TextArea rows must be a positive integer")
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class File:
+    """Receive one file as bytes in a standalone hug ui form.
+
+    Set max_bytes explicitly. The optional accept hint guides the browser's
+    picker. Validate the contents in Python before using them.
+    """
+
+    max_bytes: int
+    accept: str | None = None
+
+    def __post_init__(self):
+        if type(self.max_bytes) is not int or not 1 <= self.max_bytes <= 49_152:
+            raise ValueError("Set max_bytes to an integer from 1 to 49_152.")
+        if self.accept is not None:
+            import re
+
+            if (
+                type(self.accept) is not str
+                or len(self.accept) > 127
+                or not re.fullmatch("[a-z0-9]+/[a-z0-9]+", self.accept)
+            ):
+                raise ValueError(
+                    "Use one lowercase MIME type such as image/png for accept."
+                )
+
+
 class _Success:
     """Identity belongs to one form instance, even for a shared action."""
 

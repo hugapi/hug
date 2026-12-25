@@ -1,6 +1,6 @@
-# Open a form in GuiBuilder
+# Open a form in hug designer
 
-`hug design` launches a separately installed GuiBuilder that supports Hug 3.
+`hug design` launches hug designer, an optional visual editor for Hug 3.
 Hug includes the launcher. The editor and its visual tools are optional.
 You can always [edit and preview a form by hand](presentation.md).
 
@@ -25,13 +25,22 @@ without importing the app. If several files define the name, select one of
 the printed `file.py:function` targets. The same export rules as `hug list`
 apply, including private names and `__all__`.
 
-## If GuiBuilder is missing
+## If hug designer is missing
 
 Choose a trusted environment with the Hug 3 editor installed. Hug checks
 `HUG_PYTHON` first, then an active virtual environment, then Python beside
 the Hug executable. The editor must provide a runnable `hug_designer`
 module in that environment. A file in your project or a `PYTHONPATH` entry
 does not install the module. Hug installs nothing automatically.
+
+If you have matching local development wheels, install both into the
+same virtual environment. Put only the matching wheels and their
+dependencies in `wheelhouse`.
+
+```sh
+python -m pip install --no-index --only-binary=:all: --find-links=wheelhouse hug hug-designer
+hug design . --no-open
+```
 
 You can continue without the editor. Read the inferred settings and see
 an inert form filled with example values.
@@ -54,7 +63,7 @@ file named `.guibuilder-<32 hexadecimal digits>.tmp` before starting a
 worker, including on reload. On Unix it checks again before
 the worker accepts requests. While a save is pending, wait for it to
 finish. If the save was interrupted, stop Hug and review the affected
-files with GuiBuilder's recovery instructions. Keep the recovery data
+files with hug designer's recovery instructions. Keep the recovery data
 until you have verified your changes. Hug never reads its contents or
 replays a save.
 

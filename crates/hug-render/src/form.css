@@ -43,6 +43,7 @@
 }
 .hug label, .hug h2 { font-size: 1rem; font-weight: 630; }
 .hug small { color: var(--hug-muted); font-size: .875rem; font-weight: 400; }
+.hug input[type=file] + small { display: block; margin-top: .5rem; }
 .hug input, .hug select, .hug textarea, .hug button {
   display: block;
   width: 100%;

@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at 3607942](https://github.com/hugapi/HOPE/tree/3607942c901bcebba9a34cf9982f876a60d33852/all).
+Source of truth for the specifications is [HOPE at a9cc4c7](https://github.com/hugapi/HOPE/tree/a9cc4c7ab94d257102ee6d500dcffa1dc2b784f2/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 All gates are open. No deferrals have been approved.
@@ -33,7 +33,7 @@ All gates are open. No deferrals have been approved.
 | 310 | M4 updates | No-script lifecycle, stale results, lost writes, separate browsers |
 | 311 | M1/M4 design | Responsive and keyboard tests, reading order, screen reader and custom controls |
 | 312 | M4 storage | Memory + SQLite adapter tests, insertion during paging, restart, serialization and failure guide |
-| 313 | M5 design | Ship optional GuiBuilder with safe previews and explicit saves. Gate capabilities on evidence. |
+| 313 | M5 design | Ship optional hug designer with safe previews and explicit saves. Gate capabilities on evidence. |
 | 314 | M3/M7 docs | Guides plus deterministic search/export, rollback on bad edits, build Hug site |
 | 315 | M0/M6 performance | BENCHMARKS.md, per-workload traces, raw comparison samples and correctness assertions |
 | 316 | M4/M7 board | Timed local and authorized deployment exercises, follow-up changes and control comparisons |
@@ -305,7 +305,7 @@ All gates are open. No deferrals have been approved.
   tests/test_preview.py and browser_tests/test_shipping.py check synthetic
   previews without Python, recovery after edits, and keyboard interaction
   without a submission. Evidence of repeated layout work on larger pages
-  remains open. See the updated GuiBuilder scope below.
+  remains open. See the updated hug designer scope below.
 
 ### Reviewable runtime changes
 
@@ -643,7 +643,7 @@ All gates are open. No deferrals have been approved.
   after success. Source-only checks defer exact member validation to
   the page plan. Private members and record groups cannot be targeted.
 
-### Optional GuiBuilder integration
+### Optional hug designer integration
 
 - M5/313. [Launcher contract](docs/designer.md), tests/test_designer_launch.py
   and tests/test_designer_packaging.py cover isolated launch, public target
@@ -674,7 +674,7 @@ All gates are open. No deferrals have been approved.
 - M5/313. The [page sketch](docs/page-preview.md) uses the literal
   layout tree in hug-source and the optional preview renderer. Rust
   layout_safety and page_preview tests cover conservative boundaries,
-  exact source spans, read-only nodes and the board. GuiBuilder's team
+  exact source spans, read-only nodes and the board. hug designer's team
   reports installed function launcher integration at Hug 9419e295 with
   designer b9f78362. File selection and page editing need fresh tests
   across the two branches.
@@ -705,7 +705,7 @@ actor fixture checks spoofing, account changes, denial and revocation.
 The repeated form fixture checks independent feedback and success links.
 These are automated exercises with fictional data.
 
-GuiBuilder separately reported a browser exercise with the planner at
+hug designer separately reported a browser exercise with the planner at
 df46f06c. It created a board from two functions, saved and ran it, posted
 a row, retained email, cleared and focused text, then undid and redid the
 save. This does not establish first-use timing, human comprehension or
@@ -728,7 +728,7 @@ separate. See [the guarded projection](docs/guarded-layouts.md) and
 ### Reopening a page (HOPEs 309, 310, 313, 318, 325)
 
 The editor team reports 63 Rust tests and 84 installed checks for
-GuiBuilder 4ecc1e91 with Hug 3e292eb2. Framework integration tests
+hug designer 4ecc1e91 with Hug 3e292eb2. Framework integration tests
 separately exercise [adding a form and a scoped table](docs/insert.md)
 and [repairing stale field references](docs/repair.md) after a rename.
 The stale page returned HTTP 500 and no form. Earlier sessions could
@@ -871,7 +871,7 @@ The planner checks the selected provider before and after a proposed
 change. Six installed tests include a protected and public placement,
 an equal-length edit, denial, provider mismatch and stale layout checks.
 A local source, authoring and preview run passed 280 tests. Computed
-calls stay opaque. Integration into GuiBuilder remains a separate check.
+calls stay opaque. Integration into hug designer remains a separate check.
 
 ### Offline reference search (HOPE 314)
 
@@ -916,3 +916,37 @@ list issues in separate browser contexts. Status updates and revocation
 are exercised through JSON. A denied refresh keeps the keyboard position
 and preserves an unrelated draft. Desktop and assistive technology
 trials remain open.
+
+### Table choices and file selection (HOPE 305, 307, 309, 313, 315)
+
+Protocol 15 isolates [reader choices](docs/table-filters.md) per placement.
+The installed tests in tests/test_reader_filters.py exercise nested tables,
+a rejected query before any read or write, preservation after a write and
+revocation. Seven browser tests passed in each of Chromium, Firefox and
+WebKit. The [five paired refresh runs](benchmarks/board_html.md#table-refresh-results)
+use a frozen protocol 14 build. Each stack completed 15,000 measured
+refreshes. No new control or page is covered by that timing.
+
+Protocol 16 adds [one bounded file](docs/file-input.md) to an unregistered
+local UI. Both 24,000-byte PNGs from the [transport trial](research/authoring/png-picker.md)
+produced the same thumbnail. The larger 24,001-byte fixture failed validation.
+An initial build printed a file-handler exception containing bytes. The
+rebuilt Linux wheel passed the local stderr and HTTP regression and completed
+586 installed tests with 15 skips on CPython 3.12. This run predates the
+desktop launch and designer name changes. Direct file annotations are
+visible in source inspection. Computed metadata and aliases remain unresolved.
+
+Chromium with axe 4.10.3 checked the PNG example at widths of 320 and
+1,280 pixels. Initial, invalid and success states had no incomplete checks
+or violations. Keyboard tests passed across Chromium, Firefox and WebKit.
+Manual assistive technology and human file-transfer comprehension still
+need separate evidence.
+
+### hug designer and browser launch (HOPE 306, 313, 321)
+
+The user-facing editor name is now lowercase. The module, package and
+recovery file names stay stable. A fresh offline CPython 3.12 environment
+ran eight launcher checks with one skip, all 16 reload tests and all five
+packaging tests. [Desktop handoff](docs/browser-launch.md) uses a shared
+system launcher in the preview and live worker. Automated tests inspect
+commands and opt-out behavior. Real desktop integration remains unverified.

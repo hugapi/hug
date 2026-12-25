@@ -1,3 +1,16 @@
+[upload_thumbnail]
+title = "PNG to text"
+result_label = "Text thumbnail"
+button = "Send PNG and convert"
+wrap_result = false
+
+[upload_thumbnail.fields.png]
+label = "PNG file"
+hint = "Choose a non-sensitive still PNG of at most one megapixel."
+
+[upload_thumbnail.fields.size]
+hint = "Maximum width and height in pixels, from 1 to 80."
+
 [thumbnail]
 title = "PNG to text"
 result_label = "Text thumbnail"

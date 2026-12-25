@@ -19,6 +19,7 @@ tempfile = "3"
 hug-source = { path = "../hug-source" }
 hug-render = { path = "../hug-render", features = ["preview"] }
 hug-core = { path = "../hug-core" }
+hug-launch = { path = "../hug-launch" }
 serde_json.workspace = true
 [[bin]]
 name = "hug"

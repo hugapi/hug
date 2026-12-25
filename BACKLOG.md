@@ -10,11 +10,11 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | Component copy and board comparison | Retain reviewed links, verify paired HTML samples |
-| Source | Section extraction | Public literal groups become one helper without expanding guarded content |
-| Browser | Generated board | Keyboard, focus, paging and feedback with enhancement on and off |
-| Packaging | Copy verification | Run copied groups against a wheel and verify independent writes and reads |
-| GuiBuilder team | Separate designer branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
+| Lead | Multipart binding and paired board trials | Bound the full request, isolate raw bytes and verify paired HTML samples |
+| Source | File intent | Reject ambiguous annotations and unsupported page placements, keep previews inert |
+| Browser | Explicit submit | Verify keyboard selection, corrections, no automatic transfer and no file echo |
+| Python | Typed file adapters | Test PNG conversion, denied submissions and unsupported interfaces with the wheel |
+| hug designer team | Separate designer branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
 
 ## Ready to assign
 

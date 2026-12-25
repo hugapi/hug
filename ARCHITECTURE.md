@@ -118,6 +118,27 @@ hug-cli, _PROTOCOL in _worker.py and PROTOCOL in hug-python together. Keep
 the adapter's _VERSION in sync with Cargo for each release. Exercise
 tests/test_packaging.py against the installed wheel.
 
+### Reader choices and file inputs
+
+Protocol 15 added public choices and defaults to table descriptions.
+The page factory consumes its own arguments and resolves the current
+actor. Before executing a reader or action, the native worker checks
+`filter.<placement>.<name>` and `cursor.<placement>` against that
+request's layout. A reader receives only its own choices. The page
+arguments still define the scope of a write. A table's selection cannot
+change an action's arguments or grant access. See [table filters](docs/table-filters.md).
+
+Protocol 16 adds one required file to a standalone local UI. Only the
+application's explicit bytes annotation enables a multipart form. Axum
+bounds the full body before parsing it. The extractor discards filenames
+and keeps the file separate from text, session state and public errors.
+Binding checks its length and scalar siblings. After CSRF and validation
+succeed, PyO3 copies the selected bytes into the call's keyword map and
+Python handles positional-only parameters as usual. Application code
+is responsible for checking content and deciding what to return or store.
+Automatic traceback printing is suppressed for this form because decoder
+errors can quote file contents.
+
 ### Dataclass input paths
 
 The worker walks public constructor fields, retains type conversion and

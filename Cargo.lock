@@ -42,6 +42,7 @@ dependencies = [
  "matchit",
  "memchr",
  "mime",
+ "multer",
  "percent-encoding",
  "pin-project-lite",
  "serde_core",
@@ -387,6 +388,7 @@ version = "3.0.0-alpha.2"
 dependencies = [
  "axum",
  "hug-core",
+ "hug-launch",
  "hug-reload",
  "hug-render",
  "hug-source",
@@ -410,6 +412,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "hug-launch"
+version = "3.0.0-alpha.2"
+
+[[package]]
 name = "hug-python"
 version = "3.0.0-alpha.2"
 dependencies = [
@@ -418,6 +424,7 @@ dependencies = [
  "futures-core",
  "getrandom 0.3.4",
  "hug-core",
+ "hug-launch",
  "hug-reload",
  "hug-render",
  "pyo3",
@@ -703,6 +710,23 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "multer"
+version = "3.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "83e87776546dc87511aa5ee218730c92b666d7264ab6ed41f9d215af9cd5224b"
+dependencies = [
+ "bytes",
+ "encoding_rs",
+ "futures-util",
+ "http",
+ "httparse",
+ "memchr",
+ "mime",
+ "spin",
+ "version_check",
 ]
 
 [[package]]
@@ -1233,6 +1257,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "spin"
+version = "0.9.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1562,6 +1592,12 @@ checksum = "31e9bd4e9c9ff6a2a9b5969462ba26216af3e010df0377dad8320ab515262ef8"
 dependencies = [
  "smallvec",
 ]
+
+[[package]]
+name = "version_check"
+version = "0.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "wasi"

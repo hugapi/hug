@@ -26,7 +26,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "15"
+_PROTOCOL = "16"
 
 
 def _handshake(tag):
@@ -145,9 +145,32 @@ def _fields(signature, overrides, converters=None, records=None):
         choices = []
         kind = None
         if get_origin(annotation) is Annotated:
-            from ._components import Email, NonEmpty, TextArea
+            from ._components import Email, File, NonEmpty, TextArea
 
             annotation, *metadata = get_args(annotation)
+            files = [hint for hint in metadata if isinstance(hint, File)]
+            if files:
+                if (
+                    annotation is not bytes
+                    or not required
+                    or nullable
+                    or len(metadata) != 1
+                ):
+                    raise ValueError(
+                        f"{name}: use a required Annotated[bytes, hug.File(max_bytes=24_000)]"
+                    )
+                upload = files[0]
+                choices = [str(upload.max_bytes), upload.accept or ""]
+                yield (
+                    name,
+                    "file",
+                    choices,
+                    None,
+                    param.kind == param.KEYWORD_ONLY,
+                    False,
+                    True,
+                )
+                continue
             checks = [hint for hint in metadata if isinstance(hint, (Email, NonEmpty))]
             controls = [hint for hint in metadata if isinstance(hint, TextArea)]
             if (checks or controls) and (
@@ -204,6 +227,10 @@ def _fields(signature, overrides, converters=None, records=None):
             if not choices or not all(type(option) is str for option in choices):
                 raise ValueError(f"{name}: use string Literal choices")
             annotation = str
+        if annotation is bytes:
+            raise ValueError(
+                f"{name}: bytes need an explicit hug.File(max_bytes=...) in a standalone hug ui form"
+            )
         if annotation not in (str, int, float, bool):
             raise ValueError(
                 f"{name}: choose a supported Python type such as {name}: str"
@@ -674,6 +701,16 @@ def _adapter(function, signature, action, binding, await_result, *, scoped=False
         if len(fields) >= 512:
             raise ValueError(f"{field[0]}: at most 512 expanded input fields")
         fields.append(field)
+    uploads = sum(field[1] == "file" for field in fields)
+    if uploads:
+        if action != "ui" or binding is not None:
+            raise ValueError(
+                "Use hug.File only on an unregistered function with hug ui."
+            )
+        if uploads != 1 or records or any(field[1] == "strings" for field in fields):
+            raise ValueError(
+                "Use one hug.File with scalar fields. Remove records and lists from this form."
+            )
     for field, _, choices, *_ in fields:
         if (_sensitive(field) and (action not in ("run", "command") or choices)) or (
             choices and "key" in field.lower().replace(".", "_").split("_")
@@ -748,7 +785,7 @@ def fixture_ui(function, exercise):
         plan = _handler(
             function,
             resolved_signature(function),
-            "ui",
+            "fixture",
             None,
             await_result,
         )

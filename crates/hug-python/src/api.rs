@@ -123,6 +123,7 @@ fn field_schema(field: &Field, query: bool) -> Value {
         }
         Kind::Email => json!({"type":"string","format":"email"}),
         Kind::NonEmpty | Kind::NonEmptyTextArea(_) => json!({"type":"string","pattern":r"\S"}),
+        Kind::File { .. } => json!(false), // No JSON value grants file access.
         Kind::Text | Kind::TextArea(_) => json!({"type":"string"}),
         Kind::Boolean => json!({"type":"boolean"}),
         Kind::Choices(options) => json!({"type":"string","enum":options}),

@@ -80,7 +80,7 @@ impl Graph {
 
 pub(super) type Snapshot = Result<Arc<Graph>, String>;
 
-/// GuiBuilder stages a single or grouped save beside the entry file. Inspect names
+/// hug designer stages a single or grouped save beside the entry file. Inspect names
 /// only, never open a manifest or attempt recovery on the user's behalf.
 pub(super) fn check_recovery(entry: &Path) -> Result<(), String> {
     let directory = entry.parent().ok_or("Expected an application file")?;
@@ -113,7 +113,7 @@ pub(super) fn check_recovery(entry: &Path) -> Result<(), String> {
         };
         if (suffix == "recovery" && kind.is_dir()) || (suffix == "tmp" && kind.is_file()) {
             return Err(format!(
-                "Pending GuiBuilder save in {}. Wait for completion or review recovery before restarting.",
+                "Pending hug designer save in {}. Wait for completion or review recovery before restarting.",
                 item.path().display()
             ));
         }

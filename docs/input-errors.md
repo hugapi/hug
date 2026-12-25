@@ -54,6 +54,9 @@ A direct Python call raises the exception as usual. It is a subclass of
   the field invalid. Success-only clears, focus changes and refresh events
   wait for a successful submission. A full page render may still read data.
 
+For a [file input](file-input.md), choose the file again after a correction.
+The form keeps the other entries and leaves the picker empty.
+
 ## Protect the boundary
 
 A JSON route with `provide=` keeps failures inside the protected call

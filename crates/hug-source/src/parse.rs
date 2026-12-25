@@ -10,6 +10,7 @@ mod aliases;
 mod bindings;
 mod checks;
 mod exports;
+mod files;
 mod hover;
 mod layouts;
 pub use layouts::{
@@ -111,7 +112,9 @@ fn select_text(
                 surfaces::collect(body, &mut bindings),
             )
         });
-        let (signature, fields) = signature_with_aliases(function, hints);
+        let (signature, mut fields) = signature_with_aliases(function, hints);
+        let authored_surfaces = surfaces.remove(name).unwrap_or_default();
+        files::restrict(&mut fields, !authored_surfaces.is_empty());
         let mut warnings = exports.warnings.clone();
         if !function.decorator_list.is_empty() {
             warnings.push("Decorators may change the signature at runtime.".into());
@@ -132,7 +135,7 @@ fn select_text(
                 .map(|r| annotation(r).unwrap_or_else(|| "?".into())),
             is_async: function.is_async,
             fields,
-            authored_surfaces: surfaces.remove(name).unwrap_or_default(),
+            authored_surfaces,
             warnings,
             script: script.clone(),
         });
@@ -292,7 +295,16 @@ fn parameter(
             }
             text
         });
+    let file_hint = base.is_some_and(files::hinted);
+    let file = arg
+        .annotation()
+        .filter(|_| !redact)
+        .and_then(|expr| files::metadata(expr, aliases));
+    let file_display = file.as_ref().map(files::display);
     let mut hint = arg.annotation().and_then(|expr| {
+        if file.is_some() {
+            return Some("bytes".into());
+        }
         if text.is_some() {
             let name = if nullable.is_some() {
                 "str | None"
@@ -339,6 +351,7 @@ fn parameter(
         display.push_str(
             text.as_ref()
                 .map(|t| t.display.as_str())
+                .or(file_display.as_deref())
                 .or(hint.as_deref())
                 .or(resolved.as_deref())
                 .unwrap_or("?"),
@@ -373,8 +386,9 @@ fn parameter(
     } else {
         resolved.or(hint)
     };
-    let control = if prefix.is_empty() && !blocked {
+    let control = if prefix.is_empty() && !blocked && (!file_hint || file.is_some()) {
         match kind.as_deref() {
+            Some("bytes") if file.is_some() && required => Some("file"),
             Some("list[str]") => Some("repeatable_text"),
             Some("date") => Some("date"),
             Some("time") => Some("time"),
@@ -402,9 +416,17 @@ fn parameter(
     } else {
         None
     };
-    let description = text.as_ref().map(|t| &t.display).or(kind.as_ref());
+    let description = text
+        .as_ref()
+        .map(|t| &t.display)
+        .or(file_display.as_ref())
+        .or(kind.as_ref());
     let reason = match (description, control) {
         _ if blocked => "Secret inputs require a custom interface".into(),
+        _ if file_hint && file.is_none() => "Unresolved hug.File hint. Use Annotated[bytes, hug.File(max_bytes=24_000)] with a limit from 1 to 49,152 and an optional MIME hint such as image/png.".into(),
+        _ if file.is_some() && !required => {
+            "Use a required hug.File input without a default.".into()
+        }
         (Some(t), Some(_)) if inferred => format!("{t} inferred from default"),
         (Some(t), Some(_)) if !required => format!("{t} with a default"),
         (Some(t), Some(_)) => format!("{t} annotation"),
@@ -424,6 +446,8 @@ fn parameter(
         required,
         reason,
         rows: text.and_then(|metadata| metadata.rows),
+        file,
+        file_hint,
         control,
     });
 }

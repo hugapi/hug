@@ -238,7 +238,7 @@
         method: "POST", body, mode: "same-origin", headers: { "X-Hug-Form": key },
       });
       if (response.status === 413 && !response.redirected) {
-        failure("Form too large. Shorten the text or use a smaller image, then try again.");
+        failure("Form too large. Try again with less text, a smaller image, or a smaller file.");
         return;
       }
       if ([401, 403, 409].includes(response.status) || (response.redirected && response.status === 404)) {

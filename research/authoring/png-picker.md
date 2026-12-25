@@ -1,10 +1,20 @@
 # Choosing a local PNG for a text thumbnail
 
-**Design experiment.** The [image example](../../examples/image_tool/README.md)
-currently accepts pasted base64. Hug does not yet offer the picker below.
-The first question is whether someone can convert a small local icon without
-writing a script to encode it, copying its contents into a terminal or
-giving the application a filesystem path.
+**Decision.** The [image example](../../examples/image_tool/README.md)
+now offers `hug ui upload_thumbnail` alongside the paste adapter.
+The [file contract](../../docs/file-input.md) uses
+`Annotated[bytes, hug.File(max_bytes=24_000, accept="image/png")]`.
+A native multipart form works without scripts and avoids base64 expansion
+on the wire. Selection sends nothing. Submission includes the filename,
+which the server discards. Only the contents reach the Python parameter.
+
+The installed protocol 16 tests sent both 24,000-byte fixtures below
+through the picker adapter and received the same thumbnail. The 24,001-byte
+sample produced a field error. The test also rejects a non-PNG and checks
+a file-handler exception for leakage into the response or local stderr.
+See [the installed cases](../../tests/test_file_input.py). The original
+transport measurements below still explain why a pasted version can
+exceed the request limit.
 
 ## What the original png_to_text form did
 
@@ -67,100 +77,18 @@ Try `noise(128)`, `noise(160)`, `pixel("A", 24_000)`,
 the form open on your own trusted machine. To compare request sizes,
 inspect only the POST byte count. Discard the temporary session afterward.
 
-## A proposed first experience
+## Why the string hint was dropped
 
-Add one explicit, application-owned browser hint to a trusted adapter.
-Keep the original converter callable as plain Python. The proposed hint is experimental. The [working paste adapter](../../examples/image_tool/app.py)
-already handles field errors using the same exception contract.
+The original sketch paired a base64 string parameter with a picker
+script. It needed a second input mode, a choice between file and text,
+client-side conversion and cancellation, and an estimate of the final
+URL-encoded body length. Two images with the same byte count could still
+have different outcomes. With a separate typed function, Python can
+receive bytes from the browser and the original plain script can keep
+its terminal input. The two forms share the converter. The visitor makes
+one choice about what to send.
 
-```python
-from typing import Annotated
-
-from file import InvalidPNG, png_to_text
-
-import hug
-
-
-def thumbnail(
-    png: Annotated[str, hug.PNGBase64(max_bytes=24_000)],
-    size: int = 40,
-    invert: bool = False,
-) -> str:
-    if not 1 <= size <= 80:
-        raise hug.InputError("size", "Choose a size from 1 to 80.")
-    try:
-        return png_to_text(png, size, invert)
-    except InvalidPNG:
-        raise hug.InputError(
-            "png", "Choose a still PNG up to 24,000 bytes and one megapixel."
-        ) from None
-```
-
-The converter now raises `InvalidPNG(ValueError)` for this adapter to
-catch, like [the CSV example](../../examples/csv_tool/app.py).
-Keep arbitrary exception text private. The application still owns the
-decision to reject animated and oversized images.
-
-Run `hug ui thumbnail`. Show the destination and size limit beside a native
-**Choose PNG** control. Explain that the entire file, including metadata,
-goes to the local Python app only when the user submits. Show size, a clear
-action and a separately labeled **Convert** button. A cancel or validation
-error must leave the user in control. Offer the existing paste workflow
-when scripts are unavailable.
-
-| Option | What the developer reviews | Consequence |
-| --- | --- | --- |
-| Typed adapter | One named argument and a byte cap | Works with the existing by-name local launch. Keeps the value a string. Needs static recognition of the hint. |
-| Trusted `@hug.ui` option naming the field | A registered route, field reference and cap | Useful for distinct policies on the same function. Adds route and binding decisions for a local task. Renames need a checked reference. |
-| CLI switch | A runtime choice each time the app starts | Good for an experiment. A later review of the application alone cannot establish the data flow. |
-| TOML, field name or file extension | A display change or a guess | Insufficient authority to enable file reading. Reject it. |
-
-Start with one required plain string and one selected PNG on the explicitly
-launched local form. Keep the public type and CLI and JSON transports as
-strings. Do not add an arbitrary file API from one example. Revisit a shared
-`Base64File` control only after a second application needs the same encoding,
-limits and consent. A CSV editor typically wants decoded text and review
-before conversion, so it is weak evidence for a generic base64 API.
-
-## Data flow to verify before enabling it
-
-1. **Inspection and preview.** Recognize only the literal, bounded annotation
-   without imports. Show the reason, cap and destination type. Render an inert
-   description in preview, with no working file input, scripts, reads,
-   network, path lookup or handler calls. A visual editor must require an
-   explicit Python diff and save to introduce the hint.
-2. **Selection.** Keep a usable text form as the baseline. Only a trusted
-   live form with this opt-in may enhance it. Use a narrowly scoped script
-   nonce and preserve the existing restrictive policy for all other pages.
-   Use a native, single-file, unnamed input. Selecting a file sends no
-   request. Never send a filename or path. Reject oversize before reading
-   bytes. Delay reading until submission. Block duplicate submissions and
-   discard a pending read if the user clears or changes the selection.
-   Never silently prefer a file to pasted text or vice versa.
-3. **Encoding.** Check the signature locally for early feedback and encode
-   standard base64 without a data URL prefix. No remote fetch, image preview
-   or storage is needed. Check the serialized byte count of the whole
-   URL-encoded form, including CSRF, siblings and escaped characters. A
-   length check on the raw file alone cannot predict this. For the measured
-   long form, offer a smaller icon before sending. Keep the normal same-origin
-   POST and the server limit. No automatic retry.
-4. **Binding.** Validate independently on the server, including pasted data.
-   Reject malformed encodings, conflicting or duplicate values, a raw length
-   above the configured cap, and invalid PNG signatures before invocation.
-   Let the trusted converter check actual decoding, dimensions and animation.
-   A browser accept filter alone establishes none of these. Never infer
-   permission to read a path or publish an endpoint.
-5. **Recovery.** Clear the encoded field in every returned document and
-   diagnostic, including failed sibling validation. Retain harmless fields
-   and explicitly ask the user to reselect the file. Keep only the intended
-   application result visible. Do not include file data in inspection,
-   telemetry, session notices, logs, screenshots or request URLs.
-
-Require installed tests for all six fixtures above, a renamed non-PNG,
-corrupt image data, an animated image, cancellation, replacement during a
-read, denied tokens, and an invalid size followed by a corrected submission.
-Check exact handler counts, zero unsolicited requests and an unchanged
-original script. Exercise keyboard and screen-reader labeling on narrow
-screens, no-script paste, and source-only preview with the dependencies
-absent. Compare running the existing script and the proposed adapter with
-new users before expanding the control to additional surfaces.
+Observe first-time developers switching between these tools before
+expanding the file control to shared applications. Automated tests
+cannot tell us whether people understand when the file leaves their
+device, or what the developer must validate.

@@ -20,13 +20,13 @@ use std::{
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 // Keep the protocol in the version argument so older workers reject this
 // launcher even when both artifacts report the same release.
-const WORKER_TAG: &str = concat!(env!("CARGO_PKG_VERSION"), "+protocol.15");
+const WORKER_TAG: &str = concat!(env!("CARGO_PKG_VERSION"), "+protocol.16");
 const HELP: &str = "Hug · turn a Python function into a tool
 
 Usage: hug <command> [options] <name | file.py:name | module.name>
 
   completion Print Bash suggestions for commands, targets and options
-  design     Open optional GuiBuilder for a function or project
+  design     Open hug designer for a function or project
   diff       Compare two saved function descriptions offline
   dev        Run explicitly registered routes from an app file
   inspect --runtime FILE.py [FUNCTION] [--json | --openapi]   Import and list live bindings
@@ -358,6 +358,11 @@ fn dispatch() -> Result<u8, String> {
         }
         println!("{}{}\n{}", s.name, s.signature, s.doc);
         requirements(&s);
+        if s.fields.iter().any(|field| field.control == Some("file"))
+            && s.fields.iter().all(|field| field.control.is_some())
+        {
+            println!("\n{}\nUse hug ui --preview without importing. Run the live form only with trusted code.\n", docs::FILE_GUIDANCE);
+        }
         if presentation {
             design::print_settings(&s)?;
         }

@@ -66,12 +66,22 @@ pub struct Symbol {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct FileMetadata {
+    pub max_bytes: usize,
+    pub accept: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct StaticField {
     pub name: String,
     #[serde(rename = "type")]
     pub annotation: Option<String>,
     #[serde(skip)]
     pub rows: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<FileMetadata>,
+    #[serde(skip)]
+    file_hint: bool,
     pub control: Option<&'static str>,
     pub binding: &'static str,
     /// Python display text, only for known safe defaults. An optional
@@ -88,6 +98,11 @@ pub struct StaticField {
 }
 
 impl StaticField {
+    /// Explicit selection intent, including a declaration we cannot validate.
+    pub fn has_file_hint(&self) -> bool {
+        self.file_hint
+    }
+
     /// An eligible filter still needs explicit selection on a table.
     pub fn table_filter(&self) -> bool {
         self.binding == "keyword_only"

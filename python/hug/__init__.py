@@ -2,6 +2,7 @@
 
 from ._components import (
     Email,
+    File,
     NonEmpty,
     Page,
     TextArea,
@@ -19,6 +20,7 @@ from ._registry import assets, cli, get, page, post, site, stream, ui
 
 __all__ = [
     "Email",
+    "File",
     "InputError",
     "NonEmpty",
     "Page",

@@ -109,7 +109,7 @@ def describe(factory, await_result, handler):
                 ]
             )
         invoke, name, doc, fields = handler(
-            function, signature, "ui", None, await_result
+            function, signature, "form", None, await_result
         )
 
         def dispatch(actor, /, **inputs):

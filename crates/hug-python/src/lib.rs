@@ -111,7 +111,20 @@ impl App {
     // Only an explicit rejection from the callback may cross the public
     // boundary. Conversion failures and unrelated exceptions stay private.
     fn call(&self, py: Python<'_>, args: Inputs, authorization: Option<&str>) -> PyResult<Outcome> {
+        self.call_with_file(py, args, authorization, None)
+    }
+
+    fn call_with_file(
+        &self,
+        py: Python<'_>,
+        args: Inputs,
+        authorization: Option<&str>,
+        upload: Option<web::Upload>,
+    ) -> PyResult<Outcome> {
         let kwargs = Self::kwargs(py, args)?;
+        if let Some(file) = upload {
+            kwargs.set_item(file.name, pyo3::types::PyBytes::new(py, &file.bytes))?;
+        }
         match self.function.bind(py).call((authorization,), Some(&kwargs)) {
             Ok(result) => projected(&result).map(Outcome::Success),
             Err(error) => match self.rejection(py, &error) {
@@ -158,6 +171,17 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
         .map(
             |(name, ty, choices, default, keyword_only, nullable, required)| {
                 let kind = match ty.as_str() {
+                    "file" if required && !nullable && default.is_none() && choices.len() == 2 => {
+                        let max_bytes = choices[0]
+                            .parse::<usize>()
+                            .ok()
+                            .filter(|size| (1..=49152).contains(size))
+                            .ok_or_else(|| {
+                                PlanError::new_err("Expected file size from 1 to 49152 bytes")
+                            })?;
+                        let accept = (!choices[1].is_empty()).then(|| choices[1].clone());
+                        Kind::File { max_bytes, accept }
+                    }
                     "strings" => Kind::Strings,
                     "date" => Kind::Date,
                     "time" => Kind::Time,
@@ -413,6 +437,7 @@ fn execute(
                         field.name.clone()
                     };
                     let hint = match &field.kind {
+                        Kind::File { .. } => "Browser file".to_owned(),
                         Kind::Text | Kind::TextArea(_) => "Text".to_owned(),
                         Kind::Email => format!("Text (must be {})", Kind::EMAIL_REQUIREMENT),
                         Kind::NonEmpty | Kind::NonEmptyTextArea(_) => {
@@ -501,7 +526,7 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "15")?;
+    module.add("PROTOCOL", "16")?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;
     module.add_function(wrap_pyfunction!(profiler, module)?)?;
     #[cfg(unix)]

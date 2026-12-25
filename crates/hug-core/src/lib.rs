@@ -29,6 +29,10 @@ pub enum Kind {
     NonEmpty,
     NonEmptyTextArea(u16),
     TextArea(u16),
+    File {
+        max_bytes: usize,
+        accept: Option<String>,
+    },
     Integer,
     Float,
     Boolean,
@@ -112,6 +116,7 @@ impl Field {
             message: format!("{} must be {expected}.", self.name),
         };
         match &self.kind {
+            Kind::File { .. } => Err(error("invalid_file", "a selected file")),
             Kind::Strings => raw
                 .as_array()
                 .filter(|items| items.len() <= MAX_ITEMS && items.iter().all(Value::is_string))
@@ -171,6 +176,17 @@ impl Field {
 impl Plan {
     /// Only a fully validated input map may reach the user's callable.
     pub fn bind(&self, input: &Inputs, source: Source) -> Result<Inputs, Errors> {
+        self.bind_with_file(input, source, None)
+    }
+
+    /// File content never enters the serializable input map. Validate the
+    /// selected part alongside ordinary fields and return only text arguments.
+    pub fn bind_with_file(
+        &self,
+        input: &Inputs,
+        source: Source,
+        file: Option<(&str, usize)>,
+    ) -> Result<Inputs, Errors> {
         let flat;
         let input = if source == Source::Json && self.fields.iter().any(|f| f.name.contains('.')) {
             flat = records::flatten(self, input)?;
@@ -198,6 +214,28 @@ impl Plan {
         }
         for field in &self.fields {
             let name = &field.name;
+            if let Kind::File { max_bytes, .. } = field.kind {
+                let error = match file {
+                    Some((key, size))
+                        if source == Source::Form && key == name && !input.contains_key(name) =>
+                    {
+                        if size <= max_bytes {
+                            continue;
+                        }
+                        (
+                            "file_too_large",
+                            format!("Choose a file of at most {max_bytes} bytes."),
+                        )
+                    }
+                    _ => ("required", "Choose a file.".to_string()),
+                };
+                errors.push(FieldError {
+                    field: name.clone(),
+                    code: error.0,
+                    message: error.1,
+                });
+                continue;
+            }
             if field.nullable && source == Source::Form {
                 if let Some(marker) = input.get(&format!("_hug_null.{name}")) {
                     if marker == "true" {
@@ -379,6 +417,36 @@ mod tests {
             ],
         }
     }
+    #[test]
+    fn only_a_matching_bounded_file_part_can_supply_bytes() {
+        let mut form = plan();
+        form.fields[0].kind = Kind::File {
+            max_bytes: 4,
+            accept: None,
+        };
+        let empty = Inputs::new();
+        for size in [0, 4] {
+            let bound = form
+                .bind_with_file(&empty, Source::Form, Some(("weight", size)))
+                .unwrap();
+            assert_eq!(bound, Inputs::from([("large".into(), json!(false))]));
+        }
+        let error = form
+            .bind_with_file(&empty, Source::Form, Some(("weight", 5)))
+            .unwrap_err();
+        assert_eq!(error[0].code, "file_too_large");
+        assert!(form
+            .bind_with_file(&empty, Source::Form, Some(("other", 4)))
+            .is_err());
+        for source in [Source::Json, Source::Query, Source::Form] {
+            let text = Inputs::from([("weight".into(), json!("local.png"))]);
+            assert!(form.bind(&text, source).is_err());
+            assert!(form
+                .bind_with_file(&text, source, Some(("weight", 1)))
+                .is_err());
+        }
+    }
+
     #[test]
     fn missing_checkbox_is_false_only_for_form() {
         let provided = Inputs::from([("weight".into(), json!(0))]);
