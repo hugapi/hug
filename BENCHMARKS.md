@@ -16,6 +16,10 @@ not establish capacity. [Reload observations](research/reload-availability.md)
 include the temporary 503s between workers. Repeat on the release candidate
 and a dedicated host before making broader claims.
 
+The separate [native startup trial](benchmarks/native_startup.md)
+measured 106.153 ms p95 from launching the installed CLI through enabled
+shipping controls on an offscreen Qt platform. It excludes display painting.
+
 ## Initial shipping run
 
 Run `python benchmarks/startup.py > startup.json` with the release wheel
