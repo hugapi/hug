@@ -22,4 +22,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Build from source, audit and verify offline on CPython 3.11 through 3.15
-        run: bash packaging/portable.sh
+        run: |
+          export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
+          bash packaging/portable.sh

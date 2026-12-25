@@ -1,5 +1,5 @@
 include Cargo.toml Cargo.lock
-include tools/check_notices.py packaging/notices/ruff-LICENSE THIRD_PARTY_NOTICES.txt
+include tools/check_notices.py tools/check_reproducibility.py packaging/notices/ruff-LICENSE THIRD_PARTY_NOTICES.txt
 include tools/check_wheel.py tools/check_docs.py tools/check_proxy.py tools/check_interruption.py tools/compare_wheels.py
 include tools/check_upgrade.py
 include benchmarks/board.py benchmarks/compare.py benchmarks/http.py benchmarks/profile.py

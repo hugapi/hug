@@ -255,6 +255,7 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "THIRD_PARTY_NOTICES.txt",
             "packaging/notices/ruff-LICENSE",
             "tools/check_notices.py",
+            "tools/check_reproducibility.py",
             "README.md",
             "MANIFEST.in",
             "pyproject.toml",

@@ -8,6 +8,12 @@ The CLI can print help without launching Python. The extension targets CPython's
 
 ## Repeat the checks
 
+For [repeatable wheel builds](reproducibility.md), set
+`SOURCE_DATE_EPOCH` to the revision timestamp before building. Both
+the ordinary wheel workflow and the Linux container workflow now pass
+that timestamp to the build. Only the ordinary Linux build has been
+checked for byte equality across two independent target directories.
+
 Run in a clean CPython 3.12 build environment with Rust, from the repository
 root. Use an empty wheelhouse. The default build makes an sdist first, then
 builds the wheel from that archive so missing source files surface early.

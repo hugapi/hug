@@ -43,6 +43,7 @@ class SourceExercises(unittest.TestCase):
         self.files = [
             "THIRD_PARTY_NOTICES.txt",
             "tools/check_notices.py",
+            "tools/check_reproducibility.py",
             "packaging/notices/ruff-LICENSE",
             "Cargo.lock",
             "Cargo.toml",
