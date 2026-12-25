@@ -88,6 +88,52 @@ export function moveComponent({
   parent.focus();
 }
 
+export function componentKey({
+  tree,
+  selection,
+  dialog,
+  buttons,
+  close,
+  reviewOperation,
+}) {
+  const { node, path } = tree.get(selection);
+  const current = node.properties.key?.value;
+  const panel = el("div", "insert-panel");
+  const input = field(panel, "New key", null, current ?? node.target);
+  input.autocomplete = "off";
+  const submit = button(
+    "Review key",
+    () =>
+      reviewOperation({ kind: "set_component_key", path, key: input.value }),
+    "primary",
+    "diff",
+  );
+  input.oninput = () => {
+    submit.disabled =
+      !/^[a-zA-Z0-9_-]+$/.test(input.value) || input.value === current;
+  };
+  input.oninput();
+  dialog(
+    "Component key",
+    row("Function", node.target),
+    row("Current key", current ?? node.target + " · inferred"),
+    panel,
+    el(
+      "p",
+      "note",
+      "Use letters A–Z, numbers, hyphens or underscores. Making the default explicit preserves its identity.",
+    ),
+    el(
+      "p",
+      "warning",
+      node.kind === "table"
+        ? "Changing the key may invalidate saved pagination links."
+        : "Changing the key separates this form from its old feedback. Reload open forms before submitting.",
+    ),
+  );
+  buttons.append(button("Cancel", close, "secondary"), submit);
+  input.select();
+}
 export function insertComponent({
   model,
   catalog,
@@ -164,13 +210,14 @@ export function insertComponent({
   warning.setAttribute("role", "alert");
   warning.hidden = true;
   panel.append(details, location, summary, warning);
-  let read;
+  let read, repeat;
   const submit = button(
     "Review insertion",
     () => {
       try {
         reviewOperation({
           kind: "insert",
+          repeat: Boolean(repeat?.checked),
           parent: tree.get(parent.value).path,
           index: Number(at.value),
           component: read(),
@@ -192,6 +239,7 @@ export function insertComponent({
   const taken = new Set(forms.map((n) => n.binding));
   function configure() {
     const type = kind.value;
+    repeat = undefined;
     details.replaceChildren();
     warning.hidden = true;
     submit.disabled = false;
@@ -238,6 +286,7 @@ export function insertComponent({
       details.append(options);
       function action() {
         options.replaceChildren();
+        repeat = undefined;
         const fn = functions.find((f) => String(f.id) === target.value);
         submit.disabled = !fn;
         if (!fn) {
@@ -250,6 +299,28 @@ export function insertComponent({
               ),
             );
           return;
+        }
+        if (
+          [...tree.values()].some(
+            ({ node }) => node.kind === type && node.target === fn.name,
+          )
+        ) {
+          const label = el("label", "ack repeat-choice");
+          repeat = el("input");
+          repeat.type = "checkbox";
+          repeat.onchange = () => {
+            submit.disabled = !repeat.checked;
+          };
+          label.append(repeat, document.createTextNode("Use another copy"));
+          options.append(
+            label,
+            el(
+              "p",
+              "note",
+              "This function is already placed. The diff may make an existing key explicit to keep its identity. Check the new placement and all success events.",
+            ),
+          );
+          submit.disabled = true;
         }
         if (type === "form") {
           const base = fn.name + "_form";

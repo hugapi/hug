@@ -1053,4 +1053,189 @@ def home():
             assert_eq!(fs::read_to_string(&file).unwrap(), source);
         }
     }
+
+    fn key(path: &[usize], key: &str) -> Value {
+        json!({"kind":"set_component_key","path":path,"key":key})
+    }
+
+    fn insert_again(index: usize, component: Value) -> Value {
+        json!({"kind":"insert","index":index,"parent":[],"component":component,"repeat":true})
+    }
+
+    #[test]
+    fn repeat_pins_the_existing_identity_only_after_explicit_review() {
+        let (_dir, file) = fixture();
+        let auth = file.with_file_name("policy.py");
+        let source = BOARD
+            .replace("table(rows)", "table(rows, refresh_on=composer.success)")
+            .replace('\n', "\r\n");
+        fs::write(&file, &source).unwrap();
+        fs::write(&auth, AUTH).unwrap();
+        let project = Project::file(&file).unwrap();
+        let form = json!({"kind":"form","target":{"path":"app.py","name":"save"},
+            "binding":"second","clear_on_success":[]});
+        let op = insert_again(2, form);
+        let mut plain = op.clone();
+        plain.as_object_mut().unwrap().remove("repeat");
+        assert!(review(&project, 2, plain.clone()).is_err());
+        plain["repeat"] = json!(false);
+        assert!(review(&project, 2, plain).is_err());
+        let proposed = review(&project, 2, op.clone()).unwrap();
+        assert_eq!(proposed["actor"]["name"], "member");
+        let controls = &proposed["page"]["root"]["children"];
+        assert_eq!(controls[0]["properties"]["key"]["value"], "save");
+        assert_eq!(controls[0]["binding"], "composer");
+        assert_eq!(
+            controls[1]["properties"]["refresh_on"]["value"],
+            "composer.success"
+        );
+        assert_eq!(controls[2]["binding"], "second");
+        let second = controls[2]["properties"]["key"]["value"].as_str().unwrap();
+        assert!(!second.is_empty() && second != "save");
+        assert!(!proposed.to_string().contains("private-canary"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        let saved = change(&project, 2, op);
+        let updated = fs::read_to_string(&file).unwrap();
+        assert!(!updated.replace("\r\n", "").contains('\n'));
+        assert_eq!(
+            updated.split("    composer =").next(),
+            source.split("    composer =").next()
+        );
+        let restored = reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        reverse(&project, &restored);
+        assert_eq!(fs::read_to_string(&file).unwrap(), updated);
+        assert_eq!(fs::read_to_string(&auth).unwrap(), AUTH);
+    }
+
+    #[test]
+    fn repeated_reader_chooses_a_free_key_and_respects_launch_scope() {
+        let (_dir, file) = fixture();
+        let source = r#"import hug
+
+def rows():
+    return []
+
+@hug.page("/")
+def home():
+    return hug.column(hug.table(rows, key="rows_1"), hug.table(rows, key="rows_2"))
+"#;
+        fs::write(&file, source).unwrap();
+        let table = json!({"kind":"table","target":{"path":"app.py","name":"rows"},
+            "columns":["text"],"page_size":3});
+        let op = insert_again(2, table);
+        let one = Project::one(&file, "home").unwrap();
+        assert!(review(&one, 0, op.clone()).is_err());
+        let project = Project::file(&file).unwrap();
+        let mut ordinary = op.clone();
+        ordinary.as_object_mut().unwrap().remove("repeat");
+        let checked = review(&project, 1, ordinary.clone()).unwrap();
+        let tables = &checked["page"]["root"]["children"];
+        for i in 0..3 {
+            assert_eq!(tables[i]["target"], "rows");
+            assert_eq!(
+                tables[i]["properties"]["key"]["value"],
+                format!("rows_{}", i + 1)
+            );
+        }
+        let saved = change(&project, 1, ordinary);
+        assert_eq!(
+            fs::read_to_string(&file)
+                .unwrap()
+                .matches("def rows(")
+                .count(),
+            1
+        );
+        reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+    }
+
+    #[test]
+    fn explicit_component_key_preserves_connections_and_rejects_collisions_or_provider_drift() {
+        let (_dir, file) = fixture();
+        let auth = file.with_file_name("policy.py");
+        let source = BOARD.replace(
+            "table(rows)",
+            "table(rows, key='feed', refresh_on=composer.success)",
+        );
+        fs::write(&file, &source).unwrap();
+        let project = Project::one(&file, "home").unwrap();
+        let op = key(&[0], "editor");
+        assert!(review(&project, 0, op.clone()).is_err());
+        fs::write(&auth, AUTH).unwrap();
+        for bad in [
+            key(&[0], ""),
+            key(&[0], "a.b"),
+            key(&[0], "feed"),
+            key(&[9], "missing"),
+        ] {
+            assert!(review(&project, 0, bad).is_err());
+        }
+        let checked = review(&project, 0, op.clone()).unwrap();
+        assert!(checked["review"].to_string().contains("feedback"));
+        let table = review(&project, 0, key(&[1], "archive")).unwrap();
+        assert!(table["review"].to_string().contains("cursor.feed"));
+        assert!(review(&project, 0, key(&[1], "feed")).is_err());
+        let body = &checked["page"]["root"]["children"];
+        assert_eq!(body[0]["properties"]["key"]["value"], "editor");
+        assert_eq!(body[0]["binding"], "composer");
+        assert_eq!(
+            body[1]["properties"]["refresh_on"]["value"],
+            "composer.success"
+        );
+        fs::write(&auth, format!("{AUTH}# external\n")).unwrap();
+        assert!(project
+            .manage(
+                0,
+                &revision(&project, 0),
+                serde_json::from_value(op.clone()).unwrap(),
+                Mode::Save,
+                Some(checked["digest"].as_str().unwrap().into()),
+                true
+            )
+            .is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        let saved = change(&project, 0, op);
+        let updated = fs::read_to_string(&file).unwrap();
+        assert!(updated.contains("key='feed', refresh_on=composer.success"));
+        let undo = reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        reverse(&project, &undo);
+        assert_eq!(fs::read_to_string(&file).unwrap(), updated);
+    }
+
+    #[test]
+    fn repeat_refuses_a_same_named_function_from_another_visible_module() {
+        let (_dir, file) = fixture();
+        let source = "import hug
+from posts import send
+
+@hug.page('/')
+def home():
+    first = hug.form(send)
+    return first
+";
+        fs::write(&file, source).unwrap();
+        for path in ["posts.py", "replica.py"] {
+            fs::write(file.with_file_name(path), ORIGINAL).unwrap();
+        }
+        let project = Project::discover(file.parent().unwrap()).unwrap();
+        let insert = |path| {
+            insert_again(
+                1,
+                json!({
+                    "kind":"form","target":{"path":path,"name":"send"},
+                    "binding":"second","clear_on_success":[]
+                }),
+            )
+        };
+        assert!(review(&project, 0, insert("replica.py")).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        let saved = change(&project, 0, insert("posts.py"));
+        let after = fs::read_to_string(&file).unwrap();
+        assert_eq!(after.matches("from posts import send").count(), 1);
+        assert!(!after.contains("replica"));
+        reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+    }
 }

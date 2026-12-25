@@ -48,6 +48,7 @@ export function inspectPage({
   editing,
   insert,
   relocate,
+  changeKey,
   reviewOperation,
   enable,
   block,
@@ -325,6 +326,8 @@ export function inspectPage({
     for (const [prop, label] of Object.entries(labels)) {
       if (properties[prop]) details.append(row(label, get(node, prop)));
     }
+    if (!editing && (!model.readonly || model.actor))
+      details.append(button("Component key", changeKey, "secondary", "code"));
     for (const [key, other] of tree) {
       const bound = form ? node : other.node;
       const table = form ? other.node : node;

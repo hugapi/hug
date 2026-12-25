@@ -31,6 +31,12 @@ pub enum Operation {
         parent: Vec<usize>,
         index: usize,
         component: Box<Component>,
+        #[serde(default)]
+        repeat: bool,
+    },
+    SetComponentKey {
+        path: Vec<usize>,
+        key: String,
     },
     RepairField {
         baseline: String,
@@ -495,12 +501,21 @@ impl Project {
                 focus = None;
                 hug_author::remove_page(&files, path, page)
             }
-            Operation::Insert{parent,index,component}=>{
-                if !selectable(component,directory,&self.targets.lock().map_err(|_|STALE)?){
+            Operation::SetComponentKey { path: indices, key } => {
+                let actor = provider(&files, path, page)?;
+                hug_author::set_component_key(&files, path, page, indices, key, actor.as_ref())
+            }
+            Operation::Insert { parent, index, component, repeat } => {
+                if !selectable(component, directory, &self.targets.lock().map_err(|_| STALE)?) {
                     return Err("Reopen the full project and choose a visible function in this folder.".into());
                 }
-                let actor=provider(&files,path,page)?;
-                hug_author::insert_component(&files,path,page,parent,*index,component,actor.as_ref())
+                let actor = provider(&files, path, page)?;
+                let insert = if *repeat {
+                    hug_author::insert_repeated_component
+                } else {
+                    hug_author::insert_component
+                };
+                insert(&files, path, page, parent, *index, component, actor.as_ref())
             }
             Operation::MoveComponent { path: indices, parent, index } => {
                 let actor = provider(&files, path, page)?;

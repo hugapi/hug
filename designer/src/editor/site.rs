@@ -1,83 +1,12 @@
 //! Navigation selects existing, visible entry pages. The browser cannot
 //! turn an arbitrary URL or an inferred page name into a trusted link.
 use super::{Project, Target, STALE};
+pub(crate) use hug_author::site_routes;
 use hug_author::Workspace;
 use hug_render::Site;
-use serde::Serialize;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::Path,
-    sync::atomic::Ordering,
-};
+use std::{collections::BTreeSet, sync::atomic::Ordering};
 
 const LINK: &str = "Choose visible pages in this module. Reopen the full file and check conflicting routes or unresolved providers.";
-
-#[derive(Serialize)]
-pub(crate) struct SiteRoute {
-    pub name: String,
-    pub route: String,
-    pub guarded: bool,
-}
-
-/// Return in source order. A literal path alone does not prove either
-/// registration ownership or the identity of a request provider.
-pub(crate) fn site_routes(files: &Workspace, path: &str) -> Result<Vec<SiteRoute>, String> {
-    let text = files.get(path).ok_or(LINK)?;
-    let claims = hug_author::routes::inspect(path, text)?;
-    let mut destinations = BTreeMap::new();
-    let mut assets = Vec::new();
-    for claim in &claims {
-        if claim.asset_prefix {
-            assets.push(claim.clone());
-        }
-        destinations
-            .entry(claim.path.as_str())
-            .and_modify(|entry| *entry = None)
-            .or_insert(Some(claim));
-    }
-    let layouts = hug_source::pages_in_workspace(Path::new(path), text, files)?;
-    let mut protected = BTreeSet::new();
-    if claims
-        .iter()
-        .any(|route| route.provider_declared == Some(true))
-    {
-        for page in hug_source::pages_with_actor_in_workspace(Path::new(path), text, files)? {
-            protected.insert(page.layout.name);
-        }
-    }
-    let mut result = Vec::new();
-    for page in layouts {
-        let (Some(route), Some(_)) = (page.route, page.route_span) else {
-            continue;
-        };
-        let Some(Some(claim)) = destinations.get(route.as_str()) else {
-            continue;
-        };
-        if claim.name != page.name || hug_author::routes::check_page(&route, &assets).is_err() {
-            continue;
-        }
-        let Some(guarded) = claim.provider_declared else {
-            continue;
-        };
-        if guarded {
-            if !protected.contains(&page.name) {
-                continue;
-            }
-        } else if !literal(&page.root) {
-            continue;
-        }
-        result.push(SiteRoute {
-            name: page.name,
-            route,
-            guarded,
-        });
-    }
-    Ok(result)
-}
-
-fn literal(root: &hug_source::LayoutNode) -> bool {
-    root.kind != "opaque" && root.children.iter().all(literal)
-}
 
 impl Project {
     pub(super) fn visible_pages(&self, selected: &Target) -> Result<BTreeSet<String>, String> {
