@@ -197,7 +197,21 @@ def page(
     title: str | None = None,
     provide: Mapping[str, Callable] | None = None,
 ) -> Callable[[_F], _F]:
-    """Bind a read-only page factory and its component actions."""
+    """Register a page at a local path. Run the module with hug dev app.py.
+
+    The factory can run again on submission. Keep writes in form actions.
+    To share a section, call the same ordinary helper from multiple pages.
+
+        def dispatch_note():
+            return hug.text("Weekend orders ship Monday.")
+
+        @hug.page("/")
+        def quote():
+            return hug.column(hug.form(calculate_shipping), dispatch_note())
+
+    Use hug.site for navigation. Set provide on each page that needs a
+    request provider. A shared section does not grant or enforce access.
+    """
     if template is not None and (type(template) is not str or not template):
         raise ValueError("Expected a template name relative to templates/")
     if title is not None:
@@ -233,7 +247,22 @@ def site(
     font: str | None = None,
     spacing: str | None = None,
 ) -> None:
-    """Style composed pages and list the exact local links visible on each."""
+    """Choose navigation and styling once in the application module.
+
+        hug.site(
+            navigation=[("Quote", "/"), ("Delivery", "/delivery")],
+            accent="#225e98",
+            font="system",
+            spacing="comfortable",
+        )
+
+    Use the exact paths of composed hug.page routes. Every visitor sees
+    the menu labels and paths. Enforce access on the destination even if
+    you omit its link. Omit navigation for styling alone.
+
+    Choose a high-contrast six-digit hex accent. Fonts are system, serif,
+    serif-headings and mono. Spacing is compact, comfortable or spacious.
+    """
     namespace = sys._getframe(1).f_globals
     if "__hug_site__" in namespace:
         raise ValueError("Declare hug.site only once in the application module.")

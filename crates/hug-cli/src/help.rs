@@ -16,10 +16,30 @@ Read saved source without importing it. Use . or FILE.py to list definitions.
 exports its JSON routes. Neither option invokes handlers or providers."
         }
         "dev" => {
-            "Usage: hug dev FILE.py
+            r#"Usage: hug dev FILE.py
 Import a trusted application and serve its registered routes on loopback.
 Save the file or a local dependency to reload. Stop with Ctrl+C.
-Try hug inspect --runtime FILE.py to review registrations first."
+Save this as app.py and run hug dev app.py
+
+import hug
+def calculate_shipping(weight: float, international: bool = False):
+    return weight * (4.50 if international else 1.25)
+
+hug.site(navigation=[("Quote", "/"), ("Delivery", "/delivery")])
+
+def dispatch_note():
+    return hug.text("Weekend orders ship Monday.")
+
+@hug.page("/")
+def quote():
+    return hug.column(hug.form(calculate_shipping), dispatch_note())
+
+@hug.page("/delivery")
+def delivery():
+    return hug.column(hug.heading("Delivery"), dispatch_note())
+
+For the form alone, run hug ui calculate_shipping.
+Review trusted registrations with hug inspect --runtime app.py."#
         }
         "start" => {
             "Usage: hug start FILE.py --origin https://HOST[:PORT] --socket ABSOLUTE_PATH

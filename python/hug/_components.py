@@ -153,7 +153,19 @@ def form(
     clear_on_success: Sequence[str] = (),
     focus_on_success: str | None = None,
 ) -> Form:
-    """Describe one action and which controls reset after its successful submission."""
+    """Build a form from a function's parameters and display its result.
+
+        hug.form(calculate_shipping, button="Get quote")
+
+    Pass the function itself. Hug calls it on submission. For a form on
+    its own, run hug ui calculate_shipping without writing a page.
+
+    In a hug.page, give repeated forms distinct keys. After success,
+    clear_on_success=["text"] resets just that input and
+    focus_on_success="text" returns focus to it. Use the parameter names.
+    For a destructive action, supply a clear button label. The warning
+    style does not ask for confirmation.
+    """
     if not callable(function):
         raise TypeError("Pass a callable to form")
     if button is not None and (not isinstance(button, str) or not button.strip()):
