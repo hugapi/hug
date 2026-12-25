@@ -214,21 +214,46 @@ pub fn page_from_catalog(
     page: &str,
     actor: Option<&hug_source::ActorReference>,
 ) -> Result<String, String> {
-    let guarded = catalog.guarded.iter().find(|item| item.layout.name == page);
-    let layout = match (guarded, actor) {
+    let layout = select(&catalog.pages, &catalog.guarded, page, actor)?;
+    page_with_sections(layout, site, &catalog.sections)
+}
+
+/// Expand a verified reader as an inert table sketch. No handler, live
+/// rows, action URLs or controls from the helper are included.
+pub fn page_from_table_catalog(
+    catalog: &hug_source::TableSectionCatalog,
+    site: &crate::Site,
+    page: &str,
+    actor: Option<&hug_source::ActorReference>,
+) -> Result<String, String> {
+    let layout = select(&catalog.pages, &catalog.guarded, page, actor)?;
+    let sections = catalog
+        .sections
+        .iter()
+        .map(|s| ("section", s))
+        .chain(catalog.tables.iter().map(|t| ("table_section", &t.section)));
+    expand(layout, site, sections)
+}
+
+fn select<'a>(
+    pages: &'a [PageLayout],
+    protected: &'a [hug_source::ActorPageLayout],
+    page: &str,
+    actor: Option<&hug_source::ActorReference>,
+) -> Result<&'a PageLayout, String> {
+    let guarded = protected.iter().find(|item| item.layout.name == page);
+    match (guarded, actor) {
         (Some(item), Some(provider))
             if item.actor.name == provider.name && item.actor.path == provider.path =>
         {
-            &item.layout
+            Ok(&item.layout)
         }
-        (None, None) => catalog
-            .pages
+        (None, None) => pages
             .iter()
             .find(|layout| layout.name == page)
-            .ok_or("Choose a page in this catalog.")?,
-        _ => return Err("Match the current page provider before previewing this layout.".into()),
-    };
-    page_with_sections(layout, site, &catalog.sections)
+            .ok_or_else(|| "Choose a page in this catalog.".into()),
+        _ => Err("Match the current page provider before previewing this layout.".into()),
+    }
 }
 
 /// Preview only verified call sites from the same workspace snapshot.
@@ -237,16 +262,28 @@ pub fn page_with_sections(
     site: &crate::Site,
     sections: &[Section],
 ) -> Result<String, String> {
+    expand(
+        layout,
+        site,
+        sections.iter().map(|section| ("section", section)),
+    )
+}
+
+fn expand<'a>(
+    layout: &PageLayout,
+    site: &crate::Site,
+    sections: impl Iterator<Item = (&'static str, &'a Section)>,
+) -> Result<String, String> {
     site.validate()?;
     let mut uses = Sections::new();
     let mut remaining = 16usize * 1024 * 1024;
-    for section in sections {
+    for (kind, section) in sections {
         for usage in section.uses.iter().filter(|u| u.page == layout.name) {
             let mut node = &layout.root;
             for &index in &usage.path {
                 node = node.children.get(index).ok_or(STALE)?;
             }
-            if node.kind != "section"
+            if node.kind != kind
                 || usage.call != node.span
                 || property(node, "section") != Some(section.name.as_str())
                 || !arguments_match(node, section, usage)
