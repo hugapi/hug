@@ -91,6 +91,57 @@ class ServerCleanup(unittest.TestCase):
         child.wait.assert_called_once_with(timeout=5)
         child.kill.assert_not_called()
 
+    def test_windows_launcher_exits_after_its_worker_on_either_attempt(self):
+        for retry in (False, True):
+            child = Mock(pid=765)
+            child.poll.side_effect = [None] + ([None] if retry else []) + [1, 1]
+            errors = [subprocess.TimeoutExpired("taskkill", 5)] if retry else []
+            errors.append(subprocess.CalledProcessError(255, "taskkill"))
+            with (
+                self.subTest(retry=retry),
+                patch("test_runtime.os.name", "nt"),
+                patch("subprocess.run", side_effect=errors) as run,
+            ):
+                _stop_server(child, 5)
+                self.assertEqual(run.call_count, len(errors))
+                child.wait.assert_called_once_with(timeout=5)
+                child.kill.assert_not_called()
+
+    def test_windows_status_255_cannot_hide_a_live_launcher(self):
+        child = Mock(pid=765)
+        child.poll.return_value = None
+        with (
+            patch("test_runtime.os.name", "nt"),
+            patch(
+                "subprocess.run",
+                side_effect=subprocess.CalledProcessError(255, "taskkill"),
+            ) as run,
+            self.assertRaises(subprocess.CalledProcessError) as failed,
+        ):
+            _stop_server(child, 5)
+        self.assertEqual(failed.exception.returncode, 255)
+        self.assertEqual(run.call_count, 2)
+        child.kill.assert_called_once_with()
+        child.wait.assert_called_once_with(timeout=5)
+
+    def test_windows_exit_does_not_mask_other_cleanup_failures(self):
+        for error in (
+            subprocess.CalledProcessError(5, "taskkill"),
+            subprocess.TimeoutExpired("taskkill", 5),
+        ):
+            child = Mock(pid=765)
+            child.poll.side_effect = [None, 1, 1]
+            with (
+                self.subTest(error=error),
+                patch("test_runtime.os.name", "nt"),
+                patch("subprocess.run", side_effect=error) as run,
+                self.assertRaises(type(error)) as failed,
+            ):
+                _stop_server(child, 5)
+            self.assertIs(failed.exception, error)
+            run.assert_called_once()
+            child.kill.assert_not_called()
+
     def test_cleanup_error_fails_an_otherwise_successful_test(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         with (

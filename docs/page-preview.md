@@ -9,7 +9,8 @@ opening a database.
 
 - The board heading, literal text, rows and columns follow the source order.
 - **Create Post** shows the public Email and Text labels. Dashed boxes mark
-  their positions. There are no usable controls or submit action.
+  their positions. The caption below them follows the submit label.
+  Changing it leaves the heading outline alone. The preview cannot submit.
 - **Recent Posts** shows the explicit Created and Text columns and the
   declared page size. It has no access to stored rows. Email is an input
   and is absent from these columns.

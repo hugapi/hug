@@ -123,3 +123,43 @@ memory stayed at the last round's idle level during that period.
 Clearing the lists did not eliminate the initial increase. One pair cannot
 attribute the remaining difference to ticket storage. Repeat with reversed
 order and more rounds before drawing conclusions about sustained growth.
+
+## Reversed pairs with disconnected clients
+
+Two further pairs used a protocol 16 Linux development wheel built at
+`659740ae` (SHA-256
+`1f3b1ea5f067d43e34283d8f285351737ed2213ac30ac54c4bb16e1e04d317b4`)
+and the driver at `63c6d528`. The driver and worker shared CPUs 8–11.
+Run both orders on an otherwise unchanged installation.
+
+```sh
+taskset -c 8-11 python -IB benchmarks/retention.py --disconnect 8 --rounds 60 --tail 15 --growing-first > growing.json
+taskset -c 8-11 python -IB benchmarks/retention.py --disconnect 8 --rounds 60 --tail 15 > bounded.json
+python -IB benchmarks/verify_retention.py growing.json bounded.json
+```
+
+[Growing first](results/linux-retention-disconnected-growing.json.gz) and
+[bounded first](results/linux-retention-disconnected-bounded.json.gz)
+each used two fresh workers. Idle and quiet RSS below are in KiB from
+`smaps_rollup`. Each row follows one worker.
+
+| Order | History | Round 1 | 30 | 50 | 60 | After 15 quiet seconds |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| First pair | Growing | 19,548 | 20,088 | 20,116 | 20,120 | 20,184 |
+| First pair | Bounded | 19,436 | 19,928 | 19,992 | 20,000 | 20,064 |
+| Second pair | Bounded | 19,564 | 20,056 | 20,000 | 20,000 | 20,064 |
+| Second pair | Growing | 19,612 | 20,104 | 20,188 | 20,200 | 20,264 |
+
+All 240 drains returned to 12 descriptors. Each final quiet sample had
+one thread. Final list storage was 112 bytes for cleared lists and 15,664
+bytes for growing lists. Even the bounded workers grew 436–564 KiB from
+the first to last idle sample. Two pairs cannot separate allocator and
+application effects or establish a long-term memory bound.
+
+The fixture recorded exactly one start and commit for each of 3,840 held
+tickets. Only 1,920 clients received confirmation. The other 1,920 had
+already disconnected. Each worker's final audit contained no late entries.
+All 12,000 excess writes and 12,000 quotes received 503. All 12,000 CSS
+requests succeeded. These in-memory records describe one process per arm.
+A client losing its connection cannot infer whether a write committed.
+Do not replay a consequential operation on the strength of a lost reply.

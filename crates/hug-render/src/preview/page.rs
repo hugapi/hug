@@ -14,6 +14,11 @@ const STYLE: &str = r#"
 .outline li { font-weight: 600; }
 .outline .inputs li::after { content: ""; display: block; margin-top: .35rem; height: 2.25rem;
   border: 1px dashed #91adc9; border-radius: .5rem; background: #f6faff; }
+.outline .submit-caption { display: block; width: fit-content; max-width: 100%;
+  min-width: min(100%, 10rem); margin-top: 1rem; padding: .875rem 1.5rem;
+  border-radius: .75rem; background: var(--hug-accent); color: white;
+  text-align: center; font-weight: 650; overflow-wrap: anywhere; }
+@media (max-width: 32rem) { .outline .submit-caption { width: 100%; } }
 .outline .filter-sketch { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
 .outline .filter-sketch span { display: block; margin-top: .35rem; padding: .5rem;
   border: 1px dashed #91adc9; border-radius: .5rem; font-weight: 400; overflow-wrap: anywhere; }
@@ -35,16 +40,12 @@ fn placeholder(node: &LayoutNode) -> String {
         ("Table", "columns")
     };
     let target = humanize(node.target.as_deref().unwrap_or(kind));
-    let title = if form {
-        property(node, "button").unwrap_or(&target)
+    let mut html = format!(r#"<section class="outline"><p class="kind">{kind}"#);
+    if form {
+        // Live forms have a named submit action, no heading of their own.
+        write!(html, " · {}</p>", Escape(&target)).unwrap();
     } else {
-        &target
-    };
-    let mut html = format!(
-        r#"<section class="outline"><p class="kind">{kind}</p><h2>{}</h2>"#,
-        Escape(title)
-    );
-    if !form {
+        write!(html, "</p><h2>{}</h2>", Escape(&target)).unwrap();
         let mut filters = node.selected_filters().peekable();
         if filters.peek().is_some() {
             html.push_str(r#"<ul class="filter-sketch" aria-label="Filters">"#);
@@ -77,7 +78,15 @@ fn placeholder(node: &LayoutNode) -> String {
     } else if form {
         html.push_str(r#"<p class="detail">No public inputs shown.</p>"#);
     }
-    if !form {
+    if form {
+        let caption = property(node, "button").unwrap_or(&target);
+        write!(
+            html,
+            r#"<span class="submit-caption">{}</span>"#,
+            Escape(caption)
+        )
+        .unwrap();
+    } else {
         html.push_str(r#"<p class="detail">No live rows."#);
         if let Some(size) = property(node, "page_size") {
             write!(html, " Page size {}", Escape(size)).unwrap();

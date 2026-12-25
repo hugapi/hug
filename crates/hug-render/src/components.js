@@ -213,8 +213,14 @@
     event.preventDefault();
     if (form.hasAttribute("aria-busy")) return;
     const key = form.dataset.hugForm;
-    const body = new URLSearchParams(new FormData(form));
-    if (edit) body.append("_hug_edit", event.submitter.value);
+    // Match native form submission. URLSearchParams alone leaves textarea
+    // line endings as LF, changing the strings received by Python.
+    const fields = new FormData(form);
+    if (edit) fields.append("_hug_edit", event.submitter.value);
+    const body = new URLSearchParams();
+    for (const [name, value] of fields) {
+      body.append(name, value.replace(/\r\n|[\r\n]/g, "\r\n"));
+    }
     const controls = form.querySelectorAll("input:enabled, textarea:enabled, select:enabled, button:enabled");
     form.querySelector("[data-success]")?.remove();
     announce("");
