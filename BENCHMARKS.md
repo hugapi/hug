@@ -167,3 +167,23 @@ includes harness and tree hashes. The machine also ran builds and tests.
 The new p95 range of 67.49–73.19 ms clears the 500 ms stretch target
 here. Cold storage, a pinned reference host, constrained CPU quotas and
 less densely populated Python projects still need measurement.
+
+## Incremental NDJSON delivery
+
+[Procedure](benchmarks/streams.md) · [Five paired trials](benchmarks/results/linux-streams-alpha1.json)
+
+A single CPython 3.12.16 client read loopback responses on a shared Fedora
+x86-64 workstation (Ryzen AI Max+ 395). The development wheel includes
+the nonblocking send path in af5ff799. The report identifies the actual
+installed files and harness by hash. All 20 responses matched byte for
+byte, including order. Medians include connection setup and client checks.
+
+| Rows | Generator | First complete row | Full body |
+| --- | --- | ---: | ---: |
+| 10,000 integers | sync | 0.247 ms | 27.319 ms |
+| 10,000 integers | async | 0.845 ms | 27.236 ms |
+| 1,000 padded strings | sync | 0.596 ms | 12.301 ms |
+| 1,000 padded strings | async | 0.659 ms | 11.837 ms |
+
+There is no simulated application I/O. This checks incremental delivery
+and complete draining. It cannot establish capacity under concurrent load.

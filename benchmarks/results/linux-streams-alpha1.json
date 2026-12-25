@@ -1,0 +1,302 @@
+{
+  "hug": "3.0.0a1",
+  "python": "3.12.16 (main, Oct 29 2026, 00:00:00) [GCC 16.2.1 20260819 (Red Hat 16.2.1-2)]",
+  "platform": "Linux-7.3.8-300.fc45.x86_64-x86_64-with-glibc2.44",
+  "affinity": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31
+  ],
+  "sha256": {
+    "binary": "db945cd50ae0d686c432109ff57c744d537b33ab292da96539ed77a5a3a2a577",
+    "extension": "24580d210c949d7c9c917cb73c7ce65a3dbff50596740ce4f6c51bf367119da0",
+    "python_sources": {
+      "__init__.py": "0bb1b515b29fc8d7b2d8d68c218627ed8ac657d0ecce4ecaf2e1244883da1e15",
+      "_async.py": "8b33f5244e0e2e50659c95bb00ee5a4e106d514c996cedc47b691a1dce406c4f",
+      "_browser_fixture.py": "6a049eb987d5b6f78cb817818aaf91cbfb3848fa90e5eed89525987a93a3de2b",
+      "_checks.py": "b56dc81d74bc38e6e5a2aa900fada2764dc758aa4db3bbc61f3f38e1acd1a7f8",
+      "_components.py": "146d607cafb67e6ceb7744c991ba399801d27e770183f21e4a3f8898a3826f70",
+      "_enums.py": "50fb4a35cc701e662f015dc1df8aab54e1e0fbe25d8eb34d8f96cdcc9fff86e0",
+      "_fixtures.py": "bc936026fc8dc2a1215873c07859636313c070389c935ac134783492b1f7a9a0",
+      "_lifespan.py": "f7e3ed81ef1ce26113138333780e673e466a8d0750c45c4f64fbd1bdac3f678d",
+      "_pages.py": "3b9c5e7011054deb7fb91e680e99ef91ff945effd1d27b866a2cc78309fcd3be",
+      "_presentation.py": "4b7a4d15b5ca2c281773f25a58dd7dc06283b5ce54db7606cde94dcf0b5ffe41",
+      "_projection.py": "47edb943ab2e799225dc7a649499f421e4db7bc0a4963d1d18b7fe10c4633f7f",
+      "_providers.py": "c9995791b7582f71c36311c60ce1159053de12f625bec4e040c729c624a27706",
+      "_records.py": "769eaf7f66ff7e2d5f60cff2e22b01c9b6d8519f32ecef2f974f1b8781e679f8",
+      "_registry.py": "88881a75aa6972a561d762c5b542d03a65f4ca14521c1c224e0307ec4e0ce958",
+      "_requirements.py": "deb7a3fbf9e18f9f2ee34c180b465ba1cfb4e656341e8268204c1d3cde6d7a32",
+      "_signatures.py": "5375c1a24d68045f0547d5aa85cb340481b3710b27be5fce5619ee2ccc04b563",
+      "_snapshot.py": "62ecdc1d6dddd01ce29920e958f29f7a00bacb1631a5283d95c70657fc23e1cd",
+      "_streams.py": "2d6781d724b783032d308c4f8783d289bb4a23b773e1a1ae04cb3ba4e68b9cc8",
+      "_templates.py": "1ab1fea35b14754ea3e13c2ffb8be42b386eb976734cee1756cf43cebab99d06",
+      "_worker.py": "1cd4eeb201ea5c7a4d6c2b98ae9c963f53f6e74f66a938bffd1380eb46a74c56",
+      "docs.py": "d6e3a30e14fbeb9215ff3f03f0800ae7d0ba257a0a37e875a9c2352632df6110",
+      "store.py": "082d4d12425dedc89c2c101392c6858dbf284feb1e027ef3f4c5013332de6353"
+    },
+    "source_manifest": "c98ecc24e3c8e41b43b92fda5ad2173d8337b6e47d9eba7b94f8cc029cdca391",
+    "fixture": "b3ae1196d8458477f1df387347b6937acae42f3cc392d0dd2300d5dc8aa02174",
+    "driver": "c9a000095dc2107fe156c3761a28a8acedbda6706ba8dff753c260da465f5c0d",
+    "server_helper": "c59f1005666635a1de84b5510ca8ea072d6a136e4dc0f85f7c9b56e4d84bb04a"
+  },
+  "trials": [
+    {
+      "trial": 1,
+      "trial_wall_ms": 300.00131,
+      "requests": [
+        {
+          "style": "sync",
+          "shape": "integers",
+          "rows": 10000,
+          "ordered": true,
+          "body_bytes": 48890,
+          "first_ms": 0.239255,
+          "wall_ms": 39.026427
+        },
+        {
+          "style": "async",
+          "shape": "integers",
+          "rows": 10000,
+          "ordered": true,
+          "body_bytes": 48890,
+          "first_ms": 0.845335,
+          "wall_ms": 34.112656
+        },
+        {
+          "style": "sync",
+          "shape": "strings",
+          "rows": 1000,
+          "ordered": true,
+          "body_bytes": 8198890,
+          "first_ms": 0.578289,
+          "wall_ms": 14.795903
+        },
+        {
+          "style": "async",
+          "shape": "strings",
+          "rows": 1000,
+          "ordered": true,
+          "body_bytes": 8198890,
+          "first_ms": 0.762497,
+          "wall_ms": 13.004236
+        }
+      ]
+    },
+    {
+      "trial": 2,
+      "trial_wall_ms": 207.687382,
+      "requests": [
+        {
+          "style": "async",
+          "shape": "integers",
+          "rows": 10000,
+          "ordered": true,
+          "body_bytes": 48890,
+          "first_ms": 0.124798,
+          "wall_ms": 23.8949
+        },
+        {
+          "style": "sync",
+          "shape": "integers",
+          "rows": 10000,
+          "ordered": true,
+          "body_bytes": 48890,
+          "first_ms": 0.459461,
+          "wall_ms": 20.786285
+        },
+        {
+          "style": "async",
+          "shape": "strings",
+          "rows": 1000,
+          "ordered": true,
+          "body_bytes": 8198890,
+          "first_ms": 0.649278,
+          "wall_ms": 10.166067
+        },
+        {
+          "style": "sync",
+          "shape": "strings",
+          "rows": 1000,
+          "ordered": true,
+          "body_bytes": 8198890,
+          "first_ms": 0.626859,
+          "wall_ms": 12.300639
+        }
+      ]
+    },
+    {
+      "trial": 3,
+      "trial_wall_ms": 212.494176,
+      "requests": [
+        {
+          "style": "sync",
+          "shape": "integers",
+          "rows": 10000,
+          "ordered": true,
+          "body_bytes": 48890,
+          "first_ms": 0.137428,
+          "wall_ms": 20.959773
+        },
+        {
+          "style": "async",
+          "shape": "integers",
+          "rows": 10000,
+          "ordered": true,
+          "body_bytes": 48890,
+          "first_ms": 0.881664,
+          "wall_ms": 27.236169
+        },
+        {
+          "style": "sync",
+          "shape": "strings",
+          "rows": 1000,
+          "ordered": true,
+          "body_bytes": 8198890,
+          "first_ms": 0.422372,
+          "wall_ms": 11.905245
+        },
+        {
+          "style": "async",
+          "shape": "strings",
+          "rows": 1000,
+          "ordered": true,
+          "body_bytes": 8198890,
+          "first_ms": 0.581139,
+          "wall_ms": 11.837017
+        }
+      ]
+    },
+    {
+      "trial": 4,
+      "trial_wall_ms": 243.145433,
+      "requests": [
+        {
+          "style": "async",
+          "shape": "integers",
+          "rows": 10000,
+          "ordered": true,
+          "body_bytes": 48890,
+          "first_ms": 0.197336,
+          "wall_ms": 29.256003
+        },
+        {
+          "style": "sync",
+          "shape": "integers",
+          "rows": 10000,
+          "ordered": true,
+          "body_bytes": 48890,
+          "first_ms": 0.612198,
+          "wall_ms": 27.319078
+        },
+        {
+          "style": "async",
+          "shape": "strings",
+          "rows": 1000,
+          "ordered": true,
+          "body_bytes": 8198890,
+          "first_ms": 0.896334,
+          "wall_ms": 12.599763
+        },
+        {
+          "style": "sync",
+          "shape": "strings",
+          "rows": 1000,
+          "ordered": true,
+          "body_bytes": 8198890,
+          "first_ms": 0.596399,
+          "wall_ms": 12.443306
+        }
+      ]
+    },
+    {
+      "trial": 5,
+      "trial_wall_ms": 254.810464,
+      "requests": [
+        {
+          "style": "sync",
+          "shape": "integers",
+          "rows": 10000,
+          "ordered": true,
+          "body_bytes": 48890,
+          "first_ms": 0.247026,
+          "wall_ms": 49.194915
+        },
+        {
+          "style": "async",
+          "shape": "integers",
+          "rows": 10000,
+          "ordered": true,
+          "body_bytes": 48890,
+          "first_ms": 1.1412,
+          "wall_ms": 25.950563
+        },
+        {
+          "style": "sync",
+          "shape": "strings",
+          "rows": 1000,
+          "ordered": true,
+          "body_bytes": 8198890,
+          "first_ms": 0.906523,
+          "wall_ms": 11.885546
+        },
+        {
+          "style": "async",
+          "shape": "strings",
+          "rows": 1000,
+          "ordered": true,
+          "body_bytes": 8198890,
+          "first_ms": 0.659038,
+          "wall_ms": 8.604765
+        }
+      ]
+    }
+  ],
+  "median": {
+    "sync/integers": {
+      "first_ms": 0.247026,
+      "wall_ms": 27.319078
+    },
+    "async/integers": {
+      "first_ms": 0.845335,
+      "wall_ms": 27.236169
+    },
+    "sync/strings": {
+      "first_ms": 0.596399,
+      "wall_ms": 12.300639
+    },
+    "async/strings": {
+      "first_ms": 0.659038,
+      "wall_ms": 11.837017
+    }
+  },
+  "total_wall_ms": 1218.828442
+}
