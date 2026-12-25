@@ -43,6 +43,18 @@ fn location(root: &Path, s: &Symbol) -> String {
     )
 }
 
+fn requirements(s: &Symbol) {
+    if let Some(script) = &s.script {
+        println!("  Script requirements (line {})", script.line);
+        if let Some(python) = &script.requires_python {
+            println!("    Python {python}");
+        }
+        for dependency in &script.dependencies {
+            println!("    {dependency}");
+        }
+    }
+}
+
 fn pick(root: &Path, target: &str) -> Result<Symbol, String> {
     let mut options = match target {
         "." => source::discover(root)?,
@@ -175,6 +187,7 @@ fn dispatch() -> Result<u8, String> {
             println!("{label} (line {})", s.line)
         }
         println!("{}{}\n{}", s.name, s.signature, s.doc);
+        requirements(&s);
         for f in &s.fields {
             println!(
                 "  {}   {}   {}",
@@ -193,6 +206,14 @@ fn dispatch() -> Result<u8, String> {
     cmd.args(["-I", "-B", "-m", "hug._worker", VERSION, &action])
         .arg(s.path)
         .arg(s.name);
+    if let Some(script) = &s.script {
+        cmd.env(
+            "HUG_INTERNAL_SCRIPT",
+            serde_json::to_string(script).map_err(|e| e.to_string())?,
+        );
+    } else {
+        cmd.env_remove("HUG_INTERNAL_SCRIPT");
+    }
     if no_open {
         cmd.arg("--no-open");
     }

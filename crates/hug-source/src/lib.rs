@@ -5,7 +5,7 @@
 
 mod parse;
 mod source;
-pub use parse::{check, Diagnostic, Span};
+pub use parse::{check, Diagnostic, ScriptMetadata, Span};
 
 use serde::Serialize;
 use std::fs;
@@ -24,6 +24,8 @@ pub struct Symbol {
     pub is_async: bool,
     pub fields: Vec<StaticField>,
     pub warnings: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub script: Option<ScriptMetadata>,
 }
 
 #[derive(Clone, Debug, Serialize)]

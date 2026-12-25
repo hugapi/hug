@@ -95,7 +95,7 @@ All gates are open. No deferrals have been approved.
   cover source diagnostics, unresolved exports, duplicate routes, selections,
   form fields and listing. README documents the limits of static evidence.
 - M1/307/311. Browser testing caught an offscreen result at 320 × 568.
-  The result now receives focus after a successful submission. Both Chromium
+  The first fix moved focus. The later revision below preserves focus. Both Chromium
   tests passed with scripting disabled. Reload is still a manual restart.
 - Across this revision, 25 installed-wheel tests, 18 Rust tests, Clippy,
   rustfmt, Ruff and both browser tests passed locally on Linux.
@@ -137,3 +137,27 @@ All gates are open. No deferrals have been approved.
   Authorized interface fixtures are separate work under HOPE 320.
 - Windows passed the [bounded-drain rerun](https://github.com/hugapi/hug/actions/runs/51737587856)
   alongside native and Linux. macOS was still queued at this check.
+
+### Independent shipping review and portable scripts
+
+- M1/307/311. Five unchanged CPython 3.12 utilities were tried on Linux.
+  tomllib._parser.is_unicode_scalar_value and skip_comment returned correct
+  form responses. parse_hex_char needs a heterogeneous tuple result.
+  textwrap.dedent and html.escape need annotated inputs. This is a limited
+  compatibility sample, not a developer trial. A malformed number such as
+  1e can reach the server as an empty string due to browser sanitization.
+- Errors now retain editable values after handler failure, hide exception
+  details and advise checking the outcome before another submission.
+  Invalid sessions offer a fresh form. POSIX Ctrl+C is covered. A successful
+  result appears above the form without stealing focus. Checked Chromium
+  with CSS and scripting disabled at 320 × 568. True browser zoom and screen
+  reader behavior remain unverified.
+- M3/322. Rust reads inline metadata and checks requirements syntax.
+  The optional scripts extra checks installed versions in the selected
+  interpreter before import. tests/test_scripts.py, tests/test_requirements.py
+  and crates/hug-source/tests/scripts.rs cover the boundary. The Linux
+  wheel now measures 3,385,970 bytes. Native metadata dependencies brought
+  in 45 additional locked packages. Review cost before stabilizing.
+- Local Linux verification with packaging 26.4 and CPython 3.12 passed
+  52 installed tests, 23 Rust tests and both browser tests. No sign-off
+  yet on permanent APIs, artifact portability or production use.

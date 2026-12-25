@@ -103,3 +103,30 @@ Add these lines after a blank line inside the original shipping docstring.
 Run `hug test calculate_shipping` on trusted files. It imports the module
 and executes only examples in the selected function's docstring. Exit codes
 are 0 for passing examples, 1 for failures and 2 for no runnable examples.
+
+## Share a script with requirements
+
+Install the development checkout with `python -m pip install '.[scripts]'`
+to enable checks against installed versions. Ordinary functions need
+no extra. A file can declare its own requirements at the top.
+
+```python
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pillow"]
+# ///
+
+from PIL import ImageColor
+
+
+def red_channel(color: str) -> int:
+    """Return the red component of a named color."""
+    return ImageColor.getrgb(color)[0]
+```
+
+`hug inspect red_channel` works without Pillow. `hug run red_channel red`
+checks the selected environment before importing the file. In an environment
+with Pillow the answer is 255. Hug never installs script dependencies.
+Set `HUG_PYTHON` to a prepared Python executable containing the matching
+Hug wheel. Direct URLs and dependency extras are unsupported. Hug reports
+an unclosed script block as an error to avoid launching with missing requirements.

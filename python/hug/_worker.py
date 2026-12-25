@@ -3,6 +3,7 @@
 import importlib
 import importlib.util
 import inspect
+import os
 import sys
 from pathlib import Path
 from typing import Literal, get_args, get_origin
@@ -109,6 +110,19 @@ def main():
             f"Expected Hug {version}, found {_native.version()} in {sys.executable}. "
             "Set HUG_PYTHON to the interpreter containing the matching Hug wheel."
         )
+    script = os.environ.pop("HUG_INTERNAL_SCRIPT", None)
+    if script:
+        import json
+
+        from ._requirements import verify
+
+        metadata = json.loads(script)
+        try:
+            verify(metadata["requires_python"], metadata["dependencies"])
+        except ValueError as exc:
+            print(f"{filename}:{metadata['line']}: {exc}", file=sys.stderr)
+            return 2
+        print(f"Script requirements verified with {sys.executable}", file=sys.stderr)
     target = _load(Path(filename))
     function = getattr(target, name)
     if getattr(inspect.unwrap(function), "__module__", None) != target.__name__:

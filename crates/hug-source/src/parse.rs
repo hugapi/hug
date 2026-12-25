@@ -5,7 +5,9 @@ use std::path::Path;
 
 mod checks;
 mod exports;
+mod script;
 pub use checks::{check, Diagnostic, Span};
+pub use script::ScriptMetadata;
 
 pub(super) fn module(path: &Path, local: bool) -> Result<Vec<Symbol>, String> {
     let text = source::read(path)?;
@@ -14,6 +16,10 @@ pub(super) fn module(path: &Path, local: bool) -> Result<Vec<Symbol>, String> {
         format!("{}:{line}: {}", path.display(), error.error)
     })?;
     let body = &parsed.syntax().body;
+    let script = script::read(&text, parsed.tokens()).map_err(|issue| {
+        let line = 1 + newlines(&text[..issue.range.start().to_usize()]);
+        format!("{}:{line}: {}", path.display(), issue.reason)
+    })?;
     let exports =
         exports::read(body).map_err(|err| format!("{}: {}", path.display(), err.reason))?;
     // A file picker must never offer two different line numbers that would
@@ -53,6 +59,7 @@ pub(super) fn module(path: &Path, local: bool) -> Result<Vec<Symbol>, String> {
             is_async: function.is_async,
             fields,
             warnings,
+            script: script.clone(),
         });
     }
     Ok(result)

@@ -297,6 +297,16 @@ pub fn check(path: &Path) -> Result<Vec<Diagnostic>, String> {
         }
     };
     let body = &module.syntax().body;
+    if let Err(issue) = super::script::read(&text, module.tokens()) {
+        checks.report(
+            "HUG-SCRIPT-001",
+            "error",
+            issue.range,
+            issue.previous,
+            issue.reason,
+            "Fix the inline script declaration before running this file.",
+        );
+    }
     if let Err(error) = exports::read(body) {
         let (code, severity) = if error.unresolved {
             ("HUG-EXPORT-002", "unresolved")

@@ -70,6 +70,7 @@ pub fn list(root: &Path, target: &str, json: bool) -> Result<u8, String> {
                 s.line,
                 s.doc
             );
+            super::requirements(s);
             for warning in &s.warnings {
                 eprintln!("{warning}");
             }

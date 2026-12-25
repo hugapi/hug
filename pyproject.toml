@@ -17,6 +17,9 @@ classifiers = [
     "Programming Language :: Rust",
 ]
 
+[project.optional-dependencies]
+scripts = ["packaging>=24.2"]
+
 [project.urls]
 Source = "https://github.com/hugapi/hug"
 Proposals = "https://github.com/hugapi/HOPE"

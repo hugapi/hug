@@ -7,11 +7,14 @@ publish.workspace = true
 
 [dependencies]
 encoding_rs = "0.8"
+pep440_rs = "0.7"
+pep508_rs = "0.9"
 ruff_python_ast = "=0.0.25"
 ruff_python_parser = "=0.0.25"
 ruff_text_size = "=0.0.25"
 serde.workspace = true
 strsim = "0.11"
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 
 [dev-dependencies]
 tempfile = "3"
