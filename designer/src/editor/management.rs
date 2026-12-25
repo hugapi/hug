@@ -325,7 +325,67 @@ fn check_route(files: &Workspace, path: &str, page: &hug_source::PageLayout) -> 
     Ok(())
 }
 
+// Return only the helpers used on this page. A review never needs
+// docstrings, definitions from unrelated helpers, or other call sites.
+fn model(
+    catalog: &hug_source::TableSectionCatalog,
+    site: Option<&hug_render::Site>,
+    name: &str,
+    visible: &BTreeSet<String>,
+    budget: &mut usize,
+) -> Result<Value, String> {
+    let guarded = catalog.guarded.iter().find(|p| p.layout.name == name);
+    let page = guarded
+        .map(|p| &p.layout)
+        .or_else(|| catalog.pages.iter().find(|p| p.name == name))
+        .ok_or(CHECK)?;
+    let sections = catalog
+        .sections
+        .iter()
+        .chain(
+            catalog
+                .tables
+                .iter()
+                .filter(|t| guarded.is_some() || !t.reader.receives_actor)
+                .map(|t| &t.section),
+        )
+        .chain(
+            catalog
+                .forms
+                .iter()
+                .filter(|f| guarded.is_some() || !f.writer.receives_actor)
+                .map(|f| &f.section),
+        )
+        .filter(|s| visible.contains(&s.name))
+        .filter_map(|s| {
+            let uses: Vec<_> = s
+                .uses
+                .iter()
+                .filter(|u| u.page == name)
+                .map(|u| json!({"page":u.page,"path":u.path}))
+                .collect();
+            (!uses.is_empty()).then(|| json!({"name":s.name, "root":s.root, "uses":uses}))
+        })
+        .collect::<Vec<_>>();
+    let mut result =
+        json!({"page":page,"site":site,"sections":sections,"guarded":guarded.is_some()});
+    let html = preview::page_from_table_catalog(
+        catalog,
+        site.unwrap_or(&hug_render::Site::default()),
+        name,
+        guarded.map(|p| &p.actor),
+    )?;
+    *budget = budget
+        .checked_sub(html.len() + result.to_string().len())
+        .ok_or(
+            "The combined previews exceed 16 MiB. Edit this section in Python and check each page.",
+        )?;
+    result["html"] = Value::String(html);
+    Ok(result)
+}
+
 pub(super) fn preview_page(
+    visible: &BTreeSet<String>,
     files: &Workspace,
     path: &str,
     focus: Option<&str>,
@@ -337,27 +397,15 @@ pub(super) fn preview_page(
     };
     let text = files.get(path).ok_or(CHECK)?;
     let catalog = hug_source::control_section_catalog(Path::new(path), text, files)?;
-    let provider = |name: &str| catalog.guarded.iter().find(|p| p.layout.name == name);
-    let resolved = provider(name);
-    let page = resolved
-        .map(|p| &p.layout)
-        .or_else(|| catalog.pages.iter().find(|p| p.name == name))
-        .ok_or(CHECK)?;
-    let default = hug_render::Site::default();
-    let style = site.unwrap_or(&default);
+    let resolved = catalog.guarded.iter().find(|p| p.layout.name == name);
     let mut budget = 16usize * 1024 * 1024;
-    let mut render = |name: &str| -> Result<String, String> {
-        let actor = provider(name).map(|p| &p.actor);
-        let html = preview::page_from_table_catalog(&catalog, style, name, actor)?;
-        budget = budget.checked_sub(html.len()).ok_or(
-            "The combined previews exceed 16 MiB. Edit this section in Python and check each page.",
-        )?;
-        Ok(html)
-    };
-    let html = render(name)?;
+    let mut value = model(&catalog, site, name, visible, &mut budget)?;
     let mut others = Vec::new();
     for (file, name) in affected.iter().filter(|(file, _)| file == path) {
-        others.push(json!({"name":name,"file":file, "html":render(name)?}));
+        let mut sibling = model(&catalog, site, name, visible, &mut budget)?;
+        sibling["name"] = json!(name);
+        sibling["file"] = json!(file);
+        others.push(sibling);
     }
     for group in affected.chunk_by(|a, b| a.0 == b.0) {
         let file = &group[0].0;
@@ -371,15 +419,24 @@ pub(super) fn preview_page(
         )?;
         let other_site = super::existing_site(files, file)?.unwrap_or_default();
         for (_, name) in group {
-            let html = preview::page_from_table_catalog(&other, &other_site, name, None)?;
-            budget = budget.checked_sub(html.len()).ok_or(
-                "The affected pages exceed 16 MiB of previews. Review the changes in Python.",
+            if other.guarded.iter().any(|p| p.layout.name == *name) {
+                return Err(ACCESS.into());
+            }
+            // Cross-file repairs never grant access to another module's helper catalog.
+            let mut sibling = model(
+                &other,
+                Some(&other_site),
+                name,
+                &BTreeSet::new(),
+                &mut budget,
             )?;
-            others.push(json!({"name":name,"file":file,"html":html}));
+            sibling["name"] = json!(name);
+            sibling["file"] = json!(file);
+            others.push(sibling);
         }
     }
-    let mut value =
-        json!({"page":page,"html":html,"settings":path, "site":site, "affected":others});
+    value["settings"] = json!(path);
+    value["affected"] = Value::Array(others);
     if let Some(guarded) = resolved {
         let actor = &guarded.actor;
         let source = if actor.path == path {
@@ -398,11 +455,15 @@ impl Project {
     // The source projection checks the helper body and public binding.
     // Launch scope still controls which helpers can be chosen for a new use.
     pub(super) fn visible_sections(&self, selected: &Target) -> Result<BTreeSet<String>, String> {
+        self.sections_in(&selected.source)
+    }
+
+    pub(super) fn sections_in(&self, source: &Path) -> Result<BTreeSet<String>, String> {
         let targets = self.targets.lock().map_err(|_| STALE)?;
         Ok(targets
             .iter()
             .filter(|item| {
-                item.source == selected.source
+                item.source == source
                     && !item.removed.load(Ordering::Relaxed)
                     && item.surfaces.is_empty()
             })
@@ -819,13 +880,14 @@ impl Project {
         {
             return Err(CHECK.into());
         }
+        let visible = self.visible_sections(&selected)?;
         // A shorter replacement can fit while the original exceeds the
         // combined preview limit. Verify the inverse before offering a save.
         if (shared_edit || matches!(op, Operation::RepairFields { .. }))
             && !matches!(mode, Mode::Preview)
         {
             let prior = super::existing_site(&files, path)?;
-            preview_page(&files, path, focus, prior.as_ref(), &affected)?;
+            preview_page(&visible, &files, path, focus, prior.as_ref(), &affected)?;
         }
         // Check the proposed source, including when another operation removes
         // or moves a page that an existing navigation link still names.
@@ -880,11 +942,11 @@ impl Project {
                 return Err(CHECK.into());
             }
             if shared_edit || matches!(op, Operation::RepairFields { .. }) {
-                preview_page(&files, path, focus, site.as_ref(), &affected)?;
+                preview_page(&visible, &files, path, focus, site.as_ref(), &affected)?;
             }
             return self.commit_management(&selected, focus, tx, proposal.review, affected, &op);
         }
-        let mut response = preview_page(&files, path, focus, site.as_ref(), &affected)?;
+        let mut response = preview_page(&visible, &files, path, focus, site.as_ref(), &affected)?;
         response["name"] = json!(focus);
         if matches!(mode, Mode::Review) {
             response["review"] = json!(proposal.review);

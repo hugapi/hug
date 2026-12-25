@@ -32,8 +32,14 @@ passed 86 checks across twelve installed suites. They include
 [site settings](tests/qt_site.py), pipe behavior and local execution.
 The expanded [round trip](tests/qt_roundtrip.py) on that pair also checks
 single-target refusal and exact restoration of a multi-page site's CRLF source.
-Native workflow coverage, platform evidence, accessibility
-and timing remain open across the release gates.
+The protocol 25 Linux pair (`2b79dab4` studio, `04df2dd4` hug) passed
+117 checks in 16 installed suites, including explicit provider selection
+for new and attached pages, shared wording, separate affected-page
+previews and reversal. A review transmits only helper roots in scope
+and placements on the proposed page. Its 16 MiB combined limit now
+counts serialized layout descriptions alongside HTML.
+Native workflow coverage, platform evidence, accessibility and timing
+remain open across the release gates.
 
 ## Creating applications
 

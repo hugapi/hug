@@ -168,6 +168,7 @@ impl Project {
             settings.navigation.clear();
         }
         let mut response = management::preview_page(
+            &self.sections_in(&entry.source)?,
             &files,
             path,
             entry.focus.as_deref(),
@@ -1631,6 +1632,16 @@ def notes():
         assert_eq!(guarded["affected"].as_array().unwrap().len(), 1);
         assert_eq!(public["affected"][0]["name"], "notes");
         assert_eq!(public["affected"][0]["html"], guarded["html"]);
+        for key in ["page", "sections", "guarded", "site"] {
+            assert_eq!(public["affected"][0][key], guarded[key]);
+        }
+        assert_eq!(guarded["guarded"], true);
+        assert_eq!(guarded["sections"][0]["uses"].as_array().unwrap().len(), 1);
+        assert_eq!(public["sections"][0]["uses"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            public["sections"][0]["root"]["children"][1]["properties"]["text"]["value"],
+            "Updated <content>"
+        );
         assert_eq!(guarded["affected"][0]["name"], "home");
         assert_eq!(guarded["affected"][0]["html"], public["html"]);
         assert_eq!(guarded["actor"]["name"], "member");

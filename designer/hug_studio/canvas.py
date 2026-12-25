@@ -207,6 +207,38 @@ QPushButton#canvasLayer:focus { border-color: #17324b; border-style: dashed; }
 """
 
 
+class PagePreviews(QWidget):
+    """Build only the selected proposed page, including its own site and helpers."""
+
+    def __init__(self, review):
+        super().__init__()
+        from PySide6.QtWidgets import QComboBox
+
+        self.pages = [review, *review.get("affected", [])]
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        if len(self.pages) > 1:
+            picker = QComboBox()
+            picker.setAccessibleName("Affected pages")
+            for item in self.pages:
+                guarded = " · guarded" if item.get("guarded") else ""
+                file = item.get("file", review["settings"])
+                picker.addItem(f"{file} · {item['page']['name']}{guarded}")
+            box.addWidget(picker)
+            picker.currentIndexChanged.connect(self.display)
+        self.canvas = Canvas()
+        box.addWidget(self.canvas)
+        self.display(0)
+
+    def display(self, index):
+        data = self.pages[index]
+        self.canvas.show_model(data, {}, data, "0")
+        # A disabled submit button can still intercept Return in a dialog.
+        for button in self.canvas.findChildren(QPushButton):
+            button.setAutoDefault(False)
+            button.setDefault(False)
+
+
 class Canvas(QScrollArea):
     """Present real disabled widgets. Only the selection handles accept input."""
 

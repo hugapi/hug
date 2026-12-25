@@ -254,6 +254,7 @@ class Desktop(unittest.TestCase):
             self.assertFalse(path.exists())
             if not save:
                 w.new_action.trigger()
+                self.wait(lambda: self.app.activeModalWidget() is not None)
                 form = self.app.activeModalWidget()
                 form.heading.setText("Neighborhood")
             else:

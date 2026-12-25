@@ -232,6 +232,66 @@ class Board(unittest.TestCase):
         self.assertEqual(source.read_bytes(), STYLED)
         self.assertEqual({p.name for p in root.iterdir()}, {"app.py", "auth.py"})
 
+    def test_shared_definition_displays_each_audience(self):
+        from PySide6.QtWidgets import QComboBox, QLineEdit
+        from qt_section_edit import AUTH, DISPLAY, OTHER
+
+        from hug_studio.canvas import PagePreviews
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        source = root / "app.py"
+        source.write_bytes(DISPLAY + OTHER)
+        (root / "auth.py").write_bytes(AUTH)
+        with self.native("--project", str(root)) as w:
+
+            def choose():
+                picker = self.app.activeModalWidget()
+                if not picker:
+                    QTimer.singleShot(15, choose)
+                    return
+                picker.findChild(QLineEdit).setText("home")
+                picker.accept()
+
+            QTimer.singleShot(0, choose)
+            self.wait(lambda: w.draft is not None)
+            w.select("0.1")
+            self.assertTrue(w.commands["edit_section"].isEnabled())
+            w.commands["edit_section"].trigger()
+            form = self.app.activeModalWidget()
+            form.choice.setCurrentIndex(2)
+            self.assertEqual(form.text.toPlainText(), "Bring ID.")
+            form.text.setPlainText("Bring a pass.")
+            form.review.click()
+
+            def inspect(expected):
+                self.wait(lambda: self.app.activeModalWidget() is not None)
+                review = self.app.activeModalWidget()
+                view = review.findChild(PagePreviews)
+                pages = view.findChild(QComboBox)
+                self.assertEqual(pages.count(), 2)
+                self.assertIn("guarded", pages.itemText(1))
+                for index, title in enumerate(("Front desk", "Staff desk")):
+                    pages.setCurrentIndex(index)
+                    labels = [l.text() for l in view.canvas.findChildren(QLabel)]
+                    self.assertIn(title, labels)
+                    self.assertIn(expected, labels)
+                    self.assertNotIn("Developer-only instructions.", labels)
+                review.findChild(QCheckBox).click()
+                review.findChild(QDialogButtonBox).button(
+                    QDialogButtonBox.StandardButton.Save
+                ).click()
+                self.wait(lambda: not w.pending and not w.saving)
+
+            inspect("Bring a pass.")
+            self.assertEqual(
+                source.read_bytes(),
+                DISPLAY.replace(b"Bring ID.", b"Bring a pass.") + OTHER,
+            )
+            w.reverse_page.trigger()
+            inspect("Bring ID.")
+            self.assertEqual(source.read_bytes(), DISPLAY + OTHER)
+            self.assertEqual({p.name for p in root.iterdir()}, {"app.py", "auth.py"})
+
     def test_link_survives_web_revision_and_fresh_native_session(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         source = root / "app.py"

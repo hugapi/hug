@@ -20,14 +20,23 @@ Running loads Python and can perform effects.
 
 In an empty directory use `hug design --native` and choose New page.
 Enter the heading and route, then Preview page. Inspect the proposed
-Python and access notes before approving the write. This creates a public
-page. Only connect functions safe for everyone who can reach that route.
+Python and access notes before approving the write. An empty project
+has no provider and the new route is public. Only connect functions
+safe for everyone who can reach that route. In an existing project,
+choose the public option or a specific provider if offered. Check the
+provider implementation in Python. Its signature cannot establish how
+it will deny access or handle a request.
 Use File → Undo page creation to review removal during this session.
 Any changes to the saved file can prevent removal.
 
 ## Change a saved page
 
-Open the whole Python file to work on links between its pages. In Layers,
+Open the whole Python file to work on links between its pages. To add
+a route to it, use Page → Add page to this file. The destination module
+stays fixed. Choose access explicitly for each new page, even when the
+page you started from already has a provider.
+
+In Layers,
 select a form or table and open its options in the Page menu. Choose the
 fields to clear or focus after success. For a table, review the visible
 column order, row count, refresh event and polling interval. Polling
@@ -43,6 +52,13 @@ Choose Insert shared section to place a verified display, table or form
 helper. Select the destination and enter its arguments. Check the provider,
 fields and effects in the review. If the command is disabled, open the
 whole file and choose a saved group with a verified helper.
+
+Select an existing call and choose Edit section text. “This use” changes
+one argument. “Every use” changes a literal in the shared definition.
+For a shared change, switch between the affected pages in the review.
+Check who can see each one. Turning a shared literal into an input keeps
+the old wording at existing calls. The editor refuses that operation if
+it cannot account for all uses.
 
 Site appearance keeps existing navigation unless you change it. Every visitor
 can see the labels and paths in that menu. The destination still checks access.
@@ -98,7 +114,7 @@ before choosing Reload, which discards unsaved changes.
 
 ## Evidence and limits
 
-Linux x86-64, CPython 3.15.2, Qt and PySide6 6.11.2, hug wheel from 3c0635de.
+Linux x86-64, CPython 3.15.2, Qt and PySide6 6.11.2, hug wheels from 3c0635de and c36c5871.
 The [installed desktop tests](../tests/qt_desktop.py) run offscreen.
 They exercise a canceled diff, label undo and redo, explicit save,
 a board heading, external conflicts, a new page and reviewed removal
@@ -110,9 +126,13 @@ the native editor, changes a heading and button through the web API,
 rejects a stale save and reopens in a fresh native session. It checks
 the public columns and the writer's success connection.
 The [page dialog checks](../tests/qt_create.py) include a linked reader
-and refusal of an account-bound writer.
+and refusal of an account-bound writer on a public route. They also
+exercise an attached guarded route and a provider change before save.
 
-These checks do not establish full parity or human usability. For now
-use the web editor for shared section editing and protected creation.
-Native support for these workflows, further accessibility testing,
-performance measurements and platform verification remain release work.
+The [section checks](../tests/qt_section_edit.py) cover local and shared
+wording, parameterization, and refusal after a dependency changes.
+The installed round trip also reviews both a guarded and a public
+placement before saving and undoing a shared change.
+
+These automated checks do not establish full parity or human usability.
+Accessibility, performance and platform verification remain release work.

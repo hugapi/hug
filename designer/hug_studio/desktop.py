@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .canvas import Canvas
+from .canvas import Canvas, PagePreviews
 from .session import Draft, Session, StudioError
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -388,8 +388,10 @@ class Studio(QMainWindow):
         page = self.menuBar().addMenu("&Page")
         self.commands = {}
         for kind, title in (
+            ("attach", "Add page to this file"),
             ("insert", "Insert component"),
             ("section", "Insert shared section"),
+            ("edit_section", "Edit section text"),
             ("options", "Form or table options"),
             ("move_component", "Move layer"),
             ("copy_component", "Copy layer"),
@@ -685,25 +687,57 @@ class Studio(QMainWindow):
         dialog.finished.connect(dialog.deleteLater)
         dialog.open()
 
-    def new_page(self):
+    def new_page(self, *, attach=False):
         from .new_page import NewPage
 
-        dialog = NewPage(self, self.targets)
+        if self.loading or self.saving or (attach and not self.can_manage()):
+            return
+        self.loading = True
+        self.controls()
+        generation = self.generation
 
-        def ready(result):
-            if result:
-                self.page_review(
-                    "create", dict(dialog.payload(), mode="review"), dialog
+        def choices(data, error):
+            self.loading = False
+            self.controls()
+            if error:
+                self.message(error)
+                return
+            if (
+                generation != self.generation
+                or self.conflict
+                or (self.draft and self.draft.dirty)
+            ):
+                self.message(
+                    "The current page changed. Review it before adding a page."
                 )
-            else:
-                dialog.deleteLater()
+                return
+            dialog = NewPage(
+                self,
+                self.targets,
+                actors=data["actors"],
+                opened=self.draft.opened if attach else None,
+            )
 
-        dialog.finished.connect(ready)
-        dialog.open()
+            def ready(result):
+                if not result:
+                    dialog.deleteLater()
+                elif attach:
+                    self.manage(dialog.operation(), dialog)
+                else:
+                    self.page_review(
+                        "create", dict(dialog.payload(), mode="review"), dialog
+                    )
+
+            dialog.finished.connect(ready)
+            dialog.open()
+
+        self.request("actors", {}, choices)
 
     def page_command(self, kind):
         if not self.can_manage():
             return
+        if kind == "attach":
+            return self.new_page(attach=True)
         if kind == "site":
             from .site import SiteDialog
 
@@ -717,6 +751,10 @@ class Studio(QMainWindow):
                     "No verified options for this layer. Check its saved Python definition."
                 )
                 return
+        elif kind == "edit_section":
+            from .section_edit import SectionEditDialog
+
+            form = SectionEditDialog(self, self.draft.opened, self.selection)
         elif kind == "section":
             from .sections import SectionDialog
 
@@ -747,10 +785,21 @@ class Studio(QMainWindow):
         enabled = self.can_manage()
         doc = self.draft.opened if self.draft else {}
         node = self.nodes.get(self.selection, {}) if enabled else {}
+        from .section_edit import can_edit
         from .sections import can_place
 
         for kind, action in self.commands.items():
             allowed = enabled
+            if kind == "attach":
+                allowed = allowed and not any(
+                    doc.get(k) for k in ("source_only", "site_error", "repair")
+                )
+            if kind == "edit_section":
+                allowed = (
+                    allowed
+                    and node.get("kind") in ("section", "form_section", "table_section")
+                    and can_edit(doc, self.selection)
+                )
             if kind == "section":
                 allowed = allowed and can_place(doc, self.selection)
             if kind == "site":
@@ -925,13 +974,7 @@ class Studio(QMainWindow):
             layout = QVBoxLayout(dialog)
             split = QSplitter()
             if data.get("page"):
-                canvas = Canvas()
-                canvas.show_model(data, {}, data, "0")
-                # Preview buttons must never capture Return in a source review.
-                for button in canvas.findChildren(QPushButton):
-                    button.setAutoDefault(False)
-                    button.setDefault(False)
-                split.addWidget(canvas)
+                split.addWidget(PagePreviews(data))
             details = QSplitter(Qt.Orientation.Vertical)
             for title, value in [
                 ("Access and effects", "\n\n".join(data["review"])),

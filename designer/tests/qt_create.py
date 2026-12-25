@@ -1,18 +1,32 @@
-"""Exercise the native new-page dialog and installed pipe with no display or save."""
+"""Exercise the native new-page dialog against the installed pipe in disposable projects."""
 
 import os
 import subprocess
+import sys
 import sysconfig
 import tempfile
 import unittest
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QLineEdit,
+    QPlainTextEdit,
+    QTreeWidget,
+)
 
+from hug_studio.desktop import Studio
 from hug_studio.new_page import NewPage
 from hug_studio.session import Session, StudioError
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qt_desktop
+from test_actor_runtime import AUTH, LINE, PROVIDER, PUBLIC, SCOPED
 
 KEY = Qt.Key
 BIN = Path(sysconfig.get_path("scripts"))
@@ -23,6 +37,8 @@ MARKER = b'from pathlib import Path\nPath(__file__).with_name("imported").touch(
 
 
 class Creation(unittest.TestCase):
+    wait = qt_desktop.Desktop.wait
+
     @classmethod
     def setUpClass(cls):
         if os.getenv("QT_QPA_PLATFORM") != "offscreen":
@@ -31,17 +47,14 @@ class Creation(unittest.TestCase):
         if cls.app.platformName() != "offscreen":
             raise RuntimeError("Run in an offscreen Qt process.")
 
-    def dialog(self, targets):
-        d = NewPage(None, targets)
+    def dialog(self, targets, **kwargs):
+        d = NewPage(None, targets, **kwargs)
         self.addCleanup(d.close)
         d.show()
         self.app.processEvents()
         return d
 
-    def project(self, source):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        path = root / "posts.py"
-        path.write_bytes(MARKER + source)
+    def session(self, root):
         tag = subprocess.check_output(
             [CLI, "--protocol"], text=True, timeout=10
         ).strip()
@@ -53,8 +66,263 @@ class Creation(unittest.TestCase):
             "--hug-protocol",
             tag,
         ]
-        session = self.enterContext(Session(BIN / ("hug-studio" + SUFFIX), args))
+        return self.enterContext(
+            Session(BIN / ("hug-studio" + SUFFIX), args, native=True)
+        )
+
+    def project(self, source):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "posts.py").write_bytes(MARKER + source)
+        session = self.session(root)
         return root, session, self.dialog(session.request("project")["targets"])
+
+    def setup_provider(self, existing):
+        root = self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.before = {"auth.py": AUTH, "tasks.py": SCOPED}
+        if existing is not None:
+            self.before["app.py"] = existing
+        for name, value in self.before.items():
+            (root / name).write_bytes(value)
+        self.editor = self.session(root)
+
+    def with_provider(self, existing=None):
+        self.setup_provider(existing)
+        targets = self.editor.request("project")["targets"]
+        actors = self.editor.request("actors")["actors"]
+        opened = None
+        if existing is not None:
+            self.target = next(i for i, t in enumerate(targets) if t["name"] == "about")
+            opened = self.editor.request("open", target=self.target)
+            self.revision = opened["revision"]
+        d = self.dialog(targets, actors=actors, opened=opened)
+        self.assertEqual(d.access.count(), 3)
+        self.assertIsNone(d.access.currentData())
+        self.assertEqual(d.access.itemText(2), f"identify · auth.py:{LINE}")
+        self.assertEqual(d.writer.findText("identify · auth.py"), -1)
+        self.assertFalse(d.preview.isEnabled())
+        return d
+
+    def files(self):
+        return {p.name: p.read_bytes() for p in self.root.iterdir()}
+
+    def submit(self, d, *, mode="review", **options):
+        if d.opened is None:
+            return self.editor.request("create", mode=mode, **d.payload(), **options)
+        return self.editor.request(
+            "manage",
+            mode=mode,
+            target=self.target,
+            revision=self.revision,
+            operation=d.operation(),
+            **options,
+        )
+
+    def test_shell_attach_review_cancel_and_explicit_save(self):
+        self.setup_provider(PUBLIC)
+        w = self.window = Studio(self.editor)
+
+        def dispose():
+            w.watch.stop()
+            w.preview_timer.stop()
+            w.hide()
+            w.pool.waitForDone()
+            w.deleteLater()
+            self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+        self.addCleanup(dispose)
+        timer = QTimer(w)
+
+        def choose_page():
+            dialog = self.app.activeModalWidget()
+            if dialog and dialog.findChild(QTreeWidget):
+                timer.stop()
+                dialog.findChild(QLineEdit).setText("about")
+                dialog.accept()
+
+        # The initial project picker runs a nested event loop.
+        timer.timeout.connect(choose_page)
+        timer.start(15)
+        w.show()
+        self.wait(lambda: w.draft and not w.pending)
+        self.assertEqual(w.draft.opened["name"], "about")
+        w.commands["attach"].trigger()
+        self.wait(lambda: isinstance(self.app.activeModalWidget(), NewPage))
+        form = self.app.activeModalWidget()
+        self.assertEqual(form.path.text(), "app.py")
+        form.name.setText("home")
+        form.route.setText("/")
+        self.assertFalse(form.preview.isEnabled())
+        form.access.setCurrentIndex(2)
+        form.writer.setCurrentText("save · tasks.py")
+        form.reader.setCurrentText("summary · tasks.py")
+        form.columns.setText("text")
+        form.link.setChecked(True)
+        for approve in (False, True):
+            form.preview.click()
+            self.wait(lambda: self.app.activeModalWidget() and not w.pending)
+            review = self.app.activeModalWidget()
+            self.assertIsNot(review, form, form.problem.text())
+            details = {
+                area.accessibleName(): area.toPlainText()
+                for area in review.findChildren(QPlainTextEdit)
+            }
+            self.assertIn("auth.identify", details["Access and effects"])
+            self.assertIn('provide={"_actor": identify}', details["Python changes"])
+            save = review.findChild(QDialogButtonBox).button(
+                QDialogButtonBox.StandardButton.Save
+            )
+            self.assertFalse(save.isEnabled())
+            self.assertEqual(self.files(), self.before)
+            if approve:
+                review.findChild(QCheckBox).click()
+                save.click()
+                self.wait(lambda: not w.saving and not w.pending)
+            else:
+                review.reject()
+                self.wait(lambda: self.app.activeModalWidget() is form)
+                self.assertEqual(form.payload()["actor"], PROVIDER)
+                self.assertTrue(form.link.isChecked())
+        self.assertEqual(w.draft.opened["name"], "home")
+        self.assertEqual(w.draft.opened["actor"]["name"], "identify")
+        self.assertTrue(w.page_token)
+        self.assertEqual(set(self.files()), set(self.before))
+
+    def test_keyboard_provider_selection_and_private_account_review(self):
+        d = self.with_provider()
+        with self.assertRaises(ValueError):
+            d.payload()
+        d.accept()
+        self.assertTrue(d.isVisible())
+        d.text.setFocus()
+        QTest.keyClick(d.text, KEY.Key_Tab)
+        self.assertTrue(d.access.hasFocus())
+        QTest.keyClick(d.access, KEY.Key_End)
+        self.assertEqual(d.payload()["actor"], PROVIDER)
+        QTest.keyClick(d.access, KEY.Key_Tab)
+        self.assertTrue(d.writer.hasFocus())
+        d.writer.setCurrentText("save · tasks.py")
+        d.reader.setCurrentText("summary · tasks.py")
+        d.columns.setText("text")
+        d.link.setChecked(True)
+        for phrase in (
+            "identify in auth.py",
+            "PermissionError",
+            "save(text)",
+            "summary",
+            "after a successful submission",
+            "can read text",
+        ):
+            self.assertIn(phrase, d.preview.accessibleDescription())
+        d.name.setText("identify")
+        self.assertFalse(d.preview.isEnabled())
+        d.name.setText("home")
+        self.assertTrue(d.preview.isEnabled())
+        review = self.submit(d)
+        notes = " ".join(review["review"])
+        for detail in (
+            "auth.identify",
+            "Pass the verified account to tasks.save",
+            "Pass the verified account to tasks.summary",
+            "when save_form succeeds",
+        ):
+            self.assertIn(detail, notes)
+        self.assertNotIn("canary", str(review))
+        self.assertIn('provide={"_actor": identify}', review["diff"])
+        self.assertEqual(self.files(), self.before)
+        d.access.setCurrentIndex(1)
+        self.assertFalse(d.link.isChecked())
+        self.assertNotIn("actor", d.payload())
+        self.assertIn("Public page", d.summary.text())
+        with self.assertRaises(StudioError):
+            self.submit(d)
+        self.assertEqual(self.files(), self.before)
+
+    def test_approval_and_rechecking_provider_for_creation_and_attachment(self):
+        for existing in (None, PUBLIC):
+            with self.subTest(attach=bool(existing)):
+                d = self.with_provider(existing)
+                if existing:
+                    self.assertTrue(d.path.isReadOnly())
+                    self.assertEqual(d.path.text(), "app.py")
+                    self.assertFalse(d.name.text())
+                    self.assertFalse(d.route.text())
+                    d.name.setText("home")
+                    d.route.setText("/")
+                    self.assertFalse(d.preview.isEnabled())
+                    d.path.setText("other.py")
+                    d.access.setCurrentIndex(2)
+                    self.assertFalse(d.preview.isEnabled())
+                    d.path.setText("app.py")
+                else:
+                    d.access.setCurrentIndex(2)
+                d.writer.setCurrentText("save · tasks.py")
+                self.assertTrue(d.review.isEnabled(), d.problem.text())
+                if existing:
+                    self.assertEqual(d.operation()["kind"], "attach")
+                    self.assertEqual(d.operation()["actor"], PROVIDER)
+                review = self.submit(d)
+                self.assertIn('provide={"_actor": identify}', review["diff"])
+                commit = {"mode": "save", "digest": review["digest"]}
+                with self.assertRaises(StudioError):
+                    self.submit(d, **commit, acknowledged=False)
+                self.assertEqual(self.files(), self.before)
+                self.before["auth.py"] += b"# provider changed\n"
+                (self.root / "auth.py").write_bytes(self.before["auth.py"])
+                with self.assertRaises(StudioError):
+                    self.submit(d, **commit, acknowledged=True)
+                self.assertEqual(self.files(), self.before)
+                (self.root / "auth.py").write_bytes(AUTH)
+                saved = self.submit(d, **commit, acknowledged=True)
+                reopened = self.editor.request("open", target=saved["target"])
+                self.assertEqual(reopened["page"], review["page"])
+                self.assertEqual(reopened["actor"], dict(PROVIDER, line=LINE))
+                self.assertTrue(reopened["controls"][0]["receives_actor"])
+                self.assertEqual(set(self.files()), {"app.py", "tasks.py", "auth.py"})
+                if existing:
+                    prior = self.editor.request("open", target=self.target)
+                    self.assertNotIn("actor", prior)
+                    self.assertEqual(prior["page"]["route"], "/about")
+                d.close()
+
+    def test_attachment_to_a_guarded_module_never_inherits_access(self):
+        source = b"""import hug
+from auth import identify
+
+@hug.page("/about", provide={"_actor": identify})
+def about(*, _actor):
+    return hug.heading("Staff")
+"""
+        d = self.with_provider(source)
+        d.name.setText("about")
+        d.route.setText("/help")
+        d.access.setCurrentIndex(1)
+        self.assertFalse(d.preview.isEnabled())
+        d.name.setText("help_page")
+        d.route.setText("/about")
+        self.assertFalse(d.preview.isEnabled())
+        d.route.setText("/help")
+        self.assertTrue(d.preview.isEnabled())
+        self.assertIn("Each page has its own access rules.", d.summary.text())
+        self.assertNotIn("actor", d.operation())
+        review = self.submit(d)
+        self.assertIn("No access provider", " ".join(review["review"]))
+        self.assertIn('@hug.page("/help")', review["diff"])
+        self.assertEqual(self.files(), self.before)
+
+    def test_no_inference_from_request_parameter_or_stale_actor_index(self):
+        item = {"file": "auth.py", "name": "identify", "fields": ["request"]}
+        provider = {**item, "target": 0, "line": 5}
+        for options in (
+            [],
+            [dict(provider, target=1)],
+            [dict(provider, name="other")],
+            [dict(provider, file="other.py")],
+        ):
+            d = self.dialog([item], actors=options)
+            self.assertEqual(d.access.findText("identify · auth.py:5"), -1)
+            if options:
+                self.assertFalse(d.preview.isEnabled())
+            d.close()
 
     def test_keyboard_board_with_explicit_refresh_and_public_columns(self):
         source = BOARD.read_bytes().split(b"@hug.page")[0]

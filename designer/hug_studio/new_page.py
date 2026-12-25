@@ -1,4 +1,4 @@
-"""Collect an explicit public page intent. The shell owns preview and save."""
+"""Collect an explicit page intent. The shell owns preview and save."""
 
 from keyword import iskeyword
 
@@ -49,15 +49,22 @@ def _row(form, title, widget):
 class PageFields:
     """The registration is explicit in both standalone and paired creation."""
 
-    def __init__(self, form, *, paired=False):
+    def __init__(self, form, *, paired=False, existing=None):
         self.heading = _row(form, "Page &heading", QLineEdit("Welcome"))
-        self.path = _row(
-            form, "Page fi&le" if paired else "New Python &file", QLineEdit("app.py")
-        )
+        file_label = "Page fi&le" if paired else "New Python &file"
+        if existing is not None:
+            file_label = "Existing Python &file"
+        self.path = _row(form, file_label, QLineEdit(existing or "app.py"))
         self.name = _row(
             form, "Page funct&ion" if paired else "Page f&unction", QLineEdit("home")
         )
         self.route = _row(form, "R&oute" if paired else "&Route", QLineEdit("/"))
+        if existing is not None:
+            self.path.setReadOnly(True)
+            self.name.clear()
+            self.name.setPlaceholderText("archive")
+            self.route.clear()
+            self.route.setPlaceholderText("/archive")
 
     def payload(self):
         return {
@@ -85,10 +92,12 @@ class PageFields:
 class NewPage(QDialog):
     """Choose public siblings from the same project catalog as the web editor."""
 
-    def __init__(self, parent, targets):
+    def __init__(self, parent, targets, *, actors=(), opened=None):
         super().__init__(parent)
-        self.setWindowTitle("New page")
-        self.resize(580, 565)
+        self.opened = opened
+        existing = opened["settings"] if opened is not None else None
+        self.setWindowTitle(f"Add page to {existing}" if existing else "New page")
+        self.resize(580, 620)
         box = QVBoxLayout(self)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -102,7 +111,7 @@ class NewPage(QDialog):
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
 
-        self.page = PageFields(form)
+        self.page = PageFields(form, existing=existing)
         self.heading = self.page.heading
         self.path = self.page.path
         self.name = self.page.name
@@ -110,15 +119,22 @@ class NewPage(QDialog):
         self.text = _row(form, "&Text", QLineEdit())
         self.text.setPlaceholderText("Optional instructions below the heading")
 
+        self.access = _row(form, "Page acc&ess", QComboBox())
+        # A new route never inherits a provider from its neighbors. When there
+        # is an access decision, require the author to make it explicitly.
+        if actors or existing is not None:
+            self.access.addItem("Choose page access")
+        self.access.addItem("Public · no provider", "public")
+        providers = {a["target"]: a for a in actors}
         self.writer = _row(form, "Form &action", QComboBox())
         self.reader = _row(form, "Ta&ble reader", QComboBox())
         self.writer.addItem("No form")
         self.reader.addItem("No table")
-        for combo in (self.writer, self.reader):
+        for combo in (self.access, self.writer, self.reader):
             combo.setSizeAdjustPolicy(
                 QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
             )
-        for t in targets:
+        for index, t in enumerate(targets):
             if (
                 t.get("removed")
                 or t.get("standalone_only")
@@ -128,10 +144,24 @@ class NewPage(QDialog):
             ):
                 continue
             title = f"{t['name']} · {t['file']}"
+            # Use only actors explicitly verified in this session. A visible
+            # request parameter by itself proves nothing about authentication.
+            if actor := providers.get(index):
+                if (
+                    actor["file"] == t["file"]
+                    and actor["name"] == t["name"]
+                    and t["fields"] == ["request"]
+                ):
+                    self.access.addItem(
+                        f"{title}:{actor['line']}",
+                        {"name": t["name"], "path": t["file"]},
+                    )
+                continue
             self.writer.addItem(title, t)
             if set(t["fields"]) <= {"cursor", "limit", *t.get("filters", [])}:
                 self.reader.addItem(title, t)
 
+        self.access.setEnabled(self.access.count() > 1)
         controls = QHBoxLayout()
         self.columns = QLineEdit()
         self.columns.setAccessibleName("Public columns")
@@ -153,10 +183,10 @@ class NewPage(QDialog):
         form.addRow(access)
         self.summary = _note()
         form.addRow(self.summary)
-        self.problem = _note()
+        self.problem = self.review_error = _note()
         box.addWidget(self.problem)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
-        self.preview = buttons.addButton(
+        self.preview = self.review = buttons.addButton(
             "Preview page", QDialogButtonBox.ButtonRole.AcceptRole
         )
         cancel = buttons.button(QDialogButtonBox.StandardButton.Cancel)
@@ -169,7 +199,11 @@ class NewPage(QDialog):
         QWidget.setTabOrder(self.preview, cancel)
 
         self._files = {t["file"].casefold() for t in targets if not t.get("removed")}
+        self._existing_names = {
+            t["name"] for t in targets if t["file"] == existing and not t.get("removed")
+        }
         self._choices = {}
+        self.access.currentIndexChanged.connect(self._writer_changed)
         self.reader.currentIndexChanged.connect(self._reader_changed)
         self.writer.currentIndexChanged.connect(self._writer_changed)
         self.link.toggled.connect(self._update)
@@ -210,17 +244,42 @@ class NewPage(QDialog):
     def _names(self):
         return [part.strip() for part in self.columns.text().split(",")]
 
+    def _provider(self):
+        choice = self.access.currentData()
+        return choice if isinstance(choice, dict) else None
+
     def _problem(self):
-        if problem := self.page.problem(self._files):
+        if self.opened is not None:
+            if (
+                not self.opened.get("page")
+                or self.opened["name"] not in self._existing_names
+                or self.path.text() != self.opened["settings"]
+            ):
+                return (
+                    "Reopen the selected application module before adding another page."
+                )
+            if self.name.text().strip() in self._existing_names:
+                return "Choose a new page function name in this module."
+            if self.route.text().strip() in {
+                self.opened["page"]["route"],
+                *(r["route"] for r in self.opened.get("site_routes", [])),
+            }:
+                return "That route already exists. Enter a new route."
+        if problem := self.page.problem(self._files if self.opened is None else set()):
             return problem
-        name = self.name.text().strip()
-        names = [name] + [
+        if self.access.currentData() is None:
+            return "Choose public access or select an identity provider."
+        names = [self.name.text().strip()] + [
             t["name"]
-            for t in (self.reader.currentData(), self.writer.currentData())
+            for t in (
+                self.reader.currentData(),
+                self.writer.currentData(),
+                self._provider(),
+            )
             if t
         ]
         if len(names) != len(set(names)):
-            return "Choose different function names for the page, form and table."
+            return "Choose different function names for the page, provider, form and table."
         if self.reader.currentData():
             columns = self._names()
             if not all(map(_public, columns)) or len(set(columns)) != len(columns):
@@ -229,13 +288,26 @@ class NewPage(QDialog):
 
     def _update(self):
         writer, reader = self.writer.currentData(), self.reader.currentData()
-        lines = [
-            "Public page with no sign-in provider. Check permissions in Python before running."
-        ]
+        actor = self._provider()
+        lines = []
+        if self.opened is not None:
+            lines.append(
+                "This adds a route to the existing file. Each page has its own access rules."
+            )
+        if actor:
+            lines.append(
+                f"Bind _actor through {actor['name']} in {actor['path']}. Verify that it authenticates each request and raises PermissionError on denial. Check access in every action and reader."
+            )
+        elif self.access.currentData() == "public":
+            lines.append(
+                "Public page with no sign-in provider. Anyone reaching this page can use its controls."
+            )
+        else:
+            lines.append("Choose access for this route before reviewing it.")
         if writer:
             fields = ", ".join(writer["fields"])
             lines.append(
-                f"Anyone reaching the page can submit {writer['name']}({fields})."
+                f"Submitting calls {writer['name']}({fields}). Review its effects in Python."
             )
         if reader:
             self._choices[self.reader.currentIndex()] = self.columns.text()
@@ -248,8 +320,12 @@ class NewPage(QDialog):
                 else "on load"
             )
             lines.append(
-                f"The table calls {reader['name']} {when}. All visitors can read the selected columns."
+                f"The table calls {reader['name']} {when}. Check access to every row."
             )
+            if all(map(_public, names)):
+                lines.append(
+                    f"Visitors admitted to the page can read {', '.join(names)}."
+                )
         self.summary.setText("\n".join(lines))
         self.preview.setAccessibleDescription(self.summary.text())
         problem = self._problem()
@@ -262,7 +338,9 @@ class NewPage(QDialog):
             super().accept()
 
     def payload(self) -> dict:
-        """Return the draft for a create request. Rust validates the full proposal."""
+        """Collect the registration and its explicitly selected provider."""
+        if problem := self._problem():
+            raise ValueError(problem)
         page = self.page.payload()
         children = [{"kind": "heading", "level": 1, "text": page.pop("heading")}]
         if self.text.text().strip():
@@ -292,7 +370,7 @@ class NewPage(QDialog):
                     "refresh_every": None,
                 }
             )
-        return {
+        payload = {
             "intent": {
                 "kind": "create_page",
                 **page,
@@ -300,3 +378,12 @@ class NewPage(QDialog):
             },
             "filters": [],
         }
+        if actor := self._provider():
+            payload["actor"] = actor
+        return payload
+
+    def operation(self):
+        """Attach only to the saved module selected by the shell."""
+        if self.opened is None:
+            raise ValueError("Select an existing application module first.")
+        return {"kind": "attach", **self.payload()}
