@@ -69,7 +69,7 @@ function collect(doc, tree, fields) {
     }
   } else {
     const names = new Map();
-    for (const layer of doc.querySelectorAll(".preview-fields > [data-key]")) {
+    for (const layer of doc.querySelectorAll(".preview-fields [data-key]")) {
       const key = layer.dataset.key;
       if (key === "@button") {
         add(order, key, layer.textContent.trim(), "Submit button");

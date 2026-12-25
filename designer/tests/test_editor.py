@@ -65,6 +65,62 @@ class Editor(Project):
         expect(self.page.get_by_role("dialog")).not_to_be_visible()
         expect(self.page.locator("#status")).to_have_text("Saved")
 
+    def test_nested_address_is_one_leaf_in_toml_and_live_form(self):
+        source = b"""from dataclasses import dataclass
+from pathlib import Path
+
+Path("imported").touch()
+
+@dataclass
+class Address:
+    city: str
+    zip_code: str
+
+@dataclass
+class Parcel:
+    weight: int
+    address: Address
+
+def quote(parcel: Parcel, insured: bool=False):
+    return f"{parcel.address.city} {parcel.address.zip_code} {parcel.weight}"
+"""
+        self.source.write_bytes(source)
+        self.start("quote")
+        p = self.page
+        key = "parcel.address.city"
+        field = self.preview.locator(f'[data-key="{key}"]')
+        field.click()
+        expect(p.locator("#properties")).to_contain_text(key)
+        p.locator("#prop-label").fill("Destination")
+        expect(field.locator("label")).to_contain_text("Destination")
+        self.review()
+        expect(p.locator("#body pre")).to_contain_text(
+            '[quote.fields."parcel.address.city"]'
+        )
+        self.save()
+        self.assertEqual(
+            tomllib.loads(self.settings.read_text()),
+            {"quote": {"fields": {key: {"label": "Destination"}}}},
+        )
+        self.assertEqual(self.source.read_bytes(), source)
+        p.reload()
+        expect(field.locator("label")).to_contain_text("Destination")
+        self.assertFalse((self.project / "imported").exists())
+        p.locator("#run").click()
+        p.get_by_role("button", name="Trust and run").click()
+        with p.context.expect_page() as opened:
+            p.get_by_role("link", name="Open running app").click()
+        app = opened.value
+        app.set_default_timeout(5000)
+        app.get_by_label("Destination").fill("Reno")
+        app.locator('[name="parcel.address.zip_code"]').fill("89501")
+        app.locator('[name="parcel.weight"]').fill("4")
+        app.get_by_role("button").click()
+        expect(app.locator("#hug-result")).to_contain_text("Reno 89501 4")
+        app.close()
+        p.get_by_role("button", name="Stop app").click()
+        expect(p.locator("#status")).to_have_text("Stopped")
+
     def test_custom_form_identity_guidance_and_live_result(self):
         self.start()
         p, frame = self.page, self.preview
@@ -1268,12 +1324,29 @@ def home():
         self.preview.locator('[data-hug-node="0.1"]').click()
         p.get_by_role("button", name="Success settings").click()
         dialog = p.get_by_role("dialog")
-        expect(dialog.get_by_role("checkbox")).to_have_count(1)
+        expect(dialog.get_by_role("checkbox")).to_have_count(2)
         expect(dialog.get_by_role("checkbox", name="note")).to_be_visible()
-        expect(dialog.locator("select option")).to_have_text(
-            ["No explicit focus", "note"]
+        expect(
+            dialog.get_by_role("checkbox", name="parcel.weight", exact=True)
+        ).to_be_visible()
+        expect(dialog.get_by_role("checkbox", name="parcel", exact=True)).to_have_count(
+            0
         )
+        expect(dialog.locator("select option")).to_have_text(
+            ["No explicit focus", "parcel.weight", "note"]
+        )
+        dialog.get_by_role("checkbox", name="parcel.weight").check()
+        dialog.get_by_label("Focus after success").select_option("parcel.weight")
+        dialog.get_by_role("button", name="Review success settings").click()
+        expect(dialog.locator("pre")).to_contain_text(
+            'clear_on_success=["parcel.weight"]'
+        )
+        expect(dialog.locator("pre")).to_contain_text(
+            'focus_on_success="parcel.weight"'
+        )
+        dialog.get_by_role("button", name="Back to success settings").click()
         dialog.get_by_role("button", name="Cancel").click()
+        self.assertEqual(self.source.read_bytes(), source)
         changed = source.replace(
             b"form(send)", b'form(send, focus_on_success="parcel")'
         )
@@ -1282,9 +1355,9 @@ def home():
             "aria-current", "true"
         )
         self.preview.locator('[data-hug-node="0.1"]').click()
-        expect(p.locator("#properties")).to_contain_text("Focus on success")
+        expect(p.locator("#properties")).to_contain_text("Read-only section")
         expect(p.get_by_role("button", name="Success settings")).to_have_count(0)
-        expect(p.locator("#properties")).to_contain_text("Review nested")
+        expect(p.locator("#properties")).to_contain_text("Edit it in Python")
         self.assertEqual(self.source.read_bytes(), changed)
 
     def test_success_settings_reset_both_fields_only_after_a_post(self):

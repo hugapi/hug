@@ -1275,7 +1275,11 @@ function display(nextHtml) {
       // Standalone previews support one disabled, deliberately unnamed file
       // input. Map its layer without including it in the value cache below.
       const upload = model.fields?.find((item) => item.file);
-      for (const node of fields.children) {
+      // A record fieldset can contain nested records. Only its leaf
+      // controls own input names and presentation settings.
+      for (const node of fields.querySelectorAll(
+        ":is(.preview-fields, fieldset.record) > :not(fieldset.record, legend)",
+      )) {
         const input = node.querySelector("[name]");
         if (input) node.dataset.key = input.name;
         else if (upload && node.querySelector('input[type="file"]:disabled'))
