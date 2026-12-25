@@ -194,12 +194,18 @@ def page(
     path: str,
     *,
     template: str | None = None,
+    title: str | None = None,
     provide: Mapping[str, Callable] | None = None,
 ) -> Callable[[_F], _F]:
     """Bind a read-only page factory and its component actions."""
     if template is not None and (type(template) is not str or not template):
         raise ValueError("Expected a template name relative to templates/")
-    return _register("page", path, template=template, provide=provide)
+    if title is not None:
+        if template is not None:
+            raise ValueError("Set the title in the template itself.")
+        if type(title) is not str or not title.strip() or not title.isprintable():
+            raise ValueError("Use nonempty single-line text for title.")
+    return _register("page", path, template=template, title=title, provide=provide)
 
 
 def assets(prefix: str, *, directory: str) -> None:

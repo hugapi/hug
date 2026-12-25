@@ -66,16 +66,18 @@ fn placeholder(node: &LayoutNode) -> String {
     html
 }
 
-fn render(node: &LayoutNode, path: &str, has_title: &mut bool) -> String {
+fn render<'a>(node: &'a LayoutNode, path: &str, title: &mut Option<&'a str>) -> String {
     let mut html = match node.kind.as_str() {
         "row" | "column" => {
-            let body: String = node.children.iter().enumerate().map(|(i, child)| render(child, &format!("{path}.{i}"), has_title)).collect();
+            let body: String = node.children.iter().enumerate().map(|(i, child)| render(child, &format!("{path}.{i}"), title)).collect();
             components::group(&node.kind, &body)
         }
         "text" => components::text(property(node, "text").unwrap_or_default()),
         "heading" => {
             let level = property(node, "level").and_then(|s| s.parse().ok()).unwrap_or(1);
-            *has_title |= level == 1;
+            if level == 1 && title.is_none() {
+                *title = property(node, "text").filter(|s| !s.trim().is_empty());
+            }
             components::section_heading(property(node, "text").unwrap_or_default(), level)
         }
         "form" | "table" => placeholder(node),
@@ -92,9 +94,9 @@ fn render(node: &LayoutNode, path: &str, has_title: &mut bool) -> String {
 /// A standalone document that works from disk with all network access disabled.
 pub fn page(layout: &PageLayout) -> String {
     let name = humanize(&layout.name);
-    let mut has_title = false;
-    let body = render(&layout.root, "0", &mut has_title);
-    let fallback = if has_title {
+    let mut heading = None;
+    let body = render(&layout.root, "0", &mut heading);
+    let fallback = if heading.is_some() {
         String::new()
     } else {
         components::heading(&name)
@@ -110,6 +112,6 @@ pub fn page(layout: &PageLayout) -> String {
 <style>{forms}{components}{STYLE}</style></head>
 <body class="hug composed"><main><div class="sketch">{fallback}{body}</div></main>
 <footer class="preview-notice"><strong>Preview only.</strong> No live data. No application code runs.</footer></body></html>"#,
-        Escape(&name)
+        Escape(layout.title.as_deref().or(heading).unwrap_or(&name))
     )
 }

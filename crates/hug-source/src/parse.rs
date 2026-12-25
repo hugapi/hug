@@ -13,7 +13,8 @@ mod exports;
 mod hover;
 mod layouts;
 pub use layouts::{
-    pages, pages_from_text, pages_in_workspace, ByteSpan, LayoutNode, LayoutProperty, PageLayout,
+    pages, pages_from_text, pages_in_workspace, stable_binding, ByteSpan, LayoutNode,
+    LayoutProperty, PageLayout,
 };
 mod imports;
 mod script;
