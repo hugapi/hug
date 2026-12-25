@@ -256,6 +256,7 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "examples/**/*.html",
             "examples/**/*.css",
             "examples/**/*.hug.json",
+            "examples/**/*.hug.toml",
         )
         for path in checkout.glob(pattern)
         if path.is_file() and "__pycache__" not in path.parts

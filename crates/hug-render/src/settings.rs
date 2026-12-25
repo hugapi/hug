@@ -165,7 +165,14 @@ fn selected(data: Table, file: &str, name: &str, fields: &[String]) -> Result<Va
         return Ok(serde_json::json!({}));
     };
     let location = format!("{file} [{name}]");
-    let settings = table(entry, &location, &["button", "order", "fields"])?;
+    let settings = table(
+        entry,
+        &location,
+        &["button", "order", "fields", "wrap_result"],
+    )?;
+    if settings.get("wrap_result").is_some_and(|v| !v.is_bool()) {
+        return Err(format!("{location} wrap_result: use true or false."));
+    }
     if let Some(button) = settings.get("button") {
         display(button, &format!("{location} button"))?;
     }
@@ -182,8 +189,14 @@ fn selected(data: Table, file: &str, name: &str, fields: &[String]) -> Result<Va
                     "{section}: unknown public field. Rename or remove this table."
                 ));
             }
-            for (prop, value) in table(options, &section, &["label", "hint"])? {
-                display(value, &format!("{section} {prop}"))?;
+            for (prop, value) in table(options, &section, &["label", "hint", "rows"])? {
+                if prop == "rows" {
+                    if !matches!(value.as_integer(), Some(2..=40)) {
+                        return Err(format!("{section} rows: use an integer from 2 to 40."));
+                    }
+                } else {
+                    display(value, &format!("{section} {prop}"))?;
+                }
             }
         }
     }
@@ -236,6 +249,29 @@ label = "長さ (cm)"
             })
         );
         assert_eq!(parse("[other]", &[]).unwrap(), json!({}));
+    }
+
+    #[test]
+    fn rows_and_wrapping_preserve_explicit_types_and_reject_unsafe_dimensions() {
+        for rows in [2, 40] {
+            let raw = format!("[quote]\nwrap_result=false\n[quote.fields.text]\nrows={rows}");
+            assert_eq!(
+                parse(&raw, &["text"]).unwrap(),
+                json!({"wrap_result":false,"fields":{"text":{"rows":rows}}})
+            );
+        }
+        for invalid in ["-1", "0", "1", "41", "8.0", "false", "'8'", "'secret'"] {
+            let raw = format!("[quote.fields.text]\nrows={invalid}");
+            let error = parse(&raw, &["text"]).unwrap_err();
+            assert!(error.contains("[quote.fields.text] rows"));
+            assert!(!error.contains("secret"));
+        }
+        for invalid in ["0", "1", "'false'", "[]"] {
+            let raw = format!("[quote]\nwrap_result={invalid}");
+            assert!(parse(&raw, &[])
+                .unwrap_err()
+                .contains("[quote] wrap_result"));
+        }
     }
 
     #[test]

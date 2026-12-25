@@ -18,7 +18,29 @@ pub fn candidate(symbol: &Symbol, toml: &str) -> Result<Presentation, String> {
         .map(|field| field.name.clone())
         .collect::<Vec<_>>();
     let settings = crate::settings::candidate(toml, &symbol.name, &names)?;
-    serde_json::from_value(settings).map_err(|_| "Invalid presentation settings.".into())
+    let presentation: Presentation =
+        serde_json::from_value(settings).map_err(|_| "Invalid presentation settings.")?;
+    presentation.validate_controls(symbol)?;
+    Ok(presentation)
+}
+
+impl Presentation {
+    /// Recheck saved or unsaved overrides against the current source revision.
+    pub fn validate_controls(&self, symbol: &Symbol) -> Result<(), String> {
+        for (name, caption) in &self.fields {
+            if caption.rows.is_some()
+                && !symbol.fields.iter().any(|field| {
+                    field.name == *name && matches!(field.control, Some("text" | "nullable_text"))
+                })
+            {
+                return Err(format!(
+                    "[{}.fields.{name}] rows: use a plain str text field.",
+                    symbol.name
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 fn sample(field: &StaticField) -> Result<(Field, Value), String> {
@@ -74,6 +96,7 @@ pub fn render(symbol: &Symbol, presentation: &Presentation) -> Result<String, St
     if !symbol.public {
         return Err("Choose a public function to preview.".into());
     }
+    presentation.validate_controls(symbol)?;
     let mut values = Inputs::new();
     let mut fields = Vec::new();
     for input in &symbol.fields {
@@ -126,6 +149,41 @@ label = "Weight <kg>"
             original
         );
         assert_ne!(preview, original);
+    }
+
+    #[test]
+    fn multiline_overrides_follow_the_current_text_control_only() {
+        let symbol = |annotation: &str| {
+            let source = format!("from typing import Annotated, Literal\nimport hug\nraise RuntimeError('no import')\ndef convert(text: {annotation}): pass");
+            hug_source::symbols_from_text(std::path::Path::new("file.py"), &source)
+                .unwrap()
+                .remove(0)
+        };
+        let draft = "[convert]\nwrap_result=false\n[convert.fields.text]\nrows=8";
+        let original = symbol("str");
+        let settings = candidate(&original, draft).unwrap();
+        for annotation in ["str", "str | None", "Annotated[str, hug.NonEmpty()]"] {
+            let source = symbol(annotation);
+            let preview = render(&source, &candidate(&source, draft).unwrap()).unwrap();
+            assert!(preview.contains(r#"<textarea rows="8""#), "{annotation}");
+            assert!(!render(&source, &Presentation::default())
+                .unwrap()
+                .contains("<textarea"));
+        }
+        for annotation in [
+            "int",
+            "bool",
+            "list[str]",
+            "Unknown",
+            "Literal['one', 'two']",
+            "Annotated[str, hug.Email()]",
+            "Annotated[str, hug.TextArea(rows=3)]",
+        ] {
+            let changed = symbol(annotation);
+            let error = candidate(&changed, draft).err().unwrap();
+            assert!(error.contains("[convert.fields.text] rows"), "{annotation}");
+            assert_eq!(render(&changed, &settings).unwrap_err(), error);
+        }
     }
 
     #[test]

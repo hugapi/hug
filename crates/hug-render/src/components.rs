@@ -89,7 +89,13 @@ pub fn form(options: FormOptions<'_>, state: &FormState<'_>) -> String {
     if success {
         html.push_str(r#"<div class="result" data-success role="status">"#);
         if let Some(result) = state.result {
-            write!(html, "<h2>Result</h2><pre>{}</pre>", Escape(result)).unwrap();
+            write!(
+                html,
+                "<h2>Result</h2><pre>{}{}</pre>",
+                super::preamble(result),
+                Escape(result)
+            )
+            .unwrap();
         } else {
             html.push_str("Saved.");
         }

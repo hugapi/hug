@@ -40,14 +40,20 @@ class Utilities(unittest.TestCase):
             )
             self.assertEqual(status, 200)
             return html.unescape(
-                re.search(r'<pre id="hug-result">(.*?)</pre>', result, re.DOTALL)[1]
+                re.search(r'<pre id="hug-result"[^>]*>(.*?)</pre>', result, re.DOTALL)[
+                    1
+                ]
             )
 
-    def select(self, example):
+    def select(self, example, *, settings=None):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         shutil.copy(EXAMPLES / example / "file.py", self.root)
+        if settings is None:
+            shutil.copy(EXAMPLES / example / "file.hug.toml", self.root)
+        else:
+            (self.root / "file.hug.toml").write_text(settings, encoding="utf-8")
 
     def cli(self, *args, status=0):
         result = subprocess.run(
@@ -104,12 +110,46 @@ class Utilities(unittest.TestCase):
     def test_csv_form(self):
         self.select("csv_tool")
         values = {
-            "text": '001;"Oak, Inc.";  paid ',
+            "text": '001;"Oak, Inc.";  paid \r\n002;Pine;pending',
             "source": "semicolon",
             "target": "comma",
             "trim": "true",
         }
-        self.assertEqual(self.submit("convert_csv", values), '001,"Oak, Inc.",paid')
+        self.assertEqual(
+            self.submit("convert_csv", values, multiline=True).splitlines(),
+            ['001,"Oak, Inc.",paid', "002,Pine,pending"],
+        )
+
+    def test_inspect_example_settings_without_json(self):
+        for example, target, button in (
+            ("csv_tool", "convert_csv", "Convert CSV"),
+            ("image_tool", "png_to_text", "Convert PNG to text"),
+        ):
+            with self.subTest(target=target):
+                self.select(example)
+                report = self.cli("inspect", target, "--presentation").stdout
+                self.assertIn(button, report)
+                self.assertIn("Wrap result  false  (file.hug.toml)", report)
+                if target == "convert_csv":
+                    self.assertIn("text rows  8  (file.hug.toml)", report)
+
+    def test_rows_rejected_on_choice_and_number_before_serving(self):
+        for example, target, field in (
+            ("csv_tool", "convert_csv", "source"),
+            ("shipping", "calculate_shipping", "weight"),
+        ):
+            with self.subTest(target=target):
+                key = f"[{target}.fields.{field}]"
+                self.select(example, settings=f"{key}\nrows = 8\n")
+                for command in (
+                    ("inspect", target, "--presentation"),
+                    ("ui", "--no-open", target),
+                ):
+                    error = self.cli(*command, status=2)
+                    self.assertIn(
+                        f"{key} rows: use a plain str text field", error.stderr
+                    )
+                    self.assertNotIn("http://", error.stdout)
 
     def test_spreadsheet_form_accepts_multiline_pastes(self):
         self.select("csv_tool")
@@ -133,7 +173,9 @@ class Utilities(unittest.TestCase):
             result = self.cli("run", "png_to_text", PLUS, status=2)
             self.assertIn(sys.executable, result.stderr)
             self.assertFalse(result.stdout)
-        self.assertEqual([p.name for p in self.root.iterdir()], ["file.py"])
+        self.assertCountEqual(
+            [p.name for p in self.root.iterdir()], ["file.py", "file.hug.toml"]
+        )
 
     @unittest.skipUnless(HAS_IMAGES, "requires hug[scripts] and Pillow")
     def test_png_thumbnail_and_inversion(self):

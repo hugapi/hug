@@ -25,6 +25,7 @@ pub struct Presentation {
     title: Option<String>,
     button: Option<String>,
     order: Option<Vec<String>>,
+    wrap_result: Option<bool>,
     fields: BTreeMap<String, Caption>,
 }
 
@@ -33,6 +34,7 @@ pub struct Presentation {
 struct Caption {
     label: Option<String>,
     hint: Option<String>,
+    rows: Option<u16>,
 }
 
 impl Presentation {
@@ -46,6 +48,24 @@ impl Presentation {
             button,
             ..Default::default()
         }
+    }
+
+    /// Check the actual binding plan before serving a temporary form.
+    pub fn validate_plan(&self, plan: &Plan) -> Result<(), String> {
+        for field in &plan.fields {
+            if self
+                .fields
+                .get(&field.name)
+                .is_some_and(|c| c.rows.is_some())
+                && !matches!(field.kind, Kind::Text | Kind::NonEmpty)
+            {
+                return Err(format!(
+                    "[{}.fields.{}] rows: use a plain str text field.",
+                    plan.name, field.name
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn label(&self, name: &str) -> String {
@@ -92,9 +112,12 @@ pub fn describe_presentation(
                 "hint": {"value": hint, "source": source(hint.is_some())},
             }),
         );
+        if let Some(rows) = caption.and_then(|c| c.rows) {
+            fields.get_mut(name).unwrap()["rows"] = json!({"value": rows, "source": filename});
+        }
     }
     let heading = humanize(function);
-    json!({
+    let mut report = json!({
         "button": {
             "value": presentation.button.as_deref().unwrap_or(&heading),
             "source": source(presentation.button.is_some()),
@@ -104,7 +127,20 @@ pub fn describe_presentation(
             "source": source(presentation.order.is_some()),
         },
         "fields": fields,
-    })
+    });
+    if let Some(wrap) = presentation.wrap_result {
+        report["wrap_result"] = json!({"value": wrap, "source": filename});
+    }
+    report
+}
+
+// HTML strips one initial line feed in a pre element after normalizing CRLF.
+fn preamble(value: &str) -> &'static str {
+    if value.starts_with(['\r', '\n']) {
+        "\n"
+    } else {
+        ""
+    }
 }
 
 /// Per-request content. The caller supplies public values only, and formats
@@ -267,7 +303,12 @@ fn standalone(
     if let Some(value) = result {
         // Keep the answer above long forms without changing keyboard focus.
         // A full navigation can announce its title before any live region.
-        write!(html, r#"<section class="result" aria-labelledby="hug-result-title" aria-live="polite"><h2 id="hug-result-title">Result</h2><pre id="hug-result">{}</pre></section>"#, Escape(value)).unwrap();
+        let scroll = if presentation.wrap_result == Some(false) {
+            r#" class="unwrapped" tabindex="0" role="group" aria-labelledby="hug-result-title""#
+        } else {
+            ""
+        };
+        write!(html, r#"<section class="result" aria-labelledby="hug-result-title" aria-live="polite"><h2 id="hug-result-title">Result</h2><pre id="hug-result"{scroll}>{}{}</pre></section>"#, preamble(value), Escape(value)).unwrap();
     }
     if let Some(action) = action {
         write!(
@@ -536,9 +577,15 @@ fn control(
             html.push_str(r#" <small aria-hidden="true">(required)</small>"#);
         }
         html.push_str("</label>");
-        match &field.kind {
+        let rows = presentation.fields.get(&field.name).and_then(|c| c.rows);
+        let control = match (&field.kind, rows) {
+            (Kind::Text, Some(n)) => &Kind::TextArea(n),
+            (Kind::NonEmpty, Some(n)) => &Kind::NonEmptyTextArea(n),
+            (kind, _) => kind,
+        };
+        match control {
             Kind::TextArea(rows) | Kind::NonEmptyTextArea(rows) => {
-                if matches!(field.kind, Kind::NonEmptyTextArea(_)) {
+                if matches!(control, Kind::NonEmptyTextArea(_)) {
                     attrs.push_str(r#" data-check="nonempty""#);
                 }
                 // HTML discards the first newline immediately inside a textarea.

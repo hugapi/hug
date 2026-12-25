@@ -93,3 +93,31 @@ heading and browser title. The button names the action. Omit either to
 keep the corresponding label inferred from the function name. Use
 `hug inspect --runtime app.py` to check the registered copy. Both settings
 are plain text, independent of the temporary form's TOML file.
+
+## Paste multiple rows and keep columns aligned
+
+From the CSV example, run `hug ui convert_csv`. The converter accepts
+an ordinary Python string. These settings in `file.hug.toml` give it
+room for a block of spreadsheet cells.
+
+```toml
+[convert_csv]
+button = "Convert CSV"
+wrap_result = false
+
+[convert_csv.fields.text]
+rows = 8
+hint = "Paste rows here and choose the delimiter they use."
+```
+
+Use an integer from 2 through 40 for the visible height of a plain text
+field. This leaves the amount of input the server accepts unchanged.
+Omit `rows` to restore the original control. A field changed to a number
+or a choice will require you to remove the setting.
+
+Results normally wrap. Setting `wrap_result = false` keeps each line
+together. Tab to the result and use the arrow keys to scroll sideways on
+a narrow screen. Text stays selectable and HTML characters are displayed
+literally. Browsers normalize line endings, so use Python when you need
+the original line endings. Run `hug inspect convert_csv --presentation`
+to check which settings came from the file.

@@ -29,6 +29,8 @@ class SourceExercises(unittest.TestCase):
             "examples/board/board.py",
             "examples/blog/templates/index.html",
             "examples/shipping/file.hug.json",
+            "examples/csv_tool/file.hug.toml",
+            "examples/image_tool/file.hug.toml",
             "tests/test_board_benchmark.py",
             "tests/test_editor_benchmark.py",
             "tests/test_generated_insert.py",

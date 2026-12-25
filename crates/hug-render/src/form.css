@@ -111,6 +111,7 @@
 }
 .hug .result h2 { color: var(--hug-accent); font-size: .9375rem; }
 .hug .result + form, .hug .result + .preview-fields { padding-top: 1.25rem; }
+.hug pre.unwrapped { white-space: pre; overflow-x: auto; }
 .hug pre { white-space: pre-wrap; font: 1.125rem/1.5 ui-monospace, monospace; }
 @media (forced-colors: active) {
   .hug button { border-color: ButtonText; }
