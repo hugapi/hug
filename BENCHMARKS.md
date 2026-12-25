@@ -335,3 +335,14 @@ same frozen build used a separate series of five pairs at 50 GETs/s.
 Both servers completed all 15,000 measured refreshes each. Hug had
 lower p95 in all five pairs. These authorized reads predate reader
 filters. The comparison excludes browser work and uses a single host.
+
+[Write and confirmation](benchmarks/board_html.md#write-and-confirmation-results)
+used the same build and host. One ticket included the POST and its
+redirected GET. Each database contained all 15,000 measured writes exactly
+once. All five pairs showed lower p95 for Hug. The longest single ticket
+including verification was on Hug. At this rate, no writes overlapped.
+
+| Confirmed write at 50 tickets/s | p50 | p95 | p99 | Mean body bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Hug 3.0.0a2 | 2.108 ms | 3.668 ms | 4.006 ms | 22,270 |
+| FastAPI + Uvicorn + Jinja2 | 3.390 ms | 5.714 ms | 6.285 ms | 22,195 |

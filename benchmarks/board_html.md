@@ -263,3 +263,47 @@ The uncompressed report's SHA-256 is
 ```sh
 python -IB benchmarks/summarize_html.py benchmarks/results/linux-html-{full,fragment}-530264b7.json.gz
 ```
+
+## Write and confirmation results
+
+[Raw report, gzip](results/linux-html-write-530264b7.json.gz) · [Reproduction details](#reproduce-and-audit-this-run)
+
+Each ticket scheduled a protected POST followed by a GET verifying its
+confirmation. The rate was 50 tickets/s. The database audit matched
+all 2,500 warmup and 15,000 measured messages per candidate exactly
+once. Each candidate handled 30,000 measured HTTP requests. There were
+no missed, duplicate, unexpected or uncertain commits and no drops or
+timeouts. We did not retry writes or replay responses in this phase.
+
+Each cell gives p50 / p95 / p99 in milliseconds from the scheduled POST
+to the final byte of its confirmation. The control uses FastAPI, Uvicorn
+and Jinja2. Both use SQLite.
+
+| Pair | First worker | Hug | Control |
+| --- | --- | ---: | ---: |
+| 1 | Hug | 2.221 / 3.836 / 4.114 | 3.390 / 5.918 / 6.374 |
+| 2 | Control | 2.107 / 3.606 / 4.006 | 3.560 / 5.950 / 6.563 |
+| 3 | Hug | 2.040 / 3.513 / 3.915 | 3.251 / 5.596 / 6.231 |
+| 4 | Control | 2.108 / 3.668 / 3.934 | 3.399 / 5.714 / 6.285 |
+| 5 | Hug | 2.111 / 3.686 / 4.025 | 3.001 / 5.405 / 6.208 |
+| Median | | 2.108 / 3.668 / 4.006 | 3.390 / 5.714 / 6.285 |
+
+Hug had lower p50, p95 and p99 in all five pairs. Subtracting dispatch
+delay from each ticket before ranking gave median p95 of 3.594 ms for
+Hug and 5.166 ms for the control. Including client verification in the
+original scheduled times gave median p95 of 5.106 and 7.115 ms. Median
+process-tree CPU time per success was 1.547 and 2.763 ms.
+
+**The writes did not overlap.** Even the slowest measured ticket including
+verification took less than the 20 ms between scheduled sends. The maximum
+was higher on Hug (18.438 ms versus 9.339 ms). Eight available client
+slots do not establish concurrent writer behavior. These trials give no
+write capacity bound or independent measurement of write client headroom.
+
+The original uncompressed SHA-256 is
+`cd27613072c1069bc7353ebb854900bd7e62330e52f515822333f94983e484f6`.
+Verify all three reports from a shell with brace expansion.
+
+```sh
+python -IB benchmarks/summarize_html.py benchmarks/results/linux-html-{full,fragment,write}-530264b7.json.gz
+```
