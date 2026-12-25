@@ -31,7 +31,12 @@ you whether the server saved the change.
 Error links use ordinary fragment destinations. This also applies to the
 standalone form from `hug ui`. In Playwright's Linux WebKit 27.2, activating
 such a link can focus an input without placing a working text caret.
-To keep the draft, press Shift+Tab and then Tab to re-enter the field.
+You can also Tab past the links to the fields. For the
+[shipping calculator](1.-first-steps.md), press Tab twice from
+**Check your submission** to reach an empty Weight and start typing.
+
+If you already followed a link and cannot type, press Shift+Tab and
+then Tab to re-enter the field.
 Use the arrow keys to move the caret. To replace the entire value,
 press Control+A or Command+A in the field before typing.
 Enhanced component pages focus the field directly for unmodified clicks

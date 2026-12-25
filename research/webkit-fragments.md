@@ -51,3 +51,42 @@ CPython 3.12 environment used Hug 3.0.0a2 on x86-64, wheel SHA-256
 `173d8b64ff365d52418a7eb3fd99cf8890bdc1957fc1f121ced22328545e18bd`.
 The direct-typing probe still failed as expected on WebKit. Desktop Safari,
 mobile browsers and assistive technologies remain untested here.
+
+## Compare keyboard paths after a real POST
+
+On 2026-12-25 I repeated the shipping exercise with the same three
+headless engines, Playwright 1.66.1, scripts disabled and a 320 by 600
+viewport. The worker environment held only Hug 3.0.0a2 and CPython 3.12.
+Wheel SHA-256 was
+`3409964b8ec51eb6f4763752451aea9f51cef2349ada10988b2d01493d5a4aa8`.
+
+From the fresh form, press Tab and Enter to submit a blank weight. Check
+that the summary receives focus and the field description is **Weight is
+required.** Try each path in a fresh browser context.
+
+| From the summary | Linux WebKit | Chromium and Firefox |
+| --- | --- | --- |
+| Tab, Enter on the link, type `10` | Field focused, still empty | `10` |
+| Tab, Tab, type `10` | `10` | `10` |
+| Tab, Enter, Shift+Tab, Tab, type `10` | `10` | `10` |
+
+Two Tabs work here because there is one summary link and Weight is
+the first control. With a retained `10x`, normal Tab navigation selected
+all three characters. Right Arrow, Backspace and `.5` produced `10.5`
+and the domestic result `13.125` in all three engines. End alone after
+following a link did not restore editing on Linux WebKit.
+
+I also tried moving the single `autofocus` attribute from the summary
+to Weight in the intercepted HTTP 400 response, leaving the summary and
+field descriptions intact. All three engines accepted immediate typing
+in the empty field. But pressing Enter again without typing sent a second
+POST in each engine. With summary focus the same key sent no request.
+For a retained `10x`, field autofocus started at offset zero. The same
+Right Arrow and Backspace sequence edited the first character instead of
+the last. These checks favor retaining summary focus.
+
+The [first steps](../docs/1.-first-steps.md) now use the ordinary Tab
+path. The shipping suite above checks both Tab stops, the accessible
+description, a real correction and the international result `45.0`.
+The native link limitation remains. Enhanced component pages handle
+ordinary error link activation separately through explicit field focus.
