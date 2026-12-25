@@ -1,5 +1,6 @@
 """Black-box checks against the installed distribution and a clean project."""
 
+import json
 import os
 import re
 import shutil
@@ -19,9 +20,9 @@ FIXTURE = Path(__file__).resolve().parents[1] / "examples/shipping/file.py"
 
 
 @contextmanager
-def server(root, target):
+def server(root, target, *, api=False):
     child = subprocess.Popen(
-        [HUG, "ui", "--no-open", target],
+        [HUG, "serve", target] if api else [HUG, "ui", "--no-open", target],
         cwd=root,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -174,3 +175,122 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertIn(f'<pre id="hug-result">{expected}</pre>', html)
             self.assertEqual((self.root / "calls").read_text(), "!!")
+
+    def test_json_denials_do_not_invoke(self):
+        self.script.write_text(
+            "from pathlib import Path\n"
+            "def sibling(): pass\n"
+            "async def quote(weight: float, _discount: bool = False):\n"
+            "    with Path('calls').open('a') as stream: stream.write('!')\n"
+            "    if weight < 0: raise ValueError('private diagnostic')\n"
+            "    return weight * 2\n"
+        )
+        with server(self.root, "quote", api=True) as host:
+            valid = '{"weight":1}'
+            for body in (
+                "{",
+                "null",
+                "[]",
+                "{}",
+                valid + valid,
+                '{"weight":1,"weight":2}',
+                '{"weight":true}',
+                '{"weight":"1"}',
+                '{"weight":null}',
+                '{"weight":1e500}',
+                '{"weight":1,"_discount":true}',
+            ):
+                with self.subTest(body=body):
+                    self.assertEqual(api_request(host, "/quote", body)[0], 400)
+            for headers in ({"Origin": "https://example.org"}, {"Host": "example.org"}):
+                self.assertEqual(api_request(host, "/quote", valid, **headers)[0], 403)
+            self.assertEqual(
+                api_request(host, "/quote", valid, **{"Content-Type": "text/plain"})[0],
+                415,
+            )
+            self.assertEqual(api_request(host, "/quote", " " * 65537)[0], 413)
+            self.assertEqual(api_request(host, "/quote")[0], 405)
+            self.assertEqual(api_request(host, "/sibling", "{}")[0], 404)
+            self.assertFalse((self.root / "calls").exists())
+            status, result = api_request(host, "/quote", '{"weight":-1}')
+            self.assertEqual(status, 500)
+            self.assertNotIn(b"private diagnostic", result)
+            self.assertEqual(api_request(host, "/quote", valid), (200, b"2.0"))
+            self.assertEqual((self.root / "calls").read_text(), "!!")
+
+    def test_shipping_second_edit(self):
+        target = "calculate_shipping"
+        path = "/calculate-shipping"
+        for express in (False, True):
+            if express:
+                shutil.copy(FIXTURE.parents[1] / "express/file.py", self.script)
+            with server(self.root, target, api=True) as host:
+                status, raw = api_request(host, "/openapi.json")
+                self.assertEqual(status, 200)
+                operation = json.loads(raw)["paths"][path]["post"]
+                schema = operation["requestBody"]["content"]["application/json"][
+                    "schema"
+                ]
+                self.assertEqual(schema["required"], ["weight"])
+                props = schema["properties"]
+                self.assertIs(props["international"]["default"], False)
+                self.assertEqual("speed" in props, express)
+                self.assertEqual(
+                    api_request(host, path, '{"weight":10}'), (200, b"12.5")
+                )
+                if express:
+                    self.assertEqual(props["speed"]["enum"], ["standard", "express"])
+                    bad, msg = api_request(
+                        host, path, '{"weight":10,"speed":"overnight"}'
+                    )
+                    self.assertEqual(bad, 400)
+                    self.assertIn(
+                        "standard, express", json.loads(msg)["errors"]["speed"]
+                    )
+                    self.assertEqual(
+                        api_request(
+                            host,
+                            path,
+                            '{"weight":10,"international":true,"speed":"express"}',
+                        ),
+                        (200, b"53.0"),
+                    )
+            help_text = self.cli(target, "--help").stdout
+            self.assertEqual("--speed {standard,express}" in help_text, express)
+            for command in ("docs", "inspect"):
+                text = subprocess.check_output(
+                    [HUG, command, target], cwd=self.root, text=True, timeout=5
+                )
+                self.assertEqual("speed" in text, express)
+            with server(self.root, target) as host:
+                _, cookie, page = request(host)
+                self.assertEqual('name="speed"' in page, express)
+                if express:
+                    token = re.search(r'name="_hug_csrf" value="([^"]+)"', page)[1]
+                    status, _, page = request(
+                        host,
+                        {
+                            "weight": 10,
+                            "international": "true",
+                            "speed": "express",
+                            "_hug_csrf": token,
+                        },
+                        Cookie=cookie.split(";")[0],
+                    )
+                    self.assertEqual(status, 200)
+                    self.assertIn('<pre id="hug-result">53.0</pre>', page)
+        self.assertEqual(
+            self.cli(target, "10", "--international", "--speed", "express").stdout,
+            "53.0\n",
+        )
+
+
+def api_request(host, path, body=None, **headers):
+    conn = HTTPConnection(host, timeout=5)
+    try:
+        headers.setdefault("Content-Type", "application/json")
+        conn.request("GET" if body is None else "POST", path, body, headers)
+        response = conn.getresponse()
+        return response.status, response.read()
+    finally:
+        conn.close()

@@ -75,3 +75,16 @@ All gates are open. No deferrals have been approved.
   The remaining batches, external comparisons and overload tests are open.
 - Next up are the shipping JSON endpoint, full signature parity, reload
   and diagnostics. None of the seven gates after foundation is complete.
+
+### One signature edit across adapters
+
+- M2/304–307. Installed Linux wheel passed all eight runtime tests in
+  tests/test_runtime.py. The express example changes static docs, inspection,
+  CLI help, form controls and OpenAPI. A quote of 53.0 agrees across CLI,
+  browser POST and JSON POST. The HTTP test counts invocations across
+  duplicate keys, malformed input, invalid types, media type, method,
+  size, foreign origin, wrong host, private arguments and a raised exception.
+  Responses currently support scalar values only. Output schemas, complex
+  inputs, structured diagnostics and public application hosting remain open.
+- M0/321. See [packaging experiment](packaging/README.md) for the choice
+  of a combined wheel and Linux checks across four Python versions.

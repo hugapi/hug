@@ -82,12 +82,12 @@ def main():
     function = getattr(target, name)
     if getattr(inspect.unwrap(function), "__module__", None) != target.__name__:
         sys.exit(f"{name} no longer matches its declaration in {filename}")
-    if action == "ui" and name not in getattr(target, "__all__", [name]):
+    if action in ("ui", "serve") and name not in getattr(target, "__all__", [name]):
         sys.exit(f"{name} is not exported by {filename}")
     try:
         signature = inspect.signature(function, eval_str=True)
         fields = list(_fields(signature))
-        if action == "ui":
+        if action in ("ui", "serve"):
             for field, *_ in fields:
                 if any(
                     word in field.lower()

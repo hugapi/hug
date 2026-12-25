@@ -1,4 +1,5 @@
 //! The extension owns live references and calls the selected function in-process.
+mod api;
 mod web;
 
 use hug_core::{Field, Inputs, Kind, Plan};
@@ -40,7 +41,7 @@ struct App {
 }
 
 impl App {
-    fn call(&self, py: Python<'_>, args: Inputs) -> PyResult<String> {
+    fn call(&self, py: Python<'_>, args: Inputs) -> PyResult<Value> {
         let kwargs = PyDict::new(py);
         for (name, v) in args {
             match v {
@@ -52,11 +53,14 @@ impl App {
             }
         }
         let result = self.function.bind(py).call((), Some(&kwargs))?;
-        let value = scalar(&result)?;
-        Ok(match value {
-            Value::String(s) => s,
-            v => v.to_string(),
-        })
+        scalar(&result)
+    }
+}
+
+fn display(value: Value) -> String {
+    match value {
+        Value::String(s) => s,
+        v => v.to_string(),
     }
 }
 
@@ -107,19 +111,23 @@ fn execute(
                     } else {
                         field.name.clone()
                     };
-                    println!("  {flag}  {:?}", field.kind);
+                    match &field.kind {
+                        Kind::Choices(values) => println!("  {flag} {{{}}}", values.join(",")),
+                        kind => println!("  {flag}  {kind:?}"),
+                    }
                 }
                 return Ok(0);
             }
             match app.plan.command(&args) {
-                Ok(inputs) => println!("{}", app.call(py, inputs)?),
+                Ok(inputs) => println!("{}", display(app.call(py, inputs)?)),
                 Err(error) => {
                     eprintln!("{}: {error}", app.plan.name);
                     return Ok(2);
                 }
             }
         }
-        "ui" => py.detach(move || web::serve(app, args.is_empty()))?,
+        "ui" => py.detach(move || web::serve(app, false, args.is_empty()))?,
+        "serve" => py.detach(move || web::serve(app, true, false))?,
         _ => return Err(PyValueError::new_err("Unknown action")),
     }
     Ok(0)

@@ -26,9 +26,28 @@ International and submit again. Expect 12.5 and 45.0. Use
 a browser. Stop it with Ctrl+C. Name a specific file with `file.py:calculate_shipping`.
 
 Static inspection and `hug docs calculate_shipping` read source without
-importing it. Execution and UI load real project code. Use trusted files
+importing it. The run, serve and ui commands load real project code. Use trusted files
 and non-sensitive test data. The current form is for local development.
 Each submission invokes the function. Do not use it for consequential writes.
+
+## Try the same function over HTTP
+
+Run `hug serve calculate_shipping`. Copy the printed loopback URL into a
+second terminal, replacing the example port.
+
+```sh
+url=http://127.0.0.1:54321
+curl "$url/openapi.json"
+curl "$url/calculate-shipping" --json '{"weight":10,"international":true}'
+```
+
+Only the selected function gets a POST endpoint. Any process on this
+machine can call it. Stop the server before editing.
+
+Replace the function with [the express version](examples/express/file.py).
+Restart the server to see the new enum in OpenAPI. Try adding
+`"speed":"express"` to the request. Expect `53.0`. The same edit adds a
+dropdown in `hug ui` and a flag in `hug run calculate_shipping --help`.
 
 [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) ·
 [Evidence and gaps](IMPLEMENTATION_STATUS.md) · [Measurements](BENCHMARKS.md)

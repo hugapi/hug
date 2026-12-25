@@ -12,6 +12,7 @@ const HELP: &str = "Hug · turn a Python function into a tool
 
 Usage: hug <command> [options] <name | file.py:name | module.name>
 
+  serve      Serve a local JSON POST endpoint and /openapi.json
   inspect    Read a signature without importing the project (--json)
   docs       Print a function reference as Markdown
   run        Run a command with positional arguments and named options
@@ -25,6 +26,7 @@ Try this in file.py:
   hug inspect double
   hug run double 21
   hug ui double
+  hug serve double
 
 Only run or open trusted files. Importing them can execute Python code.
 Use HUG_PYTHON to select an interpreter with Hug installed.";
@@ -118,7 +120,7 @@ fn dispatch() -> Result<u8, String> {
             println!("hug {VERSION}");
             return Ok(0);
         }
-        "inspect" | "docs" | "run" | "ui" => {}
+        "inspect" | "docs" | "run" | "ui" | "serve" => {}
         _ => return Err(format!("Unknown command {action:?}. Try hug --help.")),
     }
     let no_open = action == "ui" && args.next_if(|a| a == "--no-open").is_some();
@@ -138,7 +140,7 @@ fn dispatch() -> Result<u8, String> {
         .map_err(|e| e.to_string())?;
     let s = match action.as_str() {
         "ui" => pick(&root, &target)?,
-        "docs" => source::resolve(&root, &target)?,
+        "docs" | "serve" => source::resolve(&root, &target)?,
         _ => source::resolve_local(&root, &target)?,
     };
     let label = location(&root, &s);

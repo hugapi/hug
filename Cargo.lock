@@ -380,6 +380,7 @@ dependencies = [
  "hug-core",
  "hug-render",
  "pyo3",
+ "serde",
  "serde_json",
  "subtle",
  "tokio",

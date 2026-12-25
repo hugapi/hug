@@ -148,23 +148,7 @@ async fn submit(
     let (status, errors, result) = match bound {
         Err(errors) => (StatusCode::BAD_REQUEST, errors, None),
         Ok(args) => {
-            let permit = site
-                .capacity
-                .clone()
-                .try_acquire_owned()
-                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-            let worker = site.clone();
-            let output = tokio::task::spawn_blocking(move || {
-                let _permit = permit;
-                Python::attach(|py| {
-                    worker.app.call(py, args).map_err(|e| {
-                        e.print(py);
-                        StatusCode::INTERNAL_SERVER_ERROR
-                    })
-                })
-            })
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
+            let output = super::display(invoke(&site, args).await?);
             (StatusCode::OK, Fields::new(), Some(output))
         }
     };
@@ -180,7 +164,27 @@ async fn submit(
     Ok((status, Html(html)).into_response())
 }
 
-pub fn serve(app: App, open: bool) -> io::Result<()> {
+async fn invoke(site: &Shared, args: Inputs) -> Result<serde_json::Value, StatusCode> {
+    let permit = site
+        .capacity
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let worker = site.clone();
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        Python::attach(|py| {
+            worker.app.call(py, args).map_err(|e| {
+                e.print(py);
+                StatusCode::INTERNAL_SERVER_ERROR
+            })
+        })
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+}
+
+pub fn serve(app: App, api: bool, open: bool) -> io::Result<()> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
@@ -195,11 +199,19 @@ pub fn serve(app: App, open: bool) -> io::Result<()> {
                 sessions: Mutex::new(BTreeMap::new()),
                 capacity: Arc::new(Semaphore::new(16)),
             });
-            let router = Router::new()
-                .route("/", get(show).post(submit))
-                .layer(DefaultBodyLimit::max(64 * 1024))
-                .layer(middleware::from_fn_with_state(site.clone(), protect))
-                .with_state(site);
+            let router = if api {
+                let path = format!("/{}", site.app.plan.name.replace('_', "-"));
+                let schema = axum::Json(super::api::schema(&site.app.plan, &path));
+                eprintln!("POST {path} · GET /openapi.json");
+                Router::new()
+                    .route(&path, axum::routing::post(operation))
+                    .route("/openapi.json", get(move || async move { schema }))
+            } else {
+                Router::new().route("/", get(show).post(submit))
+            }
+            .layer(DefaultBodyLimit::max(64 * 1024))
+            .layer(middleware::from_fn_with_state(site.clone(), protect))
+            .with_state(site);
             println!("{url}");
             io::stdout().flush()?;
             if open {
@@ -220,4 +232,35 @@ pub fn serve(app: App, open: bool) -> io::Result<()> {
                 })
                 .await
         })
+}
+
+async fn operation(
+    State(site): State<Shared>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<Response, StatusCode> {
+    if headers.get_all(header::CONTENT_TYPE).iter().count() != 1
+        || !header_value(&headers, "content-type")
+            .and_then(|v| v.split(';').next())
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"))
+    {
+        return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+    let Ok(input) = super::api::parse(&body) else {
+        return Ok((
+            StatusCode::BAD_REQUEST,
+            axum::Json(
+                serde_json::json!({"error":"Expected one JSON object with unique field names."}),
+            ),
+        )
+            .into_response());
+    };
+    match site.app.plan.bind(&input, Source::Json) {
+        Ok(args) => Ok(axum::Json(invoke(&site, args).await?).into_response()),
+        Err(errors) => Ok((
+            StatusCode::BAD_REQUEST,
+            axum::Json(serde_json::json!({"errors":errors})),
+        )
+            .into_response()),
+    }
 }
