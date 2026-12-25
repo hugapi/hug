@@ -107,3 +107,9 @@ at 4.5 to 1 for accent text on the supplied surfaces and white text on
 accent buttons. It checks the [focus indicator](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)
 against the error panel at 3 to 1. Check keyboard flow and readability
 in your own pages, especially with long labels and narrow windows.
+
+Use `site_for_repair(&files, "app.py")` only to populate a repair dialog.
+It can recover literal settings that still mention a missing destination.
+Compare each link to `site_routes`, review the exact replacement and pass
+it to `set_site`. Validate the resulting workspace with `inspect_site`
+before using it for preview. A repair candidate is not a verified menu.

@@ -130,13 +130,7 @@ impl<'a> Layout<'_, 'a> {
         match call.arguments.find_keyword("key").map(|kw| &kw.value) {
             None if call.arguments.keywords.iter().any(|kw| kw.arg.is_none()) => Err(()),
             None | Some(Expr::NoneLiteral(_)) => Ok(None),
-            Some(Expr::StringLiteral(s))
-                if !s.value.to_str().is_empty()
-                    && s.value
-                        .to_str()
-                        .chars()
-                        .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-')) =>
-            {
+            Some(Expr::StringLiteral(s)) if crate::valid_component_key(s.value.to_str()) => {
                 Ok(Some((s.value.to_str(), s.range())))
             }
             Some(expr) => {

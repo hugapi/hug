@@ -206,6 +206,28 @@ def home():
                 self.assertEqual(issue["code"], "HUG-KEY-" + code)
                 self.assertIsNotNone(issue["related"])
 
+    def test_unicode_key_segments_follow_python_alphanumeric_rules(self):
+        for key in (
+            "Δοκιμή",
+            "café",
+            "木",
+            "notes_١-Ⅷ½",
+            "left\u0345",  # Alphabetic combining mark, not a Python letter.
+            "cafe\u0301",
+            "a.b",
+        ):
+            with self.subTest(key=key):
+                source = (
+                    'import hug\n@hug.page("/")\ndef home():\n'
+                    f'    return hug.column(hug.heading("Title"), key={key!r})\n'
+                )
+                valid = all(c.isalnum() or c in "_-" for c in key)
+                findings = self.check(source, 0 if valid else 1)
+                self.assertEqual(
+                    [item["code"] for item in findings],
+                    [] if valid else ["HUG-KEY-001"],
+                )
+
     def test_dynamic_keys_and_bad_literals_never_leak_values(self):
         source = """import hug
 @hug.page("/")

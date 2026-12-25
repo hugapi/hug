@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 encoding_rs = "0.8"
+icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
 pep440_rs = "0.7"
 pep508_rs = "0.9"
 ruff_python_ast = "=0.0.25"

@@ -178,3 +178,22 @@ fn no_guessing_between_unchanged_missing_ambiguous_or_unresolved_names() {
         );
     }
 }
+
+#[test]
+fn field_repair_beside_a_section_leaves_the_helper_and_call_unchanged() {
+    let source = PAGE
+        .replace(
+            "@hug.page",
+            "def notice(): return hug.text('text')\n\n@hug.page",
+        )
+        .replace("writer)", "writer, notice())");
+    let before = workspace(&source, F);
+    let after = workspace(&source, &F.replace("text", "message"));
+    let result = repair_field(
+        &before, &after, "app.py", "home", "writer", "text", "message",
+    )
+    .unwrap();
+    assert!(result.files["app.py"].contains("def notice(): return hug.text('text')"));
+    assert!(result.files["app.py"].contains("writer, notice())"));
+    assert_eq!(result.pages[0].root.children[2].kind, "section");
+}

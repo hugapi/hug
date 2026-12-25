@@ -38,6 +38,15 @@ fn change(text: &str, event: Option<&str>) -> String {
 }
 
 #[test]
+fn validate_existing_namespace_before_changing_a_connection() {
+    for (key, valid) in [("Δ-木_caféⅧ½", true), ("left\u{345}", false)] {
+        let text = source(&format!("hug.table(rows), key='{key}'"));
+        let result = connect(&app(&text), "app.py", "home", &[1, 1], Some("first"));
+        assert_eq!(result.is_ok(), valid, "{key:?}: {result:?}");
+    }
+}
+
+#[test]
 fn add_rewire_and_remove_reopen_exact_inline_and_multiline_sources() {
     for table in [
         "hug.table(rows)",

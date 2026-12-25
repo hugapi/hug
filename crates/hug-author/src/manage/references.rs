@@ -20,6 +20,7 @@ struct Scan<'a> {
     file: &'a str,
     name: &'a str,
     address: Option<&'a str>,
+    section: bool,
     skip: Option<TextRange>,
     lines: Vec<usize>,
     matches: Vec<PageReference>,
@@ -54,7 +55,9 @@ impl<'a> SourceOrderVisitor<'a> for Scan<'_> {
         match expr {
             Expr::Name(n) if n.id.as_str() == self.name => self.record(expr, "identifier"),
             Expr::StringLiteral(s)
-                if s.value.to_str() == self.name || Some(s.value.to_str()) == self.address =>
+                if !self.section
+                    && (s.value.to_str() == self.name
+                        || Some(s.value.to_str()) == self.address) =>
             {
                 self.record(expr, "literal")
             }
@@ -65,9 +68,21 @@ impl<'a> SourceOrderVisitor<'a> for Scan<'_> {
                     Expr::Attribute(a) => a.attr.as_str(),
                     _ => "",
                 };
-                if matches!(called, "exec" | "eval" | "globals" | "locals" | "vars")
-                    || (matches!(called, "getattr" | "setattr" | "delattr" | "hasattr")
-                        && !matches!(c.arguments.args.get(1), Some(Expr::StringLiteral(_))))
+                let indirect = self.section
+                    && matches!(
+                        called,
+                        "attrgetter" | "methodcaller" | "__getattribute__" | "__getattr__"
+                    );
+                let attribute = matches!(called, "getattr" | "setattr" | "delattr" | "hasattr")
+                    && match c.arguments.args.get(1) {
+                        Some(Expr::StringLiteral(s)) => {
+                            self.section && s.value.to_str() == self.name
+                        }
+                        _ => true,
+                    };
+                if indirect
+                    || attribute
+                    || matches!(called, "exec" | "eval" | "globals" | "locals" | "vars")
                 {
                     self.record(&*c.func, "dynamic");
                 }
@@ -85,6 +100,28 @@ pub(super) fn scan(
     omit_definition: bool,
     address: Option<&str>,
 ) -> Result<Vec<PageReference>, String> {
+    collect(file, text, name, omit_definition, address, false)
+}
+
+// Only direct identifiers and potential dynamic lookups matter for section
+// use. A heading or message can itself contain the section's name.
+pub(crate) fn section_uses(
+    file: &str,
+    text: &str,
+    name: &str,
+    entry: bool,
+) -> Result<Vec<PageReference>, String> {
+    collect(file, text, name, entry, None, true)
+}
+
+fn collect(
+    file: &str,
+    text: &str,
+    name: &str,
+    omit_definition: bool,
+    address: Option<&str>,
+    section: bool,
+) -> Result<Vec<PageReference>, String> {
     let parsed = ruff_python_parser::parse_module(text)
         .map_err(|_| format!("Check Python syntax in {file} before reviewing references."))?;
     let body = &parsed.syntax().body;
@@ -96,6 +133,7 @@ pub(super) fn scan(
         file,
         name,
         address,
+        section,
         skip,
         lines: std::iter::once(0)
             .chain(

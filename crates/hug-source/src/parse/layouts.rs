@@ -15,10 +15,12 @@ use std::{
 
 mod actor;
 mod origin;
+mod sections;
 pub use actor::{
     actor_provider, pages_with_actor_in_workspace, ActorControl, ActorPageLayout, ActorReference,
 };
 pub use origin::ambiguous_module;
+pub use sections::{section_catalog, sections_in_workspace, Section, SectionCatalog, SectionUse};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct ByteSpan {
@@ -108,7 +110,7 @@ pub fn pages_in_workspace(
     text: &str,
     files: &BTreeMap<String, String>,
 ) -> Result<Vec<PageLayout>, String> {
-    project(path, text, files, None)
+    project(path, text, files, None, None)
 }
 
 fn project(
@@ -116,7 +118,16 @@ fn project(
     text: &str,
     files: &BTreeMap<String, String>,
     mut catalog: Option<&mut actor::Catalog>,
+    sections: Option<&mut BTreeMap<String, Section>>,
 ) -> Result<Vec<PageLayout>, String> {
+    if catalog.is_some() {
+        let Some(name) = path.to_str() else {
+            return Ok(Vec::new());
+        };
+        if name.contains([':', '\\']) || name.split('/').any(|p| matches!(p, "" | "." | "..")) {
+            return Err("Use a workspace-relative path for provider references.".into());
+        }
+    }
     if !utf8(text) {
         return Err("Layout inspection needs UTF-8 source without a byte-order mark.".into());
     }
@@ -148,6 +159,19 @@ fn project(
         for function in functions.values() {
             catalog.record(&path.to_string_lossy(), function);
         }
+    }
+    let mut base = Scope {
+        functions: &functions,
+        names: &names,
+        imported: &imported,
+        locals: BTreeMap::new(),
+        sections: None,
+    };
+    if let Some(index) = sections {
+        if import.is_some() && names.unique("hug") {
+            sections::collect(index, text, body, &base);
+        }
+        base.sections = Some(index);
     }
     let mut pages = Vec::new();
     for (&name, &function) in &functions {
@@ -182,12 +206,11 @@ fn project(
                 })
                 .map(span);
             let mut scope = Scope {
-                functions: &functions,
-                names: &names,
-                imported: &imported,
+                sections: base.sections.filter(|_| route_span.is_some()),
                 locals: BTreeMap::new(),
+                ..base
             };
-            let root = if catalog.is_none()
+            let root = if (catalog.is_none() || base.sections.is_some())
                 && trusted_spelling
                 && function.decorator_list.len() == 1
                 && args.args.len() + args.keywords.len() == 1 + usize::from(title.is_some())
@@ -210,11 +233,18 @@ fn project(
                 route_span,
                 root,
             };
-            if let Some(catalog) = &mut catalog {
-                if let Some(page) = catalog.guarded(page, &mut scope, function, call, body) {
+            // Guarded factories have opaque roots here. Resolve controls only
+            // through the existing provider proof, never through plain layout.
+            if let Some(catalog) = catalog
+                .as_deref_mut()
+                .filter(|_| args.find_keyword("provide").is_some())
+            {
+                if let Some(page) = catalog.guarded(page.clone(), &mut scope, function, call, body)
+                {
                     catalog.pages.push(page);
                 }
-            } else {
+            }
+            if catalog.is_none() || base.sections.is_some() {
                 pages.push(page);
             }
             break;
@@ -510,6 +540,7 @@ struct Scope<'a> {
     functions: &'a BTreeMap<&'a str, &'a StmtFunctionDef>,
     imported: &'a BTreeMap<&'a str, Vec<String>>,
     locals: BTreeMap<String, LayoutNode>,
+    sections: Option<&'a BTreeMap<String, Section>>,
 }
 
 impl Scope<'_> {
@@ -564,6 +595,9 @@ impl Scope<'_> {
             return Some(node);
         }
         let Expr::Call(call) = expr else { return None };
+        if depth > 0 && matches!(call.func.as_ref(), Expr::Name(_)) {
+            return sections::reference(self.sections?, call);
+        }
         let kind = checks::member(call)?;
         let mut node = LayoutNode::opaque(expr);
         node.kind = kind.into();

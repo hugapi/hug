@@ -46,13 +46,55 @@ python -m build --sdist --outdir wheelhouse
 python -IB tools/check_wheel.py wheelhouse/hug-*.tar.gz
 ```
 
-On Linux and
-Windows it reads the [ELF machine field](https://man7.org/linux/man-pages/man5/elf.5.html)
+On Linux and Windows the wheel checker reads the
+[ELF machine field](https://man7.org/linux/man-pages/man5/elf.5.html)
 or [PE machine field](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#machine-types).
 These checks distinguish 64-bit x86 and Arm. They cannot establish library
 compatibility or prove a binary works on another operating system. Keep
 the digest and the output of the [two-version check](upgrade.md) with
 the candidate.
+
+## Run the installed suite outside the checkout
+
+For an offline Unix rehearsal, start in a clean checkout with the build
+tools above already installed and the locked Cargo dependencies cached.
+Use a trusted source tree. The commands build and run native code and
+application examples, including temporary loopback servers.
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  echo "Keeping artifacts in $work"
+  export PIP_NO_INDEX=1 CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$work/target"
+  python -IB -m build --no-isolation --outdir "$work/dist"
+  python -IB tools/check_wheel.py "$work/dist"
+  python -m venv "$work/env"
+  cd "$work"
+  export PATH="$work/env/bin:$PATH"
+  unset PYTHONPATH HUG_BIN HUG_PYTHON
+  python -IB -m pip install --no-deps dist/hug-*.whl
+  mkdir archive
+  tar -xzf dist/hug-*.tar.gz --strip-components=1 -C archive
+  cargo build --manifest-path archive/Cargo.toml --locked -p hug-author --examples
+  fixtures="$CARGO_TARGET_DIR/debug/examples"
+  export HUG_ACTOR_FIXTURE="$fixtures/actor_fixture"
+  export HUG_AUTHOR_FIXTURE="$fixtures/author_fixture"
+  export HUG_INSERT_FIXTURE="$fixtures/insert_fixture"
+  export HUG_MANAGE_FIXTURE="$fixtures/manage_fixture"
+  export HUG_READERS_FIXTURE="$fixtures/readers_fixture"
+  export HUG_REPAIR_FIXTURE="$fixtures/repair_fixture"
+  export HUG_REPEATED_TABLES_FIXTURE="$fixtures/repeated_tables"
+  export HUG_SECTION_FIXTURE="$fixtures/section_fixture"
+  export HUG_STUB_FIXTURE="$fixtures/stub_fixture"
+  python -IB -m unittest discover -s archive/tests -v
+)
+```
+
+The suite runs from the unpacked archive against the installed package.
+Review skips for optional dependencies, feature builds and platform-specific
+cases. Run browser tests separately from the checkout. Use the wheel in
+`dist` with a previous trusted release for the [upgrade check](upgrade.md).
 
 ## macOS architecture checks
 

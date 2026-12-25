@@ -12,10 +12,28 @@ pub use parse::{
     ActorReference, ByteSpan, Diagnostic, EditorAnalysis, FieldHover, LayoutNode, LayoutProperty,
     PageLayout, ScriptMetadata, Span,
 };
+pub use parse::{section_catalog, sections_in_workspace, Section, SectionCatalog, SectionUse};
 
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+/// One component key segment, following Python's str.isalnum() plus "_" and "-".
+/// Rust's char::is_alphanumeric() also accepts some combining marks.
+/// Newly assigned letters can still be unknown to an older Python runtime.
+pub fn valid_component_key(key: &str) -> bool {
+    use icu_properties::props::{GeneralCategory, GeneralCategoryGroup as Group};
+    use icu_properties::CodePointMapData;
+
+    !key.is_empty()
+        && key.chars().all(|c| {
+            if c.is_ascii() {
+                return c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
+            }
+            let category = CodePointMapData::<GeneralCategory>::new().get(c);
+            Group::Letter.union(Group::Number).contains(category)
+        })
+}
 
 /// A source fact, not permission to publish or import a callable.
 #[derive(Clone, Debug, Serialize)]

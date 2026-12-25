@@ -3,12 +3,12 @@ use crate::{
     change_route::{references as links, select, Selected},
     identifier, routes, Proposal, Workspace,
 };
-use hug_source::{pages_in_workspace, ActorPageLayout, LayoutNode};
+use hug_source::{section_catalog, ActorPageLayout, LayoutNode};
 use ruff_python_ast::{Stmt, StmtFunctionDef};
 use ruff_text_size::Ranged;
 use std::{borrow::Cow, path::Path};
 
-mod references;
+pub(crate) mod references;
 pub use references::PageReference;
 
 #[derive(Clone, Copy)]
@@ -69,6 +69,7 @@ fn check_body(
     if !f.is_async
         && f.returns.is_none()
         && (literal(&selected.root)
+            || selected.guarded.is_some()
             || ActorPageLayout::existing(
                 Path::new(path),
                 selected.source,
@@ -235,7 +236,7 @@ fn propose(files: &Workspace, path: &str, page: &str, edit: Edit<'_>) -> Result<
     if actual != claims {
         return Err("The proposed edit would affect another route.".into());
     }
-    let pages = pages_in_workspace(Path::new(path), &updated, files)?;
+    let pages = section_catalog(Path::new(path), &updated, files)?.pages;
     if let Some((name, route)) = target {
         if !pages
             .iter()

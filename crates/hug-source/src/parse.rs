@@ -17,6 +17,7 @@ pub use layouts::{
     pages_with_actor_in_workspace, stable_binding, ActorControl, ActorPageLayout, ActorReference,
     ByteSpan, LayoutNode, LayoutProperty, PageLayout,
 };
+pub use layouts::{section_catalog, sections_in_workspace, Section, SectionCatalog, SectionUse};
 mod imports;
 mod script;
 mod surfaces;

@@ -176,7 +176,7 @@ fn remove(
     let source = selected.source;
     check_lines(source)?;
     let mut root = match actor {
-        Some(provider) => guarded(files, path, source, page, provider)?.root,
+        Some(provider) => guarded(selected.guarded, provider)?.root,
         None => selected.root,
     };
     check_controls(&root)?;

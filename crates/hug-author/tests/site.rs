@@ -348,3 +348,49 @@ fn navigation_candidates_preserve_source_order_without_activating_routes() {
         .iter()
         .all(|c| c.name != "archive"));
 }
+
+#[test]
+fn shared_sections_are_eligible_without_inlining_their_contents() {
+    let source = APP
+        .replace(
+            "# Keep this with the page.",
+            "def credit(): return hug.text('Copyright')",
+        )
+        .replace(
+            "return hug.heading(\"Home\")",
+            "return hug.column(hug.heading('Home'), credit())",
+        )
+        .replace(
+            "return hug.text(\"History\")",
+            "return hug.column(credit(), hug.text('History'))",
+        );
+    let workspace = files(&source);
+    let proposal = set_site(&workspace, "app.py", Some(&theme())).unwrap();
+    assert_eq!(proposal.files["app.py"].matches("credit()").count(), 3);
+    assert!(proposal.review.join(" ").contains("/archive"));
+}
+
+#[test]
+fn repair_dialog_gets_exact_literal_settings_but_cannot_authorize_a_broken_preview() {
+    let mut workspace = files(APP);
+    assert_eq!(
+        hug_author::site_for_repair(&workspace, "app.py").unwrap(),
+        None
+    );
+    workspace.extend(
+        set_site(&workspace, "app.py", Some(&theme()))
+            .unwrap()
+            .files,
+    );
+    let mut changed =
+        workspace["app.py"].replace("@hug.page(\"/archive\"", "@hug.page(\"/history\"");
+    workspace.insert("app.py".into(), changed.clone());
+    assert!(inspect_site(&workspace, "app.py").is_err());
+    assert_eq!(
+        hug_author::site_for_repair(&workspace, "app.py").unwrap(),
+        Some(theme())
+    );
+    changed = changed.replace("font=\"system\"", "font=pick_font()");
+    workspace.insert("app.py".into(), changed);
+    assert!(hug_author::site_for_repair(&workspace, "app.py").is_err());
+}
