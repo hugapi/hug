@@ -147,6 +147,11 @@ Use **Run locally** only after reviewing the application and its environment.
 ## Style an application
 
 For a link inside the page, try [a guarded staff desk](docs/links.md).
+Try the [print studio](examples/studio/app.py) with `hug design app.py`
+from a disposable copy of its folder. Open **welcome** and select
+**This week at the press**. Choose **Edit this use** and check the Python
+diff. The second page keeps its own title and uses the same schedule.
+
 For local media, [add an image and describe its purpose](docs/images.md).
 
 Open a composed page with **Manage page** → **Site appearance**.

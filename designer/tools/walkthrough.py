@@ -72,6 +72,23 @@ Inspect the source and use fictional addresses. Stop the app from the
 editor before closing the session. To keep working with hug alone,
 uninstall just the editor with `python -m pip uninstall hug-designer`.
 
+## Edit a site with two pages
+
+From the archive root with the same environment active, use these commands.
+
+```sh
+cd studio
+hug design app.py --no-open
+```
+
+Open **welcome**. Choose **This week at the press** in the preview,
+then **Edit this use**. Change the heading, review the diff and save.
+Open **studio**. The same schedule still has its original heading here.
+Change the visitor note on this page. Check that the home page kept
+its original directions. Run locally and filter by **Screen**. Only
+**Botanical posters** should remain. Both pages are public and all
+class information is fictional.
+
 The two wheel digests are in SHA256SUMS. Keep the pair together.
 """
 
@@ -120,6 +137,32 @@ def build(wheels, destination):
             ):
                 raise ValueError(f"Inspection changed {example}.")
             payload[f"{example}/{file}"] = data
+        studio = root / "studio"
+        studio.mkdir()
+        sample = (DESIGNER / "examples/studio/app.py").read_bytes()
+        (studio / "app.py").write_bytes(sample)
+        with server(studio, hug, "design", "app.py", "--no-open", python=python) as url:
+            targets = api(url, "project")["targets"]
+            for name in ("welcome", "studio"):
+                (index,) = (i for i, t in enumerate(targets) if t["name"] == name)
+                opened = api(url, "open", target=index)
+                if (
+                    opened.get("site_error")
+                    or {r["route"] for r in opened.get("site_routes", [])}
+                    != {"/", "/studio"}
+                    or {s["name"] for s in opened.get("sections", [])}
+                    != {"schedule", "visitor_note"}
+                    or "Botanical posters" in opened["html"]
+                ):
+                    raise ValueError(
+                        "Review the studio navigation, sections and inert preview."
+                    )
+        if (
+            list(studio.iterdir()) != [studio / "app.py"]
+            or (studio / "app.py").read_bytes() != sample
+        ):
+            raise ValueError("Inspection changed studio.")
+        payload["studio/app.py"] = sample
         quote = (
             (ROOT / "research/usability/cards.md")
             .read_text("utf-8")

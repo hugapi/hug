@@ -508,3 +508,15 @@ kept the draft on a pre-write refusal. [Synthetic examples](docs/examples.md)
 distinguish that refusal from an uncertain outcome. The preview adds no
 automatic retry. A separate browser check exercised synthetic rows in
 a shared table. These are Linux development builds.
+
+## Print studio walkthrough
+
+The [two-page example](examples/studio/app.py) uses the same workshop
+reader and visitor notice on two navigable pages. With hug `d6070996`,
+the [walkthrough test](tests/test_studio.py) edited each page through
+the extracted kit, checked the exact files after both edits and tested
+the saved app on a separate hug-only worker. At 320 pixels, the Screen
+filter returned just Botanical posters. Chromium, Firefox and WebKit
+passed on Linux x86-64, CPython 3.12. The private ZIP's SHA-256 was
+`70dbb49783e74ce58dc9008b09a38ec06a7c1587f32b617b02b58bd2f99b6cab`.
+The site is public, locally served and uses fictional entries.

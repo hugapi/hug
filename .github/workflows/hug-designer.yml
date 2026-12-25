@@ -81,6 +81,7 @@ jobs:
           python -IB designer/tests/test_cut.py -v
           python -IB designer/tests/test_accessibility_tree.py -v
           python -IB designer/tests/test_images.py -v
+          python -IB designer/tests/test_studio.py -v
           python -IB designer/tests/test_table_section_browser.py -v
           python -IB designer/tests/test_recovery_guide.py -v
           python -IB designer/tests/test_table_browser.py -v

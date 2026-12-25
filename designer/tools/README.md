@@ -288,10 +288,11 @@ python -IB designer/tools/walkthrough.py "$WHEELS" "$RUN/try-designer.zip"
 ```
 
 The [builder](walkthrough.py) verifies the copied wheel bytes against the
-checkout, installs offline and asks the editor to inspect shipping and
-the post board without importing the examples. It checks that project
+checkout, installs offline and asks the editor to inspect shipping,
+the post board and both [studio pages](../examples/studio/app.py)
+without importing the examples. It checks that project
 files stay unchanged. It writes only the wheels, their SHA-256 sums,
-local task cards, setup instructions, an empty project and the two
+local task cards, setup instructions, an empty project and the three
 example sources. The checksums identify the files. Use a trusted channel
 for the kit itself. These are private native development builds.
 
