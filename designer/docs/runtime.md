@@ -199,4 +199,5 @@ The [installed checks](../tests/test_runtime.py) keep the original
 wrong host, origin and token cases and exercise separately sent headers
 and bodies, malformed JSON and an unfinished upload alongside an
 authorized request. Both tests passed on Linux x86-64 with the local
-development pair. A hosted Windows rerun is needed.
+development pair. The [hosted Windows rerun](https://github.com/hugapi/hug/actions/runs/51830215364/job/160237054877)
+passed at `bc3e86af`. One pass leaves the frequency of intermittent resets unknown.

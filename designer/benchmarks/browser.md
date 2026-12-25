@@ -150,3 +150,33 @@ the selected field, every visible field in order, undo, the number of
 preview calls and the saved TOML after a separate label change. Each
 timing covers Playwright interaction and visible completion. These
 measurements cannot isolate the event handler or predict touch latency.
+
+## Paired drag trials on 25 December 2026
+
+For a small form, dragging a field in the preview took about two more
+60 Hz frames than moving it in Layers. At 1,000 fields the difference
+varied in direction. Both surfaces took roughly 295 ms at p95.
+
+| Fields | Layers p50 / p95 / maximum (ms) | Canvas p50 / p95 / maximum (ms) | Range of paired p50 differences, canvas minus Layers (ms) |
+| --- | --- | --- | --- |
+| 2 | 111.3 / 112.3 / 128.1 | 144.6 / 145.5 / 161.9 | +18.7 to +33.7 |
+| 200 | 141.1 / 143.7 / 146.1 | 159.4 / 161.0 / 177.5 | +17.1 to +29.1 |
+| 1,000 | 248.4 / 294.5 / 323.3 | 267.5 / 294.9 / 340.2 | −2.0 to +21.0 |
+
+Run `benchmarks/browser.py --fields 2 200 1000 --samples 20 --drag-from layers`
+and repeat with `canvas`. Run five pairs, reversing the starting surface
+each pair. Each invocation excludes one warmup per size. Pool the raw
+`samples_ns` by size and surface and take nearest ranks 50 and 95 of
+100. The final column uses rank 10 within each 20-sample batch. All
+600 measured trials passed. Five pairs give a descriptive range only.
+The browser driver, frame boundaries and display checks are in the timing.
+The next optimization target at scale is rebuilding the ordered list.
+
+Linux x86-64, CPython 3.12.16, Playwright 1.66.1, Chromium 161.0.8219.4,
+1440 × 940, CPUs 4, 5, 20, 21 on a shared 32-logical-CPU host. Other
+builds and measurements continued on separate CPUs. Driver revision
+`24fdd454`, editor revision `6121c27b`, protocol 16. The installed
+executable digests were identical across all ten reports.
+
+- hug `e588ce5b515947a149b6a7c0a52b8a156ed81b57a39fb84b637da22e20725dcb`
+- hug designer `586c2e54e3db6b0718851b1fa62a9b212cac07938195c1d4857d546f6236d836`
