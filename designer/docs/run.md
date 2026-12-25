@@ -1,0 +1,91 @@
+# Run a trusted application
+
+The canvas uses an inert preview. **Run locally** starts a separate Hug
+process that imports Python from disk. An import can already read files,
+access the network, write data or start other programs with your user
+permissions. Only do this with a project, environment and dependencies you
+trust. The editor never grants permission to publish or deploy.
+
+## Try the shipping calculator
+
+1. Use [the paired installation](../tools/README.md). Copy
+   [the example](../../examples/shipping/file.py) to a disposable directory
+   and read the entire file. From there, run `hug design calculate_shipping`.
+2. Review and save any edits. Choose **Run locally** and check the file,
+   function and execution mode. **Cancel** has initial focus. Press Escape
+   to return to editing without importing anything.
+3. Choose **Trust and run** to import the file. The editor shows an address
+   on a different loopback port. Choose **Open running app** to navigate to
+   it in another tab. That tab runs the application. It can read live data.
+4. Enter `10` and submit the real form. Expect `12.5` for domestic shipping
+   and `45.0` with **International** checked. Submitting calls the function.
+   A different function can have persistent effects.
+5. Return to GuiBuilder and choose **Stop app**. If you left the dialog,
+   choose **Running · Stop** first. Stopping cannot undo a completed action.
+   Restart the temporary form to pick up source or settings changes.
+
+## Know what will run
+
+| Selection | Hug command | Scope |
+| --- | --- | --- |
+| Ordinary function | `hug ui --no-open ./file.py:calculate_shipping` | The saved module and a live form for the selected function |
+| Registered page or UI | `hug dev ./file.py` | The saved application, all its registered web routes and automatic reload of watched local edits |
+
+Hug supplies the registered surfaces it recognizes. A known CLI-only,
+HTTP-only or stream-only registration cannot start a temporary form
+through this workflow. An empty list of recognized registrations does
+not prove that there are none. Hug checks actual bindings at runtime.
+An unrecognized binding can prevent startup after module code has run.
+
+In development mode a safe literal page path is appended to the reported
+address when available. Otherwise the link points to the application root.
+Refresh the application tab after editing source externally. A failed
+reload can leave the worker unavailable until the file is corrected.
+A running process alone does not establish a healthy route. Stop it before
+saving grouped Python changes in GuiBuilder.
+
+The process runs in the selected file's directory with a cleared environment,
+the adjacent Python interpreter and, on Windows, the system root. Credentials
+and configuration supplied in the parent environment are not forwarded.
+This is no sandbox. Python still has your ordinary permissions and can read
+configuration from disk. Use a trusted terminal if a project needs additional
+environment variables or if you need its diagnostic output.
+
+## Lifecycle and verification
+
+The [runner](../src/run.rs) checks that the launcher's Hug executable
+is the installed sibling of the editor. It never searches the project or
+`PATH` for an executable. The authenticated review uses a server-selected
+target and a one-time approval that expires after 60 seconds. A new review
+replaces the previous one, including across tabs. An explicit start requires
+the matching target, revision, approval and trust decision. It rechecks the
+source and companion, including the inspected direct sibling dependencies of
+pages. The check does not freeze the filesystem or inspect every dependency.
+A concurrent file replacement after the check can still change what runs.
+
+Only one process can run per editor session. The first stdout line must
+be a loopback address reported within eight seconds. Import-time prints,
+failed imports and slow startup can prevent this. GuiBuilder discards
+application output and never follows the link automatically. The Stop
+request identifies one run, so a stale tab cannot stop its replacement.
+Closing an app tab or the editor tab does not stop the server. Use **Stop
+app** or end the editor process with Ctrl+C. Normal shutdown reaps the
+child. On Unix the supervisor gets an interrupt and up to three seconds
+to drain before forced termination. Windows uses process-tree termination.
+Abrupt shutdown and deliberately detached child processes can leave work
+behind. Verify pending writes in the application before retrying.
+
+Run the [integration checks](../tests/test_run_runtime.py) using the paired
+environment from [the runtime guide](runtime.md).
+
+```sh
+"$CHECK/both/bin/python" -IB "$ROOT/designer/tests/test_run_runtime.py" -v
+```
+
+The suite uses disposable trusted fixtures. It checks explicit approval,
+stale input and sibling changes, command-only denial, environment isolation,
+real form submission, separate page loading and reload, wrong run IDs,
+invalid startup output, timeout and shutdown. The [browser suite](runtime.md#check-the-editor-in-a-browser)
+checks cancellation, trust, opening a separate tab, a submitted quote and
+stopping the app. These checks cannot establish that arbitrary Python is
+safe to run.
