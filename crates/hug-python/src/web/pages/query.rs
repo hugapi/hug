@@ -1,4 +1,4 @@
-//! A page factory consumes typed query arguments. Reader choices and cursors stay in the
+//! A page factory consumes typed path and query arguments. Reader choices and cursors stay in the
 //! renderer and form values stay in the POST body.
 use super::Fields;
 use axum::http::StatusCode;
@@ -12,8 +12,8 @@ pub(super) struct Query {
 }
 
 impl Query {
-    /// Input has passed the ordinary query decoder and list normalization.
-    pub(super) fn bind(plan: &Plan, input: Inputs) -> Result<Self, StatusCode> {
+    /// Bind both sources once, retaining only explicit query values in generated links.
+    pub(super) fn bind(plan: &Plan, captures: Inputs, input: Inputs) -> Result<Self, StatusCode> {
         let mut table_state = Fields::new();
         let mut values = Inputs::new();
         let mut explicit = form_urlencoded::Serializer::new(String::new());
@@ -49,7 +49,7 @@ impl Query {
             values.insert(name, value);
         }
         let args = plan
-            .bind(&values, Source::Query)
+            .bind_http(values, Source::Query, captures)
             .map_err(|_| StatusCode::BAD_REQUEST)?;
         Ok(Self {
             args,
@@ -77,6 +77,10 @@ mod tests {
     use serde_json::json;
 
     fn bind(raw: &str) -> Result<Query, StatusCode> {
+        bind_with_path(Inputs::new(), raw)
+    }
+
+    fn bind_with_path(path: Inputs, raw: &str) -> Result<Query, StatusCode> {
         let plan = Plan {
             name: "board".into(),
             doc: String::new(),
@@ -96,7 +100,19 @@ mod tests {
         };
         let mut input = fields::decode(raw)?;
         fields::normalize(&plan, &mut input, false)?;
-        Query::bind(&plan, input)
+        Query::bind(&plan, path, input)
+    }
+
+    #[test]
+    fn path_fields_bind_once_and_never_become_filters() {
+        let path = Inputs::from([("id".into(), json!("3"))]);
+        let request = bind_with_path(path.clone(), "tag=a+b").unwrap();
+        assert_eq!(request.args["id"], 3);
+        assert_eq!(request.filters, "tag=a+b");
+        assert_eq!(
+            bind_with_path(path, "id=3").err(),
+            Some(StatusCode::BAD_REQUEST)
+        );
     }
 
     #[test]

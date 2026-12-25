@@ -154,12 +154,14 @@ impl Stream for Records {
 pub(super) async fn serve(
     State(site): State<Shared>,
     headers: HeaderMap,
+    uri: axum::http::Uri,
     RawQuery(raw): RawQuery,
 ) -> Result<Response, StatusCode> {
     let auth = authorization(&headers)?;
     let input = query_values(&site, raw)?;
+    let captures = super::paths::values(&site.path, uri.path())?;
     let args = match site.measure("GET", "binding", || {
-        site.app.plan.bind(&input, Source::Query)
+        site.app.plan.bind_http(input, Source::Query, captures)
     }) {
         Ok(args) => args,
         Err(errors) => {

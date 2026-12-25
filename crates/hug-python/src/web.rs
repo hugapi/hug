@@ -17,6 +17,7 @@ mod start;
 #[cfg(unix)]
 pub(crate) use start::start;
 mod pages;
+mod paths;
 pub(crate) mod profile;
 mod stream;
 mod upload;
@@ -71,6 +72,7 @@ impl Site {
         // exception message. Do not print those messages even on loopback.
         self.origin.secure
             || self.app.form_identity.is_some()
+            || self.path.contains('{')
             || self.profile.is_some()
             || self
                 .app
@@ -614,6 +616,7 @@ pub fn listen(
 
 async fn operation(
     State(site): State<Shared>,
+    uri: axum::http::Uri,
     headers: HeaderMap,
     axum::extract::RawQuery(raw): axum::extract::RawQuery,
     body: axum::body::Bytes,
@@ -634,9 +637,10 @@ async fn operation(
         )
             .into_response());
     };
+    let captures = paths::values(&site.path, uri.path())?;
     if let Some(raw) = raw {
         if let Some((key, _)) = form_urlencoded::parse(raw.as_bytes()).next() {
-            let code = if input.contains_key(key.as_ref()) {
+            let code = if input.contains_key(key.as_ref()) || captures.contains_key(key.as_ref()) {
                 "duplicate_source"
             } else {
                 "unexpected_source"
@@ -646,7 +650,12 @@ async fn operation(
             } else {
                 key.as_ref()
             };
-            let issue = serde_json::json!({"field":field,"code":code,"message":"Send inputs only in the JSON body."});
+            let message = if captures.contains_key(key.as_ref()) {
+                "Supply this value only in the path."
+            } else {
+                "Send inputs only in the JSON body."
+            };
+            let issue = serde_json::json!({"field":field,"code":code,"message":message});
             return Ok((
                 StatusCode::BAD_REQUEST,
                 axum::Json(serde_json::json!({"errors":[issue]})),
@@ -654,11 +663,19 @@ async fn operation(
                 .into_response());
         }
     }
-    json_response(site, input, Source::Json, authorization(&headers)?).await
+    json_response(
+        site,
+        input,
+        Source::Json,
+        authorization(&headers)?,
+        captures,
+    )
+    .await
 }
 
 async fn query(
     State(site): State<Shared>,
+    uri: axum::http::Uri,
     headers: HeaderMap,
     axum::extract::RawQuery(raw): axum::extract::RawQuery,
 ) -> Result<Response, StatusCode> {
@@ -667,6 +684,7 @@ async fn query(
         query_values(&site, raw)?,
         Source::Query,
         authorization(&headers)?,
+        paths::values(&site.path, uri.path())?,
     )
     .await
 }
@@ -679,13 +697,18 @@ fn query_values(site: &Site, raw: Option<String>) -> Result<Inputs, StatusCode> 
 
 async fn template(
     State(site): State<Shared>,
+    uri: axum::http::Uri,
     headers: HeaderMap,
     axum::extract::RawQuery(raw): axum::extract::RawQuery,
 ) -> Result<Response, StatusCode> {
     let bound = site
         .app
         .plan
-        .bind(&query_values(&site, raw)?, Source::Query)
+        .bind_http(
+            query_values(&site, raw)?,
+            Source::Query,
+            paths::values(&site.path, uri.path())?,
+        )
         .map_err(|_| StatusCode::BAD_REQUEST)?;
     match invoke(&site,bound,authorization(&headers)?,"GET",None).await? {
         crate::Outcome::Rejected(_) => Err(StatusCode::BAD_REQUEST),
@@ -699,13 +722,16 @@ async fn json_response(
     input: Inputs,
     source: Source,
     auth: Option<String>,
+    captures: Inputs,
 ) -> Result<Response, StatusCode> {
     let method = if source == Source::Query {
         "GET"
     } else {
         "POST"
     };
-    match site.measure(method, "binding", || site.app.plan.bind(&input, source)) {
+    match site.measure(method, "binding", || {
+        site.app.plan.bind_http(input, source, captures)
+    }) {
         Ok(args) => {
             let result =
                 match invoke(&site, args, auth, method, None).await {
@@ -755,7 +781,7 @@ fn build_router(
     for (i, (prefix, root)) in mounts.iter().enumerate() {
         if routes
             .iter()
-            .any(|(_, path, _)| assets::overlaps(prefix, path))
+            .any(|(_, path, _)| hug_core::route::touches_mount(path, prefix))
             || mounts[..i]
                 .iter()
                 .any(|(path, _)| assets::overlaps(prefix, path) || assets::overlaps(path, prefix))

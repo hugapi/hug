@@ -1,5 +1,6 @@
 //! A route placeholder occupies exactly one nonempty path segment.
 //! Keep a single grammar for planning, source tools and HTTP registration.
+use crate::{Errors, FieldError, Inputs, Kind, Plan, Source};
 use std::collections::BTreeSet;
 
 fn capture(part: &str) -> Option<&str> {
@@ -52,6 +53,74 @@ pub fn touches_mount(path: &str, prefix: &str) -> bool {
     prefix
         .split('/')
         .all(|s| parts.next().is_some_and(|t| compatible(s, t)))
+}
+
+/// A decoded segment must survive links and redirects without reinterpretation.
+pub fn valid_segment(value: &str) -> bool {
+    !matches!(value, "" | "." | "..")
+        && !value.contains(['/', '\\', '%'])
+        && !value.chars().any(char::is_control)
+}
+
+impl Plan {
+    pub fn validate_route(&self, pattern: &str) -> Result<(), &'static str> {
+        for name in parameters(pattern)? {
+            if !self.fields.iter().any(|f| {
+                f.name == name
+                    && f.default.is_none()
+                    && !f.nullable
+                    && !matches!(&f.kind, Kind::Choices(items) if items.iter().any(|v| !valid_segment(v)))
+                    && matches!(
+                        f.kind,
+                        Kind::Integer
+                            | Kind::Boolean
+                            | Kind::Float
+                            | Kind::Text
+                            | Kind::Choices(_)
+                            | Kind::Date
+                            | Kind::Time
+                            | Kind::DateTime
+                    )
+            }) {
+                return Err("Each path name needs a required public scalar parameter.");
+            }
+        }
+        Ok(())
+    }
+
+    /// URL values are text even when the remaining fields come from JSON.
+    pub fn bind_http(
+        &self,
+        mut input: Inputs,
+        source: Source,
+        captures: Inputs,
+    ) -> Result<Inputs, Errors> {
+        for (name, value) in captures {
+            if input.contains_key(&name) {
+                return Err(vec![FieldError {
+                    field: name,
+                    code: "duplicate_source",
+                    message: "Supply this value only in the path.".into(),
+                }]);
+            }
+            let value = if source == Source::Json {
+                let Some(field) = self.fields.iter().find(|f| f.name == name) else {
+                    return Err(vec![FieldError {
+                        field: name,
+                        code: "unexpected",
+                        message: "Unknown path parameter.".into(),
+                    }]);
+                };
+                field
+                    .parse(&value, Source::Query)
+                    .map_err(|error| vec![error])?
+            } else {
+                value
+            };
+            input.insert(name, value);
+        }
+        self.bind(&input, source)
+    }
 }
 
 #[cfg(test)]

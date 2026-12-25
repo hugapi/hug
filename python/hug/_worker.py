@@ -26,7 +26,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "17"
+_PROTOCOL = "19"
 
 
 def _handshake(tag):
@@ -676,6 +676,15 @@ def _handler(function, signature, action, binding, await_result):
     handler, name, doc, fields = _adapter(
         function, signature, action, binding, await_result, scoped=bool(asynchronous)
     )
+    if binding and binding.kind != "cli":
+        from ._registry import _RouteError
+
+        try:
+            # Only a parameterized path needs the field plan during inspection.
+            plan = (handler, name, doc, fields) if "{" in binding.name else None
+            _native.check_route(binding.name, binding.kind, plan)
+        except _native.PlanError as exc:
+            raise _RouteError(str(exc)) from None
     if providers and binding.kind == "ui":
         from ._providers import protected_form
 
@@ -691,15 +700,6 @@ def _handler(function, signature, action, binding, await_result):
 def _adapter(function, signature, action, binding, await_result, *, scoped=False):
     overrides = binding.defaults if binding else {}
     include = binding.include if binding else None
-    if binding and binding.kind != "cli":
-        import re
-
-        if (
-            not re.fullmatch(r"/[A-Za-z0-9_./-]*", binding.name)
-            or "//" in binding.name
-            or set(binding.name.split("/")) & {".", ".."}
-        ):
-            raise ValueError("Use a literal local route such as /timer.")
     unknown = set(overrides) - {
         k for k in signature.parameters if not k.startswith("_")
     }
