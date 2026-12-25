@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at 74fd454](https://github.com/hugapi/HOPE/tree/74fd4541ac1914c38a2d1edd415e8ce2ed7aad39/all).
+Source of truth for the specifications is [HOPE at f488691](https://github.com/hugapi/HOPE/tree/f488691924e21f4afa7265550ded2b1d96ee46e2/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 The [owner walkthrough](research/usability/owner.md) supersedes earlier
@@ -48,6 +48,7 @@ have been recorded. Code review and automated verification continue.
 | 323 | M5/M6 telemetry | Stage measurements, overload refusal and privacy tests, instrumentation cost |
 | 324 | M5 editor | Unsaved buffers, stale versions, Unicode offsets, CLI parity, language server evidence |
 | 325 | M5 applications | Two-way page creation, registration, connection review, trusted local run, management and recovery |
+| 326 | M4–7 native and web | Prove shared descriptions, validation, authorization, editing, desktop accessibility, launch and packaging for applications and studio. |
 
 ## Evidence log
 
