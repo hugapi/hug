@@ -6,6 +6,7 @@ Each layout starts with an empty Cargo target. Do not use these artifacts for re
 
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,14 @@ def stage(work: Path) -> None:
 def build(work: Path, config: str, output: Path) -> None:
     (work / "pyproject.toml").write_text(config, encoding="utf-8")
     env = dict(os.environ, CARGO_TARGET_DIR=str(output.with_suffix(".target")))
+    # Experimental layouts omit setup.py. Give both halves the same remaps
+    # so compiling the split extension can reuse the CLI's dependencies.
+    checker = runpy.run_path(str(ROOT / "tools/check_wheel.py"))
+    flags = checker["rust_path_flags"](work.parent, env)
+    configured = checker["configured_rustflags"](work, env)
+    env["CARGO_ENCODED_RUSTFLAGS"] = checker["encoded_rustflags"](
+        env, flags, configured
+    )
     result = subprocess.run(
         [
             sys.executable,
