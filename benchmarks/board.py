@@ -9,7 +9,6 @@ import re
 import runpy
 import shutil
 import signal
-import socket
 import sqlite3
 import subprocess
 import sys
@@ -63,7 +62,7 @@ app.get("/posts", response_model=PublicPage)(recent_posts)
 COMMANDS = {
     "hug": "hug dev app.py",
     "uvicorn": (
-        "python -IB -m uvicorn app:app --app-dir . --fd {fd} --workers 1 "
+        "python -IB -m uvicorn app:app --app-dir . --host 127.0.0.1 --port 0 --workers 1 "
         "--http httptools --loop asyncio --no-access-log --log-level warning"
     ),
 }
@@ -153,25 +152,39 @@ async def fetch(session, url):
         return response.status, response.content_type, body, received
 
 
+async def uvicorn_origin(process):
+    # Let Uvicorn create a real TCP listener. Its --fd path reconstructs
+    # AF_UNIX sockets and asyncio skips TCP_NODELAY on accepted connections.
+    # Discover the kernel-assigned port only on this child before timing.
+    while process.is_running():
+        listeners = [
+            conn.laddr
+            for conn in process.net_connections(kind="tcp4")
+            if conn.status == "LISTEN"
+        ]
+        if listeners:
+            if len(listeners) != 1 or listeners[0].ip != "127.0.0.1":
+                raise RuntimeError("Expected one Uvicorn loopback listener")
+            return f"http://127.0.0.1:{listeners[0].port}/"
+        await asyncio.sleep(0.05)
+    raise RuntimeError("Uvicorn exited before listening")
+
+
 @asynccontextmanager
 async def server(name, folder, args, binary):
     import aiohttp
     import psutil
 
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-        command = COMMANDS[name].format(fd=listener.fileno()).split()
-        command[0] = str(binary) if name == "hug" else sys.executable
-        if args.server_cpus:
-            command[:0] = ["taskset", "-c", ",".join(map(str, args.server_cpus))]
-        proc = await asyncio.create_subprocess_exec(
-            *command,
-            cwd=folder,
-            stdout=asyncio.subprocess.PIPE,
-            pass_fds=(listener.fileno(),) if name == "uvicorn" else (),
-            start_new_session=True,
-        )
+    command = COMMANDS[name].split()
+    command[0] = str(binary) if name == "hug" else sys.executable
+    if args.server_cpus:
+        command[:0] = ["taskset", "-c", ",".join(map(str, args.server_cpus))]
+    proc = await asyncio.create_subprocess_exec(
+        *command,
+        cwd=folder,
+        stdout=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
     try:
         async with aiohttp.ClientSession(
             connector=aiohttp.TCPConnector(limit=args.connections),
@@ -184,7 +197,7 @@ async def server(name, folder, args, binary):
                     if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]+/", origin):
                         raise RuntimeError("Hug did not announce a loopback URL")
                 else:
-                    origin = f"http://127.0.0.1:{port}/"
+                    origin = await uvicorn_origin(psutil.Process(proc.pid))
                 url = origin + "posts"
                 while proc.returncode is None:
                     try:
