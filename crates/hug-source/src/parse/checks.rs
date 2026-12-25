@@ -452,9 +452,27 @@ fn analyze(
                 Stmt::AnnAssign(statement) => statement.value.as_deref(),
                 _ => None,
             };
-            if let Some(Expr::Call(outer)) = value {
-                if let Expr::Call(route) = outer.func.as_ref() {
-                    checks.route(route, outer.range());
+            let Some(Expr::Call(outer)) = value else {
+                continue;
+            };
+            if let Expr::Call(route) = outer.func.as_ref() {
+                checks.route(route, outer.range());
+            } else if matches!(stmt, Stmt::Expr(_)) {
+                // An assignment can save a decorator for later. A bare
+                // expression discards it without registering a function.
+                if let Some(kind @ ("ui" | "page" | "get" | "post" | "stream" | "cli")) =
+                    member(outer)
+                {
+                    checks.report(
+                        "HUG-BINDING-001",
+                        "error",
+                        outer.range(),
+                        None,
+                        format!("hug.{kind}(...) has no function to register."),
+                        format!(
+                            "Use hug.{kind}(...)(your_function) or put @hug.{kind}(...) above the function definition."
+                        ),
+                    );
                 }
             }
         }
@@ -491,6 +509,26 @@ saved = hug.post(path="/board")(send)
             assert_eq!(item.span.line, 4 + 2 * index);
             assert_eq!(item.related.as_ref().unwrap().line, 3);
         }
+    }
+
+    #[test]
+    fn only_discarded_registration_factories_are_errors() {
+        let code = r#"from shipping import calculate
+hug.assets("/assets", directory="public")
+saved = hug.ui("/later")
+saved(calculate)
+hug.ui("/calculator")
+hug.ui("/calculator")(calculate)
+@hug.page("/")
+def home(): return hug.form(calculate)
+"#;
+        let report = analyze_editor(code);
+        let [issue] = report.diagnostics.as_slice() else {
+            panic!("expected one unused decorator: {:?}", report.diagnostics);
+        };
+        assert_eq!(issue.code, "HUG-BINDING-001");
+        assert_eq!(issue.span.line, 5);
+        assert!(issue.correction.contains("@hug.ui"));
     }
 
     #[test]
