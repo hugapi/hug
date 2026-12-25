@@ -9,7 +9,7 @@ mod repeat;
 pub mod routes;
 mod section;
 mod section_text;
-pub use section_text::set_section_text;
+pub use section_text::{parameterize_section, set_section_text};
 mod site;
 pub use hug_render::Site;
 pub use move_component::move_component;

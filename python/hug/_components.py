@@ -18,7 +18,7 @@ class Page(Generic[T]):
     items: Sequence[T]
     next_cursor: str | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not isinstance(self.items, Sequence) or isinstance(self.items, (str, bytes)):
             raise TypeError("Page items must be a bounded sequence")
         object.__setattr__(self, "items", tuple(self.items))
@@ -44,7 +44,7 @@ class TextArea:
 
     rows: int = 4
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if type(self.rows) is not int or self.rows < 1:
             raise ValueError("TextArea rows must be a positive integer")
 
@@ -60,7 +60,7 @@ class File:
     max_bytes: int
     accept: str | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if type(self.max_bytes) is not int or not 1 <= self.max_bytes <= 49_152:
             raise ValueError("Set max_bytes to an integer from 1 to 49_152.")
         if self.accept is not None:
@@ -84,7 +84,7 @@ class _Success:
 
 @dataclass(frozen=True, slots=True)
 class Form:
-    function: Callable
+    function: Callable[..., object]
     key: str | None
     button: str | None
     clear_on_success: tuple[str, ...]
@@ -95,7 +95,7 @@ class Form:
 
 @dataclass(frozen=True, slots=True)
 class Table:
-    reader: Callable
+    reader: Callable[..., object]
     key: str | None
     columns: tuple[str, ...] | None
     page_size: int
@@ -145,7 +145,7 @@ def text(value: str) -> _Text:
     return _Text("text", value)
 
 
-def _names(values, option):
+def _names(values: list[str] | tuple[str, ...], option: str) -> tuple[str, ...]:
     if not isinstance(values, (list, tuple)):
         raise TypeError(f"Use a list or tuple of public field names for {option}")
     if any(type(v) is not str or not v.strip() or v.startswith("_") for v in values):
@@ -173,12 +173,12 @@ _cached_names = lru_cache(maxsize=256)(_names_for_form)
 
 
 def form(
-    function: Callable,
+    function: Callable[..., object],
     *,
     key: str | None = None,
     button: str | None = None,
     destructive: bool = False,
-    clear_on_success: Sequence[str] = (),
+    clear_on_success: list[str] | tuple[str, ...] = (),
     focus_on_success: str | None = None,
 ) -> Form:
     """Build a form from a function's parameters and display its result.
@@ -232,11 +232,11 @@ def form(
 
 
 def table(
-    reader: Callable,
+    reader: Callable[..., object],
     *,
     key: str | None = None,
-    columns: Sequence[str] | None = None,
-    filters: Sequence[str] = (),
+    columns: list[str] | tuple[str, ...] | None = None,
+    filters: list[str] | tuple[str, ...] = (),
     page_size: int = 20,
     refresh_on: _Success | None = None,
     invalidate_on: _Success | None = None,

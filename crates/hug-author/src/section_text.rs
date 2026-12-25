@@ -2,7 +2,8 @@
 use crate::{
     identifier, manage::references, quoted, remove::same, site_routes, Proposal, Workspace,
 };
-use hug_source::{section_catalog, PageLayout, Section};
+use hug_source::{section_catalog, LayoutProperty, PageLayout, Section};
+use ruff_text_size::Ranged;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -21,7 +22,24 @@ pub fn set_section_text(
     node: &[usize],
     value: &str,
 ) -> Result<Proposal, Vec<String>> {
-    propose(files, path, section, node, value).map_err(|reason| vec![reason])
+    propose(files, path, section, node, Change::Text(value)).map_err(|reason| vec![reason])
+}
+
+/// Make a display literal configurable at each placement, preserving its
+/// current value in every reviewed call. Never supply a hidden default.
+pub fn parameterize_section(
+    files: &Workspace,
+    path: &str,
+    section: &str,
+    node: &[usize],
+    parameter: &str,
+) -> Result<Proposal, Vec<String>> {
+    propose(files, path, section, node, Change::Parameter(parameter)).map_err(|reason| vec![reason])
+}
+
+enum Change<'a> {
+    Text(&'a str),
+    Parameter(&'a str),
 }
 
 struct Audience {
@@ -125,8 +143,9 @@ fn propose(
     path: &str,
     section: &str,
     node: &[usize],
-    value: &str,
+    change: Change<'_>,
 ) -> Result<Proposal, String> {
+    let (Change::Text(value) | Change::Parameter(value)) = change;
     if !path.ends_with(".py")
         || !identifier(section)
         || value.len() > 64 * 1024
@@ -167,16 +186,36 @@ fn propose(
     if selected.properties.contains_key("parameter") {
         return Err("Change this parameter at an individual section call.".into());
     }
-    if selected.kind == "heading" && value.trim().is_empty() {
-        return Err("Keep the heading nonempty.".into());
-    }
-    let property = selected.properties.get_mut("text").ok_or(TEXT)?;
-    if property.value == value {
-        return Err("Choose different display text.".into());
-    }
-    let mut updated = source.clone();
-    updated.replace_range(property.span.start..property.span.end, &quoted(value));
-    property.value = value.into();
+    let mut property = selected.properties.remove("text").ok_or(TEXT)?;
+    let (updated, message) = match change {
+        Change::Text(value) => {
+            if selected.kind == "heading" && value.trim().is_empty() {
+                return Err("Keep the heading nonempty.".into());
+            }
+            if property.value == value {
+                return Err("Choose different display text.".into());
+            }
+            let mut updated = source.clone();
+            updated.replace_range(property.span.start..property.span.end, &quoted(value));
+            property.value = value.into();
+            selected.properties.insert("text".into(), property);
+            (
+                updated,
+                format!("Change one display literal in {section} for all listed calls."),
+            )
+        }
+        Change::Parameter(name) => {
+            selected.properties.insert(
+                "parameter".into(),
+                LayoutProperty {
+                    value: name.into(),
+                    span: property.span,
+                },
+            );
+            let updated = parameterize(source, &mut original, name, property)?;
+            (updated, format!("Require {name} on {section}. Each listed call keeps its current text and access rules."))
+        }
+    };
     let result = inspect(files, path, &updated, section)?;
     let uses = &original.helper.uses;
     if original.helper.parameters != result.helper.parameters
@@ -198,11 +237,91 @@ fn propose(
     }
     review.insert(
         0,
-        format!("Change one display literal in {section} for all listed calls. Check the original locations and any uses outside the supplied Python files."),
+        format!("{message} Check the original locations and any uses outside the supplied Python files."),
     );
     Ok(Proposal {
         files: Workspace::from([(path.into(), updated)]),
         pages: result.pages,
         review,
     })
+}
+
+// Work from original AST spans. Editing in reverse order keeps each original
+// offset valid, even when a helper appears after one of the pages using it.
+fn parameterize(
+    source: &str,
+    expected: &mut Audience,
+    name: &str,
+    property: LayoutProperty,
+) -> Result<String, String> {
+    let helper = &mut expected.helper;
+    if !identifier(name)
+        || name.len() > 128
+        || name == "hug"
+        || name == helper.name
+        || hug_source::hide_default(name)
+        || helper.parameters.iter().any(|n| n == name)
+    {
+        return Err("Choose a new public display parameter with a non-sensitive name.".into());
+    }
+    let literal = quoted(&property.value);
+    if property.value.len() > 65536
+        || property.value.contains('\0')
+        || (literal.len() + name.len() + 4) * helper.uses.len() > 4 * 1024 * 1024
+    {
+        return Err("Choose a shorter display value or split the section uses.".into());
+    }
+    let parsed = ruff_python_parser::parse_module(source).map_err(|_| VERIFY)?;
+    let args = parsed
+        .syntax()
+        .body
+        .iter()
+        .find_map(|stmt| match stmt {
+            ruff_python_ast::Stmt::FunctionDef(f)
+                if f.start().to_usize() == helper.definition.start =>
+            {
+                Some(&f.parameters)
+            }
+            _ => None,
+        })
+        .ok_or(VERIFY)?;
+    let end = args.end().to_usize();
+    let marker = if helper.parameters.is_empty() {
+        "*, "
+    } else {
+        ""
+    };
+    let header = crate::connect::append_keyword(
+        &source[..end],
+        parsed.tokens(),
+        &format!("{marker}{name}: str"),
+    )?;
+    let start = args.start().to_usize();
+    let mut edits = vec![(start..end, header[start..].to_owned())];
+    edits.push((property.span.start..property.span.end, name.to_string()));
+    for usage in &helper.uses {
+        let range = usage.call.start..usage.call.end;
+        let call = &source[range.clone()];
+        let replacement = crate::connect::set_keyword(call, name, Some(&literal))?;
+        edits.push((range, replacement));
+        let page = expected
+            .pages
+            .iter_mut()
+            .find(|p| p.name == usage.page)
+            .ok_or(USE)?;
+        let node = usage
+            .path
+            .iter()
+            .try_fold(&mut page.root, |p, &i| p.children.get_mut(i))
+            .ok_or(USE)?;
+        node.properties
+            .insert(format!("arg.{name}"), property.clone());
+    }
+    helper.parameters.push(name.to_owned());
+    edits.sort_unstable_by_key(|(range, _)| range.start);
+    let mut out = source.to_owned();
+    for (range, replacement) in edits.into_iter().rev() {
+        out.replace_range(range, &replacement);
+    }
+    Ok(out)
 }

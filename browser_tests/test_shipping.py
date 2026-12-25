@@ -57,6 +57,40 @@ def ui_server(folder, *options, target="calculate_shipping"):
 
 
 class ShippingBrowserTests(unittest.TestCase):
+    def test_tab_past_the_error_link_to_edit_weight(self):
+        # First steps uses ordinary Tab order, including in WebKit.
+        with (
+            shipping_server() as url,
+            sync_playwright() as playwright,
+            launch_browser(playwright) as browser,
+        ):
+            page = browser.new_page(java_script_enabled=False)
+            page.goto(url)
+            weight = page.get_by_label("Weight")
+            page.keyboard.press("Tab")
+            expect(weight).to_be_focused()
+            page.keyboard.press("Enter")
+            summary = page.get_by_role("region", name="Check your submission")
+            expect(summary).to_be_focused()
+
+            page.keyboard.press("Tab")
+            expect(summary.get_by_role("link")).to_be_focused()
+            page.keyboard.press("Tab")
+            expect(weight).to_be_focused()
+            expect(weight).to_have_accessible_description("Weight is required.")
+            page.keyboard.type("10")
+            expect(weight).to_have_value("10")
+            page.keyboard.press("Tab")
+            expect(page.get_by_role("checkbox", name="International")).to_be_focused()
+            page.keyboard.press("Space")
+            page.keyboard.press("Tab")
+            expect(
+                page.get_by_role("button", name="Calculate Shipping")
+            ).to_be_focused()
+            page.keyboard.press("Enter")
+            expect(page.locator("#hug-result")).to_have_text("45.0")
+            expect(summary).to_have_count(0)
+
     def test_repair_preserves_existing_text_without_scripts(self):
         # A fragment can focus a field without a working caret in WebKit.
         # Return through normal keyboard focus and collapse any selection

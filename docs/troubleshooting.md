@@ -90,6 +90,34 @@ neighbors and 16 MiB of sibling files in total. Unsaved editor checks
 stay within the supplied buffer. Check actual behavior in the generated
 form when running a trusted app.
 
+## Send JSON from Python
+
+An address bar sends a GET. To try a POST, leave
+`hug serve calculate_shipping` running. In another terminal start
+`python -I`. Replace `PORT` below with the number printed after
+`127.0.0.1:` and paste the lines at the Python prompt.
+
+```python
+from urllib.request import Request, urlopen
+
+url = "http://127.0.0.1:PORT/calculate-shipping"
+headers = {"Content-Type": "application/json"}
+request = Request(url, b'{"weight":10}', headers)
+print(urlopen(request, timeout=5).read().decode())
+```
+
+The [shipping example](1.-first-steps.md) prints `12.5`. Type `exit()`
+to leave Python. To stop the server, press Ctrl+C in the first terminal.
+
+## The file picker is disabled
+
+A source preview cannot select or submit files. Stop it with Ctrl+C.
+For the [line counter](file-input.md), run `hug check --strict file.py`
+and then `hug ui count_lines` on trusted code. A file input needs a
+standalone form. For `HUG-FILE-001` or `HUG-FILE-002`, follow the
+[file declaration checks](file-input.md#check-the-declaration-before-opening-the-form).
+Choose the file again after correcting any input.
+
 ## A value was rejected
 
 Run `hug run calculate_shipping --help` to see the live parameter names.

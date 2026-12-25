@@ -28,10 +28,66 @@ pub struct Section {
 }
 
 impl Section {
+    /// Optional editor text from a unique `Designer: ...` line, never the summary.
+    pub fn designer_help(&self) -> Option<&str> {
+        self.help_line("Designer")
+    }
+
+    /// Only explicitly named, public display inputs can have editor help.
+    pub fn parameter_help(&self, name: &str) -> Option<&str> {
+        if name.starts_with('_') || !self.parameters.iter().any(|p| p == name) {
+            return None;
+        }
+        self.help_line(&format!("Designer.{name}"))
+    }
+
+    fn help_line(&self, key: &str) -> Option<&str> {
+        // Count declarations before validation. A malformed duplicate must
+        // not silently make the other line authoritative.
+        let mut lines = self.docstring.as_deref()?.lines().filter_map(|line| {
+            line.trim_start_matches(' ')
+                .strip_prefix(key)?
+                .strip_prefix(':')
+        });
+        let value = lines.next()?.strip_prefix(' ')?.trim_matches(' ');
+        if lines.next().is_some()
+            || value.is_empty()
+            || value.chars().take(241).count() > 240
+            || !crate::printable(value)
+            || markup(value)
+        {
+            return None;
+        }
+        Some(value)
+    }
+
     /// These inputs must produce a nonblank heading at every placement.
     pub fn is_heading_parameter(&self, name: &str) -> bool {
         self.heading_parameters.contains(name)
     }
+}
+
+// Ignore formatting in a short author hint. This is not sanitization:
+// callers must still treat the result as untrusted plain text.
+fn markup(value: &str) -> bool {
+    let paired = |mark: &str| {
+        value.match_indices(mark).any(|(i, _)| {
+            let rest = &value[i + mark.len()..];
+            !value[..i].ends_with(char::is_alphanumeric)
+                && !rest.starts_with(char::is_whitespace)
+                && rest.split_once(mark).is_some_and(|(text, _)| {
+                    !text.is_empty() && !text.ends_with(char::is_whitespace)
+                })
+        })
+    };
+    value
+        .split('<')
+        .skip(1)
+        .any(|rest| !rest.starts_with(char::is_whitespace) && rest.contains('>'))
+        || value.trim_start_matches('#').starts_with(' ')
+        || value.starts_with("> ")
+        || value.contains("](")
+        || ["`", "*", "_", "~~"].iter().any(|mark| paired(mark))
 }
 
 #[derive(Clone, Debug, Serialize)]

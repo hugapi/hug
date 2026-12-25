@@ -31,12 +31,23 @@ APP = (
     PREFIX
     + """
 import sys
+import time
 keep = os.path.exists("keep")
 offset = 0
 
 @hug.get("/audit")
 def audit():
     global offset
+    # A detached caller has no HTTP response to wait for. Never clear its
+    # ticket while it is still inside the callback.
+    deadline = time.monotonic() + 2
+    while True:
+        with lock:
+            if len(started) == len(committed):
+                break
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Held writes did not drain")
+        time.sleep(0.005)
     with lock:
         seen, done = sorted(started[offset:]), sorted(committed[offset:])
         if keep:
@@ -86,14 +97,14 @@ def snapshot(pid):
     }
 
 
-def check_audit(port, worker, number, keep):
+def check_audit(port, worker, number, keep, *, after_quiet=False):
     record = LOAD["audit"](port)
     end = number * CAPACITY
-    expected = list(range(max(0, end - CAPACITY), end))
+    expected = [] if after_quiet else list(range(max(0, end - CAPACITY), end))
     if (
         record["worker"] != worker
-        or record.pop("started") != expected
-        or record.pop("committed") != expected
+        or record["started"] != expected
+        or record["committed"] != expected
         or record["history"] != [end if keep else 0] * 2
     ):
         raise RuntimeError(f"Worker or write history changed in round {number}")
@@ -112,15 +123,23 @@ def cycle(pool, port, worker, listener, args, number, keep):
             if gate.recv(4, socket.MSG_WAITALL) != ticket.to_bytes(4):
                 raise RuntimeError("Expected callback did not enter")
             held.append((ticket, conn, gate))
+        # All writes have already started. Losing a client must neither free
+        # its running slot nor cause that write to be retried.
+        for _, conn, _ in held[: args.disconnect]:
+            conn.close()
         load = LOAD["phase"](pool, port, worker, args, 1, number=number - 1)
         if load["errors"]:
             raise RuntimeError(load["routes"])
         full = snapshot(worker)
         for _, _, gate in held:
             gate.sendall(b"+")
-        for ticket, conn, _ in held:
+        for ticket, conn, _ in held[args.disconnect :]:
             with conn.getresponse() as response:
-                if response.status != 200 or response.read() != str(ticket).encode():
+                if (
+                    response.status != 200
+                    or response.headers.get_content_type() != "application/json"
+                    or response.read() != str(ticket).encode()
+                ):
                     raise RuntimeError("Incorrect held write")
     if LOAD["probe"](port, "quote", 0, time.perf_counter_ns())[1] != "ok":
         raise RuntimeError("Quote unavailable after drain")
@@ -129,6 +148,12 @@ def cycle(pool, port, worker, listener, args, number, keep):
     time.sleep(args.idle)
     return {
         "round": number,
+        "held": {
+            "offered": CAPACITY,
+            "confirmed_by_http": CAPACITY - args.disconnect,
+            "disconnected": args.disconnect,
+            "verified_commits": len(record["committed"]),
+        },
         "load": load["routes"],
         "audit": record,
         "full": full,
@@ -164,11 +189,15 @@ def trial(root, args, keep):
             for _ in range(args.tail):
                 time.sleep(1)
                 quiet.append(snapshot(worker))
+            # Only after the final snapshot, test the same worker for
+            # unexpected late starts or commits, including refused tickets.
+            final = check_audit(port, worker, args.rounds, keep, after_quiet=True)
     return {
         "mode": "growing" if keep else "bounded",
         "warm": warm,
         "rounds": rounds,
         "quiet": quiet,
+        "after_quiet": final,
         "elapsed_seconds": time.monotonic() - start,
     }
 
@@ -179,6 +208,12 @@ def main():
     parser.add_argument("--rate", type=int, default=150)
     parser.add_argument("--idle", type=int, default=1)
     parser.add_argument("--tail", type=int, default=10)
+    parser.add_argument(
+        "--disconnect",
+        type=int,
+        default=0,
+        help="Close this many of the 16 held HTTP clients before each overload phase.",
+    )
     parser.add_argument("--growing-first", action="store_true")
     args = parser.parse_args()
     if not (
@@ -187,8 +222,11 @@ def main():
         and 3 <= args.rate <= 500
         and 1 <= args.idle <= 60
         and 1 <= args.tail <= 300
+        and 0 <= args.disconnect < CAPACITY
     ):
-        parser.error("Use Linux, rounds 1–300, rate 3–500, idle 1–60 and tail 1–300.")
+        parser.error(
+            "Use Linux, rounds 1–300, rate 3–500, idle 1–60, tail 1–300 and disconnect 0–15."
+        )
     hashes = fingerprints()
     env = LOAD["PROFILE"]["environment"]()
     env.update(commands={"dev": ["hug", "dev", "app.py"]}, loadavg=os.getloadavg())

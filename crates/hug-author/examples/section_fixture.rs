@@ -1,7 +1,7 @@
 //! Insert the tutorial's second shipping note and preview both pages from stdin.
 use hug_author::{
-    insert_section, insert_section_with_args, inspect_site, set_section_argument, set_section_text,
-    Target, Workspace,
+    insert_section, insert_section_with_args, inspect_site, parameterize_section,
+    set_section_argument, set_section_text, Target, Workspace,
 };
 use hug_render::preview::{page_from_catalog, page_with_sections};
 use hug_source::section_catalog;
@@ -23,6 +23,13 @@ fn main() -> Result<(), String> {
     let before = section_catalog(path, &files["app.py"], &files)?;
     let revision = args.next();
     let edit = match args.next().as_deref() {
+        Some("parameterize") => parameterize_section(
+            &files,
+            "app.py",
+            "shipping_note",
+            &[1],
+            &revision.ok_or("Missing parameter.")?,
+        ),
         Some("insert-day") => insert_section_with_args(
             &files,
             "app.py",

@@ -245,6 +245,10 @@ pub(super) fn append_keyword(
         .rfind(|t| !t.kind().is_trivia() && t.end().to_usize() < source.len())
         .ok_or("Cannot locate the last component argument.")?;
     let mut updated = source.to_owned();
+    if last.kind() == TokenKind::Lpar {
+        updated.insert_str(last.end().to_usize(), keyword);
+        return Ok(updated);
+    }
     let trailing = last.kind() == TokenKind::Comma;
     let at = if trailing { last.start() } else { last.end() }.to_usize();
     let close = line_start(source, source.len() - 1);

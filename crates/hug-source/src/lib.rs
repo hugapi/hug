@@ -97,6 +97,18 @@ pub struct StaticField {
     pub reason: String,
 }
 
+// Python str.isprintable() excludes C* and Z* except ASCII space.
+fn printable(value: &str) -> bool {
+    use icu_properties::props::{GeneralCategory, GeneralCategoryGroup as Group};
+    use icu_properties::CodePointMapData;
+
+    let categories = CodePointMapData::<GeneralCategory>::new();
+    let excluded = Group::Other.union(Group::Separator);
+    value
+        .chars()
+        .all(|c| c == ' ' || !excluded.contains(categories.get(c)))
+}
+
 impl StaticField {
     /// Explicit selection intent, including a declaration we cannot validate.
     pub fn has_file_hint(&self) -> bool {
@@ -114,18 +126,9 @@ impl StaticField {
     }
 
     fn printable_choices(&self) -> bool {
-        use icu_properties::props::{GeneralCategory, GeneralCategoryGroup as Group};
-        use icu_properties::CodePointMapData;
-
-        // Python str.isprintable() excludes C* and Z* except ASCII space.
-        let categories = CodePointMapData::<GeneralCategory>::new();
-        let excluded = Group::Other.union(Group::Separator);
-        self.choices.iter().all(|value| {
-            !value.trim().is_empty()
-                && value
-                    .chars()
-                    .all(|c| c == ' ' || !excluded.contains(categories.get(c)))
-        })
+        self.choices
+            .iter()
+            .all(|value| !value.trim().is_empty() && printable(value))
     }
 
     /// The source-only counterpart of the live plan's named argument rule.

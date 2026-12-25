@@ -198,6 +198,30 @@ and free-threaded builds need their own evidence. When refreshing the
 image digest, confirm those interpreter paths still exist and rerun
 the checks before accepting the new image.
 
+### Exercise the installed forms offline
+
+The portable check runs four HTTP tests after the first installation
+on each interpreter. To repeat this step with a trusted local wheel
+without building a container, run
+
+```sh
+python -IB tools/check_wheel.py --forms wheelhouse
+```
+
+The temporary environment imports the installed Hug before loading the
+test helpers. Each test starts the installed executable on loopback.
+The checks send binary and empty files, reject missing and oversized
+selections, and submit a form with two independently filtered tables.
+Invalid selections must leave the readers and writer untouched. These
+tests use only the standard library and Hug. They need loopback access
+but no package index, browser, Pillow or compiler.
+
+The protocol 16 Linux x86-64 host wheel passed the four checks on
+CPython 3.11.15, 3.12.16, 3.14.10 and 3.15.2. This trial left 3.13
+and the manylinux container run unverified. For a standalone Python
+installation linked from another directory, invoke its actual interpreter
+path if the temporary environment cannot find `encodings`.
+
 ### Local portability evidence
 
 The first rootless Podman trial used the image pinned in `portable.sh`,

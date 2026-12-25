@@ -54,3 +54,38 @@ stay in Python. Discovery and preview never execute the helper.
 Each operation returns a proposal in memory. Review the exact source diff
 before saving against the same workspace snapshot. Review summaries omit
 argument values. The Python source and preview contain them.
+
+## Turn fixed text into a per-page choice
+
+Start with a section that says Monday everywhere.
+
+```python
+def pickup():
+    return hug.column(hug.heading("Pickup"), hug.text("Monday"))
+```
+
+With two pages calling `pickup()`, a developer can select the text node
+and name it `day`. The Rust planner takes the path relative to the
+section's return value. Child 1 is the second item in the column.
+
+```rust
+let proposal = hug_author::parameterize_section(
+    &files, "app.py", "pickup", &[1], "day",
+)?;
+```
+
+Review the new definition and the call on **each** page.
+
+```python
+def pickup(*, day: str):
+    return hug.column(hug.heading("Pickup"), hug.text(day))
+```
+
+Both calls now read `pickup(day="Monday")`. A later edit can change one
+to `pickup(day="Tuesday")` without changing the other. The proposal
+preserves each page's route and access provider. Check the new required
+keyword against any consumers outside this workspace before saving.
+The planner refuses ambiguous calls, dynamic uses and imports of the
+section elsewhere in the supplied Python sources. It never calls Python
+or writes files. Add [developer guidance](section-help.md) in the
+docstring if the choice needs an explanation.
