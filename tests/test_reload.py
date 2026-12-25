@@ -1,5 +1,6 @@
 """Exercise dev reload across real process and loopback boundaries."""
 
+import json
 import os
 import py_compile
 import signal
@@ -19,7 +20,7 @@ DEFAULT = Path(sysconfig.get_path("scripts")) / (
 )
 HUG = Path(os.environ.get("HUG_BIN", DEFAULT)).resolve()
 
-APP = """import atexit, time, hug
+APP = """import atexit, os, time, hug
 from pathlib import Path
 
 def event(label):
@@ -34,10 +35,14 @@ def version():
     return N
 
 @hug.post("/write")
-def write():
+def write(ticket: str = "pending"):
     event("begin N")
     while not Path("release").exists():
         time.sleep(0.01)
+    with Path("writes").open("a") as log:
+        print(ticket, N, file=log)
+        log.flush()
+        os.fsync(log.fileno())
     event("written N")
     return N
 """
@@ -134,12 +139,16 @@ class ReloadSession(unittest.TestCase):
             time.sleep(0.02)
         self.fail(f"Worker did not reach expected state: {self.err.read_text()}")
 
-    def request(self, *, write=False, timeout=5):
+    def request(self, *, write=False, timeout=5, ticket=None):
         conn = HTTPConnection(self.host, timeout=timeout)
         try:
-            if write:
+            if write or ticket is not None:
+                payload = {} if ticket is None else {"ticket": ticket}
                 conn.request(
-                    "POST", "/write", "{}", {"Content-Type": "application/json"}
+                    "POST",
+                    "/write",
+                    json.dumps(payload),
+                    {"Content-Type": "application/json"},
                 )
             else:
                 conn.request("GET", "/version")
@@ -215,7 +224,6 @@ class ReloadTests(ReloadSession):
         self.save(APP.replace("N", "2"))
         self.wait_for(lambda: self.request() == (200, b"2"))
 
-    @unittest.skipIf(os.name == "nt", "Unix listener handoff")
     def test_save_started_during_import_prevents_handoff(self):
         self.save(
             APP.replace("N", "2")
@@ -232,7 +240,6 @@ class ReloadTests(ReloadSession):
         marker.rmdir()
         self.wait_for(lambda: self.request() == (200, b"3"))
 
-    @unittest.skipIf(os.name == "nt", "Unix listener handoff")
     def test_no_replay_during_import_or_failed_startup(self):
         slow = (
             APP.replace("N", "2")
@@ -245,6 +252,13 @@ while not Path("allow-import").exists():
         self.save(slow)
         self.wait_for(lambda: "waiting" in self.events.read_text())
         self.assertTrue(self.unavailable(write=True))
+        if os.name != "nt":
+            self.reject_foreign_origin()
+        (self.root / "allow-import").touch()
+        self.wait_for(lambda: self.request() == (200, b"2"))
+        self.assertNotIn("begin", self.events.read_text())
+
+    def reject_foreign_origin(self):
         conn = HTTPConnection(self.host, timeout=2)
         try:
             conn.request("POST", "/write", "{}", {"Origin": "https://example.org"})
@@ -255,11 +269,35 @@ while not Path("allow-import").exists():
             response.read()
         finally:
             conn.close()
-        (self.root / "allow-import").touch()
-        self.wait_for(lambda: self.request() == (200, b"2"))
-        self.assertNotIn("begin", self.events.read_text())
 
-    @unittest.skipIf(os.name == "nt", "Unix listener handoff")
+    def test_second_save_during_import_never_activates_stale_writer(self):
+        self.save(
+            APP.replace("N", "2")
+            + '\nwhile not Path("continue").exists(): time.sleep(0.01)\n'
+        )
+        self.wait_for(lambda: "start 2" in self.events.read_text())
+        self.assertTrue(self.unavailable(write=True, timeout=0.3))
+        self.save(APP.replace("N", "3"))
+        (self.root / "continue").touch()
+        self.wait_for(lambda: self.request() == (200, b"3"))
+        self.assertEqual(
+            self.out.read_text().splitlines(), [f"http://{self.host}/"] * 2
+        )
+        (self.root / "release").touch()
+        self.assertEqual(self.request(ticket="fresh"), (200, b"3"))
+        self.assertEqual((self.root / "writes").read_text().splitlines(), ["fresh 3"])
+        self.assertNotIn("begin 2", self.events.read_text())
+
+    def test_missing_port_during_import_never_starts_an_unsupervised_server(self):
+        self.save(APP.replace("N", "2") + '\nos.environ.pop("HUG_INTERNAL_PORT")\n')
+        self.wait_for(lambda: "worker exited" in self.err.read_text())
+        self.assertTrue(self.unavailable(write=True))
+        self.assertEqual(len(self.out.read_text().splitlines()), 1)
+        self.save(APP.replace("N", "3"))
+        self.wait_for(lambda: self.request() == (200, b"3"))
+        self.assertNotIn("begin", self.events.read_text())
+        self.assertFalse((self.root / "writes").exists())
+
     def test_application_stdin_cannot_consume_supervisor_messages(self):
         self.save("import sys\nassert sys.stdin.read() == ''\n" + APP.replace("N", "2"))
         self.wait_for(lambda: self.request() == (200, b"2"))
@@ -387,6 +425,10 @@ while not Path("allow-import").exists():
             self.events.read_text().splitlines(),
             ["start 1", "begin 1", "written 1", "stop 1", "start 2"],
         )
+        self.assertEqual(self.request(ticket="next"), (200, b"2"))
+        self.assertEqual(
+            (self.root / "writes").read_text().splitlines(), ["pending 1", "next 2"]
+        )
 
     def test_worker_startup_failure_waits_for_the_next_edit(self):
         self.save('raise RuntimeError("startup failed")\n')
@@ -404,6 +446,7 @@ while not Path("allow-import").exists():
             self.wait_for(lambda: self.request() == (200, b"2"))
             self.assertIsNone(pending.result(timeout=5))
         self.assertIn("did not drain", self.err.read_text())
+        self.assertFalse((self.root / "writes").exists())
         self.assertEqual(
             self.events.read_text().splitlines(), ["start 1", "begin 1", "start 2"]
         )

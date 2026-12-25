@@ -2,12 +2,11 @@
 mod admission;
 mod assets;
 mod cancel;
-#[cfg(unix)]
+#[cfg_attr(windows, path = "web/windows_control.rs")]
 mod control;
 mod drain;
 mod fields;
 pub(crate) use cancel::cancelled;
-#[cfg(unix)]
 pub(crate) use control::prepare_dev;
 mod origin;
 use origin::Origin;
@@ -536,8 +535,8 @@ pub fn listen(
                 Some((listener, channel)) => (listener, Some(channel)),
                 None => (tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?, None),
             };
-            #[cfg(not(unix))]
-            let listener = tokio::net::TcpListener::bind(("127.0.0.1", port.unwrap_or(0))).await?;
+            #[cfg(windows)]
+            let (listener, channel) = control::take(port).await?;
             let host = listener.local_addr()?.to_string();
             let url = format!("http://{host}/");
             let start = profile.is_some().then(Instant::now);
@@ -565,19 +564,8 @@ pub fn listen(
                 hug_launch::open_local(listener.local_addr()?.port());
             }
             let stop = async move {
-                if port.is_some() {
-                    #[cfg(unix)]
-                    if let Some(channel) = channel {
-                        control::wait_for_close(channel).await;
-                    }
-                    #[cfg(not(unix))]
-                    {
-                        // EOF on the supervisor pipe also covers unexpected parent exit.
-                        let _ = tokio::task::spawn_blocking(|| {
-                            std::io::Read::read(&mut std::io::stdin(), &mut [0u8])
-                        })
-                        .await;
-                    }
+                if let Some(channel) = channel {
+                    control::wait_for_close(channel).await;
                 } else {
                     let _ = tokio::signal::ctrl_c().await;
                 }

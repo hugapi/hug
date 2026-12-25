@@ -238,7 +238,6 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
     })
 }
 
-#[cfg(unix)]
 #[pyfunction]
 fn prepare_dev(port: u16) -> PyResult<()> {
     Ok(web::prepare_dev(port)?)
@@ -535,7 +534,6 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("PROTOCOL", "17")?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;
     module.add_function(wrap_pyfunction!(profiler, module)?)?;
-    #[cfg(unix)]
     module.add_function(wrap_pyfunction!(prepare_dev, module)?)?;
     #[cfg(unix)]
     module.add_function(wrap_pyfunction!(reserve, module)?)?;

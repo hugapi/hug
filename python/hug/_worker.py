@@ -311,7 +311,7 @@ def _proxy(origin, filename):
 def main():
     tag, action, filename, name, *args = sys.argv[1:]
     _handshake(tag)
-    if action == "dev" and os.name == "posix":
+    if action == "dev":
         _native.prepare_dev(int(os.environ["HUG_INTERNAL_PORT"]))
     proxy = None
     if action == "start":
