@@ -93,6 +93,89 @@ class StaticCliTests(unittest.TestCase):
         self.assertIn("Calculate the cost of shipping a package.", docs)
         self.assertNotIn("imaginary_dependency", docs)
 
+    def test_known_text_hints_preserve_the_underlying_type(self):
+        self.file.write_text(
+            SHIPPING
+            + """
+from typing import Annotated
+import typing
+import hug
+def create_post(
+    email: Annotated[str, hug.Email()],
+    title: Annotated[str, hug.NonEmpty()],
+    text: Annotated[str, hug.NonEmpty(), hug.TextArea(rows=8)],
+    reply: typing.Annotated[str, hug.TextArea()],
+    notes: Annotated[str, hug.TextArea(2), hug.NonEmpty()] = "hidden-default",
+): pass
+""",
+            encoding="utf-8",
+        )
+        raw = self.cli("inspect", "create_post", "--json").stdout
+        self.assertNotIn("hidden-default", raw)
+        report = json.loads(raw)
+        self.assertEqual(
+            [field["control"] for field in report["fields"]],
+            ["email", "text", "textarea", "textarea", "textarea"],
+        )
+        for field in report["fields"]:
+            self.assertEqual(field["type"], "str")
+            self.assertEqual(field["choices"], [])
+        self.assertIn("hug.NonEmpty()", report["fields"][1]["reason"])
+        for rows in (8, 4, 2):
+            self.assertIn(f"hug.TextArea(rows={rows})", report["signature"])
+        self.assertIn("textarea", self.cli("inspect", "create_post").stdout)
+
+    def test_nullable_text_requires_input_until_given_a_default(self):
+        self.file.write_text(
+            SHIPPING
+            + """
+def browse(query: str | None, cursor: str | None = None,
+           label: None | str = "redacted") -> str | None: pass
+""",
+            encoding="utf-8",
+        )
+        raw = self.cli("inspect", "browse", "--json").stdout
+        self.assertNotIn("redacted", raw)
+        report = json.loads(raw)
+        self.assertEqual(report["return_type"], "str | None")
+        for field in report["fields"]:
+            self.assertEqual(field["type"], "str | None")
+            self.assertEqual(field["control"], "nullable_text")
+        query, cursor, label = report["fields"]
+        self.assertTrue(query["required"])
+        self.assertIsNone(query["default"])
+        self.assertFalse(cursor["required"])
+        self.assertEqual(cursor["default"], "None")
+        self.assertFalse(label["required"])
+        self.assertIsNone(label["default"])
+
+    def test_dynamic_or_incompatible_text_hints_do_not_leak_source(self):
+        self.file.write_text(
+            SHIPPING
+            + """
+def report(
+    dynamic: Annotated[str, hug.TextArea(rows=read("sentinel"))],
+    invalid: Annotated[int, hug.TextArea()],
+    empty: Annotated[str, hug.TextArea(rows=0)],
+    repeated: Annotated[str, hug.NonEmpty(), hug.NonEmpty()],
+    conflict: Annotated[str, hug.Email(), hug.TextArea()],
+    custom: Annotated[str, other.Email()],
+    secret: Annotated[str, hug.TextArea(rows=9876)],
+    _private: Annotated[str, hug.TextArea(rows=8765)],
+    alternative: str | compute("sentinel"),
+): pass
+""",
+            encoding="utf-8",
+        )
+        for args in (("inspect", "report", "--json"), ("docs", "report"), ("list",)):
+            output = self.cli(*args).stdout
+            for private in ("sentinel", "9876", "8765", "_private"):
+                self.assertNotIn(private, output)
+        fields = json.loads(self.cli("inspect", "report", "--json").stdout)["fields"]
+        for field in fields:
+            self.assertIsNone(field["control"])
+            self.assertIsNone(field["type"])
+
     def test_namesakes_never_choose_an_arbitrary_module(self):
         (self.root / "other.py").write_text(SHIPPING, encoding="utf-8")
         for action in ("inspect", "docs", "run", "ui"):

@@ -1,0 +1,34 @@
+"""Convert small spreadsheet exports without guessing a dialect or reading files."""
+
+import csv
+from io import StringIO
+from typing import Literal
+
+_DELIMITERS = {"comma": ",", "semicolon": ";", "tab": "\t"}
+
+
+def convert_csv(
+    text: str,
+    *,
+    source: Literal["comma", "semicolon", "tab"] = "comma",
+    target: Literal["comma", "semicolon", "tab"] = "tab",
+    trim: bool = False,
+) -> str:
+    """Change delimiters in pasted CSV, preserving quoted fields and leading zeros.
+
+    >>> convert_csv('001;"Oak, Inc."', source="semicolon", target="comma")
+    '001,"Oak, Inc."'
+    >>> convert_csv('A , B', target="semicolon", trim=True)
+    'A;B'
+    """
+    rows = csv.reader(
+        StringIO(text, newline=""), delimiter=_DELIMITERS[source], strict=True
+    )
+    result = StringIO(newline="")
+    writer = csv.writer(result, delimiter=_DELIMITERS[target])
+    try:
+        for row in rows:
+            writer.writerow([cell.strip() for cell in row] if trim else row)
+    except csv.Error:
+        raise ValueError(f"Check the CSV near line {rows.line_num}.") from None
+    return result.getvalue().removesuffix("\r\n")

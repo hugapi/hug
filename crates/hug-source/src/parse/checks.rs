@@ -249,7 +249,7 @@ impl<'a> Checks<'a> {
 }
 
 // Scope is deliberately limited to the documented hug.<name> spelling.
-fn member(call: &ExprCall) -> Option<&str> {
+pub(super) fn member(call: &ExprCall) -> Option<&str> {
     let Expr::Attribute(attr) = call.func.as_ref() else {
         return None;
     };

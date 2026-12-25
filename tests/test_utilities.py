@@ -1,0 +1,161 @@
+"""Exercise the standalone CSV and PNG examples through the installed CLI."""
+
+import base64
+import csv
+import html
+import importlib.util
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import sysconfig
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_runtime import request, server
+
+HUG = Path(sysconfig.get_path("scripts")) / ("hug.exe" if os.name == "nt" else "hug")
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+HAS_IMAGES = bool(
+    importlib.util.find_spec("packaging") and importlib.util.find_spec("PIL")
+)
+PLUS = "iVBORw0KGgoAAAANSUhEUgAAAAUAAAAFCAAAAACoBHk5AAAAFElEQVR4nGP8z8D4n4GJAQEYkUQASl4EBTRI6jYAAAAASUVORK5CYII="
+
+
+class Utilities(unittest.TestCase):
+    def submit(self, name, values, *, multiline=False):
+        with server(self.root, name) as host:
+            status, cookie, page = request(host)
+            self.assertEqual(status, 200)
+            self.assertNotIn('type="file"', page)
+            if multiline:
+                self.assertRegex(page, r'<textarea rows="8"[^>]*name="text"[^>]*>')
+            token = re.search(r'name="_hug_csrf" value="([^"]+)"', page)[1]
+            status, _, result = request(
+                host, dict(values, _hug_csrf=token), Cookie=cookie.split(";")[0]
+            )
+            self.assertEqual(status, 200)
+            return html.unescape(
+                re.search(r'<pre id="hug-result">(.*?)</pre>', result, re.DOTALL)[1]
+            )
+
+    def select(self, example):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        shutil.copy(EXAMPLES / example / "file.py", self.root)
+
+    def cli(self, *args, status=0):
+        result = subprocess.run(
+            [HUG, *args],
+            cwd=self.root,
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
+            capture_output=True,
+            encoding="utf-8",
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(result.returncode, status, result)
+        return result
+
+    def test_csv_choices_and_quoted_rows(self):
+        self.select("csv_tool")
+        data = (
+            'code;name;notes\n001;"Oak, Inc.";"two\nlines"\n002;  Cedar ;"say ""hi"""'
+        )
+        result = self.cli(
+            "run",
+            "convert_csv",
+            data,
+            "--source",
+            "semicolon",
+            "--target",
+            "comma",
+            "--trim",
+        )
+        self.assertEqual(
+            list(csv.reader(io.StringIO(result.stdout))),
+            [
+                ["code", "name", "notes"],
+                ["001", "Oak, Inc.", "two\nlines"],
+                ["002", "Cedar", 'say "hi"'],
+            ],
+        )
+        self.assertEqual(self.cli("run", "convert_csv", "x, y").stdout, "x\t y\n")
+        self.assertIn("0 failed", self.cli("test", "convert_csv").stdout)
+        rejected = self.cli("run", "convert_csv", "x", "--target", "pipe", status=2)
+        self.assertIn("invalid_choice", rejected.stderr)
+        self.assertFalse(rejected.stdout)
+
+    def test_csv_rejects_invalid_quoting_and_never_opens_paths(self):
+        self.select("csv_tool")
+        (self.root / "data.csv").write_text("secret,record")
+        self.assertEqual(
+            self.cli("run", "convert_csv", "data.csv").stdout, "data.csv\n"
+        )
+        rejected = self.cli("run", "convert_csv", '"unclosed', status=1)
+        self.assertIn("Check the CSV near line 1", rejected.stderr)
+        self.assertFalse(rejected.stdout)
+
+    def test_csv_form(self):
+        self.select("csv_tool")
+        values = {
+            "text": '001;"Oak, Inc.";  paid ',
+            "source": "semicolon",
+            "target": "comma",
+            "trim": "true",
+        }
+        self.assertEqual(self.submit("convert_csv", values), '001,"Oak, Inc.",paid')
+
+    def test_spreadsheet_form_accepts_multiline_pastes(self):
+        self.select("csv_tool")
+        shutil.copy(EXAMPLES / "csv_tool" / "app.py", self.root)
+        cells = "code\tcompany\r\n001\tOak, Inc.\r\n002\tCedar"
+        result = self.submit("spreadsheet_to_csv", {"text": cells}, multiline=True)
+        self.assertEqual(
+            result.splitlines(), ["code,company", '001,"Oak, Inc."', "002,Cedar"]
+        )
+
+    def test_image_metadata_works_before_installation(self):
+        self.select("image_tool")
+        report = json.loads(self.cli("inspect", "png_to_text", "--json").stdout)
+        self.assertEqual(report["script"]["requires_python"], ">=3.11")
+        self.assertEqual(report["script"]["dependencies"], ["pillow"])
+        self.assertEqual(
+            [field["control"] for field in report["fields"]],
+            ["text", "number", "checkbox"],
+        )
+        if not HAS_IMAGES:
+            result = self.cli("run", "png_to_text", PLUS, status=2)
+            self.assertIn(sys.executable, result.stderr)
+            self.assertFalse(result.stdout)
+        self.assertEqual([p.name for p in self.root.iterdir()], ["file.py"])
+
+    @unittest.skipUnless(HAS_IMAGES, "requires hug[scripts] and Pillow")
+    def test_png_thumbnail_and_inversion(self):
+        self.select("image_tool")
+        plus = self.cli("run", "png_to_text", PLUS)
+        self.assertEqual(plus.stdout, "    @@\n    @@\n@@@@@@@@@@\n    @@\n    @@\n")
+        inverse = self.cli("run", "png_to_text", PLUS, "--invert")
+        self.assertEqual(inverse.stdout.splitlines()[0], "@@@@  @@@@")
+        small = self.cli("run", "png_to_text", PLUS, "--size", "1")
+        self.assertEqual(len(small.stdout.rstrip("\n")), 2)
+        self.assertIn("0 failed", self.cli("test", "png_to_text").stdout)
+        self.assertEqual(
+            self.submit("png_to_text", {"png": PLUS, "size": "40"}),
+            plus.stdout.rstrip("\n"),
+        )
+
+    @unittest.skipUnless(HAS_IMAGES, "requires hug[scripts] and Pillow")
+    def test_png_rejects_paths_and_unbounded_output(self):
+        self.select("image_tool")
+        (self.root / "icon.png").write_bytes(base64.b64decode(PLUS))
+        rejected = self.cli("run", "png_to_text", "icon.png", status=1)
+        self.assertIn("base64-encoded still PNG", rejected.stderr)
+        self.assertFalse(rejected.stdout)
+        oversized = self.cli("run", "png_to_text", PLUS, "--size", "81", status=1)
+        self.assertIn("1 to 80", oversized.stderr)

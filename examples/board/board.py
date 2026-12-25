@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Annotated
 
 import hug
@@ -21,7 +21,7 @@ def create_post(
     text: Annotated[str, hug.NonEmpty()],
 ):
     """Share a message."""
-    posts.add(Post(email, text, datetime.now(timezone.utc)))
+    posts.add(Post(email, text, datetime.now(UTC)))
 
 
 def recent_posts(cursor: str | None = None, limit: int = 20):

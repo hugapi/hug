@@ -1,5 +1,7 @@
 use crate::{source, StaticField, Symbol};
-use ruff_python_ast::{Expr, ModModule, Parameter, Stmt, StmtFunctionDef};
+use ruff_python_ast::{
+    Arguments, Expr, ModModule, Number, Operator, Parameter, Stmt, StmtFunctionDef,
+};
 use ruff_python_parser::Parsed;
 use ruff_text_size::Ranged;
 use std::path::Path;
@@ -197,8 +199,11 @@ fn parameter(
             .any(|word| matches!(word, "pin" | "otp" | "pwd"));
     // A generic key remains usable as an input, but omit its values.
     let redact = blocked || lower.split('_').any(|word| word == "key");
+    let text = arg.annotation().filter(|_| !redact).and_then(text_metadata);
     let hint = arg.annotation().and_then(|expr| {
-        if redact && matches!(expr, Expr::Subscript(_)) {
+        if text.is_some() {
+            Some("str".into())
+        } else if redact && matches!(expr, Expr::Subscript(_)) {
             None
         } else {
             annotation(expr)
@@ -219,7 +224,12 @@ fn parameter(
     let mut display = format!("{prefix}{name}");
     if arg.annotation.is_some() {
         display.push_str(": ");
-        display.push_str(hint.as_deref().unwrap_or("?"));
+        display.push_str(
+            text.as_ref()
+                .map(|t| t.display.as_str())
+                .or(hint.as_deref())
+                .unwrap_or("?"),
+        );
     }
     let safe_default = default
         .filter(|_| !redact)
@@ -248,14 +258,16 @@ fn parameter(
             Some("bool") if required => Some("select"),
             Some("bool") => Some("checkbox"),
             Some("float" | "int") => Some("number"),
-            Some("str") => Some("text"),
+            Some("str") => Some(text.as_ref().map_or("text", |t| t.control)),
+            Some("str | None") => Some("nullable_text"),
             Some(value) if value.starts_with("Literal[") => Some("select"),
             _ => None,
         }
     } else {
         None
     };
-    let reason = match (&kind, control) {
+    let description = text.as_ref().map(|t| &t.display).or(kind.as_ref());
+    let reason = match (description, control) {
         _ if blocked => "Secret inputs require a custom interface".into(),
         (Some(t), Some(_)) if inferred => format!("{t} inferred from default"),
         (Some(t), Some(_)) if !required => format!("{t} with a default"),
@@ -278,6 +290,20 @@ fn annotation(expr: &Expr) -> Option<String> {
     match expr {
         Expr::Name(name) => Some(name.id.to_string()),
         Expr::NoneLiteral(_) => Some("None".into()),
+        Expr::BinOp(union) if union.op == Operator::BitOr => {
+            match (union.left.as_ref(), union.right.as_ref()) {
+                (Expr::Name(name), Expr::NoneLiteral(_))
+                | (Expr::NoneLiteral(_), Expr::Name(name))
+                    if name.id == "str" =>
+                {
+                    Some("str | None".into())
+                }
+                _ => None,
+            }
+        }
+        Expr::StringLiteral(lit) if matches!(lit.value.to_str(), "str | None" | "None | str") => {
+            Some("str | None".into())
+        }
         Expr::StringLiteral(lit)
             if matches!(lit.value.to_str(), "str" | "float" | "int" | "bool") =>
         {
@@ -285,6 +311,78 @@ fn annotation(expr: &Expr) -> Option<String> {
         }
         _ => literal_choices(expr).map(|values| format!("Literal{values:?}")),
     }
+}
+
+struct TextMetadata {
+    display: String,
+    control: &'static str,
+}
+
+// Only describe complete, supported metadata. Never echo argument expressions
+// or assume an unknown constructor preserves the behavior of the known ones.
+fn text_metadata(expr: &Expr) -> Option<TextMetadata> {
+    let Expr::Subscript(sub) = expr else {
+        return None;
+    };
+    match sub.value.as_ref() {
+        Expr::Name(name) if name.id == "Annotated" => {}
+        Expr::Attribute(attr)
+            if attr.attr.as_str() == "Annotated"
+                && matches!(attr.value.as_ref(), Expr::Name(name) if name.id == "typing") => {}
+        _ => return None,
+    }
+    let Expr::Tuple(tuple) = sub.slice.as_ref() else {
+        return None;
+    };
+    let [Expr::Name(base), hints @ ..] = tuple.elts.as_slice() else {
+        return None;
+    };
+    if base.id != "str" || !(1..=2).contains(&hints.len()) {
+        return None;
+    }
+    let mut rule = None;
+    let mut rows = None;
+    for hint in hints {
+        let Expr::Call(call) = hint else { return None };
+        match checks::member(call)? {
+            name @ ("Email" | "NonEmpty") if rule.is_none() && call.arguments.is_empty() => {
+                rule = Some(name);
+            }
+            "TextArea" if rows.is_none() => rows = Some(textarea_rows(&call.arguments)?),
+            _ => return None,
+        }
+    }
+    let control = match (rule, rows) {
+        (Some("Email"), Some(_)) => return None,
+        (Some("Email"), None) => "email",
+        (_, Some(_)) => "textarea",
+        _ => "text",
+    };
+    let mut display = String::from("Annotated[str");
+    if let Some(rule) = rule {
+        display.push_str(&format!(", hug.{rule}()"));
+    }
+    if let Some(rows) = rows {
+        display.push_str(&format!(", hug.TextArea(rows={rows})"));
+    }
+    display.push(']');
+    Some(TextMetadata { display, control })
+}
+
+fn textarea_rows(arguments: &Arguments) -> Option<u16> {
+    let value = match (arguments.args.as_slice(), arguments.keywords.as_slice()) {
+        ([], []) => return Some(4),
+        ([value], []) => value,
+        ([], [kw]) if kw.arg.as_deref() == Some("rows") => &kw.value,
+        _ => return None,
+    };
+    let Expr::NumberLiteral(number) = value else {
+        return None;
+    };
+    let Number::Int(rows) = &number.value else {
+        return None;
+    };
+    rows.as_u16().filter(|n| *n > 0)
 }
 
 fn literal_choices(expr: &Expr) -> Option<Vec<String>> {
