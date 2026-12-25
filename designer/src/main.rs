@@ -184,6 +184,10 @@ fn router(session: Arc<Session>) -> Router {
 
 async fn run() -> Result<(), String> {
     let mut args: Vec<_> = env::args().skip(1).collect();
+    if args == ["--protocol"] {
+        println!("{}", hug_core::PROTOCOL_TAG);
+        return Ok(());
+    }
     let open = !args.last().is_some_and(|s| s == "--no-open");
     if !open {
         args.pop();
@@ -257,6 +261,14 @@ async fn run() -> Result<(), String> {
         .with_graceful_shutdown(shutdown())
         .await
         .map_err(|e| e.to_string())
+}
+
+#[test]
+fn installed_adapter_names_the_compiled_protocol() {
+    let tag = format!("PROTOCOL_TAG = {:?}", hug_core::PROTOCOL_TAG);
+    assert!(include_str!("../hug_studio/__init__.py")
+        .lines()
+        .any(|line| line == tag));
 }
 
 async fn shutdown() {

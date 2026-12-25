@@ -351,6 +351,43 @@ class Desktop(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), self.original)
         self.assertFalse((self.path.parent / "imported").exists())
 
+    def drop(self, w, key, target, after):
+        from PySide6.QtCore import QMimeData
+        from PySide6.QtGui import QDragMoveEvent, QDropEvent
+
+        class Move(QDragMoveEvent):
+            def source(self):
+                return w.tree
+
+        class Drop(QDropEvent):
+            def source(self):
+                return w.tree
+
+        tree = w.tree
+        row = tree.visualItemRect(w.rows[target])
+        point = row.center()
+        point.setY(row.bottom() - 1 if after else row.top() + 1)
+        args = (
+            point,
+            Qt.DropAction.CopyAction,
+            QMimeData(),
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        tree._moving = key
+        try:
+            external = QDragMoveEvent(*args)
+            tree.dragMoveEvent(external)
+            self.assertFalse(external.isAccepted())
+            tree.dragMoveEvent(Move(*args))
+            self.assertTrue(tree.guide.isVisible())
+            drop = Drop(*args)
+            tree.dropEvent(drop)
+            self.assertTrue(drop.isAccepted())
+            self.assertFalse(tree.guide.isVisible())
+        finally:
+            tree._moving = None
+
     def test_move_form_field(self):
         w = self.open("shipping/file.py", "calculate_shipping")
         w.tree.setFocus()
@@ -362,7 +399,7 @@ class Desktop(unittest.TestCase):
             )
         )
         self.assertTrue(w.draft.dirty)
-        w.tree.place.emit("weight", "international", "before")
+        self.drop(w, "weight", "international", False)
         self.wait(
             lambda: w.tree.topLevelItem(1).data(0, Qt.ItemDataRole.UserRole) == "weight"
         )
@@ -397,7 +434,7 @@ class Desktop(unittest.TestCase):
         QTest.keyClick(w.tree, Qt.Key.Key_Down, Qt.KeyboardModifier.AltModifier)
         approve(False)
         self.assertEqual(self.path.read_bytes(), self.original)
-        w.tree.place.emit("0.1", "0.2", "after")
+        self.drop(w, "0.1", "0.2", True)
         approve(True)
         moved = self.path.read_bytes()
         self.assertGreater(

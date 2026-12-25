@@ -90,6 +90,7 @@ def verify_editor(wheel):
                 "desktop",
                 "canvas",
                 "new_page",
+                "sections",
                 "page_actions",
                 "site",
                 "options",

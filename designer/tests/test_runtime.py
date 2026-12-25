@@ -341,6 +341,40 @@ class Designer(Project):
                 self.assertIn("Reinstall hug and hug-studio together", proc.stderr)
         self.assertEqual(list(self.project.iterdir()), [self.source])
 
+    @unittest.skipIf(DIRECT, "Requires installed studio package")
+    def test_native_handoff_checks_installed_engine_before_qt(self):
+        import hug_studio
+        from hug_studio.__main__ import check_native
+
+        flag, tag = protocol_args()
+        self.assertEqual(hug_studio.PROTOCOL_TAG, tag)
+        check_native(SCRIPTS / f"hug-studio{SUFFIX}", [flag, tag])
+        with self.assertRaisesRegex(SystemExit, "Reinstall hug and hug-studio"):
+            check_native(self.project / "missing", [flag, tag])
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-m",
+                "hug_studio",
+                "--project",
+                self.project,
+                "--hug",
+                HUG,
+                flag,
+                tag + "-other",
+                "--native",
+            ],
+            check=False,
+            cwd=self.project,
+            capture_output=True,
+            timeout=10,
+            text=True,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("Reinstall hug and hug-studio", proc.stderr)
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
     def test_registered_form_checks_provider_before_projection_or_toml(self):
         for declaration, reason in [
             ('provide={"_actor": identify}', "declares a provider"),

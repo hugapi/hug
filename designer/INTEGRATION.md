@@ -4,6 +4,17 @@
 
 ## Native and web interfaces
 
+Protocol 25 at `3c0635de` checks the installed adapter's protocol before
+entering either editor. The native entry point also checks the installed
+studio executable before loading Qt. This keeps a mismatched pair from
+opening a blank window. The project never selects the binary to query.
+The [runtime tests](tests/test_runtime.py) check nonzero refusal and
+matching-build guidance. An installed Linux pair (hug `20200520`,
+studio `2b05a064`, wheel SHA-256 prefixes) passed 103 checks in fifteen
+offscreen, session and pipe suites. These include keyboard cancellation,
+recovery, stale providers, page removal and restoring exact source. The
+layer drag checks inject Qt events. They do not exercise the OS drag loop.
+
 Protocol 24 pairs the CLI at `4fcfcd49` with the editor's isolated Python
 entry point. hug owns application widgets and the CLI flags. hug studio
 uses those inert widgets in a Qt window, with a private pipe to the same

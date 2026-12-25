@@ -115,7 +115,10 @@ class Layers(QTreeWidget):
         super().__init__()
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
-        self.setDropIndicatorShown(True)
+        self.guide = QWidget(self.viewport())
+        self.guide.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.guide.setStyleSheet("border:2px solid #245c90; background:#d4eaff55")
+        self.guide.hide()
         self._moving = None
 
     def startDrag(self, _actions):
@@ -123,6 +126,9 @@ class Layers(QTreeWidget):
         if not item:
             return
         self._moving = item.data(0, ROLE)
+        if self._moving == "0" or self._moving.startswith("@"):
+            self._moving = None
+            return
         drag = QDrag(self)
         mime = QMimeData()
         mime.setData("application/x-hug-layer", b"1")
@@ -131,6 +137,7 @@ class Layers(QTreeWidget):
         try:
             drag.exec(Qt.DropAction.CopyAction)
         finally:
+            self.guide.hide()
             self._moving = None
             drag.deleteLater()
 
@@ -138,30 +145,50 @@ class Layers(QTreeWidget):
         if self._moving and event.source() is self:
             event.acceptProposedAction()
 
-    def dragMoveEvent(self, event):
-        if (
-            self._moving
-            and event.source() is self
-            and self.itemAt(event.position().toPoint())
-        ):
-            event.acceptProposedAction()
-        else:
-            event.ignore()
-
-    def dropEvent(self, event):
+    def destination(self, event):
+        if not self._moving or event.source() is not self:
+            return None
         pos = event.position().toPoint()
         item = self.itemAt(pos)
-        if not self._moving or event.source() is not self or not item:
-            event.ignore()
-            return
+        if not item:
+            return None
+        key = item.data(0, ROLE)
+        if key.startswith(("@", self._moving + ".")) or key == self._moving:
+            return None
         rect = self.visualItemRect(item)
         offset = (pos.y() - rect.top()) / max(1, rect.height())
-        where = (
-            "inside"
-            if item.childCount() and 0.25 < offset < 0.75
-            else ("before" if offset < 0.5 else "after")
-        )
-        self.place.emit(self._moving, item.data(0, ROLE), where)
+        if item.childCount() and (key == "0" or 0.25 < offset < 0.75):
+            return key, "inside", rect
+        if key == "0":
+            return None
+        before = offset < 0.5
+        y = rect.top() if before else rect.bottom()
+        rect.setHeight(3)
+        rect.moveTop(max(0, y - 1))
+        return key, "before" if before else "after", rect
+
+    def dragMoveEvent(self, event):
+        target = self.destination(event)
+        if target is None:
+            self.guide.hide()
+            event.ignore()
+            return
+        self.guide.setGeometry(target[2])
+        self.guide.show()
+        self.guide.raise_()
+        event.acceptProposedAction()
+
+    def dragLeaveEvent(self, event):
+        self.guide.hide()
+        event.accept()
+
+    def dropEvent(self, event):
+        self.guide.hide()
+        target = self.destination(event)
+        if target is None:
+            event.ignore()
+            return
+        self.place.emit(self._moving, target[0], target[1])
         event.acceptProposedAction()
 
     def keyPressEvent(self, event):
@@ -260,8 +287,8 @@ class NativeRun(QObject):
             consent.toggled.connect(start.setEnabled)
             buttons.accepted.connect(dialog.accept)
             buttons.rejected.connect(dialog.reject)
-            buttons.button(BUTTON.Cancel).setDefault(True)
             box.addWidget(buttons)
+            buttons.button(BUTTON.Cancel).setDefault(True)
 
             def decide(result):
                 dialog.deleteLater()
@@ -362,6 +389,7 @@ class Studio(QMainWindow):
         self.commands = {}
         for kind, title in (
             ("insert", "Insert component"),
+            ("section", "Insert shared section"),
             ("options", "Form or table options"),
             ("move_component", "Move layer"),
             ("copy_component", "Copy layer"),
@@ -483,7 +511,7 @@ class Studio(QMainWindow):
             )
         )
         idle = self.ready and not self.saving and not self.loading
-        clean = idle and not (self.draft and self.draft.dirty)
+        clean = idle and not self.conflict and not (self.draft and self.draft.dirty)
         self.runner.update(clean)
         clean = clean and not self.runner.process and not self.runner.busy
         self.new_action.setEnabled(clean)
@@ -611,8 +639,8 @@ class Studio(QMainWindow):
                     self.request("jump", selection, opened)
 
                 launch.clicked.connect(jump)
-            buttons.button(BUTTON.Close).setDefault(True)
             box.addWidget(buttons)
+            buttons.button(BUTTON.Close).setDefault(True)
             dialog.finished.connect(
                 lambda: (
                     dialog.deleteLater()
@@ -689,6 +717,10 @@ class Studio(QMainWindow):
                     "No verified options for this layer. Check its saved Python definition."
                 )
                 return
+        elif kind == "section":
+            from .sections import SectionDialog
+
+            form = SectionDialog(self, self.draft.opened, self.selection)
         elif kind == "insert":
             from .insert import InsertDialog
 
@@ -715,8 +747,12 @@ class Studio(QMainWindow):
         enabled = self.can_manage()
         doc = self.draft.opened if self.draft else {}
         node = self.nodes.get(self.selection, {}) if enabled else {}
+        from .sections import can_place
+
         for kind, action in self.commands.items():
             allowed = enabled
+            if kind == "section":
+                allowed = allowed and can_place(doc, self.selection)
             if kind == "site":
                 allowed = allowed and any(
                     r["name"] == doc.get("name") for r in doc.get("site_routes", [])
@@ -891,6 +927,10 @@ class Studio(QMainWindow):
             if data.get("page"):
                 canvas = Canvas()
                 canvas.show_model(data, {}, data, "0")
+                # Preview buttons must never capture Return in a source review.
+                for button in canvas.findChildren(QPushButton):
+                    button.setAutoDefault(False)
+                    button.setDefault(False)
                 split.addWidget(canvas)
             details = QSplitter(Qt.Orientation.Vertical)
             for title, value in [
@@ -933,8 +973,9 @@ class Studio(QMainWindow):
             else:
                 save.setText("Remove page" if data.get("removing") else "Save page")
             approve.toggled.connect(save.setEnabled)
-            buttons.button(BUTTON.Cancel).setDefault(True)
             layout.addWidget(buttons)
+            buttons.button(BUTTON.Cancel).setDefault(True)
+            details.widget(0).setFocus()
 
             def decision(result):
                 if result and approve.isChecked():
@@ -1022,11 +1063,17 @@ class Studio(QMainWindow):
         token = self.generation
 
         def opened(data, error):
-            self.loading = False
-            self.controls()
             if token != self.generation:
                 return
+            self.loading = False
             if error:
+                if self.draft and self.target == target:
+                    self.conflict = True
+                    self.preview_timer.stop()
+                    error += (
+                        " Check the saved source, then Reload or open another target."
+                    )
+                self.controls()
                 self.message(error)
                 return
             self.target = target
@@ -1445,8 +1492,8 @@ class Studio(QMainWindow):
             save.setEnabled(bool(data["diff"]))
             cancel = buttons.button(BUTTON.Cancel)
             cancel.setText("Back to design")
-            cancel.setDefault(True)
             box.addWidget(buttons)
+            cancel.setDefault(True)
             cancel.setFocus()
 
             def decision(accepted):

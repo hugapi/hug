@@ -1,6 +1,6 @@
 # Try the native editor
 
-Use a fresh virtual environment. Put matching protocol 24 hug and hug studio
+Use a fresh virtual environment. Put matching protocol 25 hug and hug studio
 wheels, PySide6-Essentials (6.8 to below 7) and matching shiboken6 wheels
 for your Python and platform in a trusted wheelhouse. With that folder
 available as designer/wheelhouse, install from the checkout root.
@@ -38,6 +38,11 @@ Alt+Up and Alt+Down request a move among siblings. Clear the layer search
 first. On a standalone function, reordering fields changes the TOML draft.
 On a page, inspect the Python diff and access notes before you save.
 Edit → Undo page change opens another review for the last saved operation.
+
+Choose Insert shared section to place a verified display, table or form
+helper. Select the destination and enter its arguments. Check the provider,
+fields and effects in the review. If the command is disabled, open the
+whole file and choose a saved group with a verified helper.
 
 Site appearance keeps existing navigation unless you change it. Every visitor
 can see the labels and paths in that menu. The destination still checks access.
@@ -93,7 +98,7 @@ before choosing Reload, which discards unsaved changes.
 
 ## Evidence and limits
 
-Linux x86-64, CPython 3.15.2, Qt and PySide6 6.11.2, hug wheel from 06c5737c.
+Linux x86-64, CPython 3.15.2, Qt and PySide6 6.11.2, hug wheel from 3c0635de.
 The [installed desktop tests](../tests/qt_desktop.py) run offscreen.
 They exercise a canceled diff, label undo and redo, explicit save,
 a board heading, external conflicts, a new page and reviewed removal

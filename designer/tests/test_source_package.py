@@ -69,6 +69,7 @@ class SourcePackage(unittest.TestCase):
                     "desktop",
                     "canvas",
                     "new_page",
+                    "sections",
                     "page_actions",
                     "site",
                     "options",
