@@ -105,7 +105,7 @@ class Client:
 
 
 @contextmanager
-def editor(binary, root):
+def editor(binary, root, *, initialize=None):
     with (
         tempfile.TemporaryFile() as err,
         subprocess.Popen(
@@ -121,7 +121,7 @@ def editor(binary, root):
         watchdog.start()
         try:
             client = Client(child)
-            client.ask("initialize", {"capabilities": {}})
+            client.ask("initialize", initialize or {"capabilities": {}})
             client.send("initialized", {})
             yield client
             client.ask("shutdown", None)
@@ -265,11 +265,11 @@ def run(binary, root, documents, helpers, rounds, warmup):
     return {"samples": samples, "worker_kib": rss, "edits_sha256": digest.hexdigest()}
 
 
-def summary(rows):
+def summary(rows, modes=("cli", "lsp", "links")):
     result = {}
     for phase in CODES:
         result[phase] = {}
-        for mode in ("cli", "lsp", "links"):
+        for mode in modes:
             values = sorted(r[mode + "_ns"] for r in rows if r["phase"] == phase)
             result[phase][mode] = {
                 f"p{p}": values[math.ceil(p * len(values) / 100) - 1]
