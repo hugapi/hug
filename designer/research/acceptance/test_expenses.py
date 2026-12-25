@@ -125,6 +125,7 @@ class Expenses(unittest.TestCase):
                 button("Create draft").press("Enter")
 
             def form(name, caption, *clear):
+                page.get_by_label("Search components").fill(name)
                 button(f"Add form · {name} in expenses.py").press("Enter")
                 page.get_by_label("Button caption").fill(caption)
                 for key in clear:
@@ -133,6 +134,7 @@ class Expenses(unittest.TestCase):
                     page.get_by_label("Focus on success").select_option(clear[0])
 
             def table(name, columns, after):
+                page.get_by_label("Search components").fill(name)
                 button(f"Add table · {name} in expenses.py").press("Enter")
                 dialog.get_by_label("Public columns").fill(columns)
                 dialog.get_by_role("button", name="Add table", exact=True).press(

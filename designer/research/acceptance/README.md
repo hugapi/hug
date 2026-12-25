@@ -1,4 +1,77 @@
-# Maple Street tool library
+# Eight applications in hug designer
+
+Use one row to follow a particular task or run the installed checks
+below. The [Maple Street exercise](#maple-street-tool-library) starts
+with a working application. The [maintenance exercise](board-maintenance.md)
+follows ten changes to a saved board. The [Fifteen-Minute Application
+protocol](../trials/README.md) records separate human and scripted trials.
+
+| Task | Observed outcome | Limits of this evidence |
+| --- | --- | --- |
+| [1. Shipping calculator](../../README.md#try-the-shipping-calculator) | The [browser](../../tests/test_editor.py) changed a generated form title, result heading and hint. Entering 10 returned 12.5. The [runtime check](../../tests/test_runtime.py) changed labels, field order and button text while Python, CLI, HTTP and OpenAPI stayed consistent. | These are the example rates. No carrier connection or independent human interpretation was tested. |
+| [2. CSV conversion](converters.md#edit-the-catalog-form) | The [catalog form](test_converters.py) kept the source and target delimiters and trimming choice through an invalid quote. The corrected result preserved a quoted newline. Oversized submissions reached the recovery page. | The example converts pasted delimited text. It neither interprets formulas nor checks how a spreadsheet will handle them. |
+| [3. PNG thumbnail](png-picker.md) | The editor configured a disabled file preview and a result heading. [File selection](test_png_picker.py) and [pasted input](converters.md#edit-the-image-form) produced aligned text with size and inversion controls. File errors required an explicit new choice. | The picker is limited to a standalone form. The preview uses synthetic states. The converter accepts bounded still PNGs and produces text. |
+| [4. Personal expenses](expenses.md) | [Two authored pages](test_expenses.py) recorded and recategorized costs, filtered reports, totaled all matches and kept decisions after restart. Approval limits, stale decisions, self-approval and cross-team denials were exercised. | Each local worker assumes one demo identity. The policy is inspectable Python. This exercise supplies no user study of whether readers spotted a policy mistake. |
+| [5. Personal journal](blog.md) | The [browser exercise](test_blog.py) added a page, navigation, stories, shared credits and a theme. A redesign kept other stories intact. The saved pages worked on Hug alone with scripts disabled. | Automated accessibility checks covered this fixture. Screen-reader use and unaided editing remain unverified. |
+| [6. Message board](board-watch.md) | [Two browsers](test_board_watch.py) checked persistent posts, invalid email and required text, retained email, cleared and focused message, no new reset errors, 20-row paging and an independent refresh that preserved unsent drafts. A failed refresh retried without another post. | The local board starts with supplied Python functions. This run cannot establish human build time, deployment behavior or public moderation. |
+| [7. Authenticated issue desk](issue-desk.md) | [Both guarded pages](test_issue_desk.py) kept reporter lists separate, omitted private contacts, allowed a reviewer to resolve a stale update through the status filter and rejected an open form after role withdrawal. | This check uses random test credentials and in-memory records. Production sign-in, persistence and session management are outside the fixture. |
+| [8. Tool library](lending.md) | The [scripted exercise](test_lending.py) reused a section, changed one of three reminders and checked undo and redo without changing the open loan. A stale return failed after a second checkout. | The original positional helper needs a manual Python adaptation. The local SQLite demo assumes trusted operators and has no user accounts. |
+
+## Repeat the eight application checks
+
+Prepare the [paired and Hug-only installations](../../docs/runtime.md).
+Keep `ROOT` and `CHECK` from those instructions. Add
+[Playwright with Chromium and Firefox](../../benchmarks/browser.md)
+to the paired environment. Install Pillow and packaging in the
+[Hug-only environment](png-picker.md#start-with-a-scratch-copy).
+Set `HUG_AXE_JS` to the absolute path of a trusted local copy of
+`axe.min.js` for the journal check.
+
+Use a POSIX shell. Tests create disposable projects, run reviewed
+Python examples and bind to loopback. Keep test credentials and local
+addresses private. A skip means the corresponding result is missing.
+
+```sh
+set -eu
+cd "$ROOT"
+unset GUIBUILDER_BIN
+export GUIBUILDER_HUG_ONLY_PYTHON="$CHECK/only/bin/python"
+export GUIBUILDER_BROWSER=chromium GUIBUILDER_BOARD_READER=firefox
+test -r "$HUG_AXE_JS"
+P="$CHECK/both/bin/python"
+A=designer/research/acceptance
+"$P" -IB designer/tests/test_editor.py -v \
+    Editor.test_custom_form_identity_guidance_and_live_result \
+    Editor.test_trusted_run_and_stop_from_the_editor
+"$P" -IB designer/tests/test_runtime.py -v \
+    Designer.test_saved_edits_change_only_the_live_form
+for suite in converters png_picker expenses blog board_watch issue_desk lending; do
+    "$P" -IB "$A/test_$suite.py" -v
+done
+```
+
+The 23 checks passed on 25 December 2026 on Linux x86-64 with CPython
+3.12.16 and Playwright 1.66.1. Chromium 161.0.8219.4 ran the editor
+and Firefox 162.0.1 joined the board exercise. The journal check used
+axe-core 4.10.3. The Hug-only worker had Pillow 13.0.0 and packaging
+26.4. The first expense run looked for a table beyond the first page
+of the component palette. The corrected check searches by function
+name for each form and table, matching the guide.
+
+| Installed wheel for this run | SHA-256 |
+| --- | --- |
+| Hug 3.0.0a2 at `659740ae` | `5c491f3af57414ffbc924875eccab70a636b12f6b2869b4672b4e0fcf07979c5` |
+| hug-designer 0.1.0a1 at `974fe203` | `f09fb5460a18f045b79bef2ff007c548b0fc6a9297562321c3b953932ce99754` |
+
+The linked write-ups also describe runs on earlier wheel pairs.
+Their wider browser coverage applies to the builds named there.
+This run establishes local behavior for the selected cases only.
+It includes no public deployment, timing claims or human participants.
+
+## Maple Street tool library
+
+Start with the original helper below or see how to [change one reminder
+while a tool is on loan](lending.md).
 
 Two volunteers run a neighborhood tool exchange. A bike pump, fruit
 picker and tile cutter each have one copy. At checkout the volunteer
@@ -11,7 +84,7 @@ fictional numbers only. A slip identifies a loan. Anyone with access to
 the local app can submit either form. There are no accounts or borrower
 records. Keep the disposable SQLite ledger on the demo machine.
 
-## Run both desks
+### Run both desks
 
 Activate the [installed wheel environment](../../docs/runtime.md).
 Work on a copy. From the checkout root in a POSIX shell, run the following.
@@ -43,7 +116,7 @@ tool. A slip can be used only once, even after return. A return updates
 only a matching open loan. The application applies these rules inside the
 database write. The browser never decides who gets the last tool.
 
-## Authoring challenge
+### Authoring challenge
 
 Stop the trusted runtime before editing. Use `hug design library.py` on
 the same copy with a page-capable editor. The [installed tests](test_library.py)
@@ -68,7 +141,7 @@ exercise the page inspector directly through its local API.
    with the live tool chooser. Record discrepancies before deciding which
    parts should be editable.
 
-## Reproduce the checks
+### Reproduce the checks
 
 From the repository root, run the first command with both wheels installed.
 The second also needs [Playwright and Chromium](../../benchmarks/browser.md).
@@ -79,13 +152,13 @@ python -IB designer/research/acceptance/test_library.py -v
 python -IB designer/research/acceptance/browser_walk.py -v
 ```
 
-### First run
+#### First run
 
 On 25 December 2026 all four [installed tests](test_library.py) passed on
 Linux x86-64 with CPython 3.12.16. They exercised independent sessions,
 a restart, denied stale writes, invalid inputs, an injected SQLite abort
 followed by a deliberate retry, a changed draft after review and an exact
-save. Opening the guarded returns page left no import marker or database.
+save. Inspecting the returns page left no import marker or database.
 The [Chromium walk](browser_walk.py) passed with Playwright 1.66.1 and
 Chromium 161.0.8219.4. It checked keyboard submission, reset and focus,
 both tables, denial feedback and page width at 1,260 and 320 CSS pixels.
@@ -105,7 +178,7 @@ three-choice menu. Static inspection left the control unresolved and
 both standalone action previews returned HTTP 409. The checkout **page**
 remained editable. Keep one tool list for both desks and the shelf.
 
-### Retest after the source checker update
+#### Retest after the source checker update
 
 On 25 December 2026 the new Hug wheel resolved both issues from step 4.
 The nested page passed `hug check --strict`. Both `hug inspect` reports
