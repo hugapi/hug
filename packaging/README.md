@@ -259,3 +259,11 @@ both native files, including the standard `.cargo/registry/src` path
 component. It reports a failure without printing the local paths.
 This check covers recognizable Rust source locations. It cannot establish
 byte-for-byte reproducibility or detect every path a linker might embed.
+
+### Separate macOS runners
+
+Run the wheel suite independently on Apple silicon and Intel. The Apple
+silicon job for run 51832921914 ended before a runner was allocated.
+Intel coverage gives a second native Mach-O build and a separate check of
+macOS application behavior. Each architecture requires its own passing
+artifact and evidence. See [GitHub's standard hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
