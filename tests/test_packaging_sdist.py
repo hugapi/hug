@@ -66,6 +66,8 @@ class SourceExercises(unittest.TestCase):
             "tests/test_cpu_benchmark.py",
             "tests/test_html_oracle.py",
             "tests/test_interruption.py",
+            "tests/test_upgrade.py",
+            "tools/check_upgrade.py",
             "tests/test_packaging_sdist.py",
             "tests/test_generated_insert.py",
             "benchmarks/board.py",

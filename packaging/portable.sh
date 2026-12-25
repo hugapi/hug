@@ -20,7 +20,7 @@ fi
 cp -R --parents Cargo.toml Cargo.lock MANIFEST.in LICENSE README.md pyproject.toml setup.cfg setup.py \
     crates python/hug docs examples research tests/test_*.py benchmarks/*.py \
     benchmarks/html_control.html benchmarks/html-requirements.txt \
-    tools/check_wheel.py tools/check_docs.py tools/check_proxy.py tools/check_interruption.py tools/compare_wheels.py \
+    tools/check_wheel.py tools/check_upgrade.py tools/check_docs.py tools/check_proxy.py tools/check_interruption.py tools/compare_wheels.py \
     packaging/build-manylinux.sh "$work/source"
 "$engine" run --rm -v "$work/source:/source:ro,Z" -v "$work/output:/output:Z" \
     "$image" bash /source/packaging/build-manylinux.sh

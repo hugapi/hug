@@ -13,9 +13,6 @@ import zipfile
 from email.parser import BytesHeaderParser
 from pathlib import Path
 
-from packaging.utils import parse_wheel_filename
-from packaging.version import Version
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_wheel import clean_environment, verify_record
 
@@ -51,6 +48,8 @@ print(json.dumps([
 
 
 def release(wheel):
+    from packaging.utils import parse_wheel_filename
+
     name, version, _, _ = parse_wheel_filename(wheel.name)
     if name != "hug" or version.major != 3:
         raise ValueError("Expected a Hug 3 wheel.")
@@ -71,9 +70,31 @@ def inventory(directory):
     }
 
 
-def check(previous, following):
+def verify_refusal(result, marker, expected, actual):
+    if (
+        marker.exists()
+        or result.returncode != 1
+        or result.stdout
+        or not all(
+            phrase in result.stderr
+            for phrase in (
+                f"Expected Hug {expected} ",
+                f"adapter {actual},",
+                f"extension {actual} ",
+                "HUG_PYTHON",
+            )
+        )
+    ):
+        raise RuntimeError(f"Expected a pre-import version refusal: {result.stderr}")
+
+
+def check(previous, following, *, protocol_upgrade=False):
+    from packaging.version import Version
+
     old, new = release(previous), release(following)
-    if new <= old:
+    if protocol_upgrade and new != old:
+        raise ValueError("A protocol-only upgrade requires the same release version.")
+    if not protocol_upgrade and new <= old:
         raise ValueError("The second wheel must be a newer release.")
     with tempfile.TemporaryDirectory(prefix="hug upgrade ") as work:
         directory = Path(work) / "isolated environment"
@@ -87,6 +108,10 @@ def check(previous, following):
         (project / "app.py").write_text(APP, encoding="utf-8")
         marker = project / "imported"
         env = clean_environment(directory, scripts)
+        # A retained CLI has no adjacent interpreter. Do not let activation
+        # mask a failure to respect the explicit cross-version selection.
+        if protocol_upgrade:
+            env.pop("VIRTUAL_ENV")
         env["HUG_PYTHON"] = str(python)
         initial = inventory(directory)
 
@@ -145,30 +170,39 @@ def check(previous, following):
             print(
                 f"{wheel.name} sha256={hashlib.sha256(wheel.read_bytes()).hexdigest()} protocol={protocol}"
             )
-            return native
+            # The historical release baseline predates the CLI flag.
+            if protocol_upgrade and (
+                not protocol.isascii()
+                or not protocol.isdecimal()
+                or run(hug, "--protocol").stdout.strip()
+                != f"{native}+protocol.{protocol}"
+            ):
+                raise RuntimeError("Installed CLI and worker protocol disagree.")
+            return f"{native} protocol {protocol}", int(protocol)
 
-        former = install(previous, old)
+        former, prior_protocol = install(previous, old)
         shutil.copy2(hug, saved)
         if run(saved, "run", "app.py:save_rate").stdout.strip() != "1":
             raise RuntimeError("Former CLI could not initialize the SQLite project.")
-        marker.rename(project / "first-import")
-        current = install(following, new, "--upgrade")
+        marker.unlink()
         target = "app.py:calculate_shipping"
-        stale = run(saved, "run", target, "10", code=1)
-        if (
-            marker.exists()
-            or stale.stdout
-            or not all(
-                phrase in stale.stderr
-                for phrase in (
-                    f"Expected Hug {former}",
-                    f"adapter {current}",
-                    f"extension {current}",
-                    "HUG_PYTHON",
-                )
-            )
-        ):
-            raise RuntimeError(f"Expected a pre-import version refusal: {stale.stderr}")
+
+        def quote():
+            if (
+                run(hug, "run", target, "10").stdout.strip() != "45.0"
+                or not marker.exists()
+            ):
+                raise RuntimeError("Installed CLI failed to read the original rate.")
+            marker.unlink()
+
+        if protocol_upgrade:
+            quote()
+            current, protocol = install(following, new, "--force-reinstall")
+            if protocol <= prior_protocol:
+                raise ValueError("The second wheel must have a newer protocol.")
+        else:
+            current, _ = install(following, new, "--upgrade")
+        verify_refusal(run(saved, "run", target, "10", code=1), marker, former, current)
 
         plan = json.loads(run(hug, "inspect", target, "--json").stdout)
         if (
@@ -180,11 +214,20 @@ def check(previous, following):
             raise RuntimeError(
                 "Expected source-only inspection without project import."
             )
-        if (
-            run(hug, "run", target, "10").stdout.strip() != "45.0"
-            or not marker.exists()
-        ):
-            raise RuntimeError("Upgraded CLI failed to read the original rate.")
+        quote()
+        if protocol_upgrade:
+            retained = Path(work) / ("new-" + hug.name)
+            shutil.copy2(hug, retained)
+            restored, _ = install(previous, old, "--force-reinstall")
+            if restored != former:
+                raise RuntimeError("Rollback did not restore the former protocol.")
+            verify_refusal(
+                run(retained, "run", target, "10", code=1), marker, current, former
+            )
+            quote()
+            print(
+                "Verified protocol rollback and pre-import refusal in both directions."
+            )
         run(*pip, "uninstall", "-y", "hug")
         final = inventory(directory)
         if final != initial:
@@ -206,8 +249,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("previous", type=Path)
     parser.add_argument("following", type=Path)
+    parser.add_argument(
+        "--protocol-upgrade",
+        action="store_true",
+        help="Exercise a newer worker protocol at the same package version, then roll back.",
+    )
     args = parser.parse_args()
     try:
-        check(args.previous.resolve(strict=True), args.following.resolve(strict=True))
+        check(
+            args.previous.resolve(strict=True),
+            args.following.resolve(strict=True),
+            protocol_upgrade=args.protocol_upgrade,
+        )
     except (ValueError, FileNotFoundError, zipfile.BadZipFile) as exc:
         parser.error(str(exc))
