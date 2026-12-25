@@ -88,8 +88,8 @@ updates a baseline automatically.
 
 ## Review an approval change
 
-The [expense review fixture](../research/review/baseline.py.txt) has a
-manager limit of $500 and forbids self-approval. The [regression tests](../tests/test_review_diff.py)
+The expense review fixture in `research/review/baseline.py.txt` has a
+manager limit of $500 and forbids self-approval. The regression tests in `tests/test_review_diff.py`
 compare saved registrations offline and separately send requests to each
 revision. These are three useful checks for a reviewer.
 
