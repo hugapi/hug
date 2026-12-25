@@ -10,27 +10,32 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | M6 observability and integration | Verify browser and wheel changes, add private profile export and measure overhead |
-| Source | M6 private proxy lifecycle | Reserve without listening, block pre-ready writes, verify startup and teardown |
-| Forms | M7 built site | Check shipped links, bundled assets and anchor targets offline |
-| Packaging | M7 release evidence | Repeatable clean installation or upgrade verification with failure tests and artifact identities |
+| Lead | M5 integration | Coordinate GuiBuilder contract, static layout spans, packaging and CI |
+| Source | M5 source ownership | Refuse ambiguous bindings, preserve original bytes and verify edit spans |
+| Forms | M5 page preview | Render a synthetic, inert layout with opaque blocks and no live data |
+| Packaging | M7 release builds | Check hosted targets, cold installation and stale artifacts |
+| GuiBuilder team | Separate designer branch | Visual tools, guarded edits, diff, explicit save and integration exercises |
 
 ## Ready to assign
 
-1. **Reviewable interface changes.** Use an expense approval rule change
-   to test what an offline reviewer can and cannot infer. Check unknown
-   policy and output changes, avoid inferring permissions from UI visibility.
-2. **M6 sustained memory.** Separate application audit growth from framework
-   retention in repeated overload cycles. Check worker high water and RSS
-   after idle periods with bounded audit data. Compare before optimizing.
-3. **M4 application review.** Rehearse revocation and concurrent changes
-   during a write in the protected tracker. Check actor and field visibility
-   through each applicable interface. Use fictional identities.
-4. **M5 authoring evidence.** Exercise layout changes across multiple apps
-   and document friction and round-trip safety before widening editor scope.
-5. **M7 platform and dependencies.** Check macOS wheel tags on hosted CI,
-   optional image dependency advisories and clean portable builds. Verify
-   each release artifact separately.
+1. **M5 visual review.** Verify shipping, board and CSV drafts through
+   the real installed editor. Confirm private names, concurrent changes,
+   source preservation, undo and rejection of unsupported edits.
+2. **M6 callback cancellation.** Check disconnect and shutdown with a
+   partly consumed upload, a stalled stream and nested async providers.
+   Verify which phases can still commit and record coordinator deadlines.
+3. **M7 documentation.** Validate the offline manual against the release
+   archive, including defaults, typed examples, page preview and install
+   errors. Find stale statements about local-only tools and optional extras.
+4. **M6 performance.** Compare realistic board rendering, persistence
+   and pagination with a contemporary stack under equivalent input
+   validation and authorization. Report correctness before timings.
+5. **M7 review.** Recheck optional dependencies, packaging provenance,
+   Windows and macOS CI, no-compiler installs, stale launchers, the native
+   extension boundary and any remaining release gates.
+6. **M4 data flow.** Check if the storage and provider APIs can simplify
+   the examples without obscuring transaction scope or authorization.
+   Start with the expense tracker and a second-change exercise.
 
 ## Requires outside evidence
 

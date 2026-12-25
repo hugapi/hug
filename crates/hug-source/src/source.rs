@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-fn cookie(bytes: &[u8]) -> Option<String> {
+pub(super) fn cookie(bytes: &[u8]) -> Option<String> {
     for line in bytes.split(|&c| c == b'\n').take(2) {
         let line = line.trim_ascii_start();
         if line.is_empty() {
@@ -13,7 +13,8 @@ fn cookie(bytes: &[u8]) -> Option<String> {
             break;
         }
         let line = String::from_utf8_lossy(line);
-        if let Some((_, suffix)) = line.split_once("coding") {
+        for (index, _) in line.match_indices("coding") {
+            let suffix = &line[index + "coding".len()..];
             if let Some(value) = suffix.strip_prefix([':', '=']) {
                 let name = value
                     .trim_start()

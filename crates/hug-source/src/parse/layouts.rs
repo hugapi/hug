@@ -1,0 +1,486 @@
+//! Read-only source identities for the literal subset of authored pages.
+//! A span locates syntax in one exact byte sequence. It grants no write access.
+use super::{checks, exports, parse_source, signature, source};
+use ruff_python_ast::{
+    visitor::{self, Visitor},
+    Expr, ExprCall, ExprContext, Stmt, StmtFunctionDef,
+};
+use ruff_text_size::Ranged;
+use serde::Serialize;
+use std::{collections::BTreeMap, path::Path};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct ByteSpan {
+    pub start: usize,
+    pub end: usize,
+}
+fn span(expr: &impl Ranged) -> ByteSpan {
+    ByteSpan {
+        start: expr.start().to_usize(),
+        end: expr.end().to_usize(),
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct LayoutProperty {
+    pub span: ByteSpan,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct LayoutNode {
+    pub kind: String,
+    pub span: ByteSpan,
+    pub arguments: Option<ByteSpan>,
+    pub reference: Option<ByteSpan>,
+    pub binding: Option<String>,
+    pub target: Option<String>,
+    pub fields: Vec<String>,
+    pub properties: BTreeMap<String, LayoutProperty>,
+    pub children: Vec<LayoutNode>,
+}
+
+impl LayoutNode {
+    fn opaque(expr: &impl Ranged) -> Self {
+        Self {
+            kind: "opaque".into(),
+            span: span(expr),
+            arguments: None,
+            binding: None,
+            reference: None,
+            target: None,
+            fields: vec![],
+            properties: BTreeMap::new(),
+            children: vec![],
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PageLayout {
+    pub name: String,
+    pub line: usize,
+    pub route: Option<String>,
+    pub root: LayoutNode,
+}
+
+/// Preserve original byte offsets, including CRLF. Ordinary discovery can
+/// decode more encodings because its output is never used as edit ranges.
+pub fn pages(path: &Path) -> Result<Vec<PageLayout>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    pages_from_text(path, &text)
+}
+
+pub fn pages_from_text(path: &Path, text: &str) -> Result<Vec<PageLayout>, String> {
+    if text.starts_with('\u{feff}')
+        || source::cookie(text.as_bytes())
+            .is_some_and(|name| !matches!(name.as_str(), "utf-8" | "utf8" | "utf-8-sig"))
+    {
+        return Err("Layout inspection needs UTF-8 source without a byte-order mark.".into());
+    }
+    let (parsed, _) = parse_source(path, text)?;
+    let body = &parsed.syntax().body;
+    let public = exports::read(body).map_err(|e| e.reason.to_string())?;
+    let mut functions = BTreeMap::new();
+    for stmt in body {
+        if let Stmt::FunctionDef(f) = stmt {
+            let name = f.name.as_str();
+            if public.includes(name)
+                && public.remains_function(name)
+                && functions.insert(name, f).is_some()
+            {
+                return Err(format!(
+                    "Multiple definitions of {name}. Choose an unambiguous source."
+                ));
+            }
+        }
+    }
+    let mut changes = BindingChanges {
+        functions: &functions,
+        uncertain: false,
+        in_page: false,
+    };
+    changes.visit_body(body);
+    let trusted_spelling = direct_import(body) && !changes.uncertain;
+    let mut pages = Vec::new();
+    for (&name, &function) in &functions {
+        for decorator in &function.decorator_list {
+            let Expr::Call(call) = &decorator.expression else {
+                continue;
+            };
+            if checks::member(call) != Some("page") {
+                continue;
+            }
+            let route = call
+                .arguments
+                .args
+                .first()
+                .or_else(|| call.arguments.find_keyword("path").map(|k| &k.value))
+                .and_then(literal);
+            let mut scope = Scope {
+                functions: &functions,
+                locals: BTreeMap::new(),
+            };
+            let root = if trusted_spelling
+                && function.decorator_list.len() == 1
+                && call.arguments.args.len() + call.arguments.keywords.len() == 1
+                && route.is_some()
+                && function.parameters.is_empty()
+            {
+                scope.layout(function)
+            } else {
+                None
+            }
+            .unwrap_or_else(|| LayoutNode::opaque(function));
+            pages.push(PageLayout {
+                name: name.into(),
+                line: 1 + text[..function.name.start().to_usize()]
+                    .replace("\r\n", "\n")
+                    .matches(['\r', '\n'])
+                    .count(),
+                route,
+                root,
+            });
+            break;
+        }
+    }
+    pages.sort_by_key(|p| p.line);
+    Ok(pages)
+}
+
+// Even an otherwise opaque expression can change what a later literal
+// refers to. Decline the module on visible writes to these identities.
+// This is source evidence only. Arbitrary Python effects remain unknown.
+struct BindingChanges<'a> {
+    functions: &'a BTreeMap<&'a str, &'a StmtFunctionDef>,
+    uncertain: bool,
+    in_page: bool,
+}
+
+impl BindingChanges<'_> {
+    fn tracked(&self, name: &str) -> bool {
+        name == "hug" || self.functions.contains_key(name)
+    }
+
+    fn target(&self, expr: &Expr) -> bool {
+        matches!(expr, Expr::Name(n) if self.tracked(&n.id))
+    }
+}
+
+impl<'a> Visitor<'a> for BindingChanges<'_> {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        let previous = self.in_page;
+        match stmt {
+            Stmt::FunctionDef(f) => {
+                self.in_page |= f.decorator_list.iter().any(
+                    |d| matches!(&d.expression, Expr::Call(c) if checks::member(c) == Some("page")),
+                );
+            }
+            Stmt::Global(g) if g.names.iter().any(|name| self.tracked(name)) => {
+                self.uncertain = true;
+            }
+            _ => {}
+        }
+        visitor::walk_stmt(self, stmt);
+        self.in_page = previous;
+    }
+
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        self.uncertain |= match expr {
+            // A local assignment expression can also hide a named control.
+            Expr::Named(n) => self.in_page || self.target(&n.target),
+            Expr::Attribute(a) => a.ctx != ExprContext::Load && self.target(&a.value),
+            Expr::Call(c) => {
+                let name = match c.func.as_ref() {
+                    Expr::Name(n) => n.id.as_str(),
+                    Expr::Attribute(a) => a.attr.as_str(),
+                    _ => "",
+                };
+                match name {
+                    "exec" | "globals" => true,
+                    "setattr" | "delattr" => {
+                        c.arguments.args.first().is_some_and(|a| self.target(a))
+                    }
+                    _ => false,
+                }
+            }
+            _ => false,
+        };
+        if !self.uncertain {
+            visitor::walk_expr(self, expr);
+        }
+    }
+}
+
+// Keep the first editing surface narrow. A second binding, a conditional
+// declaration or a monkey-patched component can invalidate the spelling.
+fn direct_import(body: &[Stmt]) -> bool {
+    let mut found = false;
+    for stmt in body {
+        match stmt {
+            Stmt::Import(i) => {
+                for alias in &i.names {
+                    let name = alias.asname.as_ref().map_or_else(
+                        || alias.name.split('.').next().unwrap_or(""),
+                        |n| n.as_str(),
+                    );
+                    if name == "hug" {
+                        if found || alias.name.as_str() != "hug" {
+                            return false;
+                        }
+                        found = true;
+                    }
+                }
+            }
+            Stmt::ImportFrom(i)
+                if i.names.iter().all(|a| {
+                    !matches!(a.asname.as_ref().unwrap_or(&a.name).as_str(), "hug" | "*")
+                }) => {}
+            Stmt::FunctionDef(f) if f.name.as_str() != "hug" => {}
+            Stmt::ClassDef(c) if c.name.as_str() != "hug" => {}
+            Stmt::Assign(a)
+                if a.targets
+                    .iter()
+                    .all(|e| matches!(e,Expr::Name(n) if n.id!="hug")) => {}
+            Stmt::AnnAssign(a) if matches!(&*a.target,Expr::Name(n) if n.id!="hug") => {}
+            Stmt::Expr(_) | Stmt::Raise(_) | Stmt::Pass(_) => {}
+            _ => return false,
+        }
+    }
+    found
+}
+
+fn literal(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::StringLiteral(s) if !s.value.is_implicit_concatenated() => Some(s.value.to_string()),
+        _ => None,
+    }
+}
+
+struct Scope<'a> {
+    functions: &'a BTreeMap<&'a str, &'a StmtFunctionDef>,
+    locals: BTreeMap<String, LayoutNode>,
+}
+
+impl Scope<'_> {
+    fn layout(&mut self, function: &StmtFunctionDef) -> Option<LayoutNode> {
+        let (last, prefix) = function.body.split_last()?;
+        for (index, stmt) in prefix.iter().enumerate() {
+            if index == 0 && matches!(stmt,Stmt::Expr(s) if literal(&s.value).is_some()) {
+                continue;
+            }
+            let Stmt::Assign(a) = stmt else { return None };
+            let [Expr::Name(name)] = a.targets.as_slice() else {
+                return None;
+            };
+            let key = name.id.as_str();
+            if key.starts_with('_')
+                || key == "hug"
+                || self.functions.contains_key(key)
+                || self.locals.contains_key(key)
+            {
+                return None;
+            }
+            let mut node = self.node(&a.value, 0)?;
+            if !matches!(node.kind.as_str(), "form" | "table") || node.reference.is_some() {
+                return None;
+            }
+            node.binding = Some(key.into());
+            self.locals.insert(key.into(), node);
+        }
+        let Stmt::Return(ret) = last else { return None };
+        let root = self.node(ret.value.as_deref()?, 0)?;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut nodes = vec![&root];
+        while let Some(node) = nodes.pop() {
+            if let Some(binding) = &node.binding {
+                if !seen.insert(binding) {
+                    return None;
+                }
+            }
+            nodes.extend(&node.children);
+        }
+        (seen.len() == self.locals.len()).then_some(root)
+    }
+
+    fn node(&self, expr: &Expr, depth: usize) -> Option<LayoutNode> {
+        if depth > 32 {
+            return None;
+        }
+        if let Expr::Name(name) = expr {
+            let mut node = self.locals.get(name.id.as_str())?.clone();
+            node.reference = Some(span(expr));
+            return Some(node);
+        }
+        let Expr::Call(call) = expr else { return None };
+        let kind = checks::member(call)?;
+        let mut node = LayoutNode::opaque(expr);
+        node.kind = kind.into();
+        node.arguments = Some(span(&call.arguments));
+        let args = call.arguments.args.as_slice();
+        match kind {
+            "row" | "column" => {
+                if args.iter().any(|arg| matches!(arg, Expr::Starred(_))) {
+                    return None;
+                }
+                for child in args {
+                    node.children.push(
+                        self.node(child, depth + 1)
+                            .unwrap_or_else(|| LayoutNode::opaque(child)),
+                    );
+                }
+            }
+            "heading" | "text" => {
+                let [value] = args else { return None };
+                node.properties.insert(
+                    "text".into(),
+                    LayoutProperty {
+                        span: span(value),
+                        value: literal(value)?,
+                    },
+                );
+            }
+            "form" | "table" => {
+                let [Expr::Name(target)] = args else {
+                    return None;
+                };
+                let function = self.functions.get(target.id.as_str())?;
+                if !function.decorator_list.is_empty() {
+                    return None;
+                }
+                node.target = Some(target.id.to_string());
+                if kind == "form" {
+                    node.fields = signature(function).1.into_iter().map(|f| f.name).collect();
+                }
+            }
+            _ => return None,
+        }
+        self.properties(call, &mut node)?;
+        Some(node)
+    }
+
+    fn properties(&self, call: &ExprCall, node: &mut LayoutNode) -> Option<()> {
+        for keyword in &call.arguments.keywords {
+            let name = keyword.arg.as_ref()?.as_str();
+            let expr = &keyword.value;
+            let value = match (node.kind.as_str(), name) {
+                ("heading", "level") | ("table", "page_size" | "refresh_every") => {
+                    let Expr::NumberLiteral(n) = expr else {
+                        return None;
+                    };
+                    let ruff_python_ast::Number::Int(i) = &n.value else {
+                        return None;
+                    };
+                    i.to_string()
+                }
+                ("form", "button") | ("column" | "row" | "table" | "form", "key") => literal(expr)?,
+                ("table", "refresh_on" | "invalidate_on") => {
+                    let Expr::Attribute(attr) = expr else {
+                        return None;
+                    };
+                    let Expr::Name(form) = attr.value.as_ref() else {
+                        return None;
+                    };
+                    if attr.attr.as_str() != "success"
+                        || self.locals.get(form.id.as_str())?.kind != "form"
+                    {
+                        return None;
+                    }
+                    format!("{}.success", form.id)
+                }
+                ("table", "columns") | ("form", "clear_on_success") => {
+                    let items = match expr {
+                        Expr::List(items) => items.elts.as_slice(),
+                        Expr::Tuple(items) => items.elts.as_slice(),
+                        _ => return None,
+                    };
+                    let names = items.iter().map(literal).collect::<Option<Vec<_>>>()?;
+                    if names
+                        .iter()
+                        .any(|s| s.split('.').any(|p| p.is_empty() || p.starts_with('_')))
+                    {
+                        return None;
+                    }
+                    if name == "columns" {
+                        node.fields = names
+                    }
+                    continue;
+                }
+                ("form", "focus_on_success") if literal(expr).is_some() => continue,
+                _ => return None,
+            };
+            node.properties.insert(
+                name.into(),
+                LayoutProperty {
+                    span: span(expr),
+                    value,
+                },
+            );
+        }
+        Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(text: &str) -> PageLayout {
+        let mut found = pages_from_text(Path::new("app.py"), text).unwrap();
+        assert_eq!(found.len(), 1);
+        found.pop().unwrap()
+    }
+
+    #[test]
+    fn board_keeps_reference_and_definition_independent() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/board/board.py");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let page = pages(&path).unwrap().remove(0);
+        assert_eq!(page.name, "home");
+        assert_eq!(page.route.as_deref(), Some("/"));
+        let slice = |s: ByteSpan| &text[s.start..s.end];
+        assert_eq!(page.root.kind, "column");
+        let [title, form, table] = &page.root.children[..] else {
+            panic!("expected board controls")
+        };
+        assert_eq!(slice(title.span), r#"hug.heading("Post board")"#);
+        assert_eq!(slice(title.arguments.unwrap()), r#"("Post board")"#);
+        assert_eq!(slice(title.properties["text"].span), r#""Post board""#);
+        assert_eq!(slice(form.reference.unwrap()), "composer");
+        assert!(slice(form.span).starts_with("hug.form("));
+        assert_eq!(form.target.as_deref(), Some("create_post"));
+        assert_eq!(form.fields, ["email", "text"]);
+        assert_eq!(table.properties["refresh_on"].value, "composer.success");
+        assert_eq!(table.fields, ["created", "text"]);
+        assert_eq!(table.properties["page_size"].value, "20");
+    }
+
+    #[test]
+    fn unicode_and_crlf_offsets_address_exact_source() {
+        let text="import hug\r\n# 🏡\r\n@hug.page('/demo')\r\ndef home():\r\n    return hug.row(hug.heading('Ü', level=2), hug.text('Olá'))\r\n";
+        let page = read(text);
+        assert_eq!(page.line, 4);
+        let title = &page.root.children[0];
+        assert_eq!(title.properties["level"].value, "2");
+        let text_span = page.root.children[1].properties["text"].span;
+        assert_eq!(&text[text_span.start..text_span.end], "'Olá'");
+    }
+
+    #[test]
+    fn keep_conditional_and_dynamic_scopes_opaque() {
+        for expression in [
+            "hug.heading(get_title())",
+            "hug.column(**layout)",
+            "hug.text('yes') if allowed() else hug.text('no')",
+            "hug.column(*children)",
+        ] {
+            let page = read(&format!(
+                "import hug\n@hug.page('/')\ndef home(): return {expression}"
+            ));
+            assert_eq!(page.root.kind, "opaque", "{expression}");
+            assert!(page.root.properties.is_empty());
+        }
+        let page=read("import hug\n@hug.page('/')\ndef home():\n    if allowed(): return hug.heading('Secret')\n    return hug.heading('Public')");
+        assert_eq!(page.root.kind, "opaque");
+    }
+}
