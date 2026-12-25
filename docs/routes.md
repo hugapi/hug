@@ -194,3 +194,33 @@ An unknown destination fails the page build before its controls run.
 A link reveals its label and destination to everyone viewing the source
 page. The destination still checks its own provider on every request.
 Use `hug.site` for links that should appear across the whole site.
+
+## Show a local image
+
+Put a photo at `public/desk.png` beside `app.py`. Use a directory that
+contains only files intended for visitors. Mounting it makes supported
+assets available by URL, including files never shown on a page.
+
+```python
+import hug
+
+hug.assets("/assets", directory="public")
+
+@hug.page("/")
+def desk():
+    return hug.column(
+        hug.heading("Returns"),
+        hug.image("/assets/desk.png", alt="Return slot below the counter"),
+    )
+```
+
+Use the public URL, not a filesystem path. Supply a short description
+that conveys what someone needs to know. Choose `alt=""` explicitly when
+the picture is purely decorative. In a source preview you see a
+placeholder. Only the running application serves the file.
+
+Use PNG, JPEG, GIF or WebP with ordinary ASCII letters, digits, hyphens,
+underscores and internal dots in path segments. The renderer checks the
+registered prefix without opening the file. A missing photo returns 404
+on its own request. Protecting the page does not make mounted files
+private. Keep sensitive images out of the directory.

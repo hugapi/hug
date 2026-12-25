@@ -54,6 +54,7 @@ struct Session {
     form_actor: Option<String>,
 }
 struct Site {
+    asset_prefixes: Arc<[String]>,
     page_paths: Arc<std::collections::BTreeSet<String>>,
     app: App,
     origin: Origin,
@@ -794,10 +795,13 @@ fn build_router(
         router = assets::mount(router, &origin, prefix, root.clone())?;
         eprintln!("Assets {prefix}");
     }
+    let asset_prefixes: Arc<[String]> = mounts.iter().map(|(prefix, _)| prefix.clone()).collect();
     let page_paths = Arc::new(
         routes
             .iter()
-            .filter(|(kind, path, _)| kind == "page" && !path.contains('{'))
+            .filter(|(kind, path, _)| {
+                matches!(kind.as_str(), "page" | "template") && !path.contains('{')
+            })
             .map(|(_, path, _)| path.clone())
             .collect::<std::collections::BTreeSet<_>>(),
     );
@@ -809,6 +813,7 @@ fn build_router(
     for (index, (kind, path, app)) in routes.into_iter().enumerate() {
         let site = Arc::new(Site {
             page_paths: page_paths.clone(),
+            asset_prefixes: asset_prefixes.clone(),
             app,
             cookie: if origin.secure {
                 format!("__Host-hug_session_{index}=")

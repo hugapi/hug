@@ -135,6 +135,21 @@ def row(*children, key: str | None = None) -> _Layout:
 
 
 @dataclass(frozen=True, slots=True)
+class _Image:
+    path: str
+    alt: str
+
+
+def image(path: str, *, alt: str) -> _Image:
+    """Show a mounted image. Use alt="" only for a decorative image."""
+    if type(path) is not str:
+        raise TypeError("Use a local URL under a hug.assets mount.")
+    if type(alt) is not str or (alt and (not alt.strip() or not alt.isprintable())):
+        raise ValueError('Describe the image on one line or use alt="" for decoration.')
+    return _Image(path, alt)
+
+
+@dataclass(frozen=True, slots=True)
 class _Link:
     label: str
     path: str
@@ -381,6 +396,8 @@ def flatten(tree) -> tuple:
     def visit(node, parent):
         if isinstance(node, str):
             return ("text", node)
+        if isinstance(node, _Image):
+            return ("image", node.path, node.alt)
         if isinstance(node, _Link):
             return ("link", node.label, node.path)
         if isinstance(node, _Text):
