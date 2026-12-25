@@ -1,7 +1,7 @@
 # Delivery gates
 
 Follow [hug's pinned proposals](../ROADMAP.md), especially
-[HOPE 313](https://github.com/hugapi/HOPE/blob/a9cc4c7ab94d257102ee6d500dcffa1dc2b784f2/all/HOPE-313--Visual-Interface-Authoring.md).
+[HOPE 313](https://github.com/hugapi/HOPE/blob/3171644bbc6ca99abde1b18ca1b89f3887270e49/all/HOPE-313--Visual-Interface-Authoring.md).
 These gates belong to hug designer. hug tracks its own gates. Work can
 overlap. A gate needs evidence for the whole outcome, including failure
 cases. [Status](IMPLEMENTATION_STATUS.md) lists verified slices.

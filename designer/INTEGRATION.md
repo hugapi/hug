@@ -1,6 +1,6 @@
 # hug designer and hug
 
-[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/a9cc4c7ab94d257102ee6d500dcffa1dc2b784f2/all) · [Evidence](IMPLEMENTATION_STATUS.md)
+[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/3171644bbc6ca99abde1b18ca1b89f3887270e49/all) · [Evidence](IMPLEMENTATION_STATUS.md)
 
 ## Agreed on 25 December 2026
 
@@ -167,3 +167,10 @@ uses hug `2a055d8f`, protocol 16. The composed form preview puts the
 submit caption after the inputs. Browser tests locate it separately
 from the headings. Keep the launcher command `hug design`, distribution
 `hug-designer` and module `hug_designer` unchanged.
+
+## Installed manual
+
+With hug `bbd1b247`, build the CLI from the full checkout. Its embedded
+[manual](../packaging/manual.md) needs the reviewed docs and examples.
+The optional editor still builds separately. The short **Using hug designer**
+guide is part of the editor and works without invoking the CLI.
