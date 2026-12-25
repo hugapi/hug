@@ -316,6 +316,97 @@ class Desktop(unittest.TestCase):
         self.wait(lambda: not w.runner.busy and w.runner.process is None)
         self.assertTrue(w.function_action.isEnabled())
 
+    def compare(self):
+        w = self.window
+        w.poll()
+        self.wait(lambda: w.conflict and not w.pending)
+        self.assertTrue(w.compare_action.isEnabled())
+        w.compare_action.trigger()
+        self.wait(lambda: self.app.activeModalWidget() is not None)
+        d = self.app.activeModalWidget()
+        self.assertEqual(d.windowTitle(), "Compare with disk")
+        return d
+
+    def reapply(self, dialog):
+        from PySide6.QtWidgets import QPushButton
+
+        apply = next(
+            b
+            for b in dialog.findChildren(QPushButton)
+            if b.text() == "Reapply and review"
+        )
+        apply.click()
+        self.wait(
+            lambda: not self.window.pending and self.app.activeModalWidget() is not None
+        )
+        review = self.app.activeModalWidget()
+        self.assertEqual(review.windowTitle(), "Review changes")
+        return review
+
+    def test_compare_merges_distinct_fields_and_reviews_conflicts(self):
+        from PySide6.QtWidgets import QLabel
+
+        w = self.open("shipping/file.py", "calculate_shipping")
+        self.type_text("label", "My weight")
+        toml = self.path.with_suffix(".hug.toml")
+        disk = b'[calculate_shipping]\nbutton="Send"\n[calculate_shipping.fields.weight]\nlabel="External" # keep\n'
+        toml.write_bytes(disk)
+        dialog = self.compare()
+        self.assertTrue(
+            any("fields.weight.label" in l.text() for l in dialog.findChildren(QLabel))
+        )
+        dialog.reject()
+        self.assertTrue(w.conflict)
+        self.assertTrue(w.draft.dirty)
+        review = self.reapply(self.compare())
+        self.assertEqual(toml.read_bytes(), disk)
+        self.assertIn("My weight", review.findChild(QPlainTextEdit).toPlainText())
+        review.reject()
+        self.wait(lambda: not w.saving)
+        self.assertEqual(w.draft.overrides["button"], "Send")
+        w.undo_action.trigger()
+        self.wait(lambda: not w.pending and not w.preview_timer.isActive())
+        self.assertFalse(w.draft.dirty)
+        self.assertEqual(w.rows["weight"].text(0), "External")
+        w.redo_action.trigger()
+        self.wait(lambda: not w.pending and not w.preview_timer.isActive())
+        self.review("My weight")
+        self.assertEqual(toml.read_bytes(), disk.replace(b"External", b"My weight"))
+        self.assertFalse((self.path.parent / "imported").exists())
+
+    def test_compare_layout_rechecks_paths_and_rejects_second_change(self):
+        w = self.open("board/board.py", "home")
+        w.select("0.0")
+        self.type_text("text", "Local draft")
+        self.path.write_bytes(b"# changed\n" + self.original)
+        dialog = self.compare()
+        disk = self.original.replace(b"Post board", b"External")
+        self.path.write_bytes(disk)
+        dialog.accept()
+        self.wait(lambda: not w.pending)
+        self.assertTrue(w.conflict)
+        self.assertEqual(w.rows["0.0"].text(0), "Local draft")
+        blocked = self.compare()
+        self.assertFalse(
+            any(
+                b.text() == "Reapply and review"
+                for b in blocked.findChild(QDialogButtonBox).buttons()
+            )
+        )
+        blocked.reject()
+        updated = b"# changed again\n" + self.original
+        self.path.write_bytes(updated)
+        review = self.reapply(self.compare())
+        self.assertEqual(self.path.read_bytes(), updated)
+        review.findChild(QDialogButtonBox).button(
+            QDialogButtonBox.StandardButton.Save
+        ).click()
+        self.wait(lambda: not w.saving and not w.pending)
+        self.assertEqual(
+            self.path.read_bytes(), updated.replace(b"Post board", b"Local draft")
+        )
+        self.assertFalse((self.path.parent / "imported").exists())
+
     def test_web_round_trip(self):
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from test_runtime import api, server

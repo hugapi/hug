@@ -69,6 +69,7 @@ class SourcePackage(unittest.TestCase):
                     "desktop",
                     "canvas",
                     "new_page",
+                    "comparison",
                     "presentation_repair",
                     "layer_settings",
                     "repair",

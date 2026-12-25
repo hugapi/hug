@@ -148,8 +148,19 @@ and dialogs. A single worker exchanges UTF-8 JSON lines with the installed
 Rust editor over private pipes. The desktop consumes static descriptions,
 never HTML or JavaScript. Both editors check the source revision and
 reviewed digest at save. Neither loads the project for discovery or preview.
-A clean editor reloads an external change. If you have a draft, compare it
-before choosing Reload, which discards unsaved changes.
+A clean editor reloads an external change. With unsaved edits, choose
+**File → Compare with disk** (Ctrl+Shift+R). Compare the original,
+the latest disk settings and your draft. **Keep draft** leaves everything
+untouched. **Reload** discards your draft after confirmation.
+
+For matching function inputs, **Reapply and review** keeps independent
+settings from disk and uses your draft for any named conflicts. The
+field order counts as one setting. On a public page, only wording,
+button captions and heading levels can be reapplied, and only when
+the visible structure and controls still match. Read the Python again
+before running it. The editor checks a fresh preview, then shows the
+new diff. Going back from review lets you undo to the latest disk
+settings. A competing write during comparison or review blocks saving.
 
 ## Evidence and limits
 

@@ -442,6 +442,9 @@ class Studio(QMainWindow):
         self.reverse_action.triggered.connect(
             lambda: self.page_review("history", {"target": self.created})
         )
+        self.compare_action = action(
+            file, "Compare with disk", "Ctrl+Shift+R", self.compare
+        )
         self.reload_action = action(file, "Reload", keys.Refresh, self.reload)
         self.undo_action = action(edit, "Undo", keys.Undo, lambda: self.history("undo"))
         self.redo_action = action(edit, "Redo", keys.Redo, lambda: self.history("redo"))
@@ -556,6 +559,9 @@ class Studio(QMainWindow):
         self.reverse_function.setEnabled(clean and self.function_token is not None)
         self.recovery_action.setEnabled(not self.saving and not self.loading)
         self.reverse_action.setEnabled(clean and self.created is not None)
+        self.compare_action.setEnabled(
+            bool(idle and self.conflict and self.draft and self.draft.dirty)
+        )
         self.reload_action.setEnabled(self.target is not None and idle)
         self.choose_action.setEnabled(idle)
         self.inspector.setEnabled(editable)
@@ -1156,6 +1162,63 @@ class Studio(QMainWindow):
         ):
             self.load(selected)
 
+    def compare(self):
+        from .comparison import Comparison
+
+        if not self.compare_action.isEnabled():
+            return
+        self.loading = True
+        self.controls()
+        selection = self.selection
+        previous = self.draft
+
+        def stop(error):
+            self.loading = False
+            self.controls()
+            self.message(error)
+
+        def opened(current, error):
+            if error:
+                stop(error)
+                return
+            dialog = Comparison(self, previous.opened, previous.overrides, current)
+
+            def decision(answer):
+                candidate = dialog.candidate
+                if not answer or candidate is None:
+                    stop("Draft kept. Compare again or Reload to discard it.")
+                    return
+                payload = {"target": self.target, "revision": current["revision"]}
+                if current.get("page"):
+                    operation = "layout"
+                    payload.update(mode="preview", edits=candidate["edits"])
+                else:
+                    operation = "preview"
+                    payload["overrides"] = candidate
+
+                def checked(result, error):
+                    if error:
+                        stop("Draft kept. " + error)
+                        return
+                    self.loading = False
+                    self.install(current)
+                    self.draft.set(candidate)
+                    self.projected = result
+                    self.refresh()
+                    self.select(selection)
+                    self.controls()
+                    if self.draft.dirty:
+                        self.review()
+                    else:
+                        self.message("The saved settings already match your draft.")
+
+                self.request(operation, payload, checked)
+
+            dialog.finished.connect(decision)
+            dialog.open()
+
+        self.request("open", {"target": self.target}, opened)
+
     def reload(self):
         if self.discard_ok():
             self.load(self.target)
@@ -1648,7 +1711,7 @@ class Studio(QMainWindow):
                 self.controls()
                 self.message(
                     error
-                    or "Files changed outside hug studio. Your draft is preserved. Reload to discard it."
+                    or "Files changed outside hug studio. Choose File → Compare with disk to review your draft, or Reload to discard it."
                 )
 
         self.request("status", {"target": self.target}, checked)
