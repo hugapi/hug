@@ -1,5 +1,5 @@
 //! Plan a new local entry point using only the caller's selected sources.
-use crate::{identifier, quoted, routes};
+use crate::{entry, identifier, quoted, routes};
 use hug_source::{LayoutNode, PageLayout, Symbol};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -67,13 +67,22 @@ pub struct Proposal {
 }
 
 pub fn plan(files: &Workspace, intent: &Intent) -> Result<Proposal, Vec<String>> {
+    build(files, intent, false)
+}
+
+/// Explicitly extend an existing entry module. Never fall back to file creation.
+pub fn attach_page(files: &Workspace, intent: &Intent) -> Result<Proposal, Vec<String>> {
+    build(files, intent, true)
+}
+
+fn build(files: &Workspace, intent: &Intent, attach: bool) -> Result<Proposal, Vec<String>> {
     let Intent::CreatePage {
         path,
         name,
         route,
         root,
     } = intent;
-    create(files, path, name, route, root).map_err(|e| vec![e])
+    create(files, path, name, route, root, attach).map_err(|e| vec![e])
 }
 
 fn module(path: &str) -> Result<&str, String> {
@@ -102,10 +111,21 @@ fn create(
     name: &str,
     route: &str,
     root: &Component,
+    attach: bool,
 ) -> Result<Proposal, String> {
     let entry = module(path)?;
+    let current = if attach {
+        Some(
+            files
+                .get(path)
+                .ok_or("Choose an existing application module.")?,
+        )
+    } else {
+        None
+    };
     if files.keys().any(|k| {
-        k.eq_ignore_ascii_case(path) || k.eq_ignore_ascii_case(&format!("{entry}/__init__.py"))
+        ((!attach || k != path) && k.eq_ignore_ascii_case(path))
+            || k.eq_ignore_ascii_case(&format!("{entry}/__init__.py"))
     }) {
         return Err("Choose a new module. The destination already exists.".into());
     }
@@ -119,7 +139,11 @@ fn create(
     if !identifier(name) || name == "hug" {
         return Err("Give the page a distinct public Python name.".into());
     }
-    routes::validate_path(route)?;
+    let claims = match current {
+        Some(source) => routes::inspect(path, source)?,
+        None => vec![],
+    };
+    routes::check_page(route, &claims)?;
     let mut draft = Draft {
         files,
         symbols: BTreeMap::new(),
@@ -130,7 +154,7 @@ fn create(
         budget: 512,
         source_budget: 16 * 1024 * 1024,
         review: vec![
-            format!("New entry point {path} registers {name} for GET and POST {route}."),
+            format!("Entry point {path} registers {name} for GET and POST {route}."),
             "No access provider is attached. Anyone reaching this page can use its controls. Review permissions before running.".into(),
             "Running imports Python modules. Review initialization, effects and private dependencies. Existing route permissions do not transfer.".into(),
         ],
@@ -141,29 +165,40 @@ fn create(
             return Err(format!("Select a form on this page for {event}.success."));
         }
     }
-    let mut text = String::from("import hug\n");
-    for (module, names) in draft.imports {
-        text.push_str(&format!(
-            "from {module} import {}\n",
-            names.into_iter().collect::<Vec<_>>().join(", ")
-        ));
-    }
-    text.push_str(&format!(
-        "\n\n@hug.page({})\ndef {name}():\n",
-        quoted(route)
-    ));
+    draft.imports.remove(entry);
+    let mut text = entry::prepare(
+        current.map_or("import hug\n", String::as_str),
+        name,
+        draft.imports,
+    )?;
+    let mut page = format!("\n\n@hug.page({})\ndef {name}():\n", quoted(route));
     for (binding, call) in draft.bindings {
-        text.push_str(&format!("    {binding} = {call}\n"));
+        page.push_str(&format!("    {binding} = {call}\n"));
     }
-    text.push_str(&format!("    return {body}\n"));
+    page.push_str(&format!("    return {body}\n"));
+    if text.contains("\r\n") {
+        page = page.replace('\n', "\r\n");
+    }
+    text.push_str(&page);
+    let mut updated = routes::inspect(path, &text)?;
+    let added = updated.pop().ok_or("Missing new registration.")?;
+    if added.name != name
+        || added.path != route
+        || updated.len() != claims.len()
+        || updated.into_iter().zip(claims).any(|(mut after, before)| {
+            after.line = before.line;
+            after != before
+        })
+    {
+        return Err("The proposed page would change existing registrations.".into());
+    }
     let pages = hug_source::pages_in_workspace(Path::new(path), &text, files)?;
     fn known(node: &LayoutNode) -> bool {
         node.kind != "opaque" && node.children.iter().all(known)
     }
-    if pages.len() != 1
-        || pages[0].name != name
-        || pages[0].route.as_deref() != Some(route)
-        || !known(&pages[0].root)
+    if !pages
+        .iter()
+        .any(|p| p.name == name && p.route.as_deref() == Some(route) && known(&p.root))
     {
         return Err("Cannot verify the new layout against its sources. Review public targets, field names and bindings.".into());
     }

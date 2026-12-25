@@ -51,3 +51,22 @@ and [review route moves](route-changes.md). Recheck source and destination
 revisions before saving. Treat an existing destination as a conflict.
 Running a project executes module-level Python code. Require an explicit
 trusted run. A local run never authorizes deployment.
+
+## Add a page to an existing entry point
+
+Use `hug_author::attach_page(&files, &intent)` with an existing file and
+the same `Intent::CreatePage` structure. Creation and attachment are
+separate choices. The planner refuses an occupied route, including
+GET or POST claims from other registration types, and rejects names
+that could hide existing references.
+
+The entry needs a direct `import hug` in its opening import block.
+Choose functions from the entry itself or sibling modules beside it.
+The planner reuses existing imports, inserts missing ones after the
+import block and appends the new page. Existing definitions and comments
+stay intact. Check the proposed diff and review access for the new page
+independently. An access guard on a neighboring page cannot protect it.
+
+Reopen the exact saved sources to [change a success connection](connections.md).
+Run `cargo test -p hug-author --test page` to check attachment, stale
+inputs, shadowed imports, route conflicts and preservation of CRLF text.

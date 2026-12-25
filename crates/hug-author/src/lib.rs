@@ -53,8 +53,15 @@ fn quoted(value: &str) -> String {
     serde_json::to_string(value).expect("strings serialize to quoted literals")
 }
 
+mod entry;
 mod page;
-pub use page::{plan, Component, Intent, Proposal, Target, Workspace};
+pub use page::{attach_page, plan, Component, Intent, Proposal, Target, Workspace};
 mod change_route;
 mod target;
 pub use change_route::change_route;
+
+mod connect;
+pub use connect::connect;
+
+mod manage;
+pub use manage::{duplicate_page, remove_page};

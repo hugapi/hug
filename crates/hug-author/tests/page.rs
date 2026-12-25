@@ -70,3 +70,58 @@ fn refuse_unknown_authority_paths_and_invalid_edges() {
     unknown["root"]["children"][1]["provide"] = json!({"actor":"guess"});
     assert!(serde_json::from_value::<Intent>(unknown).is_err());
 }
+
+#[test]
+fn attachment_is_explicit_and_reuses_imports_without_moving_user_code() {
+    let (mut files, value) = board();
+    let intent: Intent = serde_json::from_value(value).unwrap();
+    assert!(hug_author::attach_page(&files, &intent).is_err());
+    let old="import hug  # 🏠\r\nfrom board import create_post  # keep me\r\n\r\n@hug.page('/admin', provide={'_actor': identify})\r\ndef admin(*, _actor): return restricted(_actor)  # keep guard\r\n";
+    files.insert("app.py".into(), old.into());
+    assert!(plan(&files, &intent).is_err());
+    let draft = hug_author::attach_page(&files, &intent).unwrap();
+    let result = &draft.files["app.py"];
+    assert!(result.starts_with(&old.replacen(
+        "# keep me\r\n",
+        "# keep me\r\nfrom board import recent_posts\r\n",
+        1
+    )));
+    assert!(!result.replace("\r\n", "").contains('\n'));
+    assert_eq!(draft.pages.len(), 2);
+    files.extend(draft.files);
+    assert!(hug_author::attach_page(&files, &intent).is_err());
+}
+
+#[test]
+fn no_shadowing_or_replacing_existing_routes() {
+    let (mut files, value) = board();
+    let intent: Intent = serde_json::from_value(value).unwrap();
+    for declaration in [
+        "@hug.get('/')\ndef root(): pass",
+        "home = other",
+        "from other import recent_posts",
+        "from board import recent_posts\ndef recent_posts(): return []",
+        "from board import create_post\ndef create_post(email: str, text: str): pass",
+        "def other(): return create_post()",
+        "@hug.page(prefix)\ndef unknown(): pass",
+        "from other import *",
+    ] {
+        files.insert("app.py".into(), format!("import hug\n{declaration}\n"));
+        assert!(
+            hug_author::attach_page(&files, &intent).is_err(),
+            "{declaration}"
+        );
+    }
+}
+
+#[test]
+fn local_functions_do_not_import_their_own_module() {
+    let (mut files, mut value) = board();
+    value["path"] = "board.py".into();
+    value["name"] = "other".into();
+    value["route"] = "/other".into();
+    let intent = serde_json::from_value(value).unwrap();
+    let proposal = hug_author::attach_page(&files, &intent).unwrap();
+    assert!(proposal.files["board.py"].starts_with(&files.remove("board.py").unwrap()));
+    assert!(!proposal.files["board.py"].contains("from board"));
+}

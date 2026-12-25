@@ -13,8 +13,20 @@ pub fn change_route(
     propose(files, path, page, new_route).map_err(|reason| vec![reason])
 }
 
-fn propose(files: &Workspace, path: &str, page: &str, new_route: &str) -> Result<Proposal, String> {
-    routes::validate_path(new_route)?;
+pub(super) struct Selected<'a> {
+    pub source: &'a str,
+    pub route: routes::Route,
+    pub index: usize,
+    pub span: hug_source::ByteSpan,
+    pub others: Vec<routes::Route>,
+    pub root: hug_source::LayoutNode,
+}
+
+pub(super) fn select<'a>(
+    files: &'a Workspace,
+    path: &str,
+    page: &str,
+) -> Result<Selected<'a>, String> {
     if !path
         .strip_suffix(".py")
         .is_some_and(|m| identifier(m) && m != "hug")
@@ -37,15 +49,12 @@ fn propose(files: &Workspace, path: &str, page: &str, new_route: &str) -> Result
     let mut claims = routes::inspect(path, source)?;
     let layouts = pages_in_workspace(Path::new(path), source, files)?;
     let selected = layouts
-        .iter()
+        .into_iter()
         .find(|p| p.name == page)
         .ok_or("Choose a public function with a direct @hug.page decorator.")?;
     let (Some(old), Some(span)) = (&selected.route, selected.route_span) else {
         return Err("Choose one unambiguous @hug.page with a literal path.".into());
     };
-    if old == new_route {
-        return Err("Choose a different route.".into());
-    }
     let literal = &source[span.start..span.end];
     if !literal.starts_with(['\'', '"']) || literal.get(1..literal.len() - 1) != Some(old) {
         return Err("Use a simple quoted path without escapes or prefixes.".into());
@@ -57,8 +66,32 @@ fn propose(files: &Workspace, path: &str, page: &str, new_route: &str) -> Result
         .ok_or("Cannot identify the original page registration.")?;
     let original = claims.remove(index);
     routes::check_page(old, &claims)?;
+    Ok(Selected {
+        source,
+        route: original,
+        index,
+        span,
+        others: claims,
+        root: selected.root,
+    })
+}
+
+fn propose(files: &Workspace, path: &str, page: &str, new_route: &str) -> Result<Proposal, String> {
+    routes::validate_path(new_route)?;
+    let Selected {
+        source,
+        route: original,
+        index,
+        span,
+        others: mut claims,
+        ..
+    } = select(files, path, page)?;
+    let old = original.path.clone();
+    if old == new_route {
+        return Err("Choose a different route.".into());
+    }
     routes::check_page(new_route, &claims)?;
-    let mut updated = source.clone();
+    let mut updated = source.to_owned();
     updated.replace_range(span.start + 1..span.end - 1, new_route);
     claims.insert(
         index,
@@ -83,9 +116,9 @@ fn propose(files: &Workspace, path: &str, page: &str, new_route: &str) -> Result
         "Check links, forms, tests and external clients. Text matches can miss computed addresses.".into(),
     ];
     // Omit the selected literal from the search without hiding same-line comments.
-    let mut masked = source.clone();
+    let mut masked = source.to_owned();
     masked.replace_range(span.start..span.end, "");
-    references(files, path, &masked, old, &mut review);
+    references(files, path, &masked, &old, &mut review);
     Ok(Proposal {
         files: Workspace::from([(path.into(), updated)]),
         pages,
@@ -94,7 +127,13 @@ fn propose(files: &Workspace, path: &str, page: &str, new_route: &str) -> Result
 }
 
 // A text match is a review hint, never evidence that a link should be rewritten.
-fn references(files: &Workspace, path: &str, masked: &str, old: &str, review: &mut Vec<String>) {
+pub(super) fn references(
+    files: &Workspace,
+    path: &str,
+    masked: &str,
+    old: &str,
+    review: &mut Vec<String>,
+) {
     let mut remaining = 50;
     for (file, text) in files {
         let source = if file == path { masked } else { text };
