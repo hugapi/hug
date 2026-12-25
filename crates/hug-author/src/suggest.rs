@@ -85,7 +85,7 @@ fn paginated(symbol: &Symbol) -> bool {
 fn candidate(symbol: &Symbol) -> Candidate {
     let controls: Vec<_> = symbol.fields.iter().filter_map(control).collect();
     let mut unknowns = Vec::new();
-    if symbol.fields.iter().any(|field| field.file.is_some()) {
+    if symbol.fields.iter().any(|field| field.has_file_hint()) {
         unknowns.push("Use a standalone UI for file inputs.");
     } else if controls.len() != symbol.fields.len() {
         unknowns.push("Some inputs need manual review. Do not omit them from a generated form.");

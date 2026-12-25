@@ -143,3 +143,18 @@ fn file_choosers_stay_out_of_page_proposals_and_suggestions() {
         .join(" ")
         .contains("standalone UI"));
 }
+
+#[test]
+fn unresolved_file_options_never_become_a_reader_with_defaults() {
+    let (mut files, mut value) = board();
+    let source = "import hug\nfrom typing import Annotated\ndef recent_posts(data: Annotated[bytes, hug.File(max_bytes=policy())] = b''): return []";
+    files.insert("board.py".into(), source.into());
+    value["root"] = json!({"kind":"table","target":{"path":"board.py","name":"recent_posts"},"columns":["title"],"page_size":1});
+    let intent = serde_json::from_value(value).unwrap();
+    let errors = plan(&files, &intent).unwrap_err();
+    assert!(errors.join(" ").contains("standalone UI"), "{errors:?}");
+    let symbols = hug_source::symbols_from_text(std::path::Path::new("board.py"), source).unwrap();
+    assert!(hug_author::suggest::suggest(&symbols).candidates[0]
+        .layout
+        .is_none());
+}
