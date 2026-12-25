@@ -4,13 +4,18 @@ use ruff_python_ast::{
     visitor::{self, Visitor},
     Expr, ExprCall, Number, Stmt, UnaryOp,
 };
-use ruff_text_size::Ranged;
+use ruff_text_size::{Ranged, TextSize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn check<'a>(checks: &mut Checks<'a>, body: &'a [Stmt]) {
+pub(super) fn check<'a>(
+    checks: &mut Checks<'a>,
+    body: &'a [Stmt],
+    assigned_events: BTreeSet<TextSize>,
+) {
     Tables {
         checks,
         forms: BTreeSet::new(),
+        assigned_events,
         layout: None,
     }
     .visit_body(body);
@@ -19,6 +24,7 @@ pub(super) fn check<'a>(checks: &mut Checks<'a>, body: &'a [Stmt]) {
 struct Tables<'c, 'a> {
     checks: &'c mut Checks<'a>,
     forms: BTreeSet<&'a str>,
+    assigned_events: BTreeSet<TextSize>,
     layout: Option<Layout<'a>>,
 }
 
@@ -27,7 +33,7 @@ struct Tables<'c, 'a> {
 #[derive(Default)]
 struct Layout<'a> {
     names: BTreeMap<&'a str, usize>,
-    tables: BTreeSet<ruff_text_size::TextSize>,
+    tables: BTreeSet<TextSize>,
 }
 
 impl<'a> Layout<'a> {
@@ -110,6 +116,16 @@ pub(super) fn literal(value: &Expr) -> bool {
         )
 }
 
+pub(super) fn event_name(value: &Expr) -> Option<&str> {
+    let Expr::Attribute(attr) = value else {
+        return None;
+    };
+    let Expr::Name(name) = attr.value.as_ref() else {
+        return None;
+    };
+    (attr.attr.as_str() == "success").then_some(name.id.as_str())
+}
+
 impl Tables<'_, '_> {
     fn unresolved(&mut self, value: &Expr, option: &str, correction: &str) {
         self.checks.report(
@@ -172,19 +188,15 @@ impl Tables<'_, '_> {
     }
 
     fn form_event(&self, table: &ExprCall, value: &Expr) -> bool {
-        let Expr::Attribute(attr) = value else {
+        if self.assigned_events.contains(&value.start()) {
+            return true;
+        }
+        let (Some(layout), Some(name)) = (&self.layout, event_name(value)) else {
             return false;
         };
-        let Expr::Name(name) = &*attr.value else {
-            return false;
-        };
-        let Some(layout) = &self.layout else {
-            return false;
-        };
-        attr.attr.as_str() == "success"
-            && self.forms.contains(name.id.as_str())
+        self.forms.contains(name)
             && layout.tables.contains(&table.start())
-            && layout.names.get(name.id.as_str()) == Some(&1)
+            && layout.names.get(name) == Some(&1)
     }
 
     fn columns(&mut self, value: &Expr) {

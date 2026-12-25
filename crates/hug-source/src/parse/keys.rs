@@ -2,10 +2,11 @@
 use super::{member, Checks};
 use crate::parse::bindings::Names;
 use ruff_python_ast::{helpers::any_over_expr, Expr, ExprCall, Stmt};
-use ruff_text_size::{Ranged, TextRange};
-use std::collections::BTreeMap;
+use ruff_text_size::{Ranged, TextRange, TextSize};
+use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn check<'a>(checks: &mut Checks<'a>, body: &'a [Stmt]) {
+pub(super) fn check<'a>(checks: &mut Checks<'a>, body: &'a [Stmt]) -> BTreeSet<TextSize> {
+    let mut events = BTreeSet::new();
     let mut names = None;
     for stmt in body {
         let Stmt::FunctionDef(page) = stmt else {
@@ -31,7 +32,7 @@ pub(super) fn check<'a>(checks: &mut Checks<'a>, body: &'a [Stmt]) {
             checks,
             names: names.get_or_insert_with(|| Names::collect(body)),
             locals: BTreeMap::new(),
-            placed_forms: BTreeMap::new(),
+            placed: BTreeMap::new(),
         };
         // Unconditional named controls, as used by generated pages. Do not
         // expand aliases, loops or expressions that may choose another tree.
@@ -43,7 +44,9 @@ pub(super) fn check<'a>(checks: &mut Checks<'a>, body: &'a [Stmt]) {
             }
         }
         layout.place(root, &mut Scope::default());
+        layout.assigned_events(&mut events);
     }
+    events
 }
 
 fn local(stmt: &Stmt) -> Option<(&str, &ExprCall)> {
@@ -60,7 +63,7 @@ struct Layout<'c, 'a> {
     checks: &'c mut Checks<'a>,
     names: &'c Names<'a>,
     locals: BTreeMap<&'a str, &'a ExprCall>,
-    placed_forms: BTreeMap<&'a str, TextRange>,
+    placed: BTreeMap<&'a str, (&'a ExprCall, TextRange)>,
 }
 
 // Unkeyed groups are transparent. An explicit group key claims its own
@@ -72,13 +75,40 @@ struct Scope<'a> {
 }
 
 impl<'a> Layout<'_, 'a> {
+    // Resolve an assignment only after walking the return tree. The form
+    // placed there must be the same instance that preceded the table.
+    fn assigned_events(&self, events: &mut BTreeSet<TextSize>) {
+        for (table, _) in self.placed.values() {
+            if member(table) != Some("table") {
+                continue;
+            }
+            for option in ["refresh_on", "invalidate_on"] {
+                let Some(event) = table.arguments.find_keyword(option) else {
+                    continue;
+                };
+                let Some(owner) = super::tables::event_name(&event.value) else {
+                    continue;
+                };
+                if self
+                    .placed
+                    .get(owner)
+                    .is_some_and(|(c, _)| member(c) == Some("form") && c.start() < table.start())
+                {
+                    events.insert(event.value.start());
+                }
+            }
+        }
+    }
+
     fn resolve(&mut self, node: &'a Expr) -> Option<&'a ExprCall> {
         match node {
             Expr::Call(c) => Some(c),
             Expr::Name(n) => {
                 let &c = self.locals.get(n.id.as_str())?;
-                if member(c) == Some("form") {
-                    if let Some(first) = self.placed_forms.insert(n.id.as_str(), node.range()) {
+                if let Some((_, first)) = self.placed.insert(n.id.as_str(), (c, node.range())) {
+                    if member(c) == Some("form") {
+                        self.locals.remove(n.id.as_str());
+                        self.placed.remove(n.id.as_str());
                         self.checks.report(
                             "HUG-KEY-003",
                             "error",

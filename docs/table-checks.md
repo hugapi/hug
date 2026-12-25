@@ -39,9 +39,23 @@ The first four codes report errors. An unresolved finding also fails
 `--strict`. Computed arguments, unpacked keywords and indirect event
 references may be valid at runtime. For direct event checks, assign
 `hug.form(...)` to a local name and place it once in the same layout
-as the table. They can occupy separate columns in a `hug.row`. The
-checker follows literal `hug.column` and `hug.row` children and stops at aliases,
-branches or bindings in other functions.
+as the table. They can occupy separate columns in a `hug.row`. In a
+composed `@hug.page`, you can also give each table a local name.
+
+```python
+@hug.page("/")
+def home():
+    composer = hug.form(create_post)
+    summary = hug.table(recent_posts, key="short", page_size=3, refresh_on=composer.success)
+    history = hug.table(recent_posts, key="full", invalidate_on=composer.success)
+    return hug.row(hug.column(composer, summary), history)
+```
+
+Keep the assignments together and place the original controls directly
+in the returned layout. The checker follows literal `hug.column` and
+`hug.row` children. If the form is reassigned after creating the table,
+the table still refers to the earlier form. An alias, a branch or a
+binding in another function can leave that relationship unresolved.
 
 A clean source check cannot verify which fields a reader actually
 returns, or who can access them. Test [the page](2.-message-board.md)

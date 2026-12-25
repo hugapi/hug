@@ -223,3 +223,38 @@ def home():
         self.assertEqual(issue["code"], "HUG-KEY-004")
         self.assertEqual(issue["severity"], "unresolved")
         self.assertEqual([issue], self.check(computed, 1))
+
+    def test_named_table_events_resolve_only_against_the_placed_form(self):
+        source = """import hug
+@hug.page("/")
+def home():
+    writer = hug.form(save)
+    active = hug.table(rows, key="open", refresh_on=writer.success)
+    history = hug.table(rows, key="past", invalidate_on=writer.success)
+    return hug.row(hug.column(active), hug.column(writer, history))
+"""
+        self.assertEqual(self.check(source), [])
+        dynamic = source.replace('key="open"', "key=selected_key()")
+        (issue,) = self.check(dynamic, strict=False)
+        self.assertEqual(issue["code"], "HUG-KEY-004")
+        conflict = source.replace(
+            "refresh_on=writer.success",
+            "refresh_on=writer.success, invalidate_on=writer.success",
+        )
+        (issue,) = self.check(conflict, 1)
+        self.assertEqual(issue["code"], "HUG-TABLE-004")
+        for edit in (
+            "writer = hug.form(other)",
+            "writer = other",
+            "if enabled: writer = hug.form(other)",
+            "update(writer)",
+        ):
+            with self.subTest(edit=edit):
+                changed = source.replace("    return", f"    {edit}\n    return")
+                findings = self.check(changed, strict=False)
+                self.assertEqual([d["code"] for d in findings], ["HUG-TABLE-005"] * 2)
+        for value in ("alias", "wrap(active)", "active if enabled else other"):
+            with self.subTest(value=value):
+                changed = source.replace("column(active)", f"column({value})")
+                (issue,) = self.check(changed, 1)
+                self.assertEqual((issue["code"], issue["line"]), ("HUG-TABLE-005", 5))

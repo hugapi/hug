@@ -582,8 +582,8 @@ fn analyze(
     for stmt in body {
         checks.visit_stmt(stmt);
     }
-    tables::check(&mut checks, body);
-    keys::check(&mut checks, body);
+    let assigned_events = keys::check(&mut checks, body);
+    tables::check(&mut checks, body, assigned_events);
     if let (Some(output), Some(index)) = (editor, checks.editor) {
         *output = index;
     }
