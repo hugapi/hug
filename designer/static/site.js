@@ -136,13 +136,24 @@ export function appearance({
   const accent = el("input");
   accent.autocomplete = "off";
   accent.placeholder = "Default blue";
-  accent.maxLength = 7;
+  const picker = el("input");
+  picker.type = "color";
+  picker.setAttribute("aria-label", "Pick a color");
+  picker.oninput = () => {
+    accent.value = picker.value;
+    accent.oninput();
+  };
   accent.spellcheck = false;
   accent.oninput = () => {
     draft.accent = accent.value.trim() || null;
+    if (/^#[0-9a-f]{6}$/i.test(draft.accent)) picker.value = draft.accent;
+    else if (!draft.accent) picker.value = "#225e98";
     update();
   };
   field("Accent color (#RRGGBB)", accent, "accent");
+  const colors = el("div", "site-color");
+  colors.append(picker, accent);
+  panel.append(colors);
   const font = choice("Typography", "font", fonts);
   const spacing = choice("Spacing", "spacing", rhythm);
   function style(a, f, s) {
@@ -150,6 +161,7 @@ export function appearance({
     draft.font = f;
     draft.spacing = s;
     accent.value = a || "";
+    picker.value = a || "#225e98";
     font.value = f || "";
     spacing.value = s || "";
     update();

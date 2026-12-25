@@ -102,6 +102,23 @@ callers, links and access before saving. See the
 [optional creation history](docs/history.md) and [trusted local run](docs/run.md).
 Use **Run locally** only after reviewing the application and its environment.
 
+## Style an application
+
+Open a composed page with **Manage page** → **Site appearance**.
+Choose **Classic blue** for serif headings and a deep blue accent, or
+set the accent, typography and spacing independently. Each option applies
+to the composed pages in this module. The default app starts with your
+content. GuiBuilder branding stays in the editor.
+
+Add links in the order readers should see them. Anyone who can see the
+menu can learn the labels and paths, including links to guarded pages.
+Keep the list empty for a theme with no navigation. Preview and review
+the resulting `hug.site` declaration before saving.
+
+For existing controls see [insertion](docs/insert.md),
+[removal](docs/remove.md), [guarded captions](docs/guarded-display.md)
+and [renamed fields](docs/page-repair.md).
+
 ## Further reading
 
 - [Design principles](VISION.md), [roadmap](ROADMAP.md) and [research](RESEARCH.md)

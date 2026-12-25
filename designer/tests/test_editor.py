@@ -215,7 +215,7 @@ class Editor(Project):
         expect(p.locator("#run")).to_have_text("Run locally")
         expect(p.locator("#status")).to_have_text("Stopped")
 
-    def test_draft_clipboard_remaps_internal_events_and_moves_between_groups(self):
+    def copy_board_row(self):
         actions = BOARD.split(b"@hug.page")[0]
         self.source.write_bytes(actions)
         self.start(".")
@@ -233,9 +233,35 @@ class Editor(Project):
         def layer(key):
             return p.locator(f'#tree [data-key="{key}"]')
 
+        layer("0.1").press("Control+c")
+        return layer, actions
+
+    def test_two_copied_rows_retain_independent_refreshes_after_reopen(self):
+        layer, _ = self.copy_board_row()
+        p = self.page
+        layer("0").press("Control+v")
+        expect(layer("0.2.1")).to_be_visible()
+        for index, binding in [(1, "create_post_form"), (2, "create_post_form_2")]:
+            layer(f"0.{index}.1").press("Enter")
+            expect(p.locator("#prop-refresh_on")).to_have_value(binding)
+        self.review()
+        code = p.get_by_role("dialog").locator("pre")
+        for key in ("recent_posts_1", "recent_posts_2"):
+            expect(code).to_contain_text(f'key="{key}"')
+        p.get_by_role("checkbox", name="I reviewed").check()
+        self.save()
+        for index, binding in [(1, "create_post_form"), (2, "create_post_form_2")]:
+            layer(f"0.{index}.1").click()
+            expect(p.locator("#properties")).to_contain_text(f"recent_posts_{index}")
+            expect(p.locator("#properties")).to_contain_text(binding + ".success")
+        self.assertFalse((self.project / "board.sqlite3").exists())
+
+    def test_draft_clipboard_remaps_internal_events_and_moves_between_groups(self):
+        layer, actions = self.copy_board_row()
+        p = self.page
+        dialog = p.get_by_role("dialog")
         # Keep the original writer and replace its reader with the copied pair.
         # The copied table must now follow the new binding, even after undo.
-        layer("0.1").press("Control+c")
         layer("0.1.1").press("Delete")
         expect(layer("0.1.1")).to_have_count(0)
         layer("0").press("Control+v")
@@ -796,6 +822,55 @@ def home():
         self.assertIn(b'columns=["count"]', source)
         self.assertFalse((self.project / "read").exists())
         self.assertFalse((self.project / "imported").exists())
+
+    def test_review_moving_a_saved_writer_preserves_the_connection(self):
+        before = (
+            BOARD.replace(
+                b"        composer,\n",
+                b'        hug.row(composer, hug.text("Share an update")),\n',
+            )
+            .replace(
+                b"        hug.table(\n",
+                b'        hug.column(hug.heading("News", level=2), hug.table(\n',
+            )
+            .replace(
+                b"            refresh_every=30,\n        ),",
+                b"            refresh_every=30,\n        )),",
+            )
+        )
+        p = self.open_board(before)
+
+        def layer(key):
+            return p.locator(f'#tree [data-key="{key}"]')
+
+        layer("0.1.0").click()
+        p.get_by_role("button", name="Move component").press("Enter")
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_label("Destination").select_option("0.2")
+        dialog.get_by_label("Position").select_option("2")
+        dialog.get_by_role("button", name="Review move").click()
+        expect(dialog.locator("pre")).to_contain_text("composer")
+        self.assertEqual(self.source.read_bytes(), before)
+        self.approve()
+        expect(layer("0.2.2")).to_be_visible()
+        moved = self.source.read_bytes()
+        self.assertIn(b"refresh_on=composer.success", moved)
+        self.assertEqual(
+            moved.split(b"return hug.column")[0], before.split(b"return hug.column")[0]
+        )
+        layer("0.2.2").drag_to(layer("0.1"))
+        expect(dialog.locator("pre")).to_contain_text("composer")
+        p.keyboard.press("Escape")
+        self.assertEqual(self.source.read_bytes(), moved)
+        layer("0.2.2").press("Alt+ArrowUp")
+        expect(dialog.locator("pre")).to_contain_text("composer")
+        self.approve()
+        layer("0.2.2").click()
+        expect(p.locator("#properties")).to_contain_text("composer.success")
+        p.locator("#reverse").click()
+        self.approve("Undo page change")
+        self.assertEqual(self.source.read_bytes(), moved)
+        self.assertFalse((self.project / "board.sqlite3").exists())
 
     def test_guarded_captions_and_detached_removal(self):
         from test_actor_runtime import AUTH, IMPORTS, PAGE, TASKS

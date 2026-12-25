@@ -15,6 +15,79 @@ function field(panel, label, options, value = "") {
   return control;
 }
 
+// Positions use gaps in the original layout, even for a later sibling.
+export function moveComponent({
+  model,
+  tree,
+  selection,
+  dialog,
+  buttons,
+  close,
+  reviewOperation,
+}) {
+  const item = tree.get(selection);
+  const targets = [...tree.values()].filter(
+    ({ key, node }) =>
+      node.children.length &&
+      key !== selection &&
+      !key.startsWith(selection + "."),
+  );
+  const panel = el("div", "insert-location");
+  const parent = field(
+    panel,
+    "Destination",
+    targets.map((t) => [t.key, t.key + " · " + t.title]),
+    item.parent,
+  );
+  const gap = field(panel, "Position", []);
+  const note = el(
+    "p",
+    "note",
+    "Review keyboard order, headings and when readers run. Form bindings and event connections will stay in place.",
+  );
+  const review = button(
+    "Review move",
+    () =>
+      reviewOperation({
+        kind: "move_component",
+        path: item.path,
+        parent: tree.get(parent.value).path,
+        index: Number(gap.value),
+      }),
+    "primary",
+    "diff",
+  );
+  function positions() {
+    const group = tree.get(parent.value);
+    gap.replaceChildren();
+    const total = group.node.children.length;
+    for (let i = 0; i <= total; i++) {
+      if (
+        parent.value === item.parent &&
+        (i === item.index || i === item.index + 1)
+      )
+        continue;
+      const title =
+        i === 0
+          ? "First"
+          : "After " + tree.get(group.key + "." + (i - 1)).title + " · " + i;
+      gap.add(new Option(title, i));
+    }
+    review.disabled = !gap.options.length;
+  }
+  parent.onchange = positions;
+  positions();
+  dialog(
+    "Move component",
+    row("Moving", item.title),
+    row("Page", model.name),
+    panel,
+    note,
+  );
+  buttons.append(button("Cancel", close, "secondary"), review);
+  parent.focus();
+}
+
 export function insertComponent({
   model,
   catalog,

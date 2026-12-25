@@ -47,6 +47,7 @@ export function inspectPage({
   selection,
   editing,
   insert,
+  relocate,
   reviewOperation,
   enable,
   block,
@@ -126,13 +127,14 @@ export function inspectPage({
   }
   if (!editing && (!model.readonly || model.actor))
     info.append(button("Insert component", insert, "secondary", "plus"));
-  if (
+  const canMove =
     !editing &&
     (!model.readonly || model.actor) &&
     parent &&
-    tree.get(parent).node.children.length > 1 &&
-    (kind === "form" || kind === "table" || movable(node))
-  ) {
+    tree.get(parent).node.children.length > 1;
+  if (canMove)
+    info.append(button("Move component", relocate, "secondary", "right"));
+  if (canMove && (kind === "form" || kind === "table" || movable(node))) {
     const linked =
       kind === "form" &&
       node.binding &&

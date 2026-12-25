@@ -1245,6 +1245,17 @@ fieldset input[type="checkbox"],
   align-content: start;
   gap: 8px;
 }
+.site-color {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 9px;
+}
+.site-color input[type="color"] {
+  padding: 4px;
+  height: 100%;
+  cursor: pointer;
+  min-height: 40px;
+}
 .site-controls .prop-heading {
   margin-bottom: 0;
 }

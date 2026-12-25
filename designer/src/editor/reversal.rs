@@ -957,4 +957,100 @@ def home():
         let reopened = request(json!({"op":"open","target":0}));
         assert_eq!(reopened["field_repairs"][0]["baseline"], saved["revision"]);
     }
+
+    fn movement(path: &[usize], parent: &[usize], index: usize) -> Value {
+        json!({"kind":"move_component","path":path,"parent":parent,"index":index})
+    }
+
+    #[test]
+    fn movement_uses_original_group_paths_and_gaps_and_preserves_site_on_undo() {
+        let (_dir, file) = fixture();
+        let source = PAGES
+            .replace("import hug", "import hug\nhug.site(font='mono')")
+            .replace(
+                r#"hug.heading("Home")"#,
+                "hug.column(hug.text('A'), hug.row(hug.text('B'), hug.text('C')))",
+            );
+        fs::write(&file, &source).unwrap();
+        let project = Project::one(&file, "home").unwrap();
+        let op = movement(&[0], &[1], 1);
+        let proposed = review(&project, 0, op.clone()).unwrap();
+        assert_eq!(proposed["site"]["font"], "mono");
+        let saved = change(&project, 0, op);
+        let expected = source.replace(
+            "hug.text('A'), hug.row(hug.text('B'), ",
+            "hug.row(hug.text('B'), hug.text('A'), ",
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), expected);
+        let undone = reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        reverse(&project, &undone);
+        assert_eq!(fs::read_to_string(&file).unwrap(), expected);
+    }
+
+    #[test]
+    fn guarded_move_retains_the_linked_writer_and_checks_external_provider_edits() {
+        let (_dir, file) = fixture();
+        let auth = file.with_file_name("policy.py");
+        let source=BOARD.replace(
+            "return hug.column(composer, hug.table(rows))",
+            "feed = hug.table(rows, refresh_on=composer.success)\n    return hug.column(hug.row(composer, hug.text('A')), hug.row(hug.text('B'), feed))"
+        ).replace('\n',"\r\n");
+        fs::write(&file, &source).unwrap();
+        let project = Project::one(&file, "home").unwrap();
+        let op = movement(&[0, 0], &[1], 1);
+        assert!(review(&project, 0, op.clone()).is_err());
+        fs::write(&auth, AUTH).unwrap();
+        let proposed = review(&project, 0, op.clone()).unwrap();
+        assert_eq!(proposed["actor"]["name"], "member");
+        let group = &proposed["page"]["root"]["children"][1]["children"];
+        assert_eq!(group[1]["binding"], "composer");
+        assert_eq!(
+            group[2]["properties"]["refresh_on"]["value"],
+            "composer.success"
+        );
+        assert!(!proposed.to_string().contains("private-canary"));
+        fs::write(&auth, format!("{AUTH}# changed\n")).unwrap();
+        assert!(project
+            .manage(
+                0,
+                &revision(&project, 0),
+                serde_json::from_value(op.clone()).unwrap(),
+                Mode::Save,
+                Some(proposed["digest"].as_str().unwrap().into()),
+                true
+            )
+            .is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        let saved = change(&project, 0, op);
+        let expected = source
+            .replace("row(composer, ", "row(")
+            .replace(", feed)", ", composer, feed)");
+        assert_eq!(fs::read_to_string(&file).unwrap(), expected);
+        reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+    }
+
+    #[test]
+    fn refuse_movement_across_keyed_groups_or_to_invalid_and_unchanged_gaps() {
+        let (_dir, file) = fixture();
+        let source = PAGES.replace(
+            r#"hug.heading("Home")"#,
+            "hug.column(hug.row(hug.form(quote), hug.text('B'), key='left'), hug.text('C'))",
+        );
+        fs::write(&file, &source).unwrap();
+        let project = Project::one(&file, "home").unwrap();
+        for op in [
+            movement(&[0, 0], &[], 1),
+            movement(&[0], &[0], 1),
+            movement(&[], &[], 0),
+            movement(&[0, 0], &[0], 0),
+            movement(&[0, 0], &[0], 1),
+            movement(&[5], &[], 1),
+            movement(&[1], &[], 7),
+        ] {
+            assert!(review(&project, 0, op.clone()).is_err(), "{op}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        }
+    }
 }

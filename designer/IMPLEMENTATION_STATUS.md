@@ -11,8 +11,8 @@ automation run is evidence for its specific inputs and environment.
 | M1 · HOPE 313 | [form projection](src/editor.rs), [inspector](static/editor.js), [storage](src/storage.rs) | [Shipping](tests/test_runtime.py) checks companion, denial, CLI, Python, HTTP, deletion, reopen and live submission. [Browser](tests/test_editor.py) checks keyboard, conflicts, drag, narrow screens, sample inputs and branding. | Additional manual accessibility, usability, crash and compatibility checks |
 | M2 · HOPE 313 | [layout editing](src/layout.rs), [inspector](static/layout.js), [page protocol](src/pages.rs) | [Board](tests/test_layout_runtime.py) verifies exact Python bytes, guards, reopen, trusted behavior and conflict. Browser checks cover opt-in, selection, nesting, movement, undo, redo and review. | Reusable sections and cross-parent moves |
 | M3 · HOPE 313, 318 | [Board effects](docs/layout.md) shown from static metadata | Inspected success, clear and focus edges and verified the saved layout in a separate runtime. [Tool library](research/acceptance/README.md) exercises two desks, a stale slip and restart. | Verify more connections and complete the timed task |
-| M4–M5 | [Acceptance work](research/acceptance/), [page representation](research/page-representation.md) | Themes currently follow Hug defaults. Dynamic helpers remain opaque. | Site authoring, custom components, role-sensitive review, synchronized workflows |
-| M6 | [Benchmark protocols](BENCHMARKS.md), [trial kit](research/trials/README.md) | Preliminary installed timings, stress smoke checks and [scripted maintenance](research/layout-edits.md) | Independent human results, memory, long sessions, uncertainty and matched comparisons |
+| M4–M5 | [Acceptance work](research/acceptance/), [page representation](research/page-representation.md) | [Site appearance](static/site.js) and [page management](src/editor/management.rs) cover explicit navigation, shared styling, protected links and source review. Dynamic helpers remain opaque. | Reusable sections, custom components, role-sensitive review, synchronized workflows |
+| M6 | [Benchmark protocols](BENCHMARKS.md), [trial kit](research/trials/README.md) | [Browser and startup checks](BENCHMARKS.md), [one sustained session and memory samples](benchmarks/session.md) and [scripted maintenance](research/layout-edits.md) | Independent human results, multi-hour sessions, uncertainty and matched comparisons |
 | M7 | [Artifact checker](tools/check_install.py), [draft checks](../.github/workflows/guibuilder.yml) | Local packaging and failure exercises | Compatible candidate, full platform matrix, audit, real upgrades and release decision |
 
 ## Creating applications
@@ -20,7 +20,7 @@ automation run is evidence for its specific inputs and environment.
 | Scope | Implementation and evidence | Remaining work |
 | --- | --- | --- |
 | M2–M3 · HOPE 313, 325 | [Palette](static/compose.js), [new page](src/editor/creation.rs) and [tests](research/acceptance/test_creation.py) cover a board with a writer, public columns, refresh on success, polling, focus and clear. A saved module works independently. | Reusable definitions, more layout operations and human tasks |
-| M4 · HOPE 325 | [Management](src/editor/management.rs) and [runtime checks](tests/test_manage_runtime.py) exercise attachment, copying, removal, route changes and table connections. | Reference checks beyond sibling Python files, broader application editing and navigation |
+| M4 · HOPE 325 | [Management](src/editor/management.rs) and [runtime checks](tests/test_manage_runtime.py) exercise attachment, copying, removal, route changes and table connections. | Reference checks beyond sibling Python files, editing computed layouts and repairing broken navigation |
 | M5 · HOPE 313 | [Editor launch](tests/test_jump_runtime.py), [trusted run](tests/test_run_runtime.py), [reviewed undo](src/editor/reversal.rs) and [optional history](tests/test_history_runtime.py) | Real editor integrations, recovery across operation types, remote filesystems and multi-platform evidence |
 
 - [New function](docs/functions.md) uses the [typed generator](src/editor/signature.rs),
@@ -34,8 +34,7 @@ automation run is evidence for its specific inputs and environment.
 - [Protected pages](tests/test_actor_runtime.py) cover two accounts,
   access revocation, scoped readers, repeated placements, attachment,
   refresh changes and renaming. The inspector shows the provider's file
-  and line and which controls receive the account. General editing of
-  guarded source remains restricted.
+  and line and which controls receive the account. [Guarded captions](docs/guarded-display.md) use a provider-aware review. Access checks and dynamic code remain in Python.
 
 ## Reproduction log
 
@@ -100,3 +99,26 @@ not measure human understanding or certify deployment readiness.
 | --- | --- |
 | Hug | `7a4e32822d20081fec2ecdd7645c5cab2ad9f7bfc5a3104d1f06b94cc6d5ec02` |
 | GuiBuilder | `da189d615682353fb0c5d9e1338b7d189485a8e66991b57355278ce6c68546b6` |
+
+## Shared site appearance and author-owned apps
+
+At Hug `c4e77a8c`, 76 Rust tests and 119 installed tests passed on
+Linux x86-64 with CPython 3.12.16. Three focused browser checks ran in
+each of Chromium, Firefox and WebKit. These covered the site workflow,
+guarded edits and removal, and copying a group with its reader after
+removing the original reader. The original two-reader case exposed a
+Hug limitation, tracked separately for the next pair.
+
+The [site exercise](tests/test_editor.py) rejects a light accent,
+reviews and saves blue accents with serif headings, adds explicitly
+ordered local links, tests undo and redo, edits text on the styled page
+and follows the live navigation at 320 pixels. Separate screenshots
+checked a journal with and without navigation. The app begins with its
+own content. The editor's appearance dialog had no automated axe
+findings in the desktop Chromium exercise. Screen reader evaluation
+and independent human trials remain open.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| Hug | `e243e0674725cfec66252c96596ddb634bed11d994efbf17fa56c940c889c6d5` |
+| GuiBuilder | `8c1e876009b87441630cdb9afa37679110243079f670994366d172ea8d980efc` |

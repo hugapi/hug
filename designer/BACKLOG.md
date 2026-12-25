@@ -9,7 +9,7 @@ through the [Hug integration agreement](INTEGRATION.md).
 | Owner | Deliverable | Evidence to collect |
 | --- | --- | --- |
 | Hug authoring | Provider-aware editing, signature checks, reusable components and semantic styling | Denial on identity change, stale actions, unsupported bodies and component preservation |
-| Editor | Typed function creation, suggest layouts, expose relationship information and review authority | Empty directory, ordinary functions, no inferred registration or access |
+| Editor | Review repeated controls on saved pages, expand synthetic states and reusable sections | Verified keys, independent refreshes and focus, no handler activity or inferred access |
 | Storage | Extend verified inverses across multiple modules and source edits | Concurrent writers, changed source and companion, link substitution, interrupted install and recovery |
 | Workflow | Exercise editor jumps and live synchronization with more complex changes | Trusted editor setup, failed starts, stale signatures, multi-window reconciliation |
 | Acceptance | Build and maintain applications through the editor and compare with code | Traceable tasks, private fields, invalid data, onboarding, rollback and independent use |
@@ -20,17 +20,17 @@ through the [Hug integration agreement](INTEGRATION.md).
 - Identify authored interfaces for CLI-only and registered functions.
   Separate a synthetic temporary form from runtime eligibility. Show
   unresolved imports and missing data dependencies without guessing.
-- Extend sibling moves to safe reparenting. Add internal copy and paste,
-  responsive insertion targets, search, navigation, per-command shortcuts,
-  focus after edits and keyboard equivalents. Test long names and deep trees.
+- Verify cross-group moves on saved pages. Extend the draft clipboard to
+  reviewed saved layouts and improve insertion indicators. Test focus,
+  keyboard equivalents, long names and deep trees.
 - Handle renames, newly added and deleted functions, multiple editors,
   dropped sessions and reordered components. Compare draft, disk and base.
   Keep unsupported Python and comments intact. Evaluate local crash
   recovery without storing sample or secret data in a browser.
 - Add synthetic loading, long-content, empty, invalid, denied and failed
   states with explicit fixtures. Verify actual focus and recovery separately.
-- Build site navigation, shared sections, semantic typography, colors,
-  contrast, spacing and themes against shared Hug support. Keep apps free
+- Extend site navigation and theming to reusable sections, explicit
+  repair of stale links and role-specific designs. Keep apps free
   of framework branding. Demonstrate a realistic custom component through
   trusted metadata with no project imports during discovery.
 - Audit path, input size, ambiguous encoding, review disclosure, stale

@@ -14,7 +14,7 @@ pub(crate) use management::check_imports;
 mod reversal;
 mod signature;
 mod site;
-pub(crate) use site::inspect as existing_site;
+pub(crate) use hug_author::existing_site;
 pub(crate) use site::site_routes;
 mod stub_save;
 

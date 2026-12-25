@@ -86,6 +86,24 @@ Check the order in **Layers**. From top to bottom you should see the
 heading, the form and the table inside a column. Ctrl+Z undoes a draft
 edit. Ctrl+Shift+Z redoes it. Use Command on macOS.
 
+## Reuse a group in a draft
+
+Select the form in **Layers** and choose **Wrap in row**. Select the
+table, choose the new row under **Move into**, then **Move to end**.
+You can also drag a layer onto a different row or column. A group
+always keeps at least one child.
+
+Copy the row with Ctrl+C in **Layers**. Select the outer column and
+press Ctrl+V. You can also choose **Copy**, then choose a **Position**
+and **Paste row**. The copy stays inside this draft and never uses the
+system clipboard. Its forms have distinct bindings. A copied reader
+follows the copied form when both were inside the group. Check each
+**Refresh after** value before saving. Ctrl+D duplicates a layer and
+Delete removes it. Text inputs keep their normal clipboard shortcuts.
+
+For the single-board example, undo the paste, move and wrap before
+continuing.
+
 ## Review the Python
 
 Press Ctrl+S or choose **Review changes**. Compare the proposed

@@ -117,15 +117,6 @@ impl Project {
     }
 }
 
-pub(crate) fn inspect(files: &Workspace, path: &str) -> Result<Option<Site>, String> {
-    // Ordinary edits do not require the leading import needed to insert a
-    // new site declaration. Site authoring itself always takes the strict path.
-    if !files.get(path).ok_or(LINK)?.contains("site") {
-        return Ok(None);
-    }
-    hug_author::inspect_site(files, path).map_err(|errors| errors.join(" "))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,15 +152,16 @@ def custom(): return hug.column(hug.heading("X"), render())
 
     #[test]
     fn ordinary_app_without_a_site_declaration_can_move_after_setup() {
-        let source = r#"from pathlib import Path
-log = Path("report")
+        let source = r#"VERSION = 3
 import hug
 
 @hug.page("/")
 def home():
-    return hug.text("Hello")"#;
+    return hug.text("Our website")"#;
         let files = Workspace::from([("app.py".into(), source.into())]);
         let changed = hug_author::change_route(&files, "app.py", "home", "/info").unwrap();
-        assert!(inspect(&changed.files, "app.py").unwrap().is_none());
+        assert!(hug_author::existing_site(&changed.files, "app.py")
+            .unwrap()
+            .is_none());
     }
 }

@@ -235,8 +235,14 @@ fn include_site(
                 Err(reason) => result["site_error"] = json!(reason),
             }
         }
+        Err(_) if matches!(hug_author::existing_site(&files, name), Ok(None)) => {
+            // Registration may be valid even when the stricter insertion
+            // rules for a new site declaration do not apply to this file.
+            result["site_unavailable"] =
+                json!("To author a theme, use a standalone module with one leading import hug.");
+        }
         Err(_) => {
-            result["site_error"]=json!("Cannot verify site settings for this module. Review the Python source. The preview shows only the page layout.");
+            result["site_error"] = json!("Cannot verify site settings for this module. Review the Python source. The preview shows only the page layout.");
         }
     }
     Ok(())

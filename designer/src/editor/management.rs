@@ -1,6 +1,6 @@
 //! Explicit application operations have a separate review path. Their
 //! destinations and current text come only from a selected discovered page.
-use super::{site, Project, Target, STALE};
+use super::{Project, Target, STALE};
 use crate::{
     pages::{self, Mode},
     storage::Snapshot,
@@ -46,6 +46,11 @@ pub enum Operation {
         route: String,
     },
     Remove,
+    MoveComponent {
+        path: Vec<usize>,
+        parent: Vec<usize>,
+        index: usize,
+    },
     RemoveComponent {
         path: Vec<usize>,
     },
@@ -497,6 +502,10 @@ impl Project {
                 let actor=provider(&files,path,page)?;
                 hug_author::insert_component(&files,path,page,parent,*index,component,actor.as_ref())
             }
+            Operation::MoveComponent { path: indices, parent, index } => {
+                let actor = provider(&files, path, page)?;
+                hug_author::move_component(&files, path, page, indices, parent, *index, actor.as_ref())
+            }
             Operation::RemoveComponent { path: indices } => {
                 let actor = provider(&files, path, page)?;
                 hug_author::remove_component(&files, path, page, indices, actor.as_ref())
@@ -553,7 +562,7 @@ impl Project {
         // Check the proposed source, including when another operation removes
         // or moves a page that an existing navigation link still names.
         let before = files.insert(path.to_owned(), after.clone()).ok_or(CHECK)?;
-        let site = site::inspect(&files, path)?;
+        let site = super::existing_site(&files, path)?;
         let tx = Transaction::prepare(
             directory,
             vec![Change {

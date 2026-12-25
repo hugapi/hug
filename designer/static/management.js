@@ -127,6 +127,8 @@ export function managePage({
       );
     else if (model.site_error)
       body.append(el("p", "warning", model.site_error));
+    else if (model.site_unavailable)
+      body.append(el("p", "note", model.site_unavailable));
     body.append(route, rename, duplicate, add);
     const tables = [...tree.values()].filter((t) => t.node.kind === "table");
     if (tables.length)

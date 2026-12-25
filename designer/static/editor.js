@@ -1,4 +1,4 @@
-import { insertComponent, repairField } from "./insert.js";
+import { insertComponent, moveComponent, repairField } from "./insert.js";
 import { suggestPage } from "./suggest.js";
 import { startFunction } from "./functions.js";
 import * as management from "./management.js";
@@ -275,6 +275,21 @@ function move(key, index) {
   if (model.create) return arrange("move", index, key);
   if (model.page) {
     const entry = tree.get(key);
+    if (!editing && entry?.parent && (!model.readonly || model.actor)) {
+      const owner = tree.get(entry.parent);
+      if (
+        index < 0 ||
+        index === entry.index ||
+        index >= owner.node.children.length
+      )
+        return;
+      return reviewOperation({
+        kind: "move_component",
+        path: entry.path,
+        parent: owner.path,
+        index: index + (index > entry.index ? 1 : 0),
+      });
+    }
     if (
       model.actor ||
       !entry?.movable ||
@@ -339,12 +354,16 @@ function outline() {
     if (key === "@form") b.setAttribute("aria-label", text + " · Form");
     b.setAttribute("aria-current", String(selection === key));
     const entry = tree?.get(key);
+    const saved = entry && !editing && (!model.readonly || model.actor);
     if (entry) {
       b.style.setProperty("--depth", Math.min(5, entry.path.length));
       b.setAttribute("aria-label", text + " · " + kind);
     }
     if (
       field(key) ||
+      (saved &&
+        entry.parent &&
+        tree.get(entry.parent).node.children.length > 1) ||
       (editing &&
         ((!model.actor && entry?.movable) || (model.create && entry?.parent)))
     ) {
@@ -362,10 +381,11 @@ function outline() {
     if (
       field(key) ||
       (editing && (!model.actor || model.create) && entry?.parent) ||
-      (model.create && entry)
+      (model.create && entry) ||
+      saved
     ) {
       const transfer = () =>
-        model.create && compose.canTransfer(tree, dragging, key);
+        (model.create || saved) && compose.canTransfer(tree, dragging, key);
       const accepts = () =>
         dragging &&
         (!entry || transfer() || tree.get(dragging)?.parent === entry.parent);
@@ -386,7 +406,14 @@ function outline() {
         if (accepts()) {
           e.preventDefault();
           b.classList.remove("dragging-over", "dragging-after");
-          if (transfer()) arrange("transfer", key, dragging);
+          if (saved && transfer())
+            reviewOperation({
+              kind: "move_component",
+              path: tree.get(dragging).path,
+              parent: entry.path,
+              index: entry.node.children.length,
+            });
+          else if (transfer()) arrange("transfer", key, dragging);
           else move(dragging, position(key));
         }
       };
@@ -569,6 +596,7 @@ function inspector() {
     return inspectPage({
       model,
       insert: () => insertComponent(pageActions()),
+      relocate: () => moveComponent(pageActions()),
       reviewOperation,
       tree,
       selection,
