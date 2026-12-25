@@ -68,20 +68,31 @@ Each call records its page name and child path. To limit repeated copies
 of long names, the catalog budgets 4 MiB across all public and guarded
 page references in the module. Each reference costs 64 bytes plus the
 UTF-8 length of the normalized page name and 8 bytes per path step.
+For each argument, add 64 bytes plus the UTF-8 lengths of its name and
+value.
 If the budget is exceeded, inspection fails without returning partial
 results. Shorten page names or split the module before trying again.
 
 ## What the catalog can recognize
 
 Keep a public, uniquely bound, synchronous helper in the same module
-as the page. Use no parameters, decorators, type parameters or return
-annotation. An optional docstring can precede a single return statement.
+as the page. Omit decorators, type parameters and return annotations.
+An optional docstring can precede a single return statement. The Rust
+catalog exposes it to the editor and omits it from serialized layouts
+and rendered content.
 The returned tree may contain literal `hug.row`, `hug.column`,
 `hug.heading` and `hug.text` calls. Keys, actions, computed text,
 other helpers and additional statements are outside this projection.
 
-The catalog counts direct calls with no arguments inside literal rows
-and columns on composed pages. A call that makes up the whole page,
+A helper can take no inputs or use [named display arguments](section-arguments.md).
+Declare up to 32 required keyword-only `str` parameters. Use each directly
+in `hug.text` or `hug.heading`. Callers supply literal strings by name.
+A definition stores the parameter reference under `parameter` in place
+of a literal `text` property. Each `SectionUse.arguments` entry identifies
+the value and byte span at the call. The corresponding layout property
+is `arg.NAME`. Keep the definition and all uses in one catalog snapshot.
+
+The catalog counts direct calls inside literal rows and columns on composed pages. A call that makes up the whole page,
 a conditional use, or a call through an alias may stay opaque. An empty
 uses list means no supported placement was found. Check other Python
 references before renaming or removing the helper.

@@ -127,8 +127,15 @@ fn propose(
     node: &[usize],
     value: &str,
 ) -> Result<Proposal, String> {
-    if !path.ends_with(".py") || !identifier(section) || value.len() > 64 * 1024 {
-        return Err("Choose a public section and up to 64 KiB of display text.".into());
+    if !path.ends_with(".py")
+        || !identifier(section)
+        || value.len() > 64 * 1024
+        || value.contains('\0')
+    {
+        return Err(
+            "Choose a public section and up to 64 KiB of display text without NUL characters."
+                .into(),
+        );
     }
     let mut budget = 16usize * 1024 * 1024;
     for (i, (_, source)) in files
@@ -157,6 +164,9 @@ fn propose(
     if !matches!(selected.kind.as_str(), "text" | "heading") {
         return Err(TEXT.into());
     }
+    if selected.properties.contains_key("parameter") {
+        return Err("Change this parameter at an individual section call.".into());
+    }
     if selected.kind == "heading" && value.trim().is_empty() {
         return Err("Keep the heading nonempty.".into());
     }
@@ -169,7 +179,8 @@ fn propose(
     property.value = value.into();
     let result = inspect(files, path, &updated, section)?;
     let uses = &original.helper.uses;
-    if !same(&original.helper.root, &result.helper.root, None)
+    if original.helper.parameters != result.helper.parameters
+        || !same(&original.helper.root, &result.helper.root, None)
         || original.providers != result.providers
         || uses.len() != result.helper.uses.len()
         || uses

@@ -72,6 +72,10 @@ impl<'a> Names<'a> {
         names
     }
 
+    pub(super) fn unbound(&self, name: &str) -> bool {
+        !self.dynamic && !self.bindings.contains_key("*") && !self.bindings.contains_key(name)
+    }
+
     pub(super) fn unique(&self, name: &str) -> bool {
         !self.bindings.contains_key("*") && self.bindings.get(name) == Some(&1)
     }

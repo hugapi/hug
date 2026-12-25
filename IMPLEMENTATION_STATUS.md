@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at c8e768a](https://github.com/hugapi/HOPE/tree/c8e768aa8f215e0c4cc73b2f2a62a37c0038aada/all).
+Source of truth for the specifications is [HOPE at 3607942](https://github.com/hugapi/HOPE/tree/3607942c901bcebba9a34cf9982f876a60d33852/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 All gates are open. No deferrals have been approved.
@@ -844,3 +844,31 @@ is distinct from a failure and a successful result. The CSV wrapper
 translates only a known domain error. Protected JSON operations keep
 provider, handler and cleanup exceptions private. Template responses
 give a generic 400 for an explicit rejection. No automatic rollback.
+
+### Protected HTML and browser validation (HOPE 305, 307, 311, 315)
+
+The [HTML comparison](benchmarks/board_html.md) uses independent cookie
+sessions and protected copies of the same board data. The correctness
+run at 50 operations per second for two seconds per workload verified
+100 full pages, 100 table fragments and 100 confirmed writes for each
+candidate. Both read replays verified 200 responses each. No uncertain
+or duplicate commits. These short checks do not establish relative speed.
+
+At `91eab55b`, blank required browser numbers have a required-field
+message. The shipping site passed local Chromium keyboard and axe checks
+with the updated worker. Enhanced board feedback uses one status region.
+The browser suite passed 39 cases with one WebKit-specific skip. Actual
+spoken feedback and physical browser zoom remain unverified. A 4 KiB
+pipe reproduced a CI timeout in the test server. Keeping diagnostic
+streams writable passed the local regression. Recheck hosted Windows.
+
+### Named display arguments (HOPE 313, 325)
+
+[Reusable sections](docs/sections.md) can now take
+[required keyword-only strings](docs/section-arguments.md). Inspection
+distinguishes a name in a shared definition from a literal at one use.
+The planner checks the selected provider before and after a proposed
+change. Six installed tests include a protected and public placement,
+an equal-length edit, denial, provider mismatch and stale layout checks.
+A local source, authoring and preview run passed 280 tests. Computed
+calls stay opaque. Integration into GuiBuilder remains a separate check.

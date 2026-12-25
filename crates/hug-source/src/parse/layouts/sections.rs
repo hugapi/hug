@@ -6,11 +6,20 @@ use super::{
 use ruff_python_ast::{Expr, ExprCall, Stmt};
 use ruff_text_size::Ranged;
 use serde::Serialize;
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Section {
     pub name: String,
+    pub parameters: Vec<String>,
+    /// Editor guidance only. Never emit developer notes in application previews.
+    #[serde(skip)]
+    pub docstring: Option<String>,
+    #[serde(skip)]
+    heading_parameters: BTreeSet<String>,
     pub line: usize,
     /// Full function statement in the supplied UTF-8 buffer.
     pub definition: ByteSpan,
@@ -18,11 +27,19 @@ pub struct Section {
     pub uses: Vec<SectionUse>,
 }
 
+impl Section {
+    /// These inputs must produce a nonblank heading at every placement.
+    pub fn is_heading_parameter(&self, name: &str) -> bool {
+        self.heading_parameters.contains(name)
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct SectionUse {
     pub page: String,
     pub path: Vec<usize>,
     pub call: ByteSpan,
+    pub arguments: BTreeMap<String, LayoutProperty>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -80,7 +97,11 @@ fn display(node: &LayoutNode) -> bool {
     match node.kind.as_str() {
         "text" => true,
         "heading" => {
-            !node.properties["text"].value.trim().is_empty()
+            (node.properties.contains_key("parameter")
+                || node
+                    .properties
+                    .get("text")
+                    .is_some_and(|v| !v.value.trim().is_empty()))
                 && node.properties.get("level").is_none_or(|level| {
                     matches!(level.value.as_str(), "1" | "2" | "3" | "4" | "5" | "6")
                 })
@@ -88,6 +109,33 @@ fn display(node: &LayoutNode) -> bool {
         "row" | "column" => node.properties.is_empty() && node.children.iter().all(display),
         _ => false,
     }
+}
+
+fn parameters(f: &ruff_python_ast::StmtFunctionDef, scope: &Scope<'_>) -> Option<Vec<String>> {
+    let args = &f.parameters;
+    if !args.posonlyargs.is_empty()
+        || !args.args.is_empty()
+        || args.vararg.is_some()
+        || args.kwarg.is_some()
+        || args.kwonlyargs.len() > 32
+        || (!args.kwonlyargs.is_empty() && !scope.names.unbound("str"))
+    {
+        return None;
+    }
+    let mut names = Vec::new();
+    for arg in &args.kwonlyargs {
+        let name = arg.name().as_str();
+        if !name.is_ascii()
+            || name.starts_with('_')
+            || name == "hug"
+            || arg.default.is_some()
+            || !matches!(arg.annotation(),Some(Expr::Name(n)) if n.id=="str")
+        {
+            return None;
+        }
+        names.push(name.to_owned());
+    }
+    Some(names)
 }
 
 pub(super) fn collect(
@@ -103,26 +151,48 @@ pub(super) fn collect(
         if !scope.functions.contains_key(name)
             || !scope.names.unique(name)
             || f.is_async
-            || !f.parameters.is_empty()
             || f.type_params.is_some()
             || !f.decorator_list.is_empty()
             || f.returns.is_some()
         {
             continue;
         }
-        let returned = match f.body.as_slice() {
-            [Stmt::Return(r)] => r,
-            [Stmt::Expr(doc), Stmt::Return(r)] if literal(&doc.value).is_some() => r,
+        let Some(parameters) = parameters(f, scope) else {
+            continue;
+        };
+        let (returned, docstring) = match f.body.as_slice() {
+            [Stmt::Return(r)] => (r, None),
+            [Stmt::Expr(doc), Stmt::Return(r)] => {
+                let Some(text) = literal(&doc.value) else {
+                    continue;
+                };
+                (r, Some(text))
+            }
             _ => continue,
         };
         let Some(root) = returned
             .value
             .as_deref()
-            .and_then(|e| scope.node(e, 0))
+            .and_then(|e| scope.display_node(e, 0, &parameters))
             .filter(display)
         else {
             continue;
         };
+        let mut used = BTreeSet::new();
+        let mut heading_parameters = BTreeSet::new();
+        let mut pending = vec![&root];
+        while let Some(node) = pending.pop() {
+            if let Some(param) = node.properties.get("parameter") {
+                used.insert(&param.value);
+                if node.kind == "heading" {
+                    heading_parameters.insert(param.value.clone());
+                }
+            }
+            pending.extend(&node.children);
+        }
+        if used.len() != parameters.len() {
+            continue;
+        }
         let start = f.start().to_usize();
         line += text[offset..start]
             .replace("\r\n", "\n")
@@ -133,6 +203,9 @@ pub(super) fn collect(
             name.into(),
             Section {
                 name: name.into(),
+                parameters,
+                docstring,
+                heading_parameters,
                 line,
                 definition: span(f),
                 root,
@@ -146,13 +219,33 @@ pub(super) fn reference(index: &BTreeMap<String, Section>, call: &ExprCall) -> O
     let Expr::Name(n) = call.func.as_ref() else {
         return None;
     };
-    if !index.contains_key(n.id.as_str())
-        || !call.arguments.args.is_empty()
-        || !call.arguments.keywords.is_empty()
-    {
+    let helper = index.get(n.id.as_str())?;
+    if !call.arguments.args.is_empty() || call.arguments.keywords.len() != helper.parameters.len() {
         return None;
     }
     let mut node = LayoutNode::opaque(call);
+    for keyword in &call.arguments.keywords {
+        let name = keyword.arg.as_deref()?;
+        let value = literal(&keyword.value)?;
+        if !helper.parameters.iter().any(|p| p == name)
+            || value.len() > 64 * 1024
+            || value.contains('\0')
+            || (helper.is_heading_parameter(name) && value.trim().is_empty())
+        {
+            return None;
+        }
+        let property = LayoutProperty {
+            span: span(&keyword.value),
+            value,
+        };
+        if node
+            .properties
+            .insert(format!("arg.{name}"), property)
+            .is_some()
+        {
+            return None;
+        }
+    }
     node.kind = "section".into();
     node.properties.insert(
         "section".into(),
@@ -180,7 +273,17 @@ fn uses(
                 .ok_or(
                     "Section references exceed 4 MiB. Shorten page names or split the module.",
                 )?;
+            let mut arguments = BTreeMap::new();
+            for (key, arg) in &node.properties {
+                if let Some(name) = key.strip_prefix("arg.") {
+                    *remaining = remaining
+                        .checked_sub(64 + name.len() + arg.value.len())
+                        .ok_or("Section arguments exceed the 4 MiB use budget.")?;
+                    arguments.insert(name.into(), arg.clone());
+                }
+            }
             section.uses.push(SectionUse {
+                arguments,
                 page: page.into(),
                 path: path.clone(),
                 call: node.span,

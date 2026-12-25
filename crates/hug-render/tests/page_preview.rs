@@ -225,3 +225,62 @@ fn reject_opaque_calls_and_bound_repeated_escaped_output() {
     let msg = preview::page_with_sections(&opaque[0], &site, &catalog.sections).unwrap_err();
     assert!(msg.contains("Reinspect"));
 }
+
+#[test]
+fn shared_arguments_are_local_escaped_and_opaque_to_child_edits() {
+    use hug_render::{preview, Site};
+    let source = r#"import hug
+
+def banner(*, title: str, body: str):
+    """Developer-only instructions"""
+    return hug.column(hug.heading(title), hug.row(hug.text(body), hug.text("Fixed")))
+
+@hug.page("/")
+def home():
+    return hug.column(
+        banner(body="A <script> & B", title="North <desk>"),
+        banner(title="South", body="Library"),
+    )
+"#;
+    let path = Path::new("app.py");
+    let catalog = hug_source::section_catalog(path, source, &Default::default()).unwrap();
+    let site = Site::default();
+    let html = preview::page_from_catalog(&catalog, &site, "home", None).unwrap();
+    assert!(html.contains("<title>Preview · North &lt;desk&gt;</title>"));
+    assert!(html.contains("<h1>North &lt;desk&gt;</h1>"));
+    assert!(html.contains("<h1>South</h1>"));
+    assert!(html.contains("<p>A &lt;script&gt; &amp; B</p><p>Fixed</p>"));
+    assert!(html.contains("<p>Library</p><p>Fixed</p>"));
+    assert_eq!(html.matches("data-hug-node=").count(), 3);
+    assert_eq!(html.matches("data-hug-section=").count(), 2);
+    for private in ["Developer-only", "<script", "arg.body", "arg.title"] {
+        assert!(!html.contains(private));
+    }
+    let old = &catalog.sections;
+    for change in [
+        // Same span, different value.
+        source.replace("Library", "Reading"),
+        // Same value and outer call span, different argument span.
+        source.replace("title=\"South\", body=", "title= \"South\",body="),
+    ] {
+        let updated = hug_source::section_catalog(path, &change, &Default::default()).unwrap();
+        let message = preview::page_with_sections(&updated.pages[0], &site, old).unwrap_err();
+        assert!(message.contains("Reinspect"));
+    }
+    let mut stale = catalog.clone();
+    stale.sections[0].uses[0].arguments.remove("body");
+    assert!(preview::page_from_catalog(&stale, &site, "home", None).is_err());
+}
+
+#[test]
+fn one_section_repeating_one_argument_obeys_the_escaped_size_budget() {
+    use hug_render::{preview, Site};
+    let source = format!(
+        "import hug\ndef note(*, body: str): return hug.column({})\n@hug.page('/')\ndef home(): return hug.row(note(body='{}'))\n",
+        "hug.text(body),".repeat(65), "<".repeat(65536)
+    );
+    let catalog =
+        hug_source::section_catalog(Path::new("app.py"), &source, &Default::default()).unwrap();
+    let message = preview::page_from_catalog(&catalog, &Site::default(), "home", None).unwrap_err();
+    assert!(message.contains("16 MiB"));
+}

@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | Protected HTML comparison | Independent sessions, authorization, paging, persistence and write parity |
-| Source | HTML verification | Check public cells, navigation, hidden fields and escaped text |
-| Forms | HTML comparison control | FastAPI and autoescaped Jinja with equivalent sessions and access |
-| Packaging | Benchmark dependencies | Reproducible isolated client and server, headroom calibration |
+| Lead | HTML comparison and release checks | Review paired trials, platform failures and package boundaries |
+| Source | Shared section inspection | Preserve separate literal arguments and verify providers across edits |
+| Browser | Offline docs | Verify exact public name lookup, keyboard access and duplicate results |
+| Packaging | Reproducibility | Check sdist parity, browser dependencies and cross-platform installed tests |
 | GuiBuilder team | Separate designer branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
 
 ## Ready to assign

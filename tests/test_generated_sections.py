@@ -41,10 +41,14 @@ class GeneratedSections(unittest.TestCase):
         )
         self.assertNotEqual(self.original, self.tutorial)
 
-    def plan(self, files, mode="public", *, revision=None, reject=False):
+    def plan(
+        self, files, mode="public", *, revision=None, operation=None, reject=False
+    ):
         command = [Path(GENERATOR).resolve(), mode]
         if revision is not None:
             command.append(revision)
+        if operation:
+            command.append(operation)
         result = subprocess.run(
             command,
             input=json.dumps(files),
@@ -146,6 +150,79 @@ class GeneratedSections(unittest.TestCase):
             self.assertIn("#245c90", page)
             self.assertIn("Member order", page)
             self.assertEqual((self.root / "reads").read_text().splitlines(), ["member"])
+
+    def test_guarded_argument_edit_keeps_the_public_call_and_definition(self):
+        source = '''import hug
+from auth import identify, orders
+
+
+def shipping_note(*, day: str):
+    """Internal note for the designer."""
+    return hug.column(hug.heading("Shipping", level=2), hug.text(day))
+
+
+@hug.page("/")
+def home():
+    return hug.column(hug.heading("Store"), shipping_note(day="Mon & <Tue>"))
+
+
+@hug.page("/checkout", provide={"_actor": identify})
+def checkout(*, _actor):
+    return hug.column(hug.heading("Checkout"), hug.table(orders, columns=["text"]))
+'''
+        files = {"app.py": source, "auth.py": AUTH}
+        initial, revised = "Wed & <Thu>", "Fri & <Sat>"
+        self.plan(files, revision=initial, operation="insert-day", reject=True)
+        inserted = self.plan(files, "guarded", revision=initial, operation="insert-day")
+        expected = source.replace(
+            'hug.heading("Checkout")',
+            'hug.heading("Checkout"), shipping_note(day="Wed & <Thu>")',
+        )
+        self.assertEqual(inserted["files"]["app.py"], expected)
+        self.assertIn("Wed &amp; &lt;Thu&gt;", inserted["previews"]["checkout"])
+        reopened = files | inserted["files"]
+        self.plan(reopened, revision=revised, operation="edit-day", reject=True)
+        self.plan(
+            reopened,
+            "guarded",
+            revision=initial,
+            operation="edit-day",
+            reject=True,
+        )
+        draft = self.plan(reopened, "guarded", revision=revised, operation="edit-day")
+        self.assertEqual(draft["files"]["app.py"], expected.replace(initial, revised))
+        self.assertEqual(draft["previews"]["home"], inserted["previews"]["home"])
+        public = "Mon &amp; &lt;Tue&gt;"
+        private = "Fri &amp; &lt;Sat&gt;"
+        for name, text in (files | draft["files"]).items():
+            (self.root / name).write_text(text, encoding="utf-8")
+        with server(self.root, "app.py", dev=True) as host:
+            status, _, home = request(host)
+            self.assertEqual(status, 200)
+            self.assertFalse((self.root / "checked").exists())
+            status, _, denied = request(host, path="/checkout")
+            self.assertEqual(status, 403)
+            self.assertNotIn(private, denied)
+            self.assertFalse((self.root / "reads").exists())
+            status, _, checkout = request(
+                host, path="/checkout", Authorization="test member"
+            )
+            self.assertEqual(status, 200)
+            self.assertIn("Member order", checkout)
+            self.assertEqual((self.root / "reads").read_text().splitlines(), ["member"])
+            for name, live, shown, hidden in [
+                ("home", home, public, private),
+                ("checkout", checkout, private, public),
+            ]:
+                for html in [live, draft["previews"][name]]:
+                    self.assertEqual(html.count(shown), 1)
+                    for forbidden in [
+                        hidden,
+                        "Wed &amp; &lt;Thu&gt;",
+                        "Internal note for the designer.",
+                        revised,
+                    ]:
+                        self.assertNotIn(forbidden, html)
 
     def test_same_length_edit_uses_the_current_snapshot_for_both_pages(self):
         self.plan({"app.py": self.original})
