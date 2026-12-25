@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | HOPE 313 and 325 | Integrated authoring, benchmarks, browser matrix and release checks |
-| Source | Project overlay | Editor analysis measurement and unsaved buffers |
-| Forms | Authored routes | Placement fidelity, comments and layout review |
-| Packaging | Runtime integration | Source archive parity, platform matrix and upgrade evidence |
+| Lead | HOPE 313 and 325 | Shared site tokens and previews, browser matrix and release checks |
+| Source | Project overlay | Diagnose inherited socket latency and verify corrected SQLite pairs |
+| Forms | Authored routes | Site inspection, proposals and safe route changes |
+| Packaging | Runtime integration | Site navigation, keyboard use and installed worker validation |
 | GuiBuilder team | Separate designer branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
 
 ## Ready to assign

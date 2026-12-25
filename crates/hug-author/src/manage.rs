@@ -222,6 +222,7 @@ fn propose(files: &Workspace, path: &str, page: &str, edit: Edit<'_>) -> Result<
         updated.replace_range(start..end, &breaks);
         require_unreferenced(files, path, &updated, page, Some(old))?;
         updated.replace_range(start..start + breaks.len(), "");
+        crate::site::validate_existing(files, path, &updated)?;
         review.push(format!("Remove only {page} at {old}. Check external clients, dynamic links and bookmarks. Handlers and stored records remain."));
     }
     let mut actual = routes::inspect(path, &updated)?;

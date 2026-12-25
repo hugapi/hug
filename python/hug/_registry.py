@@ -224,3 +224,39 @@ def assets(prefix: str, *, directory: str) -> None:
         if root.is_symlink() or not root.is_dir():
             raise ValueError(f"Expected a local asset directory: {directory}")
     namespace.setdefault("__hug_assets__", []).append((prefix, str(root)))
+
+
+def site(
+    *,
+    navigation: list[tuple[str, str]] | tuple[tuple[str, str], ...] = (),
+    accent: str | None = None,
+    font: str | None = None,
+    spacing: str | None = None,
+) -> None:
+    """Style composed pages and list the exact local links visible on each."""
+    namespace = sys._getframe(1).f_globals
+    if "__hug_site__" in namespace:
+        raise ValueError("Declare hug.site only once in the application module.")
+    if type(navigation) not in (list, tuple) or any(
+        type(pair) not in (list, tuple)
+        or len(pair) != 2
+        or any(type(item) is not str for item in pair)
+        for pair in navigation
+    ):
+        raise ValueError("Use navigation=[('Home', '/')] with text labels and paths.")
+    if any(
+        value is not None and type(value) is not str
+        for value in (accent, font, spacing)
+    ):
+        raise ValueError("Use text for site accent, font and spacing.")
+    namespace["__hug_site__"] = (tuple(map(tuple, navigation)), accent, font, spacing)
+
+
+def prepare_site(module: ModuleType):
+    """Resolve navigation against the whole entry module, even for focused inspection."""
+    if "__hug_site__" not in vars(module):
+        return None
+    from . import _native
+
+    pages = [b.name for b in bindings(module) if b.kind == "page" and not b.template]
+    return _native.prepare_site(pages, *module.__hug_site__)

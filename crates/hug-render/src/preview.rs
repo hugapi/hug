@@ -90,7 +90,7 @@ pub fn render(symbol: &Symbol, presentation: &Presentation) -> Result<String, St
 }
 
 mod page;
-pub use page::page;
+pub use page::{page, page_with_site};
 
 #[cfg(test)]
 mod tests {

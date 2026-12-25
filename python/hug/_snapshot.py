@@ -11,6 +11,7 @@ from typing import Annotated, Union, get_args, get_origin
 
 from ._lifespan import registered
 from ._projection import _public_hints, _selection, planning
+from ._registry import prepare_site
 from ._signatures import signature as resolved_signature
 
 _SCALARS = {
@@ -179,6 +180,7 @@ def export(path, name, load, select, handler, sensitive):
         with open(os.devnull, "w") as sink, redirect_stdout(sink):
             module = load(path)
             entries = select(module, "runtime", name)
+            prepare_site(module)
             lifespans = len(registered(module))
             bindings = [
                 _describe(fn, entry, handler, sensitive) for fn, entry in entries

@@ -111,3 +111,58 @@ def home():
     assert!(html.contains("<title>Preview · Short &lt;title&gt;</title>"));
     assert!(html.contains(">Long title</h1>"));
 }
+
+#[test]
+fn preview_shares_live_settings_without_link_targets_or_scripts() {
+    use hug_render::{components, preview, Site};
+    let pages = pages_from_text(
+        Path::new("app.py"),
+        "import hug\n@hug.page('/')\ndef home():\n    return hug.heading('Hello')\n",
+    )
+    .unwrap();
+    let layout = &pages[0];
+    let mut site = Site {
+        accent: Some("#245c90".into()),
+        font: Some("serif-headings".into()),
+        spacing: Some("spacious".into()),
+        ..Site::default()
+    };
+    let bare = preview::page_with_site(layout, &site).unwrap();
+    assert!(bare.contains("#245c90"));
+    assert!(!bare.contains("<nav"));
+    site.navigation = vec![
+        ("<Home>".into(), "/".into()),
+        ("Private".into(), "/guarded".into()),
+    ];
+    let inert = preview::page_with_site(layout, &site).unwrap();
+    let prepared = site.clone().prepare().unwrap();
+    let live = components::page_with_site("Hello", "/", "", "nonce", Some(&prepared));
+    for fragment in [
+        "#245c90",
+        "font-family:ui-serif",
+        "gap:2rem",
+        "&lt;Home&gt;",
+        r#"aria-current="page""#,
+    ] {
+        assert!(
+            inert.contains(fragment) && live.contains(fragment),
+            "{fragment}"
+        );
+    }
+    assert!(live.contains("href=\"/guarded\""));
+    for fragment in ["href=", "/guarded", "<script", "<Home>", "<form", "url("] {
+        assert!(!inert.contains(fragment), "{fragment}");
+    }
+    for accent in [
+        "#fff",
+        "#ffffff",
+        "#777777",
+        "red",
+        "#123456</style>",
+        "#१२",
+    ] {
+        site.accent = Some(accent.into());
+        assert!(preview::page_with_site(layout, &site).is_err());
+        assert!(site.clone().prepare().is_err());
+    }
+}

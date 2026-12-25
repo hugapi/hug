@@ -83,8 +83,8 @@
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.hug button:hover { filter: brightness(.88); }
-.hug button:active { filter: brightness(.76); }
+.hug button:hover { text-decoration: underline; text-underline-offset: .2em; }
+.hug button:active { text-decoration-thickness: .16em; }
 .hug :focus-visible, .hug .errors:focus {
   outline: 3px solid var(--hug-accent);
   outline-offset: 3px;

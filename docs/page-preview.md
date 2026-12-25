@@ -32,3 +32,12 @@ as `hug_render::preview::page` with the `preview` feature enabled.
 
 To explore a single function with editable sample values, use
 [the form preview](presentation.md) instead.
+
+## Preview the site's own styling
+
+For an explicitly selected application, pass its [inspected settings](site-authoring.md)
+to `hug_render::preview::page_with_site(&layout, &site)`. A theme also
+applies when the navigation list is empty. If links are present, the preview
+prints their labels and marks the current page. It emits no destinations,
+clickable links or scripts. Invalid settings return a diagnostic. The
+original `page(&layout)` entry point uses the default theme without links.

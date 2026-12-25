@@ -93,6 +93,13 @@ fn render<'a>(node: &'a LayoutNode, path: &str, title: &mut Option<&'a str>) -> 
 
 /// A standalone document that works from disk with all network access disabled.
 pub fn page(layout: &PageLayout) -> String {
+    page_with_site(layout, &crate::Site::default()).expect("valid empty site")
+}
+
+pub fn page_with_site(layout: &PageLayout, site: &crate::Site) -> Result<String, String> {
+    site.validate()?;
+    let links = site.links(layout.route.as_deref().unwrap_or_default(), true);
+    let theme = site.styles();
     let name = humanize(&layout.name);
     let mut heading = None;
     let body = render(&layout.root, "0", &mut heading);
@@ -103,15 +110,15 @@ pub fn page(layout: &PageLayout) -> String {
     };
     let forms = include_str!("../form.css");
     let components = include_str!("../components.css");
-    format!(
+    Ok(format!(
         r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Preview · {}</title>
-<style>{forms}{components}{STYLE}</style></head>
-<body class="hug composed"><main><div class="sketch">{fallback}{body}</div></main>
+<style>{forms}{components}{STYLE}{theme}</style></head>
+<body class="hug composed"><main>{links}<div class="sketch">{fallback}{body}</div></main>
 <footer class="preview-notice"><strong>Preview only.</strong> No live data. No application code runs.</footer></body></html>"#,
         Escape(layout.title.as_deref().or(heading).unwrap_or(&name))
-    )
+    ))
 }

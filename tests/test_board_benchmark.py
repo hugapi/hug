@@ -17,6 +17,33 @@ DRIVER = runpy.run_path(str(SCRIPT))
 
 
 class BoardBenchmark(unittest.TestCase):
+    def test_uvicorn_owns_one_ephemeral_tcp_listener(self):
+        command = DRIVER["COMMANDS"]["uvicorn"].split()
+        self.assertNotIn("--fd", command)
+        self.assertEqual(command[command.index("--host") + 1], "127.0.0.1")
+        self.assertEqual(command[command.index("--port") + 1], "0")
+
+        def origin(*addresses):
+            def connections(*, kind):
+                self.assertEqual(kind, "tcp4")
+                yield SimpleNamespace(status="ESTABLISHED", laddr=None)
+                for ip, port in addresses:
+                    yield SimpleNamespace(
+                        status="LISTEN", laddr=SimpleNamespace(ip=ip, port=port)
+                    )
+
+            process = SimpleNamespace(
+                is_running=lambda: True, net_connections=connections
+            )
+            return asyncio.run(DRIVER["uvicorn_origin"](process))
+
+        local = ("127.0.0.1", 49001)
+        self.assertEqual(origin(local), "http://127.0.0.1:49001/")
+        with self.assertRaises(RuntimeError):
+            origin(("0.0.0.0", 49001))
+        with self.assertRaises(RuntimeError):
+            origin(local, ("127.0.0.1", 49002))
+
     def setUp(self):
         self.rows = DRIVER["records"]()
         self.cases = DRIVER["pages"](self.rows)

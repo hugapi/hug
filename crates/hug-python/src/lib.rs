@@ -224,6 +224,38 @@ fn profiler(path: Option<std::path::PathBuf>) -> PyResult<Profiler> {
     Ok(Profiler(web::profile::Output::new(path)?))
 }
 
+#[pyclass(frozen)]
+struct PreparedSite(std::sync::Arc<hug_render::PreparedSite>);
+
+#[pyfunction]
+fn prepare_site(
+    pages: Vec<String>,
+    navigation: Vec<(String, String)>,
+    accent: Option<String>,
+    font: Option<String>,
+    spacing: Option<String>,
+) -> PyResult<PreparedSite> {
+    let site = hug_render::Site {
+        navigation,
+        accent,
+        font,
+        spacing,
+    };
+    if pages.is_empty()
+        || site
+            .navigation
+            .iter()
+            .any(|(_, path)| !pages.contains(path))
+    {
+        return Err(PyValueError::new_err(
+            "Use hug.site with registered composed pages and link only to their exact paths.",
+        ));
+    }
+    Ok(PreparedSite(
+        site.prepare().map_err(PyValueError::new_err)?.into(),
+    ))
+}
+
 #[pyfunction]
 fn dev(
     py: Python<'_>,
@@ -231,6 +263,7 @@ fn dev(
     assets: Vec<(String, std::path::PathBuf)>,
     profile: Option<PyRef<'_, Profiler>>,
     proxy: Option<PyRefMut<'_, Upstream>>,
+    site: Option<PyRef<'_, PreparedSite>>,
 ) -> PyResult<()> {
     let profile = profile.map(|p| p.0.clone());
     let started = profile.is_some().then(std::time::Instant::now);
@@ -239,6 +272,9 @@ fn dev(
         .map(|(kind, path, handler, timeout_ms, title, button)| {
             let mut app = compile(py, handler)?;
             app.presentation = hug_render::Presentation::registered(title, button);
+            if kind == "page" {
+                app.presentation.site = site.as_ref().map(|s| s.0.clone());
+            }
             app.timeout = timeout_ms.map(|ms| std::time::Duration::from_millis(ms.into()));
             Ok((kind, path, app))
         })
@@ -412,7 +448,8 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "12")?;
+    module.add("PROTOCOL", "13")?;
+    module.add_function(wrap_pyfunction!(prepare_site, module)?)?;
     module.add_function(wrap_pyfunction!(profiler, module)?)?;
     #[cfg(unix)]
     module.add_function(wrap_pyfunction!(prepare_dev, module)?)?;

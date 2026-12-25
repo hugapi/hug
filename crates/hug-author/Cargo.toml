@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 hug-source = { path = "../hug-source" }
 hug-core = { path = "../hug-core" }
+hug-render = { path = "../hug-render" }
 ruff_python_ast = "=0.0.25"
 ruff_python_parser = "=0.0.25"
 ruff_text_size = "=0.0.25"

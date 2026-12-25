@@ -14,7 +14,7 @@ from ._components import (
 )
 from ._lifespan import lifespan
 from ._pages import HTML as html
-from ._registry import assets, cli, get, page, post, stream, ui
+from ._registry import assets, cli, get, page, post, site, stream, ui
 
 __all__ = [
     "Email",
@@ -32,6 +32,7 @@ __all__ = [
     "page",
     "post",
     "row",
+    "site",
     "stream",
     "table",
     "text",
