@@ -7,6 +7,31 @@ The corrected protocol 25 wheel passed
 offline manual export and both Studio previews. The candidate platform matrix and
 performance checks remain open. Keep earlier results attached to the builds that earned them.
 
+## Desktop-default follow-up
+
+The [current private kit](studio-pair26.md) uses protocol 26. See the
+[upgrade evidence](protocol26.md), [accessible selection checks](native-combo.md)
+and [startup trials](../benchmarks/native_default.md). The separate
+[portable Linux run](https://github.com/hugapi/hug/actions/runs/51851276295)
+at `a9ac8a21` verified the repaired wheel on CPython 3.11 through 3.15.
+
+| Portable artifact | SHA-256 |
+| --- | --- |
+| Source | `be918a2ea29b82f471d3f2732a7da7a16ad04f80771503763dc6f1009b5ba316` |
+| manylinux_2_28_x86_64 wheel | `ec38da495fd52a2c02df77862e8be8a93a423e7b5b8967d341774e10838f2382` |
+| 76-file manual manifest | `93326b6fa1f10809939e0c3a0d18fc809e6ba332225f07b56238b0d3dc32e4fe` |
+
+The [Windows job](https://github.com/hugapi/hug/actions/runs/51851276353/job/160304464859)
+lost part of a long selected filter caption at 320 pixels. The updated
+layout puts the label above its control. In the Linux offscreen trial at
+18 points, available width increased from 236 to 294 pixels with the Qt
+Windows style and 234 to 292 with Fusion. Both retained the full caption
+and the original value. Native Windows confirmation remains necessary.
+
+The [mixed trial](../benchmarks/mixed.md) and [rising rates](../benchmarks/capacity.md)
+now provide local measurements. Repeat on release artifacts before claims
+about capacity. The earlier review follows for traceability.
+
 ## What can be run
 
 | Artifact or gate | Verified scope | Remaining boundary |

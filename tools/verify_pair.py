@@ -11,9 +11,11 @@ import sys
 import tempfile
 import time
 import venv
+from html.parser import HTMLParser
 from http.client import HTTPConnection
 from pathlib import Path
 from urllib.parse import urlsplit
+from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 clean_environment = runpy.run_path(str(ROOT / "tools/check_wheel.py"))[
@@ -56,6 +58,24 @@ def watch_window():
     QApplication.exec = staticmethod(start)
 
 
+class ShippingPreview(HTMLParser):
+    """Web previews allow sample edits locally, with no submission path."""
+
+    def __init__(self):
+        super().__init__()
+        self.fields = []
+        self.buttons = []
+
+    def handle_starttag(self, tag, attributes):
+        attrs = dict(attributes)
+        if tag == "form":
+            raise RuntimeError("Expected an inert preview without a form.")
+        if tag == "input":
+            self.fields.append((attrs.get("name"), attrs.get("type")))
+        if tag == "button":
+            self.buttons.append(attrs.get("type") == "button" and "disabled" in attrs)
+
+
 def web_preview(line):
     url = urlsplit(line)
     if (
@@ -84,11 +104,13 @@ def web_preview(line):
         opened = json.loads(response.read())
     finally:
         conn.close()
-    html = opened["html"]
+    preview = ShippingPreview()
+    preview.feed(opened["html"])
+    preview.close()
     if (
         opened["name"] != NAME
-        or "<form" in html
-        or not all(f'name="{field}"' in html for field in ("weight", "international"))
+        or preview.fields != [("weight", "number"), ("international", "checkbox")]
+        or preview.buttons != [True]
     ):
         raise RuntimeError("Expected the inert shipping preview in Studio.")
 
@@ -139,7 +161,7 @@ def verify(core, studio, qt):
         python = scripts / f"python{suffix}"
         cli = scripts / f"hug{suffix}"
         env = clean_environment(directory, scripts)
-        env.update(HUG_PYTHON=str(python), QT_QPA_PLATFORM="offscreen")
+        env["QT_QPA_PLATFORM"] = "offscreen"
 
         def run(*args):
             return subprocess.check_output(
@@ -205,6 +227,43 @@ def verify(core, studio, qt):
     }
 
 
+def owner_kit(output, core, studio, report):
+    """Package the checked Linux pair and disposable examples, excluding Qt."""
+    if (
+        report["protocol"] != "3.0.0-alpha.2+protocol.26"
+        or report["native"] != "ready"
+        or report["web"] != "ready"
+        or not all(p.name.endswith("-linux_x86_64.whl") for p in (core, studio))
+    ):
+        raise RuntimeError(
+            "The owner kit requires both protocol 26 Linux x86-64 previews."
+        )
+    guide = (ROOT / "research/studio-pair26.md").read_bytes()
+    _, instructions, _ = guide.split(b"<!-- owner-guide -->")
+    files = {"README.md": instructions.strip() + b"\n", "blank/": b""}
+    for name in ("shipping/file.py", "board/board.py", "library/books.py"):
+        files[name] = (ROOT / "examples" / name).read_bytes()
+    for wheel in (core, studio):
+        data = wheel.read_bytes()
+        if hashlib.sha256(data).hexdigest() != report["wheels"][wheel.name]:
+            raise RuntimeError("A wheel changed after verification.")
+        files["wheelhouse/" + wheel.name] = data
+    files["SHA256SUMS"] = "".join(
+        f"{hashlib.sha256(data).hexdigest()}  {name}\n"
+        for name, data in files.items()
+        if not name.endswith("/")
+    ).encode()
+    with ZipFile(output, "x") as archive:
+        for name, data in files.items():
+            item = ZipInfo(name)
+            item.create_system = 3
+            item.external_attr = (
+                (0o40700 << 16) | 0x10 if item.is_dir() else 0o100600 << 16
+            )
+            archive.writestr(item, data)
+    return hashlib.sha256(output.read_bytes()).hexdigest()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("core", type=Path)
@@ -212,9 +271,20 @@ if __name__ == "__main__":
     parser.add_argument(
         "--qt", nargs=2, type=Path, metavar=("ESSENTIALS", "SHIBOKEN"), default=[]
     )
+    parser.add_argument(
+        "--owner-kit",
+        type=Path,
+        metavar="NEW.zip",
+        help="Build a private Linux x86-64 walkthrough after both previews pass.",
+    )
     args = parser.parse_args()
     try:
-        print(json.dumps(verify(args.core, args.studio, args.qt), indent=2))
+        report = verify(args.core, args.studio, args.qt)
+        if args.owner_kit:
+            report["kit_sha256"] = owner_kit(
+                args.owner_kit, args.core, args.studio, report
+            )
+        print(json.dumps(report, indent=2))
     except (
         OSError,
         ValueError,

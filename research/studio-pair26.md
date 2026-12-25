@@ -5,15 +5,73 @@ for trial runs. It contains development wheels and three examples.
 No distribution was published. The matching CPython 3.12 installation
 uses separately provided Qt Essentials and shiboken6 6.12.1.
 
+Use a fresh extraction of `target/paired26c/hug-owner-linux-x86_64.zip`.
+Older builds share package versions and a protocol number. Compare the
+digest below before using a kit.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Core development wheel | `a185b875c4992d61c20c62c007c515d881dd33183ecd047eea00457932b4b523` |
+| hug studio | `c37a5654610cc2ff263c23e5c5672ce70e1637498a4605ac4a6dd63eaf1071aa` |
+| `target/paired26c/hug-owner-linux-x86_64.zip` | `df51dce6f28bfa2a851de23820346edebef13c82a451f96cfc4475a168c6cc1d` |
+
+This pair uses the core runtime at `490ff126` and hug studio at
+`ce5254ea`. The verifier checked both editor previews. In a fresh
+extraction on CPython 3.12.16 both installation steps and `pip check`
+passed, quotes returned 12.5 and 45.0, and the board passed strict
+source checks. The offscreen desktop suite passed 117 cases with five
+skips. No owner trial or spoken feedback is implied.
+
+A second clean extraction without Qt passed in Chromium 161. Both
+editor previews stayed inert. Browser shipping returned 12.5 and 45.0.
+Posting a message retained email, cleared and focused text and persisted
+one row through restart. The email stayed out of the redirect and public
+table. Native launch without Qt explained installation and browser options.
+All six extracted checksums matched again after testing.
+
+## Assemble a new kit
+
+Place only the two trusted application wheels
+in `wheelhouse/` and supply the two Qt dependencies separately. Run
+from the repository with a fresh output path and a Python interpreter
+with pip supporting `--python`.
+
+```sh
+python3.12 -IB tools/verify_pair.py wheelhouse/hug-*.whl wheelhouse/hug_studio-*.whl \
+    --qt qt-wheels/pyside6_essentials-*.whl qt-wheels/shiboken6-*.whl \
+    --owner-kit hug-owner-linux-x86_64.zip
+```
+
+The verifier checks both launch modes before writing the ZIP. It includes
+only the examples, this walkthrough, checksums and the two verified wheels.
+The embedded guide is part of the archive digest. Reproducing a historical
+kit requires its original guide and examples.
+
+## Earlier kit with accessible choices
+
+The updated pair includes the [choice fix](native-combo.md) and the
+hidden-page correction. Both previews passed with Qt Essentials and shiboken6 6.12.1.
+The extracted files passed checksum verification and both installation
+steps on Linux CPython 3.12.16. The commands below returned 12.5 and
+45.0. The board passed `hug check --strict board.py`. The extracted
+environment passed 117 desktop checks with five skips, including
+the accessible dropdown, page selection and startup-hook regressions.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Core development wheel with runtime at `91c95c69` | `37ffa437deb774de2b5127ac87aa6386ed19df3c4e44113e5f229e7eb96cb076` |
+| hug studio at `ce5254ea` | `c37a5654610cc2ff263c23e5c5672ce70e1637498a4605ac4a6dd63eaf1071aa` |
+| `target/paired26b/hug-owner-linux-x86_64.zip` | `ebb4430de24adde3fae562a343b254e8e6a57a4dc4d3e9da51e68645f3eee90d` |
+
+## First protocol 26 kit
+
 | Artifact | SHA-256 |
 | --- | --- |
 | Core built through the source archive at `a9ac8a21` | `d6255f74b53e1d2331bfe5ff63a629a94848001b584e0264b9784ba0e0d4e91b` |
 | hug studio 0.1.0a1 | `c3ba08150a364679aead5dbf449d2c0462abc9ef927cec535292817430ab839c` |
 | `target/paired26/hug-owner-linux-x86_64.zip` | `abd029863219a2af70569b99b70499163d991318a48ac3e909f6fe7f534573d0` |
 
-Use the [assembly recipe](studio-pair.md#recreate-and-check) with
-`paired26` and this guide, `research/studio-pair26.md`. Use the wheels
-above with the examples at `a9ac8a21`. The [pair verifier](../tools/verify_pair.py)
+The [pair verifier](../tools/verify_pair.py)
 confirmed the default native and explicit browser previews on this pair.
 The disposable source stayed unchanged and its import marker stayed absent.
 After fresh extraction, the checksums, both install steps, `pip check`,
@@ -31,12 +89,8 @@ Firefox seven and WebKit six. WebKit also reproduced the expected
 [script-free caret issue](webkit-fragments.md). The three separate
 full Chromium 200% zoom checks passed.
 
-The archive predates two follow-up changes. For apps with a page
-hidden by `__all__`, use `hug ui --native app.py` in this kit. Use the
-arrow keys followed by Return when choosing a dropdown option. The
-later [page selection fix](https://github.com/hugapi/hug/commit/2d523f1d)
-and [accessible choice fix](https://github.com/hugapi/hug/commit/91c95c69)
-need a new paired build before those workarounds can be retired here.
+This archive predates the [page selection fix](https://github.com/hugapi/hug/commit/2d523f1d)
+and [accessible choice fix](https://github.com/hugapi/hug/commit/91c95c69).
 
 ## Inside the archive
 
@@ -50,12 +104,14 @@ can write files and the apps run Python.
 
 ## Install the two local wheels
 
-Check the files and create a clean environment. If you already have a
-disposable environment with compatible PySide6 Essentials, activate it
-and skip the last two lines.
+Check the files. Stop if any check fails. Always use a new environment
+inside a fresh extraction. Pip can silently keep an older trial build
+with the same version. Clear any interpreter override in this terminal
+so Hug uses this environment.
 
 ```sh
 sha256sum -c SHA256SUMS
+unset HUG_PYTHON
 python3.12 -m venv .venv
 . .venv/bin/activate
 ```
@@ -74,9 +130,9 @@ and Qt.
 
 The kit contains no Qt wheels. To add desktop support offline, put
 trusted Linux wheels for PySide6 Essentials and matching Shiboken6 in
-`qt-wheels/` beside `wheelhouse/`. Run the following in the activated
-environment. If Qt is already installed there, omit
-`--find-links=qt-wheels`.
+`qt-wheels/` beside `wheelhouse/`. The tested pair uses version 6.12.1
+of both packages on Linux x86-64 with glibc 2.34 or newer. Run the
+following in the activated environment.
 
 ```sh
 python -m pip install --no-index --only-binary=:all: --find-links=wheelhouse --find-links=qt-wheels 'hug[native,studio]==3.0.0a2'
@@ -122,6 +178,16 @@ the new row, the retained email and the empty, focused message field.
 The table shows the time and text. The local `board.sqlite3` database
 also stores the email in plaintext. Close and reopen the board to check
 that the message remains.
+
+## Explore the other projects
+
+Close the board. For a desktop sign-in example, run `cd ../library` and
+`hug ui --native --sign-in books.py`. Enter `Demo Ada` to see books 7 and
+8. Close and reopen with `Demo Lin` to see only book 7. Anyone can use
+these fictional identities. Changes last only until the window closes.
+
+From either `board` or `library`, run `cd ../blank` to start a project
+with `hug design .` or `hug design --web .`.
 
 Close the app before discarding this copy. For a clean start, extract
 the original kit again. Run `hug docs --manual` for the offline guide.

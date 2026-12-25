@@ -42,15 +42,79 @@ class PairedInstall(unittest.TestCase):
         response = connect.return_value.getresponse.return_value
         response.status = 200
         target = "http://127.0.0.1:8000/#sample"
-        inputs = '<input name="weight"><input name="international">'
-        valid = {"name": "calculate_shipping", "html": inputs}
+        inputs = (
+            '<input type="number" name="weight">'
+            '<input type="checkbox" name="international">'
+        )
+        button = '<button type="button" disabled>Calculate</button>'
+        valid = {"name": "calculate_shipping", "html": inputs + button}
         for change in (
             {"name": "another_function"},
             {"html": '<input name="weight">'},
-            {"html": f"<form>{inputs}</form>"},
+            {"html": f"<FORM>{inputs}{button}</FORM>"},
+            {"html": inputs},
+            {"html": inputs + button.replace("disabled", "aria-disabled=true")},
+            {"html": inputs + button.replace('type="button"', 'type="submit"')},
+            {"html": inputs + button + "<button>Submit</button>"},
+            {"html": f"<!-- {inputs} -->{button}"},
         ):
             response.read.return_value = json.dumps(valid | change)
             with self.assertRaisesRegex(RuntimeError, "inert"):
                 preview(target)
         response.read.return_value = json.dumps(valid)
         preview(target)
+
+    def test_kit_contains_only_the_verified_pair_and_disposable_sources(self):
+        from hashlib import sha256
+        from zipfile import ZipFile
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        core = root / "hug-3-cp311-abi3-linux_x86_64.whl"
+        studio = root / "hug_studio-1-py3-none-linux_x86_64.whl"
+        for wheel in (core, studio):
+            wheel.write_bytes(wheel.name.encode())
+        report = {
+            "protocol": "3.0.0-alpha.2+protocol.26",
+            "web": "ready",
+            "native": "not requested",
+            "wheels": {
+                path.name: sha256(path.read_bytes()).hexdigest()
+                for path in (core, studio)
+            },
+        }
+        build = PAIR["owner_kit"]
+        output = root / "demo.zip"
+        with self.assertRaisesRegex(RuntimeError, "both"):
+            build(output, core, studio, report)
+        report["native"] = "ready"
+        first = build(output, core, studio, report)
+        self.assertEqual(first, build(root / "other.zip", core, studio, report))
+        with self.assertRaises(FileExistsError):
+            build(output, core, studio, report)
+        with ZipFile(output) as archive:
+            self.assertEqual(
+                set(archive.namelist()),
+                {
+                    "README.md",
+                    "blank/",
+                    "SHA256SUMS",
+                    "shipping/file.py",
+                    "board/board.py",
+                    "library/books.py",
+                    "wheelhouse/" + core.name,
+                    "wheelhouse/" + studio.name,
+                },
+            )
+            guide = archive.read("README.md")
+            self.assertIn(b"hug design calculate_shipping", guide)
+            self.assertIn(b"python3.12 -m venv .venv", guide)
+            self.assertLess(
+                guide.index(b"unset HUG_PYTHON"), guide.index(b"hug --protocol")
+            )
+            for line in archive.read("SHA256SUMS").decode().splitlines():
+                digest, name = line.split("  ")
+                self.assertEqual(digest, sha256(archive.read(name)).hexdigest())
+        core.write_bytes(b"changed")
+        with self.assertRaisesRegex(RuntimeError, "changed"):
+            build(root / "changed.zip", core, studio, report)
+        self.assertFalse((root / "changed.zip").exists())
