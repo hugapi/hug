@@ -45,7 +45,7 @@ through the [Hug integration agreement](INTEGRATION.md).
 | Images | Demonstrate appropriate input and result previews without accessing private files. |
 | Expenses | Repeat the [local role exercise](research/acceptance/expenses.md) with independent signed-in users. Check concurrent filings and failure recovery. |
 | Blog | Author pages, navigation, shared content, a theme and a subsequent redesign. |
-| Board | Create from an empty project. Verify two-session updates, pagination, validation, focus, reset and restart. |
+| Board | Repeat the [two-engine board](research/acceptance/board-watch.md) with independent participants and assess maintenance changes. |
 | Issue tracker | Extend the [two-role rehearsal](research/acceptance/triage.md) to independent human tasks. |
 | Tool library | Compose and reuse the desk note, verify nested dependencies and stale return recovery. |
 
