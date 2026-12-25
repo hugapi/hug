@@ -73,7 +73,7 @@ fn requirements(s: &Symbol) {
     }
 }
 
-fn pick(root: &Path, target: &str) -> Result<Symbol, String> {
+fn pick(root: &Path, target: &str, preview_only: bool) -> Result<Symbol, String> {
     let mut options = match target {
         "." => source::discover(root)?,
         f if f.ends_with(".py") => source::discover_file(root, Path::new(f))?,
@@ -82,10 +82,11 @@ fn pick(root: &Path, target: &str) -> Result<Symbol, String> {
     if options.len() == 1 {
         return Ok(options.remove(0));
     }
-    if options.is_empty() {
-        return Err("No public functions found.".into());
-    }
-    let mut message = String::from("Choose a function:");
+    let mut message = String::from(if options.is_empty() {
+        "No public functions found."
+    } else {
+        "Choose a function:"
+    });
     for (i, s) in options.iter().enumerate() {
         message.push_str(&format!(
             "\n  {}  {} (line {})",
@@ -94,7 +95,28 @@ fn pick(root: &Path, target: &str) -> Result<Symbol, String> {
             s.line
         ));
     }
-    if !io::stdin().is_terminal() {
+    // A module can register pages even if __all__ exports no functions.
+    if !preview_only
+        && target.ends_with(".py")
+        && (options.is_empty()
+            || options
+                .iter()
+                .any(|s| s.authored_surfaces.contains(&"page")))
+    {
+        let file = if !target.starts_with('-')
+            && target
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._/-".contains(&b))
+        {
+            target
+        } else {
+            "FILE.py"
+        };
+        message.push_str(&format!(
+            "\nIf you trust this file and it registers @hug.page(\"/\"), open the application with:\n  hug ui --web {file}"
+        ));
+    }
+    if options.is_empty() || !io::stdin().is_terminal() {
         return Err(message);
     }
     eprint!("{message}\nNumber (Enter to cancel): ");
@@ -366,7 +388,7 @@ fn dispatch() -> Result<u8, String> {
         return static_tools::list(&root, &target, json);
     }
     let s = match action.as_str() {
-        "ui" => pick(&root, &target)?,
+        "ui" => pick(&root, &target, preview_only)?,
         "docs" | "serve" | "test" => source::resolve(&root, &target)?,
         _ => source::resolve_local(&root, &target)?,
     };

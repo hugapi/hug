@@ -79,7 +79,8 @@ Try hug docs . --build site to export into a new directory."
         }
         "ui" => {
             "Usage: hug ui [--preview] [--no-open] TARGET [--web | --native]
-Use --native for a desktop window with hug[native]. --web is the default.
+Browser forms are the default. A bare FILE.py selects a function.
+Use --native for a desktop window with hug[native].
 For a trusted page app, use hug ui --web FILE.py or hug ui --native FILE.py.
 --web FILE.py serves registered pages and mounted assets only on loopback.
 Use FILE.py:FUNCTION to select a single function.

@@ -186,9 +186,13 @@ Use `--no-open` to print the address without launching a browser.
 Existing page providers still apply. Stop with Ctrl+C. Use `hug dev board.py`
 for the full application with reload.
 
-A bare `hug ui file.py` still offers function selection. To choose a
-single function in either renderer use `file.py:calculate_shipping`.
-A source preview never starts the registered application.
+A bare `hug ui file.py` selects a public function for a browser form.
+With several functions it offers a chooser. A file with `__all__ = []`
+can have no public functions and still register pages. If you trust the
+file and it registers `@hug.page("/")`, use `hug ui --web file.py` to open
+the application. To choose a single function in either renderer use
+`file.py:calculate_shipping`. A source preview never starts the registered
+application.
 
 ### Use a desktop window
 
