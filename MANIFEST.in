@@ -1,6 +1,7 @@
 include Cargo.toml Cargo.lock
 include tools/check_wheel.py
 graft crates
+recursive-include docs *.md
 recursive-include examples *.hug.json *.py *.html *.css *.md
 recursive-include research *.md *.py *.py.txt
 include research/usability/scores.csv

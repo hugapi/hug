@@ -36,7 +36,7 @@ async fn drain(worker: Worker) -> io::Result<()> {
                     .ok_or_else(|| io::Error::other("Missing SystemRoot"))?;
                 let status = Command::new(Path::new(&system).join("System32/taskkill.exe"))
                     .args(["/T", "/F", "/PID", &worker.id().to_string()])
-                    .stdout(Stdio::null())
+                    .stdout(std::process::Stdio::null())
                     .status()?;
                 if !status.success() && worker.try_wait()?.is_none() {
                     return Err(io::Error::other("Could not stop the worker process tree"));
