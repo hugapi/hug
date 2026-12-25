@@ -142,3 +142,28 @@ Its wheel SHA-256 was `bc0dec4c9404bdebaefe43dceaae36824e8fca13e3dbe52e62c735437
 The intermediate experiment overlapped other work, including the form trial.
 These samples show that downtime was visible to the client. They cannot
 establish a speed improvement or imply uninterrupted service.
+
+## Finding a function in one million lines
+
+[Procedure](benchmarks/discovery.md) · [All 1,000 launches](benchmarks/results/linux-discovery-5da79b96.json.gz)
+
+On a shared Fedora workstation (Ryzen AI Max+ 395, 32 logical CPUs,
+Linux x86_64, CPython 3.12.16 driver), we alternated the order of two
+release binaries over five pairs of runs. Each run started 100 processes
+on a warm tmpfs tree of 10,000 files containing 999,998 public functions.
+Every process returned the expected shipping description. Each table
+entry is the median of five run statistics.
+
+| Native lookup | Wall p50 | Wall p95 | Peak RSS p95 | CPU p50 |
+| --- | ---: | ---: | ---: | ---: |
+| Retain all descriptions | 596.55 ms | 623.77 ms | 403,964 KiB | 593.03 ms |
+| Select matches in parallel | 56.48 ms | 68.14 ms | 18,312 KiB | 465.21 ms |
+
+The change in 5da79b96 parses files on up to twelve threads and keeps
+only matching descriptions. CPU time includes all threads. This tests
+both changes together. It does not isolate the benefit of either one.
+The archive identifies development binaries by executable hash and
+includes harness and tree hashes. The machine also ran builds and tests.
+The new p95 range of 67.49–73.19 ms clears the 500 ms stretch target
+here. Cold storage, a pinned reference host, constrained CPU quotas and
+less densely populated Python projects still need measurement.

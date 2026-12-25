@@ -437,3 +437,12 @@ All gates are open. No deferrals have been approved.
   grouped input paths. A count does not reveal actual side effects.
 - M7. Run 51748302278 found a missing Windows-only Stdio qualification in
   the supervisor deadline branch. Fixed with an explicit std::process path.
+
+### Large-project discovery and archive checks
+
+- M6/315. BENCHMARKS.md records five paired runs of 100 launches per
+  binary. The median run p95 fell from 623.77 ms to 68.14 ms for the
+  million-line generated project. See benchmarks/discovery.md for scope.
+- M0/321. At 5da79b96 an isolated source distribution rebuilt to a Linux
+  wheel that passed five packaging tests on CPython 3.11, 3.12, 3.14 and
+  3.15. The host wheel required glibc 2.39. Portable builds remain open.
