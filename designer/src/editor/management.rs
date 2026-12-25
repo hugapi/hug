@@ -99,6 +99,11 @@ pub enum Operation {
         path: Vec<usize>,
         key: String,
     },
+    RepairFormSection {
+        section: String,
+        old: String,
+        new: String,
+    },
     RepairFields {
         baseline: String,
         choices: Vec<fields::Selection>,
@@ -595,7 +600,9 @@ impl Project {
         };
         let shared_edit = matches!(
             op,
-            Operation::SetSectionText { .. } | Operation::ParameterizeSection { .. }
+            Operation::SetSectionText { .. }
+                | Operation::ParameterizeSection { .. }
+                | Operation::RepairFormSection { .. }
         );
         let mut focus = Some(page.as_str());
         let proposal = match &op {
@@ -625,6 +632,23 @@ impl Project {
             Operation::Remove => {
                 focus = None;
                 hug_author::remove_page(&files, path, page)
+            }
+            Operation::RepairFormSection {section,old,new} => {
+                // Stale field names can hide the whole helper from the old catalog.
+                // Verify the complete proposed audience before exposing any previews.
+                if !self.visible_sections(&selected)?.contains(section) {
+                    return Err("Open the full module and choose a visible form helper.".into());
+                }
+                let visible = self.visible_pages(&selected)?;
+                let plan = hug_author::repair_form_section(&files,path,section,old,new)
+                    .map_err(|errors|errors.join(" "))?;
+                if !plan.pages.iter().any(|p| &p.name == page)
+                    || plan.pages.iter().any(|p| !visible.contains(&p.name)) {
+                    return Err("Open the full module on a page that uses this form.".into());
+                }
+                affected.extend(plan.pages.iter().filter(|p| &p.name != page)
+                    .map(|p|(path.to_owned(),p.name.clone())));
+                Ok(plan)
             }
             Operation::InsertSection { parent, index, section, arguments } => {
                 let form = catalog.forms.iter().any(|f| f.section.name == *section);

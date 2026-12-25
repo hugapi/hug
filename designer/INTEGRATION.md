@@ -251,3 +251,17 @@ unknown outcome. The application owns the decision. No editor action
 retries a submission. See the [board test](research/acceptance/board-watch.md#refusal-before-writing).
 At `0823798a`, a display section argument can change alongside a shared
 reader. Revision `d6070996` extends site inspection to those readers.
+
+## hug studio
+
+At `743e187a` use the optional distribution `hug-studio`, launcher module
+`hug_studio` and command `hug design`. The `hug[studio]` extra installs the
+matching editor. The protocol remains 23. Pair the wheels by build as well
+as protocol. The previous development module had another name. See
+[replacement instructions](tools/README.md#moving-from-the-earlier-editor-name).
+
+The combined catalog supplies form writers and reader facts. Studio
+uses the source-declared public columns as spelling suggestions and
+adds no column until the author explicitly chooses it. Shared form
+repair checks each caller, current writer and provider before applying
+a reviewed edit to clear and focus names.

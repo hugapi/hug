@@ -116,6 +116,51 @@ with one heading followed by one explicitly keyed table. Use a distinct
 key in the surrounding group. A polling table or a table connected to
 another action needs its own placement outside the helper.
 
+## Reuse a form on protected pages
+
+In a module with a `save_note(item: str, note: str, *, _actor: str)`
+writer and an identity provider, define a helper like this one.
+
+```python
+def note_form(*, title: str):
+    return hug.column(
+        hug.heading(title, level=2),
+        hug.form(
+            save_note,
+            key="note",
+            button="Save & continue",
+            clear_on_success=["note"],
+            focus_on_success="note",
+        ),
+    )
+```
+
+Open the file, select a protected page and choose **Manage page**,
+**Insert component**, then **Shared section**. On a page already using
+sections, choose **Insert shared section**. Pick `note_form`. Inspect
+the writer, fields, key and success settings. Enter a title. Check the
+diff and which account the writer receives before saving. A provider
+can identify the caller. The writer still needs to check that caller's
+permission to perform the action. Try a denied submission in a trusted
+test project.
+
+A layout that already uses this helper cannot add it twice. Each page
+has its own title. Edit the Python definition to change behavior. A
+reader outside this helper cannot subscribe to its internal form.
+See the [two-page fixture](../tests/test_form_section_runtime.py) and
+[installed keyboard test](../tests/test_shared_action.py).
+
+### Repair a shared writer after an input rename
+
+Suppose you rename the writer's input `note` to `message` in Python.
+Its old success settings may make the page unreadable to the editor.
+Open the whole module on an affected page. In **Manage page**, choose
+**Repair shared form**. Select `note_form`, enter the missing name
+`note` and the new name `message`. Review both affected pages and
+check that only the clear and focus names changed. The form key
+remains `note`. Save explicitly. If a provider, writer or use has
+changed since review, reopen the module and inspect it again.
+
 ## Start from a group you already designed
 
 With a public page open in Design, select a nested row or column of

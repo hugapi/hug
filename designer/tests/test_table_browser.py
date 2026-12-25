@@ -25,7 +25,7 @@ class SavedTable(unittest.TestCase):
         ).launch()
         cls.addClassCleanup(cls.browser.close)
 
-    def start(self, source=BOARD, guard=False):
+    def start(self, source=BOARD, guard=False, *, catalog=False):
         self.root = Path(
             self.enterContext(tempfile.TemporaryDirectory(prefix="Saved table "))
         )
@@ -39,7 +39,7 @@ class SavedTable(unittest.TestCase):
                 self.root,
                 HUG,
                 "design",
-                "app.py:home",
+                "." if catalog else "app.py:home",
                 "--no-open",
                 python=sys.executable,
             )
@@ -50,7 +50,8 @@ class SavedTable(unittest.TestCase):
         page.on("pageerror", lambda err: errors.append(str(err)))
         self.addCleanup(self.assertEqual, errors, [])
         page.goto(local.geturl())
-        expect(page.locator("#function")).to_have_text("home")
+        if not catalog:
+            expect(page.locator("#function")).to_have_text("home")
         self.page = page
         self.panel = page.get_by_role("dialog")
         self.rows = self.panel.get_by_label("Rows per page", exact=True)
@@ -58,6 +59,105 @@ class SavedTable(unittest.TestCase):
         self.seconds = self.panel.get_by_label("Refresh interval in seconds")
         self.review = self.panel.get_by_role("button", name="Review table", exact=True)
         return page
+
+    def test_new_table_requires_explicit_columns_from_public_page_rows(self):
+        actions = BOARD.split(b"@hug.page")[0]
+        p = self.start(actions, catalog=True)
+        panel = self.panel
+        panel.get_by_role("button", name="New page", exact=True).press("Enter")
+        panel.get_by_label("New Python file").fill("posts.py")
+        create = panel.get_by_role("button", name="Create draft")
+        expect(create).to_be_enabled()
+        create.press("Enter")
+        p.get_by_role("button", name="Add table · recent_posts in app.py").press(
+            "Enter"
+        )
+        columns = panel.get_by_label("Public columns")
+        picker = panel.get_by_role("combobox", name="Declared field")
+        add = panel.get_by_role("button", name="Add column", exact=True)
+        expect(columns).to_be_focused()
+        expect(picker.locator("option")).to_have_text(
+            ["Choose a declared field", "text", "created"]
+        )
+        p.set_viewport_size({"width": 320, "height": 800})
+        self.assertTrue(panel.evaluate("e => e.scrollWidth <= e.clientWidth"))
+        p.set_viewport_size({"width": 1280, "height": 800})
+        expect(add).to_be_disabled()
+        picker.select_option("created")
+        expect(columns).to_have_value("")
+        panel.get_by_role("button", name="Add table", exact=True).press("Enter")
+        expect(panel.get_by_role("alert")).to_contain_text("at least one public column")
+        expect(columns).to_be_focused()
+        add.press("Enter")
+        expect(columns).to_have_value("created")
+        expect(picker).to_be_focused()
+        expect(picker.locator('option[value="created"]')).to_be_disabled()
+        columns.fill("text, ")
+        expect(picker.locator('option[value="text"]')).to_be_disabled()
+        picker.select_option("created")
+        add.press("Enter")
+        expect(columns).to_have_value("text, created")
+        panel.get_by_role("button", name="Add table", exact=True).press("Enter")
+        expect(p.locator("#prop-columns")).to_have_value("text, created")
+        p.keyboard.press("Control+s")
+        expect(panel.locator("pre")).to_contain_text('columns=["text", "created"]')
+        expect(panel).not_to_contain_text("_email")
+        self.assertEqual(list(self.root.iterdir()), [self.app])
+        self.assertEqual(self.app.read_bytes(), actions)
+
+    def test_insert_table_offers_declared_fields_only_for_the_selected_reader(self):
+        source = b"""import hug
+from pathlib import Path
+from dataclasses import dataclass
+Path("imported").touch()
+
+@dataclass
+class Book:
+    title: str
+    _owner: str
+    shelf: str
+
+def books() -> list[Book]:
+    Path("called").touch()
+    return []
+
+def other():
+    return [{"guessed": "private-canary"}]
+
+@hug.page("/")
+def home():
+    return hug.column(hug.heading("Library"))
+"""
+        p = self.start(source, catalog=True)
+        panel = self.panel
+        panel.get_by_role("button", name="home").press("Enter")
+        p.get_by_role("button", name="Manage page").press("Enter")
+        panel.get_by_role("button", name="Insert component").press("Enter")
+        panel.get_by_role("combobox", name="Component", exact=True).select_option(
+            "table"
+        )
+        reader = panel.get_by_label("Table reader")
+        columns = panel.get_by_label("Public columns")
+        picker = panel.get_by_role("combobox", name="Declared field")
+        reader.select_option(label="books · app.py")
+        expect(picker.locator("option")).to_have_text(
+            ["Choose a declared field", "title", "shelf"]
+        )
+        reader.select_option(label="other · app.py")
+        expect(picker).to_have_count(0)
+        expect(panel).not_to_contain_text("guessed")
+        columns.fill("manual")
+        expect(columns).to_have_value("manual")
+        reader.select_option(label="books · app.py")
+        expect(columns).to_have_value("")
+        picker.select_option("shelf")
+        panel.get_by_role("button", name="Add column", exact=True).press("Enter")
+        expect(columns).to_have_value("shelf")
+        panel.get_by_role("button", name="Review insertion").press("Enter")
+        expect(panel.locator("pre")).to_contain_text('columns=["shelf"]')
+        expect(panel).not_to_contain_text("_owner")
+        self.assertEqual(list(self.root.iterdir()), [self.app])
+        self.assertEqual(self.app.read_bytes(), source)
 
     def test_add_filter_without_activating_the_reader(self):
         p = self.start(SHELVES)

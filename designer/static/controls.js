@@ -52,7 +52,13 @@ function icon(name, size = 17) {
   i.setAttribute("aria-hidden", "true");
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   const path = document.createElementNS(svg.namespaceURI, "path");
-  path.setAttribute("d", paths[name] || paths.text);
+  const kind =
+    name === "form_section"
+      ? "form"
+      : name === "table_section"
+        ? "table"
+        : name;
+  path.setAttribute("d", paths[kind] || paths.text);
   for (const [key, value] of Object.entries({
     width: size,
     height: size,

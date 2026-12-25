@@ -2193,6 +2193,7 @@ function managePage() {
   const context = { target, revision: model.revision };
   management.managePage({
     model,
+    catalog: catalog(),
     previewSite: (operation) =>
       api("manage", { ...context, mode: "preview", operation }),
     tree,
@@ -2530,6 +2531,13 @@ function insert({ kind, fn }, atKey = null) {
       "Add table",
       () => {
         const names = columns.value.split(",").map((k) => k.trim());
+        if (names.some((name) => !name)) {
+          failure(
+            "Choose at least one public column and remove any empty names.",
+          );
+          columns.focus();
+          return;
+        }
         close();
         add(names);
       },

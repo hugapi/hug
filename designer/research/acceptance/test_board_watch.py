@@ -47,7 +47,9 @@ def author_board(root, browser, hug, python):
         dialog = page.get_by_role("dialog")
         dialog.get_by_role("button", name="New page").press("Enter")
         dialog.get_by_label("Page heading").fill("Neighborhood board")
-        dialog.get_by_role("button", name="Create draft").press("Enter")
+        create = dialog.get_by_role("button", name="Create draft")
+        expect(create).to_be_enabled()
+        create.press("Enter")
         page.get_by_role("button", name="Add form · create_post in posts.py").press(
             "Enter"
         )

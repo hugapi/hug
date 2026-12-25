@@ -284,6 +284,59 @@ mod tests {
     }
 
     #[test]
+    fn declared_row_names_refresh_without_revealing_values_or_private_fields() {
+        let (_dir, file) = directory();
+        let source = r#"from dataclasses import dataclass
+@dataclass
+class Entry:
+    _contact: str
+    résumé: str
+    title: str
+    count: int
+
+def entries() -> list[Entry]: raise RuntimeError("private-canary")
+def one() -> Entry: pass
+def untyped(): return [{"guessed": 42}]
+@wrapper
+def decorated() -> list[Entry]: pass
+"#;
+        fs::write(&file, source).unwrap();
+        let project = Project::file(&file).unwrap();
+        let original = project.catalog(false).unwrap();
+        let items = original["targets"].as_array().unwrap();
+        assert_eq!(items.len(), 4);
+        assert_eq!(items[0]["table_columns"], json!(["title", "count"]));
+        for item in &items[1..] {
+            assert!(item.get("table_columns").is_none());
+        }
+        for hidden in ["_contact", "private-canary", "guessed"] {
+            assert!(!original.to_string().contains(hidden));
+        }
+        fs::write(&file, source.replace("title:", "name:")).unwrap();
+        let fresh = scan(&project);
+        assert_eq!(fresh["updated"], json!([0]));
+        assert_eq!(
+            fresh["targets"][0]["table_columns"],
+            json!(["name", "count"])
+        );
+        fs::write(
+            &file,
+            source
+                .replace("count:", "_count:")
+                .replace("title:", "_title:"),
+        )
+        .unwrap();
+        let hidden = scan(&project);
+        assert_eq!(hidden["updated"], json!([0]));
+        assert!(hidden["targets"][0].get("table_columns").is_none());
+        fs::write(&file, source).unwrap();
+        scan(&project);
+        fs::write(&file, EXTRA).unwrap();
+        let removed = scan(&project);
+        assert!(removed["targets"][0].get("table_columns").is_none());
+    }
+
+    #[test]
     fn file_and_single_launch_retain_their_exact_scope_across_disappearance() {
         let (_dir, file) = directory();
         let all = Project::file(&file).unwrap();

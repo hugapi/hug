@@ -520,3 +520,23 @@ filter returned just Botanical posters. Chromium, Firefox and WebKit
 passed on Linux x86-64, CPython 3.12. The private ZIP's SHA-256 was
 `70dbb49783e74ce58dc9008b09a38ec06a7c1587f32b617b02b58bd2f99b6cab`.
 The site is public, locally served and uses fictional entries.
+
+## Renamed walkthrough and form sections
+
+At hug `743e187a` and hug studio `4b7fd9b5`, the optional extra installed
+offline into a fresh environment and replaced the previous development
+package after its removal. The Linux CPython 3.12 run passed 278 checks,
+with 153 isolated install checks on each of 3.12 and 3.15. The extracted
+[walkthrough](tools/README.md#pack-a-local-walkthrough) passed the studio
+exercise in Chromium, Firefox and WebKit. ZIP SHA-256
+`e242b3a22b64368e1233b583823486aab780e83bb86be7efc93de5701055caf6`.
+The same wheels passed 30 [application checks](research/acceptance/README.md)
+after the board exercise waited for draft creation to become available.
+These are development builds. The owner walkthrough and release decision
+remain open.
+
+A subsequent local build adds [shared form repair](docs/components.md#repair-a-shared-writer-after-an-input-rename).
+The [installed checks](tests/test_form_section_runtime.py) verified
+restricted launches, changed provider rejection, exact source and undo.
+[Keyboard and live behavior](tests/test_shared_action.py) passed on all
+three engines, including clearing and focusing one input after submission.

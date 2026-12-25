@@ -192,6 +192,7 @@ export function editSection({
 }
 
 export function managePage({
+  catalog,
   previewSite,
   model,
   tree,
@@ -295,6 +296,45 @@ export function managePage({
       "secondary",
       "code",
     );
+    const helpers = catalog.filter(
+      (t) => t.file === model.settings && !t.surfaces.length,
+    );
+    if (
+      helpers.length &&
+      [...tree.values()].some((t) => t.node.kind === "opaque")
+    ) {
+      body.append(
+        button(
+          "Repair shared form",
+          () =>
+            ask("repair_form_section", "Repair shared form", (panel) => {
+              panel.append(
+                el(
+                  "p",
+                  "note",
+                  "If a writer input was renamed in Python, update its clear and focus settings across every verified use. Review the writer, permissions and all pages before saving.",
+                ),
+              );
+              const label = el("label", "prop-heading", "Python helper");
+              const choice = el("select");
+              choice.add(new Option("Choose a function", ""));
+              for (const helper of helpers)
+                choice.add(new Option(helper.name, helper.name));
+              label.append(choice);
+              panel.append(label);
+              const old = input(panel, "Missing input name", "");
+              const replacement = input(panel, "New input name", "");
+              return () => ({
+                section: choice.value,
+                old: old.value.trim(),
+                new: replacement.value.trim(),
+              });
+            }),
+          "secondary",
+          "diff",
+        ),
+      );
+    }
     if (model.field_repairs?.length)
       body.append(button("Repair form references", repair, "primary", "diff"));
     if (model.site_repair) body.append(el("p", "warning", model.site_error));

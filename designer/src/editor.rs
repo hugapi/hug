@@ -180,6 +180,8 @@ impl From<Symbol> for Target {
             })
             .into_iter()
             .flatten()
+            // hug-author accepts only ASCII identifiers for new table columns.
+            .filter(|field| field.name.is_ascii())
             .map(|field| field.name)
             .collect();
         Self {
