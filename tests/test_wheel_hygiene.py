@@ -57,6 +57,41 @@ class WheelHygiene(unittest.TestCase):
     def test_clean_checkout_accepts_cross_platform_line_endings(self):
         self.assertGreater(self.archive(), 0)
 
+    def mac_wheel(self, filename_arch, metadata_arch, native, binary):
+        self.wheel = (
+            self.root / f"hug-3.0.0a1-cp311-abi3-macosx_11_0_{filename_arch}.whl"
+        )
+        self.payload[f"{INFO}/WHEEL"] = (
+            f"Wheel-Version: 1.0\nTag: cp311-abi3-macosx_11_0_{metadata_arch}\n"
+        ).encode()
+
+        def lipo(command, *, text):
+            self.assertEqual(command[:2], ["/usr/bin/lipo", "-archs"])
+            self.assertTrue(text)
+            return {b"extension": native, b"command": binary}[command[2].read_bytes()]
+
+        with patch("subprocess.check_output", side_effect=lipo):
+            return self.archive()
+
+    def test_accept_mac_wheels_with_both_binaries_matching_both_tags(self):
+        for arch in ("arm64", "x86_64"):
+            self.assertGreater(self.mac_wheel(arch, arch, arch, arch), 0)
+        self.assertGreater(
+            self.mac_wheel("universal2", "universal2", "arm64 x86_64", "x86_64 arm64"),
+            0,
+        )
+
+    def test_reject_false_universal_tag_and_mismatched_macos_slices(self):
+        for filename, metadata in [
+            ("universal2", "universal2"),
+            ("arm64", "universal2"),
+            ("universal2", "arm64"),
+        ]:
+            with self.assertRaisesRegex(ValueError, "macosx_11_0_arm64"):
+                self.mac_wheel(filename, metadata, "arm64", "arm64")
+        with self.assertRaisesRegex(ValueError, "different architectures"):
+            self.mac_wheel("arm64", "arm64", "arm64", "x86_64")
+
     def test_auditwheel_directories_must_be_empty_parents_of_payload_files(self):
         entries = [("hug/", b""), (f"{INFO}/licenses/", b"")]
         self.assertGreater(self.archive(directories=entries), 0)

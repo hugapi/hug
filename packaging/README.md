@@ -25,6 +25,27 @@ PATH. It checks native help, version agreement, typing files and a Python
 function using SQLite, repeats the checks after a forced reinstall and
 verifies removal. Run the full installed test suite separately.
 
+## macOS architecture checks
+
+An installed test on Apple Silicon can succeed even when the wheel
+incorrectly advertises Intel support. In [the earlier macOS build](https://github.com/hugapi/hug/actions/runs/51753072698/job/159990251240)
+the filename said `universal2`, but the log showed only one host Rust
+build of each binary. Rebuild such artifacts before distribution.
+
+The [wheel build hook](../setup.py) now runs `/usr/bin/lipo -archs` on
+both the staged `hug` executable and Python extension. It preserves the
+deployment target from setuptools and uses the architectures present
+in both binaries. A single architecture produces `arm64` or `x86_64`.
+Only a matching pair of dual-architecture binaries produces `universal2`.
+Different architectures fail the build. No extra environment variables
+are needed for a native build with Apple's command line tools installed.
+
+Run `python tools/check_wheel.py wheelhouse` on macOS. Before installation
+it inspects both archived binaries and requires agreement with the filename
+and the internal WHEEL tag. Verify the target architecture on a matching
+runner before claiming support. This check does not establish the oldest
+macOS version on which the executable will run.
+
 ## Why one wheel?
 
 A development snapshot of 3.0.0a1 on Linux x86-64, CPython 3.12.16,

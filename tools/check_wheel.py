@@ -6,6 +6,7 @@ import csv
 import hashlib
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,28 @@ from email.parser import BytesHeaderParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def macos_platform(platform: str, extension: Path, executable: Path) -> str:
+    """Keep the deployment target and require matching Mach-O slices."""
+    tag = re.fullmatch(r"(macosx_\d+_\d+)_(arm64|x86_64|universal2)", platform)
+    if not tag:
+        raise ValueError(f"Unexpected macOS platform tag: {platform}")
+
+    def architectures(path):
+        result = subprocess.check_output(["/usr/bin/lipo", "-archs", path], text=True)
+        return set(result.split())
+
+    slices = architectures(extension)
+    if slices != architectures(executable):
+        raise ValueError("The Hug extension and CLI have different architectures.")
+    if slices == {"arm64", "x86_64"}:
+        arch = "universal2"
+    elif slices in ({"arm64"}, {"x86_64"}):
+        arch = slices.pop()
+    else:
+        raise ValueError(f"Unsupported macOS architectures: {sorted(slices)}")
+    return f"{tag[1]}_{arch}"
 
 
 def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
@@ -39,8 +62,9 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
     }
     sources[f"{info}/licenses/LICENSE"] = checkout / "LICENSE"
     executable = "hug.exe" if os.name == "nt" else "hug"
+    script = f"hug-{version}.data/scripts/{executable}"
     expected = set(sources) | {
-        f"hug-{version}.data/scripts/{executable}",
+        script,
         f"{info}/METADATA",
         f"{info}/WHEEL",
         record,
@@ -74,6 +98,17 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
             raise ValueError("Package name or version does not match this checkout.")
 
         verify_record(archive, record, sources)
+        platform = wheel.stem.rsplit("-", 1)[1]
+        if platform.startswith("macosx_"):
+            with tempfile.TemporaryDirectory() as tmp:
+                native = Path(archive.extract(next(iter(extensions)), tmp))
+                binary = Path(archive.extract(script, tmp))
+                actual = macos_platform(platform, native, binary)
+            tags = BytesHeaderParser().parsebytes(archive.read(f"{info}/WHEEL"))
+            if actual != platform or tags.get_all("Tag") != [f"cp311-abi3-{actual}"]:
+                raise ValueError(
+                    f"Expected macOS wheel filename and WHEEL tag for {actual}"
+                )
         return sum(item.file_size for item in archive.infolist())
 
 

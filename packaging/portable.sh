@@ -7,7 +7,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work"/{source,output}
 # Stage only build inputs. Never relabel the checkout or mount credentials.
-cp -R --parents Cargo.toml Cargo.lock MANIFEST.in LICENSE README.md pyproject.toml setup.cfg \
+cp -R --parents Cargo.toml Cargo.lock MANIFEST.in LICENSE README.md pyproject.toml setup.cfg setup.py \
     crates python/hug docs examples research tests/test_*.py tools/check_wheel.py \
     packaging/build-manylinux.sh "$work/source"
 "$engine" run --rm -v "$work/source:/source:ro,Z" -v "$work/output:/output:Z" \
