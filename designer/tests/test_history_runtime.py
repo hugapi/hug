@@ -178,6 +178,81 @@ class Restart(Project):
         self.assertEqual(self.page.read_bytes(), outside)
         self.check_files()
 
+    @contextmanager
+    def busy(self, directory):
+        import fcntl
+
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield
+        finally:
+            os.close(fd)
+
+    def test_private_and_project_locks_fail_without_losing_active_history(self):
+        with self.designer() as url:
+            saved = self.create(url, remember=True)
+            target = saved["target"]
+            source = self.page.read_bytes()
+            (receipt,) = self.state.iterdir()
+            original = receipt.read_bytes()
+            review = api(url, "history", target=target)
+            with self.busy(self.state):
+                denied = api(
+                    url, "history", target=target, digest=review["digest"], status=409
+                )
+                self.assertIn("history operation", denied)
+                api(url, "forgethistory", status=409)
+            # Failed Forget must preserve this session's active entry.
+            retry = api(url, "history", target=target)
+            with self.busy(self.project):
+                denied = api(
+                    url, "history", target=target, digest=retry["digest"], status=409
+                )
+                self.assertIn("Another save", denied)
+                # The failed project write must release private storage.
+                with self.busy(self.state):
+                    self.assertEqual(receipt.read_bytes(), original)
+            self.assertEqual(self.page.read_bytes(), source)
+            self.check_files()
+            latest = api(url, "history", target=target)
+            done = api(url, "history", target=target, digest=latest["digest"])
+            self.assertTrue(done["removed"])
+            self.assertNotIn("history_warning", done)
+        self.check_files(page=False)
+        with self.designer() as other:
+            self.assertFalse(api(other, "historyinfo")["removing"])
+            api(other, "forgethistory")
+        self.assertEqual(list(self.state.iterdir()), [])
+
+    def test_interrupted_history_warns_after_a_successful_page_save(self):
+        with self.designer() as url:
+            self.create(url, remember=True)
+        (receipt,) = self.state.iterdir()
+        pending = receipt.with_suffix(".pending")
+        pending.write_bytes(b"partial-private-canary")
+        pending.chmod(0o600)
+        prior = receipt.read_bytes()
+        self.page.unlink()
+        with self.designer() as url:
+            diagnostic = api(url, "historyinfo", status=409)
+            self.assertNotIn("canary", diagnostic)
+            self.assertNotIn("Shipping quotes", diagnostic)
+            result = self.create(url, remember=True)
+            self.assertIn("was saved", result["history_warning"])
+            self.assertNotIn("canary", str(result))
+            saved = self.page.read_bytes()
+            self.assertEqual(receipt.read_bytes(), prior)
+            self.assertEqual(pending.read_bytes(), b"partial-private-canary")
+            self.check_files()
+        with self.designer() as url:
+            api(url, "historyinfo", status=409)
+            api(url, "forgethistory")
+            self.assertEqual(api(url, "historyinfo"), {})
+        self.assertEqual(list(self.state.iterdir()), [])
+        self.assertEqual(self.page.read_bytes(), saved)
+        self.check_files()
+
     def test_forgetting_in_another_window_revokes_an_open_review(self):
         with self.designer() as url:
             self.create(url, remember=True)

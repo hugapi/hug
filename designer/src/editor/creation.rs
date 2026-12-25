@@ -52,7 +52,7 @@ pub struct History {
 }
 
 impl History {
-    fn verify(&self, project: &Project) -> Result<Transaction, String> {
+    fn verify(&self, project: &Project) -> Result<(Transaction, Option<Store>), String> {
         let targets = project.targets.lock().map_err(|_| STALE)?;
         let target = targets.get(self.target).ok_or(STALE)?;
         if target.retired_by_scan || target.removed.load(Ordering::Relaxed) == self.removing {
@@ -65,25 +65,18 @@ impl History {
         if fresh.digest() != self.inverse.digest() {
             return Err(STALE.into());
         }
-        if self.remember {
-            let record = project
-                .store()?
-                .ok_or(STALE)?
-                .load::<Draft>()?
-                .ok_or(STALE)?;
-            record.verify(&fresh)?;
-        }
-        Ok(fresh)
+        let store = if self.remember {
+            let store = project.store()?.ok_or(STALE)?;
+            store.load::<Draft>()?.ok_or(STALE)?.verify(&fresh)?;
+            Some(store)
+        } else {
+            None
+        };
+        Ok((fresh, store))
     }
 
-    fn remember(&mut self, project: &Project, response: &mut Value) {
-        if self.remember
-            && project
-                .store()
-                .and_then(|store| store.ok_or_else(|| STALE.to_owned()))
-                .and_then(|store| store.record(&self.inverse, &self.intent))
-                .is_err()
-        {
+    fn remember(&mut self, store: Option<Store>, response: &mut Value) {
+        if store.is_some_and(|store| store.record(&self.inverse, &self.intent).is_err()) {
             self.remember = false;
             response["history_warning"] = json!("The project change was saved. Restart history could not be updated. Check private storage or forget the previous record.");
         }
@@ -337,13 +330,16 @@ impl Project {
             if !acknowledged || digest.as_deref() != Some(tx.digest()) {
                 return Err(REVIEW.into());
             }
-            if remember && self.store()?.is_none() {
-                return Err(
-                    "Configure a private history directory before requesting restart history."
-                        .into(),
-                );
-            }
+            // Same order for creation and reversal: session history,
+            // optional private history directory, then project writer.
             let mut history = self.history.lock().map_err(|_| STALE)?;
+            let store = if remember {
+                Some(self.store()?.ok_or(
+                    "Configure a private history directory before requesting restart history.",
+                )?)
+            } else {
+                None
+            };
             let inverse = tx.commit()?;
             let source = self.root.join(path);
             let symbol = editor::find(&source, name)?;
@@ -368,7 +364,7 @@ impl Project {
                 remember,
                 reviewed: None,
             };
-            entry.remember(self, &mut response);
+            entry.remember(store, &mut response);
             *history = Some(entry);
             return Ok(response);
         }
@@ -445,10 +441,10 @@ impl Project {
 
     pub fn forget_history(&self) -> Result<Value, String> {
         let mut slot = self.history.lock().map_err(|_| STALE)?;
-        *slot = None;
         if let Some(store) = self.store()? {
             store.forget()?;
         }
+        *slot = None;
         Ok(json!({}))
     }
 
@@ -457,7 +453,7 @@ impl Project {
     pub fn history(&self, target: usize, digest: Option<String>) -> Result<Value, String> {
         let mut slot = self.history.lock().map_err(|_| STALE)?;
         let entry = slot.as_mut().filter(|h| h.target == target).ok_or(STALE)?;
-        let fresh = entry.verify(self)?;
+        let (fresh, store) = entry.verify(self)?;
         if let Some(digest) = digest {
             if entry.reviewed.as_deref() != Some(&digest) {
                 return Err(REVIEW.into());
@@ -474,7 +470,7 @@ impl Project {
                 .removed
                 .store(removed, Ordering::Relaxed);
             let mut response = json!({"removed":removed,"target":target});
-            entry.remember(self, &mut response);
+            entry.remember(store, &mut response);
             Ok(response)
         } else {
             // A receipt or an old tab's approval is never a fresh review.

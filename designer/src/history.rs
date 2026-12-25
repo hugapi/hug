@@ -60,7 +60,9 @@ pub struct History {
 }
 
 impl History {
-    /// The caller opts in explicitly. Neither directory is created here.
+    /// Hold this handle for one operation only. From the final verification
+    /// through project commit and receipt replacement, keep the same handle.
+    /// Neither directory is created here.
     pub fn open(root: &Path, state: &Path) -> Result<Self, String> {
         if !root.is_absolute()
             || !state.is_absolute()
@@ -90,17 +92,11 @@ impl History {
         if bytes.len() > LIMIT {
             return Err(LARGE.into());
         }
-        let _lock = self.store.lock()?;
-        self.read::<serde_json::Value>()?;
+        self.load::<serde_json::Value>()?;
         self.store.replace(&bytes)
     }
 
     pub fn load<T: DeserializeOwned>(&self) -> Result<Option<Receipt<T>>, String> {
-        let _lock = self.store.lock()?;
-        self.read()
-    }
-
-    fn read<T: DeserializeOwned>(&self) -> Result<Option<Receipt<T>>, String> {
         let Some(bytes) = self.store.read()? else {
             return Ok(None);
         };
@@ -117,7 +113,6 @@ impl History {
 
     /// This removes private receipts only, including an interrupted write.
     pub fn forget(&self) -> Result<(), String> {
-        let _lock = self.store.lock()?;
         self.store.forget()
     }
 }
@@ -139,15 +134,15 @@ mod private {
 
     // Explicit unlock matters when another thread forks while we hold the
     // lock. The child may briefly share this descriptor until exec.
-    pub(super) struct Lock(File);
-    impl Drop for Lock {
+    impl Drop for Store {
         fn drop(&mut self) {
-            let _ = self.0.unlock();
+            let _ = self.dir.unlock();
         }
     }
 
     pub(super) struct Store {
         dir: File,
+        path: std::path::PathBuf,
         active: String,
         pending: String,
     }
@@ -168,7 +163,7 @@ mod private {
     }
 
     impl Store {
-        pub(super) fn open(path: &Path, key: &str) -> Result<Self, String> {
+        fn directory(path: &Path) -> Result<File, String> {
             let mut dir = File::open("/").map_err(|_| PRIVATE)?;
             for component in path.iter().skip(1) {
                 dir = openat(&dir, component, DIRECTORY, Mode::empty())
@@ -176,21 +171,33 @@ mod private {
                     .into();
             }
             check(&dir, true)?;
+            Ok(dir)
+        }
+
+        pub(super) fn open(path: &Path, key: &str) -> Result<Self, String> {
+            let dir = Self::directory(path)?;
+            dir.try_lock()
+                .map_err(|_| "Another history operation is in progress. Retry when it finishes.")?;
             Ok(Self {
                 dir,
+                path: path.into(),
                 active: format!("page-{key}.json"),
                 pending: format!("page-{key}.pending"),
             })
         }
 
-        pub(super) fn lock(&self) -> Result<Lock, String> {
-            check(&self.dir, true)?;
-            let lock: File = openat(&self.dir, ".", DIRECTORY, Mode::empty())
-                .map_err(|_| PRIVATE)?
-                .into();
-            lock.try_lock()
-                .map_err(|_| "Another history operation is in progress.")?;
-            Ok(Lock(lock))
+        // The configured private location may have moved or been replaced
+        // during a project write. Never follow a new path or leave a receipt
+        // in an old directory after it has moved into the project.
+        fn check_location(&self) -> Result<(), String> {
+            let pinned = self.dir.metadata().map_err(|_| PRIVATE)?;
+            let current = Self::directory(&self.path)?
+                .metadata()
+                .map_err(|_| PRIVATE)?;
+            if (pinned.dev(), pinned.ino()) != (current.dev(), current.ino()) {
+                return Err(PRIVATE.into());
+            }
+            Ok(())
         }
 
         fn existing(&self, name: &str) -> Result<Option<File>, String> {
@@ -205,6 +212,7 @@ mod private {
         }
 
         pub(super) fn read(&self) -> Result<Option<Vec<u8>>, String> {
+            self.check_location()?;
             if self.existing(&self.pending)?.is_some() {
                 return Err(INVALID.into());
             }
@@ -222,6 +230,7 @@ mod private {
         }
 
         pub(super) fn replace(&self, bytes: &[u8]) -> Result<(), String> {
+            self.check_location()?;
             let flags = OFlags::WRONLY | OFlags::EXCL | OFlags::CREATE | OFlags::CLOEXEC;
             let mode = Mode::RUSR | Mode::WUSR;
             let mut stage: File = openat(&self.dir, self.pending.as_str(), flags, mode)
@@ -232,6 +241,11 @@ mod private {
                 .write_all(bytes)
                 .and_then(|_| stage.sync_all())
                 .map_err(|_| INVALID)?;
+            #[cfg(test)]
+            if super::tests::INTERRUPT.load(std::sync::atomic::Ordering::Relaxed) {
+                std::process::exit(66);
+            }
+            self.check_location()?;
             self.existing(&self.active)?;
             renameat(
                 &self.dir,
@@ -244,6 +258,7 @@ mod private {
         }
 
         pub(super) fn forget(&self) -> Result<(), String> {
+            self.check_location()?;
             let active = self.existing(&self.active)?;
             let pending = self.existing(&self.pending)?;
             for (name, item) in [(&self.active, active), (&self.pending, pending)] {
@@ -264,9 +279,6 @@ mod private {
     impl Store {
         pub(super) fn open(_: &Path, _: &str) -> Result<Self, String> {
             Err("Private restart history is unavailable on this platform.".into())
-        }
-        pub(super) fn lock(&self) -> Result<std::fs::File, String> {
-            match *self {}
         }
         pub(super) fn read(&self) -> Result<Option<Vec<u8>>, String> {
             match *self {}
@@ -417,6 +429,113 @@ mod tests {
         project.history().forget().unwrap();
         assert!(project.history().load::<Intent>().unwrap().is_none());
         assert_eq!(fs::read(&output).unwrap(), bytes);
+    }
+
+    #[test]
+    fn concurrent_forget_cannot_be_undone_by_an_in_flight_inverse() {
+        let project = Project::new();
+        let path = project.created();
+        let writer = project.history();
+        let receipt = writer.load::<Intent>().unwrap().unwrap();
+        let change = project.tx(Direction::Undo, &receipt.intent).unwrap();
+        receipt.verify(&change).unwrap();
+        let redo = change.commit().unwrap();
+
+        // Pause after the project commit. A separate editor tries to
+        // forget before the writer updates its undo/redo record.
+        let forgot = History::open(&project.root, &project.state).and_then(|other| other.forget());
+        writer.record(&redo, &receipt.intent).unwrap();
+        drop(writer);
+        if forgot.is_ok() {
+            assert!(!path.exists(), "a successful forget was silently reversed");
+        }
+        assert!(forgot.is_err());
+        project.history().forget().unwrap();
+        assert!(!path.exists());
+        assert!(!project.root.join("home.py").exists());
+        assert_eq!(
+            fs::read_to_string(project.root.join("shipping.py")).unwrap(),
+            FUNCTION
+        );
+    }
+
+    pub(super) static INTERRUPT: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+
+    #[test]
+    fn crash_after_project_undo_keeps_receipt_and_stage_for_explicit_forget() {
+        const CHILD: &str = "GUIBUILDER_TEST_RECEIPT_SYNC";
+        if std::env::var_os(CHILD).is_some() {
+            let dir = std::env::current_dir().unwrap();
+            let root = dir.join("project");
+            let state = dir.join("private");
+            let source = fs::read_to_string(root.join("shipping.py")).unwrap();
+            assert_eq!(source, FUNCTION);
+            let history = History::open(&root, &state).unwrap();
+            let record = history.load::<Intent>().unwrap().unwrap();
+            let prepared = Transaction::prepare(
+                &root,
+                vec![Change {
+                    path: "home.py".into(),
+                    before: Some(fs::read(root.join("home.py")).unwrap()),
+                    after: None,
+                }],
+                vec![("shipping.py".into(), Some(source.into_bytes()))],
+            )
+            .unwrap();
+            record.verify(&prepared).unwrap();
+            let redo = prepared.commit().unwrap();
+            INTERRUPT.store(true, std::sync::atomic::Ordering::Relaxed);
+            history.record(&redo, &record.intent).unwrap();
+            panic!("did not interrupt at history sync")
+        }
+        let project = Project::new();
+        let active = project.created();
+        let pending = active.with_extension("pending");
+        let original = fs::read(&active).unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .current_dir(project.root.parent().unwrap())
+            .env(CHILD, "1")
+            .arg("--exact")
+            .arg("history::tests::crash_after_project_undo_keeps_receipt_and_stage_for_explicit_forget")
+            .status().unwrap();
+        assert_eq!(child.code(), Some(66));
+        assert!(!project.root.join("home.py").exists());
+        assert_eq!(fs::read(&active).unwrap(), original);
+        assert_eq!(
+            fs::metadata(&pending).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(project.history().load::<Intent>().is_err());
+        project.history().forget().unwrap();
+        assert!(!active.exists() && !pending.exists());
+        assert!(!project.root.join("home.py").exists());
+        assert_eq!(
+            fs::read_to_string(project.root.join("shipping.py")).unwrap(),
+            FUNCTION
+        );
+    }
+
+    #[test]
+    fn changed_history_directory_cannot_move_a_receipt_into_the_project() {
+        let project = Project::new();
+        let intent = choices("Shipping");
+        let history = project.history();
+        let undo = project
+            .tx(Direction::Redo, &intent)
+            .unwrap()
+            .commit()
+            .unwrap();
+        let old = project.root.join("moved");
+        fs::rename(&project.state, &old).unwrap();
+        fs::create_dir(&project.state).unwrap();
+        fs::set_permissions(&project.state, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(history.record(&undo, &intent).is_err());
+        assert!(history.forget().is_err());
+        assert!(project.root.join("home.py").exists());
+        for path in [old, project.state.clone()] {
+            assert_eq!(fs::read_dir(path).unwrap().count(), 0);
+        }
     }
 
     #[test]

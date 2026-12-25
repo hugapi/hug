@@ -59,10 +59,12 @@ The caller must follow these steps when offering restart undo or redo.
 
 1. Ask before recording. Use the same trusted, canonical project root
    and a separate, existing private directory selected by the local editor.
-2. After a successful page creation, call `History::record` with its
-   returned inverse transaction and the original typed Hug intent. If
-   recording fails, report that the page was already saved. Never retry
-   the application write to repair missing history.
+2. For a confirmed save with history enabled, call `History::open` before
+   the project write and retain that handle until the history update
+   finishes. After successful creation, call `History::record` with the
+   inverse transaction and original typed Hug intent. If recording fails,
+   report that the page was already saved. Never retry the application
+   write to repair missing history.
 3. On reopening, load a `Receipt<hug_author::Intent>` only for the
    selected project. Treat its contents as untrusted input. Resolve all
    module choices again and recheck collisions, routes and dependencies.
@@ -72,9 +74,10 @@ The caller must follow these steps when offering restart undo or redo.
 4. Prepare a new transaction with the same ordered dependencies.
    `Receipt::verify` compares its direction and digest. Stop on any
    mismatch. Present the complete current diff and exposure review,
-   require a fresh decision and confirm the digest again at commit.
-   A matching receipt alone never authorizes changes or application
-   execution.
+   release all locks and require a fresh decision. At commit, reopen
+   history, verify the receipt and the current project again, then
+   keep the same handle through commit and receipt replacement.
+   A matching receipt alone never authorizes changes or execution.
 5. An explicit opt-in covers subsequent inverses of the same page.
    Recheck the record before each change. Offer `History::forget` to
    revoke it and clear active in-memory history for this project.
@@ -92,18 +95,37 @@ private stage is synced, renamed under a directory lock and followed
 by a directory sync. The current code refuses to enable this feature
 on platforms where it cannot verify private storage.
 
-If a record is malformed, too large or accompanied by a pending write,
-leave the project files alone. Explicitly forget the record to start
-again. If a link or permissions change prevents removal, inspect the
-private directory yourself. Never follow a supplied link. The history
-files are separate from [interrupted project saves](transaction.md).
+For a creation, undo or redo that records history, GuiBuilder acquires
+the session's history mutex, then the private directory lock, then the
+project writer lock. Each directory lock fails fast on contention.
+Other projects sharing the same private directory may also need to
+retry. A competing editor cannot successfully forget the record between
+verification and replacement. If **Forget history** reports that another
+operation is in progress, wait for it to finish and retry.
+
+The project and private directory can be on different filesystems. A
+project write can succeed even if recording history fails. In that case
+GuiBuilder reports the saved change and a separate warning. Check the
+current source before doing anything else. The session can still have
+its own in-memory undo, but you should treat restart history as stale.
+
+Interrupted replacement can leave both an earlier JSON record and a
+private `.pending` file. Neither can authorize a restart undo. After
+checking the project, explicitly forget history to remove both. If a link
+or permissions change prevents removal, inspect the private directory
+yourself. Never follow a supplied link. The history files are separate
+from [interrupted project saves](transaction.md).
 
 ## Evidence
 
-Run `cargo test --locked history::tests` in `designer/`. Four Linux tests
-used Hug's page planner, temporary projects and freshly opened history
-handles. They checked undo and redo, changed inputs, corrupt and oversized
-records, links, private file modes and deletion.
+Run `cargo test --locked history::tests` in `designer/`. Seven Linux tests
+use Hug's page planner and temporary projects. They check undo and redo,
+changed inputs, corrupt and oversized records, links, moved directories,
+private file modes and deletion. A contention test attempts Forget after
+the project commit and before replacing its receipt. A child exits after
+syncing a pending receipt. The parent verifies that a fresh session
+cannot use the ambiguous state, and that forgetting both files leaves
+the saved application untouched.
 
 Use the [installed editor environment](runtime.md) for the
 [restart checks](../tests/test_history_runtime.py).
@@ -112,11 +134,12 @@ Use the [installed editor environment](runtime.md) for the
 "$CHECK/both/bin/python" -IB "$ROOT/designer/tests/test_history_runtime.py" -v
 ```
 
-Six checks passed on Linux with CPython 3.12 and Hug at `df46f06c`.
+Eight checks passed on Linux with CPython 3.12 and Hug at `8fea26e4`.
 The tests start separate editor processes, require new reviews for undo
 and redo, check the catalog, reject private inputs and limited selections,
 and confirm that forgetting history in another process invalidates a
-pending review. They verify that a history failure leaves the successfully
-saved page intact and reports a separate warning. The installed checks use
-the local API. They do not establish browser consent or private storage
+pending review. They contend for each directory lock independently.
+An interrupted history update leaves the saved page intact, reports a
+warning and requires deliberate cleanup. These local API checks do not
+establish browser consent, power-loss durability or private storage
 support on other platforms.
