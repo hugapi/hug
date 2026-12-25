@@ -160,3 +160,23 @@ local development snapshot separate from the historical build above.
 The historical artifacts above predate the PyO3 update in the
 [dependency review](dependencies.md). Keep them as test evidence only.
 Use a fresh build for verification and distribution.
+
+## Build paths in native files
+
+Rust can embed the compiler's input paths in panic locations. A Linux
+build of the protocol 12 adapter and CLI contained 225 and 326 references
+respectively to an absolute Cargo cache directory. The wheel build now
+uses [rustc path remapping](https://doc.rust-lang.org/rustc/remap-source-paths.html)
+for the build root, Cargo home and target directory. The stable labels
+are `hug`, `cargo` and `target`. The compiler still reads the original files.
+
+Use a clean release build environment. The hook preserves explicit
+`CARGO_ENCODED_RUSTFLAGS` or `RUSTFLAGS` in
+[Cargo priority order](https://doc.rust-lang.org/cargo/reference/config.html#buildrustflags)
+and supports paths with spaces. Target-specific Cargo settings can
+override global build flags. Check the actual candidate on each platform.
+The wheel checker looks for the local checkout and Cargo cache prefixes in
+both native files, including the standard `.cargo/registry/src` path
+component. It reports a failure without printing the local paths.
+This check covers recognizable Rust source locations. It cannot establish
+byte-for-byte reproducibility or detect every path a linker might embed.

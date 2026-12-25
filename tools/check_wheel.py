@@ -21,6 +21,48 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def rust_path_flags(root: Path, env) -> list[str]:
+    """Use stable source labels in Rust panic locations and file!() strings."""
+    cargo = Path(env.get("CARGO_HOME") or Path.home() / ".cargo")
+    target = Path(env.get("CARGO_TARGET_DIR") or root / "target")
+    prefixes = {}
+    for path, label in ((root, "hug"), (cargo, "cargo"), (target, "target")):
+        for prefix in (path.absolute(), path.resolve()):
+            if prefix.parent != prefix:
+                prefixes[str(prefix)] = label
+    # rustc uses the last matching prefix, so more specific paths come last.
+    return [
+        f"--remap-path-prefix={prefix}={prefixes[prefix]}"
+        for prefix in sorted(prefixes, key=len)
+    ]
+
+
+def configured_rustflags(root, env):
+    """Find a space-delimited build.rustflags that Cargo cannot merge with an array."""
+    configs = [path / ".cargo" for path in (root, *root.parents)]
+    configs.append(Path(env.get("CARGO_HOME") or Path.home() / ".cargo"))
+    for directory in configs:
+        path = directory / "config"
+        if not path.is_file():
+            path = directory / "config.toml"
+        if path.is_file():
+            with path.open("rb") as file:
+                flags = tomllib.load(file).get("build", {}).get("rustflags")
+            if flags is not None:
+                return flags
+    return None
+
+
+def encoded_rustflags(env, extra, configured=None):
+    """Preserve Cargo's precedence and keep paths with spaces in one argument."""
+    if "CARGO_ENCODED_RUSTFLAGS" in env:
+        previous = env["CARGO_ENCODED_RUSTFLAGS"]
+    else:
+        flags = env.get("RUSTFLAGS", env.get("CARGO_BUILD_RUSTFLAGS", configured or ""))
+        previous = "\x1f".join(flags.split() if isinstance(flags, str) else flags)
+    return "\x1f".join([*extra, previous] if previous else extra)
+
+
 def macos_platform(platform: str, extension: Path, executable: Path) -> str:
     """Keep the deployment target and require matching Mach-O slices."""
     tag = re.fullmatch(r"(macosx_\d+_\d+)_(arm64|x86_64|universal2)", platform)
@@ -97,6 +139,27 @@ def verify_native_tags(archive, info, platform, extension, script):
         raise ValueError(f"Expected wheel filename and WHEEL tag for {actual}")
 
 
+def verify_source_paths(data: bytes, checkout: Path):
+    """Flag recognizable build paths without echoing private directory names."""
+    cargo = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
+    target = Path(os.environ.get("CARGO_TARGET_DIR") or checkout / "target")
+    paths = [
+        "/.cargo/registry/src/",
+        "/build-via-sdist-",
+        *(
+            path.as_posix().rstrip("/") + "/"
+            for root in (checkout, cargo, target)
+            for path in (root.absolute(), root.resolve())
+            if path.parent != path
+        ),
+    ]
+    for path in paths:
+        if path.encode() in data or path.replace("/", "\\").encode() in data:
+            raise ValueError(
+                "Native file contains a local source path. Check Cargo remapping."
+            )
+
+
 def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
     """Catch stale builds and unexpected files before executing any wheel code."""
     with (checkout / "pyproject.toml").open("rb") as project:
@@ -154,7 +217,10 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
 
         verify_record(archive, record, sources)
         platform = wheel.stem.rsplit("-", 1)[1]
-        verify_native_tags(archive, info, platform, extensions.pop(), script)
+        extension = extensions.pop()
+        verify_native_tags(archive, info, platform, extension, script)
+        for name in (extension, script):
+            verify_source_paths(archive.read(name), checkout)
         return sum(item.file_size for item in archive.infolist())
 
 
