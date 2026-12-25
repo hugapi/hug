@@ -212,7 +212,9 @@ class ManageRuntime(unittest.TestCase):
         if access:
             request(url, path, values, headers, 403)
             self.assertFalse((self.root / "board.sqlite3").exists())
-        request(url, path, values, headers | access, 303)
+        # A first SQLite commit on a hosted Windows volume can outlast
+        # the short inspection timeout. Never retry a submitted write.
+        request(url, path, values, headers | access, 303, timeout=15)
 
     def test_attach_move_remove_preserves_messages(self):
         moved = ARCHIVE.replace(b'"/archive"', b'"/history"')

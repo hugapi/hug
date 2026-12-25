@@ -1,0 +1,193 @@
+"""Round-trip a linked board between installed native and web clients."""
+
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QDialogButtonBox,
+    QLabel,
+    QPlainTextEdit,
+    QPushButton,
+)
+
+from hug_studio.desktop import Studio
+from hug_studio.new_page import NewPage
+from hug_studio.session import Session
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qt_desktop as qt
+from test_runtime import HUG, api, protocol_args, server, source_argument
+
+POSTS = (
+    qt.MARKER
+    + (qt.ROOT / "examples/board/board.py").read_bytes().split(b"@hug.page")[0]
+)
+CREATED = b"""import hug
+from posts import create_post, recent_posts
+
+
+@hug.page("/")
+def home():
+    create_post_form = hug.form(create_post)
+    return hug.column(
+        hug.heading("Community board"),
+        hug.text("Share neighborhood news."),
+        create_post_form,
+        hug.table(
+            recent_posts,
+            columns=["created", "text"],
+            page_size=20,
+            refresh_on=create_post_form.success,
+        ),
+    )
+"""
+REVISED = CREATED.replace(b"Community board", b"Block news").replace(
+    b"hug.form(create_post)", b'hug.form(create_post, button="Post update")'
+)
+
+
+class Board(unittest.TestCase):
+    wait = qt.Desktop.wait
+
+    @classmethod
+    def setUpClass(cls):
+        if os.getenv("QT_QPA_PLATFORM") != "offscreen":
+            raise RuntimeError("Use QT_QPA_PLATFORM=offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    @contextmanager
+    def native(self, *selection):
+        args = [*selection, "--hug", str(HUG), *protocol_args()]
+        with Session(qt.BIN / ("hug-studio" + qt.SUFFIX), args) as session:
+            w = self.window = Studio(session)
+            w.show()
+            try:
+                yield w
+            finally:
+                w.watch.stop()
+                w.preview_timer.stop()
+                w.hide()
+                w.pool.waitForDone()
+
+    def linked(self, page):
+        _, _, writer, reader = page["root"]["children"]
+        self.assertEqual(writer["target"], "create_post")
+        self.assertEqual(reader["target"], "recent_posts")
+        self.assertEqual(reader["fields"], ["created", "text"])
+        self.assertEqual(
+            reader["properties"]["refresh_on"]["value"], writer["binding"] + ".success"
+        )
+
+    def create(self, root):
+        with self.native("--project", str(root)) as w:
+            # The initial project picker runs its own modal event loop.
+            timer = QTimer(w)
+
+            def start():
+                picker = self.app.activeModalWidget()
+                if picker:
+                    timer.stop()
+                    for button in picker.findChildren(QPushButton):
+                        if button.text() == "New page":
+                            button.click()
+                            return
+                    picker.reject()
+
+            timer.timeout.connect(start)
+            timer.start(15)
+            self.wait(lambda: isinstance(self.app.activeModalWidget(), NewPage))
+            form = self.app.activeModalWidget()
+            form.heading.setText("Community board")
+            form.text.setText("Share neighborhood news.")
+            form.writer.setCurrentText("create_post · posts.py")
+            form.reader.setCurrentText("recent_posts · posts.py")
+            form.columns.setText("created, text")
+            QTest.keyClick(form.link, Qt.Key.Key_Space)
+            form.preview.click()
+            self.wait(lambda: self.app.activeModalWidget() is not None)
+            dialog = self.app.activeModalWidget()
+            fields = {
+                c.accessibleName(): c.toPlainText()
+                for c in dialog.findChildren(QPlainTextEdit)
+            }
+            self.assertIn("No access provider", fields["Access and effects"])
+            self.assertIn(
+                "refresh_on=create_post_form.success", fields["Python changes"]
+            )
+            self.assertNotIn("_email", fields["Python changes"])
+            save = dialog.findChild(QDialogButtonBox).button(
+                QDialogButtonBox.StandardButton.Save
+            )
+            self.assertFalse(save.isEnabled())
+            self.assertEqual(list(root.iterdir()), [root / "posts.py"])
+            QTest.keyClick(dialog.findChild(QCheckBox), Qt.Key.Key_Space)
+            self.assertTrue(save.isEnabled())
+            save.click()
+            self.wait(lambda: w.draft and not w.saving and not w.pending)
+            self.linked(w.draft.opened["page"])
+
+    def test_link_survives_web_revision_and_fresh_native_session(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        source = root / "app.py"
+        (root / "posts.py").write_bytes(POSTS)
+        self.create(root)
+        self.assertEqual(source.read_bytes(), CREATED)
+        with server(
+            root,
+            HUG,
+            "design",
+            "--web",
+            "--no-open",
+            "app.py:home",
+            python=sys.executable,
+        ) as url:
+            opened = api(url, "open", target=0)
+            self.linked(opened["page"])
+            draft = {
+                "target": 0,
+                "revision": opened["revision"],
+                "edits": [
+                    {"op": "text", "path": [0], "value": "Block news"},
+                    {"op": "button", "path": [2], "value": "Post update"},
+                ],
+            }
+            review = api(url, "layout", mode="review", **draft)
+            self.linked(review["page"])
+            self.assertIn("Post update", review["diff"])
+            self.assertEqual(source.read_bytes(), CREATED)
+            saved = api(url, "layout", mode="save", digest=review["digest"], **draft)
+            self.assertEqual(source.read_bytes(), REVISED)
+            api(
+                url, "layout", mode="save", digest=review["digest"], status=409, **draft
+            )
+
+        with self.native(
+            "--source", source_argument(source), "--function", "home"
+        ) as w:
+            self.wait(lambda: w.draft and w.selection)
+            self.assertEqual(w.draft.opened["revision"], saved["revision"])
+            self.linked(w.draft.opened["page"])
+            self.assertEqual(w.rows["0.0"].text(0), "Block news")
+            self.assertEqual(w.rows["0.2"].text(0), "Post update")
+            w.select("0.3")
+            labels = [item.text() for item in w.inspector.widget().findChildren(QLabel)]
+            self.assertIn("created, text", labels)
+            self.assertIn("create_post_form.success", labels)
+            self.assertFalse(w.draft.dirty)
+
+        self.assertEqual(
+            {p.name: p.read_bytes() for p in root.iterdir()},
+            {"posts.py": POSTS, "app.py": REVISED},
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

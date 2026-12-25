@@ -40,6 +40,9 @@ class Desktop(unittest.TestCase):
         self.fail(self.window.statusBar().currentMessage())
 
     def open(self, example, name):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_runtime import source_argument
+
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.path = root / "file.py"
         self.original = MARKER + (ROOT / "examples" / example).read_bytes()
@@ -47,7 +50,7 @@ class Desktop(unittest.TestCase):
         tag = subprocess.check_output([CLI, "--protocol"], text=True).strip()
         args = [
             "--source",
-            str(self.path.resolve()),
+            source_argument(self.path),
             "--function",
             name,
             "--hug",
@@ -205,7 +208,10 @@ class Desktop(unittest.TestCase):
         w.redo_action.trigger()
         self.wait(lambda: w.rows["weight"].text(0) == "Parcel mass")
         toml = self.path.with_suffix(".hug.toml")
-        w.inspector.widget().findChild(QLineEdit, "prop-label").setFocus()
+        field = w.inspector.widget().findChild(QLineEdit, "prop-label")
+        self.wait(field.isVisible)
+        field.setFocus()
+        self.wait(lambda: w.focusWidget() is field)
         self.review("Parcel mass", False)
         self.wait(
             lambda: (

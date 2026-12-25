@@ -44,6 +44,10 @@ a board heading, external conflicts, a new page and reviewed removal
 and restoration. A web editor API test reads the saved native label,
 writes another label and observes native reload. The [canvas checks](../tests/qt_canvas.py)
 include long forms, wide tables, inert file inputs and opaque controls.
+The [linked board round trip](../tests/qt_roundtrip.py) creates Python in
+the native editor, changes a heading and button through the web API,
+rejects a stale save and reopens in a fresh native session. It checks
+the public columns and the writer's success connection.
 The [page dialog checks](../tests/qt_create.py) include a linked reader
 and refusal of an account-bound writer.
 

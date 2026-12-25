@@ -83,6 +83,7 @@ jobs:
           python -IB designer/tests/qt_canvas.py -v
           python -IB designer/tests/qt_desktop.py -v
           python -IB designer/tests/qt_create.py -v
+          python -IB designer/tests/qt_roundtrip.py -v
       - name: Check the installed editor in Chromium
         if: runner.os == 'Linux'
         env:

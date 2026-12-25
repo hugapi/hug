@@ -117,8 +117,8 @@ def server(root, *command, python=None):
             _stop_server(child)
 
 
-def request(url, path="/", body=None, headers=None, status=200):
-    conn = HTTPConnection(url.hostname, url.port, timeout=5)
+def request(url, path="/", body=None, headers=None, status=200, *, timeout=5):
+    conn = HTTPConnection(url.hostname, url.port, timeout=timeout)
     try:
         conn.request("GET" if body is None else "POST", path, body, headers or {})
         response = conn.getresponse()

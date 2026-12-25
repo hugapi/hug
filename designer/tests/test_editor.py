@@ -1709,8 +1709,15 @@ def home():
         expect(panel.locator(".proposed-file h3")).to_have_text("file.py")
         expect(panel.locator("pre")).to_contain_text("@@")
         panel.get_by_role("checkbox").check()
+        expect(submit).to_be_enabled()
         submit.click()
-        expect(panel).to_be_hidden()
+        try:
+            expect(panel).to_be_hidden()
+        except AssertionError as exc:
+            notice = panel.get_by_role("alert").all_text_contents()
+            raise AssertionError(
+                f"{label} left the review open. Alerts {notice}"
+            ) from exc
 
     def test_guarded_page_link_is_inert_until_followed_in_a_live_app(self):
         source = b"""import hug
