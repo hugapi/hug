@@ -127,29 +127,70 @@ class GeneratedSections(unittest.TestCase):
         for html in draft["previews"].values():
             self.assertIn("#245c90", html)
             self.assertIn(escaped, html)
-        for name, text in (files | draft["files"]).items():
-            (self.root / name).write_text(text, encoding="utf-8")
-        with server(self.root, "app.py", dev=True) as host:
-            self.assertTrue((self.root / "imported").exists())
+        shared = self.plan(
+            files | draft["files"], "guarded", revision="day", operation="parameterize"
+        )
+        self.assertEqual(shared["previews"], draft["previews"])
+        review = "\n".join(shared["review"])
+        self.assertIn("no provider", review)
+        self.assertIn("auth.py / identify", review)
+        expected = (
+            expected.replace("def shipping_note():", "def shipping_note(*, day: str):")
+            .replace(f'hug.text("{revision}")', "hug.text(day)")
+            .replace("shipping_note()", f'shipping_note(day="{revision}")')
+        )
+        self.assertEqual(shared["files"]["app.py"], expected)
+        changed = self.plan(
+            files | shared["files"], "guarded", revision="Sunday", operation="edit-day"
+        )
+        self.assertEqual(
+            changed["files"]["app.py"],
+            expected.replace(
+                f'day="{revision}"), hug.table', 'day="Sunday"), hug.table'
+            ),
+        )
+        self.assertEqual(changed["previews"]["home"], shared["previews"]["home"])
+        self.assertIn("Sunday", changed["previews"]["checkout"])
+        self.assertNotIn(escaped, changed["previews"]["checkout"])
+        for stage, proposal, checkout_note in [
+            ("original", draft, escaped),
+            ("parameterized", shared, escaped),
+            ("checkout-only", changed, "Sunday"),
+        ]:
+            with self.subTest(stage=stage):
+                root = self.root / stage
+                root.mkdir()
+                for name, text in (files | proposal["files"]).items():
+                    (root / name).write_text(text, encoding="utf-8")
+                self.check_store(root, escaped, checkout_note)
+
+    def check_store(self, root, public_note, checkout_note):
+        with server(root, "app.py", dev=True) as host:
+            self.assertTrue((root / "imported").exists())
             status, _, home = request(host)
             self.assertEqual(status, 200)
             self.assertIn('href="/checkout"', home)
-            self.assertIn(escaped, home)
-            self.assertFalse((self.root / "checked").exists())
+            self.assertEqual(home.count(public_note), 1)
+            if public_note != checkout_note:
+                self.assertNotIn(checkout_note, home)
+            self.assertFalse((root / "checked").exists())
             status, _, denied = request(host, path="/checkout")
             self.assertEqual(status, 403)
-            self.assertNotIn(escaped, denied)
+            self.assertNotIn(public_note, denied)
+            self.assertNotIn(checkout_note, denied)
             self.assertNotIn("Member order", denied)
-            self.assertTrue((self.root / "checked").exists())
-            self.assertFalse((self.root / "reads").exists())
+            self.assertTrue((root / "checked").exists())
+            self.assertFalse((root / "reads").exists())
             status, _, page = request(
                 host, path="/checkout", Authorization="test member"
             )
             self.assertEqual(status, 200)
-            self.assertIn(escaped, page)
+            self.assertEqual(page.count(checkout_note), 1)
+            if public_note != checkout_note:
+                self.assertNotIn(public_note, page)
             self.assertIn("#245c90", page)
             self.assertIn("Member order", page)
-            self.assertEqual((self.root / "reads").read_text().splitlines(), ["member"])
+            self.assertEqual((root / "reads").read_text().splitlines(), ["member"])
 
     def test_guarded_argument_edit_keeps_the_public_call_and_definition(self):
         source = '''import hug

@@ -141,3 +141,78 @@ fn reject_unverified_calls_and_references_in_any_supplied_python_file() {
     missing.remove("accounts.py");
     assert!(attempt(&missing).is_err());
 }
+
+#[test]
+fn require_a_keyword_on_every_public_and_guarded_use() {
+    use hug_author::{parameterize_section, set_section_argument};
+    let source = SOURCE.replace('\n', "\r\n");
+    let mut files = app(&source);
+    let proposal = parameterize_section(&files, "app.py", "banner", &[1, 0], "day").unwrap();
+    let expected = source
+        .replace("banner()", r#"banner(day="Monday")"#)
+        .replace(r#"def banner(day="Monday")"#, "def banner(*, day: str)")
+        .replace("'Monday'", "day");
+    assert_eq!(proposal.files["app.py"], expected);
+    assert_eq!(proposal.pages.len(), 2);
+    assert!(proposal
+        .review
+        .join(" ")
+        .contains("provider accounts.py / identify"));
+    files.extend(proposal.files);
+    let second = parameterize_section(&files, "app.py", "banner", &[0], "title").unwrap();
+    assert_eq!(
+        second.files["app.py"]
+            .matches(r#"banner(day="Monday", title="Shipping 📦")"#)
+            .count(),
+        3
+    );
+    assert!(second.files["app.py"].contains("def banner(*, day: str, title: str)"));
+    files.extend(second.files);
+    let edit =
+        set_section_argument(&files, "app.py", "home", &[1], "day", "Tuesday", None).unwrap();
+    assert_eq!(edit.files["app.py"].matches("Monday").count(), 3);
+    assert_eq!(edit.files["app.py"].matches("Tuesday").count(), 1);
+}
+
+#[test]
+fn refuse_unreviewed_uses_and_non_display_parameters() {
+    use hug_author::parameterize_section;
+    let change =
+        |files: &Workspace, key: &str| parameterize_section(files, "app.py", "banner", &[0], key);
+    for key in ["_private", "password", "class", "x)", "hug", "banner", ""] {
+        assert!(change(&app(SOURCE), key).is_err(), "{key}");
+    }
+    let mut other = app(SOURCE);
+    other.insert("more.py".into(), "from app import banner".into());
+    assert!(change(&other, "title").is_err());
+    for text in [
+        format!("{SOURCE}\nother = banner"),
+        SOURCE.replace("import hug", "import hug\nstr=object"),
+        SOURCE.replace("banner(), banner()", "banner(), alias(banner)"),
+    ] {
+        assert!(change(&app(&text), "title").is_err());
+    }
+}
+
+#[test]
+fn preserve_earlier_calls_comments_and_escaped_values() {
+    let source = r#"import hug
+@hug.page("/")
+def home():
+    return hug.column(note(
+        day="Today", # keep
+    ))
+def note(
+    *,
+    day: str,  # preserve
+):
+    return hug.row(hug.heading(day), hug.text('He said "yes".\n'))
+"#;
+    let mut files = app(source);
+    let draft = hug_author::parameterize_section(&files, "app.py", "note", &[1], "quote").unwrap();
+    let result = &draft.files["app.py"];
+    assert!(result.contains("day: str,  # preserve\n    quote: str,"));
+    assert!(result.contains("day=\"Today\", # keep\n        quote=\"He said \\\"yes\\\".\\n\","));
+    files.extend(draft.files);
+    assert!(hug_author::parameterize_section(&files, "app.py", "note", &[1], "other").is_err());
+}
