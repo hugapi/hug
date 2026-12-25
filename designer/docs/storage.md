@@ -36,13 +36,42 @@ compare with disk and reapply any intended changes to a fresh view. Two
 editors saving the same revision must review again after the first save.
 A busy directory can be retried once the other save finishes.
 
-On Linux and macOS, an external editor can still write between the last
-comparison and atomic replacement. GuiBuilder checks the displaced bytes.
-If they differ it reports the name of the hidden recovery file. **The
-reviewed file is already visible in this case.** Compare those two files
-before continuing. After any interruption inspect the sibling TOML and
-any hidden `.guibuilder-*.tmp` files locally. They can contain drafts or
-previous settings. Do not commit recovery files or share them as logs.
+## If one save stops partway through
+
+On start and [Refresh list](rescan.md), GuiBuilder reports regular files
+named `.guibuilder-<id>.tmp` in the selected project. The identifier has
+32 hexadecimal digits. A file with this name may contain an incomplete
+proposal, a complete draft or a displaced original. It could also have
+been placed there by another program. GuiBuilder lists relative paths
+and leaves these files untouched.
+
+An active save can briefly create the same kind of file. Let the save
+finish and refresh the list before taking action. A remaining marker
+blocks writes and new local runs. A directory launch includes nested
+project folders. A file or function launch checks its containing folder.
+The writer checks the destination directory again under its lock.
+An existing local worker requires a separate stop.
+
+1. Stop the application and other writers. Back up the entire folder,
+   including hidden files, to private storage outside the project. Keep
+   the backup out of version control, issue reports and deployments.
+2. Check for symbolic links, unexpected owners or unusual permissions
+   before opening any recovery file. Inspect a trusted copy as text.
+   Never run it. Compare the affected Python and companion files against
+   your version history, editor backups and the changes you reviewed.
+3. Decide which edits to keep. The temporary name does not identify a
+   destination or tell you which version is newer. On Linux and macOS
+   a concurrent edit can leave the **reviewed file already in place**
+   and the hand edit in the temporary file. Preserve both versions and
+   reconcile them in your text editor. Check every intended change.
+4. After verifying the result, move the remaining temporary file out of
+   the project into private storage. Reopen the project, inspect the
+   current preview and review any further edits before saving again.
+
+A `.guibuilder-<id>.recovery` directory requires the
+[grouped save procedure](transaction.md#if-a-save-stops-partway-through).
+Older builds on platforms without Unix staging could use unmarked
+temporary files. Inspect those directories manually after a crash.
 
 ## Implementation and evidence
 
@@ -78,9 +107,22 @@ cargo test --locked storage::tests
 
 The Linux tests exercise actual Hug reopening, inline tables, quoted
 paths, comments, conflicts, linked files, directory replacement,
-competing saves, an external edit just after the final comparison and a
-subprocess exiting after sync but before replacement. A process exit
-does not simulate power loss. Other platforms require their own runs.
+competing saves and an external edit just after the final comparison.
+During a real staged save, a child process exits after sync but before
+replacement. The parent checks that the original is intact and the
+stage blocks another write until moved to a backup. A process exit does not simulate
+power loss. Other platforms require their own runs.
+
+Run the [installed recovery checks](../tests/test_recovery_runtime.py)
+with the [paired environment](runtime.md) from the checkout root.
+
+```sh
+"$CHECK/both/bin/python" -IB designer/tests/test_recovery_runtime.py -v
+```
+
+The checks use synthetic markers, including invalid bytes. They cover
+reopening, scope, a stale review, an external title change, recovery
+and retry, a blocked layout save and a refused approved launch.
 
 ## Scoped layout writes
 

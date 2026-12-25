@@ -197,6 +197,10 @@ impl Snapshot {
         file.write_all(reviewed)
             .and_then(|_| file.sync_all())
             .map_err(|_| WRITE)?;
+        #[cfg(test)]
+        if tests::INTERRUPT_AFTER_SYNC.load(std::sync::atomic::Ordering::Relaxed) {
+            std::process::exit(59);
+        }
         self.check_current()
     }
 }
@@ -371,6 +375,17 @@ fn keep_comments(original: &str, next: &mut String) {
     next.push_str(&notes);
 }
 
+// Use the same recognizable, unpredictable name on every platform.
+// A surviving file may be a proposal or a displaced original.
+fn staging_name() -> Result<String, String> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(|_| WRITE)?;
+    Ok(format!(
+        ".guibuilder-{:032x}.tmp",
+        u128::from_be_bytes(bytes)
+    ))
+}
+
 #[cfg(unix)]
 mod platform {
     use super::*;
@@ -413,9 +428,7 @@ mod platform {
 
     fn save_locked(before: &Snapshot, dir: &File, change: &Change<'_>) -> Result<(), String> {
         crate::transaction::check_locked(dir)?;
-        let mut bytes = [0; 16];
-        getrandom::fill(&mut bytes).map_err(|_| WRITE)?;
-        let tmp = format!(".guibuilder-{:032x}.tmp", u128::from_be_bytes(bytes));
+        let tmp = staging_name()?;
         let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
         let mut mode = Mode::RUSR | Mode::WUSR;
         if change.executable {
@@ -520,7 +533,12 @@ mod platform {
         lock.custom_flags(0x0400_0000); // FILE_FLAG_DELETE_ON_CLOSE
         let _lock = lock.open(dir.join(".guibuilder.lock")).map_err(|_| BUSY)?;
         crate::transaction::check_locked(&dir)?;
-        let temp = tempfile::NamedTempFile::new_in(&dir).map_err(|_| WRITE)?;
+        let name = staging_name()?;
+        let temp = tempfile::Builder::new()
+            .prefix(&name)
+            .rand_bytes(0)
+            .tempfile_in(&dir)
+            .map_err(|_| WRITE)?;
         before.stage(temp.as_file(), change.reviewed)?;
         let destination = &change.path;
         if change.previous.is_none() {
@@ -805,31 +823,53 @@ mod tests {
         }
     }
 
+    pub(super) static INTERRUPT_AFTER_SYNC: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+
     #[test]
     fn interrupted_stage_leaves_original_usable() {
         // Exit without destructors after flushing but before replacement.
         const CHILD: &str = "GUIBUILDER_TEST_INTERRUPTED_STAGE";
         if std::env::var_os(CHILD).is_some() {
             let before = Snapshot::read(&Path::new("file.py").canonicalize().unwrap()).unwrap();
-            let file = File::create_new("interrupted.tmp").unwrap();
-            before.stage(&file, b"# draft").unwrap();
-            std::process::exit(59);
+            assert_eq!(before.source_bytes().unwrap(), SCRIPT.as_bytes());
+            assert_eq!(before.toml(), "# original");
+            INTERRUPT_AFTER_SYNC.store(true, std::sync::atomic::Ordering::Relaxed);
+            before.save("# draft").unwrap();
+            panic!("did not reach the staged write");
         }
         let (dir, source, path) = project(Some("# original"));
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .current_dir(dir.path())
             .env(CHILD, "1")
+            .arg("--exact")
             .arg("storage::tests::interrupted_stage_leaves_original_usable")
             .status()
             .unwrap();
         assert_eq!(status.code(), Some(59));
         assert_eq!(fs::read_to_string(&path).unwrap(), "# original");
+        let root = source.parent().unwrap();
+        let artifacts = crate::transaction::pending(root, false).unwrap();
+        let [name] = artifacts.as_slice() else {
+            panic!("expected only one stage")
+        };
+        assert!(name.ends_with(".tmp"));
+        let snapshot = Snapshot::read(&source).unwrap();
+        assert_eq!(
+            snapshot.save("# resume").unwrap_err(),
+            crate::transaction::RECOVERY
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "# original");
+        assert_eq!(fs::read_to_string(root.join(name)).unwrap(), "# draft");
+        let backup = tempfile::tempdir().unwrap();
+        fs::rename(root.join(name), backup.path().join(name)).unwrap();
         Snapshot::read(&source).unwrap().save("# resumed").unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "# resumed");
         assert_eq!(
-            fs::read_to_string(dir.path().join("interrupted.tmp")).unwrap(),
+            fs::read_to_string(backup.path().join(name)).unwrap(),
             "# draft"
         );
+        assert!(crate::transaction::pending(root, false).unwrap().is_empty());
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -838,7 +878,7 @@ mod tests {
         for original in [None, Some("# initial")] {
             let (dir, source, path) = project(original);
             let before = Snapshot::read(&source).unwrap();
-            let tmp = "staged.tmp";
+            let tmp = &staging_name().unwrap();
             let staged = File::create_new(dir.path().join(tmp)).unwrap();
             before.stage(&staged, b"# reviewed").unwrap();
             fs::write(&path, "# outside").unwrap();
@@ -855,6 +895,18 @@ mod tests {
                     "# outside"
                 );
                 assert_eq!(fs::read_to_string(&path).unwrap(), "# reviewed");
+                assert_eq!(
+                    crate::transaction::pending(source.parent().unwrap(), false).unwrap(),
+                    [tmp.as_str()]
+                );
+                assert_eq!(
+                    Snapshot::read(&source).unwrap().save("# next").unwrap_err(),
+                    crate::transaction::RECOVERY
+                );
+                assert_eq!(
+                    fs::read_to_string(dir.path().join(tmp)).unwrap(),
+                    "# outside"
+                );
             } else {
                 assert_eq!(error, CHANGED);
                 assert_eq!(fs::read_to_string(&path).unwrap(), "# outside");

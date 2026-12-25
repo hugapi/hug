@@ -1,11 +1,12 @@
 //! A reviewed group in one trusted project directory. Byte sequences and
 //! names are constructed by the server, never deserialized from requests.
-//! A recovery directory is evidence for a human, never input to a write.
+//! Recovery artifacts are evidence for a human, never input to a write.
 
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
+    ffi::{OsStr, OsString},
     fs::{self, File},
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -17,7 +18,7 @@ const STALE: &str =
 const UNSAFE: &str = "Use regular, unlinked project files and a writable project directory.";
 const WRITE: &str = "Cannot stage the reviewed changes. Check permissions and available space.";
 const BUSY: &str = "Another save may be in progress. Retry after it finishes.";
-pub const RECOVERY: &str = "Resolve interrupted saves before writing files or running the project. Back up the folder and follow the grouped save recovery instructions.";
+pub const RECOVERY: &str = "Wait for any active save to finish. If an interrupted save remains, back up the folder and inspect the reported files before saving or running.";
 const MANIFEST: &str = "review.json";
 
 pub struct Change {
@@ -383,19 +384,17 @@ impl Slot {
 
 /// A directory launch also sees nested projects, including folders where a
 /// crash left no source files. Match Hug discovery exclusions. Never open a
-/// manifest or accept a path from a recovery record.
+/// manifest, read a staging file or accept a path from a recovery record.
 pub fn pending(root: &Path, recursive: bool) -> Result<Vec<String>, String> {
     let mut names = Vec::new();
     let mut paths = vec![PathBuf::new()];
     while let Some(prefix) = paths.pop() {
         let dir = Directory::open(&root.join(&prefix)).map_err(|_| UNSAFE)?;
-        let folders = dir.folders(recursive).map_err(|_| UNSAFE)?;
-        for name in folders {
-            let path = prefix.join(&name);
-            if name.to_str().is_some_and(recovery_name) {
-                names.push(path.to_string_lossy().into_owned());
-            } else {
-                paths.push(path);
+        for (name, entry) in dir.entries(recursive).map_err(|_| UNSAFE)? {
+            let path = prefix.join(name);
+            match entry {
+                Entry::Project => paths.push(path),
+                Entry::Group | Entry::Stage => names.push(path.to_string_lossy().into_owned()),
             }
         }
     }
@@ -403,30 +402,43 @@ pub fn pending(root: &Path, recursive: bool) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-fn candidate(name: &std::ffi::OsStr, recursive: bool) -> bool {
-    name.to_str().is_some_and(recovery_name)
-        || (recursive
-            && !name.as_encoded_bytes().starts_with(b".")
-            && !matches!(
-                name.to_str(),
-                Some("__pycache__" | "node_modules" | "build" | "dist")
-            ))
+#[derive(PartialEq, Eq)]
+enum Entry {
+    Project,
+    Group,
+    Stage,
+}
+
+fn candidate(name: &OsStr, recursive: bool) -> Option<Entry> {
+    if let Some((_, suffix)) = name
+        .to_str()
+        .and_then(|s| s.strip_prefix(".guibuilder-"))
+        .and_then(|s| s.split_once('.'))
+        .filter(|(id, _)| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return match suffix {
+            "recovery" => Some(Entry::Group),
+            "tmp" => Some(Entry::Stage),
+            _ => None,
+        };
+    }
+    (recursive
+        && !name.as_encoded_bytes().starts_with(b".")
+        && !matches!(
+            name.to_str(),
+            Some("__pycache__" | "node_modules" | "build" | "dist")
+        ))
+    .then_some(Entry::Project)
 }
 
 impl Directory {
     fn require_clear(&self) -> Result<(), String> {
-        if self.folders(false).map_err(|_| UNSAFE)?.is_empty() {
+        if self.entries(false).map_err(|_| UNSAFE)?.is_empty() {
             Ok(())
         } else {
             Err(RECOVERY.into())
         }
     }
-}
-
-fn recovery_name(name: &str) -> bool {
-    name.strip_prefix(".guibuilder-")
-        .and_then(|s| s.strip_suffix(".recovery"))
-        .is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 #[derive(PartialEq, Eq)]
@@ -564,26 +576,31 @@ mod platform {
             Ok(Lock(lock))
         }
 
-        pub(super) fn folders(&self, recursive: bool) -> io::Result<Vec<std::ffi::OsString>> {
+        pub(super) fn entries(&self, recursive: bool) -> io::Result<Vec<(OsString, Entry)>> {
             use rustix::fs::{statat, FileType};
             use std::os::unix::ffi::OsStrExt;
             let mut names = Vec::new();
             for entry in rustix::fs::Dir::read_from(&self.0)? {
                 let entry = entry?;
                 let name = std::ffi::OsStr::from_bytes(entry.file_name().to_bytes());
-                if !candidate(name, recursive) {
+                let Some(entry_kind) = candidate(name, recursive) else {
                     continue;
-                }
+                };
                 let kind = match entry.file_type() {
                     FileType::Unknown => FileType::from_raw_mode(
                         statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW)?.st_mode,
                     ),
                     kind => kind,
                 };
-                if kind != FileType::Directory {
+                let expected = if entry_kind == Entry::Stage {
+                    FileType::RegularFile
+                } else {
+                    FileType::Directory
+                };
+                if kind != expected {
                     continue;
                 }
-                if !name.to_str().is_some_and(recovery_name) {
+                if entry_kind == Entry::Project {
                     let child = openat(&self.0, name, DIRECTORY, Mode::empty())?;
                     match statat(&child, "pyvenv.cfg", AtFlags::SYMLINK_NOFOLLOW) {
                         Ok(_) => continue,
@@ -591,7 +608,7 @@ mod platform {
                         Err(e) => return Err(e.into()),
                     }
                 }
-                names.push(name.to_owned());
+                names.push((name.to_owned(), entry_kind));
             }
             Ok(names)
         }
@@ -747,24 +764,28 @@ mod platform {
             options.open(self.0.join(".guibuilder.lock"))
         }
 
-        pub(super) fn folders(&self, recursive: bool) -> io::Result<Vec<std::ffi::OsString>> {
+        pub(super) fn entries(&self, recursive: bool) -> io::Result<Vec<(OsString, Entry)>> {
             let mut names = Vec::new();
             for entry in fs::read_dir(&self.0)? {
                 let entry = entry?;
                 let name = entry.file_name();
-                if !candidate(&name, recursive) || !entry.file_type()?.is_dir() {
+                let Some(entry_kind) = candidate(&name, recursive) else {
                     continue;
-                }
+                };
+                let kind = entry.file_type()?;
+                let expected = if entry_kind == Entry::Stage {
+                    kind.is_file()
+                } else {
+                    kind.is_dir()
+                };
                 let path = entry.path();
-                if regular(&fs::symlink_metadata(&path)?).is_err() {
+                if !expected || regular(&fs::symlink_metadata(&path)?).is_err() {
                     continue;
                 }
-                if !name.to_str().is_some_and(recovery_name)
-                    && path.join("pyvenv.cfg").try_exists()?
-                {
+                if entry_kind == Entry::Project && path.join("pyvenv.cfg").try_exists()? {
                     continue;
                 }
-                names.push(name);
+                names.push((name, entry_kind));
             }
             Ok(names)
         }
@@ -1145,6 +1166,76 @@ mod tests {
     }
 
     const INTERRUPTED: &str = ".guibuilder-123456789012345678901234567890ab.recovery";
+
+    const STAGE: &str = ".guibuilder-123456789012345678901234567890aB.tmp";
+
+    #[test]
+    fn recovery_discovery_matches_exact_names_and_entry_types() {
+        let (_dir, root) = project();
+        let id = "0123456789abcdef0123456789abcdef";
+        for unrelated in [
+            "draft.tmp".into(),
+            format!("guibuilder-{id}.tmp"),
+            format!(".guibuilder-{id}.tmp.bak"),
+            format!(".guibuilder-{id}.TMP"),
+            format!(".guibuilder-{id}0.tmp"),
+            format!(".guibuilder-{}.tmp", &id[1..]),
+            format!(".guibuilder-{}g.tmp", &id[1..]),
+            format!(".guibuilder-{}é.tmp", &id[2..]),
+            format!(".guibuilder-{id}.recovery"),
+        ] {
+            fs::write(root.join(unrelated), b"private-canary").unwrap();
+        }
+        // Matching names of the wrong type cannot initiate recovery.
+        fs::create_dir(root.join(STAGE)).unwrap();
+        fs::write(root.join(STAGE).join(STAGE), b"private-canary").unwrap();
+        #[cfg(unix)]
+        {
+            let link = root.join(".guibuilder-11111111111111111111111111111111.tmp");
+            std::os::unix::fs::symlink(root.join("quote.py"), link).unwrap();
+            let fifo = root.join(".guibuilder-22222222222222222222222222222222.tmp");
+            rustix::fs::mkfifoat(rustix::fs::CWD, fifo, rustix::fs::Mode::RWXU).unwrap();
+        }
+        assert!(pending(&root, true).unwrap().is_empty());
+        let child = root.join("nested");
+        fs::create_dir(&child).unwrap();
+        fs::write(child.join(STAGE), [0xff, 0x00]).unwrap();
+        assert!(pending(&root, false).unwrap().is_empty());
+        assert_eq!(
+            pending(&root, true).unwrap(),
+            [Path::new("nested").join(STAGE).to_string_lossy()]
+        );
+    }
+
+    #[test]
+    fn pending_stage_blocks_every_writer_even_after_successful_review() {
+        let (_dir, root) = project();
+        let proposal = create(&root);
+        let snapshot = crate::storage::Snapshot::read(&root.join("quote.py")).unwrap();
+        let forged = b"private-canary ../other.py";
+        fs::write(root.join(STAGE), forged).unwrap();
+        assert_eq!(pending(&root, false).unwrap(), [STAGE]);
+        assert_eq!(proposal.commit().err().as_deref(), Some(RECOVERY));
+        assert_eq!(
+            snapshot.save("[quote]\nbutton='Send'\n").unwrap_err(),
+            RECOVERY
+        );
+        assert_eq!(
+            snapshot
+                .save_layout(snapshot.revision(), 0..0, b"# heading\n")
+                .unwrap_err(),
+            RECOVERY
+        );
+        assert_eq!(fs::read(root.join(STAGE)).unwrap(), forged);
+        assert_eq!(fs::read(root.join("quote.py")).unwrap(), OLD);
+        assert!(!root.join("home.py").exists());
+        assert!(!root.join("quote.hug.toml").exists());
+        let backup = tempfile::tempdir().unwrap();
+        fs::rename(root.join(STAGE), backup.path().join(STAGE)).unwrap();
+        create(&root).commit().unwrap();
+        assert_eq!(fs::read(root.join("home.py")).unwrap(), NEW);
+        assert_eq!(fs::read(backup.path().join(STAGE)).unwrap(), forged);
+    }
 
     #[test]
     fn pending_folder_stops_writers_after_review_without_reading_its_contents() {

@@ -55,6 +55,10 @@ or function launch checks its directory. The check ignores unrelated
 hidden folders, build output, caches, dependency directories and links.
 Writers check their destination directory again while holding its lock.
 The editor treats recovery data as evidence for manual inspection only.
+Let any active save finish and refresh the list. For a
+`.guibuilder-<id>.tmp` file, use the [single-file recovery
+steps](storage.md#if-one-save-stops-partway-through). For a
+`.guibuilder-<id>.recovery` folder, follow these steps.
 
 1. Stop local reload, other editors and further saves. Make a private
    backup of the **whole directory**, including hidden files. Do not run
