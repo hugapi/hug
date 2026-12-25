@@ -7,6 +7,7 @@ import {
 } from "./insert.js";
 import { clearExample, illustrate } from "./examples.js";
 import { suggestPage } from "./suggest.js";
+import { inspectPreview } from "./checks.js";
 import { tableOptions } from "./table.js";
 import { formSuccess } from "./success.js";
 import { startFunction } from "./functions.js";
@@ -138,12 +139,14 @@ function projectPage(result) {
 function notice(message = "", external = false) {
   if (conflict && !external) return;
   conflict = external;
+  enableChecks();
   runLabel();
   $("problem").textContent = message;
   $("compare").hidden = !conflict;
   $("notice").hidden = !message;
 }
 function controls(saved = false) {
+  enableChecks();
   $("manage").disabled = Boolean(dirty() || saving || conflict);
   $("discard").disabled = saving || arranging;
   runLabel();
@@ -1010,11 +1013,44 @@ function highlight(reveal) {
     }
   }
 }
+let shownDraft,
+  previewLoaded = false;
+function enableChecks() {
+  $("checks").disabled =
+    !previewLoaded ||
+    !model ||
+    Boolean(model.repair) ||
+    conflict ||
+    arranging ||
+    saving ||
+    draft !== shownDraft;
+}
+$("checks").onclick = () => {
+  if ($("checks").disabled) return;
+  inspectPreview({
+    doc: frame.contentDocument,
+    tree,
+    fields: fieldsByName,
+    dialog,
+    buttons,
+    close,
+    jump: (key) => {
+      close();
+      if (trying) mode(false);
+      choose(key);
+      selectedRow()?.focus();
+    },
+  });
+};
 function display(nextHtml) {
+  shownDraft = draft;
   if (html === nextHtml) {
+    enableChecks();
     highlight(false);
     return;
   }
+  previewLoaded = false;
+  enableChecks();
   html = nextHtml;
   const scroll = frame.contentWindow?.scrollY || 0;
   frame.onload = () => {
@@ -1079,6 +1115,8 @@ function display(nextHtml) {
     repaintExample?.();
     highlight(false);
     frame.contentWindow.scrollTo(0, scroll);
+    previewLoaded = true;
+    enableChecks();
   };
   frame.srcdoc = html;
 }
@@ -1959,6 +1997,9 @@ function clearSelection(title, text) {
   redo = [];
   epoch++;
   clearTimeout(timer);
+  shownDraft = null;
+  previewLoaded = false;
+  enableChecks();
   frame.onload = null;
   frame.removeAttribute("srcdoc");
   html = "";

@@ -1378,3 +1378,30 @@ fieldset input[type="checkbox"],
     height: 52dvh;
   }
 }
+
+.checks,
+.check-list {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.checks h3 {
+  margin: 12px 0 0;
+  font-size: 14px;
+}
+.check-list .target {
+  text-align: left;
+  white-space: normal;
+}
+.check-list code {
+  color: var(--muted);
+  min-width: 2em;
+  text-align: center;
+}
+.check-list .target-details {
+  font-weight: 400;
+}
+.check-list .note {
+  font-size: 13px;
+  line-height: 1.45;
+}

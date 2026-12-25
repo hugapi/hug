@@ -295,6 +295,14 @@ export function inspectPage({
   if (canMove)
     info.append(button("Move component", relocate, "secondary", "right"));
   if (canMove && (kind === "form" || kind === "table" || movable(node))) {
+    const invalidated =
+      kind === "form" &&
+      node.binding &&
+      [...tree.values()].some(
+        ({ node: other }) =>
+          other.kind === "table" &&
+          get(other, "invalidate_on") === node.binding + ".success",
+      );
     const linked =
       kind === "form" &&
       node.binding &&
@@ -314,6 +322,14 @@ export function inspectPage({
           get(node, "invalidate_on")
             ? "Remove the invalidation link in Python before removing this table."
             : "Disconnect the table refresh in Manage page before removing this table.",
+        ),
+      );
+    else if (invalidated)
+      info.append(
+        el(
+          "p",
+          "note",
+          "Remove the invalidation link in Python before removing this form.",
         ),
       );
     else if (linked)
@@ -481,6 +497,7 @@ export function inspectPage({
       page_size: "Rows per page",
       refresh_every: "Refresh every (s)",
       refresh_on: "Refresh on",
+      invalidate_on: "Mark stale on",
     };
     for (const [prop, label] of Object.entries(labels)) {
       if (properties[prop]) details.append(row(label, get(node, prop)));
@@ -517,16 +534,24 @@ export function inspectPage({
     for (const [key, other] of tree) {
       const bound = form ? node : other.node;
       const table = form ? other.node : node;
+      const stale =
+        bound.binding &&
+        get(table, "invalidate_on") === bound.binding + ".success";
       if (
         bound.kind === "form" &&
         bound.binding &&
         table.kind === "table" &&
-        get(table, "refresh_on") === bound.binding + ".success"
+        (stale || get(table, "refresh_on") === bound.binding + ".success")
       ) {
         details.append(
           button(
-            (form ? "On success, refresh " : "After success of ") +
-              other.node.target,
+            (stale
+              ? form
+                ? "On success, mark stale "
+                : "Marked stale by "
+              : form
+                ? "On success, refresh "
+                : "After success of ") + other.node.target,
             () => choose(key),
             "secondary",
             "right",

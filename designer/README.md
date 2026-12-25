@@ -77,6 +77,9 @@ When you add or rename Python functions outside GuiBuilder, open
 **Choose a function or page** and [refresh the list](docs/rescan.md).
 A single-function launch stays scoped to its original name and file.
 
+Use [Accessibility and behavior](docs/checks.md) to check labels and
+headings, follow updates and jump to a layer before saving.
+
 ## Inspect the post board
 
 ```sh

@@ -149,6 +149,10 @@ fn router(session: Arc<Session>) -> Router {
             get(|| async { asset("text/javascript", include_str!("../static/insert.js")) }),
         )
         .route(
+            "/checks.js",
+            get(|| async { asset("text/javascript", include_str!("../static/checks.js")) }),
+        )
+        .route(
             "/table.js",
             get(|| async { asset("text/javascript", include_str!("../static/table.js")) }),
         )

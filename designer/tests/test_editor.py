@@ -840,6 +840,82 @@ class Editor(Project):
         expect(self.preview.locator("form, script, [href]")).to_have_count(0)
         return self.page
 
+    def test_invalidation_is_distinct_from_refresh_in_review_and_layers(self):
+        source = BOARD.replace(b"refresh_on=", b"invalidate_on=")
+        p = self.open_board(source)
+        p.locator("#checks").click()
+        dialog = p.get_by_role("dialog")
+        expect(dialog).to_contain_text("Mark stale after composer.success")
+        expect(dialog).not_to_contain_text("Refresh after composer.success")
+        dialog.get_by_role("button", name="Read · recent_posts").click()
+        p.get_by_role("button", name="Marked stale by create_post").click()
+        expect(p.get_by_role("button", name="Remove component")).to_have_count(0)
+        p.get_by_role("button", name="On success, mark stale recent_posts").press(
+            "Enter"
+        )
+        expect(p.locator("#properties")).to_contain_text("Mark stale on")
+        self.assertEqual(self.source.read_bytes(), source)
+
+    def test_review_heading_order_and_follow_automatic_updates(self):
+        source = BOARD.replace(
+            b'hug.heading("Post board"),',
+            b'hug.heading("Post board"), hug.heading("Contribute", level=3),',
+        )
+        p = self.open_board(source)
+        report = p.get_by_role("button", name="Accessibility and behavior")
+        report.press("Enter")
+        dialog = p.get_by_role("dialog")
+        expect(dialog).to_contain_text("H1 is followed by H3")
+        expect(dialog).to_contain_text("Clear text. Focus text.")
+        expect(dialog).to_contain_text("Refresh after composer.success")
+        expect(dialog).to_contain_text("Poll every 30 seconds")
+        dialog.get_by_role("button", name="Check heading level").press("Enter")
+        expect(p.locator('#tree [data-key="0.1"]')).to_be_focused()
+        p.get_by_role("button", name="Edit layout").click()
+        p.locator("#prop-level").select_option("2")
+        expect(self.preview.locator('h2[data-hug-node="0.1"]')).to_have_text(
+            "Contribute"
+        )
+        report.click()
+        expect(dialog).not_to_contain_text("Check heading level")
+        dialog.get_by_role("button", name="Read · recent_posts").click()
+        expect(p.locator('#tree [data-key="0.3"]')).to_be_focused()
+        self.assertEqual(self.source.read_bytes(), source)
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
+    def test_review_repeated_labels_does_not_read_sample_values(self):
+        self.source.write_bytes(TRIPWIRE)
+        self.start()
+        p = self.page
+        dialog = p.get_by_role("dialog")
+        p.locator("#prop-label").fill("International")
+        expect(self.preview.locator('[data-key="weight"] label')).to_contain_text(
+            "International"
+        )
+        p.locator("#try").click()
+        self.preview.locator('[name="weight"]').fill("1234567")
+        p.locator("#checks").click()
+        expect(dialog).to_contain_text("Repeated label · International")
+        expect(dialog).not_to_contain_text("1234567")
+        expect(dialog).not_to_contain_text("_actor")
+        axe = os.environ.get("HUG_AXE_JS")
+        if axe:
+            p.evaluate(Path(axe).read_text(encoding="utf-8"))
+        for width in (1440, 320):
+            p.set_viewport_size({"width": width, "height": 780})
+            self.assertTrue(dialog.evaluate("d=>d.scrollWidth<=d.clientWidth"))
+            if axe:
+                self.assertEqual(
+                    p.evaluate(
+                        "async()=> (await axe.run()).violations.map(v=>[v.id,v.nodes.map(n=>n.target)])"
+                    ),
+                    [],
+                )
+        dialog.get_by_role("button", name="Repeated label").press("Enter")
+        expect(p.locator('#tree [data-key="international"]')).to_be_focused()
+        expect(p.locator("#design")).to_have_attribute("aria-pressed", "true")
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
     def test_success_picker_omits_record_groups_and_preserves_unresolved_settings(self):
         source = b"""import hug
 from dataclasses import dataclass
