@@ -1,5 +1,5 @@
 include Cargo.toml Cargo.lock
-include tools/check_wheel.py tools/check_docs.py tools/check_proxy.py tools/compare_wheels.py
+include tools/check_wheel.py tools/check_docs.py tools/check_proxy.py tools/check_interruption.py tools/compare_wheels.py
 include benchmarks/board.py benchmarks/compare.py benchmarks/http.py benchmarks/profile.py
 include benchmarks/editor.py benchmarks/editor_siblings.py
 include benchmarks/retention.py benchmarks/overload.py benchmarks/reload.py benchmarks/cpu.py

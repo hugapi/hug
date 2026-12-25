@@ -277,6 +277,8 @@ def sdist_sources(checkout: Path) -> set[Path]:
     # ship these tests, even when they had standalone benchmark scripts.
     if (checkout / "tests/test_packaging_sdist.py").is_file():
         expected.add(checkout / "tools/compare_wheels.py")
+    if (checkout / "tests/test_interruption.py").is_file():
+        expected.add(checkout / "tools/check_interruption.py")
     for test in checkout.glob("tests/test_*_benchmark.py"):
         driver = test.stem.removeprefix("test_").removesuffix("_benchmark")
         expected.add(checkout / "benchmarks" / f"{driver}.py")

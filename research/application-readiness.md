@@ -28,10 +28,9 @@ recommending production use.
    without storing a row. With the candidate fix, [HTTP](../tests/test_board_integrity.py)
    and [browser checks](../browser_tests/test_board_storage.py) showed failure,
    a retained draft and a successful explicit retry across Chromium, Firefox
-   and WebKit, with scripts on and off. Next kill the worker during writes
-   behind the local proxy. Reopen the database, reconcile acknowledged and
-   uncertain posts separately, reject old sessions and check private fields.
-   Document how to check an uncertain outcome before retrying.
+   and WebKit, with scripts on and off. The [interruption rehearsal](interruptions.md) subsequently
+   verified both rollback and a committed post behind identical 502 errors.
+   Reconcile uncertain outcomes before retrying.
 3. **Rehearse recovery on one wheel pair (313, 325).** [History
    checks](https://github.com/hugapi/hug/blob/5e3f4d621de20d761e7029dc076dc67991e1a14f/designer/docs/history.md)
    establish local restart behavior with limits on external callers. Create

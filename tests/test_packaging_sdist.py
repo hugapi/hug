@@ -65,6 +65,7 @@ class SourceExercises(unittest.TestCase):
             "tests/test_retention_benchmark.py",
             "tests/test_cpu_benchmark.py",
             "tests/test_html_oracle.py",
+            "tests/test_interruption.py",
             "tests/test_packaging_sdist.py",
             "tests/test_generated_insert.py",
             "benchmarks/board.py",
@@ -89,6 +90,7 @@ class SourceExercises(unittest.TestCase):
             "tools/check_docs.py",
             "tools/compare_wheels.py",
             "tools/check_proxy.py",
+            "tools/check_interruption.py",
             "research/authoring/demo.hug.toml",
             "research/usability/score.py",
         ]
@@ -123,6 +125,13 @@ class SourceExercises(unittest.TestCase):
         self.files.remove(test)
         (self.root / test).unlink()
         self.build(omit="tools/compare_wheels.py")
+        VERIFY(self.archive, self.root)
+
+    def test_previous_release_without_interruption_exercise(self):
+        test = "tests/test_interruption.py"
+        self.files.remove(test)
+        (self.root / test).unlink()
+        self.build(omit="tools/check_interruption.py")
         VERIFY(self.archive, self.root)
 
     def test_generated_metadata_is_separate_from_build_configuration(self):

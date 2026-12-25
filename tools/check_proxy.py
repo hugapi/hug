@@ -108,6 +108,15 @@ def proxy(root, uds):
     auto_https off
     skip_install_trust
     persist_config off
+    # Upstream errors still include the original request, even after header_up.
+    log default {{
+        format filter {{
+            wrap json
+            fields {{
+                request>headers delete
+            }}
+        }}
+    }}
     servers {{
         protocols h1
     }}
@@ -135,6 +144,8 @@ def proxy(root, uds):
         )
     )
     assert adapted["admin"]["disabled"]
+    encoder = adapted["logging"]["logs"]["default"]["encoder"]
+    assert encoder["fields"]["request>headers"]["filter"] == "delete"
     (server,) = adapted["apps"]["http"]["servers"].values()
     assert server["listen"] == ["127.0.0.1:" + str(port)]
     assert server["automatic_https"]["disable"] and server["protocols"] == ["h1"]
