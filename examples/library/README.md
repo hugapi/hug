@@ -22,7 +22,7 @@ and rename only Book 7. Each new process starts with the original catalog.
 
 ## Try the same pages over HTTP
 
-Run `hug dev books.py`. In another terminal set `BASE` to the printed
+Run `hug ui --web --no-open books.py`. Set `BASE` in a second terminal to the printed
 loopback URL without its trailing slash. Then compare the two accounts.
 
 ```sh

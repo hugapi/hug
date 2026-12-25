@@ -170,6 +170,26 @@ selection, try `hug ui file.py` or `hug ui .`. A script should supply one
 unambiguous function. See [form presentation](presentation.md) for labels
 and ordering. Stop the server with Ctrl+C before trying the next command.
 
+### Open a page application
+
+For a trusted module with a registered root page, choose a renderer
+explicitly. In the board example directory run one of these commands.
+
+```sh
+hug ui --web board.py
+hug ui --native board.py
+```
+
+The web command serves the file's registered pages and explicit asset
+mounts on loopback. It skips standalone forms, commands and HTTP APIs.
+Use `--no-open` to print the address without launching a browser.
+Existing page providers still apply. Stop with Ctrl+C. Use `hug dev board.py`
+for the full application with reload.
+
+A bare `hug ui file.py` still offers function selection. To choose a
+single function in either renderer use `file.py:calculate_shipping`.
+A source preview never starts the registered application.
+
 ### Use a desktop window
 
 With the [native extra](installation.md#add-just-the-features-you-use),

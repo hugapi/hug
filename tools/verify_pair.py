@@ -1,4 +1,4 @@
-"""Check trusted protocol 24 Hug and Studio wheels offline, without editing the project."""
+"""Check trusted protocol 24 or 25 Hug and Studio wheels offline, without editing the project."""
 
 import argparse
 import hashlib
@@ -178,8 +178,8 @@ def verify(core, studio, qt):
             raise RuntimeError("pip did not install exactly the requested wheel bytes.")
         run(*pip, "check")
         protocol = run(cli, "--protocol")
-        if not protocol.endswith("+protocol.24"):
-            raise RuntimeError("Expected Hug protocol 24.")
+        if not protocol.endswith(("+protocol.24", "+protocol.25")):
+            raise RuntimeError("Expected Hug protocol 24 or 25.")
         launch([cli, "design", "--web", "--no-open", NAME], project, env, native=False)
         if qt:
             env["PAIR_READY"] = str(root / "ready")

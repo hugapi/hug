@@ -81,4 +81,5 @@ def dev(
     profile: object | None,
     proxy: object | None,
     site: object | None,
+    open: bool,
 ) -> None: ...

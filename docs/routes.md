@@ -213,7 +213,7 @@ def book(book_id: int):
     return hug.column(hug.heading(f"Book {book_id}"), hug.link("Library", home))
 ```
 
-Run `hug dev app.py` and choose History. The address ends in `/books/7`.
+Run `hug ui --web app.py` and choose History. The address ends in `/books/7`.
 Changing the route to `/catalog/{book_id}` updates the link without
 editing `home`. An identifier such as `7` must match its declared type.
 The string `"7"` fails. Pass the label and destination positionally so

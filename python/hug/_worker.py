@@ -27,7 +27,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "24"
+_PROTOCOL = "25"
 
 
 def _handshake(tag):
@@ -406,6 +406,9 @@ def main():
 
 
 def _application(filename, name, action, args, profile, proxy, source=None):
+    pages_only = action == "web-pages"
+    if pages_only:
+        action = "dev"
     desktop = action == "desktop"
     if desktop:
         try:
@@ -486,7 +489,21 @@ def _application(filename, name, action, args, profile, proxy, source=None):
                     file=sys.stderr,
                 )
                 return 2
-        selected = _select(target, action, name)
+        if pages_only:
+            from ._registry import bindings
+
+            selected = [
+                (entry.function, entry)
+                for entry in bindings(target)
+                if entry.kind == "page"
+            ]
+            if not any(entry.name == "/" for _, entry in selected):
+                raise ValueError(
+                    'Add a root @hug.page("/") or choose a single function with '
+                    f'hug ui "{filename}:FUNCTION".'
+                )
+        else:
+            selected = _select(target, action, name)
         site = prepare_site(target) if action in ("runtime", "dev") else None
         if action == "test":
             return _examples(target, selected[0][0], name)
@@ -580,6 +597,7 @@ def _application(filename, name, action, args, profile, proxy, source=None):
                     profile,
                     proxy,
                     site,
+                    pages_only and "--no-open" not in args,
                 )
             return 0
         binding, plan = plans[0]

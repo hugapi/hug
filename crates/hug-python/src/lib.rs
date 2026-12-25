@@ -354,6 +354,7 @@ fn dev(
     profile: Option<PyRef<'_, Profiler>>,
     proxy: Option<PyRefMut<'_, Upstream>>,
     site: Option<PyRef<'_, PreparedSite>>,
+    open: bool,
 ) -> PyResult<()> {
     let profile = profile.map(|p| p.0.clone());
     let started = profile.is_some().then(std::time::Instant::now);
@@ -397,7 +398,7 @@ fn dev(
             ));
         }
     }
-    Ok(py.detach(move || web::listen(routes, false, false, assets, profile))?)
+    Ok(py.detach(move || web::listen(routes, false, open, assets, profile))?)
 }
 
 #[pyfunction]
@@ -576,7 +577,7 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "24")?;
+    module.add("PROTOCOL", "25")?;
     module.add("MAX_ITEMS", hug_core::MAX_ITEMS)?;
     module.add("_BusyRefusal", module.py().get_type::<_BusyRefusal>())?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;
