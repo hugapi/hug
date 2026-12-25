@@ -53,7 +53,7 @@ class DesignerLaunchTests(unittest.TestCase):
         self.package = Path(site) / "hug_studio"
         self.package.mkdir()
         self.marker = self.package / "__init__.py"
-        self.marker.write_text("PROTOCOL_HANDOFF = 1")
+        self.marker.write_text(f"PROTOCOL_HANDOFF = 1\nPROTOCOL_TAG = {TAG!r}\n")
         self.editor = self.package / "__main__.py"
         self.editor.write_text(EDITOR)
         self.env = dict(
@@ -195,6 +195,16 @@ class DesignerLaunchTests(unittest.TestCase):
         self.assertFalse(result.stdout)
         self.assertIn("Reinstall matching", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
+
+    def test_stale_studio_never_opens_an_editor_window(self):
+        for tag in ("", "PROTOCOL_TAG = 'stale'"):
+            self.marker.write_text(f"PROTOCOL_HANDOFF = 1\n{tag}\n")
+            for backend in ("--web", "--native"):
+                with self.subTest(tag=tag, backend=backend):
+                    result = self.launch(backend, "quote", code=2)
+                    self.assertFalse(result.stdout)
+                    self.assertIn(TAG, result.stderr)
+                    self.assertIn("Reinstall matching", result.stderr)
 
     def test_wrong_adapter_protocol_stops_before_importing_editor(self):
         self.marker.write_text('open("imported", "w").close()')

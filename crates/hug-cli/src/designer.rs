@@ -165,5 +165,7 @@ except SystemExit as error:
 import hug_studio
 if getattr(hug_studio, "PROTOCOL_HANDOFF", None) != 1:
     fail("This hug studio lacks the protocol check. Reinstall matching hug and hug-studio wheels.")
+if getattr(hug_studio, "PROTOCOL_TAG", None) != expected:
+    fail(f"Expected hug studio for {expected}. Reinstall matching hug and hug-studio wheels.")
 runpy.run_module("hug_studio", run_name="__main__", alter_sys=True)
 "#;
