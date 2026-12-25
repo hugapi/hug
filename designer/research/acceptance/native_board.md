@@ -33,7 +33,9 @@ temporary signal files to take turns with the [browser](native_board_web.py).
 
 On Linux, studio `c6d8ef01` and hug `906714e5` (development wheel SHA-256
 prefixes, protocol 25) passed this exercise with Qt offscreen and each of
-Chromium, Firefox and WebKit. This checks interleaved use. It does not
+Chromium, Firefox and WebKit. All three also passed on the protocol 26
+development pair `c3ba0815` and `a2cf83e9`.
+This checks interleaved use. It does not
 measure simultaneous transaction contention, human task time or a
 deployed site. The browser editor changes use its API. Live browser
 forms use actual keyboard interaction.

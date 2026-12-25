@@ -24,6 +24,8 @@ protocol](../trials/README.md) records separate human and scripted trials.
 
 ## Desktop and web together
 
+The [shipping exercise](native_shipping.md) checks submitted prices after
+keyboard and accessibility selection in the speed list.
 The [board](native_board.md) carries a Qt-authored layout through a web
 editor revision and two live clients. The [issue desk](native_issue.md)
 checks separate reporter and reviewer entry points, a stale write and
