@@ -100,3 +100,7 @@ class TrialKit(unittest.TestCase):
                 archive.read("README.md").decode(),
             )
             self.assertIn(b"calculate_shipping", archive.read("A.md"))
+            self.assertIn(b"browser form", archive.read("A.md"))
+            self.assertIn(b"command line", archive.read("C.md"))
+            for card in ("A.md", "B.md", "C.md", "D.md", "F.md"):
+                self.assertNotIn(b"assigned", archive.read(card))
