@@ -90,6 +90,34 @@ class Watch(Project):
         expect(p.locator("#run")).to_be_enabled()
         self.assertIn(150, p.evaluate("delays"))
 
+    def test_canceled_review_cannot_replace_the_project_picker(self):
+        p = self.page
+        self.label.fill("Mass in kilograms")
+        p.evaluate("window.hold = 'review'")
+        p.keyboard.press("Control+s")
+        p.wait_for_function("() => typeof window.resume === 'function'")
+        modal = p.get_by_role("dialog")
+        expect(modal.get_by_role("button", name="Back to design")).to_be_focused()
+        p.keyboard.press("Escape")
+        expect(self.label).to_be_focused()
+        p.locator("#project").click()
+        search = modal.get_by_role("searchbox")
+        search.fill("shipping")
+        with p.expect_response(
+            lambda r: (
+                r.url.endswith("/api") and '"review"' in (r.request.post_data or "")
+            )
+        ) as response:
+            p.evaluate("window.resume()")
+        self.assertTrue(response.value.ok)
+        response.value.finished()
+        p.evaluate("() => new Promise(resolve => requestAnimationFrame(resolve))")
+        expect(search).to_be_focused()
+        expect(search).to_have_value("shipping")
+        expect(modal.get_by_role("button", name="Save changes")).to_have_count(0)
+        p.keyboard.press("Escape")
+        expect(self.label).to_have_value("Mass in kilograms")
+
     def test_escape_during_rescan_keeps_later_picker_usable(self):
         p = self.page
         self.label.fill("Mass in kilograms")

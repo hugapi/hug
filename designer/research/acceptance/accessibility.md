@@ -81,3 +81,16 @@ layer after Undo, tell which setting needs repair, hear the full
 review warning and return from the preview. Also check the
 [running application](../../docs/checks.md#scope) with real validation
 errors and asynchronous updates.
+
+## Review and cancel
+
+A [shipping regression](../../tests/test_editor.py) records the focus
+events when opening Review. The first button is **Back to design** and
+the keyboard-scrollable diff is the **Proposed changes** region.
+The [request race check](../../tests/test_watch.py) holds a real review
+request, cancels the dialog and opens the project picker. When the
+earlier review returns, search retains focus and the typed query. The
+picker offers no Save action and closing it restores the unsaved draft.
+Both checks passed with the `4b45ca11` wheel in Chromium, Firefox and
+WebKit on Linux. The new request race ran separately from the 284-test
+suite. These checks do not measure what a screen reader speaks.
