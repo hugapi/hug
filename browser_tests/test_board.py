@@ -42,6 +42,48 @@ class BoardTests(DevServerTests):
         self.start_board()
         self.exercise(self.open_board(False, 320), False)
 
+    def test_live_email_hint_matches_server(self):
+        self.start_board()
+        page = self.open_board(True, 320)
+        errors = []
+        page.on("pageerror", errors.append)
+        email = page.get_by_label("Email")
+        submit = page.get_by_role("button", name="Create Post")
+        longest = "a@" + ("b" * 63 + ".") * 3 + "c" * 60
+        # Leave Text blank so the server checks each address without writing.
+        for address, valid in (
+            ("ada..m@example.org", False),
+            ("ada.m+test@example.org", True),
+            (".ada@example.org", False),
+            ("ada.@example.org", False),
+            ("missing-host", False),
+            ("ada@", False),
+            ("ada@example.org@extra", False),
+            ("ada@localhost", False),
+            ("ada@-example.org", False),
+            ("ada@" + "x" * 64 + ".org", False),
+            ("a" * 64 + "@example.org", True),
+            ("a" * 65 + "@example.org", False),
+            (longest, True),
+            (longest + "c", False),
+        ):
+            with self.subTest(address=address):
+                email.fill(address)
+                self.assertEqual(
+                    email.get_attribute("aria-invalid") == "true", not valid
+                )
+                with page.expect_response(lambda r: r.request.method == "POST") as sent:
+                    submit.click()
+                self.assertEqual(sent.value.status, 400)
+                self.assertEqual(
+                    'data-code="invalid_email"' in sent.value.text(), not valid
+                )
+                expect(
+                    page.get_by_role("region", name="Check your submission")
+                ).to_be_focused()
+        self.assertEqual(errors, [])
+        self.assertFalse((self.root / "board.sqlite3").exists())
+
     def test_retry_after_save_only_reads(self):
         self.start_board(fail_read=True)
         page = self.open_board(True, 320)

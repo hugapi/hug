@@ -185,14 +185,24 @@
   });
 
   // Pure local hints only. The server validates every submission.
+  function validEmail(field) {
+    // The email control checks the character set and domain labels. Match
+    // hug-core's additional limits and dot rules without sending a draft.
+    const { value } = field;
+    if (!value || value.length > 254 || field.validity.typeMismatch) return false;
+    const [user, host = ""] = value.split("@");
+    return user.length <= 64 && !user.startsWith(".") && !user.endsWith(".")
+      && !user.includes("..") && host.includes(".");
+  }
   function check(field) {
     const value = field.value;
     const invalid = field.dataset.check === "email"
-      ? !value || field.validity.typeMismatch || !value.split("@")[1]?.includes(".")
+      ? !validEmail(field)
       : !value.trim();
     let issue = field.parentElement.querySelector(".issue");
     if (!invalid) {
       issue?.remove();
+      field.removeAttribute("data-code");
       field.removeAttribute("aria-invalid");
       field.removeAttribute("aria-describedby");
       return;
