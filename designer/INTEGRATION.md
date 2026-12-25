@@ -40,7 +40,17 @@ committed revisions. Do not copy changes out of another checkout.
   no-live-data preview notice. The [browser run](docs/runtime.md) identifies
   the aligned builds. Installed versions alone cannot distinguish revisions.
 
-## Next contract
+- `df46f06c` introduces the shared planner used for new modules and the
+  [installed creation exercises](research/acceptance/creation.md).
+  `28f20916` adds route changes, page removal, duplication, attachment
+  and editing a refresh relationship. Both products recognize interrupted
+  grouped saves. Stop a managed run before editing its Python sources.
+- `9a4aa648` adds application-owned browser titles, explicit providers,
+  repeated forms, page rename, reference checks and signature reporting.
+  The editor's [status](IMPLEMENTATION_STATUS.md) distinguishes integrated
+  features from APIs available only in Hug.
+
+## Application authoring
 
 [HOPE 325](https://github.com/hugapi/HOPE/blob/04c5137174a2a4afa5461b415a9c76f57b759d62/all/HOPE-325--Application-Authoring.md) and the amendment to HOPE 313 authorize full page creation, registration and reactive authoring.
 Hug owns the shared `hug-author` plan, type proposals, Python projection,
@@ -49,9 +59,9 @@ intent, canvas, review, guarded writes and undo, explicit run and editor
 workflows. The first creation case is a new module next to user-selected
 functions. Show imports, route, inputs, columns, bindings and relationships.
 Call out unresolved access and effects before the user chooses to save.
-No exposure inferred from discovery. Keep existing edits limited to the
-supported [layout operations](docs/layout.md) until broader round trips
-are verified. Check the updated proposal pin with each integration.
+No exposure inferred from discovery. Keep literal [layout edits](docs/layout.md) separate from structural
+operations that can change routes and authority. Bind approval to the
+candidate bytes and observed dependency set. Check the updated proposal pin with each integration.
 
 ## Repeat for each integration
 

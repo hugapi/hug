@@ -23,16 +23,27 @@ function input(parent, label, value, id, options = null) {
   parent.append(group);
   return control;
 }
-export function createForm(parent) {
+export function createForm(parent, entry = null) {
   const heading = input(parent, "Page heading", "Welcome", "new-heading");
-  const file = input(parent, "New Python file", "app.py", "new-file");
-  const name = input(parent, "Page function", "home", "new-name");
-  const route = input(parent, "Route", "/", "new-route");
+  const file = input(
+    parent,
+    entry ? "Existing Python file" : "New Python file",
+    entry ?? "app.py",
+    "new-file",
+  );
+  file.readOnly = Boolean(entry);
+  const name = input(
+    parent,
+    "Page function",
+    entry ? "archive" : "home",
+    "new-name",
+  );
+  const route = input(parent, "Route", entry ? "/archive" : "/", "new-route");
   parent.append(
     el(
       "p",
       "note",
-      "Build an inert draft. Review the new file, imports and access before saving. Running the app is separate.",
+      "Review the proposed Python, imports and access before saving. Running the app is separate.",
     ),
   );
   heading.select();
@@ -116,14 +127,7 @@ export function palette(catalog, insert) {
         "aria-label",
         "Add " + kind + (fn ? " · " + fn.name + " in " + fn.file : ""),
       );
-      b.draggable = true;
-      b.ondragstart = (event) => {
-        event.dataTransfer.effectAllowed = "copy";
-        event.dataTransfer.setData(
-          "application/x-guibuilder",
-          JSON.stringify({ kind, source: fn?.id }),
-        );
-      };
+      pointerDrag(b, { kind, fn });
       list.append(b);
     }
     for (const [name, detail] of Object.entries(descriptions))
@@ -149,38 +153,73 @@ export function palette(catalog, insert) {
   draw();
 }
 
-export function dropTarget(doc, catalog, insert) {
-  function destination(e) {
-    if (!e.dataTransfer.types.includes("application/x-guibuilder")) return;
-    const node = e.target.closest("[data-hug-node]");
-    if (node) e.preventDefault();
-    return node;
-  }
-  doc.addEventListener("dragover", (e) => {
-    const node = destination(e);
-    if (node) node.classList.add("drop");
-  });
-  doc.addEventListener("dragleave", (e) =>
-    e.target.closest("[data-hug-node]")?.classList.remove("drop"),
-  );
-  doc.addEventListener("drop", (e) => {
-    const node = destination(e);
-    if (!node) return;
-    node.classList.remove("drop");
-    let choice;
-    try {
-      choice = JSON.parse(e.dataTransfer.getData("application/x-guibuilder"));
-    } catch {
+// Native drag events can disappear when the pointer enters a sandboxed
+// iframe. Keep the choice on the originating button and hit-test the
+// visible canvas using CSS pixels in the preview's own coordinate system.
+const destinations = new WeakMap();
+
+export function dropTarget(doc, insert) {
+  destinations.set(doc, insert);
+}
+
+function pointerDrag(button, choice) {
+  let start, marked, moved;
+  const activate = button.onclick;
+  button.onclick = (e) => {
+    if (!moved || !e.detail) activate(e);
+  };
+  button.style.touchAction = "pan-y";
+  button.onpointerdown = (e) => {
+    if (!e.isPrimary || e.button !== 0) return;
+    moved = false;
+    start = e;
+    button.focus({ preventScroll: true });
+    button.setPointerCapture(e.pointerId);
+  };
+  function find(e) {
+    const frame = $("preview");
+    const doc = frame.contentDocument;
+    const { clientX: x, clientY: y } = e;
+    if (!destinations.has(doc) || document.elementFromPoint(x, y) !== frame)
       return;
-    }
-    const fn = catalog.find((f) => f.id === choice?.source);
+    const rect = frame.getBoundingClientRect();
+    return doc
+      .elementFromPoint(
+        ((x - rect.left) * frame.clientWidth) / rect.width,
+        ((y - rect.top) * frame.clientHeight) / rect.height,
+      )
+      ?.closest("[data-hug-node]");
+  }
+  function clear() {
+    marked?.classList.remove("drop");
+    marked = start = null;
+  }
+  button.onpointermove = (e) => {
+    if (start?.pointerId !== e.pointerId) return;
     if (
-      !Object.hasOwn(descriptions, choice?.kind) &&
-      !(fn && ["form", "table"].includes(choice.kind))
+      !moved &&
+      Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) < 5
     )
       return;
-    insert({ kind: choice.kind, fn }, node.dataset.hugNode);
-  });
+    moved = true;
+    marked?.classList.remove("drop");
+    marked = find(e);
+    marked?.classList.add("drop");
+  };
+  button.onpointerup = (e) => {
+    if (start?.pointerId !== e.pointerId) return;
+    const target = moved && find(e);
+    clear();
+    if (target)
+      destinations.get(target.ownerDocument)(choice, target.dataset.hugNode);
+  };
+  button.onlostpointercapture = clear;
+  button.onkeydown = (e) => {
+    if (e.key === "Escape" && start) {
+      moved = true;
+      clear();
+    }
+  };
 }
 
 // Controls change structured choices only. Hug validates every proposal.

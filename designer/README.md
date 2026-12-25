@@ -76,6 +76,23 @@ a Python diff. Save only when it matches your intent. Check the result in
 your normal editor. The [board walkthrough](docs/layout.md) explains the
 allowed edits and why some code remains read-only.
 
+## Build a page
+
+Use `hug design .` in a disposable project. Start with **New page** and
+choose a heading, module, function and route. Add a heading or text, or
+select an ordinary function from the component list. A table needs an
+explicit set of columns. A form can trigger a table refresh after a
+successful submission. Inspect the Python, imports, guards and effects
+before saving. Opening or previewing a draft never starts the app.
+
+For a saved literal page, **Manage page** offers route changes, copying,
+removal, adding another page and changing a table's refresh connection.
+These operations can change who can reach the same underlying data. Check
+callers, links and access before saving. See the
+[creation exercise](research/acceptance/creation.md), [source navigation](docs/jump.md),
+[optional creation history](docs/history.md) and [trusted local run](docs/run.md).
+Use **Run locally** only after reviewing the application and its environment.
+
 ## Further reading
 
 - [Design principles](VISION.md), [roadmap](ROADMAP.md) and [research](RESEARCH.md)

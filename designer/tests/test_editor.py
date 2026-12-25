@@ -264,6 +264,29 @@ class Editor(Project):
         self.assertEqual(app.read_bytes(), data)
         self.assertEqual(self.source.read_bytes(), BOARD.split(b"@hug.page")[0])
 
+    def test_palette_drag_cancel_and_scaled_drop(self):
+        self.start()
+        p = self.page
+        p.locator("#new").click()
+        p.get_by_role("button", name="Create draft").click()
+        p.locator("#zoom").select_option(".5")
+        item = p.get_by_role("button", name="Add form · calculate_shipping in file.py")
+        heading = self.preview.locator("h1")
+        expect(heading).to_be_visible()
+        item.hover()
+        p.mouse.down()
+        area = heading.bounding_box()
+        p.mouse.move(area["x"] + area["width"] / 2, area["y"] + area["height"] / 2)
+        expect(self.preview.locator("h1.drop")).to_have_count(1)
+        p.keyboard.press("Escape")
+        p.mouse.up()
+        expect(self.preview.locator(".drop")).to_have_count(0)
+        item.drag_to(p.locator(".brand"))
+        expect(self.preview.locator(".outline")).to_have_count(0)
+        item.drag_to(heading)
+        expect(self.preview.locator(".outline")).to_have_count(1)
+        self.assertFalse((self.project / "app.py").exists())
+
     def test_drag_existing_function_to_page_and_resist_stale_writes(self):
         self.start()
         p = self.page
@@ -300,6 +323,9 @@ class Editor(Project):
         expect(self.page.locator("#properties")).to_contain_text("Registered in Python")
         self.page.locator("#source").click()
         expect(self.page.locator("#body")).to_contain_text("cli")
+        location = self.page.get_by_label("Source location")
+        expect(location).to_have_value("file.py:3")
+        expect(location).not_to_be_editable()
         expect(self.page.locator("#body")).not_to_contain_text("hug ui")
         self.assertFalse(self.settings.exists())
 
@@ -468,6 +494,129 @@ def home():
         expect(self.preview.locator("body")).not_to_contain_text("private-canary")
         expect(p.locator("#review")).to_be_disabled()
         self.assertEqual(self.source.read_bytes(), source)
+
+    def manage(self, name):
+        p = self.page
+        p.get_by_role("button", name="Manage page").click()
+        p.get_by_role("button", name=name, exact=True).click()
+
+    def approve(self, label="Save page change"):
+        p = self.page
+        panel = p.get_by_role("dialog")
+        submit = panel.get_by_role("button", name=label, exact=True)
+        expect(submit).to_be_disabled()
+        expect(panel.locator(".proposed-file h3")).to_have_text("file.py")
+        expect(panel.locator("pre")).to_contain_text("@@")
+        panel.get_by_role("checkbox").check()
+        submit.click()
+        expect(panel).to_be_hidden()
+
+    def test_route_duplicate_refresh_and_remove(self):
+        p = self.open_board()
+        self.manage("Duplicate page")
+        p.get_by_label("New page function").fill("archive")
+        p.get_by_label("New route").fill("/history")
+        p.get_by_role("button", name="Review change", exact=True).click()
+        expect(p.locator(".proposed-file pre")).to_contain_text("def archive")
+        self.assertEqual(self.source.read_bytes(), BOARD)
+        self.approve()
+        expect(p.locator("#function")).to_have_text("archive")
+        self.manage("Change route")
+        p.get_by_label("New route").fill("/archive")
+        p.get_by_role("button", name="Review change", exact=True).click()
+        self.approve()
+        self.assertIn(b'@hug.page("/archive")', self.source.read_bytes())
+        self.manage("Change table refresh")
+        p.get_by_label("Refresh after").select_option("")
+        p.get_by_role("button", name="Review change", exact=True).click()
+        self.approve()
+        self.assertEqual(self.source.read_bytes().count(b"refresh_on="), 1)
+        self.manage("Remove page")
+        p.get_by_role("button", name="Review change", exact=True).click()
+        self.approve()
+        expect(p.locator("#empty")).to_contain_text("Page removed")
+        self.assertEqual(self.source.read_bytes().rstrip(), BOARD.rstrip())
+        self.assertFalse((self.project / "board.sqlite3").exists())
+        p.locator("#reverse").click()
+        self.approve("Undo page change")
+        expect(p.locator("#function")).to_have_text("archive")
+        p.locator("#reverse").click()
+        self.approve("Redo page change")
+        expect(p.locator("#empty")).to_contain_text("Page removed")
+        self.assertEqual(self.source.read_bytes().rstrip(), BOARD.rstrip())
+
+    def test_attach_discards_without_writing_then_saves_selected_module(self):
+        p = self.open_board()
+        for discard in (True, False):
+            self.manage("Add page to this file")
+            expect(p.locator("#new-file")).to_have_value("file.py")
+            expect(p.locator("#new-file")).not_to_be_editable()
+            p.locator("#new-heading").fill("Archives")
+            p.get_by_role("button", name="Create draft").click()
+            expect(self.preview.locator("h1")).to_have_text("Archives")
+            self.assertEqual(self.source.read_bytes(), BOARD)
+            if discard:
+                p.locator("#discard").click()
+                p.get_by_role("dialog").get_by_role(
+                    "button", name="Discard draft"
+                ).click()
+                expect(p.locator("#function")).to_have_text("home")
+                continue
+            self.review()
+            expect(p.locator("#body pre")).to_contain_text("def archive")
+            p.get_by_role("dialog").get_by_role("checkbox").check()
+            self.save()
+        self.assertTrue(self.source.read_bytes().startswith(BOARD))
+        self.assertIn(b'hug.heading("Archives")', self.source.read_bytes())
+        self.assertFalse((self.project / "app.py").exists())
+
+    def test_manage_review_expires_on_manual_edit(self):
+        p = self.open_board()
+        self.manage("Change route")
+        p.get_by_label("New route").fill("/other")
+        p.get_by_role("button", name="Review change", exact=True).click()
+        p.locator(".ack input").check()
+        hand_edited = BOARD + b"\n# Local addition\n"
+        self.source.write_bytes(hand_edited)
+        p.get_by_role("button", name="Save page change").click()
+        expect(p.get_by_role("dialog").get_by_role("alert")).to_be_visible()
+        self.assertEqual(self.source.read_bytes(), hand_edited)
+
+    @unittest.skipUnless(os.name == "posix", "Private history is Unix only")
+    def test_keep_one_page_across_restarts_and_forget(self):
+        import tempfile
+        from unittest.mock import patch
+
+        with (
+            tempfile.TemporaryDirectory() as private,
+            patch.dict(os.environ, GUIBUILDER_HISTORY_DIR=str(Path(private).resolve())),
+        ):
+            self.start(".")
+            p = self.page
+            p.locator("#new").click()
+            p.get_by_role("button", name="Create draft").click()
+            expect(p.locator("#discard")).to_be_visible()
+            self.review()
+            remember = p.get_by_role(
+                "checkbox", name="Remember this creation", exact=False
+            )
+            expect(remember).not_to_be_checked()
+            remember.check()
+            p.get_by_role("checkbox", name="I reviewed", exact=False).check()
+            self.save()
+            p.close()
+            self.start(".")
+            p = self.page
+            expect(p.get_by_role("dialog")).to_be_visible()
+            p.keyboard.press("Escape")
+            p.locator("#saved-history").click()
+            p.get_by_role("button", name="Remove created file").click()
+            expect(p.locator("#saved-history")).to_have_text("Redo page creation")
+            p.locator("#saved-history").click()
+            p.get_by_role("button", name="Forget history").click()
+            p.get_by_role("button", name="Forget history").click()
+            expect(p.locator("#saved-history")).to_be_hidden()
+            self.assertFalse((self.project / "app.py").exists())
 
     def test_brand_stays_with_the_editor(self):
         self.start()

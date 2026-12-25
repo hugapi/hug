@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 mod creation;
 mod management;
+mod reversal;
 
 const INVALID: &str = "Saved settings do not match this form. Check the sibling .hug.toml file for stale field names, unsupported properties and syntax errors.";
 const STALE: &str = "The source or settings changed. Compare with disk before saving.";
@@ -28,6 +29,12 @@ pub enum Action {
         acknowledged: bool,
         #[serde(default)]
         remember: bool,
+    },
+    Reverse {
+        token: String,
+        digest: Option<String>,
+        #[serde(default)]
+        acknowledged: bool,
     },
     Manage {
         target: usize,
@@ -108,6 +115,7 @@ pub struct Project {
     root: PathBuf,
     targets: Mutex<Vec<Arc<Target>>>,
     history: Mutex<Option<creation::History>>,
+    reversal: Mutex<Option<reversal::Reversal>>,
 }
 
 struct Target {
@@ -148,6 +156,7 @@ impl Project {
             root,
             targets: Mutex::new(targets),
             history: Mutex::default(),
+            reversal: Mutex::default(),
         })
     }
 
@@ -169,6 +178,7 @@ impl Project {
             root,
             targets: Mutex::new(targets),
             history: Mutex::default(),
+            reversal: Mutex::default(),
         })
     }
 
@@ -183,6 +193,7 @@ impl Project {
             root,
             targets: Mutex::new(vec![Arc::new(symbol.into())]),
             history: Mutex::default(),
+            reversal: Mutex::default(),
         })
     }
 
@@ -191,6 +202,7 @@ impl Project {
             .lock()
             .map_err(|_| STALE)?
             .get(id)
+            .filter(|target| !target.removed.load(std::sync::atomic::Ordering::Relaxed))
             .cloned()
             .ok_or_else(|| MISSING.into())
     }
@@ -250,6 +262,18 @@ impl Project {
                     None
                 };
                 return self.create(intent, mode, digest, acknowledged, remember);
+            }
+            Action::Reverse {
+                token,
+                digest,
+                acknowledged,
+            } => {
+                let _guard = if digest.is_some() {
+                    Some(grouped()?)
+                } else {
+                    None
+                };
+                return self.reverse(&token, digest, acknowledged);
             }
             Action::Manage {
                 target,

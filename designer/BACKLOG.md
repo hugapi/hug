@@ -8,11 +8,11 @@ through the [Hug integration agreement](INTEGRATION.md).
 
 | Owner | Deliverable | Evidence to collect |
 | --- | --- | --- |
-| Hug authoring | Pure typed plan for a new page, deterministic Python, reviewed surface facts and proposals, typed stubs | Same-folder import, name collision, missing provider, invalid route and unsupported expression |
-| Editor | Project browser, searchable component list, keyboard and drag composition of a new page, review and explicit save | Existing ordinary function, board from independent actions and readers, no implicit registration or execution |
-| Storage | Prevent new-file clobber, guard dependencies and grouped writes, support undo and recovery | Concurrent writers, changed source and companion, link substitution, interrupted install and recovery |
-| Workflow | Jump to an editor, deliberate trusted run, stop and reload with error states | Non-executing open, explicit confirmation on import, refusal on changed files, stale process shutdown |
-| Acceptance | Real utilities and two-desk library, then blog and authenticated issue tracker | Installed pairs, private fields, invalid data, rollback and maintenance outside the designer |
+| Hug authoring | Provider-aware editing, signature checks, reusable components and semantic styling | Denial on identity change, stale actions, unsupported bodies and component preservation |
+| Editor | Typed function creation, suggest layouts, expose relationship information and review authority | Empty directory, ordinary functions, no inferred registration or access |
+| Storage | Extend verified inverses across multiple modules and source edits | Concurrent writers, changed source and companion, link substitution, interrupted install and recovery |
+| Workflow | Exercise editor jumps and live synchronization with more complex changes | Trusted editor setup, failed starts, stale signatures, multi-window reconciliation |
+| Acceptance | Build and maintain applications through the editor and compare with code | Traceable tasks, private fields, invalid data, onboarding, rollback and independent use |
 | Integration | Compatible builds and browser coverage | Repeat on aligned revisions and independent OS runners, record accessibility failures |
 
 ## Editing, usability and reliability

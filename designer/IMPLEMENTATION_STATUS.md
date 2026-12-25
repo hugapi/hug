@@ -9,11 +9,19 @@ automation run is evidence for its specific inputs and environment.
 | --- | --- | --- | --- |
 | M0 · HOPE 300, 313 | [launcher](hug_designer/__main__.py), [service](src/main.rs), [packaging](tools/README.md) | [Offline install and removal](docs/runtime.md), static discovery and failure checks | Independent release and platform verification |
 | M1 · HOPE 313 | [form projection](src/editor.rs), [inspector](static/editor.js), [storage](src/storage.rs) | [Shipping](tests/test_runtime.py) checks companion, denial, CLI, Python, HTTP, deletion, reopen and live submission. [Browser](tests/test_editor.py) checks keyboard, conflicts, drag, narrow screens, sample inputs and branding. | Additional manual accessibility, usability, crash and compatibility checks |
-| M2 · HOPE 313 | [layout editing](src/layout.rs), [inspector](static/layout.js), [page protocol](src/pages.rs) | [Board](tests/test_layout_runtime.py) verifies exact Python bytes, guards, reopen, trusted behavior and conflict. Browser checks cover opt-in, selection, nesting, movement, undo, redo and review. | Compose new pages and actions, reusable sections and cross-parent moves |
-| M3 · HOPE 313, 318 | [Board effects](docs/layout.md) shown from static metadata | Inspected success, clear and focus edges and verified the saved layout in a separate runtime. [Tool library](research/acceptance/README.md) exercises two desks, a stale slip and restart. | Author connections and prove behavior in the complete timed task |
+| M2 · HOPE 313 | [layout editing](src/layout.rs), [inspector](static/layout.js), [page protocol](src/pages.rs) | [Board](tests/test_layout_runtime.py) verifies exact Python bytes, guards, reopen, trusted behavior and conflict. Browser checks cover opt-in, selection, nesting, movement, undo, redo and review. | Reusable sections and cross-parent moves |
+| M3 · HOPE 313, 318 | [Board effects](docs/layout.md) shown from static metadata | Inspected success, clear and focus edges and verified the saved layout in a separate runtime. [Tool library](research/acceptance/README.md) exercises two desks, a stale slip and restart. | Verify more connections and complete the timed task |
 | M4–M5 | [Acceptance work](research/acceptance/), [page representation](research/page-representation.md) | Themes currently follow Hug defaults. Dynamic helpers remain opaque. | Site authoring, custom components, role-sensitive review, synchronized workflows |
 | M6 | [Benchmark protocols](BENCHMARKS.md), [trial kit](research/trials/README.md) | Preliminary installed timings, stress smoke checks and [scripted maintenance](research/layout-edits.md) | Independent human results, memory, long sessions, uncertainty and matched comparisons |
 | M7 | [Artifact checker](tools/check_install.py), [draft checks](../.github/workflows/guibuilder.yml) | Local packaging and failure exercises | Compatible candidate, full platform matrix, audit, real upgrades and release decision |
+
+## Creating applications
+
+| Scope | Implementation and evidence | Remaining work |
+| --- | --- | --- |
+| M2–M3 · HOPE 313, 325 | [Palette](static/compose.js), [new page](src/editor/creation.rs) and [tests](research/acceptance/test_creation.py) cover a board with a writer, public columns, refresh on success, polling, focus and clear. A saved module works independently. | Reusable definitions, more layout operations and human tasks |
+| M4 · HOPE 325 | [Management](src/editor/management.rs) and [runtime checks](tests/test_manage_runtime.py) exercise attachment, copying, removal, route changes and table connections. | Reference checks beyond sibling Python files, broader application editing and navigation |
+| M5 · HOPE 313 | [Editor launch](tests/test_jump_runtime.py), [trusted run](tests/test_run_runtime.py), [reviewed undo](src/editor/reversal.rs) and [optional history](tests/test_history_runtime.py) | Real editor integrations, recovery across operation types, remote filesystems and multi-platform evidence |
 
 ## Reproduction log
 
@@ -33,6 +41,16 @@ automation run is evidence for its specific inputs and environment.
   Thirty Rust tests and 33 installed checks passed, including twelve in
   Chromium and four [repair integration tests](tests/test_repair_runtime.py).
   Cold sessions and externally changed companions require manual repair.
+
+- Editor wheel `0d27d0b691badb6b1bcb245be5ad4b131496786667f6c4e384ed46da9c295085`
+  built from the Hug `9a4aa648` checkout. The local suite ran 52 Rust
+  tests and 65 installed tests including 21 Chromium tests. A repeat
+  with Hug wheel `86c5b15cd5013e9a70db998914db2fa907fe5d1de2e9f4d48ad7f920c365f2ab`
+  passed the same 65 tests. A ninth management test subsequently passed
+  in its own suite. The
+  management dialog had no automated axe findings or horizontal overflow
+  at 1440, 375 and 320 CSS pixels in a separate Chromium check. A duplicate
+  followed by reviewed undo restored the board byte for byte.
 
 For future runs record the two commits or exact artifact digests, machine,
 browser and interpreter, command, skips and failures. Keep logs free of

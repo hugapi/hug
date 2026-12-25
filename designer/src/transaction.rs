@@ -454,6 +454,15 @@ mod platform {
         .union(OFlags::DIRECTORY)
         .union(OFlags::NOFOLLOW)
         .union(OFlags::CLOEXEC);
+    // Explicit unlock matters when another thread forks while we hold the
+    // lock. The child may briefly share this descriptor until exec.
+    pub(super) struct Lock(File);
+    impl Drop for Lock {
+        fn drop(&mut self) {
+            let _ = self.0.unlock();
+        }
+    }
+
     pub(super) struct Directory(File);
 
     pub(super) fn identify(meta: &fs::Metadata, write: bool) -> Result<Identity, String> {
@@ -493,10 +502,10 @@ mod platform {
                 .into())
         }
 
-        pub(super) fn lock(&self) -> io::Result<File> {
+        pub(super) fn lock(&self) -> io::Result<Lock> {
             let lock: File = openat(&self.0, ".", DIRECTORY, Mode::empty())?.into();
             lock.try_lock()?;
-            Ok(lock)
+            Ok(Lock(lock))
         }
 
         pub(super) fn recovery_folders(&self) -> io::Result<Vec<String>> {

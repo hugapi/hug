@@ -28,6 +28,15 @@ runtime examples. Do not serve the editor through a public proxy.
   routes, read records and perform writes. Inspect dependencies,
   permissions and public data first. Use fictional data in demos.
 
+The [source adapter](docs/jump.md) can launch a configured editor.
+Check workspace trust before opening unfamiliar projects. The [run
+controller](docs/run.md) can start a separate process with local access.
+Review each capability before sharing a machine. A private session URL
+is sensitive even when no Python source is editable. Stop independent
+servers before a grouped save. An unrelated reader may observe part of
+a change. [Restart history](docs/history.md) is optional plain text and
+can contain project names, routes and display strings.
+
 ## Recovery and review
 
 Review [storage guarantees and limits](docs/storage.md) before editing

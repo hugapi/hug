@@ -1,3 +1,4 @@
+import * as management from "./management.js";
 import * as compose from "./compose.js";
 import { $, el, icon, button, row } from "./controls.js";
 import { inspectPage, layers } from "./layout.js";
@@ -60,12 +61,21 @@ const equal = (a, b) =>
 const dirty = () => model && (model.create || !equal(model.overrides, draft));
 const payload = () => ({ target, revision: model.revision, overrides: draft });
 function send(mode, data) {
+  if (model.attachment)
+    return api("manage", {
+      ...model.attachment,
+      mode,
+      digest: data.digest,
+      acknowledged: data.acknowledged,
+      operation: { kind: "attach", intent: data.overrides },
+    });
   if (model.create)
     return api("create", {
       mode,
       intent: data.overrides,
       digest: data.digest,
       acknowledged: data.acknowledged,
+      remember: data.remember,
     });
   if (model.repair) {
     const { target, revision, overrides, digest } = data;
@@ -110,18 +120,22 @@ function notice(message = "", external = false) {
   $("compare").hidden = !conflict;
   $("notice").hidden = !message;
 }
-function controls() {
+function controls(saved = false) {
+  $("manage").disabled = Boolean(dirty() || saving || conflict);
+  $("discard").disabled = saving || arranging;
   runLabel();
   $("undo").disabled = !undo.length;
   $("redo").disabled = !redo.length;
   $("review").disabled = !dirty() || saving || arranging;
-  $("status").textContent = model?.repair
-    ? "Repair needed"
-    : dirty()
-      ? "Unsaved changes"
-      : model
-        ? "Up to date"
-        : "";
+  $("status").textContent = saved
+    ? "Saved"
+    : model?.repair
+      ? "Repair needed"
+      : dirty()
+        ? "Unsaved changes"
+        : model
+          ? "Up to date"
+          : "";
   $("status").classList.toggle("dirty", Boolean(dirty()));
 }
 function remember() {
@@ -763,7 +777,7 @@ function display(nextHtml) {
     d.head.append(css);
     if (model.page) {
       if (model.create)
-        compose.dropTarget(d, catalog(), (choice, key) => {
+        compose.dropTarget(d, (choice, key) => {
           if (!trying) insert(choice, key);
         });
       for (const node of d.querySelectorAll("[data-hug-node]"))
@@ -833,12 +847,64 @@ function failure(message) {
   p.setAttribute("role", "alert");
   body.prepend(p);
 }
+async function addEditorLink() {
+  const current = model;
+  const selection = { target, revision: model.revision };
+  const panel = el("div", "editor-link");
+  body.append(panel);
+  try {
+    const { editor, file, line } = await api("location", selection);
+    if (!panel.isConnected || model !== current) return;
+    const where = el("input");
+    where.setAttribute("aria-label", "Source location");
+    where.readOnly = true;
+    where.value = file + ":" + line;
+    where.onfocus = () => where.select();
+    panel.append(where);
+    if (!editor) {
+      panel.append(
+        el(
+          "p",
+          "note",
+          "Set GUIBUILDER_EDITOR and GUIBUILDER_EDITOR_KIND before launch to open this location in your editor.",
+        ),
+      );
+      return;
+    }
+    const jump = button(
+      "Open in " + editor,
+      async () => {
+        jump.disabled = true;
+        try {
+          await api("jump", selection);
+          if (panel.isConnected) close();
+        } catch (e) {
+          if (panel.isConnected) failure(e.message);
+        } finally {
+          jump.disabled = false;
+        }
+      },
+      "secondary",
+      "code",
+    );
+    panel.append(
+      jump,
+      el(
+        "p",
+        "note",
+        "This launches your configured editor. Check its workspace trust settings before opening unfamiliar code.",
+      ),
+    );
+  } catch (e) {
+    if (panel.isConnected) panel.append(el("p", "note", e.message));
+  }
+}
 function source() {
   if (!model) return;
   if (model.create) {
     dialog(
       "Draft source",
-      row("New file", draft.path),
+      row(model.attachment ? "Existing file" : "New file", draft.path),
       row("Page", draft.name),
       row("Route", draft.route),
       el(
@@ -911,7 +977,10 @@ function source() {
     el("pre", "", "hug ui " + localTarget),
   );
 }
-$("source").onclick = source;
+$("source").onclick = () => {
+  source();
+  if (model && !model.create) addEditorLink();
+};
 let running = null;
 function runLabel() {
   const b = $("run");
@@ -1108,13 +1177,15 @@ async function review() {
         "p",
         "note",
         model.create
-          ? "Saving creates a new module. Stop other development servers first. No application code runs here."
+          ? model.attachment
+            ? "Saving adds this page to the selected module. Stop other servers before changing its registrations."
+            : "Saving creates a new module. Stop other development servers first. No application code runs here."
           : model.page
             ? "Saving changes the selected layout in your Python file. The page has not been executed."
             : "Only presentation changes. Your Python file stays untouched.",
       ),
     );
-    let acknowledged;
+    let acknowledged, keep;
     if (model.create) {
       const items = el("ul", "review-block");
       items.tabIndex = 0;
@@ -1135,6 +1206,18 @@ async function review() {
         body.querySelector(".note"),
         label,
       );
+      if (result.history_available) {
+        const option = el("label", "ack");
+        keep = el("input");
+        keep.type = "checkbox";
+        option.append(
+          keep,
+          document.createTextNode(
+            "Remember this creation after closing. Store page text, names, connections and routes in private local history, replacing any earlier record for this project.",
+          ),
+        );
+        summary.append(option);
+      }
       body.append(summary);
     }
     const save = button(
@@ -1149,15 +1232,19 @@ async function review() {
             ...data,
             digest,
             acknowledged: acknowledged?.checked,
+            remember: keep?.checked,
           });
           if (model.create) {
+            const attached = Boolean(model.attachment);
             targets = (await api("project")).targets;
             await open(saved.target);
             if (target !== saved.target)
               throw Error(
                 "Module saved. Reopen the project to inspect the new page.",
               );
-            historyButton(target);
+            if (attached) reversalButton(saved);
+            else historyButton(target);
+            if (saved.history_warning) notice(saved.history_warning);
           } else apply(saved, !model.page && !model.repair);
           close();
           $("status").textContent = "Saved";
@@ -1168,7 +1255,7 @@ async function review() {
           saving = false;
           $("close").disabled = false;
           cancel.disabled = false;
-          $("review").disabled = !dirty();
+          controls(!modal.open);
         }
       },
       "primary",
@@ -1278,6 +1365,8 @@ function apply(next, keepHistory = false) {
   tree = model.page ? layers(model.page.root) : null;
   editing = Boolean(model.create);
   $("palette").hidden = !model.create;
+  $("manage").hidden = !model.page || model.create === true;
+  $("discard").hidden = !model.create;
   if (model.create) compose.palette(catalog(), insert);
   group = null;
   frame.title = model.page ? "Page layout preview" : "Synthetic form preview";
@@ -1338,8 +1427,162 @@ async function open(id) {
 }
 // New pages use a structured Hug intent. The editor never constructs
 // Python expressions or simulates a component render.
-const catalog = () => targets.map((t, id) => ({ ...t, id }));
-function newPage() {
+const catalog = () =>
+  targets.map((t, id) => ({ ...t, id })).filter((t) => !t.removed);
+function managePage() {
+  if (dirty() || !model?.page || model.create || saving) return;
+  management.managePage({
+    model,
+    tree,
+    selection,
+    dialog,
+    body,
+    buttons,
+    close,
+    attach: () => newPage(true),
+    reviewOperation,
+  });
+}
+$("manage").onclick = managePage;
+function reversalButton(result) {
+  if (!result.reverse) return;
+  const change = $("reverse");
+  change.hidden = false;
+  change.textContent = result.redo ? "Redo page change" : "Undo page change";
+  change.onclick = () => reviewOperation(null, result.reverse);
+}
+async function reviewOperation(operation, token) {
+  if (saving) return;
+  if (dirty())
+    return notice("Save or discard your draft before changing a saved page.");
+  const op = token ? "reverse" : "manage";
+  const request = token
+    ? { token }
+    : { target, revision: model.revision, operation, mode: "review" };
+  const checking = el("p", "", "Checking references and routes…");
+  dialog(token ? "Review saved change" : "Review page change", checking);
+  try {
+    const result = await api(op, request);
+    if (!modal.open || !checking.isConnected) return;
+    const ack = management.showOperation(body, result, showDiff);
+    const cancel = button("Cancel", close, "secondary");
+    const save = button(
+      token
+        ? result.redo
+          ? "Redo page change"
+          : "Undo page change"
+        : "Save page change",
+      async () => {
+        if (!ack.checked || saving) return;
+        saving = true;
+        save.disabled = true;
+        cancel.disabled = true;
+        $("close").disabled = true;
+        try {
+          const saved = await api(op, {
+            ...request,
+            digest: result.digest,
+            mode: token ? undefined : "save",
+            acknowledged: true,
+          });
+          reversalButton(saved);
+          targets = (await api("project")).targets;
+          if (saved.target === null) {
+            clearSelection(
+              "Page removed",
+              "Check existing links and clients before running this module.",
+            );
+            close();
+          } else await open(saved.target);
+          $("status").textContent = "Saved";
+        } catch (e) {
+          failure(e.message);
+        } finally {
+          saving = false;
+          cancel.disabled = false;
+          $("close").disabled = false;
+          controls(!modal.open);
+        }
+      },
+      "primary",
+    );
+    save.disabled = true;
+    ack.onchange = () => {
+      save.disabled = !ack.checked;
+    };
+    buttons.append(cancel, save);
+    cancel.focus();
+  } catch (e) {
+    if (!checking.isConnected) return;
+    body.replaceChildren();
+    failure(e.message);
+    buttons.append(button("Close", close, "secondary"));
+  }
+}
+function clearSelection(title, text) {
+  model = null;
+  target = null;
+  draft = null;
+  tree = null;
+  undo = [];
+  redo = [];
+  epoch++;
+  clearTimeout(timer);
+  frame.onload = null;
+  frame.removeAttribute("srcdoc");
+  html = "";
+  $("tree").replaceChildren();
+  $("properties").replaceChildren();
+  $("count").textContent = "0";
+  $("file").textContent = "";
+  $("function").textContent = "Open project";
+  $("source").disabled = true;
+  $("manage").hidden = true;
+  $("palette").hidden = true;
+  empty(title, text);
+  $("empty").append(button("Browse project", project, "primary"));
+  $("discard").hidden = true;
+  document.title = "GuiBuilder";
+  conflict = false;
+  notice();
+  controls();
+}
+$("discard").onclick = () => {
+  if (!model?.create || saving) return;
+  dialog(
+    "Discard draft?",
+    el(
+      "p",
+      "",
+      "Your draft for " +
+        model.name +
+        " will be lost. Files on disk will stay unchanged.",
+    ),
+  );
+  buttons.append(
+    button("Keep editing", close, "secondary"),
+    button(
+      "Discard draft",
+      () => {
+        const previous = model.previous;
+        close();
+        clearSelection(
+          "Draft discarded",
+          "Choose another page or start a new one.",
+        );
+        if (previous != null) open(previous);
+        else if (!catalog().length)
+          $("empty").append(button("New page", newPage, "primary", "plus"));
+      },
+      "primary",
+    ),
+  );
+};
+
+function newPage(attach = false) {
+  const previous = target;
+  const attachment =
+    attach === true ? { target, revision: model.revision } : null;
   if (dirty()) {
     dialog(
       "Finish your current changes",
@@ -1351,22 +1594,38 @@ function newPage() {
     );
     return;
   }
-  dialog("New page");
-  const read = compose.createForm(body);
+  dialog(attachment ? "Add page to " + model.settings : "New page");
+  const read = compose.createForm(body, attachment ? model.settings : null);
   const create = button(
     "Create draft",
     async () => {
       const intent = read();
       create.disabled = true;
       try {
-        const result = await api("create", { mode: "preview", intent });
+        const result = attachment
+          ? await api("manage", {
+              ...attachment,
+              mode: "preview",
+              operation: { kind: "attach", intent },
+            })
+          : await api("create", { mode: "preview", intent });
+        if (!result.page)
+          throw Error(
+            "Check the new route and component references before creating this page.",
+          );
         if (!modal.open || !create.isConnected) return;
         target = null;
         sample = "";
         preserved.clear();
         html = "";
         close();
-        apply({ ...result, create: true, overrides: intent });
+        apply({
+          ...result,
+          create: true,
+          overrides: intent,
+          attachment,
+          previous,
+        });
         choose("0");
         $("palette-filter").focus();
       } catch (e) {
@@ -1451,6 +1710,33 @@ function arrange(op, value, key = selection) {
   }
   return changeLayout(null, selected, null, next);
 }
+function forgetHistory() {
+  dialog(
+    "Forget page history?",
+    el(
+      "p",
+      "",
+      "Remove this project's last creation record from memory and configured local history. Your files will stay unchanged.",
+    ),
+  );
+  const forget = button(
+    "Forget history",
+    async () => {
+      forget.disabled = true;
+      try {
+        await api("forgethistory");
+        $("saved-history").hidden = true;
+        $("old-history")?.remove();
+        if (forget.isConnected) close();
+      } catch (e) {
+        if (forget.isConnected) failure(e.message);
+        forget.disabled = false;
+      }
+    },
+    "primary",
+  );
+  buttons.append(button("Cancel", close, "secondary"), forget);
+}
 let savedTarget;
 function historyButton(id, removed = false) {
   savedTarget = id;
@@ -1495,31 +1781,13 @@ $("saved-history").onclick = async () => {
           if (!result.removed) await open(id);
           else {
             close();
-            if (target === id) {
-              model = null;
-              target = null;
-              draft = null;
-              tree = null;
-              undo = [];
-              redo = [];
-              epoch++;
-              clearTimeout(timer);
-              frame.onload = null;
-              frame.removeAttribute("srcdoc");
-              html = "";
-              $("tree").replaceChildren();
-              $("properties").replaceChildren();
-              $("count").textContent = "0";
-              $("file").textContent = "";
-              $("function").textContent = "Open project";
-              $("source").disabled = true;
-              $("palette").hidden = true;
-              empty(
+            if (target === id)
+              clearSelection(
                 "Page creation undone",
                 "Your original functions are unchanged. Reopen a function or redo the creation.",
               );
-            }
           }
+          if (result.history_warning) notice(result.history_warning);
         } catch (e) {
           failure(e.message);
         } finally {
@@ -1532,10 +1800,15 @@ $("saved-history").onclick = async () => {
       "primary",
     );
     const cancel = button("Cancel", close, "secondary");
-    buttons.append(cancel, confirm);
+    buttons.append(
+      button("Forget history", forgetHistory, "secondary"),
+      cancel,
+      confirm,
+    );
     cancel.focus();
   } catch (e) {
     failure(e.message);
+    buttons.append(button("Forget history", forgetHistory, "secondary"));
   }
 };
 
@@ -1778,10 +2051,22 @@ async function watch() {
 setInterval(watch, 1600);
 window.addEventListener("focus", watch);
 try {
+  const receipt = await api("historyinfo").catch((e) => ({ error: e.message }));
   const data = await api("project");
   if (data.version !== 1)
     throw Error("Reopen GuiBuilder with a matching version of Hug.");
   targets = data.targets;
+  const visible = catalog();
+  if (receipt.target != null) historyButton(receipt.target, !receipt.removing);
+  if (receipt.error) {
+    const stale = el("div", "warning");
+    stale.append(
+      el("p", "", "Couldn’t restore page history. " + receipt.error),
+      button("Forget history", forgetHistory, "secondary"),
+    );
+    stale.id = "old-history";
+    $("layers").prepend(stale);
+  }
   if (data.recovery?.length) {
     const alert = el(
       "div",
@@ -1793,8 +2078,8 @@ try {
     alert.setAttribute("role", "alert");
     $("layers").prepend(alert);
   }
-  if (targets.length === 1) await open(0);
-  else if (targets.length) {
+  if (visible.length === 1) await open(visible[0].id);
+  else if (visible.length) {
     empty(
       "Choose a function or page",
       "Select a public function or page to inspect it.",
@@ -1806,7 +2091,7 @@ try {
       "No public functions or pages found",
       "This project may intentionally keep its interfaces private. Check __all__ and the selected folder before changing what is public.",
     );
-  if (!targets.length)
+  if (!visible.length)
     $("empty").append(button("New page", newPage, "primary", "plus"));
 } catch (e) {
   empty("Couldn’t open the project", e.message);

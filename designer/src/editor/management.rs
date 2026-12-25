@@ -4,9 +4,9 @@ use super::{Project, Target, STALE};
 use crate::{
     pages::{self, Mode},
     storage::Snapshot,
-    transaction::{Change, Transaction},
+    transaction::{Change, Dependency, Transaction},
 };
-use hug_author::{Intent, Workspace};
+use hug_author::{Component, Intent, Workspace};
 use hug_render::preview;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -44,6 +44,81 @@ fn name(path: &Path) -> Result<&str, String> {
         .ok_or_else(|| MODULE.to_owned())
 }
 
+pub(super) fn inputs(
+    source_path: &Path,
+    snapshot: &Snapshot,
+) -> Result<(Workspace, Vec<Dependency>), String> {
+    let path = name(source_path)?;
+    let directory = source_path.parent().ok_or(MODULE)?;
+    let original = snapshot.source_bytes()?;
+    let mut files = Workspace::from([(
+        path.to_owned(),
+        std::str::from_utf8(&original)
+            .map_err(|_| MODULE)?
+            .to_owned(),
+    )]);
+    let mut dependencies = vec![(
+        Path::new(path).with_extension("hug.toml"),
+        snapshot.companion_bytes(),
+    )];
+    // Include siblings for reference checks even when there is no
+    // direct import from the page. Keep their contents on the server.
+    let mut remaining = 16usize * 1024 * 1024;
+    let mut siblings = std::collections::BTreeSet::new();
+    for entry in std::fs::read_dir(directory).map_err(|_| MODULE)? {
+        let sibling = entry.map_err(|_| MODULE)?.path();
+        if sibling == source_path {
+            continue;
+        }
+        if sibling.file_name().is_some_and(|s| s == "hug") {
+            return Err(MODULE.into());
+        }
+        if sibling.extension().is_some_and(|e| e == "py") {
+            siblings.insert(sibling);
+        }
+    }
+    for sibling in siblings {
+        let file = name(&sibling)?;
+        let source = Snapshot::read(&sibling)?;
+        let bytes = source.source_bytes()?;
+        remaining = remaining
+            .checked_sub(bytes.len())
+            .ok_or("Choose a smaller project for cross-file review.")?;
+        files.insert(
+            file.into(),
+            std::str::from_utf8(&bytes).map_err(|_| MODULE)?.to_owned(),
+        );
+        dependencies.push((file.into(), Some(bytes)));
+        dependencies.push((
+            Path::new(file).with_extension("hug.toml"),
+            source.companion_bytes(),
+        ));
+    }
+    Ok((files, dependencies))
+}
+
+// Workspace analysis needs all siblings to find references. Only currently
+// selected, public catalog targets may be used for new form or table bindings.
+fn selectable(root: &Component, directory: &Path, targets: &[Arc<Target>]) -> bool {
+    match root {
+        Component::Column { children } | Component::Row { children } => {
+            children.iter().all(|c| selectable(c, directory, targets))
+        }
+        Component::Table { target, .. } | Component::Form { target, .. } => {
+            targets.iter().any(|item| {
+                !item.removed.load(Ordering::Relaxed)
+                    && item.name == target.name
+                    && item.source.parent() == Some(directory)
+                    && item
+                        .source
+                        .file_name()
+                        .is_some_and(|name| name == target.path.as_str())
+            })
+        }
+        _ => true,
+    }
+}
+
 impl Project {
     pub fn manage(
         &self,
@@ -61,50 +136,7 @@ impl Project {
         if pages::revision(&selected.source, &snapshot)? != revision {
             return Err(STALE.into());
         }
-        let original = snapshot.source_bytes()?;
-        let mut files = Workspace::from([(
-            path.to_owned(),
-            std::str::from_utf8(&original)
-                .map_err(|_| MODULE)?
-                .to_owned(),
-        )]);
-        let mut dependencies = vec![(
-            Path::new(path).with_extension("hug.toml"),
-            snapshot.companion_bytes(),
-        )];
-        // Include siblings for reference checks even when there is no
-        // direct import from the page. Keep their contents on the server.
-        let mut remaining = 16usize * 1024 * 1024;
-        let mut siblings = std::collections::BTreeSet::new();
-        for entry in std::fs::read_dir(directory).map_err(|_| MODULE)? {
-            let sibling = entry.map_err(|_| MODULE)?.path();
-            if sibling == selected.source {
-                continue;
-            }
-            if sibling.file_name().is_some_and(|s| s == "hug") {
-                return Err(MODULE.into());
-            }
-            if sibling.extension().is_some_and(|e| e == "py") {
-                siblings.insert(sibling);
-            }
-        }
-        for sibling in siblings {
-            let file = name(&sibling)?;
-            let source = Snapshot::read(&sibling)?;
-            let bytes = source.source_bytes()?;
-            remaining = remaining
-                .checked_sub(bytes.len())
-                .ok_or("Choose a smaller project for cross-file review.")?;
-            files.insert(
-                file.into(),
-                std::str::from_utf8(&bytes).map_err(|_| MODULE)?.to_owned(),
-            );
-            dependencies.push((file.into(), Some(bytes)));
-            dependencies.push((
-                Path::new(file).with_extension("hug.toml"),
-                source.companion_bytes(),
-            ));
-        }
+        let (files, dependencies) = inputs(&selected.source, &snapshot)?;
         let page = &selected.name;
         if !hug_source::pages_in_workspace(Path::new(path), &files[path], &files)?
             .iter()
@@ -129,10 +161,19 @@ impl Project {
             } => hug_author::connect(&files, path, page, indices, binding.as_deref()),
             Operation::Attach { intent } => {
                 let Intent::CreatePage {
-                    path: entry, name, ..
+                    path: entry,
+                    name,
+                    root,
+                    ..
                 } = intent;
                 if entry != path {
                     return Err(MODULE.into());
+                }
+                if !selectable(root, directory, &self.targets.lock().map_err(|_| STALE)?) {
+                    return Err(
+                        "Reopen the full project to select public functions from sibling modules."
+                            .into(),
+                    );
                 }
                 focus = Some(name);
                 hug_author::attach_page(&files, intent)
@@ -147,7 +188,7 @@ impl Project {
             directory,
             vec![Change {
                 path: path.into(),
-                before: Some(original),
+                before: Some(files[path].as_bytes().to_vec()),
                 after: Some(after.as_bytes().to_vec()),
             }],
             dependencies,
@@ -156,8 +197,7 @@ impl Project {
             if digest.as_deref() != Some(tx.digest()) || !acknowledged {
                 return Err(CHECK.into());
             }
-            tx.commit()?;
-            return self.refresh_module(&selected, focus);
+            return self.commit_management(&selected, focus, tx, proposal.review);
         }
         let next = focus.and_then(|name| proposal.pages.iter().find(|p| p.name == name));
         let mut response =
@@ -175,13 +215,15 @@ impl Project {
 
     // Indices survive additions and removals. Another tab cannot silently
     // start editing a different target when its selected page disappears.
-    fn refresh_module(&self, selected: &Target, focus: Option<&str>) -> Result<Value, String> {
-        let path = &selected.source;
+    pub(super) fn refresh_module(&self, path: &Path, focus: Option<&str>) -> Result<Value, String> {
         let available = hug_source::discover_file(path.parent().ok_or(MODULE)?, path)?;
         let mut targets = self.targets.lock().map_err(|_| STALE)?;
         let mut next = None;
+        let mut visible = std::collections::BTreeSet::new();
         for target in targets.iter().filter(|t| t.source == *path) {
-            target.removed.store(true, Ordering::Relaxed);
+            if !target.removed.swap(true, Ordering::Relaxed) {
+                visible.insert(target.name.clone());
+            }
         }
         for symbol in available
             .into_iter()
@@ -191,7 +233,7 @@ impl Project {
             let index = targets
                 .iter()
                 .position(|t| t.source == *path && t.name == symbol.name);
-            if index.is_none() && !requested {
+            if !requested && !visible.contains(&symbol.name) {
                 continue;
             }
             let target = Arc::new(Target::from(symbol));

@@ -973,3 +973,26 @@ fieldset input[type="checkbox"],
     max-height: 43vh;
   }
 }
+.manage,
+.proposed-file,
+.editor-link {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.proposed-file pre {
+  max-height: 32dvh;
+}
+.example {
+  width: 100%;
+  height: 28dvh;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.manage input,
+.manage select {
+  width: 100%;
+}
+#body .editor-link button {
+  justify-self: start;
+}

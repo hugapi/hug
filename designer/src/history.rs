@@ -137,6 +137,15 @@ mod private {
         .union(OFlags::NOFOLLOW)
         .union(OFlags::CLOEXEC);
 
+    // Explicit unlock matters when another thread forks while we hold the
+    // lock. The child may briefly share this descriptor until exec.
+    pub(super) struct Lock(File);
+    impl Drop for Lock {
+        fn drop(&mut self) {
+            let _ = self.0.unlock();
+        }
+    }
+
     pub(super) struct Store {
         dir: File,
         active: String,
@@ -174,14 +183,14 @@ mod private {
             })
         }
 
-        pub(super) fn lock(&self) -> Result<File, String> {
+        pub(super) fn lock(&self) -> Result<Lock, String> {
             check(&self.dir, true)?;
             let lock: File = openat(&self.dir, ".", DIRECTORY, Mode::empty())
                 .map_err(|_| PRIVATE)?
                 .into();
             lock.try_lock()
                 .map_err(|_| "Another history operation is in progress.")?;
-            Ok(lock)
+            Ok(Lock(lock))
         }
 
         fn existing(&self, name: &str) -> Result<Option<File>, String> {

@@ -31,6 +31,23 @@ Read the [decision record](docs/decisions/001-local-editor.md) and
    A changed page requires fresh inspection because child indices are
    meaningful only for a particular draft.
 
+## Creating and managing applications
+
+The [component palette](static/compose.js) edits a typed creation intent.
+Hug validates it and returns the proposed Python and an inert layout.
+The [creation service](src/editor/creation.rs) resolves each public target
+in the original project selection. [Page management](src/editor/management.rs)
+uses existing pages and rechecks sibling Python files for references.
+An index can become unavailable when a page disappears. Reusing it for
+an unrelated definition would let an old tab edit the wrong function.
+
+[Grouped writes](docs/transaction.md) compare the expected files before
+commit. A saved management change has a separate [inverse](src/editor/reversal.rs)
+that requires a new review. The last creation can optionally survive a
+restart in [private local storage](docs/history.md). The [run controller](docs/run.md)
+and [source adapter](docs/jump.md) require explicit actions independent of
+preview and save.
+
 ## Where to extend
 
 Extend inference, rendering and event semantics in Hug through an agreed
@@ -41,7 +58,7 @@ establish permission or eligibility to expose an interface.
 
 ## Current limits
 
-Project discovery is a snapshot. New top-level targets require reopening.
+Project discovery is a snapshot. Files created outside the editor require reopening.
 Polling covers the active file pair. Drafts and samples are in memory,
 and a crashed tab can lose them. A page save resets that draft's operation
 history. Large batches reparse the file for each operation. Measure before
