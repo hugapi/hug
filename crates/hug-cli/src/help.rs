@@ -28,8 +28,8 @@ Choose a new socket inside a private directory. A separate trusted reverse
 proxy must terminate HTTPS, preserve Host and enforce the intended access policy."
         }
         "design" => {
-            "Usage: hug design [TARGET | .] [--no-open]
-Open optional GuiBuilder for a public function or the current project.
+            "Usage: hug design [TARGET | FILE.py | .] [--no-open]
+Open optional GuiBuilder for a public function, a Python file or the current project.
 The editor runs in the selected Python environment without importing the app."
         }
         "profile" => {

@@ -1,6 +1,55 @@
 //! Hand public source identities to a separately installed GuiBuilder.
 use crate::{help, interpreter, source};
-use std::{env, process::Command};
+use std::{
+    env,
+    path::{Component, Path, PathBuf},
+    process::Command,
+};
+
+enum Target {
+    Project,
+    File(PathBuf),
+    Function(PathBuf, String),
+}
+
+fn project_file(root: &Path, target: &str) -> Result<PathBuf, String> {
+    let invalid = || {
+        format!("Choose a regular .py file inside the project without symlinks or '..': {target:?}")
+    };
+    let file = Path::new(target);
+    let relative = file.strip_prefix(root).unwrap_or(file);
+    if relative.extension().is_none_or(|ext| ext != "py")
+        || relative.as_os_str().as_encoded_bytes().contains(&b':')
+    {
+        return Err(invalid());
+    }
+    let mut path = root.to_owned();
+    for component in relative.components() {
+        match component {
+            Component::CurDir => continue,
+            Component::Normal(name) => path.push(name),
+            _ => return Err(invalid()),
+        }
+        let info = path
+            .symlink_metadata()
+            .map_err(|e| format!("{}: {e}", invalid()))?;
+        if info.is_symlink() {
+            return Err(invalid());
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            // A directory junction can also redirect a picker outside the project.
+            if info.file_attributes() & 0x400 != 0 {
+                return Err(invalid());
+            }
+        }
+    }
+    if !path.is_file() {
+        return Err(invalid());
+    }
+    Ok(path)
+}
 
 pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
     let mut target = None;
@@ -17,9 +66,16 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
         }
     }
     let root = env::current_dir().map_err(|e| e.to_string())?;
-    let function = match target.as_deref() {
-        None | Some(".") => None,
-        Some(name) => Some(source::resolve(&root, name)?),
+    let selection = match target.as_deref() {
+        None | Some(".") => Target::Project,
+        Some(file) if file.ends_with(".py") => Target::File(project_file(&root, file)?),
+        Some(name) => {
+            if let Some((file, _)) = name.rsplit_once(':') {
+                project_file(&root, file)?;
+            }
+            let symbol = source::resolve(&root, name)?;
+            Target::Function(symbol.path, symbol.name)
+        }
     };
     let hug = env::current_exe().map_err(|e| e.to_string())?;
     let python = interpreter()?;
@@ -52,15 +108,15 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
 
     let mut command = Command::new(&python);
     command.args(["-I", "-m", "hug_designer"]);
-    if let Some(symbol) = function {
-        command
+    match selection {
+        Target::Project => command.arg("--project").arg(root),
+        Target::File(file) => command.arg("--source").arg(file),
+        Target::Function(path, name) => command
             .arg("--source")
-            .arg(symbol.path)
+            .arg(path)
             .arg("--function")
-            .arg(symbol.name);
-    } else {
-        command.arg("--project").arg(root);
-    }
+            .arg(name),
+    };
     command.arg("--hug").arg(hug);
     if no_open {
         command.arg("--no-open");
