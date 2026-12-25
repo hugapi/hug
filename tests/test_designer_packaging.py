@@ -21,14 +21,20 @@ class DesignerIsolation(unittest.TestCase):
         self.assertTrue(hug.files)
         for file in hug.files:
             self.assertNotRegex(
-                file.as_posix(), r"(?i)(^|/)(hug[-_]designer|designer)([./]|$)"
+                file.as_posix(), r"(?i)(^|/)(hug[-_]studio|studio)([./]|$)"
             )
+        self.assertIn("studio", hug.metadata.get_all("Provides-Extra"))
+        studio = []
         for requirement in hug.requires or ():
-            if re.match(r"(?i)^hug[-_.]+designer\b", requirement):
-                self.assertRegex(requirement, r";\s*extra\s*==")
+            if re.match(r"(?i)^hug[-_.]+studio\b", requirement):
+                studio.append(requirement)
+        self.assertEqual(len(studio), 1)
+        self.assertRegex(
+            studio[0], r"""^hug-studio==0\.1\.0a1\s*;\s*extra\s*==\s*['"]studio['"]$"""
+        )
         with (ROOT / "Cargo.lock").open("rb") as lock:
             names = {item["name"] for item in tomllib.load(lock)["package"]}
-        self.assertNotIn("hug-designer", names)
+        self.assertNotIn("hug-studio", names)
 
     def test_sibling_does_not_change_exported_handbook(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -61,7 +67,7 @@ class DesignerIsolation(unittest.TestCase):
         designer = project / "designer"
         (designer / "docs").mkdir(parents=True)
         (designer / "docs/manual.md").write_text("# Designer only", encoding="utf-8")
-        launcher = designer / "python/hug_designer/__main__.py"
+        launcher = designer / "python/hug_studio/__main__.py"
         launcher.parent.mkdir(parents=True)
         launcher.write_text("def designer_only(): pass\n", encoding="utf-8")
         self.assertEqual(export(root / "after"), before)

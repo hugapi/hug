@@ -294,7 +294,7 @@ Use `hug start --help` for required options.
 
 ## hug design
 
-Launch the separately installed [hug designer](designer.md) with
+Launch the separately installed [hug studio](designer.md) with
 `hug design calculate_shipping` or choose a target in the current project
 with `hug design .`. Use `--no-open` to skip automatic browser launch.
-For a read-only preview without hug designer, use `hug ui --preview TARGET`.
+For a read-only preview without hug studio, use `hug ui --preview TARGET`.

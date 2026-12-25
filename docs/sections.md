@@ -101,3 +101,5 @@ The ordinary layout APIs continue to leave helper calls opaque. A span
 identifies source for review. To propose another placement, use the
 [section insertion workflow](section-insertion.md) and review the diff
 against the same source revision.
+
+For a helper that submits data, see [Share a form between two pages](form-sections.md).

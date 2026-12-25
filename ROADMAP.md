@@ -1,6 +1,6 @@
 # Hug 3 delivery plan
 
-[Accepted HOPEs at 4ad5d04](https://github.com/hugapi/HOPE/tree/4ad5d040b866c6be3c486ad10b88fdcb096eb5a2/all)
+[Accepted HOPEs at 74fd454](https://github.com/hugapi/HOPE/tree/74fd4541ac1914c38a2d1edd415e8ce2ed7aad39/all)
 define the scope. [Implementation status](IMPLEMENTATION_STATUS.md) tracks evidence.
 The [engineering queue](BACKLOG.md) records parallel ownership and next work.
 The roadmap is an ordered set of gates. Advance independent work in parallel.
@@ -65,9 +65,9 @@ then verify shutdown under load. Repeat the local access revocation and
 SQLite restore checks with the release proxy and storage configuration.
 Keep provider setup, explicit publication and verification separately timed.
 
-## hug designer
+## hug studio
 
-Build hug designer in parallel as a first-class optional visual development
+Build hug studio in parallel as a first-class optional visual development
 environment. The core owns discovery, descriptions, validation, rendering,
 diagnostics and the launch contract. The separate editor owns its interaction
 model, undo, review and conflict-checked saves. Share inert previews and
@@ -75,7 +75,7 @@ exercise real shipping, CSV and board tasks across revisions. Gate individual
 editing capabilities on review, accessibility, safety and repeated use.
 Keep the ordinary CLI and application fully usable without an editor.
 
-Deliver both directions of [application authoring](https://github.com/hugapi/HOPE/blob/4ad5d040b866c6be3c486ad10b88fdcb096eb5a2/all/HOPE-325--Application-Authoring.md).
+Deliver both directions of [application authoring](https://github.com/hugapi/HOPE/blob/74fd4541ac1914c38a2d1edd415e8ce2ed7aad39/all/HOPE-325--Application-Authoring.md).
 From ordinary functions, compose, register, save and run a working page.
 From a canvas, generate typed stubs, open a preferred editor and reload
 the implementation. Support creating, moving, copying, editing and removing

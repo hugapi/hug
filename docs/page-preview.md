@@ -27,7 +27,7 @@ working page separately.
 
 Page preview is under development. From the directory containing
 `board.py`, `hug design board.py` requests a handoff to the separately
-installed, optional hug designer. What the editor displays depends on its
+installed, optional hug studio. What the editor displays depends on its
 version. The page renderer is currently available to Rust integrations
 as `hug_render::preview::page` with the `preview` feature enabled.
 

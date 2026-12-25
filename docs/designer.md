@@ -1,6 +1,6 @@
-# Open a form in hug designer
+# Open a form in hug studio
 
-`hug design` launches hug designer, an optional visual editor for Hug 3.
+`hug design` launches hug studio, an optional visual editor for Hug 3.
 Hug includes the launcher. The editor and its visual tools are optional.
 You can always [edit and preview a form by hand](presentation.md).
 
@@ -25,20 +25,21 @@ without importing the app. If several files define the name, select one of
 the printed `file.py:function` targets. The same export rules as `hug list`
 apply, including private names and `__all__`.
 
-## If hug designer is missing
+## If hug studio is missing
 
 Choose a trusted environment with the Hug 3 editor installed. Hug checks
 `HUG_PYTHON` first, then an active virtual environment, then Python beside
-the Hug executable. The editor must provide a runnable `hug_designer`
+the Hug executable. The editor must provide a runnable `hug_studio`
 module in that environment. A file in your project or a `PYTHONPATH` entry
 does not install the module. Hug installs nothing automatically.
 
 If you have matching local development wheels, install both into the
 same virtual environment. Put only the matching wheels and their
-dependencies in `wheelhouse`.
+dependencies in `wheelhouse`. The `studio` extra requests the separate
+`hug-studio` distribution. The base install does not pull in the editor.
 
 ```sh
-python -m pip install --no-index --only-binary=:all: --find-links=wheelhouse hug hug-designer
+python -m pip install --no-index --only-binary=:all: --find-links=wheelhouse "hug[studio]==3.0.0a2"
 hug design . --no-open
 ```
 
@@ -58,7 +59,7 @@ command. Check `HUG_PYTHON` and reinstall matching wheels together in
 the selected environment. Use the filenames from your own wheelhouse.
 
 ```sh
-python -m pip install --no-index --only-binary=:all: --find-links=wheelhouse --force-reinstall hug hug-designer
+python -m pip install --no-index --only-binary=:all: --find-links=wheelhouse --force-reinstall "hug[studio]==3.0.0a2"
 ```
 
 A matching tag checks interface compatibility. It cannot authenticate a
@@ -77,7 +78,7 @@ file named `.guibuilder-<32 hexadecimal digits>.tmp` before starting a
 worker, including on reload. On Unix it checks again before
 the worker accepts requests. While a save is pending, wait for it to
 finish. If the save was interrupted, stop Hug and review the affected
-files with hug designer's recovery instructions. Keep the recovery data
+files with hug studio's recovery instructions. Keep the recovery data
 until you have verified your changes. Hug never reads its contents or
 replays a save.
 
