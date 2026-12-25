@@ -62,13 +62,20 @@ pub(super) fn select(
     local: bool,
     wanted: impl FnMut(&str) -> bool,
 ) -> Result<Vec<Symbol>, String> {
-    select_text(path, &source::read(path)?, local, wanted)
+    select_text(path, &source::read(path)?, local, wanted, None)
 }
 
 /// Inspect the declared public functions in one supplied project revision.
 /// The path labels evidence only. There is no filesystem or Python access.
 pub fn symbols_from_text(path: &Path, text: &str) -> Result<Vec<Symbol>, String> {
-    select_text(path, text, false, |_| true)
+    select_text(path, text, false, |_| true, None)
+}
+
+pub(super) fn index(
+    path: &Path,
+    classes: &mut Vec<crate::ClassDeclaration>,
+) -> Result<Vec<Symbol>, String> {
+    select_text(path, &source::read(path)?, false, |_| true, Some(classes))
 }
 
 fn select_text(
@@ -76,6 +83,7 @@ fn select_text(
     text: &str,
     local: bool,
     mut wanted: impl FnMut(&str) -> bool,
+    mut classes: Option<&mut Vec<crate::ClassDeclaration>>,
 ) -> Result<Vec<Symbol>, String> {
     let (parsed, script) = parse_source(path, text)?;
     let body = &parsed.syntax().body;
@@ -89,6 +97,18 @@ fn select_text(
     let mut offset = 0;
     let mut line = 1;
     for statement in body {
+        if let (Some(found), Stmt::ClassDef(c)) = (&mut classes, statement) {
+            if exports.public_class(c) {
+                let start = c.name.start().to_usize();
+                line += newlines(&text[offset..start]);
+                offset = start;
+                found.push(crate::ClassDeclaration {
+                    path: path.to_owned(),
+                    name: c.name.to_string(),
+                    line,
+                });
+            }
+        }
         let Stmt::FunctionDef(function) = statement else {
             continue;
         };

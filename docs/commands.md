@@ -50,8 +50,11 @@ skips private names and respects explicit exports. Only `run` and
 
 ## hug list
 
-`hug list [--json] [FILE.py | .]` lists public functions and source locations.
-The default is the current tree.
+`hug list [--json] [FILE.py | .]` lists public functions and classes
+defined directly in the selected file or the current tree. Classes appear
+as source references only. Hug will never construct one as a command.
+The JSON report lists `classes` separately from `functions`. A class
+entry gives its file, line and name. Both groups respect `__all__`.
 
 ```sh
 hug list
@@ -59,6 +62,11 @@ hug list file.py --json
 ```
 
 ## hug inspect
+
+For supported local record results, look for **Public record fields before
+interface selection**. These names can reach a caller by default. A table
+or registered operation can select fewer fields. See the
+[board exposure check](runtime-diff.md#catch-a-public-field-before-running-the-board).
 
 `hug inspect TARGET [--json]` explains inferred inputs and controls.
 With a directory marker `.` or filename it lists functions. For a single

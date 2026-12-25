@@ -10,11 +10,16 @@ use std::collections::BTreeSet;
 #[derive(Default)]
 pub(super) struct Exports<'a> {
     names: Option<BTreeSet<&'a str>>,
+    classes: std::collections::BTreeMap<&'a str, ruff_text_size::TextSize>,
     functions: BTreeSet<&'a str>,
     pub(super) warnings: Vec<String>,
 }
 
 impl Exports<'_> {
+    pub(super) fn public_class(&self, c: &ruff_python_ast::StmtClassDef) -> bool {
+        self.includes(c.name.as_str()) && self.classes.get(c.name.as_str()) == Some(&c.start())
+    }
+
     pub(super) fn remains_function(&self, name: &str) -> bool {
         self.functions.contains(name)
     }
@@ -96,14 +101,17 @@ pub(super) fn read(body: &[Stmt]) -> Result<Exports<'_>, ExportError> {
         let mut bind_other = |name| {
             defined.insert(name);
             exports.functions.remove(name);
+            exports.classes.remove(name);
         };
         match stmt {
             Stmt::FunctionDef(f) => {
                 defined.insert(f.name.as_str());
                 exports.functions.insert(f.name.as_str());
+                exports.classes.remove(f.name.as_str());
             }
             Stmt::ClassDef(c) => {
                 bind_other(c.name.as_str());
+                exports.classes.insert(c.name.as_str(), c.start());
             }
             Stmt::Assign(a) => {
                 for target in &a.targets {
@@ -137,6 +145,7 @@ pub(super) fn read(body: &[Stmt]) -> Result<Exports<'_>, ExportError> {
                     if let Expr::Name(n) = target {
                         defined.remove(n.id.as_str());
                         exports.functions.remove(n.id.as_str());
+                        exports.classes.remove(n.id.as_str());
                     }
                 }
             }

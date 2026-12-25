@@ -31,7 +31,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   start      Trial a registered Unix app behind an HTTPS proxy
   profile    Measure a trusted registered app locally (FILE.py)
   serve      Serve a local JSON POST endpoint and /openapi.json
-  list       Find public functions without importing the project
+  list       Find public functions and classes without importing the project
   check      Check a Python file for interface mistakes (--strict, --json)
   inspect    Read a signature without importing the project (--json)
   docs       Read --manual, print Markdown for a function or preview a project
@@ -371,6 +371,19 @@ fn dispatch() -> Result<u8, String> {
         }
         if presentation {
             design::print_settings(&s)?;
+        }
+        if let Some(fields) = &s.output_fields {
+            println!("\nPublic record fields before interface selection");
+            if fields.is_empty() {
+                println!("  (none)");
+            }
+            for field in fields {
+                println!("  {}   {}", field.name, field.kind);
+            }
+            println!("Check registered outputs and table columns separately.");
+            if !s.fields.is_empty() {
+                println!("\nInputs");
+            }
         }
         for f in &s.fields {
             println!(
