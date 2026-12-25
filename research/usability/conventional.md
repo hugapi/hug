@@ -42,18 +42,22 @@ from clock import minutes
 
 app = FastAPI()
 
+
 @dataclass
 class Duration:
     hours: int
     extra: int = 0
 
+
 @app.post("/minutes")
 def convert(data: Duration):
     return minutes(**vars(data))
 
+
 @app.get("/", response_class=HTMLResponse)
 def home():
     return '<a href="/clock">Clock</a>'
+
 
 @app.get("/clock", response_class=HTMLResponse)
 def clock():
@@ -61,6 +65,7 @@ def clock():
     <label>Hours <input type="number" name="hours" required></label>
     <label>Extra <input type="number" name="extra" value="0"></label>
     <button>Convert</button></form>"""
+
 
 @app.get("/answer")
 def answer(hours: int, extra: int = 0):

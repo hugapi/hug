@@ -50,6 +50,7 @@ from clock import minutes
 
 hug.ui("/clock")(minutes)
 
+
 @hug.page("/")
 def home():
     return hug.html('<a href="/clock">Clock</a>')
