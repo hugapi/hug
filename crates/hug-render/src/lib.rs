@@ -21,8 +21,9 @@ use std::fmt::{self, Display, Write};
 pub struct Presentation {
     #[serde(skip)]
     pub site: Option<std::sync::Arc<PreparedSite>>,
-    #[serde(skip)]
     title: Option<String>,
+    result_label: Option<String>,
+    result_hint: Option<String>,
     button: Option<String>,
     order: Option<Vec<String>>,
     wrap_result: Option<bool>,
@@ -128,6 +129,15 @@ pub fn describe_presentation(
         },
         "fields": fields,
     });
+    for (key, value) in [
+        ("title", &presentation.title),
+        ("result_label", &presentation.result_label),
+        ("result_hint", &presentation.result_hint),
+    ] {
+        if let Some(value) = value {
+            report[key] = json!({"value": value, "source": filename});
+        }
+    }
     if let Some(wrap) = presentation.wrap_result {
         report["wrap_result"] = json!({"value": wrap, "source": filename});
     }
@@ -308,7 +318,18 @@ fn standalone(
         } else {
             ""
         };
-        write!(html, r#"<section class="result" aria-labelledby="hug-result-title" aria-live="polite"><h2 id="hug-result-title">Result</h2><pre id="hug-result"{scroll}>{}{}</pre></section>"#, preamble(value), Escape(value)).unwrap();
+        let label = presentation.result_label.as_deref().unwrap_or("Result");
+        write!(html, r#"<section class="result" aria-labelledby="hug-result-title" aria-live="polite"><h2 id="hug-result-title">{}</h2>"#, Escape(label)).unwrap();
+        if let Some(hint) = &presentation.result_hint {
+            write!(html, "<p>{}</p>", Escape(hint)).unwrap();
+        }
+        write!(
+            html,
+            r#"<pre id="hug-result"{scroll}>{}{}</pre></section>"#,
+            preamble(value),
+            Escape(value)
+        )
+        .unwrap();
     }
     if let Some(action) = action {
         write!(

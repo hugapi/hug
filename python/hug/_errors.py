@@ -1,0 +1,31 @@
+"""Opt-in corrections for a caller. Never stringify arbitrary exceptions."""
+
+
+class InputError(ValueError):
+    """Reject a public field with a message safe to show the caller.
+
+    Raise before making changes, for example
+    ``raise hug.InputError("weight", "Enter a positive weight.")``.
+    Never include secrets, raw input or internal exception details.
+    """
+
+    def __init__(self, field: str, message: str):
+        super().__init__(field, message)
+        self.field = field
+        self.message = message
+
+
+def public_correction(error: ValueError) -> tuple[str, str] | None:
+    """Return only an explicitly addressed, single-line correction."""
+    if type(error) is not InputError or len(error.args) != 2:
+        return None
+    field, message = error.args
+    if (
+        type(field) is str
+        and type(message) is str
+        and 0 < len(message) <= 512
+        and message.isprintable()
+        and message.strip()
+    ):
+        return field, message
+    return None

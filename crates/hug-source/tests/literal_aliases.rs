@@ -23,6 +23,8 @@ def lend(tool: Tool, slip: int, *, spare: Tool | None = "Fruit picker"): pass
     assert_eq!(spare.control, Some("nullable_select"));
     assert_eq!(spare.choices, first.choices);
     assert_eq!(spare.default.as_deref(), Some("\"Fruit picker\""));
+    assert_eq!(first.default_choice, None);
+    assert_eq!(spare.default_choice, Some(1));
     assert!(tool.signature.contains("tool: Tool"));
     assert!(tool.signature.contains("spare: Tool | None"));
     let hover = analyze_editor(source);
@@ -57,12 +59,65 @@ def lend(token: Tool, key: Tool = "never-render", *, _private: Tool): pass
         .unwrap()
         .contains("never-render"));
     assert_eq!(safe.fields.len(), 2);
+    assert!(safe.fields.iter().all(|f| f.default_choice.is_none()));
     assert!(safe
         .fields
         .iter()
         .all(|f| f.choices.is_empty() && f.control.is_none()));
     let public = inspect(&source.replace("token: Tool", "tool: Tool"));
     assert_eq!(public.fields[0].choices, ["never-render"]);
+}
+
+#[test]
+fn literal_defaults_use_exact_decoded_values_and_deduplicated_public_order() {
+    let symbol = inspect(
+        r#"from typing import Literal
+raise RuntimeError("never import")
+def lend(
+    source: Literal["comma", "tab"] = 'comma',
+    target: Literal["comma", "comma", "tab"] = "t\x61b",
+    label: Literal["Cafe", "Café", "Café's"] = "Café's",
+    nullable: Literal["A", "B"] | None = None,
+): pass
+"#,
+    );
+    assert_eq!(
+        symbol
+            .fields
+            .iter()
+            .map(|f| f.default_choice)
+            .collect::<Vec<_>>(),
+        [Some(0), Some(1), Some(2), None]
+    );
+    assert_eq!(symbol.fields[1].choices, ["comma", "tab"]);
+    assert!(!serde_json::to_string(&symbol)
+        .unwrap()
+        .contains("default_choice"));
+}
+
+#[test]
+fn never_compute_a_choice_or_reveal_hidden_defaults() {
+    for expression in [
+        "choose()",
+        "OPTION",
+        "str('tab')",
+        "f'tab'",
+        "'t' + 'ab'",
+        "'t' 'ab'",
+        "False",
+        "None",
+        "'not-listed'",
+    ] {
+        let symbol=inspect(&format!("from typing import Literal\ndef lend(target: Literal['comma', 'tab'] = {expression}): pass"));
+        assert_eq!(symbol.fields[0].default_choice, None, "{expression}");
+    }
+    for name in ["token", "secret", "api_key", "item_key"] {
+        let symbol=inspect(&format!("from typing import Literal\ndef lend({name}: Literal['open', 'never-render'] = 'never-render'): pass"));
+        assert_eq!(symbol.fields[0].default_choice, None, "{name}");
+        assert!(!serde_json::to_string(&symbol)
+            .unwrap()
+            .contains("never-render"));
+    }
 }
 
 #[test]

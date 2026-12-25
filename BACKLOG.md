@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | HOPE 313 and 325 | Windows designer handoff, two-page shipping guide, review batch repairs |
-| Source | Project reconciliation | Propose all stale reset and focus edits together across sibling modules |
-| Forms | Existing script exercise | Installed shipping workflow, shared note, express and syntax recovery |
-| Packaging | Runtime integration | Exercise generated repair batch against installed wheel and in CI |
+| Lead | Protected HTML comparison | Independent sessions, authorization, paging, persistence and write parity |
+| Source | HTML verification | Check public cells, navigation, hidden fields and escaped text |
+| Forms | HTML comparison control | FastAPI and autoescaped Jinja with equivalent sessions and access |
+| Packaging | Benchmark dependencies | Reproducible isolated client and server, headroom calibration |
 | GuiBuilder team | Separate designer branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
 
 ## Ready to assign

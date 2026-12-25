@@ -1,4 +1,6 @@
 [convert_csv]
+title = "CSV converter"
+result_label = "Converted rows"
 button = "Convert CSV"
 wrap_result = false
 

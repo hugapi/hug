@@ -60,7 +60,10 @@ fn sample(field: &StaticField) -> Result<(Field, Value), String> {
         ),
         "select" if !field.choices.is_empty() => (
             Kind::Choices(field.choices.clone()),
-            json!(field.choices[0]),
+            json!(field
+                .default_choice
+                .and_then(|i| field.choices.get(i))
+                .unwrap_or(&field.choices[0])),
         ),
         "select" | "checkbox" => (Kind::Boolean, json!("false")),
         "date" => (Kind::Date, json!("2026-01-15")),
@@ -149,6 +152,36 @@ label = "Weight <kg>"
             original
         );
         assert_ne!(preview, original);
+    }
+
+    #[test]
+    fn public_choice_and_display_text_survive_preview_without_imports() {
+        let source = r#"from typing import Literal
+raise RuntimeError("must stay inert")
+def convert(target: Literal["comma","tab"]="tab"): pass
+"#;
+        let symbol = hug_source::symbols_from_text(std::path::Path::new("file.py"), source)
+            .unwrap()
+            .remove(0);
+        let settings = candidate(
+            &symbol,
+            r#"[convert]
+title = "CSV & TSV"
+result_label = "Rows <output>"
+result_hint = "Keep <tabs>."
+"#,
+        )
+        .unwrap();
+        let html = render(&symbol, &settings).unwrap();
+        assert!(html.contains("<title>Preview · CSV &amp; TSV</title>"));
+        assert!(html.contains("<h1>CSV &amp; TSV</h1>"));
+        assert!(html.contains(">Rows &lt;output&gt;</h2><p>Keep &lt;tabs&gt;.</p>"));
+        assert!(html.contains(r#"<option value="tab" selected>"#));
+        assert!(!html.contains("must stay inert"));
+        for key in ["title", "result_label", "result_hint"] {
+            let draft = format!("[convert]\n{key} = 100");
+            assert!(candidate(&symbol, &draft).is_err());
+        }
     }
 
     #[test]

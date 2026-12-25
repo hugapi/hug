@@ -1,4 +1,6 @@
 [png_to_text]
+title = "PNG to text"
+result_label = "Text thumbnail"
 button = "Convert PNG to text"
 wrap_result = false
 

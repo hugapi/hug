@@ -7,6 +7,10 @@ from typing import Literal
 _DELIMITERS = {"comma": ",", "semicolon": ";", "tab": "\t"}
 
 
+class InvalidCSV(ValueError):
+    """A row could not be read or written using the selected dialect."""
+
+
 def convert_csv(
     text: str,
     *,
@@ -30,5 +34,5 @@ def convert_csv(
         for row in rows:
             writer.writerow([cell.strip() for cell in row] if trim else row)
     except csv.Error:
-        raise ValueError(f"Check the CSV near line {rows.line_num}.") from None
+        raise InvalidCSV(f"Check the CSV near line {rows.line_num}.") from None
     return result.getvalue().removesuffix("\r\n")

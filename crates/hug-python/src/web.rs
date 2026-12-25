@@ -310,7 +310,15 @@ async fn submit(
             )
         }
         Some(Ok(args)) => match invoke(&site, args, None, "POST").await {
-            Ok(value) => {
+            Ok(crate::Outcome::Rejected(error)) => {
+                codes.insert(error.field.clone(), error.code);
+                (
+                    StatusCode::BAD_REQUEST,
+                    Fields::from([(error.field, error.message)]),
+                    None,
+                )
+            }
+            Ok(crate::Outcome::Success(value)) => {
                 let output = match value {
                     serde_json::Value::Array(_) | serde_json::Value::Object(_) => {
                         format!("{value:#}")
@@ -358,7 +366,7 @@ async fn invoke(
     args: Inputs,
     auth: Option<String>,
     method: &'static str,
-) -> Result<serde_json::Value, StatusCode> {
+) -> Result<crate::Outcome, StatusCode> {
     let (permit, waiting) = site.admit(method).await?;
     let worker = site.clone();
     let deadline = site.app.timeout.map(|budget| Instant::now() + budget);
@@ -579,7 +587,8 @@ async fn template(
         .bind(&query_values(&site, raw)?, Source::Query)
         .map_err(|_| StatusCode::BAD_REQUEST)?;
     match invoke(&site,bound,authorization(&headers)?,"GET").await? {
-        serde_json::Value::String(document)=>Ok(([(header::CONTENT_SECURITY_POLICY,"default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")],Html(document)).into_response()),
+        crate::Outcome::Rejected(_) => Err(StatusCode::BAD_REQUEST),
+        crate::Outcome::Success(serde_json::Value::String(document))=>Ok(([(header::CONTENT_SECURITY_POLICY,"default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")],Html(document)).into_response()),
         _=>Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
@@ -599,7 +608,11 @@ async fn json_response(
         Ok(args) => {
             let result =
                 match invoke(&site, args, auth, method).await {
-                    Ok(value) => value,
+                    Ok(crate::Outcome::Success(value)) => value,
+                    Ok(crate::Outcome::Rejected(error)) => return Ok((
+                        StatusCode::BAD_REQUEST,
+                        axum::Json(serde_json::json!({"errors":[error]})),
+                    ).into_response()),
                     Err(StatusCode::GATEWAY_TIMEOUT) => return Ok((
                         StatusCode::GATEWAY_TIMEOUT,
                         axum::Json(serde_json::json!({

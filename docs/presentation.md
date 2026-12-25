@@ -26,9 +26,14 @@ hug ui --preview calculate_shipping
 
 Inspection shows whether each setting comes from the source filename's
 TOML companion or Hug's defaults. Add `--json` for structured output.
-Preview fills the controls with example values. You can edit these locally.
-For example, the sample for a checkbox is unchecked even when the Python
-default is `True`. Use a live form on trusted code to check real defaults.
+Preview fills the controls with editable examples. For a public string
+`Literal` menu it can select a matching default written as a single string
+literal. For example, `target: Literal["comma", "tab"] = "tab"` opens with
+`tab` selected. Hug compares the decoded value with the public choices
+without calling Python or looking up a variable. A sample selection alone
+does not establish a computed default. Check real defaults on trusted code
+with a live form. Other controls still use examples, such as an unchecked
+checkbox even when the Python default is `True`.
 The button is disabled and pressing Enter never submits. The result is
 illustrative. Hug reads the source and TOML without importing the module
 or evaluating Python defaults. If a control needs runtime information,
@@ -102,6 +107,8 @@ room for a block of spreadsheet cells.
 
 ```toml
 [convert_csv]
+title = "CSV converter"
+result_label = "Converted rows"
 button = "Convert CSV"
 wrap_result = false
 
@@ -109,6 +116,12 @@ wrap_result = false
 rows = 8
 hint = "Paste rows here and choose the delimiter they use."
 ```
+
+The title appears on the page and in the browser tab. Use `result_label`
+for the answer heading and an optional `result_hint` for a line of
+guidance above the answer. These strings are plain text and appear only
+in the interface. The guidance and answer heading appear together on
+success or in a preview.
 
 Use an integer from 2 through 40 for the visible height of a plain text
 field. This leaves the amount of input the server accepts unchanged.

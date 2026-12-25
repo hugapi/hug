@@ -12,12 +12,14 @@ from ._components import (
     table,
     text,
 )
+from ._errors import InputError
 from ._lifespan import lifespan
 from ._pages import HTML as html
 from ._registry import assets, cli, get, page, post, site, stream, ui
 
 __all__ = [
     "Email",
+    "InputError",
     "NonEmpty",
     "Page",
     "TextArea",

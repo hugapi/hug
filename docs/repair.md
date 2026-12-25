@@ -82,3 +82,7 @@ message in the form. A successful submission retains the email and gives
 the cleared `message_body` input the HTML `autofocus` attribute. A separate
 reader sees both messages and neither saved email address. The test checks
 the returned HTML without driving a browser.
+
+When several forms use one renamed input, [repair them together](repair-batch.md).
+The single-form helper will refuse a partial repair if another known
+reference to that action still needs a decision.

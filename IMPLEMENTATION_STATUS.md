@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at 087fbe4](https://github.com/hugapi/HOPE/tree/087fbe4c9665e737840cbda24aefd98b1ce7b3f0/all).
+Source of truth for the specifications is [HOPE at c8e768a](https://github.com/hugapi/HOPE/tree/c8e768aa8f215e0c4cc73b2f2a62a37c0038aada/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 All gates are open. No deferrals have been approved.
@@ -826,3 +826,21 @@ separate from the original usability scores. No participant results yet.
 every known stale use of a selected action. Six new Rust tests cover
 multiple modules, distinct actions, conflicting choices and uncertain
 bindings. Dynamic and protected uses still require manual review.
+
+### Text tools and field corrections (HOPE 304, 307, 313, 321)
+
+At `ebbfefe2` the CSV and PNG examples opt into
+[display settings](docs/presentation.md). The old renderer lost a leading
+blank line. Chromium, Firefox and WebKit now preserve blank rows, tabs,
+quoting, literal markup and indentation with browser line endings. At
+320 pixels the result scrolls with the keyboard and the viewport stays
+within its width. Two installed checks for the offline dev and Python
+help examples passed. A separate [CPython 3.14t experiment](packaging/free-threaded.md)
+requires a different build and has no release support commitment.
+
+Protocol 14 pairs the native callback with the Python
+[input correction](docs/input-errors.md) contract. A recognized rejection
+is distinct from a failure and a successful result. The CSV wrapper
+translates only a known domain error. Protected JSON operations keep
+provider, handler and cleanup exceptions private. Template responses
+give a generic 400 for an explicit rejection. No automatic rollback.

@@ -75,6 +75,9 @@ pub struct StaticField {
     /// parameter with no value here has a redacted or computed default.
     pub default: Option<String>,
     pub choices: Vec<String>,
+    /// Index into public choices for a single, statically matched string default.
+    #[serde(skip)]
+    pub default_choice: Option<usize>,
     pub required: bool,
     pub reason: String,
 }

@@ -413,7 +413,12 @@ impl Request {
                             }
                             data.errors.insert(String::new(),"No result was available. Check the outcome before submitting again.".into());
                         }
-                        Ok(result) => {
+                        Ok(crate::Outcome::Rejected(error)) => {
+                            status = StatusCode::BAD_REQUEST;
+                            data.codes.insert(error.field.clone(), error.code);
+                            data.errors.insert(error.field, error.message);
+                        }
+                        Ok(crate::Outcome::Success(result)) => {
                             data.success = true;
                             if !result.is_null() {
                                 let text = display(result);
