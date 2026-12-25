@@ -294,9 +294,9 @@ def main():
         "python": platform.python_version(),
         "viewport": VIEWPORT,
         "versions": {
-            name: version(name) for name in ("hug", "hug-designer", "playwright")
+            name: version(name) for name in ("hug", "hug-studio", "playwright")
         },
-        "wheel_sha256": {name: wheel_hash(name) for name in ("hug", "hug-designer")},
+        "wheel_sha256": {name: wheel_hash(name) for name in ("hug", "hug-studio")},
         "sha256": {
             file.name: hashlib.sha256(file.read_bytes()).hexdigest()
             for file in (
@@ -315,7 +315,7 @@ def main():
         environment["load_start"] = os.getloadavg()
     try:
         with (
-            tempfile.TemporaryDirectory(prefix="hug designer session ") as folder,
+            tempfile.TemporaryDirectory(prefix="hug studio session ") as folder,
             sync_playwright() as playwright,
             playwright.chromium.launch() as browser,
         ):

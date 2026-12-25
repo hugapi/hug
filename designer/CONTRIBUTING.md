@@ -1,4 +1,4 @@
-# Work on hug designer
+# Work on hug studio
 
 Read the [hug guide](../CONTRIBUTING.md), [roadmap](ROADMAP.md),
 [status](IMPLEMENTATION_STATUS.md) and [compatibility log](INTEGRATION.md).
@@ -13,7 +13,7 @@ repository root. Use a fresh wheel directory on each build. Keep separate
 installed environments for the designer and the hug-only runtime as
 described in [the test guide](docs/runtime.md). In the combined environment
 install the development check tools shown in
-[the workflow](../.github/workflows/hug-designer.yml). From this directory
+[the workflow](../.github/workflows/hug-studio.yml). From this directory
 run the following.
 
 ```sh

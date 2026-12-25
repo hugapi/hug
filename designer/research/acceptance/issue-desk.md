@@ -6,7 +6,7 @@ same revision complete. The stale session needs to find the current row again.
 
 Start with the Python actions in [desk.py](desk.py). The [earlier
 exercise](triage.md) uses hand-written pages. This time make both pages in
-hug designer, including a visitor filter that shares its name with an action
+hug studio, including a visitor filter that shares its name with an action
 field. Neither visitor should have access to the review queue.
 
 ## Add a reader
@@ -110,4 +110,4 @@ and WebKit 27.2.
 | Wheel | SHA-256 |
 | --- | --- |
 | Hug 3.0.0a2 at `659740ae` | `5c491f3af57414ffbc924875eccab70a636b12f6b2869b4672b4e0fcf07979c5` |
-| hug-designer 0.1.0a1 | `0a253dffd771db9131f40df7bd7dbf2acd283e8b3d787a1861bf977326ba4d56` |
+| hug-studio 0.1.0a1 | `0a253dffd771db9131f40df7bd7dbf2acd283e8b3d787a1861bf977326ba4d56` |

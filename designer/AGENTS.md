@@ -1,4 +1,4 @@
-# hug designer work
+# hug studio work
 
 Read [the root instructions](../AGENTS.md), [roadmap](ROADMAP.md),
 [status](IMPLEMENTATION_STATUS.md) and [integration log](INTEGRATION.md)

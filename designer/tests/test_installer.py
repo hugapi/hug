@@ -80,13 +80,13 @@ class Installer(unittest.TestCase):
         ]
         version = project["version"]
         tag = Tag("py3", "none", "win_amd64")
-        stem = f"hug_designer-{version}"
+        stem = f"hug_studio-{version}"
         path = self.root / f"{stem}-{tag}.whl"
         info = f"{stem}.dist-info"
-        script = f"{stem}.data/scripts/hug-designer.exe"
+        script = f"{stem}.data/scripts/hug-studio.exe"
         metadata = [
-            "Name: hug-designer",
-            "Summary: hug designer, a local visual editor for hug 3",
+            "Name: hug-studio",
+            "Summary: hug studio, a local visual editor for hug 3",
             f"Version: {version}",
             f"Requires-Python: {project['requires-python']}",
             *(f"Requires-Dist: {dep}" for dep in project["dependencies"]),
@@ -105,7 +105,7 @@ class Installer(unittest.TestCase):
                 f"{info}/WHEEL": f"Root-Is-Purelib: false\nTag: {tag}\n".encode(),
                 f"{info}/licenses/LICENSE": (DESIGNER / "LICENSE").read_bytes(),
             }
-            for name in ("hug_designer/__init__.py", "hug_designer/__main__.py"):
+            for name in ("hug_studio/__init__.py", "hug_studio/__main__.py"):
                 members[name] = (DESIGNER / name).read_bytes()
             record = f"{info}/RECORD"
             rows = [f"{record},,\n"]

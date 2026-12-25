@@ -1,4 +1,4 @@
-# hug designer evidence
+# hug studio evidence
 
 25 December 2026 · Development builds on Linux x86-64, CPython 3.12.
 All [release gates](ROADMAP.md) remain open. No deferrals recorded.
@@ -7,13 +7,13 @@ automation run is evidence for its specific inputs and environment.
 
 | Scope | Implementation | Available evidence | Still needed |
 | --- | --- | --- | --- |
-| M0 · HOPE 300, 313 | [launcher](hug_designer/__main__.py), [service](src/main.rs), [packaging](tools/README.md) | [Offline install and removal](docs/runtime.md), static discovery and failure checks | Independent release and platform verification |
+| M0 · HOPE 300, 313 | [launcher](hug_studio/__main__.py), [service](src/main.rs), [packaging](tools/README.md) | [Offline install and removal](docs/runtime.md), static discovery and failure checks | Independent release and platform verification |
 | M1 · HOPE 313 | [form projection](src/editor.rs), [inspector](static/editor.js), [storage](src/storage.rs) | [Shipping](tests/test_runtime.py) checks companion, denial, CLI, Python, HTTP, deletion, reopen and live submission. [Browser](tests/test_editor.py) checks keyboard, conflicts, drag, narrow screens, sample inputs and branding. | Additional manual accessibility, usability, crash and compatibility checks |
 | M2 · HOPE 313 | [layout editing](src/layout.rs), [inspector](static/layout.js), [page protocol](src/pages.rs) | [Board](tests/test_layout_runtime.py) verifies exact Python bytes, guards, reopen, trusted behavior and conflict. Browser checks cover opt-in, selection, nesting, movement, undo, redo and review. | Keyboard placement across deep groups and shared content in more layouts |
 | M3 · HOPE 313, 318 | [Board effects](docs/layout.md) shown from static metadata | Inspected success, clear and focus edges and verified the saved layout in a separate runtime. [Tool library](research/acceptance/README.md) exercises two desks, a stale slip and restart. | Verify more connections and complete the timed task |
 | M4–M5 | [Acceptance work](research/acceptance/), [page representation](research/page-representation.md) | [Site appearance](static/site.js) and [page management](src/editor/management.rs) cover explicit navigation, shared styling, protected links and source review. [Shared sections](docs/components.md) support documented arguments and individual values. [Eight scripted applications](research/acceptance/README.md) cover creation and maintenance. | Broader shared actions, deeper role-sensitive review and synchronized workflows |
 | M6 | [Benchmark protocols](BENCHMARKS.md), [trial kit](research/trials/README.md) | [Browser and startup checks](BENCHMARKS.md), [one sustained session and memory samples](benchmarks/session.md) and [scripted maintenance](research/layout-edits.md) | Owner walkthrough, repeated [two-hour sessions](benchmarks/retention.md), uncertainty and matched comparisons |
-| M7 | [Artifact checker](tools/check_install.py), [draft checks](../.github/workflows/hug-designer.yml) | Local packaging and failure exercises | Compatible candidate, full platform matrix, audit, real upgrades and release decision |
+| M7 | [Artifact checker](tools/check_install.py), [draft checks](../.github/workflows/hug-studio.yml) | Local packaging and failure exercises | Compatible candidate, full platform matrix, audit, real upgrades and release decision |
 
 ## Creating applications
 
@@ -97,7 +97,7 @@ development build and does not establish platform or release readiness.
 | Wheel | SHA-256 |
 | --- | --- |
 | hug | `bf97b26ed3b7075e9118d12db96b9022455026ac6e2154fc41820f38401b2fe5` |
-| hug designer | `30c3e01b61a92e6357cb641234aaad9e761ad75851a7e99470ea17669f29661e` |
+| hug studio | `30c3e01b61a92e6357cb641234aaad9e761ad75851a7e99470ea17669f29661e` |
 
 ## Reopening and revising applications
 
@@ -114,7 +114,7 @@ not measure human understanding or certify deployment readiness.
 | Wheel | SHA-256 |
 | --- | --- |
 | hug | `7a4e32822d20081fec2ecdd7645c5cab2ad9f7bfc5a3104d1f06b94cc6d5ec02` |
-| hug designer | `da189d615682353fb0c5d9e1338b7d189485a8e66991b57355278ce6c68546b6` |
+| hug studio | `da189d615682353fb0c5d9e1338b7d189485a8e66991b57355278ce6c68546b6` |
 
 ## Shared site appearance and author-owned apps
 
@@ -137,7 +137,7 @@ and owner feedback remain open.
 | Wheel | SHA-256 |
 | --- | --- |
 | hug | `e243e0674725cfec66252c96596ddb634bed11d994efbf17fa56c940c889c6d5` |
-| hug designer | `8c1e876009b87441630cdb9afa37679110243079f670994366d172ea8d980efc` |
+| hug studio | `8c1e876009b87441630cdb9afa37679110243079f670994366d172ea8d980efc` |
 
 ## Repeated rows and linked moves
 
@@ -156,7 +156,7 @@ backs off between unchanged reads.
 | Wheel | SHA-256 |
 | --- | --- |
 | hug | `865c50992d0fa888a24411e61306c0c3ec1902445d82d1d1ddfe2888a91b783f` |
-| hug designer | `8bc83f2ad4854edc0eac41baf7b59b29c70556f10cbf7516d3942f1ddb150766` |
+| hug studio | `8bc83f2ad4854edc0eac41baf7b59b29c70556f10cbf7516d3942f1ddb150766` |
 
 ## Repeated controls and sample states
 
@@ -178,7 +178,7 @@ They do not establish actual runtime or screen reader behavior.
 | Wheel | SHA-256 |
 | --- | --- |
 | hug | `0729b5edc6a47d522826e0997459218c8b49ebd8319e1e3fa065cc7377078d21` |
-| hug designer | `e9ed114fbdbe433f2813dbcbf3b339650b61d9e8833639c5a4561550d4f5b9fe` |
+| hug studio | `e9ed114fbdbe433f2813dbcbf3b339650b61d9e8833639c5a4561550d4f5b9fe` |
 
 ## Shared content and menu repair
 
@@ -203,7 +203,7 @@ remain necessary.
 | Wheel | SHA-256 |
 | --- | --- |
 | hug | `f3c657628dc3b017903d16494614fe9654616f30af82b334c2996006b4a4fad6` |
-| hug designer | `320bf79e2d0df9e167f5a3bd99811683f1b537c7d5168f8423e88fa388490943` |
+| hug studio | `320bf79e2d0df9e167f5a3bd99811683f1b537c7d5168f8423e88fa388490943` |
 
 ## Function and page creation, spreadsheet input and result wrapping
 
@@ -228,11 +228,11 @@ case even for acronyms. Both issues are with the hug team.
 | Wheel | SHA-256 |
 | --- | --- |
 | hug | `165aa9c19796c5dc0573aa0113091e0a8d2e21ac946b7efa6eb82146fef524b9` |
-| hug designer | `f6630cb0aaa6714b8896d43981ca54f18f7a0c43e758d414a0e73786e468d367` |
+| hug studio | `f6630cb0aaa6714b8896d43981ca54f18f7a0c43e758d414a0e73786e468d367` |
 
 ## Repair input references on multiple pages
 
-On hug `ebbfefe2` and Linux x86-64, hug designer wheel SHA-256
+On hug `ebbfefe2` and Linux x86-64, hug studio wheel SHA-256
 `39785e9b547076c3fb1793cf7301385a06bf56c6a6487126b37f9b4981ac1746`
 passed 105 Rust tests, Clippy, 164 installed tests, and separate single
 and multi-file browser cases in Chromium, Firefox and WebKit. The
@@ -271,7 +271,7 @@ checks locally after the fix. Repeat on Windows before claiming support.
 | Wheel | SHA-256 |
 | --- | --- |
 | hug | `bfc8e90cfcabdaedfade5b50f4103127acfb9288e2a2ec190633c2d6da900462` |
-| hug designer | `501ccf51fa17522d7720369c1fec01968c1ffae2df3903989fb0563942c74e7b` |
+| hug studio | `501ccf51fa17522d7720369c1fec01968c1ffae2df3903989fb0563942c74e7b` |
 
 ### Reuse, saved behavior and interrupted writes
 
@@ -309,7 +309,7 @@ CPython 3.12.16, Linux x86-64, Chromium for installed browser tests.
 | Wheel | SHA-256 |
 | --- | --- |
 | hug `fbf18fb8` | `6fe06a48b042f36b79c3a204a20395ca1359636a08c9ca96a44a38d6b26f692d` |
-| hug designer | `69163206dbdde8bdb66ac946870fcb605417391f4d20cb2e5e9ba63390d758ea` |
+| hug studio | `69163206dbdde8bdb66ac946870fcb605417391f4d20cb2e5e9ba63390d758ea` |
 
 ## Lowercase name, keyboard and application checks
 
@@ -332,7 +332,7 @@ CPython 3.12.16, Linux x86-64, Chromium for installed browser tests.
 | Wheel | SHA-256 |
 | --- | --- |
 | hug `b069a986` | `4ec6ed7ea6085e46ec0b6ac9e0caec8e239aad673143ffc5922feb8ff63890b0` |
-| hug designer | `701dce119ad5516eb4e13c0ed360838fcde9fb1f84b330586b469c3906b00427` |
+| hug studio | `701dce119ad5516eb4e13c0ed360838fcde9fb1f84b330586b469c3906b00427` |
 
 ## Protocol 16 and the paired CLI
 
@@ -356,7 +356,7 @@ typing a layer query.
 | Wheel | SHA-256 |
 | --- | --- |
 | hug `659740ae` | `5c491f3af57414ffbc924875eccab70a636b12f6b2869b4672b4e0fcf07979c5` |
-| hug designer | `05d7d7ec5b9cefb4e80a594f2a1ae925ae668aa9c5d9ba9e5c23c742d3582aad` |
+| hug studio | `05d7d7ec5b9cefb4e80a594f2a1ae925ae668aa9c5d9ba9e5c23c742d3582aad` |
 
 ## Help for reusable sections and local wording
 
@@ -424,7 +424,7 @@ tags without a session URL. Both removals left hug installed.
 | Distribution | SHA-256 of the Linux wheel |
 | --- | --- |
 | hug | `d828daefcdd76eeecc449010d6df757f40aed70bb32a2ac319c9e0bfd5fddd24` |
-| hug-designer | `b668976b35246103a7b51dafd174bc7ef392d099d02f407690425ba3f7397f0e` |
+| hug-studio | `b668976b35246103a7b51dafd174bc7ef392d099d02f407690425ba3f7397f0e` |
 
 On the same pair the first [application run](research/acceptance/README.md)
 stopped at the PNG example. Its worker lacked the optional script checker
@@ -445,7 +445,7 @@ order and exercised [draft moves](docs/cut.md) including rejected paste,
 retry and undo. These were automated runs.
 
 - hug wheel SHA-256 `ef14ea6f1b58ffbf4db4944a9ac1740be115bc41fa503e2454482e770c974b64`
-- hug designer wheel SHA-256 `860d9eafe06128b9e72580b8731b9c77407607ad8a0bd5430e6f8f8c8d620ed8`
+- hug studio wheel SHA-256 `860d9eafe06128b9e72580b8731b9c77407607ad8a0bd5430e6f8f8c8d620ed8`
 
 ## Bound resources and selection feedback
 
@@ -457,7 +457,7 @@ page projection and rejected review. Native tests passed 125 checks.
 The local wheel digests follow.
 
 - hug `ba1efd76966a074c1a62084220049939435d2425fd771924e1471242bd364179`
-- hug designer `89c61eb0e78b9357dd7ba50142337d3977c4bfa54d647c67756094540502ceaa`
+- hug studio `89c61eb0e78b9357dd7ba50142337d3977c4bfa54d647c67756094540502ceaa`
 
 ## Page links and offline practice
 

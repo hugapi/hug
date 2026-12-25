@@ -95,7 +95,7 @@ per minute.
 | Artifact | SHA-256 |
 | --- | --- |
 | hug | `5c491f3af57414ffbc924875eccab70a636b12f6b2869b4672b4e0fcf07979c5` |
-| hug designer | `f09fb5460a18f045b79bef2ff007c548b0fc6a9297562321c3b953932ce99754` |
+| hug studio | `f09fb5460a18f045b79bef2ff007c548b0fc6a9297562321c3b953932ce99754` |
 | startup.py | `f50a6703bec420ded14be66d7595547ff2731b786bfbee6575d3efd40e6f041a` |
 | rescan.py | `17c1577d0ba14ae6a778305567823517ad5d6dc05c4a76c04fc663457a4e8828` |
 

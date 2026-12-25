@@ -1,12 +1,17 @@
-# hug designer for hug 3
+# hug studio for hug 3
 
 Open an existing Python function, select its controls, and review the change
 before saving. For a literal hug page, inspect the layout and follow the
-relationships between a form and its readers. hug designer is an optional
+relationships between a form and its readers. hug studio is an optional
 local editor under development. See [what works](IMPLEMENTATION_STATUS.md)
 and [known limitations](BACKLOG.md) before using it on a project.
 
-For help while editing, open **Using hug designer** under Layers.
+With a trusted local wheelhouse containing both matching development
+wheels, use `python -m pip install --no-index --find-links wheelhouse --pre "hug[studio]"`.
+Run `hug design` from the project directory. The [installation guide](tools/README.md)
+covers isolated environments, removal and earlier development names.
+
+For help while editing, open **Using hug studio** under Layers.
 The guide works offline. Open **Keyboard shortcuts** beside it to find
 commands for moving, copying and reviewing changes.
 
@@ -35,7 +40,7 @@ ROOT="$PWD"
 WORK=$(mktemp -d)
 python3.12 -m venv "$WORK/venv"
 . "$WORK/venv/bin/activate"
-python -m pip install --pre --no-index --find-links "$ROOT/designer/wheelhouse" hug-designer
+python -m pip install --pre --no-index --find-links "$ROOT/designer/wheelhouse" hug-studio
 mkdir "$WORK/shipping"
 cp examples/shipping/file.py "$WORK/shipping/"
 cd "$WORK/shipping"
@@ -79,7 +84,7 @@ the scope before deleting any file by hand.
 For multiline inputs, [try the CSV converter](docs/text.md). You can
 adjust the height of a text area and keep wide result lines together.
 
-When you add or rename Python functions outside hug designer, open
+When you add or rename Python functions outside hug studio, open
 **Choose a function or page** and [refresh the list](docs/rescan.md).
 A single-function launch stays scoped to its original name and file.
 
@@ -158,7 +163,7 @@ Open a composed page with **Manage page** → **Site appearance**.
 Choose **Classic blue** for serif headings and a deep blue accent, or
 set the accent, typography and spacing independently. Each option applies
 to the composed pages in this module. The default app starts with your
-content. hug designer branding stays in the editor.
+content. hug studio branding stays in the editor.
 
 Use [a reusable Python section](docs/components.md) to give two pages
 the same layout and different hours. Edit one call or review a shared

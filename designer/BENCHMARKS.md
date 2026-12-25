@@ -47,7 +47,7 @@ build even when development version numbers repeat.
 | Artifact | SHA-256 |
 | --- | --- |
 | hug | `a790e9664f016231c6283731079fa9d2a198c46d1f712797369779d993a422fb` |
-| hug-designer | `d8213ecdea8d8cb03a4068151ea869f7512a312f1a1ea21daf64fa8158ac0030` |
+| hug-studio | `d8213ecdea8d8cb03a4068151ea869f7512a312f1a1ea21daf64fa8158ac0030` |
 | startup.py | `530e6db56ee504031bf559d26696c0fcc0cdce28bce47b54b7a87f36ba6009d4` |
 | browser.py | `6963219ee7242871936e8c2c7b47fd6ab663f3fb28d735a63b3e303de277cadc` |
 

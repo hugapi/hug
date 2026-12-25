@@ -16,9 +16,9 @@ Each round prepares two empty environments. It alternates which path
 runs first, creates a new shipping project for each one and uses the
 same interpreter for the driver and both environments.
 
-- **Together** installs hug and hug designer with one pip invocation.
+- **Together** installs hug and hug studio with one pip invocation.
 - **Separate** installs hug, verifies its dependencies and checks that
-  the editor command is absent. A second invocation adds hug designer.
+  the editor command is absent. A second invocation adds hug studio.
 
 The driver measures creating the environment without pip separately.
 It invokes the driver's pip with `--isolated`, `--no-cache-dir`,
@@ -65,7 +65,7 @@ used a separate core. Other work continued on the host.
 | Package | Wheel bytes | Unpacked bytes | Installed bytes |
 | --- | ---: | ---: | ---: |
 | hug | 5,565,426 | 14,432,411 | 14,639,731 |
-| hug designer | 4,382,197 | 10,180,479 | 10,183,235 |
+| hug studio | 4,382,197 | 10,180,479 | 10,183,235 |
 | Both | 9,947,623 | 24,612,890 | 24,822,966 |
 
 All 400 installations across two batches completed and all 800 launches

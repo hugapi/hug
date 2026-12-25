@@ -1,4 +1,4 @@
-# Time a fresh hug designer session
+# Time a fresh hug studio session
 
 Use the [installed wheel pair](../docs/runtime.md), its exact source
 checkout and an idle machine.
@@ -101,14 +101,14 @@ launch. The last row in each group measures only the first label preview.
 | Project | Label preview | 0.48 | 1.11 | 3.00 |
 
 hug revision `9419e2951258e14a337d6235cbc308096b336948` was integrated in
-`cf4603eac06f24baaee75b4156e72a77955f4819`. hug designer contained additional
+`cf4603eac06f24baaee75b4156e72a77955f4819`. hug studio contained additional
 uncommitted changes when built. Use the artifact hashes to identify the
 actual release-mode builds in this preliminary run.
 
 | Wheel | rustc | SHA-256 |
 | --- | --- | --- |
 | hug 3.0.0a2 | 1.100.0 | `335133a37e415dd0ea2a899401e492f8c0415369f274f8cb4063ad3aa360c42a` |
-| hug-designer 0.1.0a1 | 1.100.1 | `5d30d0428221ae4b70cdf740a94de8e358c6222029960a139703ca0dadf27449` |
+| hug-studio 0.1.0a1 | 1.100.1 | `5d30d0428221ae4b70cdf740a94de8e358c6222029960a139703ca0dadf27449` |
 
 The raw report includes hashes of both installed executables and both
 driver files. This single batch establishes a local observation only. It

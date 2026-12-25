@@ -101,7 +101,7 @@ class Handover(unittest.TestCase):
             [
                 self.worker,
                 "-IBc",
-                "from importlib.util import find_spec; assert not find_spec('hug_designer')",
+                "from importlib.util import find_spec; assert not find_spec('hug_studio')",
             ],
             check=True,
         )

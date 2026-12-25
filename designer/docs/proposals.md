@@ -115,4 +115,4 @@ They do not measure time to learn or complete the task.
 | Wheel | SHA-256 |
 | --- | --- |
 | hug 3.0.0a2 at `3e292eb2` | `bf97b26ed3b7075e9118d12db96b9022455026ac6e2154fc41820f38401b2fe5` |
-| hug-designer 0.1.0a1 | `a95e1e4c98d09a764de29e4079aec016f68f74abe0a945c652a16c3ef8af1594` |
+| hug-studio 0.1.0a1 | `a95e1e4c98d09a764de29e4079aec016f68f74abe0a945c652a16c3ef8af1594` |

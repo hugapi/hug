@@ -160,7 +160,7 @@ x86-64, hug revision `9a4aa648` and the following wheels.
 | Wheel | SHA-256 |
 | --- | --- |
 | hug 3.0.0a2 | `86c5b15cd5013e9a70db998914db2fa907fe5d1de2e9f4d48ad7f920c365f2ab` |
-| hug-designer 0.1.0a1 | `0d27d0b691badb6b1bcb245be5ad4b131496786667f6c4e384ed46da9c295085` |
+| hug-studio 0.1.0a1 | `0d27d0b691badb6b1bcb245be5ad4b131496786667f6c4e384ed46da9c295085` |
 
 A separate Chromium rehearsal on this pair used the keyboard to attach
 the archive shown above, move it, remove it, undo and redo the removal,

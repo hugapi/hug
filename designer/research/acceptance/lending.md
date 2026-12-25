@@ -118,4 +118,4 @@ volunteer comprehension and multi-host ledger behavior unmeasured.
 | Wheel | SHA-256 |
 | --- | --- |
 | Hug 3.0.0a2 at `659740ae` | `5c491f3af57414ffbc924875eccab70a636b12f6b2869b4672b4e0fcf07979c5` |
-| hug-designer 0.1.0a1 | `23965602b164d135652f94ad0202838aa800cabaa96bf9e40f952889950eceaf` |
+| hug-studio 0.1.0a1 | `23965602b164d135652f94ad0202838aa800cabaa96bf9e40f952889950eceaf` |

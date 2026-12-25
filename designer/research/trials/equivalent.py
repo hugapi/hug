@@ -37,7 +37,7 @@ with make_server("127.0.0.1", 0, get_wsgi_application(), handler_class=Quiet) as
 """
 ARMS = {
     "hug": ("hug",),
-    "designer": ("hug", "hug_designer"),
+    "designer": ("hug", "hug_studio"),
     "django": ("django", "asgiref", "sqlparse"),
 }
 DJANGO = HERE / "django_board"

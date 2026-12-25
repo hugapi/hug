@@ -16,7 +16,7 @@ ROOT="$PWD"
 CHECK=$(mktemp -d)
 python3.12 -m venv "$CHECK/both"
 python3.12 -m venv "$CHECK/only"
-"$CHECK/both/bin/python" -m pip install --pre --no-index --find-links "$WHEELS" hug-designer
+"$CHECK/both/bin/python" -m pip install --pre --no-index --find-links "$WHEELS" hug-studio
 "$CHECK/only/bin/python" -m pip install --pre --no-index --find-links "$WHEELS" hug
 cd "$CHECK"
 unset GUIBUILDER_BIN
@@ -69,7 +69,7 @@ pair](../benchmarks/startup.md#first-installed-pair) using the real
 `hug design` launch command and a separate hug-only worker. In addition
 to the form checks, project selection distinguished two functions with the
 same name, skipped a private helper and honored an empty `__all__`. A local
-`hug_designer.py` could not shadow the installed editor. Missing or foreign
+`hug_studio.py` could not shadow the installed editor. Missing or foreign
 origin and token values and a wrong Host received HTTP 403. The editor
 rejected private fields, handler keys, incomplete or duplicate field order
 and multiline labels without writing to disk. This exercises specific
@@ -99,7 +99,7 @@ version remains untested.
 | Linux wheel | Bytes | SHA-256 |
 | --- | ---: | --- |
 | hug 3.0.0a2, cp311-abi3 | 5,224,277 | `693801608a259fe673990d8809a0c20ab74cb092976f3727760df5031598df18` |
-| hug-designer 0.1.0a1, cp312-cp312 | 2,985,581 | `bb23c6254b11dbfd32be9f26c472a47eb5738db2d86d45365101648318948c62` |
+| hug-studio 0.1.0a1, cp312-cp312 | 2,985,581 | `bb23c6254b11dbfd32be9f26c472a47eb5738db2d86d45365101648318948c62` |
 
 The framework checks used a separate build of hug `1be1b99c` with SHA-256
 `071e4fb31861af3182deacc5f0c030148d1210d748e07d5d99d6327ec983f719`.
@@ -178,9 +178,9 @@ A separate CPython 3.12 run with Chromium passed 220 installed tests.
 | Distribution | SHA-256 |
 | --- | --- |
 | hug | `e0588f4931b73c7a7979e81be4c65c364cd4ee429fee0e3bb8f326cabff86579` |
-| hug-designer | `9b9fb27736d5e432247d6ceda56a810c3e2f1b012708fb789c857c406ad661ed` |
+| hug-studio | `9b9fb27736d5e432247d6ceda56a810c3e2f1b012708fb789c857c406ad661ed` |
 
-The CLI prints “Open hug designer” in `hug design --help`. The editor
+The CLI prints “Open hug studio” in `hug design --help`. The editor
 title and package summary use the same lowercase name. Generated apps
 keep their own titles. Existing recovery files retain the original prefix
 so interrupted edits can still be detected.

@@ -265,7 +265,7 @@ def calculate_shipping(weight: int, *, _actor):
         fake.write_bytes(b"placeholder")
         with server(
             self.project,
-            SCRIPTS / f"hug-designer{SUFFIX}",
+            SCRIPTS / f"hug-studio{SUFFIX}",
             "--source",
             source_argument(self.source),
             "--function",

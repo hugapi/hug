@@ -100,7 +100,7 @@ It used CPython 3.12.16, Playwright 1.66.1 and headless Chromium
 | Artifact | SHA-256 |
 | --- | --- |
 | hug | `5c491f3af57414ffbc924875eccab70a636b12f6b2869b4672b4e0fcf07979c5` |
-| hug designer | `4dc0154264b0838847e75b99a123134b7a5e4a9f5262b9bb4bb0fe4edd5cf67b` |
+| hug studio | `4dc0154264b0838847e75b99a123134b7a5e4a9f5262b9bb4bb0fe4edd5cf67b` |
 | pages.py | `5b66d98821fd13dbaced620b3b9d190b836731a0bce38e8b617f95c4ad7039d4` |
 | Private JSON report | `8b31798d847c3633e468984ae00794c3fcc1292d8eb170c659926fd4568797a8` |
 

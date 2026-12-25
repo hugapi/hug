@@ -39,7 +39,7 @@ class Utilities(unittest.TestCase):
                 "-c",
                 (
                     "import hug, packaging, PIL, importlib.util; "
-                    "assert importlib.util.find_spec('hug_designer') is None"
+                    "assert importlib.util.find_spec('hug_studio') is None"
                 ),
             ],
             check=True,
@@ -54,7 +54,7 @@ class Utilities(unittest.TestCase):
 
     def project(self, folder):
         temp = self.enterContext(
-            tempfile.TemporaryDirectory(prefix="hug designer utilities ")
+            tempfile.TemporaryDirectory(prefix="hug studio utilities ")
         )
         self.root = Path(temp)
         source = EXAMPLES / folder
@@ -242,8 +242,8 @@ class Utilities(unittest.TestCase):
     def test_csv_dialect_quoting_and_recovery(self):
         self.project("csv_tool")
         missing = self.command("design", "convert_csv", "--no-open", status=2)
-        self.assertIn("Install hug-designer separately", missing)
-        self.assertIn("hug_designer", missing)
+        self.assertIn("Install hug[studio]", missing)
+        self.assertIn("hug_studio", missing)
         caption = "Convert rows"
         settings = self.edit(
             "convert_csv",

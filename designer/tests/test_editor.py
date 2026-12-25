@@ -376,7 +376,7 @@ def quote(parcel: Parcel, insured: bool=False):
             guide = p.locator("#guide")
             guide.focus()
             p.keyboard.press("Enter")
-            dialog = p.get_by_role("dialog", name="Using hug designer")
+            dialog = p.get_by_role("dialog", name="Using hug studio")
             expect(dialog).to_be_visible()
             dialog.locator("summary").first.focus()
             p.keyboard.press("Space")
@@ -677,7 +677,7 @@ def calculate_shipping(weight: int, *, _actor):
         expect(app.locator("body > :first-child")).to_have_js_property(
             "tagName", "MAIN"
         )
-        expect(app.locator("body")).not_to_contain_text("hug designer")
+        expect(app.locator("body")).not_to_contain_text("hug studio")
         expect(app.locator("body")).not_to_contain_text("Hug")
         app.get_by_role("spinbutton").fill("10")
         app.get_by_role("button", name="Calculate Shipping").click()
@@ -2704,15 +2704,15 @@ def archive():
 
     def test_brand_stays_with_the_editor(self):
         self.start()
-        expect(self.page.locator(".brand")).to_have_text("hug designer")
-        self.assertTrue(self.page.title().endswith(" · hug designer"))
+        expect(self.page.locator(".brand")).to_have_text("hug studio")
+        self.assertTrue(self.page.title().endswith(" — hug studio"))
         doc = self.preview
         expect(doc.locator("body > :first-child")).to_have_js_property(
             "tagName", "MAIN"
         )
         expect(doc.locator("main h1")).to_have_text("Calculate Shipping")
         expect(doc.locator("main + footer")).to_contain_text("Preview only")
-        expect(doc.locator("body")).not_to_contain_text("hug designer")
+        expect(doc.locator("body")).not_to_contain_text("hug studio")
         expect(doc.locator("body")).not_to_contain_text("Hug")
         expect(doc.locator("title")).not_to_contain_text("Hug")
 

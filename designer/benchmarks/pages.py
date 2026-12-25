@@ -277,7 +277,7 @@ def main():
         "viewport": VIEWPORT,
         "affinity": sorted(os.sched_getaffinity(0)),
         "load_start": os.getloadavg(),
-        "wheel_sha256": {name: wheel_hash(name) for name in ("hug", "hug-designer")},
+        "wheel_sha256": {name: wheel_hash(name) for name in ("hug", "hug-studio")},
         "sha256": {
             p.name: hashlib.sha256(p.read_bytes()).hexdigest()
             for p in (

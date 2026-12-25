@@ -293,7 +293,7 @@ def main(args):
                             Path(__file__).read_bytes()
                         ).hexdigest(),
                         "wheels": {
-                            pkg: wheel_hash(pkg) for pkg in ("hug", "hug-designer")
+                            pkg: wheel_hash(pkg) for pkg in ("hug", "hug-studio")
                         },
                     }
                 ),

@@ -107,7 +107,7 @@ share development version numbers.
 | Artifact | Compiler | SHA-256 |
 | --- | --- | --- |
 | hug 3.0.0a2, revision `3e292eb2` | rustc 1.100.0 | `bf97b26ed3b7075e9118d12db96b9022455026ac6e2154fc41820f38401b2fe5` |
-| hug-designer 0.1.0a1 | rustc 1.100.1 | `30c3e01b61a92e6357cb641234aaad9e761ad75851a7e99470ea17669f29661e` |
+| hug-studio 0.1.0a1 | rustc 1.100.1 | `30c3e01b61a92e6357cb641234aaad9e761ad75851a7e99470ea17669f29661e` |
 | session.py | | `ae213a9ed7238fd431eb35fd2af2cae3e738a40c3311ab4889e7b281bfc9a37d` |
 
 ```sh

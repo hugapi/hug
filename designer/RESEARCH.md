@@ -1,4 +1,4 @@
-# hug designer research
+# hug studio research
 
 Which edit can a Python developer make twice, with confidence, in a
 normal project? Start with the weight label. Then try changing which
@@ -52,7 +52,7 @@ to test with people.
 | Risk | Maintenance task | Evidence to collect |
 | --- | --- | --- |
 | Generated code grows opaque or overwrites edits | Change a hint after someone added comments and a second target by hand. | Unrelated changed bytes, files touched, ability to recover a conflict. |
-| A visual tool restricts custom behavior or locks in a team | Remove hug designer. Change the approval rule, run tests, then reopen the project. | Required packages, missed denials, lost fields and whether the developer could stay in their editor. |
+| A visual tool restricts custom behavior or locks in a team | Remove hug studio. Change the approval rule, run tests, then reopen the project. | Required packages, missed denials, lost fields and whether the developer could stay in their editor. |
 | A convincing preview diverges from the application | Predict the board's failed refresh after a committed post. Repeat in a disposable real application. | Wrong predictions, writes, focus, draft retention and privacy of response bytes. |
 | Debugging a connection requires opening every panel | Identify which instance refreshes which table and what happens on denial. | Time, wrong targets and locations visited before finding the Python declaration. |
 | Large projects make iteration costly | Rename a parameter while a preview is pending in a thousand-field project. | Input-to-paint latency, stale results shown, memory growth and wrong-target saves. |
@@ -67,7 +67,7 @@ Record wrong predictions alongside speed on changes 2, 5 and 10.
 
 ## Interaction patterns worth adapting
 
-| Task | Observed approach | hug designer experiment |
+| Task | Observed approach | hug studio experiment |
 | --- | --- | --- |
 | Arrange a page | [Figma auto layout](https://help.figma.com/hc/en-us/articles/360040451373-Guide-to-auto-layout-in-Figma) uses direction, spacing and alignment. [Interface Builder](https://developer.apple.com/library/archive/documentation/UserExperience/Conceptual/AutolayoutPG/ConflictingLayouts.html) identifies some constraint conflicts before runtime. | Drag into a row or column, show the insertion point and preserve reading order. Test wrapping with a very long hint before considering a constraint solver. |
 | Change one size or instance | [Webflow breakpoints](https://help.webflow.com/hc/en-us/articles/33961300305811-Breakpoints-overview) expose cascading values. [Framer variants](https://www.framer.com/academy/lessons/component-variants-in-framer) support resetting an override to inheritance. [Penpot tokens](https://help.penpot.app/user-guide/design-systems/design-tokens/) name shared style decisions. | Keep viewport simulation separate from persisted overrides. Label the active scope. For a shared token, list affected pages before editing and show the resolved value after reset. |

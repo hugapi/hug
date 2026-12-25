@@ -8,12 +8,12 @@ from pathlib import Path
 
 def main():
     if not sys.flags.isolated:
-        sys.exit("Start hug designer with hug design.")
+        sys.exit("Start hug studio with hug design.")
     binary = Path(sysconfig.get_path("scripts")) / (
-        "hug-designer.exe" if os.name == "nt" else "hug-designer"
+        "hug-studio.exe" if os.name == "nt" else "hug-studio"
     )
     if not binary.is_file():
-        sys.exit("hug designer is missing. Reinstall hug-designer in this environment.")
+        sys.exit("hug studio is missing. Reinstall hug-studio in this environment.")
     command = [str(binary), *sys.argv[1:]]
     if os.name == "nt":
         # The Windows CRT execv can split a project path at spaces. Let

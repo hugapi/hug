@@ -1,4 +1,4 @@
-# Eight applications in hug designer
+# Eight applications in hug studio
 
 Use one row to follow a particular task or run the installed checks
 below. The [Maple Street exercise](#maple-street-tool-library) starts
@@ -63,7 +63,7 @@ name for each form and table, matching the guide.
 | Installed wheel for this run | SHA-256 |
 | --- | --- |
 | Hug 3.0.0a2 at `659740ae` | `5c491f3af57414ffbc924875eccab70a636b12f6b2869b4672b4e0fcf07979c5` |
-| hug-designer 0.1.0a1 at `974fe203` | `f09fb5460a18f045b79bef2ff007c548b0fc6a9297562321c3b953932ce99754` |
+| hug-studio 0.1.0a1 at `974fe203` | `f09fb5460a18f045b79bef2ff007c548b0fc6a9297562321c3b953932ce99754` |
 
 The linked write-ups also describe runs on earlier wheel pairs.
 Their wider browser coverage applies to the builds named there.
@@ -170,7 +170,7 @@ They do not measure unaided user time.
 | Installed wheel | SHA-256 |
 | --- | --- |
 | Hug 3.0.0a2 | `d885d5ab53a2d3b59fe22fa4231fe17ed67ea7848a56e2315bf33ca1a433975c` |
-| hug-designer 0.1.0a1 | `6ceb49b15351519b8811e4b49866aaa415fe2394210a14d6b11eb023a05f081a` |
+| hug-studio 0.1.0a1 | `6ceb49b15351519b8811e4b49866aaa415fe2394210a14d6b11eb023a05f081a` |
 
 Two limits surfaced in step 4 on this pair. Wrapping the form made the
 [strict checker](../../../docs/table-checks.md) report `HUG-TABLE-005`.
@@ -184,7 +184,7 @@ remained editable. Keep one tool list for both desks and the shelf.
 
 On 25 December 2026 the new Hug wheel resolved both issues from step 4.
 The nested page passed `hug check --strict`. Both `hug inspect` reports
-and both standalone hug designer previews displayed the same three tools
+and both standalone hug studio previews displayed the same three tools
 in order. The page inspector followed the form's success event through
 the extra column to the shelf table.
 
@@ -207,4 +207,4 @@ rehearsal passed together on the following pair.
 | Installed wheel | SHA-256 |
 | --- | --- |
 | Hug 3.0.0a2 | `c109d0e7da2389ec00240c11dcd485baa08046808db655a55360f2d4ddf6c78d` |
-| hug-designer 0.1.0a1 | `24e133024cf7d65f4e7ad1e82bd063dc0c65c53163e4e4aaa929ebc2d2a35fc8` |
+| hug-studio 0.1.0a1 | `24e133024cf7d65f4e7ad1e82bd063dc0c65c53163e4e4aaa929ebc2d2a35fc8` |

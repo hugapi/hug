@@ -177,4 +177,4 @@ disabled, keyboard navigation reached the calendar and **Marsh** at
 | Wheel | SHA-256 |
 | --- | --- |
 | hug 3.0.0a2 at `d01b0a80` | `f3c657628dc3b017903d16494614fe9654616f30af82b334c2996006b4a4fad6` |
-| hug-designer 0.1.0a1, py3-none | `320bf79e2d0df9e167f5a3bd99811683f1b537c7d5168f8423e88fa388490943` |
+| hug-studio 0.1.0a1, py3-none | `320bf79e2d0df9e167f5a3bd99811683f1b537c7d5168f8423e88fa388490943` |

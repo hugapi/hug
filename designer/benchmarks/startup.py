@@ -18,7 +18,7 @@ TESTS = Path(__file__).resolve().parents[1] / "tests"
 sys.path.insert(0, str(TESTS))
 from test_runtime import EXAMPLES, HUG, NAME, SCRIPTS, SUFFIX, api, server
 
-DESIGNER = SCRIPTS / f"hug-designer{SUFFIX}"
+DESIGNER = SCRIPTS / f"hug-studio{SUFFIX}"
 
 
 def assets():
@@ -30,7 +30,7 @@ def assets():
             raise ValueError("Unexpected symlink in the asset directory.")
         if path.is_file() and path != directory / "index.html":
             files["/" + path.relative_to(directory).as_posix()] = path.read_bytes()
-    if b"hug designer" not in files["/"] or not all(files.values()):
+    if b"hug studio" not in files["/"] or not all(files.values()):
         raise ValueError("Missing editor shell or empty local asset.")
     return files
 
@@ -127,7 +127,7 @@ def launch(root, target, count, mode, files, *, hug=HUG, python=sys.executable):
         if "Weight (kg)" not in edited["html"] or "<form" in edited["html"]:
             raise ValueError("Draft preview did not apply the edit safely.")
     if (root / "imported").exists():
-        raise ValueError("hug designer imported application code.")
+        raise ValueError("hug studio imported application code.")
     return {
         "url": ready - start,
         "project": listed - start,
@@ -167,7 +167,7 @@ def main():
         "python": platform.python_version(),
         "logical_cpus": os.cpu_count(),
         "hug": version("hug"),
-        "hug_designer": version("hug-designer"),
+        "hug_studio": version("hug-studio"),
         "sha256": {
             file.name: hashlib.sha256(file.read_bytes()).hexdigest()
             for file in (HUG, DESIGNER, Path(__file__), TESTS / "test_runtime.py")
@@ -178,7 +178,7 @@ def main():
     if hasattr(os, "getloadavg"):
         environment["load_start"] = os.getloadavg()
     samples = {"function": [], "project": []}
-    with tempfile.TemporaryDirectory(prefix="hug-designer benchmark ") as folder:
+    with tempfile.TemporaryDirectory(prefix="hug-studio benchmark ") as folder:
         root = Path(folder)
         target = generate(root, args.files)
         digest = fingerprint(root)

@@ -1,15 +1,15 @@
 # Delivery gates
 
 Follow [hug's pinned proposals](../ROADMAP.md), especially
-[HOPE 313](https://github.com/hugapi/HOPE/blob/4ad5d040b866c6be3c486ad10b88fdcb096eb5a2/all/HOPE-313--Visual-Interface-Authoring.md).
-These gates belong to hug designer. hug tracks its own gates. Work can
+[HOPE 313](https://github.com/hugapi/HOPE/blob/74fd4541ac1914c38a2d1edd415e8ce2ed7aad39/all/HOPE-313--Visual-Interface-Authoring.md).
+These gates belong to hug studio. hug tracks its own gates. Work can
 overlap. A gate needs evidence for the whole outcome, including failure
 cases. [Status](IMPLEMENTATION_STATUS.md) lists verified slices.
 
 | Gate | Prerequisite | Exit demonstration |
 | --- | --- | --- |
 | M0 Foundation | Agreed contracts | Isolated reproducible wheel pair, CI and static inspection, research, measured baseline and safety review |
-| M1 Ordinary functions | M0 | Customize shipping by name, review and reopen, exercise keyboard, undo, reset and conflicts. Confirm identical Python, CLI and HTTP behavior and remove hug designer. |
+| M1 Ordinary functions | M0 | Customize shipping by name, review and reopen, exercise keyboard, undo, reset and conflicts. Confirm identical Python, CLI and HTTP behavior and remove hug studio. |
 | M2 Visual composition | M1 and static component descriptions | Build a responsive layout from independent functions and reusable components. Insert, select, move, nest, copy, paste and remove with keyboard and pointer. Inspect the resulting source without the editor. |
 | M3 Reactive applications | M2 and hug event semantics | Author and trace explicit form and table relationships. Verify the persistent board, denial, validation, focus, draft preservation, independent paging and two browsers. |
 | M4 Applications and sites | M2–M3 and shared routing | Create pages, navigation, shared sections and a theme. Exercise all eight apps, access checks, concurrent users and private data. |

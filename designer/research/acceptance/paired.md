@@ -119,4 +119,4 @@ measure behavior with known inputs. They provide no human timing data.
 | Wheel | SHA-256 |
 | --- | --- |
 | Hug 3.0.0a2 at `ebbfefe2` | `165aa9c19796c5dc0573aa0113091e0a8d2e21ac946b7efa6eb82146fef524b9` |
-| hug-designer 0.1.0a1, py3-none | `f6630cb0aaa6714b8896d43981ca54f18f7a0c43e758d414a0e73786e468d367` |
+| hug-studio 0.1.0a1, py3-none | `f6630cb0aaa6714b8896d43981ca54f18f7a0c43e758d414a0e73786e468d367` |

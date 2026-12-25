@@ -84,7 +84,7 @@ class BoardWatch(unittest.TestCase):
                 cls.worker,
                 "-IB",
                 "-c",
-                "import hug, importlib.util; assert importlib.util.find_spec('hug_designer') is None",
+                "import hug, importlib.util; assert importlib.util.find_spec('hug_studio') is None",
             ],
             check=True,
             timeout=10,

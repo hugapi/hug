@@ -57,7 +57,7 @@ def sample(mode, core, editor, files):
         times = {"venv": perf_counter_ns() - start}
         sizes = {"venv": size(directory)}
         cli = python.with_name("hug" + SUFFIX)
-        addon = python.with_name("hug-designer" + SUFFIX)
+        addon = python.with_name("hug-studio" + SUFFIX)
 
         def install(name, *wheels):
             start = perf_counter_ns()
@@ -106,7 +106,7 @@ def main():
         parser.error("Choose at least one sample.")
     folder = args.wheels.resolve(strict=True)
     (core,) = folder.glob("hug-*.whl")
-    (editor,) = folder.glob("hug_designer-*.whl")
+    (editor,) = folder.glob("hug_studio-*.whl")
     verify_payload(core)
     verify_editor(editor)
     files = assets()

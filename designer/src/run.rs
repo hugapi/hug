@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const INSTALL: &str = "Run requires hug, Python and hug designer in one trusted environment. Install both wheels together and reopen the editor.";
+const INSTALL: &str = "Run requires hug, Python and hug studio in one trusted environment. Install both wheels together and reopen the editor.";
 const STALE: &str = "Reopen the saved target and review the local run again.";
 const START: &str = "hug did not report a local address. Check the trusted project, its imports and dependencies in a terminal.";
 const STOP: &str = "Could not confirm shutdown. Check the local application before trying again.";

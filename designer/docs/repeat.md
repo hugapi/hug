@@ -101,4 +101,4 @@ accounts, undo and conflicting edits.
 | Wheel | SHA-256 |
 | --- | --- |
 | hug 3.0.0a2 at `8a729bb7` | `0729b5edc6a47d522826e0997459218c8b49ebd8319e1e3fa065cc7377078d21` |
-| hug-designer 0.1.0a1, py3-none | `8bcb00347658db88529308143f3497e9e3dbeff858a50fda7cc542d66ad5bdb0` |
+| hug-studio 0.1.0a1, py3-none | `8bcb00347658db88529308143f3497e9e3dbeff858a50fda7cc542d66ad5bdb0` |

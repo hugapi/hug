@@ -1,4 +1,4 @@
-"""Time fresh hug designer processes in a running headless Chromium browser."""
+"""Time fresh hug studio processes in a running headless Chromium browser."""
 
 import argparse
 import hashlib
@@ -136,7 +136,7 @@ def trial(browser, fields, drag_from):
     row = {}
     operations = Counter()
     errors = []
-    with tempfile.TemporaryDirectory(prefix="hug designer browser ") as folder:
+    with tempfile.TemporaryDirectory(prefix="hug studio browser ") as folder:
         root = Path(folder)
         script, settings = root / "file.py", root / "file.hug.toml"
         script.write_bytes(source)
@@ -210,7 +210,7 @@ def main():
         "python": platform.python_version(),
         "logical_cpus": os.cpu_count(),
         "versions": {
-            name: version(name) for name in ("hug", "hug-designer", "playwright")
+            name: version(name) for name in ("hug", "hug-studio", "playwright")
         },
         "viewport": VIEWPORT,
         "drag_from": args.drag_from,

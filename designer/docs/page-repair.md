@@ -2,7 +2,7 @@
 
 A form can name the inputs that clear or receive focus after a successful
 submission. When you rename one of those inputs in Python, the previous
-name can remain in the page. hug designer can update those two options on
+name can remain in the page. hug studio can update those two options on
 one or more named forms after you choose the replacement for each use.
 For labels or hints in a companion file, use [saved settings repair](repair.md).
 
@@ -32,7 +32,7 @@ def home():
    application stopped while editing Python.
 2. In your text editor, change the parameter `text` to `body` and change
    `{text}` to `{body}` inside `send`. Leave `home` untouched and save.
-3. Let hug designer reload the file. In the inspector under **Input changed**
+3. Let hug studio reload the file. In the inspector under **Input changed**
    or in **Manage page**, choose **Repair form references**.
 4. Check **app.py · home**. The form `editor` calls `send`. Both
    `clear_on_success` and `focus_on_success` still refer to `text`.
@@ -90,7 +90,7 @@ in Python.
 
 ## When a repair is available
 
-hug designer keeps one previously opened, editable page in memory with its
+hug studio keeps one previously opened, editable page in memory with its
 direct Python sources. If it has clear or focus settings, the editor
 also checks visible sibling page modules for related references. The
 check is bounded to 16 MiB of Python and 256 visible page modules in
@@ -103,7 +103,7 @@ editor no reliable previous input name.
 
 hug compares both versions without importing the application. A previous
 public input must have disappeared from the same action and a new one
-must have appeared. The form declaration must still match. hug designer
+must have appeared. The form declaration must still match. hug studio
 lists candidate names and leaves the choice to you. It cannot determine
 whether the new input has the same business meaning.
 

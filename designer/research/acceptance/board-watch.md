@@ -12,7 +12,7 @@ use a faster interval and a smaller page for routine checks.
 
 Follow the [two-environment setup](../../docs/runtime.md). Add Playwright,
 Chromium and Firefox to the combined environment. Use the same Hug wheel
-in the separate environment without hug designer. From the checkout root,
+in the separate environment without hug studio. From the checkout root,
 with `CHECK` pointing at those environments, run the following.
 
 ```sh
@@ -28,7 +28,7 @@ All applications run on loopback with disposable storage.
 ## Rehearse the seven board checks
 
 Start with `posts.py` containing only the definitions before the first
-page in [Hug's example](../../../examples/board/board.py). In hug designer
+page in [Hug's example](../../../examples/board/board.py). In hug studio
 create `app.py` using the heading **Neighborhood board**, the **Share
 a post** action and both refresh triggers. The test uses Chromium to
 create and review the draft. It verifies the exact Python before a
@@ -78,7 +78,7 @@ anyone who can reach the worker. Use fictional data only.
 | Wheel | SHA-256 |
 | --- | --- |
 | Hug 3.0.0a2 at `7e9ca7d8` | `bfc8e90cfcabdaedfade5b50f4103127acfb9288e2a2ec190633c2d6da900462` |
-| hug-designer 0.1.0a1 | `ae7d127eba97ae5cabdb1d9ee05952dc5a483d7770c2608c23fef78a6e9bd8da` |
+| hug-studio 0.1.0a1 | `ae7d127eba97ae5cabdb1d9ee05952dc5a483d7770c2608c23fef78a6e9bd8da` |
 
 ## Refusal before writing
 

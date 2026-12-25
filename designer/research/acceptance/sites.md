@@ -54,7 +54,7 @@ credentials. No account setup is required.
 
 | Action | Expected outcome |
 | --- | --- |
-| Inspect `issues.py` or open the file or project in hug designer | Zero discoverable targets, even with a live issue in the running app |
+| Inspect `issues.py` or open the file or project in hug studio | Zero discoverable targets, even with a live issue in the running app |
 | Request `create_issue` by name in the editor or synthetic form preview | Target refused |
 | Submit without a token, or try to assign an actor in a request | Denied or rejected with no issue created |
 | Create an issue as Ada and read as Lin | Lin sees only Lin's own list |
@@ -100,4 +100,4 @@ arbitrary templates, logs or access policies.
 | Installed wheel | SHA-256 |
 | --- | --- |
 | Hug 3.0.0a2 | `c109d0e7da2389ec00240c11dcd485baa08046808db655a55360f2d4ddf6c78d` |
-| hug-designer 0.1.0a1 | `efc6973cd89ac7c63e6680eb402c8f96224487862e8d7dee8fe6c1f47dd2ab7a` |
+| hug-studio 0.1.0a1 | `efc6973cd89ac7c63e6680eb402c8f96224487862e8d7dee8fe6c1f47dd2ab7a` |

@@ -10,7 +10,7 @@ access decision, write the program or deploy it.
 | Path | Starting material in the empty project | How the interface appears |
 | --- | --- | --- |
 | Hug | Copy the trusted Python model, functions and page. | Start `hug dev app.py`. |
-| hug designer | Copy only the same Python model and functions. | Use the installed editor to compose, review and save the page. Compare both files byte for byte to Hug, then start the same worker. |
+| hug studio | Copy only the same Python model and functions. | Use the installed editor to compose, review and save the page. Compare both files byte for byte to Hug, then start the same worker. |
 | Django | Copy the [local reference](django_board) with a model, form, views, templates and command. | Create the schema with `migrate --run-syncdb`, then serve the Django WSGI application on an ephemeral loopback port. |
 
 The two Hug paths use the [tutorial](../../docs/creation.md) and share the
@@ -147,7 +147,7 @@ copy review title. These exercises did not invoke that command.
 | Wheel | SHA-256 |
 | --- | --- |
 | Hug `9716e626` | `0c32d7d4982c48dc5191ff81763791e644a53921659c2183a4f7c8a428f00d7c` |
-| hug-designer 0.1.0a1 | `870dce3406cdef5157f918a4bb3e8ecc52ddf6c05d8373eece6bef2d858712e2` |
+| hug-studio 0.1.0a1 | `870dce3406cdef5157f918a4bb3e8ecc52ddf6c05d8373eece6bef2d858712e2` |
 | Django 5.2.20 | `3b06f7a4843dea6bc14e33daf2044a40dc6df8c2105765ea03a29c64b61be0e0` |
 | asgiref 3.14.0 | `45b323f140cf35211151344b25541a7221a54ac103353dff0eb9ef3a70817bf9` |
 | sqlparse 0.6.1 | `3be5a72d04c873d690d7c6dedd33d6fae2ef82759881ceec02fc2efd0cba564f` |
@@ -168,7 +168,7 @@ of assembly. The poll is included in the total. The two environment rows
 precede assembly. No duration for acquiring Python, provider account setup
 or deployment was measured.
 
-| Stage | Hug | hug designer | Django |
+| Stage | Hug | hug studio | Django |
 | --- | ---: | ---: | ---: |
 | Environment creation | 1.401 (1.146–1.760) | 1.456 (1.378–1.514) | 1.411 (1.213–1.834) |
 | Offline install and check | 0.496 (0.385–0.660) | 0.548 (0.536–0.616) | 1.423 (1.320–1.577) |
@@ -210,7 +210,7 @@ This covers 180 cumulative edits and 72 fresh-worker checkpoints. Median
 seconds with ranges include the application check and the verification
 copy at each checkpoint.
 
-| Edit and timer | Hug | hug designer | Django |
+| Edit and timer | Hug | hug studio | Django |
 | --- | ---: | ---: | ---: |
 | 2, this edit | 0.801 (0.738–0.966) | 0.924 (0.784–1.044) | 2.059 (1.866–2.419) |
 | 2, cumulative | 0.802 (0.739–0.968) | 1.069 (0.931–1.196) | 2.245 (2.040–2.631) |
@@ -224,7 +224,7 @@ The sequences below are cumulative seconds at edit 10, in batch order.
 | Path | 1 | 2 | 3 | 4 | 5 | 6 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Hug | 3.131 | 3.325 | 3.622 | 3.584 | 3.462 | 3.510 |
-| hug designer | 4.835 | 4.958 | 5.209 | 5.183 | 5.365 | 5.075 |
+| hug studio | 4.835 | 4.958 | 5.209 | 5.183 | 5.365 | 5.075 |
 | Django | 8.739 | 9.224 | 9.805 | 9.919 | 10.343 | 9.424 |
 
 At steps 2, 5 and 10 the two Hug paths had cumulative changes of

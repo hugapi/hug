@@ -7,19 +7,19 @@ requires = [
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "hug-designer"
+name = "hug-studio"
 version = "0.1.0a1"
-description = "hug designer, a local visual editor for hug 3"
+description = "hug studio, a local visual editor for hug 3"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = ["hug==3.0.0a2"]
 
 [tool.setuptools]
-packages = ["hug_designer"]
+packages = ["hug_studio"]
 
 [[tool.setuptools-rust.bins]]
-target = "hug-designer"
+target = "hug-studio"
 path = "Cargo.toml"
 cargo-manifest-args = ["--locked"]
 

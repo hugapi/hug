@@ -99,4 +99,4 @@ read or write markers.
 | Wheel | SHA-256 |
 | --- | --- |
 | hug 3.0.0a2 at `3c538cea` | `7b59cc850657c18ecd0135413102ae9b9b1edf4e27d797143741ab39929ae13b` |
-| hug-designer 0.1.0a1 | `f3bd47487d02b1fad7e4fbb0fc04e930a247ae0826662ff8d4f000e7cc740e9c` |
+| hug-studio 0.1.0a1 | `f3bd47487d02b1fad7e4fbb0fc04e930a247ae0826662ff8d4f000e7cc740e9c` |

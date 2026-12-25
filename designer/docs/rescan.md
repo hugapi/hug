@@ -1,7 +1,7 @@
 # Refresh the list after editing Python
 
 Open **Choose a function or page** in the top bar and choose **Refresh
-list**. hug designer asks hug to read the source files again. Check the
+list**. hug studio asks hug to read the source files again. Check the
 counts, search by file or function, then choose what to open. Refresh
 does not import your application, run a handler or write project files.
 

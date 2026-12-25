@@ -1491,7 +1491,7 @@ function source() {
       el(
         "p",
         "",
-        "hug designer reads the layout from source. The sketch contains no live rows or submission controls.",
+        "hug studio reads the layout from source. The sketch contains no live rows or submission controls.",
       ),
       el("h3", "", "Run separately in a trusted terminal"),
       el(
@@ -1582,7 +1582,7 @@ function describeRun(state) {
       "p",
       "note",
       state.kind === "dev"
-        ? "hug reloads code changes. Reload your app tab to use the new version. Stop this run before saving Python changes in hug designer."
+        ? "hug reloads code changes. Reload your app tab to use the new version. Stop this run before saving Python changes in hug studio."
         : "Stop and restart to pick up changes to this form.",
     ),
     link,
@@ -1708,7 +1708,7 @@ $("guide").onclick = () => {
     ],
   ];
   dialog(
-    "Using hug designer",
+    "Using hug studio",
     ...topics.map(([title, text]) => {
       const detail = el("details", "guide-topic");
       detail.append(el("summary", "", title), el("p", "", text));
@@ -2036,7 +2036,10 @@ function apply(next, keepHistory = false) {
   $("source").disabled = false;
   $("file").textContent = model.create ? model.settings : targets[target].file;
   $("function").textContent = model.name;
-  document.title = model.name + " · hug designer";
+  const template = document.createElement("template");
+  if (model.page) template.innerHTML = model.html;
+  const heading = template.content.querySelector("h1")?.textContent.trim();
+  document.title = (heading || model.name) + " — hug studio";
   $("empty").hidden = true;
   $("framebox").hidden = false;
   $("filter").value = "";
@@ -2361,7 +2364,7 @@ function clearSelection(title, text) {
   empty(title, text);
   $("empty").append(button("Browse project", project, "primary"));
   $("discard").hidden = true;
-  document.title = "hug designer";
+  document.title = "hug studio";
   conflict = false;
   notice();
   controls();
@@ -2866,7 +2869,7 @@ function project({ reviewRecovery = false } = {}) {
         const result = await api("rescan");
         if (!modal.open || !bar.isConnected) return;
         if (result.version !== 1)
-          throw Error("Reopen hug designer with a matching version of hug.");
+          throw Error("Reopen hug studio with a matching version of hug.");
         // A second window can have refreshed first. Compare this tab's
         // last visible catalog with the new one using stable server IDs.
         let added = 0,
@@ -3238,7 +3241,7 @@ async function watch() {
     if (!conflict) {
       delay = activeDelay;
       notice(
-        "Files changed outside hug designer. Your draft is preserved.",
+        "Files changed outside hug studio. Your draft is preserved.",
         true,
       );
     }
@@ -3343,7 +3346,7 @@ try {
   const receipt = await api("historyinfo").catch((e) => ({ error: e.message }));
   const data = await api("project");
   if (data.version !== 1)
-    throw Error("Reopen hug designer with a matching version of hug.");
+    throw Error("Reopen hug studio with a matching version of hug.");
   targets = data.targets;
   const visible = catalog();
   if (receipt.target != null) historyButton(receipt.target, !receipt.removing);

@@ -13,7 +13,7 @@ from check_install import DESIGNER, ROOT, SUFFIX, environment, verify_editor
 from check_wheel import verify_payload
 from test_runtime import api, server
 
-START = """# Try hug designer locally
+START = """# Try hug studio locally
 
 This private development build includes native programs. Use only a
 trusted archive on the platform named by both wheels. This guide uses a
@@ -23,7 +23,7 @@ open a terminal in this folder and create a new environment.
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install --no-index --only-binary=:all: --find-links wheelhouse --pre hug-designer
+python -m pip install --no-index --only-binary=:all: --find-links wheelhouse --pre hug-studio
 python -m pip check
 hug --protocol
 cd project
@@ -70,7 +70,7 @@ Check which field clears and receives focus. Submitting in the running
 app creates local SQLite data. This example has no access provider.
 Inspect the source and use fictional addresses. Stop the app from the
 editor before closing the session. To keep working with hug alone,
-uninstall just the editor with `python -m pip uninstall hug-designer`.
+uninstall just the editor with `python -m pip uninstall hug-studio`.
 
 ## Edit a site with two pages
 
@@ -99,7 +99,7 @@ def build(wheels, destination):
         folder = root / "wheelhouse"
         folder.mkdir()
         (core,) = wheels.glob("hug-*.whl")
-        (editor,) = wheels.glob("hug_designer-*.whl")
+        (editor,) = wheels.glob("hug_studio-*.whl")
         core, editor = (Path(shutil.copy(p, folder)) for p in (core, editor))
         verify_payload(core)
         verify_editor(editor)
@@ -111,7 +111,7 @@ def build(wheels, destination):
             "--find-links",
             folder,
             "--pre",
-            "hug-designer",
+            "hug-studio",
         )
         pip("check")
         hug = python.with_name("hug" + SUFFIX)

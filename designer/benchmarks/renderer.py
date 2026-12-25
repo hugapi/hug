@@ -202,7 +202,7 @@ def main(args):
                                         ).hexdigest(),
                                         "wheels": {
                                             pkg: wheel_hash(pkg)
-                                            for pkg in ("hug", "hug-designer")
+                                            for pkg in ("hug", "hug-studio")
                                         },
                                     }
                                 ),

@@ -20,7 +20,7 @@ trust. The editor never grants permission to publish or deploy.
 4. Enter `10` and submit the real form. Expect `12.5` for domestic shipping
    and `45.0` with **International** checked. Submitting calls the function.
    A different function can have persistent effects.
-5. Return to hug designer and choose **Stop app**. If you left the dialog,
+5. Return to hug studio and choose **Stop app**. If you left the dialog,
    choose **Running · Stop** first. Stopping cannot undo a completed action.
    Restart the temporary form to pick up source or settings changes.
 
@@ -55,7 +55,7 @@ you add, duplicate or move a page.
 Refresh the application tab after editing source externally. A failed
 reload can leave the worker unavailable until the file is corrected.
 A running process alone does not establish a healthy route. Stop it before
-saving grouped Python changes in hug designer.
+saving grouped Python changes in hug studio.
 
 The process runs in the selected file's directory with a cleared environment,
 the adjacent Python interpreter and, on Windows, the system root. Credentials
@@ -81,7 +81,7 @@ A concurrent file replacement after the check can still change what runs.
 
 Only one process can run per editor session. The first stdout line must
 be a loopback address reported within eight seconds. Import-time prints,
-failed imports and slow startup can prevent this. hug designer discards
+failed imports and slow startup can prevent this. hug studio discards
 application output and never follows the link automatically. The Stop
 request identifies one run, so a stale tab cannot stop its replacement.
 Closing an app tab or the editor tab does not stop the server. Use **Stop

@@ -18,7 +18,7 @@ export GUIBUILDER_HUG_ONLY_PYTHON="$CHECK/only/bin/python"
 ```
 
 The driver checks for an identical Hug executable in both environments
-and for the absence of `hug_designer` in the worker. It starts
+and for the absence of `hug_studio` in the worker. It starts
 `hug design . --no-open` in each scratch project. The [HTTP helper](../../tests/test_runtime.py)
 uses the editor's private session and local origin. Keep the launch URL
 private.
@@ -93,7 +93,7 @@ framework revision was `df46f06c`. The exact local builds were as follows.
 | Wheel | SHA-256 |
 | --- | --- |
 | Hug 3.0.0a2 | `d08ee650bbbdb60876d6cc51164236c070ea7b4b6f593d15e08b70bec73b1a64` |
-| hug-designer 0.1.0a1 | `785d890096de351126e88b021c77c5870c7b112c8afd79a3f47af7db6bd488f6` |
+| hug-studio 0.1.0a1 | `785d890096de351126e88b021c77c5870c7b112c8afd79a3f47af7db6bd488f6` |
 
 This is an HTTP protocol study. It checks the rendered focus and refresh
 attributes and explicitly requests a fresh table fragment. Browser

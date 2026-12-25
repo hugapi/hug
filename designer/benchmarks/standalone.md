@@ -120,7 +120,7 @@ was shared with other development work.
    loading and at each three-second boundary. Verify ownership and process
    identity around each read. Group the `chrome` processes within each
    private namespace by role. Sum their memory and separately measure
-   `hug-designer`. Exclude crash reporting, the CLI, display server and
+   `hug-studio`. Exclude crash reporting, the CLI, display server and
    driver. Keep both sessions running for ten more seconds after the final
    sample so closing one cannot inflate the other's final share of mapped
    files. Check a completion marker for each report.
@@ -150,7 +150,7 @@ screen checks when repeating this test on another system.
 | Artifact | SHA-256 |
 | --- | --- |
 | hug `7fd1c2fa` | `80b1c43ae7d13c1c8c23aa5d74cb34c2a73bbe4796ec34a7201e1d227bcd6fb1` |
-| hug designer `8b944afa` | `e829bddfbd3a43bdbc33eec5215dd92be2571b3ed9d7a99eb592d015bc8d31d1` |
+| hug studio `8b944afa` | `e829bddfbd3a43bdbc33eec5215dd92be2571b3ed9d7a99eb592d015bc8d31d1` |
 | Generated project | `b8cd3e4c3486c1438d091c132ab404386f1dc6d2828e4f697e0aa4b398b11b40` |
 | Private driver | `e05eeba67909c83f1e6d6bf82cba7aa0f82db8e62aba36ca86e91b71ef4321e1` |
 | Interaction report | `aad008ab639171d9037db689f620c05a5cf59d514ab84b14e2a09ab056ce23ad` |

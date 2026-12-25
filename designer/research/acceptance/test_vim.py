@@ -28,7 +28,7 @@ def calculate_shipping(weight: float):
 CHANGED = b"# Edited in the Python editor\n" + SOURCE.replace(b"weight", b"mass")
 
 # These commands come from this test only. The target and line come from
-# hug designer. Never interpolate a source path or project text into commands.
+# hug studio. Never interpolate a source path or project text into commands.
 EDIT = """if &modeline || &exrc || &tabstop != 8
   cquit 11
 endif
@@ -327,7 +327,7 @@ class SourceWorkflow(Project):
         self.assertEqual(list(self.project.iterdir()), [self.source])
 
     def test_missing_launcher_interpreter_keeps_copyable_location(self):
-        self.launcher.write_text("#!/no-such-hug-designer-editor-interpreter\n")
+        self.launcher.write_text("#!/no-such-hug-studio-editor-interpreter\n")
         p = self.start()
         self.jump()
         expect(p.get_by_role("dialog").get_by_role("alert")).to_contain_text(

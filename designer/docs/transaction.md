@@ -48,7 +48,7 @@ new page does not apply to this pair.
 
 ## If a save stops partway through
 
-hug designer checks for interrupted saves before writing or running an
+hug studio checks for interrupted saves before writing or running an
 application. A project launch checks nested project folders too, even
 if an interrupted change left one without Python files. A single-file
 or function launch checks its directory. The check ignores unrelated
@@ -113,7 +113,7 @@ For example, if `shipping.py` was replaced and `home.py` was about to
 be created, the proposed shipping code might already be in the project,
 the prior shipping code in `0.old` and the proposed page in `1.new`.
 Check whether someone has since written a new `home.py` before considering
-any action. hug designer never treats an on-disk recovery record as
+any action. hug studio never treats an on-disk recovery record as
 permission to write or run code.
 
 ### Rehearse an interrupted pair

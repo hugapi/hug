@@ -73,7 +73,7 @@ hug.site(
 )
 ```
 
-The preview shows inactive menu labels. Stop hug designer and read
+The preview shows inactive menu labels. Stop hug studio and read
 the entire saved file. In the same directory use `hug dev app.py`
 with [Hug alone](../../docs/runtime.md). Follow **November**, then
 **About** by keyboard. Look for a single active menu item and a
@@ -154,4 +154,4 @@ tested pages. Human accessibility and usability results remain separate.
 | Wheel | SHA-256 |
 | --- | --- |
 | Hug 3.0.0a2 at `fbf18fb8` | `6fe06a48b042f36b79c3a204a20395ca1359636a08c9ca96a44a38d6b26f692d` |
-| hug-designer 0.1.0a1 | `d095dfb1aa80de3eb532b34f4685d034ee3fd016ec4917620381c71e2b0761c9` |
+| hug-studio 0.1.0a1 | `d095dfb1aa80de3eb532b34f4685d034ee3fd016ec4917620381c71e2b0761c9` |

@@ -46,23 +46,23 @@ class SourcePackage(unittest.TestCase):
         members = source.inspect_archive(first, self.files)
         self.assertIn("designer/Cargo.lock", members)
         self.assertIn(
-            b"<title>hug designer</title>", members["designer/static/index.html"]
+            b"<title>hug studio</title>", members["designer/static/index.html"]
         )
-        self.assertTrue(members["README.md"].startswith(b"# hug designer for hug 3\n"))
+        self.assertTrue(members["README.md"].startswith(b"# hug studio for hug 3\n"))
         self.assertIn("examples/board/board.py", members)
         self.assertEqual(
             {name.split("/")[1] for name in members if name.startswith("crates/")},
             {"hug-source", "hug-core", "hug-author", "hug-render"},
         )
         self.assertEqual(
-            {name for name in members if name.startswith("hug_designer/")},
-            {"hug_designer/__main__.py", "hug_designer/__init__.py"},
+            {name for name in members if name.startswith("hug_studio/")},
+            {"hug_studio/__main__.py", "hug_studio/__init__.py"},
         )
         self.assertFalse(any(name.startswith("python/") for name in members))
 
     def test_distribution_description_matches_project(self):
         mismatched = {
-            name: data.replace(b"Summary: hug designer,", b"Summary: different editor,")
+            name: data.replace(b"Summary: hug studio,", b"Summary: different editor,")
             if name.endswith("PKG-INFO")
             else data
             for name, data in self.members.items()
@@ -80,11 +80,11 @@ class SourcePackage(unittest.TestCase):
             ("extra", self.members | {"designer/local.env": b"test"}),
             (
                 "absolute",
-                self.members | {"hug_designer.egg-info/SOURCES.txt": b"/local/file"},
+                self.members | {"hug_studio.egg-info/SOURCES.txt": b"/local/file"},
             ),
             (
                 "package",
-                self.members | {"hug_designer.egg-info/top_level.txt": b"wrong"},
+                self.members | {"hug_studio.egg-info/top_level.txt": b"wrong"},
             ),
         ):
             with self.subTest(label=label), self.assertRaises(ValueError):

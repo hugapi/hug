@@ -43,7 +43,7 @@ Open **classes** and choose **Insert component**. Set **Component** to
 the class description. **Review insertion** should add a single call to
 `visiting_hours()` in the column. Check the position and who can see
 the content. The app will call the helper when it builds the page.
-hug designer reads its literal layout without running it.
+hug studio reads its literal layout without running it.
 
 Acknowledge the change, then choose **Save page change**. Select
 **Visit the studio** on the canvas. The heading and hours share one

@@ -1,4 +1,4 @@
-"""Stage only the tracked hug designer source and its local Rust dependencies."""
+"""Stage only the tracked hug studio source and its local Rust dependencies."""
 
 import argparse
 import gzip
@@ -25,8 +25,8 @@ FILES = {
     "designer/setup.py",
     "designer/LICENSE",
     "designer/pyproject.toml",
-    "designer/hug_designer/__init__.py",
-    "designer/hug_designer/__main__.py",
+    "designer/hug_studio/__init__.py",
+    "designer/hug_studio/__main__.py",
     *(f"crates/{crate}/Cargo.toml" for crate in CRATES),
 }
 TREES = {
@@ -87,8 +87,8 @@ def inputs(commit):
     for name in (
         "LICENSE",
         "pyproject.toml",
-        "hug_designer/__init__.py",
-        "hug_designer/__main__.py",
+        "hug_studio/__init__.py",
+        "hug_studio/__main__.py",
     ):
         paths[name] = paths.pop("designer/" + name)
     config = paths["pyproject.toml"]
@@ -102,7 +102,7 @@ from runpy import run_path
 
 run_path(str(Path(__file__).parent / "designer/setup.py"), run_name="__main__")
 """
-    paths["README.md"] = f"""# hug designer for hug 3
+    paths["README.md"] = f"""# hug studio for hug 3
 
 This source package contains the editor and its local Rust dependencies.
 Build from this folder using Python 3.11 or later and a stable Rust toolchain.
@@ -128,8 +128,8 @@ def stage(files, folder):
 def inspect_archive(archive, files, *, raw=False):
     """Compare tracked bytes and generated metadata without extraction."""
     project = tomllib.loads(files["pyproject.toml"].decode())["project"]
-    base = "hug_designer-" + project["version"]
-    egg = "hug_designer.egg-info/"
+    base = "hug_studio-" + project["version"]
+    egg = "hug_studio.egg-info/"
     extras = {
         "PKG-INFO",
         "setup.cfg",
@@ -197,7 +197,7 @@ def inspect_archive(archive, files, *, raw=False):
         or info["License-Expression"] != project["license"]
         or info.get_all("License-File") != ["LICENSE"]
         or members[egg + "PKG-INFO"] != members["PKG-INFO"]
-        or members[egg + "top_level.txt"].strip() != b"hug_designer"
+        or members[egg + "top_level.txt"].strip() != b"hug_studio"
         or members[egg + "requires.txt"].decode().splitlines()
         != project["dependencies"]
         or members[egg + "dependency_links.txt"].strip()

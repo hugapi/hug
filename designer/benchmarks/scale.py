@@ -70,7 +70,7 @@ def analyze(directory, sizes, batches):
                 identity = {
                     "wheels": env["wheel_sha256"],
                     "hug": env["sha256"]["hug"],
-                    "editor": env["sha256"]["hug-designer"],
+                    "editor": env["sha256"]["hug-studio"],
                 }
                 if identity != identities.setdefault(variant, identity):
                     raise ValueError(f"Changed installed artifacts in {path.name}")

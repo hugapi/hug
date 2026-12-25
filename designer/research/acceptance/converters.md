@@ -12,7 +12,7 @@ change what a Python function accepts.
 ## Prepare two trusted copies
 
 Use [matching installations](../../docs/runtime.md). Install Pillow
-and packaging in the Hug-only environment. hug designer can draw the
+and packaging in the Hug-only environment. hug studio can draw the
 image form without either package. From the checkout root, use a
 POSIX shell.
 
@@ -51,7 +51,7 @@ how to set the height of a plain text field in the inspector.
    Neither sample belongs in the settings. Reopen the editor to check
    that the saved captions return and your samples are gone.
 
-Close hug designer, review the trusted sources and run the form.
+Close hug studio, review the trusted sources and run the form.
 
 ```sh
 (cd "$DEMO/csv_tool" && "$CHECK/only/bin/hug" ui spreadsheet_to_csv)
@@ -190,4 +190,4 @@ pages at 320 pixels. Tokenless submissions returned HTTP 403. The five
 | Wheel | SHA-256 |
 | --- | --- |
 | Hug 3.0.0a2 at `b069a986` | `4ec6ed7ea6085e46ec0b6ac9e0caec8e239aad673143ffc5922feb8ff63890b0` |
-| hug-designer 0.1.0a1 | `11486e93c18f1ab5e40a63188857b5fdf7ebe32996e538a06be55fe0e0be796b` |
+| hug-studio 0.1.0a1 | `11486e93c18f1ab5e40a63188857b5fdf7ebe32996e538a06be55fe0e0be796b` |

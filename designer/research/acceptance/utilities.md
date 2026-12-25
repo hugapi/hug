@@ -152,7 +152,7 @@ All five [automated tests](test_utilities.py) passed on 25 December 2026
 on Linux x86-64 with CPython 3.12.16, Playwright 1.66.1 and Chromium
 161.0.8219.4. The separate worker used packaging 26.4 and Pillow 13.0.0.
 Both environments used the same Hug executable. The worker lacked
-hug designer. Disposable copies of the CSV and PNG modules would have
+hug studio. Disposable copies of the CSV and PNG modules would have
 created a file on import, even before loading Pillow. That file stayed
 absent during visual edits. The tests checked the complete settings,
 unchanged Python and editor requests for synthetic samples before
@@ -165,4 +165,4 @@ scripted results. Unaided user time remains unmeasured.
 | Wheel | SHA-256 |
 | --- | --- |
 | Hug 3.0.0a2 at `b069a986` | `4ec6ed7ea6085e46ec0b6ac9e0caec8e239aad673143ffc5922feb8ff63890b0` |
-| hug-designer 0.1.0a1 | `11486e93c18f1ab5e40a63188857b5fdf7ebe32996e538a06be55fe0e0be796b` |
+| hug-studio 0.1.0a1 | `11486e93c18f1ab5e40a63188857b5fdf7ebe32996e538a06be55fe0e0be796b` |

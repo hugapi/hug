@@ -29,12 +29,12 @@ each wheel. Only extract source archives you have verified and trust.
   python -IB -m build --no-isolation --outdir "$work/dist" "$work/checkout"
   python -IB "$work/checkout/tools/check_wheel.py" "$work/dist"
   python -IB designer/tools/source.py "$commit" --outdir "$work/dist"
-  python -IB designer/tools/source.py "$commit" --check "$work"/dist/hug_designer-*.tar.gz
+  python -IB designer/tools/source.py "$commit" --check "$work"/dist/hug_studio-*.tar.gz
   export CARGO_TARGET_DIR="$work/editor-target"
-  tar -xzf "$work"/dist/hug_designer-*.tar.gz --strip-components=1 -C "$work/unpacked"
+  tar -xzf "$work"/dist/hug_studio-*.tar.gz --strip-components=1 -C "$work/unpacked"
   cargo test --locked --manifest-path "$work/unpacked/designer/Cargo.toml"
   python -IB -m pip wheel --no-deps --no-build-isolation --no-cache-dir \
-    --wheel-dir "$work/dist" "$work"/dist/hug_designer-*.tar.gz
+    --wheel-dir "$work/dist" "$work"/dist/hug_studio-*.tar.gz
   python -IB "$work/checkout/designer/tools/check_install.py" "$work/dist"
   sha256sum "$work"/dist/*
 )
@@ -92,11 +92,11 @@ in the harness. This was a development pair and a same-version reinstall.
 | Private artifact | SHA-256 |
 | --- | --- |
 | hug source | `27bca1f7885a64043f5802fdadbd846eb8ca5bf76ed731c624691c8ec0a505e6` |
-| hug designer source | `e8f939fb0e7b11ae2d6529ded41ee7a890bb941991806b05db5665620dc0bcde` |
+| hug studio source | `e8f939fb0e7b11ae2d6529ded41ee7a890bb941991806b05db5665620dc0bcde` |
 | hug host wheel | `c5db28c3d007addc2d459b5b964fe14e298ee38b015527cb0f58fb09455ae446` |
-| hug designer host wheel | `7897ba90b3967d8b35c1d6aee99c0b0098d77c5b70fe5ee1acd0cdc3691e2e02` |
+| hug studio host wheel | `7897ba90b3967d8b35c1d6aee99c0b0098d77c5b70fe5ee1acd0cdc3691e2e02` |
 | hug manylinux wheel | `f560f96d7cd78f34e7c512991eb40820424058a6c5b83850d318fbc1fd35c2d8` |
-| hug designer manylinux wheel | `6a4248ab07527d77b6d01f5cc39710415d11b60fd360dd15a5f5bf4e74e7a85d` |
+| hug studio manylinux wheel | `6a4248ab07527d77b6d01f5cc39710415d11b60fd360dd15a5f5bf4e74e7a85d` |
 
 From the unpacked editor, `cargo metadata --frozen --format-version 1
 --filter-platform x86_64-unknown-linux-gnu --manifest-path designer/Cargo.toml`

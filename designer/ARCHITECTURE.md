@@ -4,7 +4,7 @@ Read the [decision record](docs/decisions/001-local-editor.md) and
 [framework boundary](INTEGRATION.md) alongside this overview.
 
 1. **Select.** hug resolves the requested project, file or symbol and
-   launches the optional isolated [Python module](hug_designer/__main__.py).
+   launches the optional isolated [Python module](hug_studio/__main__.py).
    It starts the native editor installed beside the CLI. Installation of
    the framework alone excludes the editor.
 2. **Inspect.** The [service](src/main.rs) binds an ephemeral loopback

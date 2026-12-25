@@ -9,7 +9,7 @@ and [scripted maintenance rehearsal](../layout-edits.md). The scorer
 uses Python 3.11+ and the standard library. It never launches an app.
 
 See the separate [three-path reference rehearsal](equivalent.md) for
-installed Hug, hug designer and Django parity checks. Record any prior exposure to the
+installed Hug, hug studio and Django parity checks. Record any prior exposure to the
 solutions when interpreting a trial.
 
 ## Prepare equivalent tasks

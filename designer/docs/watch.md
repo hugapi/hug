@@ -1,6 +1,6 @@
 # Following changes on disk
 
-hug designer watches the selected file and its presentation companion while
+hug studio watches the selected file and its presentation companion while
 the tab is visible. For a composed page it also checks the direct sibling
 modules used for projection. It never imports an application to check
 whether it changed. To find new, renamed or removed functions, use

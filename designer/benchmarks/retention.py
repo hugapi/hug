@@ -147,7 +147,7 @@ if __name__ == "__main__":
                 system=platform.platform(),
                 chromium=browser.version,
                 playwright=version("playwright"),
-                wheels={pkg: wheel_hash(pkg) for pkg in ("hug", "hug-designer")},
+                wheels={pkg: wheel_hash(pkg) for pkg in ("hug", "hug-studio")},
                 sha256={
                     x.name: hashlib.sha256(x.read_bytes()).hexdigest()
                     for x in (

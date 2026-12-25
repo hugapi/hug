@@ -206,7 +206,7 @@ private JSON Lines streams separate.
 | Artifact | SHA-256 |
 | --- | --- |
 | hug `8fea26e4` | `521f23fea8e80aaaf664294feeaf2ba6581c635157328d044bc9e5e36ab65833` |
-| hug designer `f5d80027` | `7268e7ca6d228c49b7c1dc43fdc516dc6ddcbab1338a05b0c4bcb4c9546ec22b` |
+| hug studio `f5d80027` | `7268e7ca6d228c49b7c1dc43fdc516dc6ddcbab1338a05b0c4bcb4c9546ec22b` |
 | Driver | `c192695bf03d82bf23fd8366edd1d36926ffa785737faf0ffe52ee6e3bfaabbe` |
 | Main report | `c726016f5d4518e9732ac2e1ec6eefbc7b640c54d69d23dd6a7d1ac686cc4555` |
 | Aggregate observer | `0d82312cba116755f6f9f2c8731619227cf832bf05b8834e7528f783b79b5c46` |

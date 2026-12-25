@@ -1,7 +1,7 @@
 # Ten changes to the same saved board
 
 Can you keep working on an ordinary Python application after using
-hug designer? The [installed study](test_board_maintenance.py) started both
+hug studio? The [installed study](test_board_maintenance.py) started both
 paths from the same [two-module tutorial](../../docs/creation.md) and
 followed the [maintenance cards](../trials/cards.md#later-edits).
 It checked **byte-for-byte equality after every edit**. The final
@@ -12,8 +12,8 @@ presentation companion.
 
 The code-only path applied each change with a known, unique source
 replacement. On the other path Chromium kept the saved page open in
-hug designer. **Seven edits used the visual inspector.** Three edited
-`posts.py` and waited for hug designer to reload the changed source.
+hug studio. **Seven edits used the visual inspector.** Three edited
+`posts.py` and waited for hug studio to reload the changed source.
 The editor path reviewed each proposed diff before saving.
 
 | Step | Change | Where the editor path changed it |
@@ -173,6 +173,6 @@ The first study used 4, 5, 20 and 21. The second used 6, 7, 22 and 23.
 | Wheel | SHA-256 |
 | --- | --- |
 | Saved table controls, Hug 3.0.0a2 at `fbf18fb8` | `6fe06a48b042f36b79c3a204a20395ca1359636a08c9ca96a44a38d6b26f692d` |
-| Saved table controls, hug-designer 0.1.0a1 | `d095dfb1aa80de3eb532b34f4685d034ee3fd016ec4917620381c71e2b0761c9` |
+| Saved table controls, hug-studio 0.1.0a1 | `d095dfb1aa80de3eb532b34f4685d034ee3fd016ec4917620381c71e2b0761c9` |
 | Original, Hug 3.0.0a2 at `7e9ca7d8` | `bfc8e90cfcabdaedfade5b50f4103127acfb9288e2a2ec190633c2d6da900462` |
-| Original, hug-designer 0.1.0a1 | `ae7d127eba97ae5cabdb1d9ee05952dc5a483d7770c2608c23fef78a6e9bd8da` |
+| Original, hug-studio 0.1.0a1 | `ae7d127eba97ae5cabdb1d9ee05952dc5a483d7770c2608c23fef78a6e9bd8da` |

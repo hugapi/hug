@@ -42,13 +42,13 @@ checker picks it up automatically. The browser-only
 The suggestions suite reads the [tool library fixture](../research/acceptance/library.py).
 The clean test environments contain neither test code nor Playwright.
 
-After removing hug designer, the checker confirms that the launcher module
+After removing hug studio, the checker confirms that the launcher module
 and executable are gone, the project bytes are unchanged and hug still
 reads the button.
 
 ## Test one pair on several interpreters
 
-hug designer runs Rust as a separate process. Its standard-library launcher
+hug studio runs Rust as a separate process. Its standard-library launcher
 loads no Python extension, so the editor wheel uses `py3-none` and keeps
 its native platform tag. `Requires-Python` sets a 3.11 floor. hug supplies
 the CPython extension in its own `cp311-abi3` wheel. Both packages must
@@ -193,7 +193,7 @@ PY
   python -Im pip wheel --no-index --no-build-isolation --no-deps --no-cache-dir \
     --wheel-dir "$work/after" "$work/new" "$work/new/designer"
   python -IB "$work/new/designer/tools/check_install.py" "$work/after" \
-    --previous "$work"/before/hug_designer-*.whl
+    --previous "$work"/before/hug_studio-*.whl
 )
 ```
 
@@ -204,8 +204,8 @@ editor. These SHA-256 values identify this run. A rebuild can differ.
 | Private wheel | SHA-256 |
 | --- | --- |
 | hug `3.0.0a2` | `0c32d7d4982c48dc5191ff81763791e644a53921659c2183a4f7c8a428f00d7c` |
-| hug designer `0.1.0a1` at `55f3a383` | `f60fe4b2f2d6b1556cf4edf49a0c7b607d51ca07d82b031ac4304df308557f69` |
-| hug designer `0.1.0a1+trial.ga002676d` | `ff39be14214476467ade79717720552a139f553f25463a65610f80e3d303f419` |
+| hug studio `0.1.0a1` at `55f3a383` | `f60fe4b2f2d6b1556cf4edf49a0c7b607d51ca07d82b031ac4304df308557f69` |
+| hug studio `0.1.0a1+trial.ga002676d` | `ff39be14214476467ade79717720552a139f553f25463a65610f80e3d303f419` |
 
 A separate [restart history](../docs/history.md) exercise used the same
 three wheels and the [shipping fixture](../tests/test_history_runtime.py).
@@ -221,14 +221,14 @@ and explicit wheel paths. Keep hug unchanged throughout.
    review digest. Review again and undo the page creation.
 3. Install the earlier editor with `--no-deps`, review redo and restore
    the page. Compare it byte for byte with the original.
-4. Upgrade again, forget the receipt and remove only `hug-designer`.
+4. Upgrade again, forget the receipt and remove only `hug-studio`.
    Verify that hug can still inspect the saved button. This exercise
    preserved the Python and TOML bytes and removed only the receipt
    when asked to forget history.
 
 ## Continuous integration
 
-The [workflow](../../.github/workflows/hug-designer.yml) has read-only
+The [workflow](../../.github/workflows/hug-studio.yml) has read-only
 repository permissions and no publication step. It tests CPython 3.12 on
 Linux, Windows, Intel macOS and arm64 macOS using
 [standard hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
@@ -264,7 +264,7 @@ that uses a POSIX executable script. The wheel tags below identify the
 build targets. This rehearsal does not test the minimum macOS versions
 in those tags or establish Linux portability.
 
-| Wheel platform tag | hug SHA-256 | hug designer SHA-256 |
+| Wheel platform tag | hug SHA-256 | hug studio SHA-256 |
 | --- | --- | --- |
 | `linux_x86_64` | `5bda585809acd06d41a23677a1ac1e470c851fdb70d1e3c3e5294a7b972ff4fb` | `70aafa1a392453dc55e680b2e436899bbbdb50a84c68c29b87d1d0cf4a74afdd` |
 | `win_amd64` | `54bde705c7af6decc6f322ae9138092f870d75db9e20fc94707a456f25df6073` | `ac4652a565a97f975428f4525128989c2edb3446911a521faba5d59df7e05cd8` |
@@ -275,6 +275,26 @@ This revision precedes the [paired launch check](paired-upgrade.md)
 and [Windows rejection fix](../docs/runtime.md). A [later Windows run](https://github.com/hugapi/hug/actions/runs/51828587131/job/160231881845)
 at `5e3f4d62` lost the connection while expecting a 403. Check the
 specific candidate's own run before relying on this coverage.
+
+## Moving from the earlier editor name
+
+Use a fresh environment for hug studio. The earlier development wheel
+installed `hug-designer` and the Python module `hug_designer`. Package
+installers treat these as separate distributions. Stop old processes,
+keep your project files and install the matching hug and hug-studio
+wheels together. For an in-place replacement on the same development
+version, remove the old editor first, then explicitly replace hug too.
+
+```sh
+python -m pip uninstall hug-designer
+python -m pip install --no-index --find-links wheelhouse --pre --force-reinstall "hug[studio]"
+python -m pip check
+hug design --no-open
+```
+
+Existing Python and presentation files keep their names. Recovery
+markers and `Designer:` docstring keys are unchanged. Historical
+benchmarks and hashes refer to the wheels built at their named revisions.
 
 ## Pack a local walkthrough
 

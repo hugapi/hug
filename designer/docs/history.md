@@ -1,4 +1,4 @@
-# Remember a page creation after closing hug designer
+# Remember a page creation after closing hug studio
 
 [Grouped saves](transaction.md) provide an in-memory undo proposal. The
 [optional history module](../src/history.rs) can also remember one page
@@ -36,8 +36,8 @@ On Unix, create a dedicated private directory outside your project once.
 For example, from the project directory run the following in a POSIX shell.
 
 ```sh
-mkdir -m 700 "$HOME/.hug-designer-history"
-HUG_DESIGNER_HISTORY_DIR="$HOME/.hug-designer-history" hug design .
+mkdir -m 700 "$HOME/.hug-studio-history"
+HUG_DESIGNER_HISTORY_DIR="$HOME/.hug-studio-history" hug design .
 ```
 
 Use the same launch command when returning to the project. Choose an
@@ -64,7 +64,7 @@ then created a different `home.py`, redo must stop. Replacing a dependency,
 changing a companion or upgrading the planner can also prevent a match.
 Keep your newer work and review the current source directly.
 
-Before a page creation, removal or restore, hug designer checks direct
+Before a page creation, removal or restore, hug studio checks direct
 module-level Python imports beside the new module. For example, adding
 `from home import home as link` in `links.py` blocks removal of `home.py`,
 even when you added that import after opening the review dialog. Resolve
@@ -121,7 +121,7 @@ private stage is synced, renamed under a directory lock and followed
 by a directory sync. The current code refuses to enable this feature
 on platforms where it cannot verify private storage.
 
-For a creation, undo or redo that records history, hug designer acquires
+For a creation, undo or redo that records history, hug studio acquires
 the session's history mutex, then the private directory lock, then the
 project writer lock. Each directory lock fails fast on contention.
 Other projects sharing the same private directory may also need to
@@ -131,7 +131,7 @@ operation is in progress, wait for it to finish and retry.
 
 The project and private directory can be on different filesystems. A
 project write can succeed even if recording history fails. In that case
-hug designer reports the saved change and a separate warning. Check the
+hug studio reports the saved change and a separate warning. Check the
 current source before doing anything else. The session can still have
 its own in-memory undo, but you should treat restart history as stale.
 

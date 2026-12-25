@@ -1,6 +1,6 @@
 # Move a Python definition and resolve a competing page edit
 
-Can someone follow a page from hug designer into a text editor, save a
+Can someone follow a page from hug studio into a text editor, save a
 change there and keep working visually? The [installed browser check](test_vim.py)
 uses the [source button](../../docs/jump.md) to start a local Vim process.
 Vim records its own buffer path, cursor line and text before writing.
@@ -83,7 +83,7 @@ The six editor argument formats in those checks use a recorder.
 | Installed wheel | SHA-256 |
 | --- | --- |
 | Hug 3.0.0a2 at `bbd1b247` | `210e8bd2a7ec18361684355107b94c2bfce95861486b9bfbae65021191bfc359` |
-| hug-designer 0.1.0a1 at `5e3f4d62` | `56a9abe17895bea1d9dcc323d6a68eed1bbfc601f79cf2cb7ca48c5488c5c4d2` |
+| hug-studio 0.1.0a1 at `5e3f4d62` | `56a9abe17895bea1d9dcc323d6a68eed1bbfc601f79cf2cb7ca48c5488c5c4d2` |
 
 This run checks saved local Python changes and the selected page or
 function definition. It leaves unsaved text editor buffers, remote

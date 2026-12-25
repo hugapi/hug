@@ -11,7 +11,7 @@ use std::{
 };
 
 const STALE: &str = "Reopen the saved source to get its current location.";
-const CONFIG: &str = "Set HUG_DESIGNER_EDITOR to a trusted absolute executable outside the project and HUG_DESIGNER_EDITOR_KIND to vscode, sublime, jetbrains, emacs, vim or nvim. Restart hug designer or copy the location.";
+const CONFIG: &str = "Set HUG_DESIGNER_EDITOR to a trusted absolute executable outside the project and HUG_DESIGNER_EDITOR_KIND to vscode, sublime, jetbrains, emacs, vim or nvim. Restart hug studio or copy the location.";
 const LAUNCH: &str =
     "Could not start the configured editor. Check its permissions or copy the location.";
 const EXIT: &str =
@@ -139,7 +139,7 @@ impl Editor {
         }
         let mut editor = cmd.spawn().map_err(|_| LAUNCH)?;
         // Catch immediate errors from launchers as well as spawn failures.
-        // A working editor can outlive hug designer. Never wait for the user
+        // A working editor can outlive hug studio. Never wait for the user
         // to close a window or relay the launcher's private output.
         let (sender, receiver) = mpsc::sync_channel(1);
         std::thread::Builder::new()

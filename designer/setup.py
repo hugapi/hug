@@ -44,7 +44,7 @@ class NativeWheel(bdist_wheel):
     def macos_tag(self, platform):
         from wheel.macosx_libfile import extract_macosx_min_system_version
 
-        binary = Path(self.bdist_dir) / self.data_dir / "scripts" / "hug-designer"
+        binary = Path(self.bdist_dir) / self.data_dir / "scripts" / "hug-studio"
         # The optional package ships only one native artifact.
         native_tag = checker["macos_platform"]
         platform = native_tag(platform, binary, binary)

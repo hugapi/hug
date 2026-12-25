@@ -92,7 +92,7 @@ class IssueDesk(unittest.TestCase):
             [
                 self.worker,
                 "-IBc",
-                "from importlib.util import find_spec; assert find_spec('hug_designer') is None",
+                "from importlib.util import find_spec; assert find_spec('hug_studio') is None",
             ],
             check=True,
         )

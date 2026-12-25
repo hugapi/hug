@@ -119,7 +119,7 @@ fix in `0823798a` resolved the mixed case on the following protocol 23 pair.
 | Linux x86-64 wheel | SHA-256 |
 | --- | --- |
 | hug 3.0.0a2 | `7d4c588718022bc100152fbc260e23b1d0d551ace907e82c02f74198ddb78a49` |
-| hug-designer 0.1.0a1 | `2fcc2978f4849b773b2fc26133496a889eaec33a958b68a4254058d9b2c36bfb` |
+| hug-studio 0.1.0a1 | `2fcc2978f4849b773b2fc26133496a889eaec33a958b68a4254058d9b2c36bfb` |
 
 ## Run the test
 

@@ -32,11 +32,11 @@ def calculate_shipping(
     return weight * (4.50 if international else 1.25)
 ```
 
-5. Save in your editor. Return to hug designer to see the active function
+5. Save in your editor. Return to hug studio to see the active function
    reload. The preview still uses synthetic values. Review the trusted
    [run workflow](run.md) and try 10 with International unchecked.
    Expect 12.5. Stop the local process.
-6. Close hug designer. In the same folder run
+6. Close hug studio. In the same folder run
    `hug ui actions.py:calculate_shipping` with hug alone. Check the box
    this time. A weight of 10 should return 45.0.
 

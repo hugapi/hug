@@ -1,13 +1,13 @@
 # Build a message board from two Python functions
 
-Start with a writer and a reader. Use hug designer to put them on the
+Start with a writer and a reader. Use hug studio to put them on the
 same page, refresh the table after a successful post and keep the
 sender's email out of the public list. The result is an ordinary hug
 app with a SQLite database. Use fictional messages in this local demo.
 
 ## Start without a page
 
-Activate an environment with the [paired hug and hug designer
+Activate an environment with the [paired hug and hug studio
 wheels](../tools/README.md). Create an empty folder and work there.
 For example, in a POSIX shell run the following.
 
@@ -111,7 +111,7 @@ continuing.
 ## Review the Python
 
 Press Ctrl+S or choose **Review changes**. Compare the proposed
-`app.py` with the following code. hug designer writes this file for you.
+`app.py` with the following code. hug studio writes this file for you.
 
 ```python
 import hug
@@ -168,7 +168,7 @@ See [how the local process works](run.md).
    Choose **Share a post** once. Look for the timestamp and message
    without the address in the table. The form should keep the address,
    clear the message and return focus to the message field.
-3. Return to hug designer and choose **Stop app**. Closing the application
+3. Return to hug studio and choose **Stop app**. Closing the application
    tab alone leaves the worker running.
 
 ## Undo the file creation
@@ -231,7 +231,7 @@ exercise.
 | Wheel | SHA-256 |
 | --- | --- |
 | hug 3.0.0a2 | `bf97b26ed3b7075e9118d12db96b9022455026ac6e2154fc41820f38401b2fe5` |
-| hug-designer 0.1.0a1 | `30c3e01b61a92e6357cb641234aaad9e761ad75851a7e99470ea17669f29661e` |
+| hug-studio 0.1.0a1 | `30c3e01b61a92e6357cb641234aaad9e761ad75851a7e99470ea17669f29661e` |
 
 ## Verification
 

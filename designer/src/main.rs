@@ -81,7 +81,7 @@ async fn api(State(session): State<Arc<Session>>, body: axum::body::Bytes) -> Re
     let Ok(action) = serde_json::from_slice::<Action>(&body) else {
         return (
             StatusCode::BAD_REQUEST,
-            Json(json!({"error":"Use a valid hug designer request."})),
+            Json(json!({"error":"Use a valid hug studio request."})),
         )
             .into_response();
     };
@@ -192,7 +192,7 @@ async fn run() -> Result<(), String> {
         return Err("Use hug design [FUNCTION | .] [--no-open].".into());
     };
     if flag != "--hug-protocol" || tag != hug_core::PROTOCOL_TAG {
-        return Err("Incompatible or missing hug protocol. Reinstall hug and hug-designer together from matching builds, then use hug design.".into());
+        return Err("Incompatible or missing hug protocol. Reinstall hug and hug-studio together from matching builds, then use hug design.".into());
     }
     // Only a separate reviewed Run action can start the installed sibling CLI.
     let project = match args {
@@ -262,7 +262,7 @@ async fn main() -> ExitCode {
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            eprintln!("hug designer: {message}");
+            eprintln!("hug studio: {message}");
             ExitCode::FAILURE
         }
     }

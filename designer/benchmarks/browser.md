@@ -92,7 +92,7 @@ neither a latency budget nor a relative performance claim.
 
 One run on shared Fedora x86-64 with Python 3.12.16, Playwright 1.66.1
 and Chromium 161.0.8219.4 passed all three sizes and all twelve intervals.
-hug 3.0.0a2 and hug-designer 0.1.0a1 were installed. Their executable
+hug 3.0.0a2 and hug-studio 0.1.0a1 were installed. Their executable
 SHA-256 digests were `09d7557870e39649d40104c604fb39b36d712d0a909a2f4715669c4997091dcf`
 and `9aaa5ce092df42669ab183434752ea165f84f6f37d4005a6972db5a8cb07b1ab`.
 
@@ -179,4 +179,4 @@ builds and measurements continued on separate CPUs. Driver revision
 executable digests were identical across all ten reports.
 
 - hug `e588ce5b515947a149b6a7c0a52b8a156ed81b57a39fb84b637da22e20725dcb`
-- hug designer `586c2e54e3db6b0718851b1fa62a9b212cac07938195c1d4857d546f6236d836`
+- hug studio `586c2e54e3db6b0718851b1fa62a9b212cac07938195c1d4857d546f6236d836`

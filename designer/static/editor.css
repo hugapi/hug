@@ -152,35 +152,36 @@ footer span,
 .top {
   padding: 0 20px;
   min-height: 62px;
-  background: linear-gradient(115deg, #275983, #356e9f 64%, #275b8d);
-  color: white;
-  border-bottom: 1px solid #214d75;
+  background: linear-gradient(115deg, #f6faff, #e5f1fc 64%, #deedfb);
+  color: #194f81;
+  border-bottom: 1px solid #bfd5e9;
   gap: 18px;
 }
 .brand {
   white-space: nowrap;
   gap: 10px;
-  font-weight: 710;
+  color: #245c90;
   font:
-    bold 21px/1.2 "Roboto Slab",
-    "Rockwell",
-    "DejaVu Serif",
-    Georgia,
-    serif;
-  letter-spacing: -0.85px;
+    760 23px/1.2 system-ui,
+    sans-serif;
+  letter-spacing: -0.95px;
   padding-right: 20px;
-  border-right: 1px solid #ffffff44;
+  border-right: 1px solid #b9d3eb;
+}
+.brand .studio {
+  font-weight: 400;
+  letter-spacing: -0.65px;
 }
 .path {
   min-width: 0;
   gap: 10px;
-  color: #eff7ff;
+  color: #365d82;
 }
 .sep {
-  color: #b9d2ea;
+  color: #567b9a;
 }
 .path button {
-  color: white;
+  color: #153e64;
   padding-inline: 4px;
   min-width: 0;
   gap: 10px;
@@ -200,42 +201,42 @@ footer span,
 }
 #status {
   margin-right: 13px;
-  color: #f3f8ff;
+  color: #395c7b;
   font-size: 12px;
 }
 #status.dirty {
-  color: white;
+  color: #593411;
 }
 #status.dirty:before {
   content: "";
   display: inline-block;
   width: 7px;
   height: 7px;
-  background: #ffd081;
+  background: #a95a14;
   border-radius: 100%;
   margin-right: 6px;
 }
 .top button:enabled:hover {
-  background: #ffffff20;
+  background: #d0e4f7;
 }
 .top button:disabled {
-  color: #c0d5ea;
+  color: #6584a1;
 }
 .top :focus-visible {
-  outline-color: white;
+  outline-color: #164f83;
 }
 #review:disabled {
-  background: #ffffff12;
-  border-color: #ffffff44;
-  color: #dfedfc;
+  background: #eaf3fc;
+  border-color: #bfd4ea;
+  color: #496a89;
 }
 #review:enabled {
-  background: #fff;
-  color: #184d7e;
+  background: var(--primary);
+  color: white;
   box-shadow: 0 1px 3px #14355533;
 }
 #review:enabled:hover {
-  background: #edf6ff;
+  background: #194c7f;
 }
 #review {
   margin-left: 10px;

@@ -425,27 +425,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hug-designer"
-version = "0.1.0-alpha.1"
-dependencies = [
- "axum",
- "getrandom",
- "hug-author",
- "hug-core",
- "hug-render",
- "hug-source",
- "rustix",
- "serde",
- "serde_json",
- "sha2",
- "similar",
- "tempfile",
- "tokio",
- "toml_edit",
- "toml_parser",
-]
-
-[[package]]
 name = "hug-render"
 version = "3.0.0-alpha.2"
 dependencies = [
@@ -473,6 +452,27 @@ dependencies = [
  "serde",
  "strsim",
  "toml",
+]
+
+[[package]]
+name = "hug-studio"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "axum",
+ "getrandom",
+ "hug-author",
+ "hug-core",
+ "hug-render",
+ "hug-source",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "similar",
+ "tempfile",
+ "tokio",
+ "toml_edit",
+ "toml_parser",
 ]
 
 [[package]]

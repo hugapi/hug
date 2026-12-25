@@ -93,7 +93,7 @@ fn module(path: &str) -> Result<&str, String> {
             .all(|ch| ch.is_ascii_alphanumeric() || ch == b'_')
         || matches!(
             stem.to_ascii_lowercase().as_str(),
-            "hug" | "hug_designer" | "builtins" | "sitecustomize" | "usercustomize"
+            "hug" | "hug_studio" | "hug_designer" | "builtins" | "sitecustomize" | "usercustomize"
         )
     {
         return Err(NAME.into());

@@ -151,7 +151,7 @@ def api(url, op, *, status=200, **payload):
 
 class Project(unittest.TestCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory(prefix="hug designer ")
+        directory = tempfile.TemporaryDirectory(prefix="hug studio ")
         self.addCleanup(directory.cleanup)
         self.project = Path(directory.name)
         self.source = self.project / "file.py"
@@ -233,8 +233,8 @@ class HugOnly(Project):
 
 
 @unittest.skipUnless(
-    DIRECT or (SCRIPTS / f"hug-designer{SUFFIX}").is_file(),
-    "Install hug designer or set GUIBUILDER_BIN to an absolute development binary",
+    DIRECT or (SCRIPTS / f"hug-studio{SUFFIX}").is_file(),
+    "Install hug studio or set GUIBUILDER_BIN to an absolute development binary",
 )
 class Designer(Project):
     def contract(self):
@@ -315,7 +315,7 @@ class Designer(Project):
         return reopened
 
     def test_missing_or_wrong_handoff_refuses_before_project_discovery(self):
-        binary = Path(DIRECT).resolve() if DIRECT else SCRIPTS / f"hug-designer{SUFFIX}"
+        binary = Path(DIRECT).resolve() if DIRECT else SCRIPTS / f"hug-studio{SUFFIX}"
         flag, tag = protocol_args()
         # A non-existent project must never reach discovery or a listener.
         for extra in ([], [flag, tag + "-other"], ["--wrong", tag]):
@@ -338,7 +338,7 @@ class Designer(Project):
                 )
                 self.assertNotEqual(proc.returncode, 0)
                 self.assertEqual(proc.stdout, "")
-                self.assertIn("Reinstall hug and hug-designer together", proc.stderr)
+                self.assertIn("Reinstall hug and hug-studio together", proc.stderr)
         self.assertEqual(list(self.project.iterdir()), [self.source])
 
     def test_registered_form_checks_provider_before_projection_or_toml(self):
@@ -384,7 +384,7 @@ class Designer(Project):
         copy.write_bytes(
             TRIPWIRE.replace(b"weight", b"volume") + b"\ndef _private(): pass\n"
         )
-        shadow = self.project / "hug_designer.py"
+        shadow = self.project / "hug_studio.py"
         shadow.write_bytes(b"__all__ = []\n" + TRIPWIRE)
         if DIRECT:
             command = [
@@ -518,10 +518,8 @@ class Designer(Project):
         self.save()
         if RUNTIME != sys.executable:
             missing = self.hug("design", NAME, "--no-open", python=RUNTIME, status=2)
-            self.assertIn(
-                "hug designer is optional. Install hug-designer separately", missing
-            )
-            self.assertIn("hug_designer", missing)
+            self.assertIn("hug studio is optional. Install hug[studio]", missing)
+            self.assertIn("hug_studio", missing)
         self.assertEqual(
             self.inspect()["presentation"]["button"],
             {"source": self.settings.name, "value": "Get quote"},

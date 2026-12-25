@@ -1,6 +1,6 @@
 # Editing a hug presentation file
 
-hug designer changes the same sibling `file.hug.toml` used by
+hug studio changes the same sibling `file.hug.toml` used by
 [hug](../../docs/presentation.md). Your Python stays untouched. Open a
 function from `file.py`, review the proposed changes and save explicitly.
 You can inspect the result without importing the application.
@@ -25,7 +25,7 @@ hug ui --preview calculate_shipping
   one both render with hug defaults.
 - Use a regular, writable UTF-8 file no larger than 64 KiB. Mixed line
   endings and interleaved dotted keys can prevent a faithful round trip.
-  If hug designer refuses a layout, edit it by hand and reopen the form.
+  If hug studio refuses a layout, edit it by hand and reopen the form.
 
 ## Resolving conflicts
 
@@ -38,11 +38,11 @@ A busy directory can be retried once the other save finishes.
 
 ## If one save stops partway through
 
-On start and [Refresh list](rescan.md), hug designer reports regular files
+On start and [Refresh list](rescan.md), hug studio reports regular files
 named `.guibuilder-<id>.tmp` in the selected project. The identifier has
 32 hexadecimal digits. A file with this name may contain an incomplete
 proposal, a complete draft or a displaced original. It could also have
-been placed there by another program. hug designer lists relative paths
+been placed there by another program. hug studio lists relative paths
 and leaves these files untouched.
 
 An active save can briefly create the same kind of file. Let the save

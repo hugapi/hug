@@ -98,7 +98,7 @@ def sample(root, token, *, roles=False):
                 continue
             name = (proc / "exe").resolve(strict=True).name
             target = None
-            if name == "hug-designer":
+            if name == "hug-studio":
                 target = editor
             elif name in {"chrome-headless-shell", "headless_shell", "chrome"}:
                 target = browser

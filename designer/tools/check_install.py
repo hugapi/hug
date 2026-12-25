@@ -1,4 +1,4 @@
-"""Check trusted local hug and hug designer wheels, an offline upgrade and removal."""
+"""Check trusted local hug and hug studio wheels, an offline upgrade and removal."""
 
 import argparse
 import hashlib
@@ -75,15 +75,15 @@ def wheel_files(archive):
 def verify_editor(wheel):
     name, version, _, tags = parse_wheel_filename(wheel.name)
     project = tomllib.loads((DESIGNER / "pyproject.toml").read_text("utf-8"))["project"]
-    if name != "hug-designer" or project["version"] != str(version) or len(tags) != 1:
-        raise ValueError("Expected the current hug designer wheel for one platform.")
+    if name != "hug-studio" or project["version"] != str(version) or len(tags) != 1:
+        raise ValueError("Expected the current hug studio wheel for one platform.")
     (tag,) = tags
-    info = f"hug_designer-{version}.dist-info"
+    info = f"hug_studio-{version}.dist-info"
     record = f"{info}/RECORD"
-    script = f"hug_designer-{version}.data/scripts/hug-designer{SUFFIX}"
+    script = f"hug_studio-{version}.data/scripts/hug-studio{SUFFIX}"
     sources = {
-        "hug_designer/__init__.py": DESIGNER / "hug_designer/__init__.py",
-        "hug_designer/__main__.py": DESIGNER / "hug_designer/__main__.py",
+        "hug_studio/__init__.py": DESIGNER / "hug_studio/__init__.py",
+        "hug_studio/__main__.py": DESIGNER / "hug_studio/__main__.py",
         f"{info}/licenses/LICENSE": DESIGNER / "LICENSE",
     }
     expected = set(sources) | {script, record, f"{info}/METADATA", f"{info}/WHEEL"}
@@ -162,15 +162,15 @@ def runtime_suites(tests):
 
 def check(wheels, previous, interpreters):
     (hug,) = wheels.glob("hug-*.whl")
-    (editor,) = wheels.glob("hug_designer-*.whl")
+    (editor,) = wheels.glob("hug_studio-*.whl")
     verify_payload(hug)
     version = verify_editor(editor)
     if previous:
         name, old, _, _ = parse_wheel_filename(previous.name)
-        if name != "hug-designer" or old >= version:
-            raise ValueError("Expected an older hug designer wheel.")
+        if name != "hug-studio" or old >= version:
+            raise ValueError("Expected an older hug studio wheel.")
         with zipfile.ZipFile(previous) as archive:
-            verify_record(archive, f"hug_designer-{old}.dist-info/RECORD", {})
+            verify_record(archive, f"hug_studio-{old}.dist-info/RECORD", {})
     for file in (hug, editor, previous):
         if file:
             print(
@@ -226,16 +226,16 @@ def install_pair(hug, editor, previous, interpreter):
                 check=True,
                 timeout=180,
             )
-        pip("uninstall", "-y", "hug-designer")
+        pip("uninstall", "-y", "hug-studio")
         pip("check")
-        if (both.parent / f"hug-designer{SUFFIX}").exists():
+        if (both.parent / f"hug-studio{SUFFIX}").exists():
             raise RuntimeError("Uninstall left the native editor installed.")
         subprocess.run(
             [
                 both,
                 "-I",
                 "-c",
-                "import importlib.util; raise SystemExit(importlib.util.find_spec('hug_designer') is not None)",
+                "import importlib.util; raise SystemExit(importlib.util.find_spec('hug_studio') is not None)",
             ],
             env=env,
             cwd=root,

@@ -4,7 +4,7 @@ A developer opening a function should immediately recognize the fields,
 understand where their values came from and know what a save will change.
 A reviewer should be able to follow a submission from the visible control
 to the Python that enforces permissions, validates data and writes it.
-A maintainer should be able to uninstall hug designer and continue working.
+A maintainer should be able to uninstall hug studio and continue working.
 
 ## Decisions the product must make visible
 

@@ -1,4 +1,4 @@
-# Try hug designer on your own
+# Try hug studio on your own
 
 Start with the [paired installation](../../tools/README.md), an empty
 directory and fictional data. Keep the app on loopback. Use your usual

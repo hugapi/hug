@@ -62,7 +62,7 @@ and Chromium 161.0.8219.4 on Linux x86-64.
 | Installed wheel | SHA-256 |
 | --- | --- |
 | Hug 3.0.0a2 at `3b955b80` | `e313f69149aa1deb374da156e6d6feabb25769f9310566b628493802285b7953` |
-| hug-designer 0.1.0a1 | `af842f749b52585c94d9c6be53e2699ced7ebca0164df4ac89783675d519a123` |
+| hug-studio 0.1.0a1 | `af842f749b52585c94d9c6be53e2699ced7ebca0164df4ac89783675d519a123` |
 
 Six existing [editor checks](../../tests/test_editor.py) also passed
 in Chromium, Firefox 162.0.1 and WebKit 27.2. They cover filtered

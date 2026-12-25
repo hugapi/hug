@@ -115,4 +115,4 @@ and restored it. No import, read or write markers appeared during editing.
 | Wheel | SHA-256 |
 | --- | --- |
 | hug 3.0.0a2 at `957a232e` | `7a4e32822d20081fec2ecdd7645c5cab2ad9f7bfc5a3104d1f06b94cc6d5ec02` |
-| hug-designer 0.1.0a1 | `da189d615682353fb0c5d9e1338b7d189485a8e66991b57355278ce6c68546b6` |
+| hug-studio 0.1.0a1 | `da189d615682353fb0c5d9e1338b7d189485a8e66991b57355278ce6c68546b6` |

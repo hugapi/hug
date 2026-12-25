@@ -1,13 +1,13 @@
-# hug designer and hug
+# hug studio and hug
 
-[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/4ad5d040b866c6be3c486ad10b88fdcb096eb5a2/all) · [Evidence](IMPLEMENTATION_STATUS.md)
+[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/74fd4541ac1914c38a2d1edd415e8ce2ed7aad39/all) · [Evidence](IMPLEMENTATION_STATUS.md)
 
 ## Agreed on 25 December 2026
 
-Timothy commissioned hug designer as an optional first-class product. hug owns
+Timothy commissioned hug studio as an optional first-class product. hug owns
 HOPE 300 and 313 revisions, discovery, signatures, application descriptions,
 components, rendering, validation, runtime policy, diagnostics and the public
-CLI. hug designer owns this directory, the separate distribution, editor,
+CLI. hug studio owns this directory, the separate distribution, editor,
 review, undo and conflict-checked presentation writes. Coordinate changes in
 the two development threads and update this log at each integration.
 Development branches are `codex/hug-3` and `codex/hug-3-designer`. Compare
@@ -33,7 +33,7 @@ committed revisions. Do not copy changes out of another checkout.
   The [HOPE 313 scope](https://github.com/hugapi/HOPE/blob/087fbe4c9665e737840cbda24aefd98b1ce7b3f0/all/HOPE-313--Visual-Interface-Authoring.md)
   covers reviewed display changes within a selected literal page.
 - `1be1b99c` matches the blue application and page previews and read-only
-  success metadata. The brand stays in hug designer. [Packaging evidence](docs/runtime.md)
+  success metadata. The brand stays in hug studio. [Packaging evidence](docs/runtime.md)
   covers the corresponding installer.
 - `a223d906` in `635e67b2` includes local Literal aliases, cross-group
   success edges, stronger opaque handling, denial behavior and an explicit
@@ -63,7 +63,7 @@ committed revisions. Do not copy changes out of another checkout.
 
 [HOPE 325](https://github.com/hugapi/HOPE/blob/087fbe4c9665e737840cbda24aefd98b1ce7b3f0/all/HOPE-325--Application-Authoring.md) and the amendment to HOPE 313 authorize full page creation, registration and reactive authoring.
 hug owns the shared `hug-author` plan, type proposals, Python projection,
-source diagnostics and runtime behavior. hug designer owns the structured
+source diagnostics and runtime behavior. hug studio owns the structured
 intent, canvas, review, guarded writes and undo, explicit run and editor
 workflows. The first creation case is a new module next to user-selected
 functions. Show imports, route, inputs, columns, bindings and relationships.
@@ -136,8 +136,8 @@ candidate bytes and observed dependency set. Check the updated proposal pin with
 
 ## Product name
 
-The editor is **hug designer** in the header, tab, launcher and distribution
-description. Install `hug-designer`, import `hug_designer` and start with
+The editor is **hug studio** in the header, tab, launcher and distribution
+description. Install `hug-studio`, import `hug_studio` and start with
 `hug design`. Existing project files need no migration. The private request
 header, transaction fingerprints, recovery names and locks retain their
 original spelling so existing receipts and unfinished saves remain valid.
@@ -166,7 +166,7 @@ The [tested pair](docs/runtime.md#lowercase-name-and-paired-installation)
 uses hug `2a055d8f`, protocol 16. The composed form preview puts the
 submit caption after the inputs. Browser tests locate it separately
 from the headings. Keep the launcher command `hug design`, distribution
-`hug-designer` and module `hug_designer` unchanged.
+`hug-studio` and module `hug_studio` unchanged.
 
 ## Launcher compatibility
 
@@ -196,7 +196,7 @@ order and requires adjacent descendants of every record.
 
 With hug `bbd1b247`, build the CLI from the full checkout. Its embedded
 [manual](../packaging/manual.md) needs the reviewed docs and examples.
-The optional editor still builds separately. The short **Using hug designer**
+The optional editor still builds separately. The short **Using hug studio**
 guide is part of the editor and works without invoking the CLI.
 
 ## Literal and parameterized addresses

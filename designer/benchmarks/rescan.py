@@ -212,7 +212,7 @@ def main():
         "system": platform.platform(),
         "playwright": version("playwright"),
         "viewport": VIEWPORT,
-        "wheel_sha256": {n: wheel_hash(n) for n in ("hug", "hug-designer")},
+        "wheel_sha256": {n: wheel_hash(n) for n in ("hug", "hug-studio")},
         "sha256": {
             p.name: hashlib.sha256(p.read_bytes()).hexdigest()
             for p in (

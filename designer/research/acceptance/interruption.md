@@ -28,7 +28,7 @@ actions. A pending file or folder does not take an application offline.
    `actions.py` appears. It requires the first module to match exactly,
    `app.py` to be absent, and the staged page and both recorded hashes
    to match independently known bytes.
-3. Reopen hug designer. Confirm that the recovery name appears and
+3. Reopen hug studio. Confirm that the recovery name appears and
    both an approved save and an approved launch fail with 409.
    The unchanged board still serves its initial generation. Make a private
    copy of the whole disposable folder. Change its watched board heading
@@ -83,7 +83,7 @@ Chromium 161.0.8219.4. Both environments used hug protocol 16.
 | Wheel | Source revision | SHA-256 |
 | --- | --- | --- |
 | hug 3.0.0a2 | `f5100fe6` | `d828daefcdd76eeecc449010d6df757f40aed70bb32a2ac319c9e0bfd5fddd24` |
-| hug-designer 0.1.0a1 | `6121c27b` | `b668976b35246103a7b51dafd174bc7ef392d099d02f407690425ba3f7397f0e` |
+| hug-studio 0.1.0a1 | `6121c27b` | `b668976b35246103a7b51dafd174bc7ef392d099d02f407690425ba3f7397f0e` |
 
 Each row counts fresh GETs in order. The observer waits 20 ms after
 each response and stops after confirming the new generation.
@@ -127,4 +127,4 @@ and retry, keyboard navigation and narrow layouts. Manual recovery still
 requires a trusted comparison.
 
 - hug wheel SHA-256 `ef14ea6f1b58ffbf4db4944a9ac1740be115bc41fa503e2454482e770c974b64`
-- hug designer wheel SHA-256 `3f2161d2947c67fad1dc2a937e477bed15fe32c07aea1b4cc4d10bde8117441a`
+- hug studio wheel SHA-256 `3f2161d2947c67fad1dc2a937e477bed15fe32c07aea1b4cc4d10bde8117441a`

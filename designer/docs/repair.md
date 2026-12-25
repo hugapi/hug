@@ -22,7 +22,7 @@ parameter `mass` in Python.
    verify the labels, hints and order. Run `hug inspect calculate_shipping
    --presentation` or `hug ui --preview calculate_shipping` independently.
 
-hug designer changes only the [sibling TOML](storage.md). The Python rename
+hug studio changes only the [sibling TOML](storage.md). The Python rename
 itself may affect callers, CLI arguments, public data or other application
 code. Check those contracts separately.
 

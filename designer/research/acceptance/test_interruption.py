@@ -46,7 +46,7 @@ def estimate():
 def interruptible(root):
     """Keep the direct process handle so only our native editor receives the signal."""
     command = [
-        HUG.with_name("hug-designer"),
+        HUG.with_name("hug-studio"),
         "--project",
         root,
         "--hug",
@@ -160,7 +160,7 @@ class Interruption(unittest.TestCase):
                 self.python,
                 "-I",
                 "-c",
-                "import importlib.util; assert importlib.util.find_spec('hug_designer') is None",
+                "import importlib.util; assert importlib.util.find_spec('hug_studio') is None",
             ],
             check=True,
             timeout=10,

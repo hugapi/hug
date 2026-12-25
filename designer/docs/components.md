@@ -126,7 +126,7 @@ public name such as `pickup`, then choose **Review section**.
 The [example Python diff](../../docs/extract-section.md) adds a
 function and replaces the group with a call. Check the helper name,
 any comments and the wording. A helper can be imported elsewhere.
-hug designer keeps protected wording inside guarded pages and refuses
+hug studio keeps protected wording inside guarded pages and refuses
 to extract a group with actions or readers. Save to see the new
 helper in **Reusable sections**. Undo removes the new definition and
 restores the group. Redo makes it available again.

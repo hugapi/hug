@@ -95,4 +95,4 @@ not see those notes and the worker refused a revoked account.
 | Wheel | SHA-256 |
 | --- | --- |
 | hug 3.0.0a2 at `e90cdcf6` | `865c50992d0fa888a24411e61306c0c3ec1902445d82d1d1ddfe2888a91b783f` |
-| hug-designer 0.1.0a1 | `8bc83f2ad4854edc0eac41baf7b59b29c70556f10cbf7516d3942f1ddb150766` |
+| hug-studio 0.1.0a1 | `8bc83f2ad4854edc0eac41baf7b59b29c70556f10cbf7516d3942f1ddb150766` |
