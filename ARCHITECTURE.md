@@ -125,3 +125,23 @@ have defaults. The schema and HTML fieldsets follow the same paths.
 Only after all fields bind and request providers succeed does the adapter
 construct records from the inside out. Constructors, private default
 factories and post-init hooks are trusted Python application code.
+
+### Development worker handoff
+
+On Unix the dev supervisor keeps the loopback listener alive across edits.
+The new interpreter receives a duplicate listener over a private socket
+pair. The adapter moves control off stdin before importing the app.
+Python stdin reads EOF. Only the worker can serve application responses.
+After import and routing succeed, the worker sends readiness. The supervisor
+rechecks the source, stops its temporary responder, and grants permission
+to accept connections. Worker exit and control EOF signal termination.
+An edit during startup cancels that generation.
+
+During a restart, the supervisor can give new connections a local 503.
+It processes at most 32 such connections at a time with a 500 ms deadline
+and a 64 KiB body limit. No Python, forwarding, queuing for another generation
+or automatic resubmission is involved. A worker draining old connections
+closes admission before dispatching more user code. An interrupted call
+can still have committed a change. The supervisor stops waiting for cleanup
+after two seconds. Windows retains the stdin shutdown pipe and port rebind
+until we can verify native socket handoff there.

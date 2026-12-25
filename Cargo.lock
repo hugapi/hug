@@ -377,7 +377,10 @@ name = "hug-cli"
 version = "3.0.0-alpha.1"
 dependencies = [
  "axum",
+ "hug-reload",
  "hug-source",
+ "hyper",
+ "hyper-util",
  "percent-encoding",
  "pulldown-cmark",
  "serde",
@@ -403,6 +406,7 @@ dependencies = [
  "form_urlencoded",
  "getrandom 0.3.4",
  "hug-core",
+ "hug-reload",
  "hug-render",
  "pyo3",
  "rustix",
@@ -411,6 +415,13 @@ dependencies = [
  "subtle",
  "tokio",
  "tower",
+]
+
+[[package]]
+name = "hug-reload"
+version = "3.0.0-alpha.1"
+dependencies = [
+ "rustix",
 ]
 
 [[package]]
@@ -1375,6 +1386,7 @@ version = "1.55.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
 dependencies = [
+ "bytes",
  "libc",
  "mio",
  "pin-project-lite",

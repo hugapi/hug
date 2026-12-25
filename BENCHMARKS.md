@@ -123,3 +123,22 @@ include dispatch delays and before/after process-tree RSS. The workstation
 also ran builds and tests during this experiment. This verifies one load
 point under shared conditions. Peak memory, capacity limits, independent
 sessions and comparative form performance remain unmeasured.
+
+## Listener handoff on Linux
+
+Repeat the [reload trial](benchmarks/reload.md) on the same shared workstation.
+Each row covers 100 saves and 100 correct replies. Probe counts include
+multiple attempts per save, separated by at least 5 ms. The previous
+answer can still arrive between a save and the next source check.
+
+| Reload strategy | p95 ms | Previous | 503 | Refused | Reset |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Rebind](benchmarks/results/linux-reload-779cda0a.json) | 59.14 | 258 | 0 | 757 | 1 |
+| [Handoff with polling restarted on readiness](benchmarks/results/linux-reload-intermediate.json) | 87.07 | 760 | 786 | 0 | 0 |
+| [Handoff preserving polling deadline](benchmarks/results/linux-reload-handoff.json) | 53.67 | 270 | 650 | 0 | 0 |
+
+The last build also checked draining workers every 2 ms instead of 10 ms.
+Its wheel SHA-256 was `bc0dec4c9404bdebaefe43dceaae36824e8fca13e3dbe52e62c735437aab01c8`.
+The intermediate experiment overlapped other work, including the form trial.
+These samples show that downtime was visible to the client. They cannot
+establish a speed improvement or imply uninterrupted service.

@@ -173,6 +173,12 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
     })
 }
 
+#[cfg(unix)]
+#[pyfunction]
+fn prepare_dev(port: u16) -> PyResult<()> {
+    Ok(web::prepare_dev(port)?)
+}
+
 #[pyfunction]
 fn dev(
     py: Python<'_>,
@@ -295,7 +301,9 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "2")?;
+    module.add("PROTOCOL", "3")?;
+    #[cfg(unix)]
+    module.add_function(wrap_pyfunction!(prepare_dev, module)?)?;
     module.add("PlanError", module.py().get_type::<PlanError>())?;
     module.add_function(wrap_pyfunction!(version, module)?)?;
     module.add_function(wrap_pyfunction!(cancelled, module)?)?;

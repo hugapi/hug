@@ -1,12 +1,15 @@
-//! Supervise one pinned development file. Only the worker serves requests.
+//! Supervise one pinned development file. Only the active worker invokes Python.
+mod endpoint;
+#[cfg(unix)]
+mod unavailable;
+use endpoint::{Endpoint, Worker};
 use std::{
     fs, io,
-    net::TcpListener,
     path::Path,
-    process::{Child, Command, Stdio},
+    process::Command,
     time::{Duration, Instant},
 };
-use tokio::time::sleep;
+use tokio::time::{sleep, sleep_until};
 
 const POLL: Duration = Duration::from_millis(40);
 const DRAIN: Duration = Duration::from_secs(2);
@@ -20,34 +23,8 @@ fn source(path: &Path) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(diagnostic)
 }
 
-fn start(mut command: Command, port: u16) -> Result<Child, String> {
-    // Let the supervisor handle terminal interrupts. Closing this private pipe
-    // also requests graceful shutdown if the supervisor unexpectedly exits.
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
-        command.creation_flags(CREATE_NEW_PROCESS_GROUP);
-    }
-    command
-        .env("HUG_INTERNAL_PORT", port.to_string())
-        .stdin(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            format!(
-                "Cannot run {}: {e}",
-                command.get_program().to_string_lossy()
-            )
-        })
-}
-
-async fn drain(mut worker: Child) -> io::Result<()> {
-    drop(worker.stdin.take());
+async fn drain(worker: Worker) -> io::Result<()> {
+    let mut worker = worker.stop();
     let deadline = Instant::now() + DRAIN;
     while worker.try_wait()?.is_none() {
         if Instant::now() >= deadline {
@@ -70,7 +47,7 @@ async fn drain(mut worker: Child) -> io::Result<()> {
             worker.wait()?;
             break;
         }
-        sleep(Duration::from_millis(10)).await;
+        sleep(Duration::from_millis(2)).await;
     }
     Ok(())
 }
@@ -98,18 +75,25 @@ pub fn supervise(
                 use tokio::signal::windows::{ctrl_break, ctrl_c};
                 (ctrl_c()?, ctrl_break()?)
             };
-            let port = TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port();
+            let mut endpoint = Endpoint::bind()?;
+            endpoint.pause()?;
             let mut previous = None;
-            let mut worker: Option<Child> = None;
+            let mut worker: Option<Worker> = None;
+            let mut next_poll = tokio::time::Instant::now();
             loop {
-                tokio::select! {
+                let ready = tokio::select! {
                     biased;
                     _ = interrupt.recv() => break,
                     _ = terminate.recv() => break,
-                    _ = sleep(if previous.is_none() { Duration::ZERO } else { POLL }) => {}
-                }
+                    ready = endpoint::ready(&mut worker) => ready,
+                    _ = sleep_until(next_poll) => {
+                        next_poll = tokio::time::Instant::now() + POLL;
+                        false
+                    },
+                };
                 if let Some(child) = &mut worker {
-                    if let Some(status) = child.try_wait()? {
+                    if let Some(status) = child.child.try_wait()? {
+                        endpoint.pause()?;
                         eprintln!(
                             "hug: {}: worker exited ({status}). Unavailable until edited.",
                             path.display()
@@ -119,9 +103,21 @@ pub fn supervise(
                 }
                 let current = source(path);
                 if previous.as_ref() == Some(&current) {
+                    // Recheck the pinned file after imports and before
+                    // releasing the worker. Edits during startup win.
+                    if let Some(next) = worker.as_mut().filter(|_| ready) {
+                        if let Err(error) = endpoint.activate(next).await {
+                            eprintln!("hug: worker activation failed: {error}");
+                            endpoint.pause()?;
+                            if let Some(failed) = worker.take() {
+                                drain(failed).await?;
+                            }
+                        }
+                    }
                     continue;
                 }
                 if let Some(child) = worker.take() {
+                    endpoint.pause()?;
                     eprintln!(
                         "hug: {} changed. Unavailable during reload.",
                         path.display()
@@ -129,6 +125,7 @@ pub fn supervise(
                     drain(child).await?;
                     // Honor interrupts and pick up any edits made while draining.
                     previous = None;
+                    next_poll = tokio::time::Instant::now();
                     continue;
                 }
                 let next = current
@@ -137,10 +134,11 @@ pub fn supervise(
                     .and_then(|_| launch());
                 if source(path) != current {
                     previous = None;
+                    next_poll = tokio::time::Instant::now();
                     continue;
                 }
                 previous = Some(current);
-                match next.and_then(|command| start(command, port)) {
+                match next.and_then(|command| endpoint.start(command).map_err(|e| e.to_string())) {
                     Ok(child) => worker = Some(child),
                     Err(e) => eprintln!("hug: {e} Unavailable until edited."),
                 }

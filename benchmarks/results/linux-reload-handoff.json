@@ -1,0 +1,1182 @@
+{
+  "environment": {
+    "system": "Linux-7.3.8-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "python": "3.12.16 (main, Oct 29 2026, 00:00:00) [GCC 16.2.1 20260819 (Red Hat 16.2.1-2)]",
+    "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+    "logical_cpus": 32,
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31
+    ],
+    "cpu_max": "max 100000",
+    "memory_max": "max",
+    "packages": {
+      "hug": "3.0.0a1",
+      "Jinja2": "3.1.6",
+      "MarkupSafe": "3.0.4",
+      "pillow": "13.0.0",
+      "packaging": "26.4"
+    },
+    "hug_sha256": "3506ea59d38e98e82e960e8b64cd1ac0999ce0e63185429c21b40bad8696e1b2",
+    "wheel_sha256": "bc0dec4c9404bdebaefe43dceaae36824e8fca13e3dbe52e62c735437aab01c8",
+    "fixture_sha256": "4e5e17002c7a4005403dff6b84b902fb7196bac528d82a38ac4b0447f3df1800",
+    "command": [
+      "hug",
+      "dev",
+      "app.py"
+    ],
+    "request": "POST /calculate-shipping {\"weight\":10}",
+    "harness_sha256": "5c7c624d649fe798407474a7be8bfa0a060bff28dded1e4212e507d952b3324f",
+    "source_sha256": {
+      "false": "e206fbe4ffa5d91410292b3a4dfef0529bac5e945fbe143ac6ec7262be3e4e04",
+      "true": "afddae3af66e200d0928aff6f629bba7f40d5b03649cc68fa6accfbecd65fcb9"
+    }
+  },
+  "options": {
+    "samples": 100,
+    "poll_ms": 5
+  },
+  "summary": {
+    "p50_ms": 48.121247,
+    "p95_ms": 53.6665,
+    "p99_ms": 53.966454
+  },
+  "completed_saves": 100,
+  "probes": {
+    "previous": 270,
+    "http_503": 650,
+    "correct": 100
+  },
+  "samples": [
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 53101712,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 37344007,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 5,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 53012994,
+      "result": "correct",
+      "probes": {
+        "previous": 4,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 47451882,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 48246455,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 53634960,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 48347293,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 48303414,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 48240855,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 47866282,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 48024529,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 42565185,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 5,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 52649411,
+      "result": "correct",
+      "probes": {
+        "previous": 4,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 48223856,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 48055929,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 53455455,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 47829914,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 52498345,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 48056869,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 48114278,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 48213116,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 47447682,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 53952254,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 47503571,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 47785644,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 52664381,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 47434362,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 42611495,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 47928312,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 53457004,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 48853152,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 53428255,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 42626524,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 53321727,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 42597305,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 5,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 53808677,
+      "result": "correct",
+      "probes": {
+        "previous": 4,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 48047559,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 48583667,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 52868767,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 47716446,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 42620624,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 5,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 52833817,
+      "result": "correct",
+      "probes": {
+        "previous": 4,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 47624248,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 48288314,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 53666500,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 49651135,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 48032170,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 47107119,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 47305565,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 47413183,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 47797635,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 48050189,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 47745536,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 53192820,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 53738309,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 48286004,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 48002630,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 52940695,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 42140384,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 53305237,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 47757015,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 47807324,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 48183156,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 48042119,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 48321934,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 58564105,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 8,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 42570776,
+      "result": "correct",
+      "probes": {
+        "previous": 1,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 53340827,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 8,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 42942937,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 53553842,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 48193566,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 53343167,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 8,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 48005190,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 42484768,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 52787969,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 48121247,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 48725974,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 48345063,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 48046689,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 48054119,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 47998861,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 53364416,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 53313887,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 48074259,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 53233379,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 48101218,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 48245045,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 48162707,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 47893853,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 48232775,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 53966454,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 48083838,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 52904795,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 53174310,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 47536300,
+      "result": "correct",
+      "probes": {
+        "previous": 2,
+        "http_503": 7,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 48220676,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 47524200,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 47811254,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": true,
+      "expected": 45.0,
+      "elapsed_ns": 47706936,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    },
+    {
+      "default": false,
+      "expected": 12.5,
+      "elapsed_ns": 48049139,
+      "result": "correct",
+      "probes": {
+        "previous": 3,
+        "http_503": 6,
+        "correct": 1
+      }
+    }
+  ]
+}

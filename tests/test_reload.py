@@ -133,12 +133,50 @@ class ReloadTests(unittest.TestCase):
         finally:
             conn.close()
 
+    def unavailable(self, *, write=False):
+        result = self.request(write=write, timeout=1)
+        if os.name == "nt":
+            return result is None
+        return result is not None and result[0] == 503 and b"did not run" in result[1]
+
+    @unittest.skipIf(os.name == "nt", "Unix listener handoff")
+    def test_no_replay_during_import_or_failed_startup(self):
+        slow = (
+            APP.replace("N", "2")
+            + """
+event("waiting")
+while not Path("allow-import").exists():
+    time.sleep(0.01)
+"""
+        )
+        self.save(slow)
+        self.wait_for(lambda: "waiting" in self.events.read_text())
+        self.assertTrue(self.unavailable(write=True))
+        conn = HTTPConnection(self.host, timeout=2)
+        try:
+            conn.request("POST", "/write", "{}", {"Origin": "https://example.org"})
+            response = conn.getresponse()
+            self.assertEqual(response.status, 403)
+            self.assertEqual(response.getheader("Cache-Control"), "no-store")
+            self.assertEqual(response.getheader("Connection"), "close")
+            response.read()
+        finally:
+            conn.close()
+        (self.root / "allow-import").touch()
+        self.wait_for(lambda: self.request() == (200, b"2"))
+        self.assertNotIn("begin", self.events.read_text())
+
+    @unittest.skipIf(os.name == "nt", "Unix listener handoff")
+    def test_application_stdin_cannot_consume_supervisor_messages(self):
+        self.save("import sys\nassert sys.stdin.read() == ''\n" + APP.replace("N", "2"))
+        self.wait_for(lambda: self.request() == (200, b"2"))
+
     def test_same_size_save_then_syntax_failure_and_recovery(self):
         self.save(APP.replace("N", "2"))
         self.wait_for(lambda: self.request() == (200, b"2"))
         self.save("def broken(:\n")
         self.wait_for(lambda: "app.py:1:" in self.err.read_text())
-        self.assertIsNone(self.request())
+        self.assertTrue(self.unavailable())
         self.save(APP.replace("N", "3"))
         self.wait_for(lambda: self.request() == (200, b"3"))
         self.stop()
@@ -155,7 +193,7 @@ class ReloadTests(unittest.TestCase):
         self.path.unlink()
         self.path.symlink_to(other)
         self.wait_for(lambda: "without symlinks" in self.err.read_text())
-        self.assertIsNone(self.request())
+        self.assertTrue(self.unavailable())
         self.save(APP.replace("N", "2"))
         self.wait_for(lambda: self.request() == (200, b"2"))
         self.assertNotIn("start 9", self.events.read_text())
@@ -166,7 +204,7 @@ class ReloadTests(unittest.TestCase):
             self.wait_for(lambda: "begin 1" in self.events.read_text())
             self.save(APP.replace("N", "2"))
             self.wait_for(lambda: "Unavailable during reload" in self.err.read_text())
-            self.wait_for(lambda: self.request(timeout=0.25) is None)
+            self.wait_for(self.unavailable)
             (self.root / "release").touch()
             self.assertEqual(pending.result(timeout=5), (200, b"1"))
         self.wait_for(lambda: self.request() == (200, b"2"))
@@ -179,7 +217,7 @@ class ReloadTests(unittest.TestCase):
         self.save('raise RuntimeError("startup failed")\n')
         self.wait_for(lambda: "worker exited" in self.err.read_text())
         self.assertIn("startup failed", self.err.read_text())
-        self.assertIsNone(self.request())
+        self.assertTrue(self.unavailable())
         self.save(APP.replace("N", "2"))
         self.wait_for(lambda: self.request() == (200, b"2"))
 

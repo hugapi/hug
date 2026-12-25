@@ -23,7 +23,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.1"
-_PROTOCOL = "2"
+_PROTOCOL = "3"
 
 
 def _handshake(tag):
@@ -218,6 +218,8 @@ def _examples(target, function, name):
 def main():
     tag, action, filename, name, *args = sys.argv[1:]
     _handshake(tag)
+    if action == "dev" and os.name == "posix":
+        _native.prepare_dev(int(os.environ["HUG_INTERNAL_PORT"]))
     profile = action == "profile"
     if profile:
         from time import perf_counter_ns, time_ns

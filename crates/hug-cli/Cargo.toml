@@ -21,3 +21,9 @@ serde_json.workspace = true
 [[bin]]
 name = "hug"
 path = "src/main.rs"
+
+[target.'cfg(unix)'.dependencies]
+hug-reload = { path = "../hug-reload" }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+tokio = { version = "1", features = ["io-util", "sync"] }

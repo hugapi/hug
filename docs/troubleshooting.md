@@ -79,6 +79,11 @@ command for changes confined to imported modules. After a restart, open a
 fresh form so the session belongs to the new worker. For a busy worker,
 [local profiling](profile.md) can show how many responses returned 503.
 
+During reload on Unix, Hug can answer with a temporary 503 explaining that
+the request did not run. On Windows you may see a connection error while
+the port reopens. If the connection ends without a response, check the
+saved state before submitting again.
+
 ## My test found no examples
 
 A docstring summary alone supplies no test. Add a `>>>` call and the expected

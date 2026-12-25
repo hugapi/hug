@@ -416,3 +416,16 @@ All gates are open. No deferrals have been approved.
   use the same bounded body drain as rejected origins. Local wheel suite
   ran 251 tests with three conditional skips and 16 Chromium tests passed.
   Windows confirmation pending.
+
+### Reload handoff
+
+- M3/302/306. Unix dev listener transfer in hug-reload and the CLI and
+  extension control code uses a readiness gate and a temporary 503 responder.
+  tests/test_reload.py covers two-second drain, slow write, broken import,
+  no replay, private control channel and changed paths. All seven tests
+  passed on Linux. Windows retains its rebind gap. Watching imported
+  files, explicit application lifespan hooks and Windows handoff remain open.
+- M6/315. BENCHMARKS.md records the before and after availability probes,
+  100 keyboard trials and 400,000 successful local form submissions.
+- M7. The Windows job in run 51747648708 passed after the 404 drain fix.
+  Platform checks on the new handoff remain pending.

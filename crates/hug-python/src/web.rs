@@ -1,8 +1,12 @@
 //! One loopback listener for the selected function. Never expose sibling routes.
 mod assets;
 mod cancel;
+#[cfg(unix)]
+mod control;
 mod fields;
 pub(crate) use cancel::cancelled;
+#[cfg(unix)]
+pub(crate) use control::prepare_dev;
 mod pages;
 mod profile;
 use super::App;
@@ -20,7 +24,7 @@ use pyo3::{types::PyAnyMethods, Python};
 use std::{
     collections::BTreeMap,
     io::{self, Write},
-    sync::{Arc, Mutex},
+    sync::{atomic::Ordering, Arc, Mutex},
     time::{Duration, Instant},
 };
 use subtle::ConstantTimeEq;
@@ -58,6 +62,11 @@ impl Site {
 
     fn admit(&self, method: &str) -> Result<tokio::sync::OwnedSemaphorePermit, StatusCode> {
         self.measure(method, "admission", || {
+            // An already accepted connection can finish reading its body
+            // during shutdown. Do not let it start another application call.
+            if self.shutdown.load(Ordering::Acquire) {
+                return Err(StatusCode::SERVICE_UNAVAILABLE);
+            }
             self.capacity
                 .clone()
                 .try_acquire_owned()
@@ -367,6 +376,12 @@ pub fn listen(
                 .map(|v| v.parse::<u16>())
                 .transpose()
                 .map_err(io::Error::other)?;
+            #[cfg(unix)]
+            let (listener, channel) = match control::take(port)? {
+                Some((listener, channel)) => (listener, Some(channel)),
+                None => (tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?, None),
+            };
+            #[cfg(not(unix))]
             let listener = tokio::net::TcpListener::bind(("127.0.0.1", port.unwrap_or(0))).await?;
             let host = listener.local_addr()?.to_string();
             let url = format!("http://{host}/");
@@ -387,6 +402,8 @@ pub fn listen(
                     start.elapsed().as_micros()
                 );
             }
+            #[cfg(unix)]
+            let channel = channel.map(control::ready).transpose()?;
             println!("{url}");
             io::stdout().flush()?;
             if open {
@@ -404,15 +421,22 @@ pub fn listen(
             axum::serve(listener, router)
                 .with_graceful_shutdown(async move {
                     if port.is_some() {
-                        // EOF on the supervisor pipe also covers unexpected parent exit.
-                        let _ = tokio::task::spawn_blocking(|| {
-                            std::io::Read::read(&mut std::io::stdin(), &mut [0u8])
-                        })
-                        .await;
+                        #[cfg(unix)]
+                        if let Some(channel) = channel {
+                            control::wait_for_close(channel).await;
+                        }
+                        #[cfg(not(unix))]
+                        {
+                            // EOF on the supervisor pipe also covers unexpected parent exit.
+                            let _ = tokio::task::spawn_blocking(|| {
+                                std::io::Read::read(&mut std::io::stdin(), &mut [0u8])
+                            })
+                            .await;
+                        }
                     } else {
                         let _ = tokio::signal::ctrl_c().await;
                     }
-                    shutdown.store(true, std::sync::atomic::Ordering::Relaxed);
+                    shutdown.store(true, Ordering::Release);
                 })
                 .await
         })
