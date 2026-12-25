@@ -55,6 +55,7 @@ fn projected(value: &Bound<'_, PyAny>) -> PyResult<Value> {
 }
 
 struct App {
+    presentation: hug_render::Presentation,
     plan: Plan,
     function: Py<PyAny>,
 }
@@ -133,6 +134,7 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
         })
         .collect::<PyResult<_>>()?;
     Ok(App {
+        presentation: Default::default(),
         plan: Plan { name, doc, fields },
         function,
     })
@@ -187,8 +189,13 @@ fn execute(
     handler: Handler,
     args: Vec<String>,
     json: bool,
+    presentation: Option<&str>,
 ) -> PyResult<u8> {
-    let app = compile(py, handler)?;
+    let mut app = compile(py, handler)?;
+    if let Some(settings) = presentation {
+        app.presentation =
+            serde_json::from_str(settings).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    }
     match action {
         "run" => {
             if let Err(error) = app.plan.check_flags() {

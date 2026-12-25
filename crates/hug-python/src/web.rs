@@ -12,7 +12,7 @@ use axum::{
     Router,
 };
 use hug_core::{Inputs, Source};
-use hug_render::{expired, form_at, FormState};
+use hug_render::{expired, presented_form, FormState};
 use pyo3::{types::PyAnyMethods, Python};
 use std::{
     collections::BTreeMap,
@@ -175,7 +175,7 @@ fn session(site: &Site, headers: &HeaderMap) -> Result<(String, String), StatusC
 
 async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response, StatusCode> {
     let (id, token) = session(&site, &headers)?;
-    let html = form_at(
+    let html = presented_form(
         &site.app.plan,
         &FormState {
             token: &token,
@@ -185,6 +185,7 @@ async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response
             result: None,
         },
         &site.path,
+        &site.app.presentation,
     );
     Ok((
         [(
@@ -288,7 +289,7 @@ async fn submit(
             }
         },
     };
-    let html = form_at(
+    let html = presented_form(
         &site.app.plan,
         &FormState {
             token: &token,
@@ -298,6 +299,7 @@ async fn submit(
             result: result.as_deref(),
         },
         &site.path,
+        &site.app.presentation,
     );
     Ok((status, Html(html)).into_response())
 }

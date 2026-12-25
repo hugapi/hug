@@ -288,3 +288,18 @@ All gates are open. No deferrals have been approved.
   installed tests with two feature-gated skips and ten Chromium tests.
   Four recorder tests also run directly with rustc. Timing coverage gaps,
   disconnected write telemetry, export and overhead comparisons remain open.
+
+### Type mapping and presentation
+
+- M2/305. docs/enums.md and tests/test_enum.py cover string Enum and
+  StrEnum inputs, aliases, defaults, invalid inputs, schema and restoration
+  to members. Static discovery, template parameters and typed enum output
+  remain open. Other outstanding inputs include temporal values, general
+  nullable types, repeated strings and nested dataclasses.
+- M5/313. docs/presentation.md and tests/test_presentation.py demonstrate
+  hand-authored sibling TOML for temporary forms. Reopening, removal,
+  escaped labels, accessible hints and unchanged CLI, Python and JSON
+  behavior passed locally. Preview with no handler calls was checked
+  on GET and invalid input. A valid submission still executes Python.
+  Inspection of effective settings, a synthetic preview, evidence of
+  repetitive layout work and editor demand remain open.

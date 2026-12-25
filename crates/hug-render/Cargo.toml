@@ -7,4 +7,5 @@ publish.workspace = true
 
 [dependencies]
 hug-core = { path = "../hug-core" }
+serde.workspace = true
 serde_json.workspace = true

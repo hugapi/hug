@@ -85,7 +85,14 @@ pub fn form(options: FormOptions<'_>, state: &FormState<'_>) -> String {
         result: if success { Some("") } else { state.result },
         ..*state
     };
-    fields(&mut html, options.plan, &submitted, &prefix, focus);
+    fields(
+        &mut html,
+        options.plan,
+        &submitted,
+        &prefix,
+        focus,
+        &super::Presentation::default(),
+    );
     write!(
         html,
         r#"<p class="feedback" role="status"></p><button type="submit">{button}</button></form>"#

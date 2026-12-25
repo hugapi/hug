@@ -418,6 +418,7 @@ name = "hug-render"
 version = "3.0.0-alpha.1"
 dependencies = [
  "hug-core",
+ "serde",
  "serde_json",
 ]
 

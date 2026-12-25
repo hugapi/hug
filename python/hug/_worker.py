@@ -5,6 +5,7 @@ import importlib.util
 import inspect
 import os
 import sys
+from enum import EnumType
 from pathlib import Path
 from typing import Annotated, Literal, get_args, get_origin
 
@@ -34,7 +35,7 @@ def _load(path: Path):
     return module
 
 
-def _fields(signature, overrides):
+def _fields(signature, overrides, enum_fields=None):
     empty = inspect.Parameter.empty
     for name, param in signature.parameters.items():
         if param.kind not in (
@@ -76,6 +77,13 @@ def _fields(signature, overrides):
         if annotation == (str | None):
             annotation = str
             kind = "default_null_text" if param.default is None else "nullable_text"
+        if enum_fields is not None and isinstance(annotation, EnumType):
+            from ._enums import options
+
+            choices, param, enum_fields[name] = options(
+                annotation, param, name in overrides
+            )
+            annotation = str
         if get_origin(annotation) is Literal:
             choices = list(get_args(annotation))
             if not choices or not all(type(option) is str for option in choices):
@@ -235,11 +243,25 @@ def main():
             )
             return 0
         binding, plan = plans[0]
+        presentation = None
+        if action == "ui":
+            from ._presentation import load
+
+            try:
+                settings = load(Path(filename), name, [field[0] for field in plan[3]])
+            except (ValueError, OSError) as exc:
+                print(str(exc), file=sys.stderr)
+                return 2
+            if settings:
+                import json
+
+                presentation = json.dumps(settings)
         return _native.execute(
             "run" if action == "command" else action,
             plan,
             args,
             bool(binding and binding.output == "json"),
+            presentation,
         )
 
     try:
@@ -414,7 +436,8 @@ def _adapter(function, signature, action, binding, await_result):
     }
     if unknown:
         raise ValueError(f"Unknown default for {min(unknown)}")
-    fields = list(_fields(signature, overrides))
+    enum_fields = {}
+    fields = list(_fields(signature, overrides, enum_fields))
     project = compile_result(signature.return_annotation, include=include)
     for field, _, choices, *_ in fields:
         if (_sensitive(field) and (action not in ("run", "command") or choices)) or (
@@ -431,6 +454,10 @@ def _adapter(function, signature, action, binding, await_result):
     def invoke(**kwargs):
         if overrides:
             kwargs = {**overrides, **kwargs}
+        if enum_fields:
+            from ._enums import restore
+
+            restore(enum_fields, kwargs)
         if positional:
             values = [kwargs.pop(key, default) for key, default in positional]
             result = function(*values, **kwargs)

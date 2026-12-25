@@ -9,6 +9,31 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Write};
 
+/// Presentation changes never mutate the binding plan or Python signature.
+#[derive(Default, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Presentation {
+    button: Option<String>,
+    order: Vec<String>,
+    fields: BTreeMap<String, Caption>,
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Caption {
+    label: Option<String>,
+    hint: Option<String>,
+}
+
+impl Presentation {
+    fn label(&self, name: &str) -> String {
+        self.fields
+            .get(name)
+            .and_then(|c| c.label.clone())
+            .unwrap_or_else(|| humanize(name))
+    }
+}
+
 /// Per-request content. The caller supplies public values only, and formats
 /// structured results as pretty JSON before handing them to the renderer.
 pub struct FormState<'a> {
@@ -56,11 +81,11 @@ fn humanize(name: &str) -> String {
 
 // Shared binding errors may already name their parameter. Show its
 // human-readable label once, including when the original uses underscores.
-fn message(name: &str, error: &str, summary: bool) -> String {
+fn message(name: &str, label: &str, error: &str, summary: bool) -> String {
     if let Some(tail) = error.strip_prefix(name).and_then(|s| s.strip_prefix(' ')) {
-        format!("{} {tail}", humanize(name))
+        format!("{label} {tail}")
     } else if summary {
-        format!("{}: {error}", humanize(name))
+        format!("{label}: {error}")
     } else {
         error.to_owned()
     }
@@ -111,11 +136,20 @@ pub fn form(plan: &Plan, state: &FormState<'_>) -> String {
 
 /// Render a form for a registered root-relative UI route.
 pub fn form_at(plan: &Plan, state: &FormState<'_>, action: &str) -> String {
+    presented_form(plan, state, action, &Presentation::default())
+}
+
+pub fn presented_form(
+    plan: &Plan,
+    state: &FormState<'_>,
+    action: &str,
+    presentation: &Presentation,
+) -> String {
     if !local_path(action) {
         return expired(action);
     }
     let heading = humanize(&plan.name);
-    let title = Escape(&heading);
+    let title = Escape(presentation.button.as_deref().unwrap_or(&heading));
     let result = state.result.filter(|_| state.errors.is_empty());
     let status = if result.is_some() { "Result · " } else { "" };
     let mut html = page_start(&heading, status);
@@ -145,7 +179,7 @@ pub fn form_at(plan: &Plan, state: &FormState<'_>, action: &str) -> String {
     )
     .unwrap();
 
-    fields(&mut html, plan, state, "hug", None);
+    fields(&mut html, plan, state, "hug", None, presentation);
     write!(html, r#"<button type="submit">{title}</button></form>"#).unwrap();
     html.push_str("</main></body></html>");
     html
@@ -157,6 +191,7 @@ fn fields(
     state: &FormState<'_>,
     prefix: &str,
     focus: Option<&str>,
+    presentation: &Presentation,
 ) {
     if !state.errors.is_empty() {
         write!(html, r#"<section id="{prefix}-errors" class="errors" aria-labelledby="{prefix}-error-title" tabindex="-1" autofocus><h2 id="{prefix}-error-title">Check your submission</h2><ul>"#).unwrap();
@@ -166,7 +201,7 @@ fn fields(
                     html,
                     r##"<li><a href="#{prefix}-field-{}">{}</a></li>"##,
                     Escape(name),
-                    Escape(&message(name, error, true))
+                    Escape(&message(name, &presentation.label(name), error, true))
                 )
                 .unwrap();
             } else {
@@ -175,8 +210,32 @@ fn fields(
         }
         html.push_str("</ul></section>");
     }
-    for field in &plan.fields {
-        control(html, field, state, prefix, focus == Some(&field.name));
+    let draw = |html: &mut String, field: &Field| {
+        control(
+            html,
+            field,
+            state,
+            prefix,
+            focus == Some(&field.name),
+            presentation,
+        )
+    };
+    if presentation.order.is_empty() {
+        for field in &plan.fields {
+            draw(html, field);
+        }
+    } else {
+        // A malformed order must never remove a required input.
+        let mut ordered: Vec<_> = plan.fields.iter().collect();
+        ordered.sort_by_key(|field| {
+            presentation
+                .order
+                .iter()
+                .position(|name| name == &field.name)
+        });
+        for field in ordered {
+            draw(html, field);
+        }
     }
 }
 
@@ -196,10 +255,21 @@ fn field_value<'a>(field: &'a Field, state: &'a FormState<'_>) -> Cow<'a, str> {
     }
 }
 
-fn control(html: &mut String, field: &Field, state: &FormState<'_>, prefix: &str, focus: bool) {
+fn control(
+    html: &mut String,
+    field: &Field,
+    state: &FormState<'_>,
+    prefix: &str,
+    focus: bool,
+    presentation: &Presentation,
+) {
     let name = Escape(&field.name);
     let id = format!("{prefix}-field-{name}");
-    let label = humanize(&field.name);
+    let label = presentation.label(&field.name);
+    let hint = presentation
+        .fields
+        .get(&field.name)
+        .and_then(|c| c.hint.as_deref());
     let value = field_value(field, state);
     let error = state.errors.get(&field.name);
     let mut attrs = format!(r#"id="{id}" name="{name}""#);
@@ -210,11 +280,17 @@ fn control(html: &mut String, field: &Field, state: &FormState<'_>, prefix: &str
         if let Some(code) = state.codes.get(&field.name) {
             write!(attrs, r#" data-code="{}""#, Escape(code)).unwrap();
         }
-        write!(
-            attrs,
-            r#" aria-invalid="true" aria-describedby="{id}-error""#
-        )
-        .unwrap();
+        attrs.push_str(r#" aria-invalid="true""#);
+    }
+    if error.is_some() || hint.is_some() {
+        let mut ids = Vec::new();
+        if error.is_some() {
+            ids.push(format!("{id}-error"));
+        }
+        if hint.is_some() {
+            ids.push(format!("{id}-hint"));
+        }
+        write!(attrs, r#" aria-describedby="{}""#, ids.join(" ")).unwrap();
     }
 
     html.push_str("<div>");
@@ -303,11 +379,14 @@ fn control(html: &mut String, field: &Field, state: &FormState<'_>, prefix: &str
             }
         }
     }
+    if let Some(hint) = hint {
+        write!(html, r#"<small id="{id}-hint">{}</small>"#, Escape(hint)).unwrap();
+    }
     if let Some(error) = error {
         write!(
             html,
             r#"<p class="issue" id="{id}-error">{}</p>"#,
-            Escape(&message(&field.name, error, false))
+            Escape(&message(&field.name, &label, error, false))
         )
         .unwrap();
     }

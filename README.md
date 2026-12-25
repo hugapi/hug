@@ -259,3 +259,8 @@ For the [disposable shipping checks](https://github.com/hugapi/hug/blob/codex/hu
 run `hug test calculate_shipping --interfaces` in `examples/shipping`.
 To [see where time goes](https://github.com/hugapi/hug/blob/codex/hug-3/docs/profile.md),
 run `hug profile timer.py` in `examples/timer` and open the timer route.
+
+A [string-valued Enum](https://github.com/hugapi/hug/blob/codex/hug-3/docs/enums.md)
+gives the same choices to the CLI, dropdown and HTTP endpoint.
+[Adjust the shipping form](https://github.com/hugapi/hug/blob/codex/hug-3/docs/presentation.md)
+with a sibling `file.hug.toml` to change a caption, field order or hint.
