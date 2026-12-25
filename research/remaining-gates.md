@@ -52,7 +52,20 @@ search, completion and live help now agree after a
 The [nested record reference](../tests/test_record_docs.py) lists the
 dotted flags only for a plain callable. 36 checks passed across these
 two suites, project docs, docs release checks, completion choices and
-table checks. Keep the third change open for a separate comparison.
+table checks. The next installed build closed the third reproduction separately.
+
+## Recheck the nested field change
+
+The [nested receipt test](../tests/test_diff.py) returned only
+`owner.name` within the contact until the application renamed `_email`
+to `email`. Static inspection then showed `owner.email` and strict diff
+returned 1 with that exact addition. Renaming one private field to
+another left the comparison empty. The test used a missing interpreter
+and an import marker for static operations, then removed the marker
+and ran both trusted implementations to compare the real public rows.
+All ten comparison tests passed with the Linux development wheel on
+CPython 3.15.2. The [reference](../docs/runtime-diff.md) describes
+the limits on source evidence.
 
 ## What evidence to carry forward
 

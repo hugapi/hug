@@ -405,9 +405,7 @@ fn dispatch() -> Result<u8, String> {
             if fields.is_empty() {
                 println!("  (none)");
             }
-            for field in fields {
-                println!("  {}   {}", field.name, field.kind);
-            }
+            print_output_fields(fields, "");
             println!("Check registered outputs and table columns separately.");
             if !s.fields.is_empty() {
                 println!("\nInputs");
@@ -465,6 +463,15 @@ fn dispatch() -> Result<u8, String> {
         cmd.arg("--no-open");
     }
     launch(cmd, args)
+}
+
+fn print_output_fields(fields: &[source::OutputField], prefix: &str) {
+    for field in fields {
+        println!("  {prefix}{}   {}", field.name, field.kind);
+        if let Some(children) = &field.fields {
+            print_output_fields(children, &format!("{prefix}{}.", field.name));
+        }
+    }
 }
 
 fn runtime_check(file: &Path, strict: bool, json: bool) -> Result<u8, String> {
