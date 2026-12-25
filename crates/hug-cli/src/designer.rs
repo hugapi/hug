@@ -22,8 +22,9 @@ fn project_file(root: &Path, target: &str) -> Result<PathBuf, String> {
     // while Python's Path.resolve() sends the long spelling. Resolve only
     // the trusted root. Keep every target component for the checks below.
     #[cfg(windows)]
+    let canonical = root.canonicalize().map_err(|_| invalid())?;
+    #[cfg(windows)]
     let relative = if relative.is_absolute() {
-        let canonical = root.canonicalize().map_err(|_| invalid())?;
         let normal = canonical
             .to_str()
             .and_then(|s| s.strip_prefix(r"\\?\"))
@@ -41,6 +42,9 @@ fn project_file(root: &Path, target: &str) -> Result<PathBuf, String> {
     {
         return Err(invalid());
     }
+    #[cfg(windows)]
+    let mut path = canonical;
+    #[cfg(not(windows))]
     let mut path = root.to_owned();
     for component in relative.components() {
         match component {

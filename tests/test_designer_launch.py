@@ -134,6 +134,7 @@ class DesignerLaunchTests(unittest.TestCase):
             self.skipTest("This Windows directory is case-sensitive")
         args = json.loads(self.launch("--no-open", str(selected)).stdout)
         self.assert_path(args[1], selected)
+        self.assertTrue(args[1].startswith("\\\\?\\"), args[1])
         self.assert_rejected_file(selected.parent / ".." / "project" / "quote.py")
 
     def assert_rejected_file(self, path):
