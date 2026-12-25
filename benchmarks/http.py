@@ -155,7 +155,7 @@ def resources(parent):
     return cpu, rss
 
 
-async def load(session, url, parent, connections, count, rate=None):
+async def load(session, url, parent, connections, count, rate=None, *, request=post):
     """Issue fixed deadlines or, for the burst, keep every connection busy."""
     tickets = iter(range(count))
     samples = [None] * count
@@ -171,7 +171,7 @@ async def load(session, url, parent, connections, count, rate=None):
                     return
             dispatched = now()
             try:
-                status = await post(session, url)
+                status = await request(session, url)
             except (aiohttp.ClientError, TimeoutError) as exc:
                 status = type(exc).__name__
             done = now()

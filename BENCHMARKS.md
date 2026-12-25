@@ -99,3 +99,27 @@ Hug must never retry a write automatically. Check availability separately
 from the edit-to-answer interval. CLI and UI launches were slower than the
 first local sample. Repeat and profile import costs before attributing the
 difference to a particular change.
+
+## Sustained form submissions at 779cda0a
+
+The [form workload](benchmarks/form.md) used the same Linux release wheel
+as the keyboard trial above. Each of five workers ran separately with one
+real session, CSRF token, eight client tasks and JavaScript-free HTML.
+For each run, warm up for 10 seconds at 1,000 requests per second, measure
+60 seconds at that rate, then send a 10,000-request burst and verify a
+domestic quote. All 400,000 scheduled and burst submissions returned
+the expected international result. All five recovery checks passed.
+
+| Run | Scheduled p99 including client delay | Correct during measured minute |
+| --- | ---: | ---: |
+| 1 | 0.520 ms | 60,000 |
+| 2 | 0.278 ms | 60,000 |
+| 3 | 0.281 ms | 60,000 |
+| 4 | 0.366 ms | 60,000 |
+| 5 | 0.583 ms | 60,000 |
+
+[Raw samples and environment](benchmarks/results/linux-form-779cda0a.json.gz)
+include dispatch delays and before/after process-tree RSS. The workstation
+also ran builds and tests during this experiment. This verifies one load
+point under shared conditions. Peak memory, capacity limits, independent
+sessions and comparative form performance remain unmeasured.
