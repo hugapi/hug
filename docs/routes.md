@@ -186,10 +186,57 @@ def returns():
 ```
 
 Run `hug dev app.py` and follow the links with Enter. A link works without
-JavaScript and leaves unsaved input on the current page behind. Choose a
-registered fixed page in this application. API routes, parameterized
-addresses, standalone forms, external URLs and query strings are excluded.
-An unknown destination fails the page build before its controls run.
+JavaScript and leaves unsaved input on the current page behind. A literal
+path must name a fixed page in this application. API routes, standalone
+forms, external URLs and query strings are excluded.
+
+### Link to a particular book
+
+When the address needs an identifier, pass the page function and its
+named path arguments. Save this as a separate `app.py`.
+
+```python
+import hug
+
+
+@hug.page("/")
+def home():
+    return hug.column(
+        hug.heading("Library"),
+        hug.link("History", book, book_id=7),
+        hug.link("Gardens", book, book_id=8),
+    )
+
+
+@hug.page("/books/{book_id}")
+def book(book_id: int):
+    return hug.column(hug.heading(f"Book {book_id}"), hug.link("Library", home))
+```
+
+Run `hug ui --web app.py` and choose History. The address ends in `/books/7`.
+Changing the route to `/catalog/{book_id}` updates the link without
+editing `home`. An identifier such as `7` must match its declared type.
+The string `"7"` fails. Pass the label and destination positionally so
+even parameters named `label` or `path` can be supplied by keyword.
+
+Use a single component page registration per target and supply all its
+path fields. This form supports strings, string choices, integers,
+finite floats and booleans. A query argument, ambiguous destination
+or invalid value fails page construction. No destination runs while
+the link is being constructed.
+
+With `hug ui --native app.py`, each visited book keeps its own draft.
+The window retains up to 100 distinct parameterized pages. Save your
+work and reopen it to visit more. A public window can open only public
+pages. For a protected application, start on a guarded root with
+`hug ui --native --sign-in app.py`. Give each destination the same
+`_actor` provider function. The window disables links to public pages
+and to other providers. It never forwards your sign-in to another provider.
+
+The protected window checks the account and page again on Back.
+If access is denied, it hides every page and requires a fresh sign-in.
+The [bound book editor](#edit-the-book-you-open) also works in protected
+desktop pages. A public desktop page cannot bind private identifiers.
 
 A link reveals its label and destination to everyone viewing the source
 page. The destination still checks its own provider on every request.

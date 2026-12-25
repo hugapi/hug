@@ -27,7 +27,7 @@ def rows(*, _actor):
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires hug[native]")
 class DesktopGuard(unittest.TestCase):
     def setUp(self):
-        from hug._desktop_guard import Session
+        from hug._desktop_guard import Account
 
         calls.clear()
         self.actor = "ada"
@@ -49,7 +49,7 @@ class DesktopGuard(unittest.TestCase):
 
         self.identify = identify
         self.bridge = self.enterContext(AsyncBridge())
-        self.session = Session(identify, "Example local", home, self.bridge)
+        self.session = Account(identify, "Example local", self.bridge).open(home, {})
         tree = describe(
             home, self.bridge, _handler, desktop=True, session=self.session
         )(_actor=self.session.actor)

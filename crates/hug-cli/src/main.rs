@@ -215,17 +215,23 @@ fn dispatch() -> Result<u8, String> {
         if sign_in && !(native == Some(true) && target.ends_with(".py")) {
             return Err("Use --sign-in with hug ui --native FILE.py only.".into());
         }
-        if native == Some(true) && target.ends_with(".py") {
+        if let Some(desktop) = native.filter(|_| !preview_only && target.ends_with(".py")) {
             let path = Path::new(&target)
                 .canonicalize()
                 .map_err(|e| format!("{target}: {e}"))?;
             let metadata = source::script_metadata(&path)?;
             return worker(
-                "desktop",
+                if desktop { "desktop" } else { "web-pages" },
                 &path,
                 "",
                 metadata.as_ref(),
-                sign_in.then(|| "--sign-in".to_owned()).into_iter(),
+                [
+                    sign_in.then_some("--sign-in"),
+                    no_open.then_some("--no-open"),
+                ]
+                .into_iter()
+                .flatten()
+                .map(str::to_owned),
             );
         }
     }

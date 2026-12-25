@@ -1,4 +1,4 @@
-"""Local navigation for an explicit, trusted application's fixed public pages."""
+"""Local navigation for an explicit, trusted application's component pages."""
 
 from collections import deque
 
@@ -13,20 +13,21 @@ from PySide6.QtWidgets import (
 )
 
 from . import _native
-from ._desktop import label
+from ._desktop import label, run_task
 from ._desktop_page import build_page
 from ._desktop_theme import apply_theme
 
+_MAX_DYNAMIC_PAGES = 100
 
-def build_site(bindings, site, await_result):
+
+def build_site(bindings, site, await_result, *, images=None, account=None):
     """Use only declared destinations. Construct each visited page once per window."""
     routes = {
         item.name: item
         for item in bindings
         if item.kind == "page"
         and not item.template
-        and not item.provide
-        and "{" not in item.name
+        and (account.accepts(item) if account is not None else not item.provide)
     }
     if "/" not in routes:
         raise ValueError("Use a public page without parameters at '/'.")
@@ -49,30 +50,49 @@ def build_site(bindings, site, await_result):
     stack = QStackedWidget()
     layout.addWidget(stack)
     pages = {}
+    sessions = {}
     menu_links = []
     history = deque(maxlen=100)
 
-    def link(text, path):
-        try:
-            _native.check_route(path, "page", None)
-        except _native.PlanError:
-            supported = False
+    def link(text, path, binding=None, kwargs=None):
+        if binding is None:
+            try:
+                _native.check_route(path, "page", None)
+            except _native.PlanError:
+                supported = False
+            else:
+                supported = path in routes and "{" not in path
+            binding = routes.get(path)
         else:
-            supported = path in routes
+            # Use the validated registration and its typed arguments. Never
+            # reinterpret the web href or put resource values in widget names.
+            supported = routes.get(binding.name) is binding
+            kwargs = dict(kwargs)
         if not supported:
             text += " (unavailable on desktop)"
         button = QPushButton(text.replace("&", "&&"))
         button.setAccessibleName(text)
-        button.setObjectName("link." + path if supported else "link.unavailable")
         button.setEnabled(supported)
         if supported:
-            button.clicked.connect(lambda: visit(path))
+            button.setObjectName("link.page" if kwargs else "link." + path)
+            button.clicked.connect(lambda: visit(path, binding, kwargs))
+        else:
+            button.setObjectName("link.unavailable")
         return button
 
-    def page(path):
+    def page(path, item, arguments=None, session=None):
+        # The validated, canonical href distinguishes concrete resources.
+        # Keep the widget and its draft even when its history entry expires.
         if path not in pages:
-            item = routes[path]
-            body = build_page(item.function, await_result, navigate=link)
+            body = build_page(
+                item.function,
+                await_result,
+                session=session,
+                navigate=link,
+                images=images,
+                destinations=bindings,
+                arguments=arguments,
+            )
             apply_theme(body, site)
             if body.layout() and not body.findChild(QTableWidget):
                 body.layout().setAlignment(Qt.AlignmentFlag.AlignTop)
@@ -80,6 +100,8 @@ def build_site(bindings, site, await_result):
                 body.setWindowTitle(item.title)
             stack.addWidget(body)
             pages[path] = body
+            if session is not None:
+                sessions[body] = session
         return pages[path]
 
     def display(body):
@@ -95,7 +117,9 @@ def build_site(bindings, site, await_result):
         status.show()
         status.setFocus()
 
-    def visit(path=None):
+    def visit(path=None, item=None, arguments=None):
+        if not panel.isEnabled() or (path is None and not history):
+            return
         current = stack.currentWidget()
         # The submit control stays disabled from validation through any
         # confirmation and the completion of the write on the UI thread.
@@ -105,28 +129,72 @@ def build_site(bindings, site, await_result):
         ):
             explain("Wait for the result before changing pages.")
             return
-        try:
-            destination = history[-1] if path is None else page(path)
-        except Exception:  # noqa: BLE001 - keep private application failures out of Qt
+        if (
+            arguments
+            and path not in pages
+            and sum(p not in routes for p in pages) >= _MAX_DYNAMIC_PAGES
+        ):
             explain(
-                "Could not open this page. Check the application or use the web interface."
+                "Page limit reached. Save your drafts before closing and reopening this window."
             )
             return
-        status.hide()
-        if destination is current:
+        cached = history[-1] if path is None else pages.get(path)
+
+        def finish(result):
+            if account is not None:
+                if account.expired_or_closed or not panel.isVisible():
+                    return
+                panel.setEnabled(True)
+            try:
+                session, captions = result
+                if cached is None:
+                    destination = page(path, item, arguments, session)
+                else:
+                    destination = cached
+                    if captions is not None:
+                        session.update_captions(captions)
+            except Exception:  # noqa: BLE001 - keep private application failures out of Qt
+                explain(
+                    "Could not open this page. Check the application or use the web interface."
+                )
+                return
+            status.hide()
+            if destination is current:
+                current.setFocus()
+                return
+            if path is None:
+                history.pop()
+            else:
+                history.append(current)
+            back.setVisible(bool(history))
+            display(destination)
+            destination.setFocus()
+
+        if account is None:
+            finish((None, None))
             return
-        if path is None:
-            history.pop()
-        else:
-            history.append(current)
-        back.setVisible(bool(history))
-        display(destination)
-        destination.setFocus()
+
+        source = sessions[current]
+        target = sessions.get(cached)
+
+        def prepare():
+            source.check()
+            if target is not None:
+                return target, target.revisit()
+            return account.open(item.function, arguments or {}), None
+
+        # Serialize transitions with writes without blocking the event loop
+        # on a provider or a background reader's account check.
+        explain("Opening page…")
+        panel.setEnabled(False)
+        run_task(panel, prepare, finish)
 
     for i, (text, path) in enumerate(site[0] if site else ()):
         button = link(text, path)
         menu_links.append((path, button))
         menu.addWidget(button, i // 2, i % 2)
     back.clicked.connect(lambda: visit())
-    display(page("/"))
+    root = routes["/"]
+    session = account.open(root.function, {}) if account is not None else None
+    display(page("/", root, session=session))
     return panel

@@ -27,7 +27,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "24"
+_PROTOCOL = "25"
 
 
 def _handshake(tag):
@@ -406,6 +406,9 @@ def main():
 
 
 def _application(filename, name, action, args, profile, proxy, source=None):
+    pages_only = action == "web-pages"
+    if pages_only:
+        action = "dev"
     desktop = action == "desktop"
     if desktop:
         try:
@@ -463,12 +466,20 @@ def _application(filename, name, action, args, profile, proxy, source=None):
             # and registrations selected for this window.
             prepare_site(target)
             site = vars(target).get("__hug_site__")
+            images = _native.desktop_images(
+                vars(target).get("__hug_assets__", []),
+                [item.name for item in entries if item.kind != "cli"],
+            )
 
             def show_page(await_result):
                 with resources(registered(target), await_result):
                     if sign_in:
-                        return _desktop.launch_protected(root, site, await_result)
-                    return _desktop.launch_site(entries, site, await_result)
+                        return _desktop.launch_protected(
+                            root, entries, site, await_result, images=images
+                        )
+                    return _desktop.launch_site(
+                        entries, site, await_result, images=images
+                    )
 
             try:
                 return _async_worker(show_page)
@@ -478,7 +489,21 @@ def _application(filename, name, action, args, profile, proxy, source=None):
                     file=sys.stderr,
                 )
                 return 2
-        selected = _select(target, action, name)
+        if pages_only:
+            from ._registry import bindings
+
+            selected = [
+                (entry.function, entry)
+                for entry in bindings(target)
+                if entry.kind == "page"
+            ]
+            if not any(entry.name == "/" for _, entry in selected):
+                raise ValueError(
+                    'Add a root @hug.page("/") or choose a single function with '
+                    f'hug ui "{filename}:FUNCTION".'
+                )
+        else:
+            selected = _select(target, action, name)
         site = prepare_site(target) if action in ("runtime", "dev") else None
         if action == "test":
             return _examples(target, selected[0][0], name)
@@ -499,6 +524,9 @@ def _application(filename, name, action, args, profile, proxy, source=None):
             with planning():
                 signatures = {}
                 plans = []
+                destinations = tuple(
+                    entry for _, entry in selected if entry and entry.kind == "page"
+                )
                 for function, registration in selected:
                     if id(function) not in signatures:
                         signatures[id(function)] = resolved_signature(function)
@@ -508,6 +536,7 @@ def _application(filename, name, action, args, profile, proxy, source=None):
                         action,
                         registration,
                         await_result,
+                        destinations=destinations,
                     )
                     if source:
                         import json
@@ -568,6 +597,7 @@ def _application(filename, name, action, args, profile, proxy, source=None):
                     profile,
                     proxy,
                     site,
+                    pages_only and "--no-open" not in args,
                 )
             return 0
         binding, plan = plans[0]
@@ -727,7 +757,7 @@ def _sensitive(name):
     ) or any(word in lower.split("_") for word in ("pin", "otp", "pwd"))
 
 
-def _handler(function, signature, action, binding, await_result):
+def _handler(function, signature, action, binding, await_result, *, destinations=()):
     from ._providers import bind, partition
 
     providers = binding.provide if binding else {}
@@ -761,7 +791,13 @@ def _handler(function, signature, action, binding, await_result):
             ]
         )
     handler, name, doc, fields = _adapter(
-        function, signature, action, binding, await_result, scoped=bool(asynchronous)
+        function,
+        signature,
+        action,
+        binding,
+        await_result,
+        scoped=bool(asynchronous),
+        destinations=destinations,
     )
     if binding and binding.kind != "cli":
         from ._registry import _RouteError
@@ -784,7 +820,9 @@ def _handler(function, signature, action, binding, await_result):
 
 
 @planning()
-def _adapter(function, signature, action, binding, await_result, *, scoped=False):
+def _adapter(
+    function, signature, action, binding, await_result, *, scoped=False, destinations=()
+):
     overrides = binding.defaults if binding else {}
     include = binding.include if binding else None
     unknown = set(overrides) - {
@@ -856,7 +894,7 @@ def _adapter(function, signature, action, binding, await_result, *, scoped=False
                 raise ValueError(
                     "Rename the record. Pages reserve cursor.* and filter.* for tables."
                 )
-            render = describe(call, await_result, _handler)
+            render = describe(call, await_result, _handler, destinations=destinations)
         return render, function.__name__, inspect.getdoc(function) or "", fields
 
     if binding and binding.kind == "stream":

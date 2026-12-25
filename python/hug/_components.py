@@ -152,15 +152,24 @@ def image(path: str, *, alt: str) -> _Image:
 @dataclass(frozen=True, slots=True)
 class _Link:
     label: str
-    path: str
+    path: str | Callable
+    arguments: tuple[tuple[str, object], ...] = ()
 
 
-def link(label: str, path: str) -> _Link:
-    """Link to a fixed page in this application. Its access rules still apply."""
+def link(label: str, path: str | Callable, /, **arguments: object) -> _Link:
+    """Link to a fixed path or a registered page function with named path values."""
     if type(label) is not str or not label.strip() or not label.isprintable():
         raise ValueError("Give the link a visible, single-line label.")
-    if type(path) is not str:
-        raise TypeError("Use the path of a registered page.")
+    if type(path) is FunctionType:
+        if any(
+            type(value) not in (str, int, bool, float) for value in arguments.values()
+        ):
+            raise TypeError("Use plain scalar path values in a page link.")
+        return _Link(label, path, tuple(arguments.items()))
+    if type(path) is not str or arguments:
+        raise TypeError(
+            "Use a fixed path or a registered page function with path values."
+        )
     return _Link(label, path)
 
 
@@ -418,6 +427,8 @@ def flatten_with_events(tree) -> tuple:
         if isinstance(node, _Image):
             return ("image", node.path, node.alt)
         if isinstance(node, _Link):
+            if type(node.path) is FunctionType:
+                return ("page_link", node.label, node.path, node.arguments)
             return ("link", node.label, node.path)
         if isinstance(node, _Text):
             if node.level is not None:

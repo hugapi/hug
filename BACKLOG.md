@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | HOPE 326 native CLI and forms | Install protocol 24, run native and web interfaces, verify missing dependencies and handoff |
-| Access | Nested output review | Check record exposure changes in snapshots against runtime and reject malformed evidence |
-| Parity | Shared board | Overlap desktop and browser writes and verify polling, draft retention and public rows |
-| Packaging | Qt CI | Install exact local wheel, exercise optional dependencies and both UIs |
+| Lead | Guarded desktop navigation | Recheck access and current content before showing page history |
+| Access | Guarded page review | Time provider checks, preserve drafts and prevent stale displays |
+| Parity | Bound controls | Exercise private identifiers, access revocation and diagnostic output |
+| Examples | Library | Exercise typed destinations, partial actions and independent access on desktop and web |
 | hug studio team | Native workspace and browser editor | Share inert widgets, review, save, rollback, run and verify both interfaces |
 
 Next native gates include desktop accessibility on each platform,

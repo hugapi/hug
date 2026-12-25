@@ -70,6 +70,14 @@ pub fn link(label: &str, path: &str) -> String {
     if !hug_core::route::parameters(path).is_ok_and(|names| names.is_empty()) {
         return text(label);
     }
+    resolved_link(label, path)
+}
+
+/// A concrete address after route matching and path segment validation.
+pub fn resolved_link(label: &str, path: &str) -> String {
+    if !local_path(path) || path.contains(['?', '#', '{', '}']) {
+        return text(label);
+    }
     format!(
         r#"<a class="page-link" href="{}">{}</a>"#,
         Escape(path),

@@ -170,6 +170,26 @@ selection, try `hug ui file.py` or `hug ui .`. A script should supply one
 unambiguous function. See [form presentation](presentation.md) for labels
 and ordering. Stop the server with Ctrl+C before trying the next command.
 
+### Open a page application
+
+For a trusted module with a registered root page, choose a renderer
+explicitly. In the board example directory run one of these commands.
+
+```sh
+hug ui --web board.py
+hug ui --native board.py
+```
+
+The web command serves the file's registered pages and explicit asset
+mounts on loopback. It skips standalone forms, commands and HTTP APIs.
+Use `--no-open` to print the address without launching a browser.
+Existing page providers still apply. Stop with Ctrl+C. Use `hug dev board.py`
+for the full application with reload.
+
+A bare `hug ui file.py` still offers function selection. To choose a
+single function in either renderer use `file.py:calculate_shipping`.
+A source preview never starts the registered application.
+
 ### Use a desktop window
 
 With the [native extra](installation.md#add-just-the-features-you-use),
@@ -189,10 +209,20 @@ interrupt a write. Check its outcome before submitting again.
 For a public page the root factory takes no arguments.
 Run `hug ui --native app.py` in the shipping example to visit a second
 page. The packing guide and Back button keep the draft weight. Public
-navigation opens only registered, fixed, parameterless component pages.
+navigation opens registered component pages at fixed addresses or
+through [typed links](routes.md#link-to-a-particular-book).
 Tables with `invalidate_on` offer Refresh after a save while `refresh_on`
-updates immediately. Use the web interface for templates, images and
-dynamic destinations.
+updates immediately. Use the web interface for templates.
+
+For [local images](routes.md#show-a-local-image), both interfaces use the
+same explicit `hug.assets` mounts and 8 MiB file limit. A protected page
+does not make mounted files private. Desktop reads the file when the
+image is first shown, without opening a URL. It displays the first frame
+of a PNG, JPEG, GIF or WebP supported by the installed Qt decoders, scaled
+down to fit 480 × 320. Keep the original within 8,192 pixels on either
+axis and 4,194,304 pixels in total. A missing, oversized or unreadable
+image shows **Image unavailable** with its alternative text. Decorative
+images (`alt=""`) fail silently. Images do not take keyboard focus.
 
 For a protected root page, use `hug ui --native --sign-in tracker.py`
 with the [issue tracker](https://github.com/hugapi/hug/tree/codex/hug-3/examples/issues).
@@ -203,7 +233,9 @@ token. Hug retains the value in memory for this window. No local account
 or earlier window grants access.
 
 The provider runs before reads and writes and again before returning their
-results. A changed account, revoked access or changed page bindings retire
+results. [Navigation](routes.md#link-to-a-particular-book) stays within
+pages that use the same provider. Back checks authorization before showing
+a saved draft. A changed account, revoked access or changed page bindings retire
 the session at the next check. Check whether an in-flight change took effect
 before submitting again. Closing a window during a submission keeps it open
 until a result arrives. Close it again after reviewing the outcome.

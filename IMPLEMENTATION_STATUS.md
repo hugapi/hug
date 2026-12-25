@@ -54,6 +54,22 @@ have been recorded. Code review and automated verification continue.
 
 ### Desktop and web · 25 December 2026
 
+- M4–7/313/325/326. An [offline owner kit](research/studio-pair.md)
+  pairs the Linux x86-64 source build at `06c5737c` with hug studio.
+  The exact wheels opened the inert shipping project on the web and in
+  Qt Widgets without importing its Python. Qt is supplied separately.
+  Base CPython 3.12 ran 913 tests with 97 skips and passed the private
+  proxy interruption checks. Each browser ran 101 cases with one skip
+  in Chromium, four in Firefox and three in WebKit, plus the known WebKit
+  expected failure. The kit predates typed links and mounted Qt images.
+- M4/309–311/326. [Page navigation](research/native-destinations.md),
+  [mounted images](tests/test_desktop_image.py) and
+  [guarded bindings](tests/test_desktop_bound.py) passed installed Linux
+  checks on a subsequent development build. Qt offscreen on CPython
+  3.15.2 and PySide6 6.11.2 ran 97 desktop cases with three skips.
+  [Protected navigation](tests/test_desktop_protected_navigation.py)
+  rechecks authorization before showing retained drafts. The tests
+  include revocation on Back, updated labels and a changed record ID.
 - M4–7/326. The [shipping](research/native-shipping.md) and
   [board](research/native-board.md) exercises use optional PySide6 Widgets,
   a shared Rust form plan and the existing page descriptions. Protocol 24

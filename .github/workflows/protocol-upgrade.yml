@@ -1,4 +1,4 @@
-name: Upgrade from worker protocol 23 and roll back
+name: Upgrade from worker protocol 24 and roll back
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   protocol-upgrade:
-    name: Protocol 23 round trip on ${{ matrix.os }} with Python ${{ matrix.python }}
+    name: Protocol 24 round trip on ${{ matrix.os }} with Python ${{ matrix.python }}
     strategy:
       fail-fast: false
       matrix:
@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: 4aed4f11456f48e459d4f54915e9c122a7093787
+          ref: 06c5737c320706a18d995c0dfe88b9011af75e0f
           path: previous
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
