@@ -12,7 +12,8 @@ setting. The new name takes precedence if both are present.
 
 **The record contains authored text.** It can include headings, button
 captions, routes, module and function names, field names, selected columns
-and connections. The JSON file is private local data in plain text.
+and connections. A configured page can include a provider choice and
+filter field names. The JSON file is private local data in plain text.
 Account backups may retain copies. Keep confidential text out of recorded
 page choices and keep history disabled on a shared account.
 
@@ -53,11 +54,30 @@ information to verify an undo. In that case reopen the complete project.
 ## Review a change again
 
 Consider a saved `home.py` page that imports `shipping.py`. Undo would
-remove `home.py`. Read the full proposed removal before accepting it. If
-you have added code to that file, undo must stop. If you removed it and
+remove `home.py`. Review the full file diff, route, access and effects.
+For a removal the notes describe the page you will lose. For a restore
+the dialog also shows an inert preview. Acknowledge each new review
+before choosing **Remove created file** or **Restore created file**.
+
+If you have added code to that file, undo must stop. If you removed it and
 then created a different `home.py`, redo must stop. Replacing a dependency,
 changing a companion or upgrading the planner can also prevent a match.
 Keep your newer work and review the current source directly.
+
+Before a page creation, removal or restore, hug designer checks direct
+module-level Python imports beside the new module. For example, adding
+`from home import home as link` in `links.py` blocks removal of `home.py`,
+even when you added that import after opening the review dialog. Resolve
+the import in Python and review again. A package, native extension or
+companion with the same name can also block the operation. Keep sibling
+Python files readable and within a combined 16 MiB. Their companions
+must also pass the normal [file checks](storage.md). Unrelated sibling
+contents stay out of the receipt.
+
+Check callers yourself as well. Incomplete Python syntax, conditional,
+function-local and dynamic imports, route links and callers in other
+directories can escape the static check. Avoid concurrent external
+edits during a save. Other editors can write after the final check.
 
 The caller must follow these steps when offering restart undo or redo.
 
@@ -66,12 +86,14 @@ The caller must follow these steps when offering restart undo or redo.
 2. For a confirmed save with history enabled, call `History::open` before
    the project write and retain that handle until the history update
    finishes. After successful creation, call `History::record` with the
-   inverse transaction and original typed hug intent. If recording fails,
+   inverse transaction and original page draft. If recording fails,
    report that the page was already saved. Never retry the application
    write to repair missing history.
-3. On reopening, load a `Receipt<hug_author::Intent>` only for the
-   selected project. Treat its contents as untrusted input. Resolve all
-   module choices again and recheck collisions, routes and dependencies.
+3. On reopening, load a `Receipt<Draft>` only for the selected project.
+   Version 1 accepts the original public page intent or a configured
+   draft with provider and filter choices. Treat either as untrusted.
+   Resolve module choices and recheck collisions, routes, incoming
+   imports and dependencies.
    Rebuild the candidate with hug's import-free planner. For undo compare
    the generated file with the entire current module. For redo require
    an unused destination.
@@ -138,9 +160,14 @@ Use the [installed editor environment](runtime.md) for the
 "$CHECK/both/bin/python" -IB "$ROOT/designer/tests/test_history_runtime.py" -v
 ```
 
-Eight checks passed on Linux with CPython 3.12 and hug at `8fea26e4`.
-The tests start separate editor processes, require new reviews for undo
-and redo, check the catalog, reject private inputs and limited selections,
+The tests exercise a filtered table after restart and compare its access
+notes, preview and exact regenerated Python. They introduce incoming
+imports and pending recovery data after review and verify that the file
+and private record survive. They also test the scan limit and module
+name collisions.
+
+Separate editor processes require new reviews for undo
+and redo. The checks cover the catalog, private inputs and limited selections
 and confirm that forgetting history in another process invalidates a
 pending review. They contend for each directory lock independently.
 An interrupted history update leaves the saved page intact, reports a

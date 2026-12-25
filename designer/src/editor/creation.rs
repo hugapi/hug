@@ -1,5 +1,6 @@
 //! Create a new module only from hug's pure, typed proposal. No project
 //! content supplied by the client is interpreted as Python or a disk path.
+use super::stub_save::check_page_module;
 use crate::{
     editor::{self, Project},
     history::{Direction, History as Store},
@@ -54,19 +55,24 @@ pub struct History {
 }
 
 impl History {
-    fn verify(&self, project: &Project) -> Result<(Transaction, Option<Store>), String> {
+    fn verify(
+        &self,
+        project: &Project,
+    ) -> Result<(hug_author::Proposal, Transaction, Option<Store>), String> {
         let targets = project.targets.lock().map_err(|_| STALE)?;
         let target = targets.get(self.target).ok_or(STALE)?;
         if target.retired_by_scan || target.removed.load(Ordering::Relaxed) == self.removing {
             return Err(STALE.into());
         }
         drop(targets);
-        let (_, fresh) = project
+        let (proposal, fresh) = project
             .candidate(&self.intent, self.removing)
             .map_err(|_| STALE)?;
         if fresh.digest() != self.inverse.digest() {
             return Err(STALE.into());
         }
+        let Intent::CreatePage { path, .. } = self.intent.page();
+        check_page_module(&project.root, path, self.removing)?;
         let store = if self.remember {
             let store = project.store()?.ok_or(STALE)?;
             store.load::<Draft>()?.ok_or(STALE)?.verify(&fresh)?;
@@ -74,7 +80,7 @@ impl History {
         } else {
             None
         };
-        Ok((fresh, store))
+        Ok((proposal, fresh, store))
     }
 
     fn remember(&mut self, store: Option<Store>, response: &mut Value) {
@@ -341,6 +347,9 @@ impl Project {
     ) -> Result<Value, String> {
         let Intent::CreatePage { path, name, .. } = intent.page();
         let (proposal, tx) = self.candidate(&intent, false)?;
+        if !matches!(mode, Mode::Preview) {
+            check_page_module(&self.root, path, false)?;
+        }
         let [page] = proposal.pages.as_slice() else {
             return Err(INVALID.into());
         };
@@ -415,6 +424,7 @@ impl Project {
                 .map_err(|_| STALE)?;
             receipt.verify(&inverse)?;
             let Intent::CreatePage { path, name, .. } = receipt.intent.page();
+            check_page_module(&self.root, path, removing)?;
             let source = self.root.join(path);
             let mut targets = self.targets.lock().map_err(|_| STALE)?;
             let target = if let Some(id) = targets
@@ -471,7 +481,7 @@ impl Project {
     pub fn history(&self, target: usize, digest: Option<String>) -> Result<Value, String> {
         let mut slot = self.history.lock().map_err(|_| STALE)?;
         let entry = slot.as_mut().filter(|h| h.target == target).ok_or(STALE)?;
-        let (fresh, store) = entry.verify(self)?;
+        let (mut proposal, fresh, store) = entry.verify(self)?;
         if let Some(digest) = digest {
             if entry.reviewed.as_deref() != Some(&digest) {
                 return Err(REVIEW.into());
@@ -501,7 +511,21 @@ impl Project {
                     .chain_update(fresh.digest())
                     .finalize()
             );
-            let review = json!({"target":target,"removing":entry.removing,"digest":digest,"diff":diff(&fresh)?});
+            let Intent::CreatePage { path, .. } = entry.intent.page();
+            let [page] = proposal.pages.as_slice() else {
+                return Err(STALE.into());
+            };
+            let summary = if entry.removing {
+                "Remove this entire file and its route. The notes below describe the current page. Check links and callers outside this folder, including dynamic imports."
+            } else {
+                "Restore the page and its route. Check the imports, access and effects before running the application."
+            };
+            proposal.review.insert(0, summary.into());
+            let review = json!({
+                "target": target, "removing": entry.removing, "digest": digest,
+                "diff": diff(&fresh)?, "settings": path, "review": proposal.review,
+                "html": (!entry.removing).then(|| preview::page(page)),
+            });
             entry.reviewed = Some(digest);
             Ok(review)
         }

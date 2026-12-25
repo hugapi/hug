@@ -2313,24 +2313,20 @@ $("saved-history").onclick = async () => {
   if (dirty())
     return notice("Review or undo your draft before changing a saved file.");
   const id = savedTarget;
-  dialog("Review saved change", el("p", "", "Reading the reviewed file…"));
+  const checking = el("p", "", "Checking the file and its callers…");
+  dialog("Review saved change", checking);
   try {
     const change = await api("history", { target: id });
+    if (!checking.isConnected || !modal.open) return;
     const label = change.removing
       ? "Remove created file"
       : "Restore created file";
-    dialog(
-      label,
-      el(
-        "p",
-        "note",
-        "Check the whole file. Any external changes will stop this operation.",
-      ),
-      showDiff(change.diff),
-    );
+    dialog(label);
+    const ack = management.showOperation(body, change, showDiff);
     const confirm = button(
       label,
       async () => {
+        if (!ack.checked || saving) return;
         confirm.disabled = true;
         saving = true;
         $("close").disabled = true;
@@ -2364,6 +2360,10 @@ $("saved-history").onclick = async () => {
       "primary",
     );
     const cancel = button("Cancel", close, "secondary");
+    confirm.disabled = true;
+    ack.onchange = () => {
+      confirm.disabled = !ack.checked;
+    };
     buttons.append(
       button("Forget history", forgetHistory, "secondary"),
       cancel,
@@ -2371,6 +2371,8 @@ $("saved-history").onclick = async () => {
     );
     cancel.focus();
   } catch (e) {
+    if (!checking.isConnected || !modal.open) return;
+    body.replaceChildren();
     failure(e.message);
     buttons.append(button("Forget history", forgetHistory, "secondary"));
   }

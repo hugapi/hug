@@ -639,6 +639,15 @@ def convert(png: Annotated[bytes, hug.File(max_bytes=24000, accept="image/png")]
         self.assertEqual(self.source.read_bytes(), actions)
         self.assertFalse((self.project / "board.sqlite3").exists())
 
+    def confirm_creation_history(self, label, expected):
+        panel = self.page.get_by_role("dialog")
+        confirm = panel.get_by_role("button", name=label)
+        expect(confirm).to_be_disabled()
+        expect(panel.locator(".review-block")).to_contain_text(expected)
+        expect(panel.locator(".proposed-file pre")).to_contain_text("@@")
+        panel.get_by_role("checkbox").check()
+        confirm.press("Enter")
+
     def test_new_board_review_and_undo_saved_file(self):
         self.source.write_bytes(BOARD.split(b"@hug.page")[0])
         app = self.project / "app.py"
@@ -682,11 +691,17 @@ def convert(png: Annotated[bytes, hug.File(max_bytes=24000, accept="image/png")]
         self.assertFalse((self.project / "board.sqlite3").exists())
         expect(self.preview.locator("h1")).to_have_text("Neighborhood board")
         p.get_by_role("button", name="Undo page creation").click()
-        p.get_by_role("button", name="Remove created file").click()
+        self.confirm_creation_history("Remove created file", "Remove this entire file")
         expect(p.locator("#empty")).to_be_visible()
         self.assertFalse(app.exists())
         p.get_by_role("button", name="Redo page creation").click()
-        p.get_by_role("button", name="Restore created file").click()
+        expect(p.get_by_role("dialog").locator(".review-block")).to_contain_text(
+            "No access provider"
+        )
+        expect(p.frame_locator("dialog iframe").locator("h1")).to_have_text(
+            "Neighborhood board"
+        )
+        self.confirm_creation_history("Restore created file", "Restore the page")
         expect(p.get_by_role("dialog")).to_be_hidden()
         expect(p.locator("#framebox")).to_be_visible()
         expect(self.preview.locator("h1")).to_have_text("Neighborhood board")
@@ -1292,7 +1307,9 @@ def home():
             expect(p.get_by_role("dialog")).to_be_visible()
             p.keyboard.press("Escape")
             p.locator("#saved-history").click()
-            p.get_by_role("button", name="Remove created file").click()
+            self.confirm_creation_history(
+                "Remove created file", "Remove this entire file"
+            )
             expect(p.locator("#saved-history")).to_have_text("Redo page creation")
             p.locator("#saved-history").click()
             p.get_by_role("button", name="Forget history").click()
@@ -1340,7 +1357,7 @@ def home():
         self.assertFalse((self.project / "read").exists())
         self.assertFalse((self.project / "entries").exists())
         p.locator("#saved-history").click()
-        p.get_by_role("button", name="Remove created file").click()
+        self.confirm_creation_history("Remove created file", "Remove this entire file")
         expect(p.locator("#empty")).to_contain_text("Page creation undone")
         self.assertFalse((self.project / "app.py").exists())
 

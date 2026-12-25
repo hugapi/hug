@@ -35,6 +35,43 @@ INTENT = {
 }
 
 
+class CreationChecks(Project):
+    def test_new_module_respects_callers_shadows_and_scan_limit(self):
+        self.source.write_bytes(SOURCE)
+        page = self.project / "home.py"
+        caller = self.project / "z.py"
+        with server(
+            self.project, HUG, "design", ".", "--no-open", python=sys.executable
+        ) as url:
+            draft = {"intent": INTENT, "mode": "review"}
+            review = api(url, "create", **draft)
+            caller.write_bytes(b"import home\n")
+            api(url, "create", **draft, status=409)
+            api(
+                url,
+                "create",
+                intent=INTENT,
+                mode="save",
+                acknowledged=True,
+                digest=review["digest"],
+                status=409,
+            )
+            with caller.open("wb") as f:
+                f.truncate(16 * 1024 * 1024 + 1 - len(SOURCE))
+            self.assertIn("smaller project", api(url, "create", **draft, status=409))
+            caller.write_bytes(b"")
+            for shadow in ["home.pyd", "HOME.pyi", "home.abi3.so"]:
+                candidate = self.project / shadow
+                candidate.write_bytes(b"fixture")
+                api(url, "create", **draft, status=409)
+                self.assertEqual(candidate.read_bytes(), b"fixture")
+                candidate.unlink()
+            api(url, "create", **draft)
+        self.assertFalse(page.exists())
+        self.assertEqual(self.source.read_bytes(), SOURCE)
+        self.assertCountEqual(self.project.iterdir(), [self.source, caller])
+
+
 @unittest.skipUnless(os.name == "posix", "History requires private Unix storage")
 class Restart(Project):
     def setUp(self):
@@ -139,6 +176,9 @@ class Restart(Project):
         }
         with self.designer() as url:
             review = api(url, "create", mode="review", **draft)
+            notes = review["review"]
+            self.assertIn("Visitors", str(notes))
+            html = review["html"]
             api(
                 url,
                 "create",
@@ -166,6 +206,9 @@ class Restart(Project):
                 target = info["target"]
                 review = api(url, "history", target=target)
                 self.assertIn("filters=", review["diff"])
+                self.assertEqual(review["settings"], self.page.name)
+                self.assertEqual(review["review"][1:], notes)
+                self.assertEqual(review["html"], None if removing else html)
                 api(url, "history", target=target, digest=review["digest"])
                 self.assertEqual(self.page.exists(), not removing)
         self.assertEqual(self.page.read_bytes(), original)
@@ -206,6 +249,64 @@ class Restart(Project):
         self.assertEqual(self.page.read_bytes(), original)
         self.assertEqual(list(self.state.iterdir()), [])
         self.check_files()
+
+    def test_new_importers_stop_history_before_and_after_reopening(self):
+        caller = self.project / "caller.py"
+        with self.designer() as url:
+            self.create(url, remember=True)
+            original = self.page.read_bytes()
+        (receipt,) = self.state.iterdir()
+        for removing, statement in [
+            (True, b"from home import home as link"),
+            (False, b"import home as page"),
+        ]:
+            previous = receipt.read_bytes()
+            with self.designer() as url:
+                info = api(url, "historyinfo")
+                self.assertEqual(info["removing"], removing)
+                target = info["target"]
+                review = api(url, "history", target=target)
+                caller.write_bytes(statement + b"\n# private-canary\n")
+                message = api(
+                    url, "history", target=target, digest=review["digest"], status=409
+                )
+                self.assertIn("imports", message)
+                self.assertNotIn("canary", message)
+                self.assertEqual(receipt.read_bytes(), previous)
+                self.assertEqual(self.page.exists(), removing)
+                api(url, "history", target=target, status=409)
+            with self.designer() as url:
+                api(url, "historyinfo", status=409)
+                # A literal mention is not an import. A fresh review can proceed.
+                caller.write_bytes(b"note = 'import home'\n")
+                target = api(url, "historyinfo")["target"]
+                review = api(url, "history", target=target)
+                api(url, "history", target=target, digest=review["digest"])
+                self.assertEqual(self.page.exists(), not removing)
+                self.assertEqual(caller.read_bytes(), b"note = 'import home'\n")
+        self.assertEqual(self.page.read_bytes(), original)
+        self.assertEqual(self.source.read_bytes(), SOURCE)
+
+    def test_pending_group_prevents_reviewed_undo_with_receipt_intact(self):
+        with self.designer() as url:
+            target = self.create(url, remember=True)["target"]
+            original = self.page.read_bytes()
+            (receipt,) = self.state.iterdir()
+            previous = receipt.read_bytes()
+            review = api(url, "history", target=target)
+            folder = self.project / (".guibuilder-" + "d" * 32 + ".recovery")
+            folder.mkdir()
+            marker = folder / "review.json"
+            marker.write_bytes(b"invalid private-canary")
+            message = api(
+                url, "history", target=target, digest=review["digest"], status=409
+            )
+            self.assertIn("interrupted", message)
+            self.assertNotIn("canary", message)
+            self.assertEqual(api(url, "project")["recovery"], [folder.name])
+            self.assertEqual(marker.read_bytes(), b"invalid private-canary")
+            self.assertEqual(receipt.read_bytes(), previous)
+            self.assertEqual(self.page.read_bytes(), original)
 
     def test_changed_inputs_and_limited_selection_block_history(self):
         with self.designer() as url:

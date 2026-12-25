@@ -106,9 +106,21 @@ fn module(path: &str) -> Result<&str, String> {
     Ok(stem)
 }
 
-// Include the current sibling set even when the generated function itself
-// has no imports. An undo must not strand a newly connected form or caller.
-fn dependencies(root: &Path, paths: &[&str], removing: bool) -> Result<Vec<Dependency>, String> {
+// Existing page receipts bind selected sources and their companions only.
+// Rescan incoming imports on every review and save, without retaining other
+// sibling contents or adding them to the private record.
+pub(super) fn check_page_module(root: &Path, path: &str, removing: bool) -> Result<(), String> {
+    check_siblings(root, &[path], removing, |_| {})
+}
+
+// Check even a standalone module with no outgoing imports. Undo must not
+// strand a newly connected form or caller.
+fn check_siblings(
+    root: &Path,
+    paths: &[&str],
+    removing: bool,
+    mut include: impl FnMut(Dependency),
+) -> Result<(), String> {
     let mut stems = BTreeSet::new();
     for path in paths {
         if !stems.insert(module(path)?.to_ascii_lowercase()) {
@@ -135,7 +147,6 @@ fn dependencies(root: &Path, paths: &[&str], removing: bool) -> Result<Vec<Depen
             siblings.insert(name);
         }
     }
-    let mut deps = Vec::new();
     let mut remaining = 16 * 1024 * 1024u64;
     for sibling in siblings {
         let file = root.join(&sibling);
@@ -160,13 +171,13 @@ fn dependencies(root: &Path, paths: &[&str], removing: bool) -> Result<Vec<Depen
         {
             return Err(IMPORT.into());
         }
-        deps.push((
+        include((
             relative.with_extension("hug.toml"),
             snapshot.companion_bytes(),
         ));
-        deps.push((relative.to_owned(), Some(source)));
+        include((relative.to_owned(), Some(source)));
     }
-    Ok(deps)
+    Ok(())
 }
 
 fn proposal(
@@ -179,7 +190,8 @@ fn proposal(
     if let Some(page) = page {
         paths.push(&page.path);
     }
-    let mut deps = dependencies(root, &paths, removing)?;
+    let mut deps = Vec::new();
+    check_siblings(root, &paths, removing, |input| deps.push(input))?;
     let stub = signature::generate(signature)?;
     if stub.source.starts_with("from typing import ")
         && (paths.iter().any(|p| p.eq_ignore_ascii_case("typing.py"))
