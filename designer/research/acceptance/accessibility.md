@@ -93,4 +93,5 @@ earlier review returns, search retains focus and the typed query. The
 picker offers no Save action and closing it restores the unsaved draft.
 Both checks passed with the `4b45ca11` wheel in Chromium, Firefox and
 WebKit on Linux. The new request race ran separately from the 284-test
-suite. These checks do not measure what a screen reader speaks.
+suite. See the [Linux AT-SPI observations](assistive.md) for platform focus events.
+These checks do not measure what a screen reader speaks.
