@@ -12,8 +12,13 @@ from library import identify, search_catalog
 def inventory(*, title: str):
     return hug.column(
         hug.heading(title, level=2),
-        hug.table(search_catalog, key="stock", columns=["isbn", "title"],
-                  filters=["category"], page_size=10),
+        hug.table(
+            search_catalog,
+            key="stock",
+            columns=["isbn", "title"],
+            filters=["category"],
+            page_size=10,
+        ),
     )
 
 

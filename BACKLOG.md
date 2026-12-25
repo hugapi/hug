@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | Images and application scope | Require local mounted raster paths, explicit alt text, no asset requests in preview |
-| Applications | Installed site | Browser fallback, accessible names and request isolation for images |
-| Source | Image authoring | Preserve literals and settings. Require verified mounts for edits |
-| Storage | HTTP admission | Compare bounded writes, refusal, retained drafts and access after waiting |
+| Lead | Integrate capacity refusal, actor evidence and manual | Verify held store responds, preserved drafts, no retries and installed guides |
+| Applications | Audit HOPEs 307–312, 316, 317 and 325 | Reproduce gaps on examples. Distinguish runtime evidence from authoring and owner feedback |
+| Source | Audit HOPEs 303–306, 318 and 320 | Exercise real tools, reports and consistency across adapters |
+| Storage | Sustained overload | Bounded and growing history controls, recovery, memory and refusal counts |
 | hug designer team | Separate designer branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
 
 ## Ready to assign
@@ -21,14 +21,12 @@ Keep isolated build directories and environments for parallel verification.
 See [core](research/core-readiness.md) and [application](research/application-readiness.md)
 reviews for reproductions. Never infer access from a provider count.
 
-1. With hug designer, use the library checkout/return and issue-desk
-   fixtures at designer revision 6add892a. Require explicit links and
-   review of guarded destinations. Check edits and reject dangling routes.
-2. For local images require mounted public paths and explicit alt text.
-   No preview fetches, file serving by the editor or inferred publication.
-3. Share the keyed inventory or reviewer queue through a component helper.
-   Guard the reader separately and reject unsafe reuse. Preserve caller
-   identity and public columns. Keep unsupported shapes read-only.
+1. Confirm designer pairing against the protocol 23 wheel and shared table
+   catalog. Exercise an existing public inventory and guarded reviewer queue.
+2. Verify stricter provider review with legacy snapshots across real apps.
+   A matching actor declaration never establishes matching policy.
+3. Verify packaging of the latest manual, owner walkthrough and platform
+   upgrade paths using artifacts whose source and binary digests match.
 4. Repeat sustained overload with bounded application history. Include
    client misses and real file-backed commits alongside memory controls.
 5. Verify exact wheel and upgrade evidence for current Windows, Linux and

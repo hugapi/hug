@@ -26,8 +26,9 @@ def inventory(*, category: Literal["all", "tools"] = "all"):
 def availability():
     return hug.column(
         hug.heading("Available now", level=2),
-        hug.table(inventory, key="stock", columns=["item"],
-                  filters=["category"], page_size=1),
+        hug.table(
+            inventory, key="stock", columns=["item"], filters=["category"], page_size=1
+        ),
     )
 
 
@@ -61,8 +62,7 @@ def tasks(*, _actor: str, status: Literal["open", "done"] = "open"):
 def assigned(*, title: str):
     return hug.column(
         hug.heading(title, level=2),
-        hug.table(tasks, key="work", columns=["task"],
-                  filters=["status"], page_size=1),
+        hug.table(tasks, key="work", columns=["task"], filters=["status"], page_size=1),
     )
 
 

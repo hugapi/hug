@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at 83496eb](https://github.com/hugapi/HOPE/tree/83496eb907cc0449d49e40c6311e66297c0ebd13/all).
+Source of truth for the specifications is [HOPE at 4ad5d04](https://github.com/hugapi/HOPE/tree/4ad5d040b866c6be3c486ad10b88fdcb096eb5a2/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 The [owner walkthrough](research/usability/owner.md) supersedes earlier
@@ -1101,3 +1101,31 @@ three [kit tests](tests/test_trial_kit.py). Extracting the [solo
 walkthrough](research/usability/owner.md) and installing offline into
 a fresh CPython 3.12 environment returned 12.5 and 45.0 for the two CLI
 quotes. This is a packaging rehearsal. Owner observations are pending.
+
+### Scoped reader helpers and explicit refusal
+
+[Shared table sections](research/table-sections.md) are opt-in for
+authoring. Preview expands a checked helper into a title and inert
+table. Editing its call preserves the definition. Review discloses the
+reader, scoped key, selected fields, default filters and actor mapping.
+The [runtime exercise](research/table-sections-runtime.md) checked five
+installed cases and two in each browser engine. Key and actor failures
+prevented reads. The earlier complete protocol 22 run exercised 90 cases
+per engine. Chromium and Firefox skipped the isolated WPE probe. WebKit
+retained its [known failure](research/webkit-fragments.md).
+
+[Protocol 23](research/busy.md) distinguishes an application's explicit
+capacity refusal from invalid input and unknown write outcomes. A
+[real lock check](tests/test_busy_storage.py) received 503 before releasing
+an exclusive SQLite transaction. The writer declined only after a failed
+BEGIN. The draft was preserved, the read count stayed unchanged and a
+deliberate retry stored one row. The application owns this promise.
+
+[Actor declarations](research/actor-diff.md) add evidence to registration
+comparisons. A same-count change from an actor to a resource now requires
+review. Unchanged positive counts still require direct tests of access.
+A legacy registration lacking evidence of its actor is unresolved.
+
+The macOS Arm job on 5efa9dfe expired before a hosted runner was allocated.
+Intel verification now runs separately. Do not infer platform results
+from another architecture's wheel.
