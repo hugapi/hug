@@ -38,6 +38,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/extract-section.md",
     "docs/file-input.md",
     "docs/fixtures.md",
+    "docs/form-sections.md",
     "docs/form-success.md",
     "docs/guarded-layouts.md",
     "docs/guarded-readers.md",

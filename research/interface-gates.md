@@ -33,7 +33,9 @@ developer can trust a passing test that asserted the wrong thing.
 def units(function):
     def converted(weight: str):
         return "input=" + weight
+
     return converted
+
 
 @units
 def shipping(weight: float):
@@ -52,9 +54,20 @@ keep stdout clean. Do not resolve this by importing code during discovery.
 ```python
 # app.py
 import hug
-def first(): return 1
-def second(): return 2
-def address(): return "/catalog"
+
+
+def first():
+    return 1
+
+
+def second():
+    return 2
+
+
+def address():
+    return "/catalog"
+
+
 hug.get(address())(first)
 hug.get(address())(second)
 ```
@@ -71,8 +84,11 @@ Never parse an application's exception message to recover the lines.
 ```python
 # rates.py
 import hug
+
+
 @hug.cli()
-def calculate(weight: float = 2): return weight * 1.25
+def calculate(weight: float = 2):
+    return weight * 1.25
 ```
 
 `hug check rates.py --strict` exited 0. `hug run rates.py calculate --weight 3`

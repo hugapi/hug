@@ -33,6 +33,19 @@ def _declared_columns(annotation):
     return None
 
 
+def _accepts_actor(signature, component):
+    """A page can supply identity only by keyword, never by fallback."""
+    actor = signature.parameters.get("_actor")
+    if actor is None:
+        return False
+    if (
+        actor.kind not in (actor.KEYWORD_ONLY, actor.POSITIONAL_OR_KEYWORD)
+        or actor.default is not actor.empty
+    ):
+        raise ValueError(f"Use a required _actor keyword argument for a {component}")
+    return True
+
+
 def _table_filters(signature, names):
     """Only explicitly selected public choices can become query parameters."""
     from ._worker import _hide_default
@@ -126,13 +139,10 @@ def describe(factory, await_result, handler):
         if type(function) is not FunctionType or "<locals>" in function.__qualname__:
             raise ValueError("Use a module-level Python function for a form action")
         signature = unbound(resolved_signature(function), resources)
-        inject = protected and "_actor" in signature.parameters
+        inject = _accepts_actor(signature, "form action")
         if inject:
-            if signature.parameters["_actor"].kind not in (
-                inspect.Parameter.KEYWORD_ONLY,
-                inspect.Parameter.POSITIONAL_OR_KEYWORD,
-            ):
-                raise ValueError("Use a private _actor keyword argument")
+            if not protected:
+                raise PermissionError
             signature = signature.replace(
                 parameters=[
                     p for p in signature.parameters.values() if p.name != "_actor"
@@ -160,17 +170,10 @@ def describe(factory, await_result, handler):
         signature = unbound(inspect_reader(function), resources)
         filters = tuple(_table_filters(signature, names)) if names else ()
         allowed = {name: choices for name, choices, _ in filters}
-        actor = signature.parameters.get("_actor")
-        if actor is not None and (
-            actor.kind not in (actor.KEYWORD_ONLY, actor.POSITIONAL_OR_KEYWORD)
-            or actor.default is not actor.empty
-        ):
-            raise ValueError(
-                "Use a required _actor keyword argument for a table reader"
-            )
+        actor = _accepts_actor(signature, "table reader")
         paged = {"cursor", "limit"}.issubset(signature.parameters)
         inputs = {"cursor": None, "limit": 1} if paged else {}
-        if actor is not None:
+        if actor:
             inputs["_actor"] = None
         signature.bind(**inputs)
         project = compile_result(signature.return_annotation)
@@ -203,7 +206,7 @@ def describe(factory, await_result, handler):
             }
 
         declared = _declared_columns(signature.return_annotation)
-        return read, declared, actor is not None, filters
+        return read, declared, actor, filters
 
     cached_action = lru_cache(maxsize=256)(action)
     # One reader can back several placements with different filter lists.
