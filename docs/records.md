@@ -105,3 +105,27 @@ also work when callers omit defaulted fields. Hug checks the call shape
 without invoking the constructor. Python can execute annotation code
 during trusted runtime inspection, including deferred annotations in
 Python 3.14 and later. Use source-only commands on unfamiliar projects.
+
+## Reset one field on a page
+
+Add this to the example and run `hug dev file.py`. After a successful
+quote, enter the next destination. The weight stays in place.
+
+```py
+import hug
+
+
+@hug.page("/")
+def home():
+    return hug.form(
+        quote,
+        clear_on_success=["parcel.address.zip_code"],
+        focus_on_success="parcel.address.zip_code",
+    )
+```
+
+Use the Python field names, including underscores, for each step.
+Choose a public input such as the ZIP code. A record group such as
+`parcel.address` has no single control to focus or clear. Hug checks
+the exact path when it builds the page. Source-only checks report the
+record path as unresolved because they do not load the dataclass.

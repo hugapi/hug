@@ -195,3 +195,38 @@ class ComponentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@dataclass
+class Draft:
+    text: str
+    _owner: str = "private"
+
+
+def save(draft: Draft):
+    raise AssertionError("declaring a nested input invoked the action")
+
+
+class RecordFieldPaths(unittest.TestCase):
+    def test_reject_invalid_segments_without_loading_types(self):
+        for path in (
+            "draft._owner",
+            "draft..text",
+            "draft.",
+            "other.text",
+            "draft.x-y",
+        ):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                hug.form(save, focus_on_success=path)
+
+    def test_only_public_leaf_controls_are_targets(self):
+        from hug._pages import describe
+        from hug._worker import _handler
+
+        for path in ("draft", "draft.missing"):
+            with self.subTest(path=path):
+                form = hug.form(save, clear_on_success=[path])
+                build = describe(lambda form=form: form, None, _handler)
+                with self.assertRaisesRegex(ValueError, "draft.text") as exc:
+                    build()
+                self.assertNotIn("_owner", str(exc.exception))

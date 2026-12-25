@@ -635,3 +635,9 @@ All gates are open. No deferrals have been approved.
   compares old and new policies. Export and sustained memory remain open.
 - M7/321. [CI at 1badb91f](https://github.com/hugapi/hug/actions/runs/51756783486)
   passed all six jobs including macOS binary and wheel tag verification.
+- M3/306. docs/editor.md and tests/test_lsp.py cover nullable choices
+  and annotated controls including hover and completion without imports.
+- M4/307. docs/records.md, tests/test_record_docs.py and
+  tests/test_components.py cover clearing and focusing one nested input
+  after success. Source-only checks defer exact member validation to
+  the page plan. Private members and record groups cannot be targeted.

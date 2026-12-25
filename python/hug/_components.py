@@ -178,8 +178,13 @@ def form(
             ("focus_on_success", focus),
         ):
             for name in fields:
-                if name not in parameters:
-                    public = ", ".join(p for p in parameters if not p.startswith("_"))
+                # Page planning resolves annotation types and checks the exact
+                # leaf. Do not evaluate annotations again to construct a form.
+                root, *members = name.split(".")
+                if root not in parameters or any(
+                    not part.isidentifier() or part.startswith("_") for part in members
+                ):
+                    public = ", ".join(parameters)
                     raise ValueError(
                         f"Unknown {option} field {name!r}. Public parameters: {public or 'none'}"
                     )

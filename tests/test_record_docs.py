@@ -131,3 +131,39 @@ class RecordDocsTests(unittest.TestCase):
                 self.assertIn(expected, result)
                 data.pop("parcel.express", None)
                 data["parcel.discount"] = "0"
+
+    def test_page_resets_only_the_destination_on_success(self):
+        (self.root / "file.py").write_text(example("python") + example("py"))
+        report = subprocess.check_output(
+            [HUG, "check", "file.py", "--json"], cwd=self.root, text=True, timeout=10
+        )
+        diagnostics = json.loads(report)["diagnostics"]
+        self.assertEqual(
+            [d["severity"] for d in diagnostics if d["code"] == "HUG-FORM-002"],
+            ["unresolved"] * 2,
+        )
+        with server(self.root, "file.py", dev=True) as host:
+            status, cookie, page = request(host)
+            self.assertEqual(status, 200)
+            session = cookie.split(";")[0]
+            payload = {
+                "_hug_csrf": re.search(r'name="_hug_csrf" value="([^"]+)"', page)[1],
+                "_hug_form": "quote",
+                "parcel.weight": "bad",
+                "parcel.address.zip_code": "02139",
+                "parcel.discount": "100",
+            }
+            status, _, page = request(host, payload, Cookie=session)
+            self.assertEqual(status, 400)
+            self.assertIn('value="02139"', page)
+            payload["parcel.weight"] = "37"
+            self.assertEqual(request(host, payload, Cookie=session)[0], 303)
+            status, _, page = request(host, Cookie=session)
+            self.assertEqual(status, 200)
+            self.assertIn("4525 cents to 02139", page)
+            self.assertIn('value="37"', page)
+            self.assertNotIn('value="02139"', page)
+            self.assertRegex(
+                page, r'<input [^>]*name="parcel.address.zip_code"[^>]* autofocus'
+            )
+            self.assertNotIn("_rate", page)

@@ -159,7 +159,10 @@ def describe(factory, await_result, handler):
                 plan, names = prepare(component.function, "_actor" in kwargs)
                 for name in (*component.clear_on_success, component.focus_on_success):
                     if name is not None and name not in names:
-                        raise ValueError(f"Unknown form field {name}")
+                        raise ValueError(
+                            f"Unknown form field {name!r}. Choose a public control from "
+                            + (", ".join(sorted(names)) or "(none)")
+                        )
                 return (
                     kind,
                     key,

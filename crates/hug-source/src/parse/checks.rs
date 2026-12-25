@@ -259,6 +259,24 @@ impl<'a> Checks<'a> {
                 if !name.starts_with('_') && function.parameters.find(name).is_some() {
                     continue;
                 }
+                if let Some((root, members)) = name.split_once('.') {
+                    if !root.starts_with('_')
+                        && function.parameters.find(root).is_some()
+                        && members
+                            .split('.')
+                            .all(|part| !part.is_empty() && !part.starts_with('_'))
+                    {
+                        self.report(
+                            "HUG-FORM-002",
+                            "unresolved",
+                            field.range(),
+                            related,
+                            format!("{option} needs the record fields of {root:?}."),
+                            "Verify the dotted field against the generated form.",
+                        );
+                        continue;
+                    }
+                }
                 let public = function
                     .parameters
                     .iter_non_variadic_params()
