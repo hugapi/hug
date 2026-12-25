@@ -44,19 +44,26 @@ def partition(providers, *, async_route):
     return blocking, asynchronous
 
 
-async def _scoped(handler, providers, request, kwargs):
+async def _scoped(handler, providers, request, context, kwargs):
+    from ._async import begin_cleanup
+
     # The provider, application and cleanup share a task and ContextVars.
     async with AsyncExitStack() as resources:
-        for name, provider in providers.items():
-            value = provider(request)
-            if inspect.isawaitable(value):
-                value = await value
-            if hasattr(type(value), "__aenter__"):
-                value = await resources.enter_async_context(value)
-            elif hasattr(type(value), "__enter__"):
-                raise TypeError("Use an async context manager for an async resource.")
-            kwargs[name] = value
-        return await handler(**kwargs)
+        try:
+            for name, provider in providers.items():
+                value = provider(request)
+                if inspect.isawaitable(value):
+                    value = await value
+                if hasattr(type(value), "__aenter__"):
+                    value = await resources.enter_async_context(value)
+                elif hasattr(type(value), "__enter__"):
+                    raise TypeError(
+                        "Use an async context manager for an async resource."
+                    )
+                kwargs[name] = value
+            return await handler(*context, **kwargs)
+        finally:
+            begin_cleanup()
     raise PermissionError("Provider suppressed an application exception")
 
 
@@ -84,21 +91,21 @@ def bind(handler, providers, *, page=False, asynchronous=None, bridge=None):
 
     if not providers and not asynchronous:
 
-        def plain(_authorization=None, /, **kwargs):
-            return handler(**kwargs)
+        def plain(_authorization=None, /, *context, **kwargs):
+            return handler(*context, **kwargs)
 
         return plain
 
-    def invoke(authorization=None, /, **kwargs):
+    def invoke(authorization=None, /, *context, **kwargs):
         request = Request(authorization)
         try:
-            return execute(request, kwargs)
+            return execute(request, context, kwargs)
         except PermissionError:
             raise
         except Exception:  # noqa: BLE001 - keep untrusted exception text out of logs
             raise RuntimeError("Protected operation failed") from None
 
-    def execute(request, kwargs):
+    def execute(request, context, kwargs):
         with ExitStack() as resources:
             for name, provider in providers.items():
                 value = provider(request)
@@ -116,8 +123,8 @@ def bind(handler, providers, *, page=False, asynchronous=None, bridge=None):
                     value = resources.enter_context(value)
                 kwargs[name] = value
             if asynchronous:
-                return bridge(_scoped(handler, asynchronous, request, kwargs))
-            return handler(**kwargs)
+                return bridge(_scoped(handler, asynchronous, request, context, kwargs))
+            return handler(*context, **kwargs)
         # A resource must never turn a suppressed denial into success.
         raise PermissionError("Provider suppressed an application exception")
 

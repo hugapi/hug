@@ -80,3 +80,8 @@ the repository root without loading the Python extension.
 rustc --edition 2021 --test crates/hug-python/src/web/profile.rs -o /tmp/hug-profile-tests
 /tmp/hug-profile-tests
 ```
+
+For [streaming responses](streams.md), `total` ends when the response
+is ready, usually after the first record. The `callback` sample spans
+production, including waits for a slow reader. It can finish much later.
+A failure after headers cannot change the initial HTTP status.

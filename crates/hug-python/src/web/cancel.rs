@@ -34,7 +34,7 @@ impl Drop for Restore {
     }
 }
 
-struct Disconnect(Flag);
+pub(super) struct Disconnect(Flag);
 impl Drop for Disconnect {
     fn drop(&mut self) {
         self.0.store(true, Ordering::Relaxed);
@@ -45,14 +45,24 @@ pub(super) async fn blocking<T: Send + 'static>(
     shutdown: Flag,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, tokio::task::JoinError> {
+    let (_guard, task) = start(shutdown, work);
+    task.await
+}
+
+// For a stream the disconnect guard moves from the response future into
+// the response body, staying live until the client stops reading.
+pub(super) fn start<T: Send + 'static>(
+    shutdown: Flag,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> (Disconnect, tokio::task::JoinHandle<T>) {
     let disconnected = Flag::default();
-    let _guard = Disconnect(disconnected.clone());
-    tokio::task::spawn_blocking(move || {
+    let guard = Disconnect(disconnected.clone());
+    let task = tokio::task::spawn_blocking(move || {
         let _restore = Restore(CURRENT.replace(Some(Request {
             disconnected,
             shutdown,
         })));
         work()
-    })
-    .await
+    });
+    (guard, task)
 }

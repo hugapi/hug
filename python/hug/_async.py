@@ -1,9 +1,32 @@
 """One lazy asyncio loop per worker generation, shared by blocking callbacks."""
 
 from _thread import allocate_lock
+from contextvars import ContextVar
 from inspect import isawaitable, iscoroutine
 
 from . import _native
+
+# Cancellation must reach an active handler, but it must not cut through
+# an async context manager already releasing a transaction or connection.
+_request_task = ContextVar("hug_request_task", default=None)
+
+
+def begin_cleanup():
+    import asyncio
+
+    state = _request_task.get()
+    if state is not None and state.task is asyncio.current_task():
+        state.cleaning = True
+
+
+class _Cancellation:
+    task = None
+    cleaning = False
+
+    def cancel(self):
+        # Both the state check and the cancellation run on the event loop.
+        if not self.cleaning:
+            self.task.cancel()
 
 
 class AsyncBridge:
@@ -64,12 +87,15 @@ class AsyncBridge:
 
         import asyncio
 
-        task = None
+        state = _Cancellation()
 
         async def invoke():
-            nonlocal task
-            task = asyncio.current_task()
-            return await value
+            state.task = asyncio.current_task()
+            token = _request_task.set(state)
+            try:
+                return await value
+            finally:
+                _request_task.reset(token)
 
         try:
             future = self.submit(invoke())
@@ -85,9 +111,9 @@ class AsyncBridge:
                 if future.done():
                     # The application itself may have raised TimeoutError.
                     return future.result()
-                if task is not None and _native.cancelled():
+                if state.task is not None and _native.cancelled():
                     # Cancelling the proxy future would let the caller release
                     # its providers before the coroutine's finally blocks ran.
                     # Request cancellation once and wait for actual completion.
-                    self._loop.call_soon_threadsafe(task.cancel)
+                    self._loop.call_soon_threadsafe(state.cancel)
                     return future.result()

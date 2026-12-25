@@ -1,0 +1,176 @@
+"""Stream registration and offline review use the public contract of each item."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import hug
+from hug._registry import bindings
+from test_registry import app
+from test_runtime import HUG
+
+APP = """
+from collections.abc import Iterator, AsyncIterator
+from dataclasses import dataclass
+from pathlib import Path
+import hug
+
+@dataclass
+class Event:
+    title: str
+    owner: str
+    _secret: str
+
+def actor(request):
+    Path("provider").touch()
+    return "hidden-value"
+
+@hug.stream("/events", include=["title"], provide={"_actor": actor})
+def events(limit: int = 10, *, _actor) -> Iterator[Event]:
+    Path("iterated").touch()
+    yield Event("x", _actor, "hidden-value")
+"""
+
+
+class StreamDiffTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+
+    def test_get_conflicts_but_post_and_direct_python_are_independent(self):
+        self.assertIn("stream", hug.__all__)
+        for other in ["get", "page", "ui", "stream"]:
+            for first, second in [("stream", other), (other, "stream")]:
+                with (
+                    self.subTest(first=first, second=second),
+                    self.assertRaisesRegex(
+                        ValueError, "Duplicate GET /events at lines 2 and 1"
+                    ),
+                ):
+                    app(
+                        f'@hug.{second}("/events")\n@hug.{first}("/events")\ndef events(): pass'
+                    )
+        module = app("""
+@hug.stream("/events")
+def events():
+    yield 42
+@hug.post("/events")
+def publish():
+    return True
+""")
+        stream, post = bindings(module)
+        self.assertIs(stream.function, module.events)
+        self.assertEqual((stream.kind, post.kind), ("stream", "post"))
+        self.assertEqual(list(module.events()), [42])
+        with self.assertRaises(ValueError):
+            hug.stream("/events", include=["_secret"])
+        with self.assertRaises(ValueError):
+            hug.stream("/events", provide={"actor": lambda request: None})
+
+    def inspect(self, source, *, text=False):
+        (self.root / "app.py").write_text(source)
+        response = subprocess.run(
+            [HUG, "inspect", "--runtime", "app.py", *([] if text else ["--json"])],
+            cwd=self.root,
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
+            text=True,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(response.returncode, 0, response)
+        self.assertFalse((self.root / "provider").exists())
+        self.assertFalse((self.root / "iterated").exists())
+        for private in ["_actor", "_secret", "hidden-value"]:
+            self.assertNotIn(private, response.stdout + response.stderr)
+        return response.stdout if text else json.loads(response.stdout)
+
+    def diff(self, old, new, status):
+        for name, data in [("before", old), ("after", new)]:
+            (self.root / name).write_text(json.dumps(data))
+        result = subprocess.run(
+            [
+                os.environ.get("HUG_BIN", HUG),
+                "diff",
+                "--json",
+                "--strict",
+                "before",
+                "after",
+            ],
+            cwd=self.root,
+            env=dict(os.environ, HUG_PYTHON="missing", PATH=""),
+            text=True,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(result.returncode, status, result)
+        if status == 2:
+            self.assertIn("Invalid runtime snapshot", result.stderr)
+            return None
+        return json.loads(result.stdout)["changes"]
+
+    def test_project_items_identically_for_sync_and_async_producers(self):
+        summary = self.inspect(APP, text=True)
+        self.assertIn("GET (NDJSON) /events", summary)
+        self.assertIn("Public selection: title", summary)
+        old = self.inspect(APP)
+        (item,) = old["bindings"]
+        self.assertEqual((item["kind"], item["name"]), ("stream", "/events"))
+        self.assertEqual((item["output_kind"], item["output"]), ("record", ["title"]))
+        self.assertEqual(item["providers"], 1)
+        self.assertEqual([f["name"] for f in item["inputs"]], ["limit"])
+        new = self.inspect(
+            APP.replace("def events", "async def events").replace(
+                "-> Iterator", "-> AsyncIterator"
+            )
+        )
+        self.assertEqual(self.diff(old, new, 0), [])
+
+    def test_strict_review_for_provider_removal_and_new_item_field(self):
+        old = self.inspect(APP)
+        new = self.inspect(
+            APP.replace(', provide={"_actor": actor}', "")
+            .replace(", *, _actor", "")
+            .replace('["title"]', '["title","owner"]')
+            .replace('Event("x", _actor', 'Event("x", "user"')
+        )
+        changes = self.diff(old, new, 1)
+        self.assertEqual(
+            {(c["kind"], c["field"]) for c in changes},
+            {("providers_removed", None), ("output_added", "owner")},
+        )
+        for change in changes:
+            self.assertEqual(change["binding"], {"kind": "stream", "name": "/events"})
+
+    def test_stream_and_json_get_are_distinct_and_cannot_coexist(self):
+        snapshot = self.inspect(APP)
+        (item,) = snapshot["bindings"]
+        get = item | {"kind": "get"}
+        changes = self.diff(snapshot, snapshot | {"bindings": [get]}, 1)
+        self.assertEqual(
+            {c["kind"] for c in changes}, {"binding_removed", "binding_added"}
+        )
+        self.diff(snapshot, snapshot | {"bindings": [get, item]}, 2)
+        post = item | {"kind": "post"}
+        (change,) = self.diff(snapshot, snapshot | {"bindings": [post, item]}, 1)
+        self.assertEqual(change["binding"]["kind"], "post")
+
+    def test_empty_selection_and_scalar_item_are_distinct(self):
+        empty = self.inspect(APP.replace('["title"]', "[]"))
+        scalar = self.inspect(
+            APP.replace(', include=["title"]', "")
+            .replace("Iterator[Event]", "Iterator[int]")
+            .replace('yield Event("x", _actor, "hidden-value")', "yield limit")
+        )
+        for snapshot, expected in [(empty, "record"), (scalar, "int")]:
+            (item,) = snapshot["bindings"]
+            self.assertEqual(item["output_kind"], expected)
+            self.assertEqual(item["output"], [])
+        (change,) = self.diff(empty, scalar, 1)
+        self.assertEqual(change["kind"], "output_kind")

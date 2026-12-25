@@ -145,3 +145,28 @@ closes admission before dispatching more user code. An interrupted call
 can still have committed a change. The supervisor stops waiting for cleanup
 after two seconds. Windows retains the stdin shutdown pipe and port rebind
 until we can verify native socket handoff there.
+
+### Incremental JSON responses
+
+Only an explicit [stream route](docs/streams.md) opts into NDJSON.
+The application owns query policy, row selection and generator lifetime.
+The adapter projects each annotated item before sending it to Rust. A
+two-record channel separates Python production from HTTP body polling.
+The 64 KiB encoded line limit includes the newline. Application objects,
+projection temporaries, the first prefetched record and transport buffers
+are separate from this queue.
+
+The response waits for the first record or producer completion before
+committing status. After that, errors interrupt the body. The disconnect
+guard moves into the response body. The producer owns its permit until
+it exits. Joining the producer and draining its queue are separate events.
+Only a closed, drained receiver and a successful task imply clean EOF.
+
+Async providers, generators and cleanup run on the worker loop. The
+producer attempts a nonblocking reservation before moving a saturated
+send to an executor. Synchronous providers enter first on a blocking
+thread. The request task marks the start of framework-managed cleanup
+before closing the generator and exiting providers. Disconnect handling
+checks this phase on the event loop. User code inside a generator can
+still be cancelled during any await, including an ordinary return through
+a finally block. Use a provider for essential asynchronous teardown.

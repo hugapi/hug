@@ -95,6 +95,23 @@ fn parse(snapshot: &Value) -> Result<(Bindings, u64), String> {
             return Err(INVALID.into());
         }
     }
+    // Distinct report labels can still claim the same HTTP method. The
+    // Python registry never permits both a GET and a stream at one path.
+    let mut occupied = BTreeSet::new();
+    for (kind, name) in bindings.keys() {
+        let methods: &[&str] = match kind.as_str() {
+            "get" | "stream" => &["GET"],
+            "post" => &["POST"],
+            "page" | "ui" => &["GET", "POST"],
+            _ => continue,
+        };
+        if methods
+            .iter()
+            .any(|method| !occupied.insert((*method, name)))
+        {
+            return Err(INVALID.into());
+        }
+    }
     Ok((bindings, lifespans))
 }
 
@@ -180,7 +197,7 @@ impl Input {
 impl Binding {
     fn valid(&self) -> bool {
         let target = match self.kind.as_str() {
-            "get" | "post" | "page" | "ui" => literal_route(&self.name),
+            "get" | "stream" | "post" | "page" | "ui" => literal_route(&self.name),
             "cli" => safe_label(&self.name),
             _ => false,
         };

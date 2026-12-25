@@ -406,6 +406,7 @@ version = "3.0.0-alpha.1"
 dependencies = [
  "axum",
  "form_urlencoded",
+ "futures-core",
  "getrandom 0.3.4",
  "hug-core",
  "hug-reload",

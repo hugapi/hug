@@ -9,6 +9,7 @@ pub(crate) use cancel::cancelled;
 pub(crate) use control::prepare_dev;
 mod pages;
 mod profile;
+mod stream;
 use super::App;
 use axum::{
     extract::{DefaultBodyLimit, State},
@@ -586,6 +587,11 @@ fn build_router(
         router = assets::mount(router, &host, prefix, root.clone())?;
         eprintln!("Assets {prefix}");
     }
+    let posts: std::collections::BTreeSet<_> = routes
+        .iter()
+        .filter(|(kind, _, _)| kind == "post")
+        .map(|(_, path, _)| path.clone())
+        .collect();
     for (index, (kind, path, app)) in routes.into_iter().enumerate() {
         let site = Arc::new(Site {
             app,
@@ -597,15 +603,24 @@ fn build_router(
             shutdown: shutdown.clone(),
             profile: profile.then(|| profile::Route::new(path.clone())),
         });
+        // Axum ordinarily lets HEAD execute GET. Avoid starting arbitrary
+        // Python callbacks and advertise only the methods we actually serve.
+        let allow = if posts.contains(&path) {
+            "GET, POST"
+        } else {
+            "GET"
+        };
+        let rejected = move |request| async move {
+            drain_rejected(request).await;
+            (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, allow)])
+        };
         let (methods, endpoint) = match kind.as_str() {
             "template" => ("GET", get(template)),
+            "stream" => ("GET", get(stream::serve).head(rejected).fallback(rejected)),
             "page" => ("GET POST", get(pages::get).post(pages::post)),
             "ui" => ("GET POST", get(show).post(submit)),
             "post" => ("POST", axum::routing::post(operation)),
-            "get" => (
-                "GET",
-                get(query).head(|| async { StatusCode::METHOD_NOT_ALLOWED }),
-            ),
+            "get" => ("GET", get(query).head(rejected).fallback(rejected)),
             _ => return Err(io::Error::other("Unrecognized binding")),
         };
         eprintln!("{methods} {path}");

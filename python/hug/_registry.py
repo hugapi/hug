@@ -13,6 +13,7 @@ _METHODS = {
     "page": ("GET", "POST"),
     "cli": ("CLI",),
     "get": ("GET",),
+    "stream": ("GET",),
     "post": ("POST",),
     "ui": ("GET", "POST"),
 }
@@ -129,6 +130,16 @@ def get(
 ) -> Callable[[_F], _F]:
     """Register a GET path, optionally narrowing the public result fields."""
     return _register("get", path, include=include, provide=provide)
+
+
+def stream(
+    path: str,
+    include: _Include | None = None,
+    *,
+    provide: Mapping[str, Callable] | None = None,
+) -> Callable[[_F], _F]:
+    """Register a GET path returning one projected JSON value per line."""
+    return _register("stream", path, include=include, provide=provide)
 
 
 def post(

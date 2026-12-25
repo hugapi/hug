@@ -465,3 +465,20 @@ All gates are open. No deferrals have been approved.
 - M0/321. packaging/README.md records one portable Linux x86-64 wheel
   installed, reinstalled and removed offline on five CPython versions
   from 3.11 to 3.15 in the pinned manylinux image. No public upload.
+
+### Streaming responses
+
+- M4/302/317. docs/streams.md and ARCHITECTURE.md describe explicit
+  GET generators, the two-record channel, item projection and cancellation.
+  tests/test_streams.py and tests/test_stream_diff.py passed 17 cases.
+  Both generator styles delivered 10,000 ordered records. Regression tests
+  cover disconnect during provider exit, late failure, slow readers,
+  authorization and method conflicts. Before fixing the teardown phase,
+  disconnect interrupted an async provider's exit. Application-level
+  awaits inside a generator can still be cancelled. Per-record conversion
+  does not limit allocations made by application code.
+- M0/321. [Hosted portable build](https://github.com/hugapi/hug/actions/runs/51750606610)
+  succeeded at f54e0d28. Windows and Linux wheel jobs passed. Ruff found
+  spacing in two study sheets, fixed in 0bde1bac. macOS runner queueing
+  has delayed reload verification. Group checks by platform to let macOS
+  finish independently under [job concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).

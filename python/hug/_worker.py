@@ -24,7 +24,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.1"
-_PROTOCOL = "4"
+_PROTOCOL = "5"
 
 
 def _handshake(tag):
@@ -393,6 +393,7 @@ def _inspect(selected):
             "cli": "CLI",
             "get": "GET",
             "post": "POST",
+            "stream": "GET (NDJSON)",
         }
         print(
             f"{function.__name__}    {methods[entry.kind]} {entry.name} (line {entry.line})"
@@ -450,8 +451,13 @@ def _handler(function, signature, action, binding, await_result):
         providers,
         async_route=bool(
             binding
-            and binding.kind in ("get", "post")
-            and inspect.iscoroutinefunction(function)
+            and (
+                (
+                    binding.kind in ("get", "post")
+                    and inspect.iscoroutinefunction(function)
+                )
+                or (binding.kind == "stream" and inspect.isasyncgenfunction(function))
+            )
         ),
     )
     if providers:
@@ -530,7 +536,6 @@ def _adapter(function, signature, action, binding, await_result, *, scoped=False
         if len(fields) >= 512:
             raise ValueError(f"{field[0]}: at most 512 expanded input fields")
         fields.append(field)
-    project = compile_result(signature.return_annotation, include=include)
     for field, _, choices, *_ in fields:
         if (_sensitive(field) and (action not in ("run", "command") or choices)) or (
             choices and "key" in field.lower().replace(".", "_").split("_")
@@ -557,6 +562,15 @@ def _adapter(function, signature, action, binding, await_result, *, scoped=False
             return function(*values, **kwargs)
         return function(**kwargs)
 
+    if binding and binding.kind == "stream":
+        from ._streams import streaming
+
+        produce = streaming(
+            function, signature.return_annotation, include, call, await_result, scoped
+        )
+        return produce, function.__name__, inspect.getdoc(function) or "", fields
+
+    project = compile_result(signature.return_annotation, include=include)
     if scoped:
 
         async def invoke(**kwargs):

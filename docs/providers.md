@@ -45,7 +45,7 @@ database connection from a pool here. Avoid blocking the event loop.
 
 - Use a plain function to return a value. Use a `contextlib.contextmanager`
   for a synchronous resource. Hug enters and exits it on a blocking thread.
-- An `async def` JSON route can also use an `async def` provider or an
+- An async JSON route or [stream](streams.md) can also use an `async def` provider or an
   `asynccontextmanager`. List synchronous providers first. This keeps
   blocking acquisition off the worker's event loop. The asynchronous
   providers, handler and async cleanup share one task. Component pages

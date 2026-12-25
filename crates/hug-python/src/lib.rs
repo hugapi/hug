@@ -76,7 +76,7 @@ struct App {
 }
 
 impl App {
-    fn call(&self, py: Python<'_>, args: Inputs, authorization: Option<&str>) -> PyResult<Value> {
+    fn kwargs<'py>(py: Python<'py>, args: Inputs) -> PyResult<Bound<'py, PyDict>> {
         let kwargs = PyDict::new(py);
         for (name, v) in args {
             match v {
@@ -98,6 +98,11 @@ impl App {
                 _ => return Err(PyValueError::new_err("Unsupported argument type")),
             }
         }
+        Ok(kwargs)
+    }
+
+    fn call(&self, py: Python<'_>, args: Inputs, authorization: Option<&str>) -> PyResult<Value> {
+        let kwargs = Self::kwargs(py, args)?;
         let result = self
             .function
             .bind(py)
@@ -308,7 +313,7 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "4")?;
+    module.add("PROTOCOL", "5")?;
     #[cfg(unix)]
     module.add_function(wrap_pyfunction!(prepare_dev, module)?)?;
     module.add("PlanError", module.py().get_type::<PlanError>())?;

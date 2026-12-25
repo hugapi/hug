@@ -85,7 +85,7 @@ impl<'a> Checks<'a> {
                 continue;
             };
             let methods: &[&'static str] = match member(call) {
-                Some("get") => &["GET"],
+                Some("get" | "stream") => &["GET"],
                 Some("post") => &["POST"],
                 Some("put") => &["PUT"],
                 Some("delete") => &["DELETE"],

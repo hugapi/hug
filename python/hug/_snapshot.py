@@ -74,10 +74,15 @@ def _describe(fn, entry, handler, sensitive):
                 "default": safe_default,
             }
         )
+    annotation = signature.return_annotation
+    if entry.kind == "stream":
+        from ._streams import item_type
+
+        # The wire contract describes a single NDJSON line. Switching the
+        # producer between sync and async leaves this projection unchanged.
+        annotation = item_type(annotation)
     kind, paths = (
-        (None, None)
-        if entry.kind == "page"
-        else _shape(signature.return_annotation, entry.include)
+        (None, None) if entry.kind == "page" else _shape(annotation, entry.include)
     )
     return {
         "kind": entry.kind,
