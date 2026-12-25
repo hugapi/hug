@@ -56,7 +56,11 @@ produces a removal and an addition. Public output paths use dots, such as
 `owner.email`. An empty list means no public record fields were found.
 A null output means the selection is unknown, including authored pages.
 The top-level output kind distinguishes records, scalars, lists and optional
-results. Changes to the types of individual record fields can go undetected.
+results. For declared records, `output_types` maps each selected path to its
+type. A change from `int` to `optional[str]` on `owner.age` requires review
+even when the names stay the same. Re-export older snapshots that lack
+these types to resolve unknowns. Both text and JSON inspection hide numeric
+defaults for key names such as `public_key` and `parcel.key`.
 
 A JSON report has `version`, `evidence`, `scope`, `review` and `changes`.
 Each change identifies its binding by `kind` and `name`, and carries its own

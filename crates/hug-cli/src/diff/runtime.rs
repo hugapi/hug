@@ -33,8 +33,25 @@ struct Binding {
     #[serde(deserialize_with = "Deserialize::deserialize")]
     output: Option<Vec<String>>,
     output_kind: Option<String>,
+    output_types: Option<BTreeMap<String, String>>,
     providers: u64,
     timeout_ms: Option<i32>,
+}
+
+fn output_type(mut kind: &str) -> bool {
+    while let Some(inner) = kind
+        .strip_prefix("optional[")
+        .or_else(|| kind.strip_prefix("list["))
+    {
+        let Some(item) = inner.strip_suffix(']') else {
+            return false;
+        };
+        kind = item;
+    }
+    matches!(
+        kind,
+        "str" | "int" | "float" | "bool" | "datetime" | "NoneType" | "record"
+    )
 }
 
 fn public_path(path: &str) -> bool {
@@ -228,6 +245,25 @@ impl Binding {
         }) {
             return false;
         }
+        if self
+            .output_kind
+            .as_deref()
+            .is_some_and(|kind| !output_type(kind))
+        {
+            return false;
+        }
+        if let Some(types) = &self.output_types {
+            let Some(paths) = &self.output else {
+                return false;
+            };
+            if types.len() != paths.len()
+                || !paths
+                    .iter()
+                    .all(|path| types.get(path).is_some_and(|kind| output_type(kind)))
+            {
+                return false;
+            }
+        }
         self.output
             .as_ref()
             .is_none_or(|v| unique(v) && v.iter().all(|path| public_path(path)))
@@ -319,20 +355,26 @@ impl Binding {
             return;
         }
         let Some(old) = old else { return };
-        if old.output_kind != self.output_kind {
-            if old.output_kind.is_none() || self.output_kind.is_none() {
-                report.add(
-                    "unknown",
-                    None,
-                    "output type missing from one snapshot",
-                    true,
-                );
-            } else {
-                report.add("output_kind", None, "declared output type changed", true);
-            }
+        if old.output_kind.is_none() || self.output_kind.is_none() {
+            report.add("unknown", None, "declared output type missing", true);
+        } else if old.output_kind != self.output_kind {
+            report.add("output_kind", None, "declared output type changed", true);
         }
         let before: BTreeSet<_> = old.output.iter().flatten().collect();
         let after: BTreeSet<_> = self.output.iter().flatten().collect();
+        for field in before.intersection(&after) {
+            match (&old.output_types, &self.output_types) {
+                (Some(left), Some(right)) if left[*field] != right[*field] => {
+                    let message = format!(
+                        "public output type changed from {} to {}",
+                        left[*field], right[*field]
+                    );
+                    report.add("output_type", Some(field), &message, true);
+                }
+                (Some(_), Some(_)) => {}
+                _ => report.add("unknown", Some(field), "public field type missing", true),
+            }
+        }
         for field in before.difference(&after) {
             report.add(
                 "output_removed",

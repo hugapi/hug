@@ -547,3 +547,7 @@ All gates are open. No deferrals have been approved.
 - M3/318/324. tests/test_route_checks.py compares editor and CLI diagnostics
   for registered GET, POST, page and stream conflicts and public selections.
   Computed selections remain unresolved until trusted registration checks.
+- M3/317. tests/test_runtime_diff.py covers changes to declared types at
+  nested public output paths, incomplete evidence and key-like default
+  suppression across text and JSON. See docs/runtime-diff.md. Opaque
+  return annotations still require manual review and response tests.

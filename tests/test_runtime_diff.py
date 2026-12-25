@@ -370,3 +370,72 @@ def database():
             {"kind": "cli", "name": "ship\u202eprivate-marker"},
         ]:
             self.compare(snapshot, snapshot | {"bindings": [item | delta]}, status=2)
+
+    def test_nested_types_and_legacy_evidence(self):
+        source = """
+import hug
+from dataclasses import dataclass
+@dataclass
+class Person:
+    age: int
+    _private: str
+@dataclass
+class Group:
+    users: list[Person]
+@hug.get("/groups")
+def groups() -> Group:
+    raise AssertionError
+"""
+        before = self.export(source)
+        after = self.export(source.replace("age: int", "age: str | None"))
+        item = after["bindings"][0]
+        self.assertEqual(
+            item["output_types"],
+            {"users": "list[record]", "users.age": "optional[str]"},
+        )
+        (change,) = self.compare(before, after, status=1)["changes"]
+        self.assertEqual(
+            (change["kind"], change["field"]), ("output_type", "users.age")
+        )
+        self.assertIn(
+            "int to optional[str]", self.compare(before, after, text=True, status=1)
+        )
+        for types in [
+            {"users": "record"},
+            item["output_types"] | {"users.age": "private-marker"},
+        ]:
+            self.compare(
+                before, after | {"bindings": [item | {"output_types": types}]}, status=2
+            )
+        del item["output_types"]
+        for old in [before, after]:
+            self.assertEqual(
+                [c["kind"] for c in self.compare(old, after, status=1)["changes"]],
+                ["unknown", "unknown"],
+            )
+
+    def test_key_defaults_hidden_in_both_runtime_views(self):
+        snapshot = self.export("""
+import hug
+from dataclasses import dataclass
+@dataclass
+class Parcel:
+    key: int = 161803
+@hug.get("/lookup")
+def lookup(parcel: Parcel, key: int = 314159, public_key: int = 271828, count: int = 42) -> int:
+    return count
+""")
+        text = subprocess.run(
+            [HUG, "inspect", "--runtime", "app.py"],
+            cwd=self.root,
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        ).stdout
+        for view in [text, json.dumps(snapshot)]:
+            self.assertIn("parcel.key", view)
+            self.assertIn("42", view)
+            for number in ["161803", "314159", "271828"]:
+                self.assertNotIn(number, view)

@@ -291,7 +291,7 @@ def main():
     if action == "snapshot":
         from ._snapshot import export
 
-        return export(Path(filename), name, _load, _select, _handler, _sensitive)
+        return export(Path(filename), name, _load, _select, _handler, _hide_default)
     if action == "check":
         from ._checks import report
 
@@ -451,7 +451,7 @@ def _inspect(selected):
                 if nullable:
                     label = f"optional[{label}]"
                 state = "required" if required else "default (hidden)"
-                if type(default) in (int, float, bool) and not _sensitive(name):
+                if type(default) in (int, float, bool) and not _hide_default(name):
                     state = f"default {default}"
                 print(f"  {name}   {label}   {state}")
         if entry.timeout_ms is not None:
@@ -462,6 +462,10 @@ def _inspect(selected):
             print(f"  Public selection: {', '.join(entry.include) or '(empty)'}")
     print("Effects and access rules unknown. No handlers invoked.")
     return 0
+
+
+def _hide_default(name):
+    return _sensitive(name) or "key" in name.lower().replace(".", "_").split("_")
 
 
 def _sensitive(name):

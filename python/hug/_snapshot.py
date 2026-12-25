@@ -16,10 +16,10 @@ from ._signatures import signature as resolved_signature
 
 def _shape(annotation, include):
     """Follow projection's public field selection. Opaque output stays unknown."""
-    paths = []
+    types = {}
 
     def visit(hint, selected=None, parents=(), prefix=""):
-        if len(parents) > 32 or len(paths) > 4096:
+        if len(parents) > 32 or len(types) >= 4096:
             return None
         origin, args = get_origin(hint), get_args(hint)
         if origin is Annotated:
@@ -40,13 +40,13 @@ def _shape(annotation, include):
             return None
         for field, child in _public_hints(hint, "result", selected):
             path = prefix + field
-            paths.append(path)
-            if not visit(child, None, (*parents, hint), path + "."):
+            types[path] = visit(child, None, (*parents, hint), path + ".")
+            if not types[path]:
                 return None
         return "record"
 
     kind = visit(annotation, _selection(annotation, include))
-    return (kind, sorted(paths)) if kind else (None, None)
+    return (kind, types) if kind else (None, None)
 
 
 def _describe(fn, entry, handler, sensitive):
@@ -58,7 +58,7 @@ def _describe(fn, entry, handler, sensitive):
     for name, kind, choices, default, _, nullable, required in fields:
         choice = kind == "str" and bool(choices)
         safe_default = None
-        hidden = sensitive(name) or "key" in name.lower().replace(".", "_").split("_")
+        hidden = sensitive(name)
         if not required and not hidden:
             if type(default) in (int, float, bool) or default is None:
                 safe_default = repr(default)
@@ -81,7 +81,7 @@ def _describe(fn, entry, handler, sensitive):
         # The wire contract describes a single NDJSON line. Switching the
         # producer between sync and async leaves this projection unchanged.
         annotation = item_type(annotation)
-    kind, paths = (
+    kind, types = (
         (None, None) if entry.kind == "page" else _shape(annotation, entry.include)
     )
     binding = {
@@ -91,9 +91,11 @@ def _describe(fn, entry, handler, sensitive):
         "line": entry.line,
         "inputs": inputs,
         "output_kind": kind,
-        "output": paths,
+        "output": sorted(types) if types is not None else None,
         "providers": len(entry.provide),
     }
+    if types:
+        binding["output_types"] = types
     if entry.timeout_ms is not None:
         binding["timeout_ms"] = entry.timeout_ms
     return binding
