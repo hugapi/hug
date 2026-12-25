@@ -82,3 +82,8 @@ processes and allocations can be missed. Other users of the same mapped
 files can affect PSS. Treat skipped processes or missing editor and
 browser counts as incomplete observations. Check both completion records
 and sample counts independently. Keep kernel access controls in place.
+
+The [renderer controls](renderer.md) separately compare local parsing,
+loopback requests, iframe replacement, collection, an extra observer and
+a standalone browser without a debugging connection. Their accelerated
+replay excludes the editor UI. Treat it as an instrumentation check.
