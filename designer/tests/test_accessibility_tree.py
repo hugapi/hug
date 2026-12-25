@@ -171,6 +171,38 @@ open("imported","w").close()
         self.p.keyboard.press("ArrowRight")
         self.focus("button", "Area news · heading")
 
+    def test_layer_focus_survives_reload_and_falls_back_when_replaced(self):
+        self.dialog.get_by_role("button", name="notices").press("Enter")
+        expect(self.layer("0")).to_be_focused()
+        self.p.keyboard.press("ArrowRight")
+        self.focus("button", "Area news · heading")
+        self.expected = b"# separate edit\n" + self.expected
+        self.source.write_bytes(self.expected)
+        expect(self.p.locator("#status")).to_have_text("Reloaded from disk")
+        self.focus("button", "Area news · heading")
+        self.expected = self.expected.replace(
+            b'heading("Area news")', b'text("Notice")'
+        )
+        self.source.write_bytes(self.expected)
+        expect(self.layer("0.0")).to_have_text("Notice")
+        self.focus("button", "Column · column")
+        self.p.keyboard.press("ArrowRight")
+        self.focus("button", "Notice · text")
+
+    def test_disk_reload_does_not_pull_focus_out_of_search(self):
+        self.dialog.get_by_role("button", name="notices").press("Enter")
+        expect(self.layer("0")).to_be_focused()
+        self.p.evaluate(OBSERVE)
+        self.p.evaluate("window.hold = 'open'")
+        self.expected = self.expected.replace(b"Area news", b"Summer schedule")
+        self.source.write_bytes(self.expected)
+        self.p.wait_for_function("() => typeof window.resume === 'function'")
+        search = self.p.locator("#filter")
+        search.focus()
+        self.p.evaluate("window.resume()")
+        expect(self.layer("0.0")).to_have_text("Summer schedule")
+        expect(search).to_be_focused()
+
     def test_repair_opens_at_the_first_unresolved_choice(self):
         saved = b'[calculate_shipping.fields.weight]\nlabel = "Parcel mass"\n'
         self.settings.write_bytes(saved)

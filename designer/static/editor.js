@@ -2097,6 +2097,14 @@ function empty(title, text) {
   $("empty").hidden = false;
   $("empty").replaceChildren(el("h1", "", title), el("p", "", text));
 }
+function focusTarget() {
+  const destination = model.source_only
+    ? $("empty").querySelector("button")
+    : model.repair
+      ? $("properties").querySelector("select,button")
+      : selectedRow();
+  destination?.focus();
+}
 async function open(id) {
   const request = ++epoch;
   try {
@@ -2943,12 +2951,7 @@ function project({ reviewRecovery = false } = {}) {
   async function openChoice(id) {
     await open(id);
     if (modal.open || target !== id) return;
-    const destination = model.source_only
-      ? $("empty").querySelector("button")
-      : model.repair
-        ? $("properties").querySelector("select,button")
-        : selectedRow();
-    destination?.focus();
+    focusTarget();
   }
   const render = () => {
     list.replaceChildren();
@@ -3307,7 +3310,25 @@ async function watch() {
         delay = activeDelay;
         preserved.clear();
         sample = "";
+        // Read focus after the request. Moving to search while it was
+        // pending should not hand the keyboard back to Layers.
+        const inLayers = $("tree").contains(document.activeElement);
+        const key = document.activeElement.dataset.key;
+        const before = inLayers && tree?.get(key);
         apply(fresh);
+        if (inLayers) {
+          const after = tree?.get(key);
+          if (
+            before &&
+            after &&
+            before.node.kind === after.node.kind &&
+            before.title === after.title &&
+            before.node.target === after.node.target &&
+            before.node.binding === after.node.binding
+          )
+            choose(key);
+          focusTarget();
+        }
         if (!fresh.repair) $("status").textContent = "Reloaded from disk";
         return;
       }
