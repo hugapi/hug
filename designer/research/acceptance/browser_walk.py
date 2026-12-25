@@ -54,8 +54,10 @@ class DeskWalk(unittest.TestCase):
         with returns.expect_response(lambda r: r.request.method == "POST") as sent:
             slip.press("Enter")
         self.assertEqual(sent.value.status, 403)
-        feedback = returns.get_by_role("status").filter(has_text="Reload the page")
+        feedback = returns.get_by_role("status").filter(has_text="Check the outcome")
         expect(feedback).to_be_focused()
+        expect(returns.get_by_role("table")).to_have_count(0)
+        expect(returns.get_by_role("link", name="Refresh")).to_have_count(0)
         expect(slip).to_have_value("72418")
         returns.reload()
         shelf(returns, "Available")

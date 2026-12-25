@@ -32,8 +32,8 @@ the working directory when the shelf is first read.
    The slip clears and regains focus. The shelf changes to **On loan**.
 2. At the returns desk choose **Refresh** or wait for the 30-second check.
    Only tool and status belong in the table. Try slip `72419` first. The
-   server denies the mismatched return. With scripts enabled the form
-   asks you to reload. Check the shelf before trying the correct slip.
+   server denies the mismatched return. With scripts enabled Hug hides the
+   stale shelf. Reload to check the outcome before trying the correct slip.
 3. Return the fruit picker with `72418`. Refresh the checkout desk and
    lend it again on `72419`. A second return on `72418` must leave the new
    loan open. Stop and restart the server to check the ledger.
@@ -79,6 +79,8 @@ python -IB designer/research/acceptance/test_library.py -v
 python -IB designer/research/acceptance/browser_walk.py -v
 ```
 
+### First run
+
 On 25 December 2026 all four [installed tests](test_library.py) passed on
 Linux x86-64 with CPython 3.12.16. They exercised independent sessions,
 a restart, denied stale writes, invalid inputs, an injected SQLite abort
@@ -87,8 +89,8 @@ save. Opening the guarded returns page left no import marker or database.
 The [Chromium walk](browser_walk.py) passed with Playwright 1.66.1 and
 Chromium 161.0.8219.4. It checked keyboard submission, reset and focus,
 both tables, denial feedback and page width at 1,260 and 320 CSS pixels.
-The browser walk exercises the running application. The editor checks use
-its service, leaving visual authoring and unaided user time unmeasured.
+These checks exercise the running application and the editor service.
+They do not measure unaided user time.
 
 | Installed wheel | SHA-256 |
 | --- | --- |
@@ -102,3 +104,32 @@ the shelf. The shared `Tool = Literal[...]` alias gave the runtime a
 three-choice menu. Static inspection left the control unresolved and
 both standalone action previews returned HTTP 409. The checkout **page**
 remained editable. Keep one tool list for both desks and the shelf.
+
+### Retest after the source checker update
+
+On 25 December 2026 the new Hug wheel resolved both issues from step 4.
+The nested page passed `hug check --strict`. Both `hug inspect` reports
+and both standalone GuiBuilder previews displayed the same three tools
+in order. The page inspector followed the form's success event through
+the extra column to the shelf table.
+
+In Chromium, selecting the nested loan form and choosing **On success,
+refresh shelf** revealed `loan.success`. Changing the title and button,
+reviewing, saving and reopening changed only the two expected Python
+literals. The working page refreshed the shelf after checkout. The
+returns page still showed two placeholders with no **Edit layout**
+button. The new editor and the preceding build
+`70046f8ba1d2878db238bfa5455af672b8d5a3e510e63e3ce082c1b0052b7824`
+both passed this rehearsal.
+
+The first replay of the live browser walk caught changed denial behavior.
+A rejected return now hides stale rows and the refresh link. Focus moves
+to advice to check the outcome, and the draft slip remains visible.
+The revised walk checks all three effects before reloading. All four
+installed tests, the revised browser walk and the nested authoring
+rehearsal passed together on the following pair.
+
+| Installed wheel | SHA-256 |
+| --- | --- |
+| Hug 3.0.0a2 | `c109d0e7da2389ec00240c11dcd485baa08046808db655a55360f2d4ddf6c78d` |
+| hug-designer 0.1.0a1 | `24e133024cf7d65f4e7ad1e82bd063dc0c65c53163e4e4aaa929ebc2d2a35fc8` |
