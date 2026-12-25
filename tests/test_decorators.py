@@ -1944,3 +1944,37 @@ def test_multiple_cli(hug_api):
         return items
 
     hug_api.cli([None, "multiple", "-i", "one", "-i", "two"])
+
+
+@pytest.mark.parametrize("parent", ["..", "%2e%2e"])
+def test_static_sibling(hug_api, tmp_path, parent):
+    root = tmp_path / "static"
+    root.mkdir()
+    sibling = tmp_path / "static-private"
+    sibling.mkdir()
+    (sibling / "private.txt").write_text("private")
+
+    @hug.static("/static", api=hug_api)
+    def files():
+        return [str(root)]
+
+    response = hug.test.get(hug_api, "/static/{}/static-private/private.txt".format(parent))
+    assert response.status.startswith("404")
+
+
+def test_static_external_symlinks(hug_api, tmp_path):
+    root = tmp_path / "public"
+    root.mkdir()
+    private = tmp_path / "private.txt"
+    private.write_text("private")
+    try:
+        (root / "index.html").symlink_to(private)
+    except OSError:
+        pytest.skip("Symlinks unavailable")
+
+    @hug.static("/static", api=hug_api)
+    def files():
+        return [str(root)]
+
+    for url in ("/static/", "/static/index.html"):
+        assert hug.test.get(hug_api, url).status.startswith("404")

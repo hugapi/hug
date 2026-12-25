@@ -148,6 +148,8 @@ class CORSMiddleware(object):
 
     Adds appropriate Access-Control-* headers to the HTTP responses returned from the hug API,
     especially for HTTP OPTIONS responses used in CORS preflighting.
+    No origins are allowed by default. List exact origins for credentialed requests.
+    A wildcard allows public access without credentials.
     """
 
     __slots__ = ("api", "allow_origins", "allow_credentials", "max_age")
@@ -155,10 +157,10 @@ class CORSMiddleware(object):
     def __init__(
         self, api, allow_origins: list = None, allow_credentials: bool = True, max_age: int = None
     ):
-        if allow_origins is None:
-            allow_origins = ["*"]
+        if isinstance(allow_origins, str):
+            allow_origins = [allow_origins]
         self.api = api
-        self.allow_origins = allow_origins
+        self.allow_origins = [] if allow_origins is None else allow_origins
         self.allow_credentials = allow_credentials
         self.max_age = max_age
 
@@ -178,11 +180,15 @@ class CORSMiddleware(object):
 
     def process_response(self, request, response, resource, req_succeeded):
         """Add CORS headers to the response"""
-        response.set_header("Access-Control-Allow-Credentials", str(self.allow_credentials).lower())
-
+        if self.allow_origins:
+            response.append_header("Vary", "Origin")
         origin = request.get_header("ORIGIN")
-        if origin and (origin in self.allow_origins) or ("*" in self.allow_origins):
+        if origin and "*" in self.allow_origins:
+            response.set_header("Access-Control-Allow-Origin", "*")
+        elif origin and origin in self.allow_origins:
             response.set_header("Access-Control-Allow-Origin", origin)
+            if self.allow_credentials:
+                response.set_header("Access-Control-Allow-Credentials", "true")
 
         if request.method == "OPTIONS":  # check if we are handling a preflight request
             allowed_methods = set(

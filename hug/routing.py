@@ -385,11 +385,18 @@ class StaticRouter(SinkRouter):
         elif cache is not False:
             self.cache(**cache)
 
+    @staticmethod
+    def _resolve_path(directory, filename):
+        path = os.path.realpath(os.path.join(directory, filename))
+        try:
+            if os.path.commonpath([directory, path]) == directory:
+                return path
+        except ValueError:  # Paths on different Windows drives
+            pass
+        hug.redirect.not_found()
+
     def __call__(self, api_function):
-        directories = []
-        for directory in api_function():
-            path = os.path.abspath(directory)
-            directories.append(path)
+        directories = [os.path.realpath(directory) for directory in api_function()]
 
         api = self.route.get("api", hug.api.from_object(api_function))
         for base_url in self.route.get("urls", ("/{0}".format(api_function.__name__),)):
@@ -397,14 +404,10 @@ class StaticRouter(SinkRouter):
             def read_file(request=None, path=""):
                 filename = path.lstrip("/")
                 for directory in directories:
-                    path = os.path.abspath(os.path.join(directory, filename))
-                    if not path.startswith(directory):
-                        hug.redirect.not_found()
+                    path = self._resolve_path(directory, filename)
                     if os.path.isdir(path):
-                        new_path = os.path.join(path, "index.html")
-                        if os.path.exists(new_path) and os.path.isfile(new_path):
-                            path = new_path
-                    if os.path.exists(path) and os.path.isfile(path):
+                        path = self._resolve_path(directory, os.path.join(path, "index.html"))
+                    if os.path.isfile(path):
                         return path
 
                 hug.redirect.not_found()

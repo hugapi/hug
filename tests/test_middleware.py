@@ -153,3 +153,31 @@ def test_cors_middleware(hug_api):
     assert set(methods.split(",")) == set(["OPTIONS", "GET", "DELETE", "PUT"])
     assert set(allow.split(",")) == set(["OPTIONS", "GET", "DELETE", "PUT"])
     assert response.headers_dict["access-control-max-age"] == "10"
+
+
+@pytest.mark.parametrize("method", [hug.test.get, hug.test.options])
+@pytest.mark.parametrize(
+    "origins, credentials, expected_origin, expected_credentials",
+    [
+        (None, True, None, None),
+        ("https://app.example.org", True, None, None),
+        (["*"], True, "*", None),
+        (["https://other.example"], True, None, None),
+        (["https://app.example"], True, "https://app.example", "true"),
+        (["https://app.example"], False, "https://app.example", None),
+    ],
+)
+def test_cors_origin_policy(hug_api, method, origins, credentials, expected_origin, expected_credentials):
+    hug_api.http.add_middleware(
+        CORSMiddleware(hug_api, allow_origins=origins, allow_credentials=credentials)
+    )
+
+    @hug.get("/demo", api=hug_api)
+    def demo():
+        return "ok"
+
+    headers = method(hug_api, "/demo", headers={"Origin": "https://app.example"}).headers_dict
+    if origins:
+        assert "Origin" in headers["vary"]
+    assert headers.get("access-control-allow-origin") == expected_origin
+    assert headers.get("access-control-allow-credentials") == expected_credentials

@@ -1,7 +1,7 @@
 import hug
 
 api = hug.API(__name__)
-api.http.add_middleware(hug.middleware.CORSMiddleware(api, max_age=10))
+api.http.add_middleware(hug.middleware.CORSMiddleware(api, allow_origins=["https://app.example"], max_age=10))
 
 
 @hug.get("/demo")

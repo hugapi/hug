@@ -11,6 +11,15 @@ Ideally, within a virtual environment.
 
 Changelog
 =========
+### 2.6.2 - December 24, 2026
+- Fixed credentialed cross-origin access in `CORSMiddleware`. The default now allows no
+  cross-origin reads. Set `allow_origins=["https://app.example"]` for a trusted client.
+  A wildcard grants public access without credentials.
+- Fixed `hug.static` serving files outside the configured directory through shared
+  path prefixes or symlinks, including directory index files.
+
+Thanks to Nuryudi BREAKDOWN (bakayaroww) for reporting both security issues.
+
 ### 2.6.1 - February 6, 2020
 - Fixed issue #834: Bug in some cases when introspecting local documentation.
 
