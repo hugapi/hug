@@ -183,6 +183,15 @@ Use `hug design` with the matching pair. Reinstall both wheels together
 when changing builds, including development builds that reuse the same
 Python package version. To print the installed CLI tag use `hug --protocol`.
 
+## Protected forms and record inputs
+
+Protocol 17 at `a616f64d` adds explicit identity on a standalone form.
+Keep unresolved registrations and provider-backed forms read-only. The
+trusted worker checks access on each request. For plain local dataclasses,
+select a leaf by its complete input name. The editor moves siblings at
+the first differing path segment. hug-render validates the resulting
+order and requires adjacent descendants of every record.
+
 ## Installed manual
 
 With hug `bbd1b247`, build the CLI from the full checkout. Its embedded

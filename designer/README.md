@@ -84,6 +84,24 @@ A single-function launch stays scoped to its original name and file.
 Use [Accessibility and behavior](docs/checks.md) to check labels and
 headings, follow updates and jump to a layer before saving.
 
+## Customize an address inside a record
+
+Open the [nested shipping example](../docs/records.md) with
+`hug design quote`. Select **Zip Code** inside **Address**. Check the
+path `parcel.address.zip_code` in the inspector and change its label to
+**Destination ZIP**. Review the quoted field name in the companion.
+
+```toml
+[quote.fields."parcel.address.zip_code"]
+label = "Destination ZIP"
+```
+
+Use Alt+↑ or Alt+↓ in Layers. Moving past a sibling input changes their
+order. Moving past the boundary of **Address** moves the address together.
+Moving past the boundary of **Parcel** moves the entire parcel.
+In a page form, choose an individual input for clear or focus after success.
+A group has no single input to receive focus.
+
 ## Inspect the post board
 
 ```sh

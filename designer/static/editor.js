@@ -335,8 +335,26 @@ function move(key, index) {
   }
   const list = order().slice();
   if (index < 0 || index >= list.length || list.indexOf(key) < 0) return;
-  list.splice(list.indexOf(key), 1);
-  list.splice(index, 0, key);
+  const target = list[index];
+  if (key === target) return;
+  // Move siblings at the first differing segment. All fields below a
+  // record share one fieldset and must stay contiguous at every depth.
+  const from = key.split(".");
+  const to = target.split(".");
+  const depth = from.findIndex((name, i) => name !== to[i]);
+  const block = (path, at) => {
+    if (depth === path.length - 1) return [at, at + 1];
+    const prefix = path.slice(0, depth + 1).join(".") + ".";
+    let start = at,
+      end = at + 1;
+    while (list[start - 1]?.startsWith(prefix)) start--;
+    while (list[end]?.startsWith(prefix)) end++;
+    return [start, end];
+  };
+  const [first, end] = block(from, list.indexOf(key));
+  const [before, after] = block(to, index);
+  const moved = list.splice(first, end - first);
+  list.splice(first < index ? after - moved.length : before, 0, ...moved);
   selection = key;
   edit((next) => {
     if (equal(list, model.defaults.order.value)) delete next.order;
@@ -886,6 +904,10 @@ function inspector() {
       ),
       actions,
     );
+    if (k.includes("."))
+      layout.append(
+        el("p", "hint", "Moving outside a record moves its fields together."),
+      );
     if (draft.order)
       layout.append(
         button(

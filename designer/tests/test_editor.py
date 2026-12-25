@@ -105,6 +105,25 @@ def quote(parcel: Parcel, insured: bool=False):
         self.assertEqual(self.source.read_bytes(), source)
         p.reload()
         expect(field.locator("label")).to_contain_text("Destination")
+
+        city = p.locator(f'#tree [data-key="{key}"]')
+        weight, postal = "parcel.weight", "parcel.address.zip_code"
+        controls = self.preview.locator(".preview-fields [name]")
+        for direction, expected in [
+            ("Down", [weight, postal, key, "insured"]),
+            ("Down", ["insured", weight, postal, key]),
+            ("Up", ["insured", weight, key, postal]),
+            ("Up", ["insured", key, postal, weight]),
+        ]:
+            city.press(f"Alt+Arrow{direction}")
+            expect(city).to_be_focused()
+            for i, name in enumerate(expected):
+                expect(controls.nth(i)).to_have_attribute("name", name)
+        self.review()
+        self.save()
+        self.assertEqual(
+            tomllib.loads(self.settings.read_text())["quote"]["order"], expected
+        )
         self.assertFalse((self.project / "imported").exists())
         p.locator("#run").click()
         p.get_by_role("button", name="Trust and run").click()

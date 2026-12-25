@@ -36,6 +36,22 @@ automation run is evidence for its specific inputs and environment.
   refresh changes and renaming. The inspector shows the provider's file
   and line and which controls receive the account. [Guarded captions](docs/guarded-display.md) use a provider-aware review. Access checks and dynamic code remain in Python.
 
+## Protocol 17 development checks
+
+On Linux with hug `a616f64d` and the editor through `0682a98a`, 238 installed
+checks and 28 [scripted application cases](research/acceptance/README.md)
+passed. The editor wheel SHA-256 was
+`7f50a938f4c44c8f5986afeedf69abbf9d743262176d929cc037d22423898a7e`.
+Protected forms stayed inert until a live request. A revoked submission
+returned 403 without invoking the handler. Chromium, Firefox and WebKit
+also passed a separate follow-up with nested input selection, four
+keyboard moves across record boundaries, save and live submission.
+
+Earlier builds covered [real Vim](research/acceptance/vim.md), an
+[interrupted grouped save](research/acceptance/interruption.md) and
+[paired canvas and Layers timings](benchmarks/browser.md#paired-drag-trials-on-25-december-2026).
+The linked reports identify their own builds and limits.
+
 ## Reproduction log
 
 - `cf09ae89` with hug `1be1b99c`. Eleven Chromium tests passed including
