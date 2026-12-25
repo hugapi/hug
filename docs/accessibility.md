@@ -14,6 +14,19 @@ fields before calling the action.
    `clear_on_success` and `focus_on_success`. The status itself stays
    out of the tab order.
 
+## Required and invalid fields
+
+A new blank message is required. It has no validation error yet. Hug
+communicates this with a visible label and `aria-required="true"`.
+The forms use `novalidate` and the server checks submissions even with
+scripts disabled. Hug sets `aria-invalid="true"` when a field has an
+error and associates the correction with the control. Clearing the
+message after a successful save restores its untouched state.
+
+Custom styles can select `[aria-required="true"]` for these controls
+and `[aria-invalid="true"]` for errors. Browser constraint selectors
+such as `:invalid` can match before an error should be shown.
+
 ## While a submission is pending
 
 On enhanced component pages you can move to another form while you wait.

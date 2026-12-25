@@ -64,7 +64,7 @@ fn shipping_has_labeled_native_controls_without_scripts() {
     );
     assert!(page.contains(r#"<label for="hug-field-weight">Weight"#));
     assert!(page.contains(
-        r#"<input type="number" step="any" id="hug-field-weight" name="weight" required"#
+        r#"<input type="number" step="any" id="hug-field-weight" name="weight" aria-required="true""#
     ));
     assert!(page.contains(r#"<input type="checkbox" id="hug-field-international" name="international" value="true">International"#));
     assert!(page.contains(r#"<button type="submit">Calculate Shipping</button>"#));
@@ -140,7 +140,9 @@ fn preserve_false_zero_and_empty_input_instead_of_reapplying_defaults() {
     let page = render(&plan, &[], &[], None);
     assert!(page.contains(r#"value="true" checked>Notify"#));
     assert!(page.contains(r#"type="number" step="1""#));
-    assert!(page.contains(r#"<select id="hug-field-priority" name="priority" required>"#));
+    assert!(
+        page.contains(r#"<select id="hug-field-priority" name="priority" aria-required="true">"#)
+    );
 
     let page = render(
         &plan,

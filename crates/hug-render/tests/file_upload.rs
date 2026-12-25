@@ -47,7 +47,7 @@ fn multipart_only_for_files_and_never_repopulate_the_picker() {
         .unwrap()
         .0;
     assert!(input.contains(r#"name="picture""#));
-    assert!(input.contains(" required"));
+    assert!(input.contains(r#" aria-required="true""#));
     assert!(!input.contains("value="));
     assert!(!input.contains("accept="));
     assert!(!page.contains("private-name"));

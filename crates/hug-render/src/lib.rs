@@ -665,7 +665,10 @@ fn control(
     } else {
         write!(html, r#"<label for="{id}">{}"#, Escape(&label)).unwrap();
         if field.default.is_none() {
-            attrs.push_str(" required");
+            // Forms use novalidate and report field errors explicitly. Native
+            // required marks blank controls invalid in Firefox's accessibility
+            // tree even before editing and immediately after a successful reset.
+            attrs.push_str(r#" aria-required="true""#);
             html.push_str(r#" <small aria-hidden="true">(required)</small>"#);
         }
         html.push_str("</label>");
