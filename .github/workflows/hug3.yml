@@ -8,12 +8,11 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: hug3-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   native:
+    concurrency:
+      group: hug3-native-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -45,6 +44,11 @@ jobs:
           python -I -m unittest discover -s tests -p test_lsp.py -v
 
   wheel:
+    # Preserve the previous macOS run through long hosted runner queues.
+    # Each other platform can still start its latest commit independently.
+    concurrency:
+      group: hug3-wheel-${{ github.ref }}-${{ matrix.os }}-${{ matrix.python }}
+      cancel-in-progress: ${{ matrix.os != 'macos-latest' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
