@@ -24,7 +24,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
 
   diff       Compare two saved function descriptions offline
   dev        Run explicitly registered routes from an app file
-  inspect --runtime FILE.py [FUNCTION] [--json]   Import and list live bindings
+  inspect --runtime FILE.py [FUNCTION] [--json | --openapi]   Import and list live bindings
   profile    Measure a trusted registered app locally (FILE.py)
   serve      Serve a local JSON POST endpoint and /openapi.json
   list       Find public functions without importing the project
@@ -225,20 +225,22 @@ fn dispatch() -> Result<u8, String> {
         }
         if runtime {
             let mut selector = None;
-            let mut json = false;
+            let mut mode = "runtime";
             for arg in args {
                 match arg.as_str() {
-                    "--json" if !json => json = true,
+                    "--json" if mode == "runtime" => mode = "snapshot",
+                    "--openapi" if mode == "runtime" => mode = "openapi",
                     name if !name.starts_with('-') && selector.is_none() => selector = Some(arg),
                     _ => {
                         return Err(
-                            "Usage: hug inspect --runtime FILE.py [FUNCTION] [--json]".into()
+                            "Usage: hug inspect --runtime FILE.py [FUNCTION] [--json | --openapi]"
+                                .into(),
                         )
                     }
                 }
             }
             return worker(
-                if json { "snapshot" } else { "runtime" },
+                mode,
                 &path,
                 selector.as_deref().unwrap_or(""),
                 metadata.as_ref(),

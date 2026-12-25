@@ -288,6 +288,10 @@ def main():
         from ._fixtures import run
 
         return run(Path(filename), name, Path(os.environ.pop("HUG_INTERNAL_CLI")))
+    if action == "openapi":
+        from ._snapshot import openapi
+
+        return openapi(Path(filename), name, _load, _select, _handler)
     if action == "snapshot":
         from ._snapshot import export
 

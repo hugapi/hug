@@ -176,12 +176,29 @@ Inspect the trusted app and run its registered command using
 hug check --runtime timer.py
 hug inspect --runtime timer.py
 hug inspect --runtime timer.py seconds --json
+hug inspect --runtime timer.py --openapi
 hug run timer.py seconds 2 --extra 5
 ```
 
 Run `hug dev timer.py`. Visit `/timer` at the printed origin or fetch
 `/seconds?minutes=2` for 120. The app has no route at `/`. Stop it with
 Ctrl+C. For a multi-part page see [the message board](2.-message-board.md).
+
+### Review the JSON API
+
+The OpenAPI command writes a local JSON document to stdout. After changing
+`extra` to default to 5, run it again and check the query parameter default.
+Pass a function name before `--openapi` to narrow the export. This imports
+trusted code and resolves annotations. It skips handler calls, lifespans
+and provider acquisition. It adds no route to your app.
+
+The export covers registered JSON GET and POST operations. It excludes
+pages, forms, streams and CLI commands. Public dataclass fields follow
+the same selection as responses, including `include=[]`. An empty schema
+`{}` means the output is unspecified, for example a dynamic dictionary
+or a recursive model. Review the file before sharing. It can contain
+docstrings, defaults, choices and protected route names. It cannot infer
+authorization policy. Set the API version before publishing.
 
 ## hug profile
 
@@ -211,12 +228,14 @@ export before sharing it, especially the contents of docstrings and guides.
 
 Save this as `catalog.py` and run `hug dev catalog.py`.
 
-    import hug
+```python
+import hug
 
-    @hug.page("/")
-    def catalog(tag: list[str], available: bool = False):
-        title = "Available" if available else "All items"
-        return hug.column(hug.heading(title), hug.text(", ".join(tag)))
+@hug.page("/")
+def catalog(tag: list[str], available: bool = False):
+    title = "Available" if available else "All items"
+    return hug.column(hug.heading(title), hug.text(", ".join(tag)))
+```
 
 Open `/?tag=books&tag=games&available=true` on the printed origin.
 Query fields use the same conversions as JSON GET routes. Include at

@@ -13,40 +13,108 @@ from ._lifespan import registered
 from ._projection import _public_hints, _selection, planning
 from ._signatures import signature as resolved_signature
 
+_SCALARS = {
+    str: {"type": "string"},
+    int: {"type": "integer", "format": "int64"},
+    float: {"type": "number", "format": "double"},
+    bool: {"type": "boolean"},
+    datetime: {"type": "string", "format": "date-time"},
+    NoneType: {"type": "null"},
+}
+
 
 def _shape(annotation, include):
-    """Follow projection's public field selection. Opaque output stays unknown."""
+    """Describe selected fields once for both diff and response schemas."""
     types = {}
 
     def visit(hint, selected=None, parents=(), prefix=""):
         if len(parents) > 32 or len(types) >= 4096:
-            return None
+            return None, {}
         origin, args = get_origin(hint), get_args(hint)
         if origin is Annotated:
             return visit(args[0], selected, parents, prefix)
         if origin in (Union, UnionType) and len(args) == 2 and NoneType in args:
-            item = visit(
+            item, schema = visit(
                 next(a for a in args if a is not NoneType), selected, parents, prefix
             )
-            return f"optional[{item}]" if item else None
+            return (
+                (f"optional[{item}]", {"anyOf": [schema, {"type": "null"}]})
+                if item
+                else (None, {})
+            )
         if origin is list and len(args) == 1:
-            item = visit(args[0], selected, parents, prefix)
-            return f"list[{item}]" if item else None
-        if hint is None or hint is NoneType:
-            return "NoneType"
-        if hint in (str, int, bool, float, datetime):
-            return hint.__name__
+            item, schema = visit(args[0], selected, parents, prefix)
+            return (
+                (f"list[{item}]", {"type": "array", "items": schema})
+                if item
+                else (None, {})
+            )
+        if hint is None:
+            hint = NoneType
+        if isinstance(hint, type) and hint in _SCALARS:
+            return hint.__name__, _SCALARS[hint]
         if not isinstance(hint, type) or not is_dataclass(hint) or hint in parents:
-            return None
+            return None, {}
+        properties = {}
         for field, child in _public_hints(hint, "result", selected):
             path = prefix + field
-            types[path] = visit(child, None, (*parents, hint), path + ".")
+            types[path], properties[field] = visit(
+                child, None, (*parents, hint), path + "."
+            )
             if not types[path]:
-                return None
-        return "record"
+                return None, {}
+        return "record", {
+            "type": "object",
+            "properties": properties,
+            "required": list(properties),
+            "additionalProperties": False,
+        }
 
-    kind = visit(annotation, _selection(annotation, include))
-    return (kind, types) if kind else (None, None)
+    kind, schema = visit(annotation, _selection(annotation, include))
+    return kind, types if kind else None, schema
+
+
+@planning()
+def openapi(path, name, load, select, handler):
+    """Export only explicitly registered JSON operations to local stdout."""
+    from . import _native
+
+    paths = {}
+    try:
+        with open(os.devnull, "w") as sink, redirect_stdout(sink):
+            for fn, entry in select(load(path), "runtime", name):
+                if entry.kind not in ("get", "post"):
+                    continue
+                signature = resolved_signature(fn)
+                plan = handler(fn, signature, "dev", entry, None)
+                _, _, result = _shape(signature.return_annotation, entry.include)
+                operation = _native.openapi_operation(
+                    plan, entry.kind, entry.name, json.dumps(result), entry.timeout_ms
+                )
+                paths.setdefault(entry.name, {})[entry.kind] = json.loads(operation)
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 - trusted imports can raise with private data
+        print(
+            f"Cannot export OpenAPI ({type(exc).__name__}). Try hug check --runtime {path.name}",
+            file=sys.stderr,
+        )
+        return 1
+    if not paths:
+        print(
+            "No registered JSON routes selected. Choose a @hug.get or @hug.post function.",
+            file=sys.stderr,
+        )
+        return 1
+    print(
+        json.dumps(
+            {
+                "openapi": "3.1.0",
+                "info": {"title": path.stem, "version": "unversioned"},
+                "paths": paths,
+            },
+            sort_keys=True,
+        )
+    )
+    return 0
 
 
 def _describe(fn, entry, handler, sensitive):
@@ -81,8 +149,8 @@ def _describe(fn, entry, handler, sensitive):
         # The wire contract describes a single NDJSON line. Switching the
         # producer between sync and async leaves this projection unchanged.
         annotation = item_type(annotation)
-    kind, types = (
-        (None, None) if entry.kind == "page" else _shape(annotation, entry.include)
+    kind, types, _ = (
+        (None, None, {}) if entry.kind == "page" else _shape(annotation, entry.include)
     )
     binding = {
         "kind": entry.kind,

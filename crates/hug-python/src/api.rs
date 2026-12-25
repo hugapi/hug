@@ -1,5 +1,5 @@
 //! JSON is a transport. Validation and defaults belong to the live plan.
-use hug_core::{Inputs, Kind, Plan};
+use hug_core::{Field, Inputs, Kind, Plan};
 use serde::{
     de::{DeserializeSeed, Error, MapAccess, SeqAccess, Visitor},
     Deserializer,
@@ -99,52 +99,122 @@ fn add_field(mut object: &mut Value, mut path: &str, schema: Value, required: bo
     object["properties"][path] = schema;
 }
 
-pub fn schema(plan: &Plan, path: &str) -> Value {
-    let mut body = record();
-    for field in &plan.fields {
-        let mut schema = match &field.kind {
-            Kind::Strings => {
-                json!({"type":"array","items":{"type":"string"},"maxItems":hug_core::MAX_ITEMS})
-            }
-            Kind::Integer => json!({"type":"integer","format":"int64"}),
-            Kind::Float => json!({"type":"number","format":"double"}),
-            Kind::Date => json!({"type":"string","format":"date"}),
-            Kind::Time => {
-                json!({"type":"string","pattern":r"^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\.[0-9]{1,3})?)?$"})
-            }
-            Kind::DateTime => {
-                json!({"type":"string","pattern":r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\.[0-9]{1,3})?)?$"})
-            }
-            Kind::Email => json!({"type":"string","format":"email"}),
-            Kind::NonEmpty | Kind::NonEmptyTextArea(_) => json!({"type":"string","pattern":r"\S"}),
-            Kind::Text | Kind::TextArea(_) => json!({"type":"string"}),
-            Kind::Boolean => json!({"type":"boolean"}),
-            Kind::Choices(options) => json!({"type":"string","enum":options}),
-        };
-        if field.nullable {
-            schema["type"] = json!([schema["type"], "null"]);
-            if let Some(values) = schema.get_mut("enum").and_then(Value::as_array_mut) {
-                values.push(Value::Null);
-            }
+// The Python adapter rejects sensitive arguments before building HTTP plans.
+// Generic keys remain usable, but their defaults must stay out of public docs.
+fn hide_default(name: &str) -> bool {
+    name.to_lowercase()
+        .split(['.', '_'])
+        .any(|part| part == "key")
+}
+
+fn field_schema(field: &Field, query: bool) -> Value {
+    let mut schema = match &field.kind {
+        Kind::Strings => {
+            json!({"type":"array","items":{"type":"string"},"maxItems":hug_core::MAX_ITEMS})
         }
-        if let Some(default) = &field.default {
+        Kind::Integer => json!({"type":"integer","format":"int64"}),
+        Kind::Float => json!({"type":"number","format":"double"}),
+        Kind::Date => json!({"type":"string","format":"date"}),
+        Kind::Time => {
+            json!({"type":"string","pattern":r"^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\.[0-9]{1,3})?)?$"})
+        }
+        Kind::DateTime => {
+            json!({"type":"string","pattern":r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\.[0-9]{1,3})?)?$"})
+        }
+        Kind::Email => json!({"type":"string","format":"email"}),
+        Kind::NonEmpty | Kind::NonEmptyTextArea(_) => json!({"type":"string","pattern":r"\S"}),
+        Kind::Text | Kind::TextArea(_) => json!({"type":"string"}),
+        Kind::Boolean => json!({"type":"boolean"}),
+        Kind::Choices(options) => json!({"type":"string","enum":options}),
+    };
+
+    // Queries can omit a value, but have no wire encoding for null or [].
+    if field.nullable && !query {
+        schema["type"] = json!([schema["type"], "null"]);
+        if let Some(values) = schema.get_mut("enum").and_then(Value::as_array_mut) {
+            values.push(Value::Null);
+        }
+    }
+    if query && field.kind == Kind::Strings {
+        schema["minItems"] = json!(1);
+    }
+    if let Some(default) = field
+        .default
+        .as_ref()
+        .filter(|_| !hide_default(&field.name))
+    {
+        if query && (default.is_null() || default.as_array().is_some_and(Vec::is_empty)) {
+            schema["description"] = json!(format!(
+                "Omit this parameter to use the default ({default})."
+            ));
+        } else {
             schema["default"] = default.clone();
         }
-        add_field(&mut body, &field.name, schema, field.default.is_none());
     }
+    schema
+}
+
+fn parameter(field: &Field) -> Value {
+    let mut param = json!({
+        "name":field.name, "in":"query", "required":field.default.is_none(),
+        "schema":field_schema(field, true)
+    });
+    if field.kind == Kind::Strings {
+        param["style"] = json!("form");
+        param["explode"] = json!(true);
+    }
+    param
+}
+
+pub fn operation(
+    plan: &Plan,
+    method: &str,
+    path: &str,
+    result: Value,
+    timeout_ms: Option<u32>,
+) -> Value {
+    let mut op = json!({
+        "operationId":format!("{method}:{path}"),
+        "description":plan.doc,
+        "responses":{
+            "200":{"description":"Function result","content":{"application/json":{"schema":result}}},
+            "503":{"description":"All execution slots occupied"}
+        }
+    });
+    if method == "get" {
+        op["parameters"] = Value::Array(plan.fields.iter().map(parameter).collect());
+        op["responses"]["400"] = json!({"description":"Invalid query arguments"});
+    } else {
+        debug_assert_eq!(method, "post");
+        let mut body = record();
+        for field in &plan.fields {
+            add_field(
+                &mut body,
+                &field.name,
+                field_schema(field, false),
+                field.default.is_none(),
+            );
+        }
+        op["requestBody"] = json!({"required":true,"content":{"application/json":{"schema":body}}});
+        op["responses"]["400"] = json!({"description":"Invalid JSON object or arguments"});
+        op["responses"]["415"] = json!({"description":"Expected application/json"});
+    }
+    if let Some(ms) = timeout_ms {
+        op["x-hug-timeout-ms"] = json!(ms);
+        op["responses"]["504"] = json!({"description":"Callback deadline expired. The outcome is unknown. Verify changes before retrying."});
+    }
+    op
+}
+
+pub fn schema(plan: &Plan, path: &str) -> Value {
+    let mut post = operation(plan, "post", path, json!({}), None);
+    post["operationId"] = json!(plan.name);
     json!({
         "openapi":"3.1.0",
         "info":{"title":plan.name,"version":env!("CARGO_PKG_VERSION")},
-        "paths":{(path):{"post":{
-            "operationId":plan.name,
-            "description":plan.doc,
-            "requestBody":{"required":true,"content":{"application/json":{"schema":body}}},
-            "responses":{
-                "200":{"description":"Function result","content":{"application/json":{"schema":{}}}},
-                "400":{"description":"Invalid JSON object or arguments"},
-                "415":{"description":"Expected application/json"},
-                "503":{"description":"All execution slots occupied"}
-            }
-        }}}
+        "paths":{(path):{"post":post}}
     })
 }
+
+#[cfg(test)]
+mod tests;

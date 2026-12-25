@@ -21,7 +21,10 @@ class CommandDocsTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory(prefix="hug command guide ")
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        shipping, timer = re.findall(r"```python\n(.*?)```", COMMANDS, re.DOTALL)
+        shipping, timer, catalog = re.findall(
+            r"```python\n(.*?)```", COMMANDS, re.DOTALL
+        )
+        (self.root / "catalog.py").write_text(catalog, encoding="utf-8")
         (self.root / "file.py").write_text(shipping, encoding="utf-8")
         (self.root / "timer.py").write_text(timer, encoding="utf-8")
 
@@ -70,6 +73,16 @@ class CommandDocsTests(unittest.TestCase):
         self.assertEqual(
             {b["name"] for b in evidence["bindings"]}, {"/timer", "/seconds", "seconds"}
         )
+        schema = json.loads(output["hug inspect --runtime timer.py --openapi"])
+        self.assertEqual(set(schema["paths"]), {"/seconds"})
+        extra = schema["paths"]["/seconds"]["get"]["parameters"][1]
+        self.assertEqual(extra["schema"]["default"], 0)
+        timer = self.root / "timer.py"
+        timer.write_text(timer.read_text().replace("extra: int = 0", "extra: int = 5"))
+        edited = json.loads(self.cli("inspect", "--runtime", "timer.py", "--openapi"))
+        self.assertEqual(
+            edited["paths"]["/seconds"]["get"]["parameters"][1]["schema"]["default"], 5
+        )
         self.assertTrue((self.root / "site/index.html").is_file())
 
     def test_live_examples(self):
@@ -84,6 +97,11 @@ class CommandDocsTests(unittest.TestCase):
                 "/calculate-shipping",
                 json.loads(api_request(host, "/openapi.json")[1])["paths"],
             )
+        with server(self.root, "catalog.py", dev=True) as host:
+            status, _, page = request(host, path="/?tag=books&tag=games&available=true")
+            self.assertEqual(status, 200)
+            self.assertIn("books, games", page)
+            self.assertIn("Available", page)
         with server(self.root, "timer.py", dev=True) as host:
             self.assertEqual(request(host, path="/timer")[0], 200)
             self.assertEqual(api_request(host, "/seconds?minutes=2"), (200, b"120"))

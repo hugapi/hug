@@ -561,3 +561,9 @@ All gates are open. No deferrals have been approved.
 - M4/309. tests/test_table_columns.py checks developer feedback for missing
   table fields, including typed empty results and reader denial. A dynamic
   empty result has no schema to check. See docs/2.-message-board.md.
+- M2/304/317. Local OpenAPI export for registered JSON operations shares
+  the query and body plans and the public result shape used by inspection.
+  tests/test_openapi.py compares field selections to served bytes and
+  tests/test_command_docs.py exercises edits to the timer default. See
+  docs/commands.md. Dynamic responses, security policy and stream schemas
+  need separate review. Single-function serving still has an opaque result.

@@ -214,6 +214,21 @@ fn dev(
 }
 
 #[pyfunction]
+fn openapi_operation(
+    py: Python<'_>,
+    handler: Handler,
+    method: &str,
+    path: &str,
+    result: &str,
+    timeout_ms: Option<u32>,
+) -> PyResult<String> {
+    let result = serde_json::from_str(result)
+        .map_err(|_| PyValueError::new_err("Invalid response schema"))?;
+    let app = compile(py, handler)?;
+    Ok(api::operation(&app.plan, method, path, result, timeout_ms).to_string())
+}
+
+#[pyfunction]
 fn fixture_http(py: Python<'_>, handler: Handler, body: String) -> PyResult<(u16, String, String)> {
     let app = compile(py, handler)?;
     Ok(py.detach(move || web::Client::new(app, true)?.send(Some(body)))?)
@@ -330,6 +345,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(dev, module)?)?;
     module.add_function(wrap_pyfunction!(check_plan, module)?)?;
     module.add_function(wrap_pyfunction!(prepare_form, module)?)?;
+    module.add_function(wrap_pyfunction!(openapi_operation, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_http, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_ui, module)?)?;
     module.add_function(wrap_pyfunction!(presentation, module)?)?;
