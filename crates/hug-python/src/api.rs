@@ -1,38 +1,106 @@
 //! JSON is a transport. Validation and defaults belong to the live plan.
 use hug_core::{Inputs, Kind, Plan};
 use serde::{
-    de::{Error, MapAccess, Visitor},
+    de::{DeserializeSeed, Error, MapAccess, SeqAccess, Visitor},
     Deserializer,
 };
 use serde_json::{json, Value};
 use std::fmt;
 
-pub fn parse(bytes: &[u8]) -> serde_json::Result<Inputs> {
-    struct Object;
-    impl<'de> Visitor<'de> for Object {
-        type Value = Inputs;
-        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-            f.write_str("an object with unique keys")
-        }
-        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Inputs, A::Error> {
-            let mut inputs = Inputs::new();
-            while let Some((key, value)) = map.next_entry()? {
-                if inputs.insert(key, value).is_some() {
-                    return Err(A::Error::custom("duplicate key"));
-                }
-            }
-            Ok(inputs)
-        }
+// Deserializing a nested object directly into Value would silently keep
+// only the last occurrence of each key. Visit every level before binding.
+struct UniqueKeys;
+
+impl<'de> DeserializeSeed<'de> for UniqueKeys {
+    type Value = Value;
+
+    fn deserialize<D: Deserializer<'de>>(self, decoder: D) -> Result<Value, D::Error> {
+        decoder.deserialize_any(self)
     }
+}
+
+impl<'de> Visitor<'de> for UniqueKeys {
+    type Value = Value;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("JSON with unique field names")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
+        let mut fields = serde_json::Map::new();
+        while let Some(key) = map.next_key::<String>()? {
+            if key.contains('.') {
+                return Err(A::Error::custom(
+                    "use nested objects instead of dotted keys",
+                ));
+            }
+            let serde_json::map::Entry::Vacant(slot) = fields.entry(key) else {
+                return Err(A::Error::custom("duplicate key"));
+            };
+            slot.insert(map.next_value_seed(UniqueKeys)?);
+        }
+        Ok(Value::Object(fields))
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
+        let mut items = Vec::new();
+        while let Some(item) = seq.next_element_seed(UniqueKeys)? {
+            items.push(item);
+        }
+        Ok(Value::Array(items))
+    }
+
+    fn visit_bool<E>(self, value: bool) -> Result<Value, E> {
+        Ok(value.into())
+    }
+    fn visit_i64<E>(self, value: i64) -> Result<Value, E> {
+        Ok(value.into())
+    }
+    fn visit_u64<E>(self, value: u64) -> Result<Value, E> {
+        Ok(value.into())
+    }
+    fn visit_f64<E>(self, value: f64) -> Result<Value, E> {
+        Ok(value.into())
+    }
+    fn visit_str<E>(self, value: &str) -> Result<Value, E> {
+        Ok(value.into())
+    }
+    fn visit_unit<E>(self) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+}
+
+pub fn parse(bytes: &[u8]) -> serde_json::Result<Inputs> {
     let mut decoder = serde_json::Deserializer::from_slice(bytes);
-    let input = decoder.deserialize_map(Object)?;
+    let Value::Object(fields) = decoder.deserialize_map(UniqueKeys)? else {
+        return Err(serde_json::Error::custom("expected an object"));
+    };
     decoder.end()?;
-    Ok(input)
+    Ok(fields.into_iter().collect())
+}
+
+fn record() -> Value {
+    json!({"type":"object","properties":{},"required":[],"additionalProperties":false})
+}
+
+fn add_field(mut object: &mut Value, mut path: &str, schema: Value, required: bool) {
+    // Record parents are required once, even if all their leaves have defaults.
+    while let Some((name, rest)) = path.split_once('.') {
+        if object["properties"].get(name).is_none() {
+            object["required"].as_array_mut().unwrap().push(name.into());
+            object["properties"][name] = record();
+        }
+        object = &mut object["properties"][name];
+        path = rest;
+    }
+    if required {
+        object["required"].as_array_mut().unwrap().push(path.into());
+    }
+    object["properties"][path] = schema;
 }
 
 pub fn schema(plan: &Plan, path: &str) -> Value {
-    let mut properties = json!({});
-    let mut required = Vec::new();
+    let mut body = record();
     for field in &plan.fields {
         let mut schema = match &field.kind {
             Kind::Strings => {
@@ -59,11 +127,10 @@ pub fn schema(plan: &Plan, path: &str) -> Value {
                 values.push(Value::Null);
             }
         }
-        match &field.default {
-            Some(default) => schema["default"] = default.clone(),
-            None => required.push(&field.name),
+        if let Some(default) = &field.default {
+            schema["default"] = default.clone();
         }
-        properties[&field.name] = schema;
+        add_field(&mut body, &field.name, schema, field.default.is_none());
     }
     json!({
         "openapi":"3.1.0",
@@ -71,9 +138,7 @@ pub fn schema(plan: &Plan, path: &str) -> Value {
         "paths":{(path):{"post":{
             "operationId":plan.name,
             "description":plan.doc,
-            "requestBody":{"required":true,"content":{"application/json":{"schema":{
-                "type":"object","properties":properties,"required":required,"additionalProperties":false
-            }}}},
+            "requestBody":{"required":true,"content":{"application/json":{"schema":body}}},
             "responses":{
                 "200":{"description":"Function result","content":{"application/json":{"schema":{}}}},
                 "400":{"description":"Invalid JSON object or arguments"},

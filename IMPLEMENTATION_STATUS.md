@@ -387,3 +387,15 @@ All gates are open. No deferrals have been approved.
 - M3/307/319. [Command reference](docs/commands.md) and
   [troubleshooting](docs/troubleshooting.md) have installed examples
   and offline export checks in tests/test_command_docs.py.
+
+### Structured inputs
+
+- M2/304/305/317. [Dataclass inputs](docs/records.md), tests/test_record_inputs.py,
+  tests/test_record_docs.py and browser_tests/test_records.py cover grouped
+  fields, dotted flags, typed construction, nested schema, duplicate and
+  private input rejection, runtime inspection and keyboard interaction.
+  Local wheel suite ran 240 tests with two opt-in skips and 16 Chromium
+  tests. Static inspection still lacks member resolution. Record defaults,
+  public factories, nullable records and recursive types are unsupported.
+- [Hosted CI for 0a592ab8](https://github.com/hugapi/hug/actions/runs/51746260256)
+  passed all six jobs including macOS and Windows. This precedes records.

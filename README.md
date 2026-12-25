@@ -271,3 +271,8 @@ See [local date and time inputs](https://github.com/hugapi/hug/blob/codex/hug-3/
 for a pickup scheduler. To review changes to public record fields,
 [compare saved registrations](https://github.com/hugapi/hug/blob/codex/hug-3/docs/runtime-diff.md)
 with `hug diff --strict before.json after.json`.
+
+[Group inputs with dataclasses](docs/records.md) to use the same nested
+shipping address in Python, the browser, CLI and JSON API. The
+[nullable input guide](docs/nullable.md) explains how to distinguish
+omission, zero, false and an explicit null.

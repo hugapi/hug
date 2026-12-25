@@ -183,3 +183,26 @@ fn public_columns_only_with_independent_cursor_links_and_read_retry() {
     assert!(empty.contains("No entries yet."));
     assert!(!empty.contains("data-seconds"));
 }
+
+#[test]
+fn nested_focus_uses_the_full_path_and_form_key() {
+    let mut plan = board(Kind::Text);
+    plan.fields[0].name = "buyer.email".into();
+    plan.fields[1].name = "seller.email".into();
+    let mut options = composer(&plan, "a", true);
+    options.focus = Some("seller.email");
+    let html = form(
+        options,
+        &FormState {
+            edit: None,
+            token: "session",
+            values: &BTreeMap::new(),
+            errors: &BTreeMap::new(),
+            codes: &BTreeMap::new(),
+            result: None,
+        },
+    );
+    assert!(html.contains(r#"<label for="hug61-field-buyer.email">Email"#));
+    assert!(html.contains(r#"id="hug61-field-seller.email" name="seller.email" autofocus"#));
+    assert_eq!(html.matches(" autofocus").count(), 1);
+}

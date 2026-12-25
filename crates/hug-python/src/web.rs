@@ -426,7 +426,7 @@ async fn operation(
         return Ok((
             StatusCode::BAD_REQUEST,
             axum::Json(
-                serde_json::json!({"error":"Expected one JSON object with unique field names."}),
+                serde_json::json!({"error":"Expected one JSON object with unique field names. Use nested objects instead of dotted keys."}),
             ),
         )
             .into_response());

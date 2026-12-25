@@ -64,7 +64,7 @@ def _load(path: Path):
     return module
 
 
-def _fields(signature, overrides, converters=None):
+def _fields(signature, overrides, converters=None, records=None):
     empty = inspect.Parameter.empty
     for name, param in signature.parameters.items():
         if param.kind not in (
@@ -82,6 +82,17 @@ def _fields(signature, overrides, converters=None):
         annotation = param.annotation
         if annotation is empty and param.default is not empty:
             annotation = type(param.default)
+        if (
+            records is not None
+            and isinstance(annotation, type)
+            and hasattr(annotation, "__dataclass_fields__")
+        ):
+            from ._records import describe
+
+            if param.default is not empty:
+                raise ValueError(f"{name}: make the record required")
+            yield from describe(annotation, name, _fields, converters, records)
+            continue
         required = param.default is empty
         nullable = False
         if get_origin(annotation) in (UnionType, Union):
@@ -256,7 +267,7 @@ def main():
             return _examples(target, selected[0][0], name)
         if action == "runtime":
             return _inspect(selected)
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError, NameError) as exc:
         print(f"{filename}: {exc}", file=sys.stderr)
         return 2
 
@@ -382,23 +393,23 @@ def _inspect(selected):
         )
         if doc := inspect.getdoc(function):
             print("  " + doc.splitlines()[0])
-        for p in inspect.signature(function, eval_str=False).parameters.values():
+        signature = inspect.signature(function, eval_str=True)
+        for p in signature.parameters.values():
             if p.name.startswith("_"):
                 continue
             try:
-                field = next(_fields(inspect.Signature([p]), entry.defaults, {}))
+                fields = list(_fields(inspect.Signature([p]), entry.defaults, {}, []))
             except (ValueError, TypeError):
-                label = "unresolved"
-            else:
-                _, kind, choices, _, _, nullable, _ = field
+                print(f"  {p.name}   unresolved")
+                continue
+            for name, kind, choices, default, _, nullable, required in fields:
                 label = "choices" if kind == "str" and choices else kind
                 if nullable:
                     label = f"optional[{label}]"
-            default = entry.defaults.get(p.name, p.default)
-            state = "required" if default is p.empty else "default (hidden)"
-            if type(default) in (int, float, bool) and not _sensitive(p.name):
-                state = f"default {default}"
-            print(f"  {p.name}   {label}   {state}")
+                state = "required" if required else "default (hidden)"
+                if type(default) in (int, float, bool) and not _sensitive(name):
+                    state = f"default {default}"
+                print(f"  {name}   {label}   {state}")
         if entry.provide:
             print(f"  Request providers: {len(entry.provide)} (private)")
         if entry.include is not None:
@@ -408,7 +419,7 @@ def _inspect(selected):
 
 
 def _sensitive(name):
-    lower = name.lower()
+    lower = name.lower().replace(".", "_")
     return any(
         word in lower
         for word in (
@@ -497,11 +508,12 @@ def _adapter(function, signature, action, binding, await_result):
     if unknown:
         raise ValueError(f"Unknown default for {min(unknown)}")
     converters = {}
-    fields = list(_fields(signature, overrides, converters))
+    records = []
+    fields = list(_fields(signature, overrides, converters, records))
     project = compile_result(signature.return_annotation, include=include)
     for field, _, choices, *_ in fields:
         if (_sensitive(field) and (action not in ("run", "command") or choices)) or (
-            choices and "key" in field.lower().split("_")
+            choices and "key" in field.lower().replace(".", "_").split("_")
         ):
             raise ValueError(f"{field}: secret values require a custom interface")
     positional = tuple(
@@ -516,6 +528,10 @@ def _adapter(function, signature, action, binding, await_result):
         for field, convert in converters.items():
             if kwargs.get(field) is not None:
                 kwargs[field] = convert(kwargs[field])
+        if records:
+            from ._records import construct
+
+            construct(records, kwargs)
         if positional:
             values = [kwargs.pop(key, default) for key, default in positional]
             result = function(*values, **kwargs)

@@ -1,0 +1,99 @@
+# Group inputs with dataclasses
+
+A shipping quote needs a parcel and a destination. Keep them as Python
+objects so the same function can accept a parcel you already have.
+Save this example in `file.py`.
+
+```python
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Address:
+    zip_code: str
+
+
+@dataclass(frozen=True)
+class Parcel:
+    weight: int
+    address: Address
+    express: bool = True
+    discount: int | None = 100
+    _rate: int = 125
+
+
+def quote(parcel: Parcel) -> str:
+    """Calculate shipping in cents for a weight in whole kilograms."""
+    destination = parcel.address.zip_code
+    if parcel.discount is None:
+        return f"Check discount for {destination}"
+    cost = parcel.weight * parcel._rate
+    if parcel.express:
+        cost += 500
+    return f"{cost - parcel.discount} cents to {destination}"
+```
+
+A direct Python call such as `quote(Parcel(2, Address("02139")))` returns
+`650 cents to 02139`. The text field preserves the leading zero. The
+underscore keeps the rate out of generated inputs. A Python caller can
+still construct its own parcel.
+
+## Use named options
+
+```sh
+hug run quote --help
+hug run quote --parcel.weight 2 --parcel.address.zip-code 02139
+hug run quote --parcel.weight 2 --parcel.address.zip-code 02139 --no-parcel.express
+hug run quote --parcel.weight 2 --parcel.address.zip-code 02139 --null-parcel.discount
+```
+
+The three quotes print `650 cents to 02139`, `150 cents to 02139` and
+`Check discount for 02139`. Dots separate the parameter and its fields.
+Within a name, an underscore becomes a hyphen. The `--no-` and `--null-`
+prefixes go before the entire path. Omit the discount to use 100, pass
+`--parcel.discount 0` for zero or use the null flag to request review.
+
+## Open the form
+
+Run `hug ui quote`. In the **Parcel** group enter 2 for Weight. In the
+nested **Address** group enter 02139 for Zip Code. Leave Express checked
+and Discount at 100. Submit to get `650 cents to 02139`. Uncheck Express
+and enter 0 for Discount to get `250 cents to 02139`.
+
+## Send nested JSON
+
+Run `hug serve quote`. Send this body to `POST /quote` at the printed
+address with `Content-Type: application/json`.
+
+```json
+{
+  "parcel": {
+    "weight": 2,
+    "address": {"zip_code": "02139"},
+    "express": false,
+    "discount": 0
+  }
+}
+```
+
+The JSON result is `"250 cents to 02139"`. Keep the Python field names
+and send an object at each level. Duplicate keys and dotted JSON keys
+such as `"parcel.weight"` are rejected. A string such as `"2"` for weight fails
+validation. Look for `parcel.weight` in the error response. Check
+`/openapi.json` for the input schema.
+
+## Choose a record shape
+
+- Use a required dataclass parameter. A nested dataclass such as
+  `Address` is also required. Omit record defaults, unions such as
+  `Parcel | None` and recursive references.
+- Only public constructor fields become inputs. Give private constructor
+  fields defaults. Each record needs at least one public constructor field.
+  Put public defaults on individual values. Public inputs cannot use
+  `default_factory`.
+- Individual values can use the ordinary scalar types, [enums](enums.md),
+  [local dates and times](temporal.md) and [lists of strings](string-lists.md).
+  A [nullable value](nullable.md) can appear inside a required record.
+- The worker imports the trusted module to inspect and construct these
+  classes. Keep construction free of writes and external calls. Choose
+  the result separately. This function returns only a short message.

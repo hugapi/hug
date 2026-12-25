@@ -1,3 +1,4 @@
+mod records;
 mod temporal;
 pub const MAX_ITEMS: usize = 128;
 
@@ -157,6 +158,13 @@ impl Field {
 impl Plan {
     /// Only a fully validated input map may reach the user's callable.
     pub fn bind(&self, input: &Inputs, source: Source) -> Result<Inputs, Errors> {
+        let flat;
+        let input = if source == Source::Json && self.fields.iter().any(|f| f.name.contains('.')) {
+            flat = records::flatten(self, input)?;
+            &flat
+        } else {
+            input
+        };
         let mut args = Inputs::new();
         let mut errors = Errors::new();
         for name in input.keys() {

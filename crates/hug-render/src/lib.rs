@@ -30,7 +30,19 @@ impl Presentation {
         self.fields
             .get(name)
             .and_then(|c| c.label.clone())
-            .unwrap_or_else(|| humanize(name))
+            .unwrap_or_else(|| humanize(name.rsplit_once('.').map_or(name, |(_, leaf)| leaf)))
+    }
+
+    fn summary_label(&self, name: &str) -> String {
+        let mut label = String::new();
+        if let Some((path, _)) = name.rsplit_once('.') {
+            for group in path.split('.') {
+                label.push_str(&humanize(group));
+                label.push_str(" / ");
+            }
+        }
+        label.push_str(&self.label(name));
+        label
     }
 }
 
@@ -186,9 +198,35 @@ pub fn presented_form(
     html
 }
 
-fn fields(
+// Consecutive leaves share every fieldset up to their common parent.
+// Compare whole segments so "parcel.to" never contains "parcel.total".
+fn change_groups(html: &mut String, previous: &str, next: &str) {
+    if previous == next {
+        return;
+    }
+    let old = previous.split_terminator('.');
+    let new = next.split_terminator('.');
+    let shared = old
+        .clone()
+        .zip(new.clone())
+        .take_while(|(a, b)| a == b)
+        .count();
+    for _ in old.skip(shared) {
+        html.push_str("</fieldset>");
+    }
+    for group in new.skip(shared) {
+        write!(
+            html,
+            r#"<fieldset class="record"><legend>{}</legend>"#,
+            Escape(&humanize(group))
+        )
+        .unwrap();
+    }
+}
+
+fn fields<'a>(
     html: &mut String,
-    plan: &Plan,
+    plan: &'a Plan,
     state: &FormState<'_>,
     prefix: &str,
     focus: Option<&str>,
@@ -205,7 +243,12 @@ fn fields(
                     html,
                     r##"<li><a href="#{prefix}-field-{}">{}</a></li>"##,
                     Escape(name),
-                    Escape(&message(name, &presentation.label(name), error, true))
+                    Escape(&message(
+                        name,
+                        &presentation.summary_label(name),
+                        error,
+                        true
+                    ))
                 )
                 .unwrap();
             } else {
@@ -214,7 +257,11 @@ fn fields(
         }
         html.push_str("</ul></section>");
     }
-    let draw = |html: &mut String, field: &Field| {
+    let mut previous = "";
+    let mut draw = |html: &mut String, field: &'a Field| {
+        let parent = field.name.rsplit_once('.').map_or("", |(path, _)| path);
+        change_groups(html, previous, parent);
+        previous = parent;
         control(
             html,
             field,
@@ -241,6 +288,7 @@ fn fields(
             draw(html, field);
         }
     }
+    change_groups(html, previous, "");
 }
 
 fn field_value<'a>(field: &'a Field, state: &'a FormState<'_>) -> Cow<'a, str> {
@@ -276,15 +324,12 @@ fn control(
         .and_then(|c| c.hint.as_deref());
     let value = field_value(field, state);
     let error = state.errors.get(&field.name);
-    let mut attrs = format!(r#"id="{id}" name="{name}""#);
-    if focus && state.errors.is_empty() {
-        attrs.push_str(" autofocus");
-    }
+    let mut feedback = String::new();
     if error.is_some() {
         if let Some(code) = state.codes.get(&field.name) {
-            write!(attrs, r#" data-code="{}""#, Escape(code)).unwrap();
+            write!(feedback, r#" data-code="{}""#, Escape(code)).unwrap();
         }
-        attrs.push_str(r#" aria-invalid="true""#);
+        feedback.push_str(r#" aria-invalid="true""#);
     }
     if error.is_some() || hint.is_some() {
         let mut ids = Vec::new();
@@ -294,9 +339,14 @@ fn control(
         if hint.is_some() {
             ids.push(format!("{id}-hint"));
         }
-        write!(attrs, r#" aria-describedby="{}""#, ids.join(" ")).unwrap();
+        write!(feedback, r#" aria-describedby="{}""#, ids.join(" ")).unwrap();
     }
 
+    let mut attrs = format!(r#"id="{id}" name="{name}""#);
+    if focus && state.errors.is_empty() {
+        attrs.push_str(" autofocus");
+    }
+    attrs.push_str(&feedback);
     html.push_str("<div>");
     if field.kind == Kind::Strings {
         let initial = [Value::String(String::new())];
@@ -317,20 +367,28 @@ fn control(
             } else {
                 format!("{id}-{i}")
             };
-            let autofocus = if edited == Some(i) || focus && i == 0 {
+            let autofocus = if edited == Some(i) || (focus && i == 0 && state.errors.is_empty()) {
                 " autofocus"
             } else {
                 ""
             };
-            write!(html,r#"<label for="{item_id}">{} {}</label><div class="item"><input id="{item_id}" name="{name}" type="text" value="{}"{autofocus}><button type="submit" name="_hug_edit" value="remove:{name}:{i}" aria-label="Remove {} {}" formnovalidate>Remove</button></div>"#,Escape(&label),i+1,Escape(item.as_str().unwrap_or_default()),Escape(&label),i+1).unwrap();
+            write!(html,r#"<label for="{item_id}">{} {}</label><div class="item"><input id="{item_id}" name="{name}" type="text" value="{}"{autofocus}{feedback}><button type="submit" name="_hug_edit" value="remove:{name}:{i}" aria-label="Remove {} {}" formnovalidate>Remove</button></div>"#,Escape(&label),i+1,Escape(item.as_str().unwrap_or_default()),Escape(&label),i+1).unwrap();
         }
         if items.len() < hug_core::MAX_ITEMS {
-            let autofocus = if items.is_empty() && edited.is_some() {
-                " autofocus"
+            // An empty collection has no text box. Make Add the target of the
+            // summary link, including when the list is a nested record field.
+            let target = if items.is_empty() {
+                format!(r#" id="{id}"{feedback}"#)
             } else {
-                ""
+                String::new()
             };
-            write!(html,r#"<button type="submit" name="_hug_edit" value="add:{name}" formnovalidate{autofocus}>Add {}</button>"#,Escape(&label)).unwrap();
+            let autofocus =
+                if items.is_empty() && (edited.is_some() || focus && state.errors.is_empty()) {
+                    " autofocus"
+                } else {
+                    ""
+                };
+            write!(html,r#"<button type="submit" name="_hug_edit" value="add:{name}" formnovalidate{target}{autofocus}>Add {}</button>"#,Escape(&label)).unwrap();
         }
         write!(
             html,

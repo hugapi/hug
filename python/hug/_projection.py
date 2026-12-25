@@ -40,7 +40,7 @@ def _read(record, name, path):
         raise ProjectionError(f"{path}: missing declared field") from None
 
 
-def _public_hints(cls, path, selection):
+def _public_hints(cls, path, selection, *, extras=False):
     # get_type_hints(cls) would also evaluate private annotations, even
     # ones that exist only for a type checker. Resolve only public fields
     # using the module of their declaring class, including inherited ones.
@@ -59,7 +59,10 @@ def _public_hints(cls, path, selection):
         annotation = SimpleNamespace(__annotations__={field.name: field.type})
         try:
             hints = get_type_hints(
-                annotation, vars(sys.modules[owner.__module__]), vars(owner)
+                annotation,
+                vars(sys.modules[owner.__module__]),
+                vars(owner),
+                include_extras=extras,
             )
         except (NameError, TypeError, KeyError, SyntaxError):
             raise ProjectionError(

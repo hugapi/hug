@@ -247,3 +247,100 @@ fn invalid_route_never_creates_a_form_or_recovery_destination() {
         assert!(!expired(action).contains("href="));
     }
 }
+
+#[test]
+fn nested_records_share_ancestors_and_link_each_error_to_its_own_field() {
+    let plan = Plan {
+        name: "ship".into(),
+        doc: String::new(),
+        fields: vec![
+            field("parcel.to.city", Kind::Text, None),
+            field("parcel.to.postal_code", Kind::Text, None),
+            field("parcel.total.amount", Kind::Float, None),
+            field("parcel.price", Kind::Float, None),
+            field("insured", Kind::Boolean, Some(json!(true))),
+            field("return_address.city", Kind::Text, None),
+        ],
+    };
+    let html = render(
+        &plan,
+        &[("parcel.to.city", "P<dx"), ("return_address.city", "SEA")],
+        &[
+            ("parcel.to.city", "parcel.to.city is required."),
+            ("return_address.city", "Check spelling"),
+        ],
+        None,
+    );
+    let mut remaining = html.as_str();
+    for marker in [
+        r##"href="#hug-field-parcel.to.city">Parcel / To / City is required.</a>"##,
+        r##"href="#hug-field-return_address.city">Return Address / City: Check spelling</a>"##,
+        "<legend>Parcel</legend>",
+        "<legend>To</legend>",
+        r#"<label for="hug-field-parcel.to.city">City"#,
+        r#"id="hug-field-parcel.to.city" name="parcel.to.city""#,
+        r#"aria-describedby="hug-field-parcel.to.city-error""#,
+        r#"value="P&lt;dx""#,
+        r#"id="hug-field-parcel.to.city-error">City is required.</p>"#,
+        r#"<label for="hug-field-parcel.to.postal_code">Postal Code"#,
+        "</fieldset>",
+        "<legend>Total</legend>",
+        r#"name="parcel.total.amount""#,
+        "</fieldset>",
+        r#"name="parcel.price""#,
+        "</fieldset>",
+        r#"name="insured""#,
+        "<legend>Return Address</legend>",
+        r#"name="return_address.city""#,
+        r#"value="SEA""#,
+        "</fieldset>",
+        "<button",
+    ] {
+        remaining = remaining
+            .split_once(marker)
+            .unwrap_or_else(|| panic!("missing {marker}"))
+            .1;
+    }
+    assert_eq!(html.matches("<fieldset").count(), 4);
+    assert_eq!(html.matches("</fieldset>").count(), 4);
+    assert_eq!(html.matches(" autofocus").count(), 1);
+}
+
+#[test]
+fn nested_headings_and_labels_escape_markup_and_keep_dotted_bindings() {
+    let plan = Plan {
+        name: "ship".into(),
+        doc: String::new(),
+        fields: vec![field("item.<script>.tags", Kind::Strings, None)],
+    };
+    let html = render(&plan, &[], &[], None);
+    assert!(!html.contains("<script>"));
+    assert!(html.contains("<legend>&lt;script&gt;</legend>"));
+    assert!(html.contains("<legend>Tags</legend>"));
+    assert!(html.contains(r#"name="item.&lt;script&gt;.tags""#));
+    assert!(html.contains(r#"value="add:item.&lt;script&gt;.tags""#));
+    assert!(html.contains("</fieldset></div></fieldset></fieldset>"));
+}
+
+#[test]
+fn empty_nested_list_error_links_to_an_accessible_add_button() {
+    let plan = Plan {
+        name: "ship".into(),
+        doc: String::new(),
+        fields: vec![field("parcel.tags", Kind::Strings, None)],
+    };
+    let html = form(
+        &plan,
+        &FormState {
+            edit: None,
+            token: "session",
+            values: &BTreeMap::from([("parcel.tags".into(), json!([]))]),
+            errors: &BTreeMap::from([("parcel.tags".into(), "Check tags".into())]),
+            codes: &BTreeMap::new(),
+            result: None,
+        },
+    );
+    assert!(html.contains(r##"href="#hug-field-parcel.tags">Parcel / Tags: Check tags</a>"##));
+    assert!(html.contains(r#"id="hug-field-parcel.tags" aria-invalid="true" aria-describedby="hug-field-parcel.tags-error">Add Tags</button>"#));
+    assert_eq!(html.matches(" autofocus").count(), 1);
+}

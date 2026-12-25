@@ -128,3 +128,24 @@
 .hug .item { display: flex; gap: .5rem; }
 .hug .items button { background: var(--hug-paper); color: var(--hug-accent); border: 1px solid; width: auto; }
 .hug .items button:hover { background: #ebf9f4; }
+.hug .record {
+  margin: 0;
+  padding: .75rem min(1.25rem, 4vw) 1.25rem;
+  border: 1px solid #b5ccc5;
+  border-radius: .875rem;
+  display: grid;
+  gap: 1rem;
+}
+.hug .record > legend {
+  max-width: 100%;
+  padding-inline: .375rem;
+  font-weight: 700;
+  color: var(--hug-accent);
+}
+.hug .record .record {
+  border-width: 0 0 0 2px;
+  border-radius: 0;
+  padding: .5rem 0 .25rem min(1rem, 3vw);
+}
+.hug .record .record > legend { padding: 0; }
+.hug.composed .record .items button { min-width: 0; }

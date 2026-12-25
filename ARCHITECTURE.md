@@ -111,3 +111,17 @@ a mismatched launcher. On breaking boundary changes update WORKER_TAG in
 hug-cli, _PROTOCOL in _worker.py and PROTOCOL in hug-python together. Keep
 the adapter's _VERSION in sync with Cargo for each release. Exercise
 tests/test_packaging.py against the installed wheel.
+
+### Dataclass input paths
+
+The worker walks public constructor fields, retains type conversion and
+construction instructions in Python and sends ordinary scalar and list
+descriptions to Rust. Dots unambiguously separate Python identifiers.
+For example, `parcel.address.zip_code` names one field in the plan.
+CLI and form inputs use these paths. JSON callers send objects and may
+never supply a dotted key. The JSON visitor checks key uniqueness before
+flattening. Every record object must be present, even when its children
+have defaults. The schema and HTML fieldsets follow the same paths.
+Only after all fields bind and request providers succeed does the adapter
+construct records from the inside out. Constructors, private default
+factories and post-init hooks are trusted Python application code.
