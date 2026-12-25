@@ -890,3 +890,29 @@ grant admitted one write. After a separate board restart, restoring the
 earlier SQLite backup recovered only the first row and accepted a fresh
 write. Five workers exited cleanly. This is local evidence. Proxy
 credential rotation, off-site recovery and production deployment remain open.
+
+### Saved controls and public data (HOPE 313, 317, 319, 320, 325)
+
+[Form success](docs/form-success.md) and [table options](docs/table-options.md)
+share the same guard and layout verification. Two installed board cases
+exercise stale columns, correction, retained success links, cleared fields,
+one-row paging and disabled polling. A focused installed test confirmed
+that a record leaf can receive focus while its parent fails page planning.
+The source picker now filters unresolved success targets without erasing
+the original preview fields. Manual nested targets remain Python edits.
+
+[Source comparison](docs/runtime-diff.md) now reports direct registration
+kinds and changes to the summary line. A one-for-one provider replacement
+left runtime snapshots identical while a manager's $500 approval changed
+from refusal to success. Keep direct authorization tests. [HTTP fixtures](docs/fixtures.md)
+compare nested JSON responses exactly, including unexpected new fields.
+
+Windows 3.12 at `8fea26e4` completed 535 tests with 80 skips, including
+a pass for the output-pipe regression. The Linux 3.12 development wheel
+identified in the [browser report](research/cross-engine.md) completed
+549 installed checks with 14 skips. This wheel predates the record
+picker correction. [The tracker](examples/issues/README.md) can open and
+list issues in separate browser contexts. Status updates and revocation
+are exercised through JSON. A denied refresh keeps the keyboard position
+and preserves an unrelated draft. Desktop and assistive technology
+trials remain open.
