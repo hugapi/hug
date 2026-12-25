@@ -99,7 +99,7 @@ class DesktopAccessibility(unittest.TestCase):
             self.messages[-1], self.interface("status").text(self.access.Text.Name)
         )
 
-    def test_shipping_error_correction_then_read_only_quote(self):
+    def launch_shipping(self):
         from hug import _desktop, _worker
 
         shipping = self.load("shipping/file.py").calculate_shipping
@@ -107,6 +107,59 @@ class DesktopAccessibility(unittest.TestCase):
             shipping, _worker.resolved_signature(shipping), "ui", None, self.bridge
         )
         _desktop.launch(plan, "{}")
+
+    def test_shipping_result_stays_near_the_inputs_in_a_tall_window(self):
+        self.launch_shipping()
+        self.window.resize(580, 800)
+        self.app.processEvents()
+        weight = self.app.focusWidget()
+        submit = self.window.findChild(self.qt.QPushButton, "submit")
+        body = self.window.widget()
+
+        def top(widget):
+            return widget.mapTo(body, widget.rect().topLeft()).y()
+
+        before = top(weight), top(submit)
+        self.test.keyClicks(weight, "10")
+        self.press(self.key.Key_Return)
+        self.wait(lambda: not self.interface("result").state().invisible)
+        self.app.processEvents()
+        self.assertEqual((top(weight), top(submit)), before)
+        result = self.window.findChild(self.qt.QPlainTextEdit, "result")
+        self.assertEqual(result.toPlainText(), "12.5")
+        # Leave room for status, heading and native spacing without assuming
+        # a particular font size or platform theme.
+        self.assertLess(top(result) - top(submit), 10 * submit.fontMetrics().height())
+
+    def assert_focus_in_view(self, key):
+        self.app.processEvents()
+        widget = self.app.focusWidget()
+        self.assertEqual(widget.objectName(), key)
+        view = self.window.viewport()
+        # A text area may extend below the viewport. Check the actual
+        # first answer or current edit position, not the bottom of its box.
+        if isinstance(widget, self.qt.QPlainTextEdit):
+            point = widget.viewport().mapTo(view, widget.cursorRect().center())
+        else:
+            point = widget.mapTo(view, widget.rect().center())
+        self.assertTrue(view.rect().contains(point), (key, point, view.rect()))
+
+    def test_first_answer_and_return_to_weight_scroll_into_view(self):
+        self.launch_shipping()
+        self.window.resize(320, 190)
+        self.app.processEvents()
+        self.test.keyClicks(self.app.focusWidget(), "10")
+        self.press(self.key.Key_Return)
+        self.wait(lambda: not self.interface("result").state().invisible)
+
+        self.assert_focus_in_view("result")
+        self.press(self.key.Key_Tab)
+        self.assert_focus_in_view("weight")
+
+    def test_shipping_error_correction_then_read_only_quote(self):
+        self.launch_shipping()
+        self.window.resize(320, 190)
+        self.app.processEvents()
         role = self.access.Role
         text = self.access.Text
         weight = self.focused("weight", role.EditableText, "Weight")
@@ -120,6 +173,7 @@ class DesktopAccessibility(unittest.TestCase):
         self.focused("submit", role.Button, "Calculate Shipping")
         self.send()
         weight = self.focused("weight", role.EditableText, "Weight")
+        self.assert_focus_in_view("weight")
         self.assertEqual(weight.text(text.Value), "bad")
         self.assertIn("number", weight.text(text.Description))
         self.app.focusWidget().selectAll()
@@ -143,6 +197,8 @@ class DesktopAccessibility(unittest.TestCase):
         for index in range(20):
             board.create_post(private, f"Earlier {index}")
         _desktop.launch_site(bindings(board), None, self.bridge)
+        self.window.resize(320, 190)
+        self.app.processEvents()
         role = self.access.Role
         text = self.access.Text
         self.focused("email", role.EditableText, "Email")
@@ -155,6 +211,7 @@ class DesktopAccessibility(unittest.TestCase):
         self.send()
         self.assertEqual(self.messages, ["Saved."])
         body = self.focused("text", role.EditableText, "Text")
+        self.assert_focus_in_view("text")
         self.assertEqual(body.text(text.Value), "")
         self.assertEqual(self.interface("email").text(text.Value), private)
         self.wait(lambda: not self.interface("recent_posts.older").state().disabled)

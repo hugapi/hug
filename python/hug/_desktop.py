@@ -2,7 +2,7 @@
 
 import json
 
-from PySide6.QtCore import QObject, Qt, QThreadPool, Signal, Slot
+from PySide6.QtCore import QObject, Qt, QThreadPool, QTimer, Signal, Slot
 from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent, QFontDatabase
 from PySide6.QtWidgets import (
     QApplication,
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QSizePolicy,
     QTableWidget,
     QVBoxLayout,
     QWidget,
@@ -72,6 +73,21 @@ class _Task(QObject):
 def run_task(parent_widget, work_callable, finished_callable):
     task = _Task(parent_widget, work_callable, finished_callable)
     QThreadPool.globalInstance().start(task.run)
+
+
+def _focus(control):
+    from ._desktop_window import Window
+
+    control.setFocus()
+
+    def reveal():
+        # The result or validation rows have only just become visible. Let
+        # Qt lay them out first, and respect any newer keyboard movement.
+        window = control.window()
+        if control.hasFocus() and isinstance(window, Window):
+            window.ensureWidgetVisible(control, 8, 12)
+
+    QTimer.singleShot(0, control, reveal)
 
 
 def _title(name):
@@ -262,6 +278,8 @@ def form_widget(
     form = QWidget()
     form.setProperty("hugLayout", True)
     stack = QVBoxLayout(form)
+    # Keep inputs in place when a result appears in a tall window.
+    stack.setAlignment(Qt.AlignmentFlag.AlignTop)
     stack.setSpacing(12)
     title = description["title"]
     form.setWindowTitle(title)
@@ -295,6 +313,7 @@ def form_widget(
     status.setObjectName("status")
     stack.addWidget(status)
     output = QWidget()
+    output.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
     output.setProperty("hugKey", "@result")
     area = QVBoxLayout(output)
     area.setContentsMargins(0, 0, 0, 0)
@@ -336,7 +355,7 @@ def form_widget(
                     focus_target(key).setAccessibleDescription(message)
                     if first is None:
                         first = focus_target(key)
-            (first if first is not None else button).setFocus()
+            _focus(first if first is not None else button)
             status.setText(
                 {
                     "invalid": "Check your submission.",
@@ -369,11 +388,11 @@ def form_widget(
             else:
                 control.clear()
         if focus_on_success:
-            focus_target(focus_on_success).setFocus()
+            _focus(focus_target(focus_on_success))
         elif value is not None:
-            result.setFocus()
+            _focus(result)
         else:
-            button.setFocus()
+            _focus(button)
         QAccessible.updateAccessibility(
             QAccessibleAnnouncementEvent(form, status.text())
         )
@@ -431,7 +450,7 @@ def form_widget(
             else:
                 form.setEnabled(True)
                 status.setText("Cancelled.")
-                button.setFocus()
+                _focus(button)
 
         def checked(reply):
             if not reply or reply["status"] != "ok":

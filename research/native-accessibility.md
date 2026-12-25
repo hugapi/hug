@@ -39,6 +39,33 @@ the first cell query after activation returned the correct text.
 Keep the existing model update and test switching assistive technology
 off and on during paging on each target platform.
 
+## Window size and keyboard focus
+
+Reviewing shipping, the library and the board revealed a large gap
+between the shipping result heading and its value. In the standalone
+shipping form at 580 × 800, pressing Return moved Weight from y425 to
+y102 and Calculate Shipping from y613 to y173. The answer started at
+y723. At 320 × 190 the first answer had keyboard focus below the
+visible window. The earlier wheel had SHA-256
+`9ff380a4bd4bd43278b26eec0ca937e8f022bfa00914094f40df876d1bcb0aa6`.
+
+The [native form](../python/hug/_desktop.py) now keeps inputs and results
+together at the top. When a submission moves focus, the application
+window scrolls to that control once layout settles, provided the user
+has kept focus there. On wheel SHA-256
+`bb1c4b9ea275c6e19fcb67b5edb9473a6cb8cbde688b6be5d702685ad44747c7`,
+Weight and Calculate Shipping stayed at y102 and y173. The answer
+started at y267. These coordinates are observations with the offscreen
+Qt style. The test uses relative spacing and the current font.
+
+At 320 × 190 the tests check that the first answer's text cursor is
+visible, Tab brings Weight back into view, invalid weight returns to
+a visible input, and a successful board post returns to the cleared
+Text field in view. All four tests passed five consecutive times on
+Linux x86-64, CPython 3.15.2 and PySide6 6.11.2. These checks resize
+the window before submission. They do not establish that shrinking a
+window after submission keeps an already focused answer in view.
+
 ## What still needs a person and a real desktop
 
 1. Test a screen reader and a keyboard on each supported desktop. Check
@@ -50,7 +77,7 @@ off and on during paging on each target platform.
    the description slot and the required marker stays in the caption.
 3. Verify that a previously focused row remains understandable after
    refresh and that revoked content is removed from the platform reader.
-   These two tests cover public pages only.
+   These tests cover public pages only.
 
 [HOPE 326](https://github.com/hugapi/HOPE/blob/f488691924e21f4afa7265550ded2b1d96ee46e2/all/HOPE-326--Native-and-Web-Interfaces.md)
 requires platform evidence. This run covers Qt 6 through PySide6.
@@ -60,7 +87,7 @@ Qt 5 and alternative bindings were outside this trial.
 ## Repeat
 
 With the candidate and native extra installed, run from the repository
-root. Both tests should execute. A base-only installation skips them.
+root. All four tests should execute. A base-only installation skips them.
 
 ```sh
 python -IB -m unittest discover -s tests -p test_desktop_accessibility.py -v
