@@ -210,6 +210,11 @@ pub fn table(options: TableOptions<'_>) -> String {
     if let Some(next) = options.next_url {
         navigation(&mut html, "older", next, "Older");
     }
+    if options.refresh_every.is_some_and(|seconds| seconds > 0) && local_path(options.refresh_url) {
+        // A full navigation discards unsent form values. Offer a GET in a
+        // separate tab without sending a draft to the server or local storage.
+        write!(html, r#"<noscript><a href="{}" target="_blank" rel="noopener noreferrer">Check updates in a new tab</a></noscript>"#, Escape(options.refresh_url)).unwrap();
+    }
     html.push_str("</nav></section>");
     html
 }

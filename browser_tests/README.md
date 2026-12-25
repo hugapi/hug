@@ -49,15 +49,15 @@ incomplete findings manually, including content outside the viewport.
 
 Linux x86-64, CPython 3.12.16, Playwright 1.66.1, Jinja2 and offline
 axe-core 4.10.3. The tested Hug 3.0.0a2 wheel had SHA-256
-`2706f409f4e7bfff9f0e787a4409ba26d55156e4a30bf4e877f8cea7a1637368`.
+`f76137ffe17f932fdcbcf144c5fab2e91b6d64e802e76270f6592a78386f4e54`.
 The WebKit WPE build used temporary ICU 74, libjpeg-turbo8 and libmanette
 libraries on this Fedora host.
 
 | Headless engine | Passed | Skipped | Expected failures |
 | --- | ---: | ---: | ---: |
-| Chromium 161.0.8219.4 | 23 | 1 | 0 |
-| Firefox 162.0.1 | 23 | 1 | 0 |
-| WebKit 27.2 | 23 | 0 | 1 |
+| Chromium 161.0.8219.4 | 24 | 1 | 0 |
+| Firefox 162.0.1 | 24 | 1 | 0 |
+| WebKit 27.2 | 24 | 0 | 1 |
 
 The additional probe runs only on WebKit. On a minimal HTML page with
 `<a href="#a">Weight</a><input id="a">`, activating the link moved focus

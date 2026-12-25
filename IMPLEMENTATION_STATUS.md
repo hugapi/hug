@@ -606,3 +606,8 @@ All gates are open. No deferrals have been approved.
   from the shared field projection. CLI help shows requiredness and safe
   numeric defaults. tests/test_openapi.py checks the generated record,
   actual response bytes and redaction of key defaults.
+- M4/310/316. With scripts off, polling tables offer a separate-tab GET
+  that leaves drafts in place. browser_tests/test_board.py verifies the
+  read sends no draft, sees a second user's post and leaves the original
+  form usable. All three engines passed. Same-tab navigation can still
+  discard edits. See docs/2.-message-board.md and browser_tests/README.md.

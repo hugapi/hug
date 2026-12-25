@@ -179,3 +179,34 @@ class BoardTests(DevServerTests):
         page.reload()
         expect(page.get_by_role("table")).to_contain_text("First post")
         expect(page.get_by_role("link", name="Older")).to_have_count(0)
+
+    def test_no_script_reader_can_check_updates_without_sending_a_draft(self):
+        self.start_board()
+        author = self.open_board(False, 960)
+        reader = self.open_board(False, 320)
+        seen = []
+        reader.context.on(
+            "request", lambda r: seen.append((r.method, r.url, r.post_data))
+        )
+        reader.get_by_label("Email").fill("draft@example.org")
+        draft = reader.get_by_label("Text")
+        draft.fill("My unsent draft")
+        author.get_by_label("Email").fill("writer@example.org")
+        author.get_by_label("Text").fill("Published")
+        author.get_by_role("button", name="Create Post").click()
+        expect(author.get_by_role("table")).to_contain_text("Published")
+        with reader.context.expect_page() as popup:
+            reader.get_by_role("link", name="Check updates in a new tab").click()
+        updated = popup.value
+        expect(updated.get_by_role("table")).to_contain_text("Published")
+        expect(updated.get_by_label("Text")).to_have_value("")
+        expect(updated.get_by_label("Email")).to_have_value("")
+        updated.close()
+        expect(draft).to_have_value("My unsent draft")
+        self.assertTrue(seen)
+        for method, url, body in seen:
+            self.assertEqual(method, "GET")
+            self.assertNotIn("draft", url)
+            self.assertIsNone(body)
+        reader.get_by_role("button", name="Create Post").click()
+        expect(reader.get_by_role("table")).to_contain_text("My unsent draft")
