@@ -99,3 +99,36 @@ from the repository root to rehearse concurrent edits and revocation.
 ```bash
 python -IB -m unittest discover -s tests -p test_issues.py
 ```
+
+## Try the private inbox with a keyboard
+
+From the directory containing `demo.py`, `tracker.py` and `issues.py`, run
+one command on a trusted desktop with Hug, Playwright and Chromium installed.
+
+```sh
+python demo.py
+```
+
+You can copy just those three files into a fresh directory outside the
+checkout. Use the Python environment where you installed the Hug wheel.
+For first-time browser setup, run `python -m pip install playwright` and
+`python -m playwright install chromium`. The demo downloads nothing.
+Use `--browser firefox` or `--browser webkit` to select another installed
+Playwright engine. Use `--check` for a headless smoke test.
+
+In the first window, tab to **Title** and press Enter. Tab to the error
+link, follow it and type a fictional title. Press Enter. Focus should
+return to the empty title field and the new row should appear. In the
+second window, activate **Refresh**. Its list should still be empty.
+Close the second window to stop the trial.
+
+The launcher starts a disposable `hug dev tracker.py` worker on loopback
+and opens isolated browser sessions for Ada and Lin. Each gets a fresh
+token. The launcher adds it only to requests for that server. A direct
+browser visit without a bearer header gets HTTP 403. Use fictional data
+and keep the sessions on the local example.
+
+The browser page lets each user open issues and read their titles,
+statuses and revisions, newest first. The worker has its own data.
+The JSON routes, status changes and revocation endpoint remain in the
+separate command-line exercise above.

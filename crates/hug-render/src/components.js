@@ -38,13 +38,24 @@
   // replacement invalidates its predecessor, even for the same table key.
   const reads = new WeakMap();
   const timers = new WeakMap();
-  function retire(table) {
+  function retire(table, notify = false) {
+    const focused = table.contains(document.activeElement);
     clearTimeout(timers.get(table));
     reads.get(table)?.abort();
     reads.delete(table);
     table.removeAttribute("aria-busy");
     table.removeAttribute("data-hug-table");
-    table.replaceChildren("This table is no longer available.");
+    const message = document.createElement("p");
+    message.textContent = "This table is no longer available.";
+    table.replaceChildren(message);
+    // A refresh can remove the active link. Keep the keyboard position
+    // there, or announce the loss without interrupting a different task.
+    if (focused) {
+      message.tabIndex = -1;
+      message.focus();
+    } else if (notify) {
+      announce("Cannot display " + table.getAttribute("aria-label") + ".");
+    }
   }
   function schedule(table, failures = 0) {
     clearTimeout(timers.get(table));
@@ -91,7 +102,7 @@
       });
       if (!current()) return;
       if ([401, 403, 404].includes(response.status)) {
-        retire(table);
+        retire(table, true);
         return;
       }
       const next = match(await html(response), "table", key);
