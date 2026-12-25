@@ -6,7 +6,7 @@ use hug_core::{Field, Inputs, Kind, Plan};
 use pyo3::{
     exceptions::PyValueError,
     prelude::*,
-    types::{PyBool, PyDict, PyFloat, PyInt},
+    types::{PyBool, PyDict, PyFloat, PyInt, PyList},
 };
 use serde_json::Value;
 
@@ -35,6 +35,25 @@ fn scalar(value: &Bound<'_, PyAny>) -> PyResult<Value> {
     }
 }
 
+// Only accept the builtin data tree produced by the worker's public projection.
+fn projected(value: &Bound<'_, PyAny>) -> PyResult<Value> {
+    if let Ok(items) = value.cast::<PyList>() {
+        return items
+            .iter()
+            .map(|v| projected(&v))
+            .collect::<PyResult<Vec<_>>>()
+            .map(Value::Array);
+    }
+    if let Ok(items) = value.cast::<PyDict>() {
+        let mut output = serde_json::Map::with_capacity(items.len());
+        for (key, item) in items.iter() {
+            output.insert(key.extract::<String>()?, projected(&item)?);
+        }
+        return Ok(Value::Object(output));
+    }
+    scalar(value)
+}
+
 struct App {
     plan: Plan,
     function: Py<PyAny>,
@@ -53,7 +72,7 @@ impl App {
             }
         }
         let result = self.function.bind(py).call((), Some(&kwargs))?;
-        scalar(&result)
+        projected(&result)
     }
 }
 

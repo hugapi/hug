@@ -185,6 +185,45 @@ class RuntimeTests(unittest.TestCase):
         self.assertNotIn("sentinel", p.stdout + p.stderr)
         self.assertIn("api_key", p.stderr)
 
+    def test_recursive_output_agrees_across_interfaces(self):
+        self.script.write_text(
+            "from dataclasses import dataclass\n"
+            "@dataclass\n"
+            "class Employee:\n"
+            "    name: str\n"
+            "    _id: int\n"
+            "    profile: dict\n"
+            "@dataclass\n"
+            "class Payroll(Employee):\n"
+            "    salary: int\n"
+            "def directory() -> list[Employee]:\n"
+            "    return [Payroll('<Ada>', 998, {'city':'London','_key':'sentinel'}, 9000)]\n"
+        )
+        expected = [{"name": "<Ada>", "profile": {"city": "London"}}]
+        self.assertEqual(json.loads(self.cli("directory").stdout), expected)
+        with server(self.root, "directory", api=True) as host:
+            status, raw = api_request(host, "/directory", "{}")
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(raw), expected)
+        with server(self.root, "directory") as host:
+            _, cookie, page = request(host)
+            token = re.search(r'name="_hug_csrf" value="([^"]+)"', page)[1]
+            status, _, page = request(
+                host, {"_hug_csrf": token}, Cookie=cookie.split(";")[0]
+            )
+            self.assertEqual(status, 200)
+            self.assertIn("&lt;Ada&gt;", page)
+            self.assertIn("London", page)
+            self.assertNotIn("sentinel", page)
+            self.assertNotIn("salary", page)
+            self.assertNotIn("9000", page)
+        self.script.write_text(
+            "def cycle():\n    result = []\n    result.append(result)\n    return result\n"
+        )
+        p = self.cli("cycle", code=1)
+        self.assertIn("cycle in result", p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
+
     def test_parameter_kinds(self):
         self.script.write_text(
             "def timer(minutes: int, /, *, priority: bool, extra_time: int = 0):\n"

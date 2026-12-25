@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Literal, get_args, get_origin
 
 from . import _native
+from ._projection import ProjectionError, compile_result
 
 
 def _load(path: Path):
@@ -88,6 +89,7 @@ def main():
     try:
         signature = inspect.signature(function, eval_str=True)
         fields = list(_fields(signature))
+        project = compile_result(signature.return_annotation)
         for field, _, choices, *_ in fields:
             lower = field.lower()
             parts = lower.split("_")
@@ -124,12 +126,23 @@ def main():
         return function(*values, **kwargs)
 
     call = invoke if positional else function
-    if inspect.iscoroutinefunction(function):
-        return _async_worker(action, call, name, doc, fields, args)
-    return _native.execute(action, call, name, doc, fields, args)
+
+    def execute(handler):
+        def invoke_public(**kwargs):
+            return project(handler(**kwargs))
+
+        return _native.execute(action, invoke_public, name, doc, fields, args)
+
+    try:
+        if inspect.iscoroutinefunction(function):
+            return _async_worker(call, execute)
+        return execute(call)
+    except ProjectionError as exc:
+        print(f"{name}: {exc}", file=sys.stderr)
+        return 1
 
 
-def _async_worker(action, function, name, doc, fields, args):
+def _async_worker(function, execute):
     """Share one event loop per generation. Never block the network executor."""
     import asyncio
     from threading import Thread
@@ -142,7 +155,7 @@ def _async_worker(action, function, name, doc, fields, args):
     thread = Thread(target=loop.run_forever, name="hug-async")
     thread.start()
     try:
-        return _native.execute(action, invoke, name, doc, fields, args)
+        return execute(invoke)
     finally:
         loop.call_soon_threadsafe(loop.stop)
         thread.join()

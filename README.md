@@ -66,3 +66,25 @@ errors, duplicate definitions and export problems. It also recognizes
 direct Hug route and form declarations in source, even though authored
 apps are still in development. It cannot verify live permissions or imports.
 Strict mode fails on unresolved findings as well as errors.
+
+## Decide what a result exposes
+
+```python
+from dataclasses import dataclass
+
+
+@dataclass
+class Employee:
+    name: str
+    _payroll_id: int
+
+
+def directory() -> list[Employee]:
+    return [Employee("Ada", 42)]
+```
+
+Try `hug run directory`. Expect `[{"name":"Ada"}]`. Private names stay out
+of generated results, including nested dictionary keys. Declaring a base
+dataclass also keeps additional subclass fields out. Public names such
+as `salary` on the declared class **are included**. Choose the return
+shape carefully. Filtering fields does not decide who can see a record.

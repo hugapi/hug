@@ -114,3 +114,17 @@ All gates are open. No deferrals have been approved.
   the wheel and passed packaging tests but reset a rejected POST. Drain
   small denied bodies with a size and time limit before returning 403.
   Windows verification pending. Include shipping examples in the sdist.
+
+### Result contracts
+
+- M2/317. python/hug/_projection.py compiles the declared shape in the
+  Python worker. It accepts plain dataclasses, homogeneous sequences, string
+  dictionaries, supported scalars and optional results. The native bridge
+  converts the filtered tree for each adapter. tests/test_projection.py
+  covers private annotations, cycles, shared objects, getters and unsupported
+  shapes. tests/test_runtime.py checks a narrower return type across CLI,
+  HTML and JSON. All 40 installed tests and both Chromium tests passed
+  locally on Linux. The README includes a directory example.
+- Remaining work includes output schemas, per-registration selection,
+  aliases, authorized rows and tests for authored apps. Re-measure cold
+  start after integration. Earlier timings predate result compilation.
