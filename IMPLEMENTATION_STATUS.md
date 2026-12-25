@@ -508,3 +508,17 @@ All gates are open. No deferrals have been approved.
   Playwright 1.66.1 with matching Chromium passed all 17 browser tests.
   The Pillow ImageMath advisory remains open. The PNG example uses PIL.Image
   only. Pillow is separate from the core wheel and all extras.
+
+### Unpublished 3.0.0a2 upgrade exercise
+
+- M0/321. packaging/upgrade.md and tools/check_upgrade.py verify the
+  in-place upgrade from a protocol 6 alpha 1 wheel with PyO3 0.29.3 on
+  CPython 3.11 through 3.15. Both versions use the same private protocol.
+  The older executable rejected the new interpreter package before
+  application import. The upgraded CLI read existing SQLite data correctly
+  and pip uninstall restored the previous inventory. No artifact published.
+- The Linux alpha 2 host wheel passed 295 installed checks with seven
+  environment-specific skips and 17 Chromium checks. The
+  [patched alpha 1 portable build](https://github.com/hugapi/hug/actions/runs/51751703048)
+  passed separately. Alpha 2 changes six workspace versions in Cargo.lock.
+  The same offline RustSec database returned zero findings and warnings.

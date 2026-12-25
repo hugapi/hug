@@ -50,7 +50,7 @@ and keeps one artifact for compatible CPython versions on the same platform.
 The split experiment uses temporary files only.
 
 These are host builds. Release work still includes broader platform
-coverage, cross-version upgrade tests, separate free-threaded evaluation
+coverage, [cross-version upgrades](upgrade.md) beyond Linux host wheels, free-threaded evaluation
 and repeated timing with cold and warm caches.
 
 ## Historical source archive check

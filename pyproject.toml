@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hug"
-version = "3.0.0a1"
+version = "3.0.0a2"
 description = "Turn ordinary Python functions into commands, web forms and APIs."
 readme = "README.md"
 requires-python = ">=3.11"

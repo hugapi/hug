@@ -1,0 +1,62 @@
+# Check an upgrade between local Hug 3 wheels
+
+Use two trusted platform wheels for different Hug 3 releases. Stage them
+before going offline. The checker executes both artifacts. A valid wheel
+RECORD checks file integrity and cannot establish who built the wheel.
+
+Run from the checkout root with a compatible CPython, SQLite, `packaging`
+and pip supporting `--python` in the driver environment. The target
+environment starts empty. Replace the example paths with the matching
+wheel files, older first.
+
+```sh
+python -IB tools/check_upgrade.py \
+  previous/hug-3.0.0a1-cp311-abi3-linux_x86_64.whl \
+  candidate/hug-3.0.0a2-cp311-abi3-linux_x86_64.whl
+```
+
+The checker rejects a reinstall or downgrade. It verifies both wheel
+records and uses a temporary project and virtual environment with spaces
+in their paths. Child commands see only the environment's scripts on
+PATH. Pip uses local wheels, disables indexes, dependency resolution,
+caches and version checks, and performs an ordinary in-place upgrade.
+
+1. Check the installed version and protocol across the adapter and native
+   extension, run `pip check` and compare the CLI version with the package.
+   Save a copy of the working CLI outside the environment. Use that copy
+   to persist a rate of 4.50 in a local SQLite database.
+2. Upgrade and repeat the identity checks. Point the retained CLI at the
+   upgraded interpreter. It must report both versions and a remedy, exit
+   unsuccessfully and leave the project's import marker untouched.
+3. Use the upgraded CLI to inspect the shipping function without importing
+   it. Run the function with weight 10 and require 45.0 from the existing
+   database. This invocation must create the import marker.
+4. Uninstall Hug. Check that Python cannot locate the package and that the
+   environment's file and symlink inventory matches its initial state.
+
+Preserve the two printed wheel digests, host platform, Python and pip
+versions with the result. Repeat for each supported platform and Python
+version. This complements the [single-wheel checks](README.md) and covers
+the installed pair only. No distribution is uploaded.
+
+## Local verification
+
+These Linux x86-64 host wheels passed the full sequence on four interpreters.
+Both builds used protocol 6. The retained executable therefore exercised
+the release version check even though the protocol matched.
+
+| CPython | pip | Driver packaging |
+| --- | --- | --- |
+| 3.11.15 | 26.2.1 | 26.4 |
+| 3.12.16 | 26.3.1 | 26.4 |
+| 3.13.18 | 26.3 | 26.4 |
+| 3.14.10 | 26.3 | 26.4 |
+| 3.15.2 | 26.1.2 | 26.2 |
+
+The 3.11, 3.13 and 3.14 drivers loaded the pure Python `packaging` module from
+the local build environment. All target environments started empty.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| `hug-3.0.0a1-cp311-abi3-linux_x86_64.whl` | `226d2f41fd36b22afa8021a607ac09e7e4e6ae417781481e167f6aca04af65a1` |
+| `hug-3.0.0a2-cp311-abi3-linux_x86_64.whl` | `883232c6f27ab4ed38ce308ef72d585936bb57169cc698a1f0ab90e96ec3a82c` |

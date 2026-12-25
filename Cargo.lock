@@ -368,7 +368,7 @@ checksum = "62d75c6c4b2ce8385bdbe2bd2355b3df6a50f75d42b18d460d05c6e094c025b3"
 
 [[package]]
 name = "hug-cli"
-version = "3.0.0-alpha.1"
+version = "3.0.0-alpha.2"
 dependencies = [
  "axum",
  "hug-core",
@@ -388,7 +388,7 @@ dependencies = [
 
 [[package]]
 name = "hug-core"
-version = "3.0.0-alpha.1"
+version = "3.0.0-alpha.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "hug-python"
-version = "3.0.0-alpha.1"
+version = "3.0.0-alpha.2"
 dependencies = [
  "axum",
  "form_urlencoded",
@@ -416,14 +416,14 @@ dependencies = [
 
 [[package]]
 name = "hug-reload"
-version = "3.0.0-alpha.1"
+version = "3.0.0-alpha.2"
 dependencies = [
  "rustix",
 ]
 
 [[package]]
 name = "hug-render"
-version = "3.0.0-alpha.1"
+version = "3.0.0-alpha.2"
 dependencies = [
  "hug-core",
  "rustix",
@@ -436,7 +436,7 @@ dependencies = [
 
 [[package]]
 name = "hug-source"
-version = "3.0.0-alpha.1"
+version = "3.0.0-alpha.2"
 dependencies = [
  "encoding_rs",
  "pep440_rs",
