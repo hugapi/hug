@@ -80,12 +80,10 @@ def generate(root, count):
     return target
 
 
-def launch(root, target, count, mode, files):
+def launch(root, target, count, mode, files, *, hug=HUG, python=sys.executable):
     selection = NAME if mode == "function" else "."
     start = perf_counter_ns()
-    with server(
-        root, HUG, "design", selection, "--no-open", python=sys.executable
-    ) as url:
+    with server(root, hug, "design", selection, "--no-open", python=python) as url:
         ready = perf_counter_ns()
         fetch_assets(url, files)
         if api(url, "historyinfo") != {}:
