@@ -227,6 +227,14 @@ fn signature_with_aliases(
         signature.push_str(" -> ");
         signature.push_str(&annotation(result).unwrap_or_else(|| "?".into()));
     }
+    if !function.decorator_list.is_empty()
+        || parameters.vararg.is_some()
+        || parameters.kwarg.is_some()
+    {
+        for field in &mut fields {
+            field.trusted_literal = false;
+        }
+    }
     (signature, fields)
 }
 
@@ -300,6 +308,7 @@ fn parameter(
     });
     let alias = match base {
         Some(Expr::Name(n)) if !redact => aliases
+            .values
             .get(n.id.as_str())
             .copied()
             .filter(|value| value.end() < arg.start()),
@@ -408,6 +417,10 @@ fn parameter(
         choices,
         default: safe_default,
         default_choice,
+        trusted_literal: default_choice.is_some()
+            && alias
+                .or(base)
+                .is_some_and(|expr| aliases.trusted_literal(expr)),
         required,
         reason,
         rows: text.and_then(|metadata| metadata.rows),

@@ -3,6 +3,7 @@
 use super::{
     aliases, bindings::Names, checks, exports, parse_source, signature_with_aliases, source,
 };
+use crate::StaticField;
 use ruff_python_ast::{
     helpers::any_over_expr,
     visitor::{self, Visitor},
@@ -11,8 +12,10 @@ use ruff_python_ast::{
 use ruff_text_size::Ranged;
 use serde::Serialize;
 use std::{
+    cell::OnceCell,
     collections::{BTreeMap, BTreeSet},
     path::Path,
+    sync::Arc,
 };
 
 mod actor;
@@ -55,6 +58,8 @@ pub struct LayoutNode {
     pub fields: Vec<String>,
     #[serde(skip)]
     success_fields: BTreeSet<String>,
+    #[serde(skip)]
+    filters: Arc<[StaticField]>,
     pub properties: BTreeMap<String, LayoutProperty>,
     pub children: Vec<LayoutNode>,
 }
@@ -64,6 +69,20 @@ impl LayoutNode {
     /// in previews but only offer verified controls for reset or focus edits.
     pub fn accepts_success_field(&self, name: &str) -> bool {
         self.kind == "form" && self.success_fields.contains(name)
+    }
+
+    /// Candidate reader inputs. Never emit these as authored filters.
+    pub fn available_filters(&self) -> &[StaticField] {
+        &self.filters
+    }
+
+    /// Authored order, including only verified inputs chosen at this placement.
+    pub fn selected_filters(&self) -> impl Iterator<Item = &StaticField> {
+        self.properties
+            .get("filters")
+            .into_iter()
+            .flat_map(|p| p.value.split(", "))
+            .filter_map(|name| self.filters.iter().find(|f| f.name == name))
     }
 
     fn opaque(expr: &impl Ranged) -> Self {
@@ -76,6 +95,7 @@ impl LayoutNode {
             target: None,
             fields: vec![],
             success_fields: BTreeSet::new(),
+            filters: Arc::default(),
             properties: BTreeMap::new(),
             children: vec![],
         }
@@ -172,9 +192,14 @@ fn project(
         }
     }
     let hints = aliases::collect(body, &public, &mut None);
+    // A long Literal definition may be shared by many table placements.
+    let local = functions
+        .iter()
+        .map(|(&id, &f)| (id, (f, OnceCell::new())))
+        .collect();
     let mut base = Scope {
         hints: &hints,
-        functions: &functions,
+        functions: &local,
         names: &names,
         imported: &imported,
         locals: BTreeMap::new(),
@@ -269,18 +294,32 @@ fn project(
 
 // Copy public field names. The optional actor catalog keeps provider
 // identifiers separately, qualified by their own source path.
-type FormFields = (Vec<String>, BTreeSet<String>);
+struct ControlFields {
+    names: Vec<String>,
+    success: BTreeSet<String>,
+    filters: Arc<[StaticField]>,
+}
 
-fn form_fields(function: &StmtFunctionDef, hints: &aliases::Aliases<'_>) -> FormFields {
+type LocalFields<'a> = BTreeMap<&'a str, (&'a StmtFunctionDef, OnceCell<ControlFields>)>;
+
+fn control_fields(function: &StmtFunctionDef, hints: &aliases::Aliases<'_>) -> ControlFields {
     let mut fields = Vec::new();
     let mut controls = BTreeSet::new();
+    let mut filters = Vec::new();
     for field in signature_with_aliases(function, hints).1 {
         if field.control.is_some() {
             controls.insert(field.name.clone());
         }
-        fields.push(field.name);
+        fields.push(field.name.clone());
+        if field.table_filter() {
+            filters.push(field);
+        }
     }
-    (fields, controls)
+    ControlFields {
+        names: fields,
+        success: controls,
+        filters: filters.into(),
+    }
 }
 
 fn sibling_fields<'a>(
@@ -288,7 +327,7 @@ fn sibling_fields<'a>(
     body: &'a [Stmt],
     files: &BTreeMap<String, String>,
     mut catalog: Option<&mut actor::Catalog>,
-) -> BTreeMap<&'a str, FormFields> {
+) -> BTreeMap<&'a str, ControlFields> {
     let mut fields = BTreeMap::new();
     let Some(name) = path.to_str() else {
         return fields;
@@ -378,7 +417,7 @@ fn sibling_fields<'a>(
                 if let Some(catalog) = &mut catalog {
                     catalog.record(&sibling, f);
                 }
-                fields.insert(id, form_fields(f, &hints));
+                fields.insert(id, control_fields(f, &hints));
             }
         }
     }
@@ -561,8 +600,8 @@ fn literal(expr: &Expr) -> Option<String> {
 struct Scope<'a> {
     hints: &'a aliases::Aliases<'a>,
     names: &'a Names<'a>,
-    functions: &'a BTreeMap<&'a str, &'a StmtFunctionDef>,
-    imported: &'a BTreeMap<&'a str, FormFields>,
+    functions: &'a LocalFields<'a>,
+    imported: &'a BTreeMap<&'a str, ControlFields>,
     locals: BTreeMap<String, LayoutNode>,
     sections: Option<&'a BTreeMap<String, Section>>,
 }
@@ -677,18 +716,20 @@ impl Scope<'_> {
                     return None;
                 }
                 node.target = Some(target.id.to_string());
-                if let Some(function) = self.functions.get(target.id.as_str()) {
-                    if !function.decorator_list.is_empty() {
-                        return None;
-                    }
-                    if kind == "form" {
-                        (node.fields, node.success_fields) = form_fields(function, self.hints);
-                    }
+                let fields =
+                    if let Some((function, fields)) = self.functions.get(target.id.as_str()) {
+                        if !function.decorator_list.is_empty() {
+                            return None;
+                        }
+                        fields.get_or_init(|| control_fields(function, self.hints))
+                    } else {
+                        self.imported.get(target.id.as_str())?
+                    };
+                if kind == "form" {
+                    node.fields.clone_from(&fields.names);
+                    node.success_fields.clone_from(&fields.success);
                 } else {
-                    let fields = self.imported.get(target.id.as_str())?;
-                    if kind == "form" {
-                        (node.fields, node.success_fields) = fields.clone();
-                    }
+                    node.filters = Arc::clone(&fields.filters);
                 }
             }
             _ => return None,
@@ -726,7 +767,7 @@ impl Scope<'_> {
                     }
                     format!("{}.success", form.id)
                 }
-                ("table", "columns") | ("form", "clear_on_success") => {
+                ("table", "columns" | "filters") | ("form", "clear_on_success") => {
                     let items = match expr {
                         Expr::List(items) => items.elts.as_slice(),
                         Expr::Tuple(items) => items.elts.as_slice(),
@@ -744,10 +785,14 @@ impl Scope<'_> {
                         continue;
                     }
                     let mut seen = std::collections::BTreeSet::new();
-                    if names
-                        .iter()
-                        .any(|s| !node.fields.contains(s) || !seen.insert(s))
-                    {
+                    if names.iter().any(|s| {
+                        !seen.insert(s)
+                            || if name == "filters" {
+                                !node.filters.iter().any(|field| field.name == *s)
+                            } else {
+                                !node.fields.contains(s)
+                            }
+                    }) {
                         return None;
                     }
                     names.join(", ")

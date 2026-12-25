@@ -144,6 +144,7 @@ impl Tables<'_, '_> {
             let value = &keyword.value;
             match keyword.arg.as_deref() {
                 Some("columns") => self.columns(value),
+                Some("filters") => self.filters(call, value),
                 Some(name @ ("page_size" | "refresh_every")) => self.limit(value, name),
                 Some(name @ ("refresh_on" | "invalidate_on"))
                     if !matches!(value, Expr::NoneLiteral(_)) =>
@@ -197,6 +198,59 @@ impl Tables<'_, '_> {
         self.forms.contains(name)
             && layout.tables.contains(&table.start())
             && layout.names.get(name) == Some(&1)
+    }
+
+    fn filters(&mut self, call: &ExprCall, value: &Expr) {
+        const CORRECTION: &str = "List each public keyword-only reader filter once. Use a string Literal with a default from its choices. Exclude private, sensitive, cursor and limit parameters.";
+        let items = match value {
+            Expr::List(list) => &list.elts,
+            Expr::Tuple(tuple) => &tuple.elts,
+            _ => return self.invalid_filter(value, CORRECTION),
+        };
+        let reader = match call.arguments.find_argument_value("reader", 0) {
+            Some(Expr::Name(n)) => Some(n.id.as_str()),
+            _ => None,
+        };
+        let mut seen = BTreeSet::new();
+        for item in items {
+            let Expr::StringLiteral(text) = item else {
+                self.invalid_filter(item, CORRECTION);
+                continue;
+            };
+            let name = text.value.to_str();
+            if name.is_empty()
+                || name.starts_with('_')
+                || name.contains('.')
+                || crate::hide_default(name)
+                || matches!(name, "cursor" | "limit")
+                || !seen.insert(name)
+            {
+                self.invalid_filter(item, CORRECTION);
+                continue;
+            }
+            match reader.and_then(|target| self.checks.readers.get(target)) {
+                Some(fields) if fields.allowed.contains(name) => {}
+                Some(fields) if !fields.unknown.contains(name) => {
+                    self.invalid_filter(item, CORRECTION)
+                }
+                _ => self.unresolved(item, "filters", CORRECTION),
+            }
+        }
+    }
+
+    fn invalid_filter(&mut self, value: &Expr, correction: &str) {
+        if literal(value) {
+            self.checks.report(
+                "HUG-TABLE-006",
+                "error",
+                value.range(),
+                None,
+                "Invalid table filter.",
+                correction,
+            );
+        } else {
+            self.unresolved(value, "filters", correction);
+        }
     }
 
     fn columns(&mut self, value: &Expr) {

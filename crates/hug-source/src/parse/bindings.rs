@@ -50,6 +50,8 @@ impl<'a> SourceOrderVisitor<'a> for Names<'a> {
                     *self.bindings.entry(n.id.as_str()).or_default() += 1;
                 }
             }
+            // A read of typing.Literal does not bind the name Literal.
+            Expr::Attribute(a) => return self.visit_expr(&a.value),
             Expr::Call(call) if member(call) == Some("form") => {
                 if let Some(Expr::Name(name)) = call.arguments.find_argument_value("function", 0) {
                     if call.arguments.find_keyword("clear_on_success").is_some()
@@ -57,6 +59,14 @@ impl<'a> SourceOrderVisitor<'a> for Names<'a> {
                     {
                         self.targets.insert(name.id.as_str());
                     }
+                }
+            }
+            Expr::Call(call)
+                if member(call) == Some("table")
+                    && call.arguments.find_keyword("filters").is_some() =>
+            {
+                if let Some(Expr::Name(reader)) = call.arguments.find_argument_value("reader", 0) {
+                    self.targets.insert(reader.id.as_str());
                 }
             }
             _ => {}

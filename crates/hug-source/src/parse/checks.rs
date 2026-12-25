@@ -43,6 +43,7 @@ struct Checks<'a> {
     editor: Option<EditorIndex>,
     functions: BTreeMap<&'a str, &'a StmtFunctionDef>,
     imported: siblings::Fields<'a>,
+    readers: BTreeMap<&'a str, siblings::Reader>,
     routes: BTreeMap<(&'static str, &'a str), TextRange>,
 }
 
@@ -478,6 +479,7 @@ fn analyze(
         editor: editor.as_ref().map(|_| EditorIndex::default()),
         functions: BTreeMap::new(),
         imported: BTreeMap::new(),
+        readers: BTreeMap::new(),
         routes: BTreeMap::new(),
     };
     let module = match &parsed {
@@ -576,7 +578,10 @@ fn analyze(
             }
         }
     }
-    if text.contains("clear_on_success") || text.contains("focus_on_success") {
+    if text.contains("clear_on_success")
+        || text.contains("focus_on_success")
+        || text.contains("filters")
+    {
         checks.imported = siblings::resolve(&mut checks, body, saved);
     }
     for stmt in body {

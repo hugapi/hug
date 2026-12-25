@@ -81,11 +81,38 @@ pub struct StaticField {
     /// Index into public choices for a single, statically matched string default.
     #[serde(skip)]
     pub default_choice: Option<usize>,
+    #[serde(skip)]
+    trusted_literal: bool,
     pub required: bool,
     pub reason: String,
 }
 
 impl StaticField {
+    /// An eligible filter still needs explicit selection on a table.
+    pub fn table_filter(&self) -> bool {
+        self.binding == "keyword_only"
+            && !matches!(self.name.as_str(), "cursor" | "limit")
+            && self.control == Some("select")
+            && self.trusted_literal
+            && self.default_choice.is_some()
+            && self.printable_choices()
+    }
+
+    fn printable_choices(&self) -> bool {
+        use icu_properties::props::{GeneralCategory, GeneralCategoryGroup as Group};
+        use icu_properties::CodePointMapData;
+
+        // Python str.isprintable() excludes C* and Z* except ASCII space.
+        let categories = CodePointMapData::<GeneralCategory>::new();
+        let excluded = Group::Other.union(Group::Separator);
+        self.choices.iter().all(|value| {
+            !value.trim().is_empty()
+                && value
+                    .chars()
+                    .all(|c| c == ' ' || !excluded.contains(categories.get(c)))
+        })
+    }
+
     /// The source-only counterpart of the live plan's named argument rule.
     pub fn named(&self) -> bool {
         !self.required
