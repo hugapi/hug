@@ -950,3 +950,18 @@ ran eight launcher checks with one skip, all 16 reload tests and all five
 packaging tests. [Desktop handoff](docs/browser-launch.md) uses a shared
 system launcher in the preview and live worker. Automated tests inspect
 commands and opt-out behavior. Real desktop integration remains unverified.
+
+### Filtered page generation and dependency review
+
+The `repeated_tables --filtered` fixture composes two proposed filter
+edits with a guarded page in memory. All four installed cases in
+tests/test_generated_repeated_tables.py passed, including independent
+success links, paging, an unknown choice and same-session revocation.
+The tests exercise the shared planner and worker. Visual editor
+interaction is a separate check. Invalid file declarations with computed
+limits are excluded from proposals even when a reader has a default.
+
+The [updated dependency check](packaging/dependencies.md) covers 182
+locked packages including multipart. Cargo audit reported no advisories
+or warnings. The optional [Python dependencies](packaging/python-audit.md)
+retain an open Pillow ImageMath advisory. The example uses PIL.Image.
