@@ -46,6 +46,11 @@ class FileDiscovery(unittest.TestCase):
         page = self.reference("app", "upload_thumbnail")
         self.assertIn("hug ui --preview app.py:upload_thumbnail</code>", page)
         self.assertIn("hug ui app.py:upload_thumbnail</code>", page)
+        self.assertIn("hug[native]", page)
+        self.assertIn("hug ui --web app.py:upload_thumbnail</code>", page)
+        self.assertIn("local copy when you choose a file", page)
+        self.assertIn("browser uploads the file and its filename only on submit", page)
+        self.assertIn("Hug ignores the filename", page)
         self.assertIn("trusted code", page)
         self.assertIn("Form control", page)
         self.assertIn("image/png", page)
@@ -80,8 +85,11 @@ class FileDiscovery(unittest.TestCase):
             for detail in (
                 "standalone hug ui",
                 "hug ui --preview",
+                "local copy when you choose a file",
+                "hug ui --web",
+                "browser uploads the file and its filename only on submit",
                 "metadata",
-                "filename",
+                "Hug ignores the filename",
                 "trusted code",
             ):
                 self.assertIn(detail, text)

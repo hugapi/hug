@@ -239,12 +239,15 @@ pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
                 "<p>{}</p><p>Preview from the project source directory without importing application code or selecting a file.</p>\
                  <pre><code>hug ui --preview {target}</code></pre>\
                  <p>Run the live form only with trusted code.</p>\
-                 <pre><code>hug ui {target}</code></pre>",
+                 <p>Desktop (requires <code>hug[native]</code>)</p>\
+                 <pre><code>hug ui {target}</code></pre>\
+                 <p>Browser</p>\
+                 <pre><code>hug ui --web {target}</code></pre>",
                 super::FILE_GUIDANCE,
                 target = escape(&target),
             )
             .unwrap();
-            keywords.push_str(" hug ui file picker");
+            keywords.push_str(" hug ui file picker desktop browser upload --web");
         }
     } else if inspect {
         // A known registration disallows a temporary CLI. Unresolved fields
