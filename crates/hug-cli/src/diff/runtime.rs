@@ -1,5 +1,6 @@
 //! Compare named registrations, without assuming a provider is an access check.
 use super::Report;
+use hug_core::route;
 use hug_source::literal_route;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -122,10 +123,34 @@ fn parse(snapshot: &Value) -> Result<(Bindings, u64), String> {
             return Err(INVALID.into());
         }
     }
+    // Different spellings must not compete, even across HTTP methods.
+    for (_, path) in occupied.iter().filter(|(_, path)| path.contains('{')) {
+        if occupied
+            .iter()
+            .any(|(_, other)| path != other && route::overlaps(path, other))
+        {
+            return Err(INVALID.into());
+        }
+    }
     Ok((bindings, lifespans))
 }
 
 impl Input {
+    fn path_scalar(&self) -> bool {
+        if !self.required || self.default.is_some() {
+            return false;
+        }
+        match self.kind.as_str() {
+            "str" | "int" | "float" | "bool" | "date" | "time" | "datetime" => {
+                self.choices.as_ref().is_some_and(Vec::is_empty)
+            }
+            "choices" => self.choices.as_ref().is_some_and(|values| {
+                !values.is_empty() && values.iter().all(|value| route::valid_segment(value))
+            }),
+            _ => false,
+        }
+    }
+
     // optional[T] allows null. Omission is a separate decision in required.
     fn shape(&self) -> (&str, bool) {
         match self
@@ -207,7 +232,16 @@ impl Input {
 impl Binding {
     fn valid(&self) -> bool {
         let target = match self.kind.as_str() {
-            "get" | "stream" | "post" | "page" | "ui" => literal_route(&self.name),
+            "get" | "stream" | "post" | "page" => {
+                route::parameters(&self.name).is_ok_and(|names| {
+                    names.into_iter().all(|name| {
+                        self.inputs
+                            .iter()
+                            .any(|input| input.name == name && input.path_scalar())
+                    })
+                })
+            }
+            "ui" => literal_route(&self.name),
             "cli" => safe_label(&self.name),
             _ => false,
         };
@@ -470,7 +504,14 @@ fn mounts<'a>(snapshot: &'a Value, bindings: &Bindings) -> Result<Option<Mounts<
     };
     if mounts.keys().any(|path| overlaps(path))
         || bindings.keys().any(|(kind, path)| {
-            kind != "cli" && (mounts.contains_key(path.as_str()) || overlaps(path))
+            kind != "cli"
+                && if path.contains('{') {
+                    mounts
+                        .keys()
+                        .any(|prefix| route::touches_mount(path, prefix))
+                } else {
+                    mounts.contains_key(path.as_str()) || overlaps(path)
+                }
         })
     {
         return Err(INVALID.into());

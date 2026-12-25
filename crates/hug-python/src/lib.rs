@@ -18,6 +18,32 @@ fn cancelled() -> bool {
 }
 
 #[pyfunction]
+fn check_route(py: Python<'_>, path: &str, kind: &str, handler: Option<Handler>) -> PyResult<()> {
+    if let Some(handler) = handler {
+        if kind == "ui" {
+            return Err(PlanError::new_err(
+                "Use a fixed form address or put the form on a page.",
+            ));
+        }
+        return compile(py, handler)?
+            .plan
+            .validate_route(path)
+            .map_err(PlanError::new_err);
+    }
+    hug_core::route::parameters(path).map_err(PlanError::new_err)?;
+    Ok(())
+}
+
+#[pyfunction]
+fn route_overlap(path: &str, previous: &str, mount: bool) -> bool {
+    if mount {
+        hug_core::route::touches_mount(path, previous)
+    } else {
+        hug_core::route::overlaps(path, previous)
+    }
+}
+
+#[pyfunction]
 fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
@@ -328,6 +354,7 @@ fn dev(
         .map(
             |(kind, path, handler, timeout_ms, title, button, form_identity)| {
                 let mut app = compile(py, handler)?;
+                app.plan.validate_route(&path).map_err(PlanError::new_err)?;
                 app.form_identity = form_identity;
                 app.presentation = hug_render::Presentation::registered(title, button);
                 if kind == "page" {
@@ -377,6 +404,7 @@ fn openapi_operation(
     let result = serde_json::from_str(result)
         .map_err(|_| PyValueError::new_err("Invalid response schema"))?;
     let app = compile(py, handler)?;
+    app.plan.validate_route(path).map_err(PlanError::new_err)?;
     Ok(api::operation(&app.plan, method, path, result, timeout_ms).to_string())
 }
 
@@ -531,7 +559,7 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "17")?;
+    module.add("PROTOCOL", "19")?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;
     module.add_function(wrap_pyfunction!(profiler, module)?)?;
     module.add_function(wrap_pyfunction!(prepare_dev, module)?)?;
@@ -539,6 +567,8 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(reserve, module)?)?;
     module.add("PlanError", module.py().get_type::<PlanError>())?;
     module.add_function(wrap_pyfunction!(version, module)?)?;
+    module.add_function(wrap_pyfunction!(check_route, module)?)?;
+    module.add_function(wrap_pyfunction!(route_overlap, module)?)?;
     module.add_function(wrap_pyfunction!(cancelled, module)?)?;
     module.add_function(wrap_pyfunction!(dev, module)?)?;
     module.add_function(wrap_pyfunction!(check_plan, module)?)?;

@@ -36,6 +36,10 @@ class Registration:
     button: str | None = None
 
 
+class _RouteError(ValueError):
+    """A route declaration could not bind its parameters."""
+
+
 def bindings(module: ModuleType) -> tuple[Registration, ...]:
     """Return a snapshot without triggering module-level attribute hooks."""
     return tuple(vars(module).get("__hug_bindings__", ()))
@@ -102,8 +106,25 @@ def _register(
         caller = sys._getframe(1)
         line = caller.f_lineno
         entries = caller.f_globals.setdefault("__hug_bindings__", [])
+        if kind != "cli" and "{" in label:
+            from . import _native
+
+            for prefix, _ in caller.f_globals.get("__hug_assets__", ()):
+                if _native.route_overlap(label, prefix, True):
+                    raise ValueError("A route overlaps an asset mount.")
         for previous in entries:
             if previous.name != label:
+                if (
+                    kind != "cli"
+                    and previous.kind != "cli"
+                    and ("{" in label or "{" in previous.name)
+                ):
+                    from . import _native
+
+                    if _native.route_overlap(label, previous.name, False):
+                        raise ValueError(
+                            f"Overlapping routes at lines {previous.line} and {line}. Use distinct paths."
+                        )
                 continue
             for method in _METHODS[kind]:
                 if method in _METHODS[previous.kind]:
@@ -245,6 +266,12 @@ def assets(prefix: str, *, directory: str) -> None:
         root = root / part
         if root.is_symlink() or not root.is_dir():
             raise ValueError(f"Expected a local asset directory: {directory}")
+    for entry in namespace.get("__hug_bindings__", ()):
+        if entry.kind != "cli" and "{" in entry.name:
+            from . import _native
+
+            if _native.route_overlap(entry.name, prefix, True):
+                raise ValueError("A route overlaps an asset mount.")
     namespace.setdefault("__hug_assets__", []).append((prefix, str(root)))
 
 

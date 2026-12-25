@@ -170,8 +170,17 @@ and a 64 KiB body limit. No Python, forwarding, queuing for another generation
 or automatic resubmission is involved. A worker draining old connections
 closes admission before dispatching more user code. An interrupted call
 can still have committed a change. The supervisor stops waiting for cleanup
-after two seconds. Windows retains the stdin shutdown pipe and port rebind
-until we can verify native socket handoff there.
+after two seconds.
+
+Windows uses a fresh local named pipe per development worker. The worker
+opens it before importing the application, with stdin set to EOF. Once
+import completes it requests permission to bind. The supervisor repeats
+its source and pending-save checks before granting permission. A missing
+or changed port after import aborts that launch. Closing the pipe revokes
+the worker. Windows still releases and rebinds the TCP port, so a client
+can see a refused connection or timeout in place of a 503. Another process
+can claim the port in that interval. See the [Windows verification
+plan](research/windows-reload.md) for what remains unverified.
 
 ### Incremental JSON responses
 

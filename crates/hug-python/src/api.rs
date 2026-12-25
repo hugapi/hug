@@ -155,12 +155,19 @@ fn field_schema(field: &Field, query: bool) -> Value {
     schema
 }
 
-fn parameter(field: &Field) -> Value {
+fn parameter(field: &Field, location: &str) -> Value {
     let mut param = json!({
-        "name":field.name, "in":"query", "required":field.default.is_none(),
+        "name":field.name, "in":location, "required":location == "path" || field.default.is_none(),
         "schema":field_schema(field, true)
     });
-    if field.kind == Kind::Strings {
+    if location == "path" && field.kind == Kind::Text {
+        // Apply to decoded text. A forbidden-character search also catches
+        // trailing newlines in validators where '$' can precede a final LF.
+        param["schema"]["minLength"] = json!(1);
+        param["schema"]["not"] = json!({
+            "pattern": r"^\.{1,2}$|[/\\%\u0000-\u001f\u007f-\u009f]"
+        });
+    } else if field.kind == Kind::Strings {
         param["style"] = json!("form");
         param["explode"] = json!(true);
     }
@@ -182,13 +189,29 @@ pub fn operation(
             "503":{"description":"All execution slots occupied"}
         }
     });
+    // Registered paths and their field types are checked before export.
+    // Temporary single-function servers use literal paths only.
+    let captures = hug_core::route::parameters(path).unwrap_or_default();
+    let mut parameters: Vec<_> = captures
+        .iter()
+        .filter_map(|name| plan.fields.iter().find(|field| field.name == *name))
+        .map(|field| parameter(field, "path"))
+        .collect();
+    let remaining = plan
+        .fields
+        .iter()
+        .filter(|field| !captures.contains(&field.name.as_str()));
     if method == "get" {
-        op["parameters"] = Value::Array(plan.fields.iter().map(parameter).collect());
-        op["responses"]["400"] = json!({"description":"Invalid query arguments"});
+        parameters.extend(remaining.map(|field| parameter(field, "query")));
+        op["responses"]["400"] = json!({"description":if captures.is_empty() {
+            "Invalid query arguments"
+        } else {
+            "Invalid path or query arguments"
+        }});
     } else {
         debug_assert_eq!(method, "post");
         let mut body = record();
-        for field in &plan.fields {
+        for field in remaining {
             add_field(
                 &mut body,
                 &field.name,
@@ -197,8 +220,15 @@ pub fn operation(
             );
         }
         op["requestBody"] = json!({"required":true,"content":{"application/json":{"schema":body}}});
-        op["responses"]["400"] = json!({"description":"Invalid JSON object or arguments"});
+        op["responses"]["400"] = json!({"description":if captures.is_empty() {
+            "Invalid JSON object or arguments"
+        } else {
+            "Invalid path arguments or JSON object"
+        }});
         op["responses"]["415"] = json!({"description":"Expected application/json"});
+    }
+    if method == "get" || !parameters.is_empty() {
+        op["parameters"] = Value::Array(parameters);
     }
     if let Some(ms) = timeout_ms {
         op["x-hug-timeout-ms"] = json!(ms);

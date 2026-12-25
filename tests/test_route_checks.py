@@ -75,7 +75,10 @@ def write(): pass
         for kind in ("page", "ui", "get", "post", "stream"):
             for path in (
                 "relative",
-                "/hello/{person}",
+                "/hello/{person}.html",
+                "/hello/{person}/{person}",
+                "/hello/{_private}",
+                "/hello/{*path}",
                 "/a//b",
                 "/x/..",
                 "/./x",
@@ -91,6 +94,105 @@ def write(): pass
                     self.assertIn("Start with /", item["correction"])
         for path in ("/", "/v2.0/team-a_1/", "/.well-known"):
             self.assertEqual(self.check(f"hug.page({path!r})(home)"), [])
+
+    def test_required_route_inputs_and_matching_method_pairs(self):
+        self.assertEqual(
+            self.check("""
+from typing import Annotated, Literal
+from datetime import date
+@hug.get('/books/{book_id}')
+def book(book_id: int, /): pass
+def save(*, book_id: str, title: str): pass
+hug.post('/books/{book_id}')(save)
+@hug.page('/edition/{language}/{day}/')
+def edition(language: Literal["en","fr"], day: date): pass
+@hug.stream('/changes/{n}')
+def changes(n: Annotated[int, "number"]): pass
+"""),
+            [],
+        )
+        for signature in (
+            "",
+            "item",
+            "other: int",
+            "item: int = 1",
+            "item: str | None",
+            "item: list[str]",
+            "item: Annotated[str, hug.Email()]",
+        ):
+            with self.subTest(signature=signature):
+                text = '@hug.get("/books/{item}")\ndef book(' + signature + "): pass"
+                (item,) = self.check(text, 1, strict=False)
+                self.assertEqual((item["code"], item["line"]), ("HUG-ROUTE-004", 1))
+                self.assertIn("item: str", item["correction"])
+        for source in [
+            'hug.page("/{item}")(imported)',
+            '@hug.get("/{item}")\ndef book(item: Custom): pass',
+        ]:
+            (item,) = self.check(source, strict=False)
+            self.assertEqual(
+                (item["code"], item["severity"]), ("HUG-ROUTE-004", "unresolved")
+            )
+            self.assertEqual(self.check(source, 1), [item])
+        for kind in ("ui", "assets"):
+            text = (
+                f'hug.{kind}("/books/{{item}}", directory="private-value")'
+                if kind == "assets"
+                else '@hug.ui("/books/{item}")\ndef show(item: str): pass'
+            )
+            (item,) = self.check(text, 1)
+            self.assertEqual(item["code"], "HUG-ROUTE-003")
+
+    def test_route_choices_must_fit_in_one_segment(self):
+        for value in [
+            "",
+            ".",
+            "..",
+            "private-value/next",
+            "x\\y",
+            "x%",
+            "a\nb",
+            "é",
+            "blue sky",
+        ]:
+            for alias in (True, False):
+                choice = f'Literal["plain", {value!r}]'
+                declaration = f"Kind = {choice}\n" if alias else ""
+                hint = "Kind" if alias else choice
+                source = (
+                    "from typing import Literal\n"
+                    + declaration
+                    + '@hug.get("/items/{item}")\n'
+                    + f"def show(item: {hint}): pass"
+                )
+                with self.subTest(alias=alias, value=value):
+                    if value in ("é", "blue sky"):
+                        self.assertEqual(self.check(source), [])
+                    else:
+                        (issue,) = self.check(source, 1, strict=False)
+                        self.assertEqual(issue["code"], "HUG-ROUTE-004")
+
+    def test_overlaps_in_both_registration_orders(self):
+        path = '@hug.get("/books/{item}")\ndef book(item: str): pass'
+        mount = 'hug.assets("/books", directory="private-value")'
+        for first, second in [
+            (path, '@hug.post("/books/new")\ndef save(): pass'),
+            (path, '@hug.post("/{section}/new")\ndef save(section: str): pass'),
+            (path, '@hug.page("/books/{key}")\ndef show(key: str): pass'),
+            (path, mount),
+            (mount, '@hug.get("/{section}/logo")\ndef logo(section: str): pass'),
+            (mount, '@hug.get("/books/new")\ndef new(): pass'),
+            (mount, 'hug.assets("/books/more", directory="assets")'),
+        ]:
+            for a, b in [(first, second), (second, first)]:
+                with self.subTest(first=a, second=b):
+                    (issue,) = self.check(a + "\n" + b, 1)
+                    self.assertEqual(issue["code"], "HUG-ROUTE-001")
+                    self.assertEqual(issue["related"]["line"], 1)
+                    self.assertEqual(issue["line"], len(a.splitlines()) + 1)
+        self.assertEqual(
+            self.check(path + '\n@hug.post("/books/new/")\ndef new(): pass'), []
+        )
 
     def test_selection_shape_and_duplicates(self):
         for kind in ("get", "post", "stream"):

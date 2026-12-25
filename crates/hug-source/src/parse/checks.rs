@@ -4,7 +4,8 @@ mod keys;
 mod siblings;
 #[path = "tables.rs"]
 mod tables;
-use super::{exports, hover, source};
+use super::{aliases, exports, hover, source};
+use hug_core::route;
 use ruff_python_ast::{
     visitor::{self, Visitor},
     Expr, ExprCall, Stmt, StmtFunctionDef,
@@ -52,6 +53,9 @@ struct Checks<'a> {
     forms: siblings::Fields<'a>,
     readers: BTreeMap<&'a str, Rc<siblings::Reader>>,
     routes: BTreeMap<(&'static str, &'a str), TextRange>,
+    patterns: BTreeMap<&'a str, TextRange>,
+    mounts: BTreeMap<&'a str, TextRange>,
+    hints: aliases::Aliases<'a>,
 }
 
 fn form_target(call: &ExprCall) -> Option<&str> {
@@ -101,7 +105,7 @@ impl<'a> Checks<'a> {
         });
     }
 
-    fn route(&mut self, call: &'a ExprCall, range: TextRange) {
+    fn route(&mut self, call: &'a ExprCall, range: TextRange, target: Option<&StmtFunctionDef>) {
         let Some(kind) = member(call) else { return };
         let methods: &[&'static str] = match kind {
             "get" | "stream" => &["GET"],
@@ -110,6 +114,7 @@ impl<'a> Checks<'a> {
             "delete" => &["DELETE"],
             "patch" => &["PATCH"],
             "ui" | "page" => &["GET", "POST"],
+            "assets" => &[],
             _ => return,
         };
         let keyword = call.arguments.find_keyword("include");
@@ -137,7 +142,10 @@ impl<'a> Checks<'a> {
         } else if let Some(value) = positional.or_else(|| keyword.map(|k| &k.value)) {
             self.selection(value);
         }
-        let path = call.arguments.find_argument_value("path", 0);
+        let mount = kind == "assets";
+        let path = call
+            .arguments
+            .find_argument_value(if mount { "prefix" } else { "path" }, 0);
         let Some(Expr::StringLiteral(path)) = path else {
             self.report(
                 "HUG-ROUTE-002",
@@ -149,19 +157,80 @@ impl<'a> Checks<'a> {
             );
             return;
         };
-        if !crate::literal_route(path.value.to_str()) {
+        let label = path.value.to_str();
+        let patterned = matches!(kind, "get" | "post" | "stream" | "page");
+        let names = route::parameters(label).ok().filter(|names| {
+            (patterned || names.is_empty())
+                && (!mount
+                    || label[1..]
+                        .split('/')
+                        .all(|p| !p.is_empty() && !p.starts_with('.') && !p.ends_with('.')))
+        });
+        let Some(names) = names else {
             self.report(
-                "HUG-ROUTE-003",
+                "HUG-ROUTE-003", "error", path.range(), None,
+                "Invalid local route.",
+                if patterned {
+                    "Start with / and use single slashes and ASCII path segments. Each {name} must be a distinct public parameter occupying one whole segment."
+                } else if mount {
+                    "Start with / and use a literal asset prefix such as /assets without trailing slashes or hidden segments."
+                } else {
+                    "Start with / and use a literal local route such as /timer without placeholders."
+                },
+            );
+            return;
+        };
+        let dynamic = !names.is_empty();
+        if dynamic {
+            self.route_inputs(target, &names, path.range());
+        }
+        // Literal-only applications keep their exact method lookup. Scan all
+        // claims only for a new pattern or mount, in either declaration order.
+        let conflict = self
+            .mounts
+            .iter()
+            .find(|(prefix, _)| {
+                route::touches_mount(label, prefix)
+                    || (mount && route::touches_mount(prefix, label))
+            })
+            .map(|(_, range)| *range)
+            .or_else(|| {
+                if dynamic || mount {
+                    self.routes
+                        .iter()
+                        .find(|((_, other), _)| {
+                            if mount {
+                                route::touches_mount(other, label)
+                            } else {
+                                *other != label && route::overlaps(label, other)
+                            }
+                        })
+                        .map(|(_, range)| *range)
+                } else {
+                    self.patterns
+                        .iter()
+                        .find(|(pattern, _)| route::overlaps(label, pattern))
+                        .map(|(_, range)| *range)
+                }
+            });
+        if let Some(first) = conflict {
+            self.report(
+                "HUG-ROUTE-001",
                 "error",
-                path.range(),
-                None,
-                "The route must be a literal local path.",
-                "Start with / and use ASCII letters, digits, underscores, periods, hyphens and single slashes. Avoid . and .. segments.",
+                range,
+                Some(first),
+                "This address overlaps an existing route or asset prefix, even across methods.",
+                "Use disjoint paths or an identical route spelling for distinct methods.",
             );
             return;
         }
+        if mount {
+            self.mounts.insert(label, range);
+        } else if dynamic {
+            self.patterns.entry(label).or_insert(range);
+        }
         for method in methods {
-            let key = (*method, path.value.to_str());
+            let key = (*method, label);
             if let Some(first) = self.routes.get(&key) {
                 self.report(
                     "HUG-ROUTE-001",
@@ -174,6 +243,91 @@ impl<'a> Checks<'a> {
             } else {
                 self.routes.insert(key, range);
             }
+        }
+    }
+
+    fn route_inputs(&mut self, target: Option<&StmtFunctionDef>, names: &[&str], span: TextRange) {
+        let Some(function) = target else {
+            self.report(
+                "HUG-ROUTE-004",
+                "unresolved",
+                span,
+                None,
+                "Cannot verify the route parameters without a local signature.",
+                "Check the registered handler with hug check --runtime in a trusted project.",
+            );
+            return;
+        };
+        let params = &function.parameters;
+        for name in names {
+            let input = params
+                .posonlyargs
+                .iter()
+                .chain(&params.args)
+                .chain(&params.kwonlyargs)
+                .find(|arg| arg.parameter.name.as_str() == *name);
+            let supported = input.map_or(Some(false), |arg| {
+                if arg.default.is_some() {
+                    return Some(false);
+                }
+                arg.parameter
+                    .annotation()
+                    .map_or(Some(false), |hint| self.path_scalar(hint))
+            });
+            if supported != Some(true) {
+                self.report("HUG-ROUTE-004", if supported.is_none() {"unresolved"} else {"error"},
+                    span, input.map(|arg| arg.range()),
+                    format!("Cannot match {{{name}}} to a required public scalar input."),
+                    format!("Declare {name}: str or another supported scalar without a default. Verify custom annotations with hug check --runtime."));
+            }
+        }
+    }
+
+    fn path_scalar(&self, mut hint: &Expr) -> Option<bool> {
+        if let Expr::Subscript(sub) = hint {
+            if super::typing_name(&sub.value) == Some("Annotated") {
+                if super::text_metadata(hint).is_some() || super::files::hinted(hint) {
+                    return Some(false);
+                }
+                let Expr::Tuple(tuple) = sub.slice.as_ref() else {
+                    return None;
+                };
+                if !tuple.elts.iter().skip(1).all(Expr::is_literal_expr) {
+                    return None;
+                }
+                hint = tuple.elts.first()?;
+            }
+        }
+        if super::nullable_member(hint).is_some()
+            || self.hints.records.expand(hint, "field").is_some()
+        {
+            return Some(false);
+        }
+        let hint = match hint {
+            Expr::Name(id) => self
+                .hints
+                .values
+                .get(id.id.as_str())
+                .copied()
+                .unwrap_or(hint),
+            _ => hint,
+        };
+        if let Expr::Subscript(sub) = hint {
+            match super::typing_name(&sub.value) {
+                Some("list" | "List") => return Some(false),
+                Some("Literal") => {
+                    return super::literal_choices(hint)
+                        .map(|values| values.iter().all(|value| route::valid_segment(value)))
+                }
+                _ => {}
+            }
+        }
+        let ty = super::annotation(hint)?;
+        match ty.as_str() {
+            "str" | "int" | "float" | "bool" | "date" | "time" | "datetime" => Some(true),
+            "bytes" | "None" | "list[str]" => Some(false),
+            other if other.ends_with(" | None") => Some(false),
+            _ => None,
         }
     }
 
@@ -516,6 +670,9 @@ fn analyze(
         forms: BTreeMap::new(),
         readers: BTreeMap::new(),
         routes: BTreeMap::new(),
+        patterns: BTreeMap::new(),
+        mounts: BTreeMap::new(),
+        hints: aliases::Aliases::default(),
     };
     let module = match &parsed {
         Ok(module) => module,
@@ -560,6 +717,9 @@ fn analyze(
         );
     }
     if let (Ok(exports), Ok(_)) = (exports, script) {
+        if text.contains('{') {
+            checks.hints = aliases::collect(body, &exports, &mut None);
+        }
         if checks.editor.is_some() || text.contains("File") {
             let fields = hover::collect(body, &exports, |name, range, field| {
                 if field.control.is_some() {
@@ -598,7 +758,7 @@ fn analyze(
             }
             for decorator in &function.decorator_list {
                 if let Expr::Call(call) = &decorator.expression {
-                    checks.route(call, decorator.range());
+                    checks.route(call, decorator.range(), Some(function));
                 }
             }
         } else {
@@ -614,7 +774,12 @@ fn analyze(
                 continue;
             };
             if let Expr::Call(route) = outer.func.as_ref() {
-                checks.route(route, outer.range());
+                let target = form_target(outer)
+                    .and_then(|name| checks.functions.get(name))
+                    .copied();
+                checks.route(route, outer.range(), target);
+            } else if member(outer) == Some("assets") {
+                checks.route(outer, outer.range(), None);
             } else if matches!(stmt, Stmt::Expr(_)) {
                 // An assignment can save a decorator for later. A bare
                 // expression discards it without registering a function.

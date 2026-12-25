@@ -3,8 +3,8 @@ mod query;
 use super::{header, header_value, nonce, session, submission, Fields, FormBody, Shared};
 use crate::{display, projected, App, PreparedForm};
 use axum::{
-    extract::{RawQuery, State as Extract},
-    http::{HeaderMap, StatusCode},
+    extract::State as Extract,
+    http::{HeaderMap, StatusCode, Uri},
     response::{Html, IntoResponse, Redirect, Response},
 };
 use hug_core::{Inputs, Source};
@@ -20,6 +20,7 @@ use std::{
 #[derive(Default)]
 pub(super) struct State {
     actor: Option<String>,
+    path: String,
     filters: String,
     forms: BTreeMap<String, Target>,
     notices: BTreeMap<String, (Instant, Feedback)>,
@@ -30,6 +31,10 @@ pub(super) struct State {
 const RESULT_LIMIT: usize = 64 * 1024;
 const NOTICE_LIMIT: usize = 4;
 impl State {
+    fn same_scope(&self, actor: Option<&str>, path: &str, filters: &str) -> bool {
+        self.actor.as_deref() == actor && self.path == path && self.filters == filters
+    }
+
     pub(super) fn expire(&mut self) {
         self.notices
             .retain(|_, (time, _)| time.elapsed() < Duration::from_secs(60));
@@ -370,6 +375,7 @@ impl Table {
 }
 
 struct Request {
+    uri: Uri,
     headers: HeaderMap,
     id: String,
     token: String,
@@ -414,7 +420,8 @@ impl Request {
         if self.values.is_none() && self.table.is_none() {
             (self.id, self.token) = session(site, &self.headers, None)?;
         }
-        let location = url(&site.path, &filters, &table_state);
+        let path = self.uri.path();
+        let location = url(path, &filters, &table_state);
         let update = |f: &mut dyn FnMut(&mut State, &mut String)| {
             let mut sessions = site
                 .sessions
@@ -438,8 +445,7 @@ impl Request {
             };
             let mut matches = false;
             update(&mut |state, token| {
-                matches = state.actor == actor
-                    && state.filters == filters
+                matches = state.same_scope(actor.as_deref(), path, &filters)
                     && *token == self.token
                     && state
                         .forms
@@ -486,8 +492,7 @@ impl Request {
                                 data.values.remove(key);
                             }
                             update(&mut |state, token| {
-                                if state.actor != actor
-                                    || state.filters != filters
+                                if !state.same_scope(actor.as_deref(), path, &filters)
                                     || *token != self.token
                                 {
                                     return;
@@ -509,11 +514,12 @@ impl Request {
             }
             let rotation = nonce().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
             update(&mut |state, token| {
-                // A filter can change the meaning of a form even when its
-                // callback stays the same. Paging alone preserves the scope.
-                if state.actor != actor || state.filters != filters {
+                // A different resource or page argument can change the meaning
+                // of an unchanged action. Table paging alone preserves the scope.
+                if !state.same_scope(actor.as_deref(), path, &filters) {
                     state.notices.clear();
                     state.actor.clone_from(&actor);
+                    path.clone_into(&mut state.path);
                     state.filters.clone_from(&filters);
                     token.clone_from(&rotation);
                 }
@@ -552,7 +558,7 @@ impl Request {
         }
         let view = View {
             quiet: site.quiet_errors(),
-            path: &site.path,
+            path,
             url: &location,
             filters: &filters,
             table_state: &table_state,
@@ -609,8 +615,9 @@ impl Request {
     }
 }
 
-fn page_query(site: &Shared, raw: Option<String>) -> Result<Query, StatusCode> {
-    Query::bind(&site.app.plan, super::query_values(site, raw)?)
+fn page_query(site: &Shared, uri: &Uri, args: Inputs) -> Result<Query, StatusCode> {
+    let input = super::query_values(site, uri.query().map(str::to_owned))?;
+    Query::bind(&site.app.plan, args, input)
 }
 
 async fn dispatch(site: Shared, request: Request) -> Result<Response, StatusCode> {
@@ -649,17 +656,19 @@ fn target(headers: &HeaderMap, name: &str) -> Result<Option<String>, StatusCode>
 pub(super) async fn get(
     Extract(site): Extract<Shared>,
     headers: HeaderMap,
-    RawQuery(raw): RawQuery,
+    uri: Uri,
 ) -> Result<Response, StatusCode> {
     let table = target(&headers, "x-hug-table")?;
     let form = target(&headers, "x-hug-form")?;
     if table.is_some() && form.is_some() {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let query = page_query(&site, raw)?;
+    let args = super::paths::values(&site.path, uri.path())?;
+    let query = page_query(&site, &uri, args)?;
     dispatch(
         site,
         Request {
+            uri,
             headers,
             id: String::new(),
             token: String::new(),
@@ -675,20 +684,21 @@ pub(super) async fn get(
 pub(super) async fn post(
     Extract(site): Extract<Shared>,
     headers: HeaderMap,
-    RawQuery(raw): RawQuery,
+    uri: Uri,
     FormBody(body): FormBody,
 ) -> Result<Response, StatusCode> {
     let form = target(&headers, "x-hug-form")?;
     if headers.contains_key("x-hug-table") {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let query = page_query(&site, raw);
+    let args = super::paths::values(&site.path, uri.path())?;
+    let query = page_query(&site, &uri, args);
     let (id, token, values) = match submission(&site, &headers, &body) {
         Err(StatusCode::FORBIDDEN) => {
             let recovery = query
                 .as_ref()
-                .map(|q| url(&site.path, &q.filters, &q.table_state))
-                .unwrap_or_else(|_| site.path.clone());
+                .map(|q| url(uri.path(), &q.filters, &q.table_state))
+                .unwrap_or_else(|_| uri.path().to_owned());
             return Ok((StatusCode::FORBIDDEN, Html(expired(&recovery))).into_response());
         }
         other => other?,
@@ -696,6 +706,7 @@ pub(super) async fn post(
     dispatch(
         site,
         Request {
+            uri,
             headers,
             id,
             token,

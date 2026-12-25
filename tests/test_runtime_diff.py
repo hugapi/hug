@@ -113,6 +113,67 @@ class RuntimeDiffTests(unittest.TestCase):
         (removed,) = self.compare(new, old)["changes"]
         self.assertEqual(removed["kind"], "output_removed")
 
+    def test_patterns_match_required_scalars_and_do_not_compete_for_paths(self):
+        snapshot = self.export("""
+import hug
+from typing import Literal
+
+@hug.get("/books/{shelf}/{item}")
+@hug.post("/books/{shelf}/{item}")
+def book(shelf: Literal["art", "science"], item: int) -> int:
+    return item
+""")
+        self.assertEqual(self.compare(snapshot, snapshot)["changes"], [])
+        first, second = snapshot["bindings"]
+        moved = snapshot | {
+            "bindings": [
+                b | {"name": "/library/{shelf}/{item}"} for b in (first, second)
+            ]
+        }
+        self.assertEqual(
+            sorted(
+                change["kind"]
+                for change in self.compare(snapshot, moved, status=1)["changes"]
+            ),
+            ["binding_added"] * 2 + ["binding_removed"] * 2,
+        )
+        for forged in [
+            {"kind": "ui"},
+            {"name": "/books/{shelf}/{shelf}"},
+            {"name": "/books/{shelf}/{unknown}"},
+            {"name": "/books/art/2"},
+            {"name": "/books/{item}/2"},
+            {"inputs": [first["inputs"][0]]},
+            *(
+                {
+                    "inputs": [
+                        first["inputs"][0] | {"choices": choices},
+                        first["inputs"][1],
+                    ]
+                }
+                for choices in [None, [], ["."], ["x%"], ["private-marker/next"]]
+            ),
+            *(
+                {"inputs": [first["inputs"][0], first["inputs"][1] | change]}
+                for change in (
+                    {"type": "strings"},
+                    {"type": "optional[int]"},
+                    {"required": False},
+                    {"default": "4"},
+                )
+            ),
+        ]:
+            with self.subTest(forged=forged):
+                self.compare(
+                    snapshot,
+                    snapshot | {"bindings": [first | forged, second]},
+                    status=2,
+                )
+        for prefix in ("/books", "/books/art", "/books/art/example"):
+            self.compare(
+                snapshot, snapshot | {"assets": [[prefix, "public"]]}, status=2
+            )
+
     def test_order_line_moves_and_method_identity(self):
         old = self.export(APP)
         moved = self.export("\n\n" + APP)

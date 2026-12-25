@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+hug-core = { path = "../hug-core" }
 encoding_rs = "0.8"
 icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
 pep440_rs = "0.7"

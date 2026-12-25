@@ -7,7 +7,7 @@ from contextlib import redirect_stdout
 
 from . import _native
 from ._projection import planning
-from ._registry import bindings, prepare_site
+from ._registry import _RouteError, bindings, prepare_site
 from ._signatures import signature as resolved_signature
 from ._templates import _TemplateDependencyError
 
@@ -91,6 +91,14 @@ def _validate(path, load, handler):
                     conflict,
                     "Rename the option that collides with --help, --no- or --null-.",
                 )
+        except _RouteError:
+            yield _diagnostic(
+                path,
+                entry.line,
+                "HUG-ROUTE-004",
+                "Cannot bind this route to its public parameters.",
+                "Use /books/{book_id} with a required public scalar named book_id. Use a fixed address for hug.ui.",
+            )
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - isolate application failures
             # User exceptions and annotation evaluation can contain secrets.
             reason = f"Cannot compile {entry.kind} registration ({type(exc).__name__})."

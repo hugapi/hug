@@ -57,6 +57,40 @@ class FormIdentity(unittest.TestCase):
         self.assertFalse(self.reads.exists())
         self.assertFalse(self.writes.exists())
 
+    def test_access_guidance_never_discloses_the_form_or_replays_a_submission(self):
+        with server(self.root, "app.py", dev=True) as host:
+            path = "/cost"
+            status, header, form = request(host, path=path, Authorization="test a")
+            self.assertEqual(status, 200)
+            cookie = header.split(";")[0]
+            token = re.search(r'name="_hug_csrf" value="([^"]+)"', form)[1]
+            fields = {"_hug_csrf": token, "units": "draft-canary"}
+            for status, cookie_header, page in [
+                request(host, path=path),
+                request(host, fields, path=path, Cookie=cookie),
+                request(host, fields, path=path, Cookie=cookie, Authorization="test b"),
+            ]:
+                self.assertEqual(status, 403)
+                self.assertIsNone(cookie_header)
+                self.assertIn("Access required", page)
+                self.assertIn("ask the site owner", page)
+                self.assertIn('href="/cost">Open a fresh form</a>', page)
+                for hidden in (
+                    "Restricted cost",
+                    "Units",
+                    "_actor",
+                    "draft-canary",
+                    "Ada",
+                    "Lin",
+                    cookie,
+                    token,
+                    "<form",
+                    "<script",
+                    "http-equiv",
+                ):
+                    self.assertNotIn(hidden, page)
+            self.assertFalse(self.writes.exists())
+
     def test_session_rechecks_actor_before_validation_and_handler(self):
         log = self.root / "errors.log"
         with server(self.root, "app.py", dev=True, stderr_path=log) as host:
