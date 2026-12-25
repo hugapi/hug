@@ -110,3 +110,176 @@ candidate, after any repair step and separately on each architecture.
 This trial uses a shared Cargo home and one toolchain. It leaves
 independent sdist generation, different hosts, builds with different
 caches, portable wheel repair and signing unverified.
+
+## Protocol 25 from two independent source archives
+
+On 25 December 2026, the Linux x86-64 trial at
+[768f1880](https://github.com/hugapi/hug/commit/768f1880c44cfa9d9513f46017bf2759c85c766d)
+repeated the source build as well as the wheel build. This revision
+includes the offline manual, license files and worker protocol 25.
+The machine used the [earlier tool versions](#linux-trial-on-2026-12-25)
+with rustc **1.100.0**, Cargo 1.100.0 and pip 26.1.2. Both builds shared
+one preloaded offline Cargo registry. The two source trees, temporary
+directories and Cargo targets were separate. One path contained a space.
+The commands ran on logical CPUs 10–13.
+
+To repeat this specific baseline, use a fresh output directory and a
+prepared Python build environment. The timestamp was `1798233222`.
+
+```sh
+set -eu
+revision=768f1880c44cfa9d9513f46017bf2759c85c766d
+work=$(mktemp -d)
+export CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=4
+SOURCE_DATE_EPOCH=$(git show -s --format=%ct "$revision")
+export SOURCE_DATE_EPOCH
+for stage in a 'second build'; do
+    (
+        root="$work/$stage"
+        mkdir -p "$root/export" "$root/src" "$root/tmp"
+        export TMPDIR="$root/tmp" CARGO_TARGET_DIR="$root/target"
+        git archive "$revision" | tar -xf - -C "$root/export"
+        cd "$root/export"
+        python -IB -m build --sdist --no-isolation --outdir "$root/input"
+        python -IB tools/check_wheel.py "$root/input/"*.tar.gz
+        sha256sum "$root/input/"*.tar.gz
+        tar --strip-components=1 -xzf "$root/input/"*.tar.gz -C "$root/src"
+    )
+    sleep 2
+done
+for stage in a 'second build'; do
+    (
+        root="$work/$stage"
+        export TMPDIR="$root/tmp" CARGO_TARGET_DIR="$root/target"
+        cd "$root/src"
+        python -IB -m build --wheel --no-isolation
+        python -IB tools/check_wheel.py dist
+    )
+done
+python -IB "$work/a/src/tools/check_reproducibility.py" \
+    "$work/a/src/dist/"*.whl "$work/second build/src/dist/"*.whl
+```
+
+### Source archive result
+
+**The original source archives differed.** Both passed the source
+inventory check. All 650 regular files had matching content and all 715
+members had matching names, order and modes. The gzip headers recorded
+build time. The tar modification times, related header checksums and PAX
+timestamps differed for 65 directories and seven generated files. These
+files were the top-level `PKG-INFO`, `setup.cfg` and five files under
+`python/hug.egg-info/`. Every member also carried the local builder's
+numeric IDs and user and group names.
+
+| Original source archive | Bytes | SHA-256 |
+| --- | ---: | --- |
+| First | 1,170,746 | `10d2405b5379c2e7f70071f914bf42229fdb0932b9e0c7108c8370ccab02492a` |
+| Second | 1,170,677 | `d5bb5b2300073b0b0235ef22f956caed4327e0c07a47aeeaec4a595827412282` |
+
+A diagnostic repack in memory set each tar member's modification time
+and the gzip timestamp to the revision epoch. It removed the PAX `mtime`
+field, set both numeric IDs to zero, cleared user and group names and left
+the gzip filename empty. With the original member order, both outputs
+were 1,140,267 bytes with SHA-256
+`63f9d5cd6e8682d7a6cccfe8e1b7dfadd8095261ec292c4ff84b9ff03bc992ab`.
+The wheel builds below used the **original** archives.
+
+### Wheel result
+
+**Both wheels were byte-identical.** The comparison tool found 45
+matching entries with identical ZIP metadata, ordering and comments.
+`cmp` agreed. Each wheel passed its own offline installation, base-only
+optional capability checks, 76-file manual export, forced reinstall and
+removal. The wheels were built independently from distinct source archive
+bytes, so their agreement cannot certify source archive reproducibility.
+
+| Artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Linux x86-64 cp311-abi3 wheel | 5,791,771 | `ea61293f95467ed4766324ebfa68cf1acac3199591a20648752e1aa9e1bece05` |
+| CLI | 9,864,104 | `127d44f492563ede4be3e6c8fd3f7f556b53df8b6fe9154e03d3a7e7ef151d82` |
+| Native extension | 4,819,632 | `35200934aa9623bf781ec3c8ef3e4a86d60b839b3b2a19bc5bdb6d66662087d9` |
+
+These results cover ordinary local builds on one Linux host. Repeat
+with independent caches and hosts, on each release platform and after
+wheel repair. No artifact was signed or published.
+
+### Retest with deterministic source headers
+
+[Revision e70af14a](https://github.com/hugapi/hug/commit/e70af14ae9b88a3d4f4daad78ccf24721e919f82)
+normalizes the headers during source packaging. Repeat the two-tree
+procedure above with `revision=e70af14ae9b88a3d4f4daad78ccf24721e919f82`.
+The revision epoch was `1798233467`. After the source loop, compare
+the two independent artifacts directly.
+
+```sh
+cmp "$work/a/input/"*.tar.gz "$work/second build/input/"*.tar.gz
+```
+
+Both source archives passed and matched byte for byte. A third fresh
+export with `umask 077` and `find . -type f -exec touch -d @1712345678 {} +`
+before the sdist build produced the same bytes. The gzip header omitted
+the filename. Across all three archives, each of the 650 files had mode
+0644 and each of the 65 directories had mode 0755. Every member had
+the revision timestamp, zero numeric owner and group IDs, empty owner
+and group names, and no PAX fields.
+
+Two additional source-only controls checked the epoch input. With
+`SOURCE_DATE_EPOCH` unset, the gzip and tar timestamps were zero.
+A value of `4294967296` failed with an explicit gzip timestamp error.
+Always pin the same valid epoch across the source and wheel stages.
+
+The independently compiled wheels matched by `cmp` and by the wheel
+comparison tool across all 45 ZIP members. The two offline installation
+receipts also matched byte for byte, including `3.0.0-alpha.2+protocol.25`
+and the digest of the 76-file installed manual. The manual digest covers
+the sorted manifest of relative paths and file hashes.
+
+| Artifact | Bytes or files | SHA-256 |
+| --- | ---: | --- |
+| Source archive | 1,144,153 bytes | `45f2fc6a59036faafe5a3d5d5298dbc54d5fe4aa1cff15e88985f0bb7ec256bd` |
+| Linux x86-64 cp311-abi3 wheel | 5,791,533 bytes | `ae8c704083af937add7ab772a713e7c2159ac857f9b13d3063c53ab1d78479d8` |
+| CLI | 9,864,328 bytes | `8f32dd351d1f0b602fbf5a96c3a8a425754e2156c3642daa331ed6c1d6f1d758` |
+| Native extension | 4,819,632 bytes | `35200934aa9623bf781ec3c8ef3e4a86d60b839b3b2a19bc5bdb6d66662087d9` |
+| Installed manual | 76 files | `206206ef968a808af35b123e61faa9851c3bbb4d029f77e1d30314212aedbd92` |
+
+To repeat the receipt check on this revision, run after both wheels finish.
+
+```sh
+for stage in a 'second build'; do
+    (
+        root="$work/$stage"
+        cd "$root/export"
+        cp "$root/src/dist/"*.whl "$root/input/"
+        python -IB tools/check_wheel.py "$root/input" --receipt "$root/receipt.json"
+    )
+done
+cmp "$work/a/receipt.json" "$work/second build/receipt.json"
+```
+
+### Why another wheel from the same archive had a different digest
+
+The shared build of `e70af14a` produced a 5,788,710-byte wheel from the
+same source archive and epoch. Its receipt agreed on the source digest,
+manual and protocol. The compiler patch release differed. The separate
+builds above used Fedora rustc **1.100.0** (`0ef1bc386`). The shared
+target recorded Fedora rustc **1.100.1** (`20ddd0171`). Both used Cargo
+1.100.0 and LLVM 23.1.6.
+
+To test that explanation, I extracted the same archive again and repeated
+the wheel-only build with the 1.100.1 compiler and its matching standard
+library. This run kept the independent build's CPU mask and used fresh
+source, temporary and Cargo target directories. The wheel passed the
+offline installation checks and matched the shared build byte for byte.
+Reusing the shared target was unnecessary.
+
+| Artifact with rustc 1.100.1 | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Linux x86-64 cp311-abi3 wheel | 5,788,710 | `2e6014c55428ef582c81d1ee335098df2e549d2fc8f2f3d53a2191df6a22356f` |
+| CLI | 9,859,576 | `b62a59296c696374ab734391af7afddc9f067c967f852e20f515c7a836f288d9` |
+| Native extension | 4,818,840 | `0b04bb6e983363c1a2e454e79bd13b2bef6d37d60656eda886c18e5d325ad889` |
+
+Across compiler versions, 42 of 45 unpacked members were identical.
+Only the CLI, extension and their two rows in `RECORD` changed. Member
+order and the ZIP metadata fields checked by the comparison tool matched.
+Capture `rustc -vV` and `cargo -V` at build time with the artifact
+receipt. Pin the compiler through the patch release for byte comparisons.
