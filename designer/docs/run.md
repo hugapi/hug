@@ -37,6 +37,14 @@ through this workflow. An empty list of recognized registrations does
 not prove that there are none. hug checks actual bindings at runtime.
 An unrecognized binding can prevent startup after module code has run.
 
+For a registered standalone form, the review shows its single verified
+route. **Open running app** uses that path. If there is no unambiguous
+literal route, inspect the registration and start `hug dev` from a trusted
+terminal. A [read-only form](functions.md#when-the-form-declares-providers)
+can still have a trusted local run. The application decides who can use
+it and rechecks identity on submission. The editor does not acquire an
+identity for preview or supply one to the running application.
+
 In development mode a safe literal page path is appended to the reported
 address when available. Otherwise the link points to the application root.
 Refresh the application tab after editing source externally. A failed

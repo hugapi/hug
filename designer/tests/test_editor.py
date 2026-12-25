@@ -538,6 +538,49 @@ class Editor(Project):
         )
         self.assertCountEqual(self.project.iterdir(), [self.source, self.settings])
 
+    def test_trusted_run_of_source_only_form_uses_reviewed_route(self):
+        self.source.write_text("""import hug
+from pathlib import Path
+
+def identify(request):
+    Path("checked").touch()
+    if Path("revoked").exists():
+        raise PermissionError
+    return "member"
+
+@hug.ui("/quotes", provide={"_actor": identify}, title="Member quote")
+def calculate_shipping(weight: int, *, _actor):
+    Path("called").write_text(_actor)
+    return weight * 2
+""")
+        self.start("file.py:calculate_shipping")
+        p = self.page
+        expect(p.locator("#empty")).to_contain_text("Read-only form")
+        p.locator("#run").click()
+        dialog = p.get_by_role("dialog")
+        expect(dialog).to_contain_text("/quotes")
+        expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
+        dialog.get_by_role("button", name="Trust and run").click()
+        link = dialog.get_by_role("link", name="Open running app")
+        expect(link).to_be_visible()
+        self.assertFalse((self.project / "checked").exists())
+        with p.context.expect_page() as opened:
+            link.click()
+        app = opened.value
+        app.set_default_timeout(5000)
+        expect(app).to_have_title("Member quote")
+        expect(app.locator("body")).not_to_contain_text("_actor")
+        self.assertTrue((self.project / "checked").exists())
+        (self.project / "revoked").touch()
+        app.get_by_role("spinbutton").fill("4")
+        with app.expect_response(lambda r: r.request.method == "POST") as reply:
+            app.get_by_role("button").click()
+        self.assertEqual(reply.value.status, 403)
+        self.assertFalse((self.project / "called").exists())
+        app.close()
+        dialog.get_by_role("button", name="Stop app").click()
+        expect(p.locator("#run")).to_have_text("Run locally")
+
     def test_trusted_run_and_stop_from_the_editor(self):
         self.start()
         p = self.page

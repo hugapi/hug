@@ -118,6 +118,69 @@ class TrustedRun(Project):
             self.assertEqual(api(url, "runstatus"), {"running": False})
         self.assertCountEqual(self.project.iterdir(), [self.source, self.settings])
 
+    def test_registered_identity_requires_approval_and_opens_only_its_route(self):
+        self.source.write_text("""import hug
+from pathlib import Path
+
+def identify(request):
+    Path("checked").touch()
+    if request.authorization != "test member" or Path("revoked").exists():
+        raise PermissionError
+    return "member"
+
+@hug.ui("/quotes", provide={"_actor": identify}, title="Member quote")
+def calculate_shipping(weight: int, *, _actor):
+    Path("called").write_text(_actor)
+    return weight * 2
+""")
+        marker = self.project / "checked"
+        called = self.project / "called"
+        with self.designer() as url:
+            state = api(url, "open", target=0)
+            self.assertIn("provider", state["source_only"])
+            self.assertNotIn("html", state)
+            proposal = self.review(url, "dev")
+            self.assertFalse(marker.exists())
+            run, app = self.start(url, proposal)
+            self.assertEqual(app.path, "/quotes")
+            self.assertFalse(marker.exists())
+            denied, _ = request(app, app.path, status=403)
+            self.assertTrue(marker.exists())
+            self.assertNotIn("Member quote", denied)
+            headers = {"Authorization": "test member"}
+            html, cookie = request(app, app.path, headers=headers)
+            self.assertIn("Member quote", html)
+            self.assertNotIn("_actor", html)
+            token = re.search(r'name="_hug_csrf" value="([^"]+)"', html)[1]
+            headers.update(
+                {
+                    "Cookie": cookie.split(";")[0],
+                    "Content-Type": "application/x-www-form-urlencoded",
+                }
+            )
+            data = urlencode({"_hug_csrf": token, "weight": 4})
+            result, _ = request(app, app.path, data, headers)
+            self.assertIn('<pre id="hug-result">8</pre>', result)
+            self.assertEqual(called.read_text(), "member")
+            called.unlink()
+            (self.project / "revoked").touch()
+            request(app, app.path, data, headers, status=403)
+            self.assertFalse(called.exists())
+            api(url, "stop", id=run)
+        self.closed(app)
+
+    def test_ambiguous_registered_routes_do_not_guess_a_destination(self):
+        self.source.write_bytes(
+            b'import hug\n@hug.ui("/a")\n@hug.ui("/b")\ndef calculate_shipping(): pass\n'
+        )
+        with self.designer() as url:
+            state = api(url, "open", target=0)
+            message = api(
+                url, "runreview", target=0, revision=state["revision"], status=409
+            )
+            self.assertIn("single registered form route", message)
+            self.assertFalse(api(url, "runstatus")["running"])
+
     def test_command_binding_stays_a_command(self):
         self.source.write_bytes((EXAMPLES / "expenses/expenses.py").read_bytes())
         with self.designer("submit") as url:

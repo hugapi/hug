@@ -565,32 +565,37 @@ fn find(path: &Path, name: &str) -> Result<Symbol, String> {
     Ok(symbol)
 }
 
+// Use the same static route facts for projection and for a reviewed dev link.
+// An unresolved registration has no reliable destination.
+pub(crate) fn form_routes(
+    symbol: &Symbol,
+    snapshot: &Snapshot,
+) -> Result<Vec<hug_author::routes::Route>, String> {
+    let bytes = snapshot.source_bytes()?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| STALE)?;
+    let mut routes = hug_author::routes::inspect("form", text).unwrap_or_default();
+    routes.retain(|r| {
+        r.name == symbol.name
+            && r.methods.iter().any(|m| m == "GET")
+            && r.methods.iter().any(|m| m == "POST")
+    });
+    Ok(routes)
+}
+
 // A provider can change which inputs come from the application. Never
 // project that form as if every visible parameter came from the visitor.
 fn form_boundary(symbol: &Symbol, snapshot: &Snapshot) -> Result<Option<&'static str>, String> {
     if !symbol.authored_surfaces.contains(&"ui") {
         return Ok(None);
     }
-    let bytes = snapshot.source_bytes()?;
-    let text = std::str::from_utf8(&bytes).map_err(|_| STALE)?;
-    let unknown =
-        "The form registration could not be resolved. Review its route and providers in Python.";
-    let Ok(routes) = hug_author::routes::inspect("form", text) else {
-        return Ok(Some(unknown));
-    };
-    let mut found = false;
-    for route in routes.iter().filter(|r| {
-        r.name == symbol.name
-            && r.methods.iter().any(|m| m == "GET")
-            && r.methods.iter().any(|m| m == "POST")
-    }) {
-        match route.provider_declared {
-            Some(false) => found = true,
-            Some(true) => return Ok(Some("This form declares a provider. Check which values it supplies and who can use the form in Python.")),
-            None => return Ok(Some(unknown)),
-        }
+    let routes = form_routes(symbol, snapshot)?;
+    if routes.iter().any(|r| r.provider_declared == Some(true)) {
+        return Ok(Some("This form declares a provider. Check which values it supplies and who can use the form in Python."));
     }
-    Ok((!found).then_some(unknown))
+    if routes.is_empty() || routes.iter().any(|r| r.provider_declared.is_none()) {
+        return Ok(Some("The form registration could not be resolved. Review its route and providers in Python."));
+    }
+    Ok(None)
 }
 
 impl Target {

@@ -310,6 +310,12 @@ impl Runner {
                 .find(|page| page.name == name)
                 .and_then(|page| page.route)
                 .filter(|path| safe_route(path))
+        } else if surfaces.contains(&"ui") {
+            let routes = crate::editor::form_routes(&symbol, &snapshot)?;
+            match routes.as_slice() {
+                [route] if safe_route(&route.path) => Some(route.path.clone()),
+                _ => return Err("No single registered form route could be verified. Review the routes in Python and start hug dev separately.".into()),
+            }
         } else {
             None
         };
