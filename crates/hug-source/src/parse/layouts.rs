@@ -24,6 +24,8 @@ fn span(expr: &impl Ranged) -> ByteSpan {
 #[derive(Clone, Debug, Serialize)]
 pub struct LayoutProperty {
     pub span: ByteSpan,
+    /// Inspector text only. A clear list displays as comma-separated names.
+    /// A property span does not imply that the property is editable.
     pub value: String,
 }
 
@@ -402,11 +404,25 @@ impl Scope<'_> {
                         return None;
                     }
                     if name == "columns" {
-                        node.fields = names
+                        node.fields = names;
+                        continue;
                     }
-                    continue;
+                    let mut seen = std::collections::BTreeSet::new();
+                    if names
+                        .iter()
+                        .any(|s| !node.fields.contains(s) || !seen.insert(s))
+                    {
+                        return None;
+                    }
+                    names.join(", ")
                 }
-                ("form", "focus_on_success") if literal(expr).is_some() => continue,
+                ("form", "focus_on_success") => {
+                    let field = literal(expr)?;
+                    if !node.fields.contains(&field) {
+                        return None;
+                    }
+                    field
+                }
                 _ => return None,
             };
             node.properties.insert(
@@ -450,9 +466,40 @@ mod tests {
         assert!(slice(form.span).starts_with("hug.form("));
         assert_eq!(form.target.as_deref(), Some("create_post"));
         assert_eq!(form.fields, ["email", "text"]);
+        assert_eq!(form.properties["clear_on_success"].value, "text");
+        assert_eq!(
+            slice(form.properties["clear_on_success"].span),
+            r#"["text"]"#
+        );
+        assert_eq!(form.properties["focus_on_success"].value, "text");
+        assert_eq!(slice(form.properties["focus_on_success"].span), r#""text""#);
         assert_eq!(table.properties["refresh_on"].value, "composer.success");
         assert_eq!(table.fields, ["created", "text"]);
         assert_eq!(table.properties["page_size"].value, "20");
+    }
+
+    #[test]
+    fn success_properties_require_known_public_fields() {
+        let form = |options: &str| {
+            read(&format!(
+            "import hug\ndef save(a, b, _hidden): pass\n@hug.page('/')\ndef home(): return hug.form(save, {options})"
+        )).root
+        };
+        let node = form("clear_on_success=('b', 'a'), focus_on_success='a'");
+        assert_eq!(node.properties["clear_on_success"].value, "b, a");
+        for options in [
+            "clear_on_success=['a', '_hidden']",
+            "clear_on_success=['a', 'a']",
+            "clear_on_success=['missing']",
+            "focus_on_success='_hidden'",
+            "focus_on_success='missing'",
+            "focus_on_success=field()",
+        ] {
+            let node = form(options);
+            assert_eq!(node.kind, "opaque", "{options}");
+            assert!(node.properties.is_empty());
+            assert!(node.fields.is_empty());
+        }
     }
 
     #[test]
