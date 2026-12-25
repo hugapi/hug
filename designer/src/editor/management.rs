@@ -68,6 +68,11 @@ pub enum Operation {
         path: Vec<usize>,
         name: String,
     },
+    SetImage {
+        path: Vec<usize>,
+        image_path: String,
+        alt: String,
+    },
     SetLink {
         path: Vec<usize>,
         label: String,
@@ -667,6 +672,10 @@ impl Project {
                         hug_author::parameterize_section(&files, path, section, indices, parameter),
                     _ => unreachable!(),
                 }
+            }
+            Operation::SetImage { path: indices, image_path, alt } => {
+                let actor = provider(&files, path, page)?;
+                hug_author::set_image(&files, path, page, indices, image_path, alt, actor.as_ref())
             }
             Operation::SetLink { path: indices, label, destination } => {
                 let actor = provider(&files, path, page)?;

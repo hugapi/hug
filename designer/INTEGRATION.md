@@ -225,3 +225,11 @@ module and launch scope, and recheck scope on the server during review
 and save. The editor uses `insert_component`, `attach_page` and
 `set_link`. Preview never follows a destination. Verify access again
 in the running app.
+
+## Mounted images
+
+Protocol 22 at `50bbe65e` adds [image authoring](docs/images.md).
+The picker uses `asset_prefixes` from the current source snapshot.
+Insert, attach and `set_image` require an existing verified mount.
+Neither preview nor review reads the file. The public mount has its
+own access implications even if the page has an identity provider.

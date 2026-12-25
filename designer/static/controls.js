@@ -30,6 +30,8 @@ const paths = {
   up: "M12 20V4m-7 7 7-7 7 7",
   lower: "M12 4v16m-7-7 7 7 7-7",
   plus: "M12 4v16M4 12h16",
+  image:
+    "M3 4h18v16H3z M3 17l5-5 4 4 3-3 6 6 M15 8a1 1 0 1 0 2 0a1 1 0 1 0-2 0",
   link: "M10 14l4-4 M8 9l-3 3a5 5 0 0 0 7 7l3-3 M16 15l3-3a5 5 0 0 0-7-7l-3 3",
   heading: "M4 4v16M15 4v16M4 12h11M20 14v6",
   table: "M3 4h18v16H3zM3 9h18M3 14h18M10 9v11",

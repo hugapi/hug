@@ -247,6 +247,11 @@ fn include_site(
 ) -> Result<(), String> {
     let name = path.to_str().ok_or("Use a UTF-8 module name.")?;
     files.insert(name.to_owned(), source.to_owned());
+    if let Ok(prefixes) = hug_author::asset_prefixes(&files, name) {
+        if !prefixes.is_empty() {
+            result["asset_prefixes"] = json!(prefixes);
+        }
+    }
     let mut style = None;
     match hug_author::inspect_site(&files, name) {
         Ok(site) => {

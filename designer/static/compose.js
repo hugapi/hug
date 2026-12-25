@@ -203,7 +203,13 @@ export function makeComponent(kind, intent, fn, columns) {
   return { kind, children: [{ kind: "text", text: "New text" }] };
 }
 
-export function palette(catalog, insert, sections = null, routes = []) {
+export function palette(
+  catalog,
+  insert,
+  sections = null,
+  routes = [],
+  mounts = [],
+) {
   const list = $("palette-list");
   const search = $("palette-filter");
   search.value = "";
@@ -256,6 +262,7 @@ export function palette(catalog, insert, sections = null, routes = []) {
     } else
       for (const [name, detail] of Object.entries(descriptions))
         add(name, title(name), detail);
+    if (mounts.length) add("image", "Image", "Existing public asset");
     for (const route of routes)
       add(
         "link",
@@ -379,6 +386,7 @@ function pointerDrag(button, choice) {
 
 // Controls change structured choices only. hug validates every proposal.
 export function properties({
+  editImage,
   routes,
   intent,
   actor,
@@ -416,6 +424,13 @@ export function properties({
     else field.oninput = set;
     field.onblur = finish;
     return field;
+  }
+  if (node.kind === "image") {
+    basic.append(
+      row("Image file", node.path),
+      row("Text alternative", node.alt || "Decorative"),
+      button("Edit image", editImage, "secondary", "image"),
+    );
   }
   if (node.kind === "link") {
     edit("label", "Link text");

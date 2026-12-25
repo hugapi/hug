@@ -16,6 +16,97 @@ function field(panel, label, options, value = "") {
   return control;
 }
 
+function imageFields(panel, mounts, submit, node) {
+  const previous = node?.properties;
+  const path = previous?.path.value ?? "";
+  const prefix = mounts.find((m) => path.startsWith(m + "/"));
+  const mount = field(
+    panel,
+    "Asset mount",
+    mounts.map((m) => [m, m]),
+    prefix,
+  );
+  const file = field(
+    panel,
+    "Image file",
+    null,
+    prefix ? path.slice(prefix.length + 1) : "",
+  );
+  file.placeholder = "photos/desk.png";
+  const alt = field(panel, "Text alternative", null, previous?.alt.value);
+  const decorative = el("input");
+  decorative.type = "checkbox";
+  decorative.checked = previous?.alt.value === "";
+  const label = el("label", "repeat-choice");
+  label.append(decorative, "Decorative image");
+  panel.append(
+    label,
+    el(
+      "p",
+      "note",
+      "Enter a relative PNG, JPEG, WebP or GIF file name. No file is loaded or verified. The page guard does not protect the asset mount.",
+    ),
+  );
+  function read() {
+    return {
+      kind: "image",
+      path: mount.value + "/" + file.value,
+      alt: decorative.checked ? "" : alt.value,
+    };
+  }
+  function update() {
+    alt.disabled = decorative.checked;
+    const next = read();
+    submit.disabled =
+      !mount.value ||
+      !file.value.trim() ||
+      (!decorative.checked && !alt.value.trim()) ||
+      (next.path === path && next.alt === previous?.alt.value);
+  }
+  mount.onchange = file.oninput = alt.oninput = decorative.onchange = update;
+  update();
+  return read;
+}
+
+export function imageDialog(
+  { model, tree, selection, dialog, buttons, close, reviewOperation },
+  apply,
+  adding = false,
+) {
+  const { node, path } = tree.get(selection);
+  const panel = el("div", "insert-panel");
+  const submit = button(
+    apply ? (adding ? "Add image" : "Apply image") : "Review image",
+    () => {
+      const image = read();
+      if (apply) {
+        close();
+        apply(image);
+        return;
+      }
+      reviewOperation(
+        { kind: "set_image", path, image_path: image.path, alt: image.alt },
+        undefined,
+        show,
+        "Back to image",
+      );
+    },
+    "primary",
+  );
+  const read = imageFields(
+    panel,
+    model.asset_prefixes,
+    submit,
+    adding ? undefined : node,
+  );
+  function show() {
+    dialog(adding ? "Add image" : "Edit image", panel);
+    buttons.append(button("Cancel", close, "secondary"), submit);
+    panel.querySelector("input").focus();
+  }
+  show();
+}
+
 function linkFields(panel, routes, submit, node) {
   const original = node?.properties;
   const label = field(panel, "Link text", null, original?.label.value ?? "");
@@ -326,6 +417,7 @@ export function insertComponent({
           ["heading", "Heading"],
           ["text", "Text"],
           ...(routes.length ? [["link", "Page link"]] : []),
+          ...(model.asset_prefixes?.length ? [["image", "Image"]] : []),
           ["row", "Row"],
           ["column", "Column"],
         ]),
@@ -452,6 +544,8 @@ export function insertComponent({
         kind: type,
         children: [{ kind: "text", text: text.value }],
       });
+    } else if (type === "image") {
+      read = imageFields(details, model.asset_prefixes, submit);
     } else if (type === "link") {
       read = linkFields(details, routes, submit);
     } else if (type === "heading" || type === "text") {

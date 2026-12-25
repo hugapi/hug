@@ -218,7 +218,7 @@ pub(super) fn display_eligible(
     while let Some(node) = pending.pop() {
         if !matches!(
             node.kind.as_str(),
-            "row" | "column" | "heading" | "text" | "form" | "table" | "section" | "link"
+            "row" | "column" | "heading" | "text" | "form" | "table" | "section" | "link" | "image"
         ) {
             return Err(OPAQUE.into());
         }
@@ -255,8 +255,10 @@ fn protected(root: &LayoutNode) -> Vec<Identity<'_>> {
     let mut result = Vec::new();
     let mut pending = vec![root];
     while let Some(node) = pending.pop() {
-        if matches!(node.kind.as_str(), "form" | "table" | "section" | "link")
-            || node.properties.contains_key("key")
+        if matches!(
+            node.kind.as_str(),
+            "form" | "table" | "section" | "link" | "image"
+        ) || node.properties.contains_key("key")
         {
             result.push(Identity {
                 kind: &node.kind,

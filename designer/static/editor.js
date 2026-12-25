@@ -1,6 +1,7 @@
 import {
   componentKey,
   editLink,
+  imageDialog,
   extractSection,
   insertComponent,
   moveComponent,
@@ -783,6 +784,12 @@ function inspector() {
       intent: draft,
       actor: model.actor,
       routes: model.site_routes,
+      editImage: () =>
+        imageDialog(pageActions(), (image) => {
+          const next = structuredClone(draft);
+          Object.assign(compose.locate(next, selection), image);
+          changeLayout(null, selection, null, next);
+        }),
       selection,
       tree,
       block,
@@ -833,6 +840,7 @@ function inspector() {
       extract: () => extractSection(pageActions()),
       changeKey: () => componentKey(pageActions()),
       changeLink: () => editLink(pageActions()),
+      changeImage: () => imageDialog(pageActions()),
       changeTable: () => tableOptions(pageActions()),
       changeFilters: () => tableFilters(pageActions()),
       changeSuccess: () => formSuccess(pageActions()),
@@ -2003,7 +2011,14 @@ function apply(next, keepHistory = false) {
     : "Insert";
   $("manage").hidden = !model.page || model.create === true;
   $("discard").hidden = !model.create;
-  if (model.create) compose.palette(catalog(), insert, null, model.site_routes);
+  if (model.create)
+    compose.palette(
+      catalog(),
+      insert,
+      null,
+      model.site_routes,
+      model.asset_prefixes,
+    );
   else if (sections?.length) compose.palette([], insert, sections);
   group = null;
   frame.title = model.page ? "Page layout preview" : "Synthetic form preview";
@@ -2403,6 +2418,7 @@ async function openDraft(intent, trigger, actor, attachment) {
     ...result,
     create: true,
     site_routes: attachment ? model.site_routes : [],
+    asset_prefixes: attachment ? model.asset_prefixes : [],
     overrides: intent,
     actor,
     attachment,
@@ -2479,13 +2495,19 @@ function insert({ kind, fn }, atKey = null) {
       ? compose.locate(draft, key).children.length
       : entry.index + 1
     : Number($("at").value);
-  function add(columns) {
+  function add(columns, image) {
     const next = structuredClone(draft);
     compose
       .locate(next, group)
-      .children.splice(at, 0, compose.makeComponent(kind, next, fn, columns));
+      .children.splice(
+        at,
+        0,
+        image ?? compose.makeComponent(kind, next, fn, columns),
+      );
     return changeLayout(null, group + "." + at, null, next);
   }
+  if (kind === "image")
+    return imageDialog(pageActions(), (image) => add(null, image), true);
   if (kind !== "table") return add();
   dialog(
     "Add a table",

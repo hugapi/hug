@@ -11,6 +11,7 @@ const titles = {
   table: "Table",
   section: "Shared section",
   link: "Page link",
+  image: "Image",
   opaque: "Read-only section",
 };
 export const address = (key) => key.split(".").slice(1).map(Number);
@@ -24,6 +25,8 @@ export function layers(root) {
     const title =
       get(node, "text") ||
       get(node, "label") ||
+      get(node, "alt") ||
+      (node.kind === "image" && get(node, "path")) ||
       get(node, "button") ||
       get(node, "section") ||
       node.target ||
@@ -90,6 +93,7 @@ export function inspectPage({
   changeKey,
   changeTable,
   changeLink,
+  changeImage,
   changeFilters,
   changeSuccess,
   followSection,
@@ -121,6 +125,24 @@ export function inspectPage({
   );
   header.append(icon(kind, 20), summary);
   info.append(header);
+  if (kind === "image") {
+    info.append(
+      row("Text alternative", get(node, "alt") || "Decorative"),
+      el(
+        "p",
+        "note",
+        "No file loaded. The page guard does not protect files in a public asset mount.",
+      ),
+    );
+    if (
+      !pending &&
+      !editing &&
+      !model.site_repair &&
+      model.asset_prefixes?.length &&
+      (!model.readonly || model.actor)
+    )
+      info.append(button("Edit image", changeImage, "primary", "image"));
+  }
   if (kind === "link") {
     const destination = get(node, "path");
     const route = model.site_routes?.find((r) => r.route === destination);
@@ -345,7 +367,11 @@ export function inspectPage({
     info.append(button("Move component", relocate, "secondary", "right"));
   if (
     canMove &&
-    (kind === "form" || kind === "table" || kind === "link" || movable(node))
+    (kind === "form" ||
+      kind === "table" ||
+      kind === "link" ||
+      kind === "image" ||
+      movable(node))
   ) {
     const invalidated =
       kind === "form" &&
