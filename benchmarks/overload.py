@@ -168,11 +168,13 @@ def distribution(samples):
     )
 
 
-def phase(pool, port, worker, args, duration, number=None, release=None):
+def phase(
+    pool, port, worker, args, duration, number=None, release=None, *, sample=None
+):
     saturated = number is not None
     routes = ("quote", "asset", "write") if saturated else ("quote", "asset")
     scheduled = duration * args.rate
-    available = BoundedSemaphore(CLIENTS)
+    available = BoundedSemaphore(getattr(args, "clients", CLIENTS))
     tasks = []
     rss = []
     start = now()
@@ -192,7 +194,7 @@ def phase(pool, port, worker, args, duration, number=None, release=None):
         else:
             tasks.append(None)
         if i % args.rate == 0:
-            rss.append(memory(worker))
+            rss.append(sample() if sample else memory(worker))
     rows = [
         task.result() if task else (routes[i % len(routes)], "client_drop", None, None)
         for i, task in enumerate(tasks)

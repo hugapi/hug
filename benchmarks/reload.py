@@ -6,6 +6,7 @@ import json
 import math
 import os
 import runpy
+import signal
 import subprocess
 import sys
 import tempfile
@@ -41,11 +42,11 @@ def source(international):
 
 
 @contextmanager
-def supervisor(root):
+def supervisor(root, *, command=None, shutdown=signal.SIGTERM):
     out, err = root / "out", root / "err"
     with out.open("wb") as stdout, err.open("wb") as stderr:
         child = subprocess.Popen(
-            COMMAND,
+            COMMAND if command is None else command,
             cwd=root,
             env=dict(os.environ, HUG_PYTHON=sys.executable),
             stdin=subprocess.DEVNULL,
@@ -73,7 +74,7 @@ def supervisor(root):
                         check=True,
                     )
                 else:
-                    child.terminate()
+                    child.send_signal(shutdown)
             try:
                 child.wait(timeout=6)
             except subprocess.TimeoutExpired:

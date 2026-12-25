@@ -2,6 +2,7 @@ include Cargo.toml Cargo.lock
 include tools/check_wheel.py tools/check_docs.py tools/check_proxy.py tools/check_interruption.py tools/compare_wheels.py
 include benchmarks/board.py benchmarks/compare.py benchmarks/http.py benchmarks/profile.py
 include benchmarks/editor.py benchmarks/editor_siblings.py
+include benchmarks/sustained.py benchmarks/verify_sustained.py benchmarks/verify_retention.py
 include benchmarks/retention.py benchmarks/overload.py benchmarks/reload.py benchmarks/cpu.py
 include benchmarks/board_html.py benchmarks/board_overlap.py benchmarks/storage_commit.py benchmarks/storage_admission.py benchmarks/html_project.py benchmarks/html_oracle.py benchmarks/summarize_html.py
 include benchmarks/board_admission.py
