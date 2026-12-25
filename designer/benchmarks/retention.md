@@ -87,3 +87,127 @@ The [renderer controls](renderer.md) separately compare local parsing,
 loopback requests, iframe replacement, collection, an extra observer and
 a standalone browser without a debugging connection. Their accelerated
 replay excludes the editor UI. Treat it as an instrumentation check.
+
+## Two-hour run on 25 December 2026
+
+We launched the installed [Layers comparison pair](scale.md) at 17:22:21
+UTC on shared Fedora 45 x86-64. The driver wrote its completion record
+at 19:22:22 UTC. We used an AMD Ryzen AI Max+ 395, Btrfs temporary storage
+and affinity to logical CPUs 3 and 19.
+CPython 3.12.16 drove headless Chromium 161.0.8219.4 with Playwright 1.66.1
+at 1440 × 940. The editor predated the lowercase name and the later
+protocol guard. Other development and independent measurements continued
+on this host. These observations characterize one session on this build.
+
+All 120 one-minute cycles completed in 7,200.04 seconds. The remaining
+idle budget after each cycle's active work was at least 58.42 seconds
+and summed to 7,092.33 seconds. The driver observed 480 draft previews,
+361 opens, 121 project listings, 121 history queries and 4,950 status
+checks. It verified
+an unchanged project fingerprint and a single remaining tab every cycle.
+No save or Run action occurred.
+
+### Memory at the same visible state
+
+This table gives MiB after requested renderer collection. The editor
+and Chromium columns are sums of Linux resident pages. The heap column
+covers JavaScript in the main renderer. A request for collection does
+not return all process memory to the operating system.
+
+| Minute | Editor RSS | Chromium RSS | JavaScript heap | Documents | Nodes | Listeners |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 11.07 | 529.59 | 2.857 | 2 | 4,589 | 1,675 |
+| 5 | 12.61 | 550.64 | 3.225 | 2 | 4,592 | 1,675 |
+| 30 | 12.57 | 572.24 | 3.325 | 2 | 4,592 | 1,675 |
+| 60 | 12.77 | 595.71 | 3.361 | 2 | 4,592 | 1,675 |
+| 90 | 12.77 | 619.04 | 3.399 | 2 | 4,592 | 1,675 |
+| 120 | 12.76 | 643.41 | 3.412 | 2 | 4,592 | 1,675 |
+
+Across all 241 samples, including those taken without forcing collection,
+the independent peaks were 12.78 MiB editor RSS, 737.42 MiB
+Chromium RSS and 8.18 MiB heap. There were at most 17 documents,
+23,037 nodes and 5,637 listeners. Every sample saw 1,869 connected
+elements in the shell and 817 in its preview. After minute five,
+requested collection consistently returned to two documents, 4,592 nodes
+and 1,675 listeners.
+
+### Proportional memory observations
+
+A separate sampler observed one editor and six Chromium processes at
+84 idle checkpoints from 35 min 30 s to 118 min 30 s after launch. It started
+on CPUs 4, 5, 20 and 21 and moved to CPUs 2 and 18 after sample 36 to
+leave the other pair of cores free. The trial's own affinity stayed
+unchanged. The first and last medians each cover ten samples. Values
+are MiB. Changes in other processes sharing these mappings can affect
+proportional memory.
+
+| Process group and metric | First ten median | Minimum | Maximum | Last ten median |
+| --- | ---: | ---: | ---: | ---: |
+| Editor, PSS | 10.13 | 7.01 | 10.30 | 10.29 |
+| Editor, anonymous PSS | 3.48 | 3.29 | 3.66 | 3.64 |
+| Editor, private pages | 10.11 | 3.72 | 10.29 | 10.28 |
+| Chromium, PSS | 300.46 | 212.72 | 371.14 | 359.15 |
+| Chromium, anonymous PSS | 151.24 | 140.67 | 213.77 | 207.39 |
+| Chromium, private pages | 185.76 | 137.64 | 256.07 | 244.27 |
+
+Another sampler on CPUs 2 and 18 broke Chromium down by role over
+41 idle checkpoints from 78 min 15 s to 118 min 15 s after launch. Each checkpoint
+had one browser, one renderer, one GPU process, one utility process
+and two zygotes. The summed role metrics matched the aggregate in the
+same sample. Neither observer skipped a process. These figures describe
+only the later interval and use anonymous proportional memory in MiB.
+
+| Chromium role | First ten median | Last ten median |
+| --- | ---: | ---: |
+| Browser | 14.61 | 14.60 |
+| Renderer | 134.11 | 158.75 |
+| GPU | 15.47 | 15.53 |
+| Utility | 10.64 | 10.65 |
+| Zygotes | 8.28 | 8.28 |
+
+The renderer accounted for most of the later increase. The independent
+[controller comparison](renderer.md) found that observing a replay with
+Playwright changed the amount of renderer memory retained. The present
+trial still includes the full observed increase. Subtracting an estimate
+from a different workload would obscure what this session actually used.
+These data cannot isolate a product leak or rule one out in an ordinary
+browser session.
+
+### Interaction checks
+
+All values are milliseconds, nearest-rank percentiles over 120 correlated
+observations per action. Each includes browser automation and visible
+checks. Navigation covers selecting the short form and returning.
+The extra tab includes opening, selecting, closing and checking the
+original tab. This was a periodic workload, so these values cannot
+establish throughput or human task time.
+
+| Action | p50 | p95 | p99 | Highest |
+| --- | ---: | ---: | ---: | ---: |
+| Edit | 120.67 | 154.52 | 162.22 | 165.31 |
+| Undo | 49.64 | 84.75 | 126.38 | 129.88 |
+| Redo | 51.03 | 78.97 | 111.22 | 114.35 |
+| Undo again | 48.30 | 83.84 | 128.40 | 129.01 |
+| Navigate back and forth | 288.35 | 424.81 | 511.69 | 537.87 |
+| Extra tab | 274.80 | 417.02 | 493.13 | 553.13 |
+
+### Reproduction and provenance
+
+Use the earlier [installed pair](scale.md) with the 120-cycle command
+above. The driver was from `f38b94f3` with `browser.py`, `session.py`,
+`startup.py` and `test_runtime.py` from `407e6044`. The separate samplers
+matched `e0dcdaff` and `18e85470` respectively. To reproduce their timing,
+start the aggregate sampler 2,130 seconds after launching the driver with
+`--samples 84 --interval 60`. Start the role sampler 4,695 seconds after
+launch with `--samples 41 --interval 60 --roles`. Both observe the same
+driver PID and must finish before the driver exits. Keep all three
+private JSON Lines streams separate.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| hug `8fea26e4` | `521f23fea8e80aaaf664294feeaf2ba6581c635157328d044bc9e5e36ab65833` |
+| hug designer `f5d80027` | `7268e7ca6d228c49b7c1dc43fdc516dc6ddcbab1338a05b0c4bcb4c9546ec22b` |
+| Driver | `c192695bf03d82bf23fd8366edd1d36926ffa785737faf0ffe52ee6e3bfaabbe` |
+| Main report | `c726016f5d4518e9732ac2e1ec6eefbc7b640c54d69d23dd6a7d1ac686cc4555` |
+| Aggregate observer | `0d82312cba116755f6f9f2c8731619227cf832bf05b8834e7528f783b79b5c46` |
+| Role observer | `0cb183bd9755f29eb87ee9179e7a9315bc5cf1a1feed86a5eedf0ede0003a177` |
