@@ -185,6 +185,36 @@ class Editor(Project):
         )
         self.assertCountEqual(self.project.iterdir(), [self.source, self.settings])
 
+    def test_trusted_run_and_stop_from_the_editor(self):
+        self.start()
+        p = self.page
+        p.locator("#run").click()
+        expect(p.get_by_role("button", name="Cancel")).to_be_focused()
+        p.keyboard.press("Escape")
+        expect(p.locator("#run")).to_have_text("Run locally")
+        p.locator("#run").click()
+        p.get_by_role("button", name="Trust and run").click()
+        link = p.get_by_role("link", name="Open running app")
+        expect(link).to_be_visible()
+        self.assertEqual(len(p.context.pages), 1)
+        with p.context.expect_page() as opened:
+            link.click()
+        app = opened.value
+        app.set_default_timeout(5000)
+        expect(app).to_have_title("Calculate Shipping")
+        expect(app.locator("body > :first-child")).to_have_js_property(
+            "tagName", "MAIN"
+        )
+        expect(app.locator("body")).not_to_contain_text("GuiBuilder")
+        expect(app.locator("body")).not_to_contain_text("Hug")
+        app.get_by_role("spinbutton").fill("10")
+        app.get_by_role("button", name="Calculate Shipping").click()
+        expect(app.locator("#hug-result")).to_have_text("12.5")
+        app.close()
+        p.get_by_role("button", name="Stop app").click()
+        expect(p.locator("#run")).to_have_text("Run locally")
+        expect(p.locator("#status")).to_have_text("Stopped")
+
     def test_registered_cli_does_not_suggest_live_form(self):
         self.source.write_bytes(
             b"import hug\n@hug.cli()\ndef submit(cost: int): return cost\n"

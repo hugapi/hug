@@ -97,11 +97,13 @@ function projectPage(result) {
 function notice(message = "", external = false) {
   if (conflict && !external) return;
   conflict = external;
+  runLabel();
   $("problem").textContent = message;
   $("compare").hidden = !conflict;
   $("notice").hidden = !message;
 }
 function controls() {
+  runLabel();
   $("undo").disabled = !undo.length;
   $("redo").disabled = !redo.length;
   $("review").disabled = !dirty() || saving || arranging;
@@ -851,6 +853,134 @@ function source() {
   );
 }
 $("source").onclick = source;
+let running = null;
+function runLabel() {
+  const b = $("run");
+  b.disabled =
+    !running && (!model || dirty() || Boolean(model.repair) || conflict);
+  b.replaceChildren(
+    icon(running ? "stop" : "play", 14),
+    document.createTextNode(running ? "Running · Stop" : "Run locally"),
+  );
+  b.title = running
+    ? "View the running app or stop it"
+    : b.disabled
+      ? "Save your work before starting a local run"
+      : "Review and start the trusted application";
+}
+function describeRun(state) {
+  running = state;
+  runLabel();
+  const link = el("a", "app-link", "Open running app");
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.href = state.url;
+  dialog(
+    "Running locally",
+    row("Module", state.file),
+    row("Address", state.url),
+    el(
+      "p",
+      "note",
+      state.kind === "dev"
+        ? "Hug reloads code changes. Reload your app tab to use the new version. Stop this run before saving Python changes in GuiBuilder."
+        : "Stop and restart to pick up changes to this form.",
+    ),
+    link,
+  );
+  const stop = button(
+    "Stop app",
+    async () => {
+      stop.disabled = true;
+      try {
+        await api("stop", { id: state.id });
+        running = null;
+        runLabel();
+        close();
+        $("status").textContent = "Stopped";
+      } catch (e) {
+        failure(e.message);
+        stop.disabled = false;
+      }
+    },
+    "secondary",
+    "stop",
+  );
+  buttons.append(stop, button("Back to design", close, "primary"));
+}
+$("run").onclick = async () => {
+  const previous = model;
+  dialog("Run locally", el("p", "", "Checking the selected files…"));
+  try {
+    const state = await api("runstatus");
+    if (!modal.open || previous !== model) return;
+    if (state.running) return describeRun(state);
+    running = null;
+    runLabel();
+    if (!model || dirty() || conflict) return close();
+    const request = { target, revision: model.revision };
+    const info = await api("runreview", request);
+    if (!modal.open || previous !== model) return;
+    const dev = info.kind === "dev";
+    dialog(
+      "Run trusted Python?",
+      row("File", info.file),
+      row("Function", info.name),
+      el(
+        "p",
+        "warning",
+        "Running imports Python and its dependencies. Module code can access files, the network and other resources with your user permissions.",
+      ),
+      el(
+        "p",
+        "",
+        dev
+          ? "Hug will serve every registered route in this module on loopback and reload local edits. Opening a page can read data."
+          : "Hug will serve a live local form. Submitting it calls your function and can change data.",
+      ),
+      el(
+        "p",
+        "note",
+        "Only continue if you trust the project and its dependencies. A local run does not publish the application.",
+      ),
+    );
+    if (info.route) body.prepend(row("Route", info.route));
+    const start = button(
+      "Trust and run",
+      async () => {
+        start.disabled = true;
+        const label = el("p", "note", "Starting the saved application…");
+        body.append(label);
+        try {
+          const result = await api("run", {
+            ...request,
+            approval: info.approval,
+            trust: true,
+          });
+          running = result;
+          runLabel();
+          if (modal.open && label.isConnected) describeRun(result);
+        } catch (e) {
+          if (label.isConnected) {
+            label.remove();
+            failure(e.message);
+          }
+        }
+      },
+      "primary",
+      "play",
+    );
+    const cancel = button("Cancel", close, "secondary");
+    buttons.append(cancel, start);
+    cancel.focus();
+  } catch (e) {
+    if (modal.open) {
+      body.replaceChildren();
+      failure(e.message);
+    }
+  }
+};
+
 function keys() {
   dialog(
     "Keyboard shortcuts",
@@ -1352,8 +1482,8 @@ try {
     project();
   } else
     empty(
-      "Start with a Python function",
-      "Add a public function to a .py file in this folder, then restart hug design.",
+      "No public functions or pages found",
+      "This project may intentionally keep its interfaces private. Check __all__ and the selected folder before changing what is public.",
     );
 } catch (e) {
   empty("Couldn’t open the project", e.message);

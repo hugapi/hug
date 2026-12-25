@@ -796,3 +796,38 @@ textarea {
   padding: 10px 12px;
   font-family: monospace;
 }
+
+#run {
+  color: var(--primary);
+  font-size: 12px;
+  min-height: 29px;
+  padding: 2px 6px;
+}
+#run:disabled {
+  color: var(--muted);
+}
+.app-link {
+  color: var(--primary);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+@media (max-width: 480px) {
+  footer {
+    padding-inline: 6px;
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+  footer span:first-child i {
+    display: none;
+  }
+  footer span,
+  #run {
+    font-size: 11px;
+  }
+  #run i {
+    display: none;
+  }
+  #run {
+    padding-inline: 1px;
+  }
+}

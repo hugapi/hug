@@ -11,6 +11,7 @@ const paths = {
   keyboard:
     "M2 5h20v14H2z M6 9h.1m4 0h.1m4 0h.1m4 0h.1M6 12h.1m4 0h.1m4 0h.1m4 0h.1M9 15h6",
   pointer: "m4 3 16 8-7 2-3 7Z",
+  stop: "M5 5h14v14H5z",
   play: "M6 4l13 8-13 8Z",
   desktop: "M2 4h20v13H2z M12 17v4m-5 0h10",
   tablet: "M4 2h16v20H4z M11 18h2",
