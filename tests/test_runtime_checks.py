@@ -176,6 +176,8 @@ def valid(filters: Filters): pass
 def conflict(cursor: Filters): pass
 @hug.page("/unsafe")
 def unsafe(password: str): pass
+@hug.page("/shadow")
+def shadow(filter: Filters): pass
 """)
         issues = self.check("--json", status=1)
-        self.assertEqual([d["line"] for d in issues], [11, 13])
+        self.assertEqual([d["line"] for d in issues], [11, 13, 15])

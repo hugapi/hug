@@ -55,6 +55,10 @@ fn linked_guarded_form_moves_by_reference_and_can_move_back() {
         Some(&provider()),
     )
     .unwrap();
+    assert_eq!(
+        proposal.review[0],
+        "Move layer 0.1.0 to position 2 in the column at layer 0.2 on drafts."
+    );
     assert_eq!(before, files);
     assert_eq!(proposal.files.len(), 1);
     assert_eq!(

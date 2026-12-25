@@ -157,6 +157,16 @@ class ComponentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             hug.table(recent_posts, page_size=101)
 
+    def test_table_limits_fit_the_native_page(self):
+        for rows, seconds in [(1, 1), (100, 2**32 - 1), (20, None)]:
+            table = hug.table(recent_posts, page_size=rows, refresh_every=seconds)
+            self.assertEqual((table.page_size, table.refresh_every), (rows, seconds))
+        for seconds in (2**32, 2**64, 10**100):
+            with self.assertRaisesRegex(
+                ValueError, "1 to 4_294_967_295 seconds or None"
+            ):
+                hug.table(recent_posts, refresh_every=seconds)
+
     def test_page_is_a_bounded_snapshot(self):
         items = ["first"]
         page = hug.Page(items, next_cursor="2")

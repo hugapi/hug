@@ -2,6 +2,16 @@
 (() => {
   const menu = document.querySelector(".contents");
   if (matchMedia("(max-width: 48rem)").matches) menu.open = false;
+  // Native keyboard scrolling works without scripts. Where we can measure
+  // the layout, skip snippets that already fit when tabbing through a page.
+  if ("ResizeObserver" in window) {
+    const observer = new ResizeObserver(entries => {
+      for (const { target } of entries) {
+        target.tabIndex = target.scrollWidth > target.clientWidth ? 0 : -1;
+      }
+    });
+    for (const snippet of document.querySelectorAll("main pre")) observer.observe(snippet);
+  }
   const search = document.getElementById("hug-search");
   const input = document.getElementById("hug-query");
   const panel = search.querySelector(".matches");

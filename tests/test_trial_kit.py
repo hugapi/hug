@@ -1,0 +1,68 @@
+"""Keep participants' initial projects blank and their wheel installation offline."""
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "research/usability/prepare.py"
+
+
+class TrialKit(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.output = self.root / "trial kit.zip"
+
+    def build(self, wheel, *, success=True):
+        proc = subprocess.run(
+            [sys.executable, "-IB", SCRIPT, wheel, self.output],
+            cwd=self.root,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=25,
+        )
+        self.assertEqual(proc.returncode, 0 if success else 2, proc.stderr)
+        return proc.stdout
+
+    def test_no_output_for_unusable_wheel(self):
+        wheel = self.root / "hug-3.0.0a2-cp311-abi3-linux_x86_64.whl"
+        wheel.write_bytes(b"not a wheel")
+        self.build(wheel, success=False)
+        self.assertFalse(self.output.exists())
+
+    @unittest.skipUnless(os.getenv("HUG_TRIAL_WHEEL"), "requires a trusted local wheel")
+    def test_reproducible_kit_without_solutions(self):
+        wheel = Path(os.environ["HUG_TRIAL_WHEEL"]).resolve()
+        manifest = json.loads(self.build(wheel))
+        before = self.output.read_bytes()
+        self.build(wheel, success=False)
+        self.assertEqual(self.output.read_bytes(), before)
+        self.output = self.root / "second.zip"
+        self.build(wheel)
+        self.assertEqual(self.output.read_bytes(), before)
+        with ZipFile(self.output) as archive:
+            self.assertEqual(
+                archive.namelist(),
+                ["project/", "quickstart.md", "wheelhouse/" + wheel.name],
+            )
+            self.assertEqual(archive.read("project/"), b"")
+            self.assertEqual(
+                archive.read("wheelhouse/" + wheel.name), wheel.read_bytes()
+            )
+            sheet = archive.read("quickstart.md")
+            self.assertEqual(
+                hashlib.sha256(sheet).hexdigest(), manifest["quickstart_sha256"]
+            )
+            self.assertEqual(
+                hashlib.sha256(wheel.read_bytes()).hexdigest(), manifest["wheel_sha256"]
+            )
+            self.assertIn(b"--no-index --find-links ../wheelhouse", sheet)
+            self.assertNotIn(b"calculate_shipping", sheet)
+            self.assertNotIn(os.fsencode(self.root), sheet)

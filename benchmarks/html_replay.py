@@ -55,11 +55,24 @@ async def capture(session, origin, authorization, paths):
     return fixtures
 
 
-async def _serve():
-    from aiohttp import web
+def sessions(widths):
+    """Recreate distinct inert per-slot credentials from lengths alone."""
+    result = []
+    for index, (cookie, token, auth) in enumerate(widths):
+        if cookie < 7 or token < 3 or auth < 8 or index >= 255:
+            raise ValueError("Unexpected replay session shape")
+        headers = {
+            "Cookie": "mock=" + f"{index:0{cookie - 5}x}",
+            "Authorization": "Bearer " + "x" * (auth - 7),
+        }
+        result.append((headers, ("f" + f"{index:0{token - 1}x}").encode()))
+    return result
 
+
+def responses(fixtures, slots):
+    """Prepare all replacements before the replay clock starts."""
     pages = {}
-    for path, fragment, body, cookie, policy in json.loads(sys.stdin.buffer.readline()):
+    for path, fragment, body, cookie, policy in fixtures:
         headers = {
             "Content-Type": "text/html; charset=utf-8",
             "Cache-Control": "no-store",
@@ -70,13 +83,40 @@ async def _serve():
             )
         if policy:
             headers["Content-Security-Policy"] = policy
-        pages[path, fragment] = body.encode(), headers
+        payload = body.encode()
+        if not slots:
+            pages[path, fragment, None] = payload, headers
+        elif not fragment:
+            original = ORACLE["form_fields"](payload)["_hug_csrf"].encode()
+            if (
+                not cookie
+                or original != b"0" * len(original)
+                or payload.count(original) != 1
+            ):
+                raise ValueError("Expected one masked replay token and a session")
+            for client, token in slots:
+                if len(token) != len(original):
+                    raise ValueError("Replay token size changed")
+                sid = client["Cookie"]
+                response = headers | {
+                    "Set-Cookie": sid + "; HttpOnly; Path=/; SameSite=strict"
+                }
+                pages[path, False, sid] = payload.replace(original, token), response
+    return pages
+
+
+async def _serve():
+    from aiohttp import web
+
+    fixtures, widths = json.loads(sys.stdin.buffer.readline())
+    pages = responses(fixtures, sessions(widths))
 
     async def get(request):
         selection = request.headers.getall("X-Hug-Table", [])
         if request.host != host or selection not in ([], ["recent_posts"]):
             raise web.HTTPBadRequest()
-        item = pages.get((request.raw_path, bool(selection)))
+        sid = request.headers.get("Cookie") if widths else None
+        item = pages.get((request.raw_path, bool(selection), sid))
         if item is None:
             raise web.HTTPNotFound()
         body, headers = item
@@ -95,7 +135,7 @@ async def _serve():
 
 
 @asynccontextmanager
-async def replay(fixture, server_cpus):
+async def replay(fixture, server_cpus, *, widths=()):
     """Start a separate read-only process, passing fixtures only through stdin."""
     import psutil
 
@@ -107,7 +147,7 @@ async def replay(fixture, server_cpus):
     )
     try:
         async with asyncio.timeout(15):
-            proc.stdin.write(json.dumps(fixture).encode() + b"\n")
+            proc.stdin.write(json.dumps((fixture, widths)).encode() + b"\n")
             await proc.stdin.drain()
             origin = (await proc.stdout.readline()).decode().strip()
             if not ORIGIN.fullmatch(origin):

@@ -1,10 +1,10 @@
 # Hug 3 · offline quickstart
 
-Work in your empty project directory with the prepared Python environment
-active. Your facilitator supplies a local wheel directory in place of WHEELS.
+Extract the kit. Open a terminal in its empty `project` directory with the
+prepared Python environment active. Keep `wheelhouse` beside `project`.
 
 ```sh
-python -m pip install --no-index --find-links WHEELS --only-binary=:all: --pre hug
+python -m pip install --no-index --find-links ../wheelhouse --only-binary=:all: --pre hug
 hug --version
 ```
 

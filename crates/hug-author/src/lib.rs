@@ -111,3 +111,6 @@ pub use form_success::set_form_success;
 
 mod extract_section;
 pub use extract_section::extract_section;
+
+mod table_filters;
+pub use table_filters::set_table_filters;

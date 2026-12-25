@@ -19,6 +19,14 @@ see someone else's new post can refresh the page. To resume periodic
 reads, add `refresh_every=30`. Review the cost of running the reader
 for each visitor before enabling polling.
 
+Use an integer from 1 to 100 for `page_size` and an integer from 1 to
+`4_294_967_295` seconds for `refresh_every`. Both endpoints are included.
+Omit `refresh_every` or set it to `None` to disable polling. Zero,
+booleans and fractional values are invalid. Run `hug check --strict`
+on the page file to catch out-of-range literals before starting the app.
+[HUG-TABLE-002 and HUG-TABLE-003](table-checks.md) identify the option
+to change. Python checks computed settings when the page builds.
+
 ## Propose this edit from an editor
 
 The Rust authoring API takes a snapshot of the project's Python sources.
@@ -36,7 +44,7 @@ let proposal = hug_author::set_table_options(
   order. Changing the visible set or choosing columns for an implicit
   projection requires separate review in Python.
 - Choose 1 through 100 rows. An omitted page size defaults to 20.
-  Choose a positive interval in seconds or pass `None` to remove polling.
+  Pass `Some(seconds)` to poll or `None` to remove polling.
   Success links, placement keys and neighboring tables stay unchanged.
 - For a guarded page, the final argument must identify the exact reviewed
   provider. An unknown provider or an opaque layout blocks the proposal.

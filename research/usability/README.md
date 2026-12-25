@@ -8,6 +8,25 @@ future requests out of the participant's directory.
 For an existing Python utility, use the separate [script-to-site
 exercise](existing-script.md). Keep those observations outside A–C.
 
+## Prepare a participant kit
+
+From a trusted checkout, use a wheel built on the target platform. For
+example, with exactly one wheel in `wheelhouse` in a POSIX shell, run
+
+```sh
+python -IB research/usability/prepare.py wheelhouse/hug-*.whl participant.zip
+```
+
+Keep the printed wheel and quickstart digests in the facilitator log.
+The tool checks the wheel's contents and record against this checkout.
+It cannot authenticate its publisher. Use a fresh destination. The zip
+contains a blank project directory, a relative installation command in
+the quickstart, and the wheel. It includes no tasks or scoring material.
+Unpack it and rehearse in a throwaway environment before handing out a
+fresh copy. Provide a new empty project folder after any clock practice.
+Reveal cards separately, one at a time. No participant data is collected
+by the preparation command.
+
 ## Before the session
 
 - Plan five Python developers who have never used Hug as the primary
@@ -27,8 +46,8 @@ exercise](existing-script.md). Keep those observations outside A–C.
   cloud completion, internet search, chat assistants or live accounts.
   Keep loopback available. Let people use their usual accessibility tools.
 - Pin the wheel digest, platform, interpreter, browser, quickstart revision
-  and editor setup in the run log. Give the install command on the sheet
-  with the actual path. Time setup and install separately. Use a fresh
+  and editor setup in the run log. Use the install command on the sheet
+  from inside the blank project directory. Time setup and install separately. Use a fresh
   project if the participant tried the clock example.
 - Read aloud “We are testing the tools. You can stop at any point.
   Please show me each result when ready. I won't suggest solutions.”

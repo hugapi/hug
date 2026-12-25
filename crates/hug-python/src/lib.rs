@@ -413,12 +413,22 @@ fn execute(
                         field.name.clone()
                     };
                     let hint = match &field.kind {
+                        Kind::Text | Kind::TextArea(_) => "Text".to_owned(),
+                        Kind::Email => format!("Text (must be {})", Kind::EMAIL_REQUIREMENT),
+                        Kind::NonEmpty | Kind::NonEmptyTextArea(_) => {
+                            format!("Text (must be {})", Kind::NONEMPTY_REQUIREMENT)
+                        }
                         Kind::Strings => "TEXT (repeat for each item)".to_owned(),
                         Kind::Choices(values) => format!("{{{}}}", values.join(",")),
                         Kind::Boolean if field.default.is_some() => {
                             format!("/ --no-{}", field.name.replace('_', "-"))
                         }
-                        kind => format!("{kind:?}"),
+                        Kind::Boolean => "Boolean".to_owned(),
+                        Kind::Integer => "Integer".to_owned(),
+                        Kind::Float => "Float".to_owned(),
+                        Kind::Date => "Date".to_owned(),
+                        Kind::Time => "Time".to_owned(),
+                        Kind::DateTime => "DateTime".to_owned(),
                     };
                     let null = if field.nullable {
                         format!(" / --null-{}", field.name.replace('_', "-"))
@@ -491,7 +501,7 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "14")?;
+    module.add("PROTOCOL", "15")?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;
     module.add_function(wrap_pyfunction!(profiler, module)?)?;
     #[cfg(unix)]

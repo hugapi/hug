@@ -75,6 +75,7 @@ class Table:
     refresh_on: _Success | None
     invalidate_on: _Success | None
     refresh_every: int | None
+    filters: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,28 +209,49 @@ def table(
     *,
     key: str | None = None,
     columns: Sequence[str] | None = None,
+    filters: Sequence[str] = (),
     page_size: int = 20,
     refresh_on: _Success | None = None,
     invalidate_on: _Success | None = None,
     refresh_every: int | None = None,
 ) -> Table:
-    """Describe a public projection and optional read-only updates."""
+    """Describe a public projection and optional read-only updates.
+
+    Choose 1 to 100 rows per page. For periodic reads, set refresh_every
+    to an integer from 1 to 4_294_967_295 seconds. None disables polling.
+
+    Use filters=["category"] to offer a public reader argument such as
+    def books(*, category: Literal["all", "fiction"] = "all"). Filter
+    choices and defaults are visible. Keep permissions in the reader.
+    """
     if not callable(reader):
         raise TypeError("Pass a callable to table")
     selected = None if columns is None else _names(columns, "columns")
+    names = _names(filters, "filters")
+    if any(not name.isidentifier() or name in ("cursor", "limit") for name in names):
+        raise ValueError("Use simple filter names other than cursor and limit")
     if type(page_size) is not int or not 1 <= page_size <= 100:
         raise ValueError("page_size must be an integer from 1 to 100")
     if refresh_every is not None and (
-        type(refresh_every) is not int or refresh_every < 1
+        type(refresh_every) is not int or not 1 <= refresh_every <= 4_294_967_295
     ):
-        raise ValueError("refresh_every must be a positive integer in seconds")
+        raise ValueError(
+            "Set refresh_every to an integer from 1 to 4_294_967_295 seconds or None."
+        )
     if refresh_on is not None and invalidate_on is not None:
         raise ValueError("Choose either refresh_on or invalidate_on")
     for event in (refresh_on, invalidate_on):
         if event is not None and not isinstance(event, _Success):
             raise TypeError("Use a form's .success to connect a table to a submission")
     return Table(
-        reader, key, selected, page_size, refresh_on, invalidate_on, refresh_every
+        reader,
+        key,
+        selected,
+        page_size,
+        refresh_on,
+        invalidate_on,
+        refresh_every,
+        names,
     )
 
 

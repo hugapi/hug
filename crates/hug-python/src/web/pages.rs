@@ -82,6 +82,7 @@ struct Form {
 struct Table {
     key: String,
     reader: Py<PyAny>,
+    choices: Vec<ui::TableFilter>,
     columns: Option<Vec<String>>,
     limit: usize,
     every: Option<u32>,
@@ -143,6 +144,16 @@ impl Node {
             "table" => Node::Table(Table {
                 key: value.extract()?,
                 reader: node.get_item(2)?.unbind(),
+                choices: node
+                    .get_item(8)?
+                    .extract::<Vec<(String, Vec<String>, String)>>()?
+                    .into_iter()
+                    .map(|(name, choices, value)| ui::TableFilter {
+                        name,
+                        choices,
+                        value,
+                    })
+                    .collect(),
                 columns: node.get_item(3)?.extract()?,
                 limit: node.get_item(4)?.extract()?,
                 every: node.get_item(5)?.extract()?,
@@ -168,6 +179,39 @@ impl Node {
             Node::Form(f) if f.key == key => Some(self),
             _ => None,
         }
+    }
+
+    // Resolve only against this request's authorized layout, before any
+    // reader or action runs. A dotted placement key can include parent groups.
+    fn bind_tables(&mut self, params: &Fields) -> Result<(), StatusCode> {
+        if params.is_empty() {
+            return Ok(());
+        }
+        let mut matched = 0;
+        let mut nodes = vec![self];
+        while let Some(node) = nodes.pop() {
+            match node {
+                Node::Group(_, children) => nodes.extend(children),
+                Node::Table(table) => {
+                    matched += usize::from(params.contains_key(&format!("cursor.{}", table.key)));
+                    for field in &mut table.choices {
+                        let key = format!("filter.{}.{}", table.key, field.name);
+                        if let Some(value) = params.get(&key) {
+                            if !field.choices.contains(value) {
+                                return Err(StatusCode::BAD_REQUEST);
+                            }
+                            field.value.clone_from(value);
+                            matched += 1;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if matched != params.len() {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        Ok(())
     }
 
     fn targets(&self, py: Python<'_>, out: &mut BTreeMap<String, Target>) {
@@ -246,7 +290,7 @@ struct View<'a> {
     path: &'a str,
     url: &'a str,
     filters: &'a str,
-    cursors: &'a Fields,
+    table_state: &'a Fields,
     token: &'a str,
     feedback: &'a Feedback,
     partial: bool,
@@ -258,7 +302,12 @@ impl Table {
         py: Python<'_>,
         cursor: Option<&String>,
     ) -> PyResult<(Vec<Value>, Option<String>)> {
-        let page = self.reader.bind(py).call1((cursor, self.limit))?;
+        let inputs = self
+            .choices
+            .iter()
+            .map(|f| (&f.name, &f.value))
+            .collect::<BTreeMap<_, _>>();
+        let page = self.reader.bind(py).call1((cursor, self.limit, inputs))?;
         let items = page.get_item("items")?;
         let rows = items
             .try_iter()?
@@ -268,10 +317,10 @@ impl Table {
     }
 
     fn render(&self, py: Python<'_>, view: &View) -> Result<String, StatusCode> {
-        let mut cursors = view.cursors.clone();
+        let mut table_state = view.table_state.clone();
         let param = format!("cursor.{}", self.key);
-        let cursor = cursors.remove(&param);
-        let newest = url(view.path, view.filters, &cursors);
+        let cursor = table_state.remove(&param);
+        let newest = url(view.path, view.filters, &table_state);
         let read = self.read(py, cursor.as_ref());
         let failed = read.is_err();
         let (rows, next) = match read {
@@ -290,21 +339,33 @@ impl Table {
                 .unwrap_or_default()
         });
         let next_url = next.map(|v| {
-            cursors.insert(param, v);
-            url(view.path, view.filters, &cursors)
+            table_state.insert(param, v);
+            url(view.path, view.filters, &table_state)
         });
-        Ok(ui::table(ui::TableOptions {
-            key: &self.key,
-            columns: &columns,
-            rows: &rows,
-            next_url: next_url.as_deref(),
-            newest_url: &newest,
-            refresh_url: view.url,
-            refresh_every: self.every,
-            failed,
-            refresh_on: self.refresh.as_deref(),
-            invalidate_on: self.invalidate.as_deref(),
-        }))
+        let query = if self.choices.is_empty() {
+            Vec::new()
+        } else {
+            let raw = view.url.split_once('?').map_or("", |(_, raw)| raw);
+            form_urlencoded::parse(raw.as_bytes())
+                .into_owned()
+                .collect()
+        };
+        Ok(ui::table_with_filters(
+            ui::TableOptions {
+                key: &self.key,
+                columns: &columns,
+                rows: &rows,
+                next_url: next_url.as_deref(),
+                newest_url: &newest,
+                refresh_url: view.url,
+                refresh_every: self.every,
+                failed,
+                refresh_on: self.refresh.as_deref(),
+                invalidate_on: self.invalidate.as_deref(),
+            },
+            &self.choices,
+            &query,
+        ))
     }
 }
 
@@ -324,7 +385,7 @@ impl Request {
         let Query {
             args,
             filters,
-            cursors,
+            table_state,
         } = self.query;
         let kwargs = if args.is_empty() {
             None
@@ -334,7 +395,7 @@ impl Request {
                     .map_err(|e| super::application_error(py, e, site.quiet_errors()))?,
             )
         };
-        let (actor, root): (Option<String>, Node) = site
+        let (actor, mut root): (Option<String>, Node) = site
             .app
             .function
             .bind(py)
@@ -349,18 +410,11 @@ impl Request {
                 ))
             })
             .map_err(|e| super::application_error(py, e, site.quiet_errors()))?;
-        for param in cursors.keys() {
-            if !param
-                .strip_prefix("cursor.")
-                .is_some_and(|key| matches!(root.find(key), Some(Node::Table(_))))
-            {
-                return Err(StatusCode::BAD_REQUEST);
-            }
-        }
+        root.bind_tables(&table_state)?;
         if self.values.is_none() && self.table.is_none() {
             (self.id, self.token) = session(site, &self.headers)?;
         }
-        let location = url(&site.path, &filters, &cursors);
+        let location = url(&site.path, &filters, &table_state);
         let update = |f: &mut dyn FnMut(&mut State, &mut String)| {
             let mut sessions = site
                 .sessions
@@ -501,7 +555,7 @@ impl Request {
             path: &site.path,
             url: &location,
             filters: &filters,
-            cursors: &cursors,
+            table_state: &table_state,
             token: &self.token,
             feedback: &data,
             partial: self.form.is_some(),
@@ -633,7 +687,7 @@ pub(super) async fn post(
         Err(StatusCode::FORBIDDEN) => {
             let recovery = query
                 .as_ref()
-                .map(|q| url(&site.path, &q.filters, &q.cursors))
+                .map(|q| url(&site.path, &q.filters, &q.table_state))
                 .unwrap_or_else(|_| site.path.clone());
             return Ok((StatusCode::FORBIDDEN, Html(expired(&recovery))).into_response());
         }

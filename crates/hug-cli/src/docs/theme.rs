@@ -10,6 +10,12 @@ pub(super) fn page(project: &str, title: &str, prefix: &str, nav: &str, content:
     let project = escape(project);
     let title = escape(title);
     let prefix = escape(prefix);
+    // Both Markdown and the generated reference emit bare pre tags. At
+    // this point all user-authored HTML is escaped, including literal tags.
+    let content = content.replace(
+        "<pre>",
+        r#"<pre tabindex="0" role="group" aria-label="Code example">"#,
+    );
     format!(
         r##"<!doctype html>
 <html lang="en">

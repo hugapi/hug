@@ -20,7 +20,7 @@ use std::{
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 // Keep the protocol in the version argument so older workers reject this
 // launcher even when both artifacts report the same release.
-const WORKER_TAG: &str = concat!(env!("CARGO_PKG_VERSION"), "+protocol.14");
+const WORKER_TAG: &str = concat!(env!("CARGO_PKG_VERSION"), "+protocol.15");
 const HELP: &str = "Hug · turn a Python function into a tool
 
 Usage: hug <command> [options] <name | file.py:name | module.name>

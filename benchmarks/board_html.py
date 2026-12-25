@@ -318,14 +318,43 @@ async def read_phase(session, origin, process, args, paths, jars, seconds, rate)
         if sample and sample[2] == "ok"
     ]
     report["body_total"] = http["percentiles"](body[0] for body in good)
+    if getattr(args, "matched_replay", False) and rate == args.rate:
+        report["dispatch_to_body"] = http["percentiles"](
+            body[0] - sample[0]
+            for body, sample in zip(samples, report["samples"], strict=True)
+            if sample and sample[2] == "ok"
+        )
     report["successful_body_bytes"] = sum(body[1] for body in good)
     report["all_verified"] = len(good) == len(samples)
     return report
 
 
-async def trial(name, root, args):
+def read_order(name, pair):
+    # Reverse both orders over four pairs, independently of which stack starts.
+    first = (pair % 4 in (1, 2)) == (name == "hug")
+    return ["matched", "live"] if first else ["live", "matched"]
+
+
+def matched_ok(live, matched):
+    return (
+        live["all_verified"]
+        and matched["all_verified"]
+        and [s[1] for s in live["body_samples"]]
+        == [s[1] for s in matched["body_samples"]]
+    )
+
+
+def replay_client(connections):
     import aiohttp
 
+    return aiohttp.ClientSession(
+        connector=aiohttp.TCPConnector(limit=connections),
+        headers={"Accept-Encoding": "identity"},
+        timeout=aiohttp.ClientTimeout(total=3),
+    )
+
+
+async def trial(name, root, args, pair=0):
     writes = runpy.run_path(str(HERE / "html_writes.py"))
     replay = runpy.run_path(str(HERE / "html_replay.py"))
     tokens = stage(root, name)[:2]
@@ -368,10 +397,47 @@ async def trial(name, root, args):
                 len({h["Cookie"] for h, _ in jars}) == len(jars),
                 "Read sessions collided",
             )
-            for phase, seconds in [("warmup", args.warmup), ("fixed", args.seconds)]:
-                report[phase] = await read_phase(
-                    client, origin, process, args, paths, jars, seconds, args.rate
+
+            async def measure(session, url, parent, slots, destination):
+                for phase, seconds in [
+                    ("warmup", args.warmup),
+                    ("fixed", args.seconds),
+                ]:
+                    destination[phase] = await read_phase(
+                        session, url, parent, args, paths, slots, seconds, args.rate
+                    )
+
+            if getattr(args, "matched_replay", False):
+                require(
+                    len({token for _, token in jars}) == len(jars),
+                    "Read tokens collided",
                 )
+                widths = [
+                    (len(h["Cookie"]), len(token), len(h["Authorization"]))
+                    for h, token in jars
+                ]
+                report["read_order"] = read_order(name, pair)
+                report["matched"] = {}
+                for arm in report["read_order"]:
+                    if arm == "live":
+                        await measure(client, origin, process, jars, report)
+                        continue
+                    async with (
+                        replay["replay"](fixtures, args.server_cpus, widths=widths) as (
+                            url,
+                            parent,
+                        ),
+                        replay_client(args.connections) as mock,
+                    ):
+                        await measure(
+                            mock,
+                            url,
+                            parent,
+                            replay["sessions"](widths),
+                            report["matched"],
+                        )
+            else:
+                await measure(client, origin, process, jars, report)
         if args.measure != "write":
             await walk(client, origin, tokens[0])
         elif "fixed" in report:
@@ -394,11 +460,7 @@ async def trial(name, root, args):
         ]
         async with (
             replay["replay"](fixtures, args.server_cpus) as (origin, process),
-            aiohttp.ClientSession(
-                connector=aiohttp.TCPConnector(limit=args.connections),
-                headers={"Accept-Encoding": "identity"},
-                timeout=aiohttp.ClientTimeout(total=3),
-            ) as client,
+            replay_client(args.connections) as client,
         ):
             report["replay"] = await read_phase(
                 client, origin, process, args, paths, dummy, args.seconds, args.rate * 2
@@ -413,6 +475,12 @@ async def trial(name, root, args):
             report[phase]["all_verified"] for phase in ("warmup", "fixed", "replay")
         )
     )
+    if "matched" in report:
+        report["matched"]["valid"] = all(
+            matched_ok(report[phase], report["matched"][phase])
+            for phase in ("warmup", "fixed")
+        )
+        report["valid"] &= report["matched"]["valid"]
     return report
 
 
@@ -457,6 +525,12 @@ async def main():
     parser.add_argument("--candidate", choices=["hug", "uvicorn"])
     parser.add_argument("--browser", action="store_true")
     parser.add_argument("--measure", choices=["full", "fragment", "write"])
+    parser.add_argument(
+        "--matched-replay",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Pair full-page reads with same-rate session-checked replay.",
+    )
     parser.add_argument("--server-cpus", type=int, nargs="+")
     for key, default in {
         "connections": 8,
@@ -467,6 +541,8 @@ async def main():
     }.items():
         parser.add_argument("--" + key, type=int, default=default)
     args = parser.parse_args()
+    if getattr(args, "matched_replay", False) and args.measure != "full":
+        parser.error("--matched-replay requires --measure full.")
     if args.measure and (args.candidate or not args.browser):
         parser.error("For measurements, use both applications and --browser.")
     if (
@@ -495,7 +571,9 @@ async def main():
             for i in range(args.repeat):
                 pair = {}
                 for name in reversed(BOARD["APPS"]) if i % 2 else BOARD["APPS"]:
-                    pair[name] = await trial(name, Path(folder) / f"{i}-{name}", args)
+                    pair[name] = await trial(
+                        name, Path(folder) / f"{i}-{name}", args, i
+                    )
                 require(
                     pair["hug"]["initial_database"]
                     == pair["uvicorn"]["initial_database"],

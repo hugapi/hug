@@ -73,7 +73,7 @@ main li + li { margin-top: .4em; }
 main blockquote { border-left: .25rem solid #66aa97; padding-left: 1rem; margin-inline: 0; color: var(--muted); }
 main img { max-width: 100%; height: auto; }
 main code { background: #ebf2ed; color: #144e45; border-radius: .25rem; font: .91em/1.55 var(--mono); padding: .12em .28em; }
-main pre { color: #edfaf0; background: #16383c; border-radius: .7rem; padding: clamp(.85rem, 3vw, 1.35rem); white-space: pre-wrap; }
+main pre { color: #edfaf0; background: #16383c; border-radius: .7rem; padding: clamp(.85rem, 3vw, 1.35rem); white-space: pre; overflow-x: auto; }
 main pre code { background: none; color: inherit; padding: 0; }
 .parameters { overflow-x: auto; }
 .parameters table { margin: 0; min-width: 33rem; }
@@ -85,6 +85,10 @@ main th { color: var(--muted); background: #f0f5f0; }
   #hug-search, .matches { width: 100%; }
   .layout { display: block; padding-top: .75rem; }
   .contents { position: static; max-height: none; margin-bottom: 1.75rem; border-bottom: 1px solid var(--line); padding-block: .3rem .9rem; }
+  /* Without scripts the menu starts open. Keep the current article in view
+     even on a project with dozens of pages. Summary stays outside the list. */
+  .contents nav { max-height: 32vh; overflow-y: auto; padding: .4rem; scroll-padding-block: .4rem; }
+  nav h2 { margin-top: .6rem; }
   main :is(th, td) { padding: .45rem .25rem; }
 }
 @media (forced-colors: active) {

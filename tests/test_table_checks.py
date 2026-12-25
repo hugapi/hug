@@ -41,6 +41,7 @@ class TableChecks(unittest.TestCase):
         for option, value, code, severity in (
             ("columns", "'_email'", "001", "error"),
             ("page_size", "101", "002", "error"),
+            ("refresh_every", "4_294_967_296", "003", "error"),
             ("refresh_on", "missing.success", "005", "unresolved"),
         ):
             with self.subTest(option=option):
@@ -71,6 +72,7 @@ class TableChecks(unittest.TestCase):
             "refresh_every=-1",
             "refresh_every=True",
             "refresh_every=2.5",
+            "refresh_every=2_000_000_000_000_000_000_000",
             "invalidate_on='saved'",
         ]:
             with self.subTest(option=option):
@@ -138,6 +140,7 @@ def library(lend, active, history):
             guide.split("```python\n", 1)[1].split("```", 1)[0],
             "hug.table(rows, columns=None, page_size=1, refresh_every=None)",
             "hug.table(rows, columns=(), page_size=+100, refresh_every=1)",
+            "hug.table(rows, page_size=100, refresh_every=4_294_967_295)",
             "hug.table(rows, columns=['name', 'text'], refresh_on=None, invalidate_on=None)",
             "other.table(rows, columns=['_email'], page_size=101)",
             (ROOT / "examples/board/board.py").read_text(encoding="utf-8"),

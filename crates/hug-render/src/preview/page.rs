@@ -1,5 +1,5 @@
 //! Static page previews. Only render known display properties, never a live
-//! form, action URL, event binding, default, or snippet of arbitrary source.
+//! form, action URL, event binding, private default, or arbitrary source.
 use crate::{components, humanize, Escape};
 use hug_source::{LayoutNode, PageLayout, Section, SectionUse};
 use std::collections::BTreeMap;
@@ -14,6 +14,9 @@ const STYLE: &str = r#"
 .outline li { font-weight: 600; }
 .outline .inputs li::after { content: ""; display: block; margin-top: .35rem; height: 2.25rem;
   border: 1px dashed #91adc9; border-radius: .5rem; background: #f6faff; }
+.outline .filter-sketch { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.outline .filter-sketch span { display: block; margin-top: .35rem; padding: .5rem;
+  border: 1px dashed #91adc9; border-radius: .5rem; font-weight: 400; overflow-wrap: anywhere; }
 .outline .columns { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
   background: #eff6fd; padding: .875rem; border-radius: .5rem; }
 .outline .detail { margin-top: .75rem; font-size: .9375rem; color: var(--hug-muted); }
@@ -41,6 +44,24 @@ fn placeholder(node: &LayoutNode) -> String {
         r#"<section class="outline"><p class="kind">{kind}</p><h2>{}</h2>"#,
         Escape(title)
     );
+    if !form {
+        let mut filters = node.selected_filters().peekable();
+        if filters.peek().is_some() {
+            html.push_str(r#"<ul class="filter-sketch" aria-label="Filters">"#);
+            for field in filters {
+                if let Some(value) = field.default_choice.and_then(|i| field.choices.get(i)) {
+                    write!(
+                        html,
+                        "<li>{}<span>{}</span></li>",
+                        Escape(&humanize(&field.name)),
+                        Escape(value)
+                    )
+                    .unwrap();
+                }
+            }
+            html.push_str("</ul>");
+        }
+    }
     let mut labels = String::new();
     for name in &node.fields {
         if name

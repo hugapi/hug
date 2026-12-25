@@ -1,9 +1,12 @@
-//! Additional evidence for saved forms. No Python module search or recursive imports.
+//! Local and adjacent reader and form evidence. No Python module search.
 use super::{exports, source, Checks};
-use crate::parse::bindings::Names;
-use ruff_python_ast::{visitor::source_order::SourceOrderVisitor, Stmt};
+use crate::parse::{aliases, bindings::Names, signature_with_aliases};
+use ruff_python_ast::{visitor::source_order::SourceOrderVisitor, Stmt, StmtFunctionDef};
 use ruff_text_size::{Ranged, TextRange};
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 pub(super) type Fields<'a> = BTreeMap<&'a str, Imported>;
 
@@ -13,6 +16,36 @@ pub(super) struct Imported {
     pub(super) origin: String,
 }
 
+// Retain field names only. An unverifiable default or annotation cannot
+// establish eligibility, but may still resolve when the application runs.
+#[derive(Default)]
+pub(super) struct Reader {
+    pub(super) allowed: BTreeSet<String>,
+    pub(super) unknown: BTreeSet<String>,
+}
+
+fn reader(f: &StmtFunctionDef, hints: &aliases::Aliases<'_>) -> Reader {
+    let mut result = Reader::default();
+    for field in signature_with_aliases(f, hints).1 {
+        if field.table_filter() {
+            result.allowed.insert(field.name);
+        } else if field.binding == "keyword_only"
+            && !field.required
+            && (field.annotation.is_none()
+                || (field.control == Some("select")
+                    && field.printable_choices()
+                    && (field.default_choice.is_some()
+                        || f.parameters
+                            .find(&field.name)
+                            .and_then(|p| p.default())
+                            .is_some_and(|d| !d.is_literal_expr()))))
+        {
+            result.unknown.insert(field.name);
+        }
+    }
+    result
+}
+
 pub(super) fn resolve<'a>(checks: &mut Checks<'a>, body: &'a [Stmt], saved: bool) -> Fields<'a> {
     let mut result = Fields::new();
     let mut names = Names::default();
@@ -20,6 +53,23 @@ pub(super) fn resolve<'a>(checks: &mut Checks<'a>, body: &'a [Stmt], saved: bool
     // A module-local function can itself be hidden by an import or a local
     // parameter. Apply the same rule to unsaved buffers before any file I/O.
     checks.functions.retain(|name, _| names.unique(name));
+    if checks.source.contains("filters") && !names.dynamic {
+        if let Ok(public) = exports::read(body) {
+            let hints = aliases::collect(body, &public, &mut None);
+            for &name in &names.targets {
+                if let Some(f) = checks.functions.get(name) {
+                    if public.includes(name)
+                        && public.remains_function(name)
+                        && f.decorator_list.is_empty()
+                        && f.parameters.vararg.is_none()
+                        && f.parameters.kwarg.is_none()
+                    {
+                        checks.readers.insert(name, reader(f, &hints));
+                    }
+                }
+            }
+        }
+    }
     let app = checks.path;
     if !saved || names.targets.is_empty() || app.is_symlink() {
         return result;
@@ -79,6 +129,7 @@ pub(super) fn resolve<'a>(checks: &mut Checks<'a>, body: &'a [Stmt], saved: bool
         };
         let mut bound = Names::default();
         bound.visit_body(sibling);
+        let hints = aliases::collect(sibling, &exports, &mut None);
         let (mut offset, mut line) = (0, 1);
         let functions: BTreeMap<_, _> = sibling
             .iter()
@@ -103,6 +154,9 @@ pub(super) fn resolve<'a>(checks: &mut Checks<'a>, body: &'a [Stmt], saved: bool
                 && bound.unique(original)
             {
                 if let Some((f, line)) = functions.get(original) {
+                    if checks.source.contains("filters") && !names.dynamic && !bound.dynamic {
+                        checks.readers.insert(name, reader(f, &hints));
+                    }
                     result.insert(
                         name,
                         Imported {

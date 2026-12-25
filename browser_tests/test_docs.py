@@ -15,7 +15,7 @@ from hug._browser_fixture import launch_browser
 
 
 class DocumentationTests(unittest.TestCase):
-    def setUp(self):
+    def build_demo_site(self):
         directory = tempfile.TemporaryDirectory(prefix="hug docs ")
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
@@ -43,9 +43,10 @@ class DocumentationTests(unittest.TestCase):
         subprocess.run(
             [binary, "docs", ".", "--build", "site"], cwd=root, check=True, timeout=15
         )
-        self.home = (root / "site/index.html").as_uri()
+        return (root / "site/index.html").as_uri()
 
     def test_offline_reading_and_search(self):
+        self.home = self.build_demo_site()
         with sync_playwright() as playwright:
             browser = launch_browser(playwright)
             try:
@@ -73,9 +74,7 @@ class DocumentationTests(unittest.TestCase):
             finally:
                 browser.close()
 
-    def test_keyboard_search_prefers_names_over_mentions(self):
-        # The real guide mentions both versions of calculate_shipping, as do
-        # unrelated pages that sort earlier than the two references.
+    def build_project_site(self):
         site = Path(self.enterContext(tempfile.TemporaryDirectory())) / "site"
         subprocess.run(
             ["hug", "docs", ".", "--build", site],
@@ -83,11 +82,17 @@ class DocumentationTests(unittest.TestCase):
             check=True,
             timeout=20,
         )
+        return (site / "index.html").as_uri()
+
+    def test_keyboard_search_prefers_names_over_mentions(self):
+        # The real guide mentions both versions of calculate_shipping, as do
+        # unrelated pages that sort earlier than the two references.
+        home = self.build_project_site()
         with sync_playwright() as playwright:
             browser = launch_browser(playwright)
             try:
                 page = browser.new_page(offline=True)
-                page.goto((site / "index.html").as_uri())
+                page.goto(home)
                 query = page.get_by_role("searchbox", name="Search docs")
                 results = page.locator("#hug-matches a")
                 page.keyboard.press("/")
@@ -113,6 +118,69 @@ class DocumentationTests(unittest.TestCase):
                 page.wait_for_url("**/express/file/calculate_shipping/index.html")
             finally:
                 browser.close()
+
+    def test_first_steps_from_home_with_a_long_menu(self):
+        home = self.build_project_site()
+        source = Path(__file__).resolve().parents[1] / "examples/shipping/file.py"
+        with sync_playwright() as playwright, launch_browser(playwright) as browser:
+            for scripts in (False, True):
+                with self.subTest(scripts=scripts):
+                    page = browser.new_page(
+                        offline=True,
+                        java_script_enabled=scripts,
+                        viewport={"width": 320, "height": 640},
+                    )
+                    page.goto(home)
+                    expect(page.locator("main h1").first).to_be_in_viewport()
+                    if scripts:
+                        page.locator("summary").press("Enter")
+                    start = page.get_by_role("link", name="First steps", exact=True)
+                    expect(start).to_be_in_viewport(ratio=1)
+                    start.press("Enter")
+                    page.wait_for_url("**/docs/1.-first-steps/index.html")
+                    expect(
+                        page.get_by_role("heading", name="Start with a function")
+                    ).to_be_in_viewport(ratio=1)
+
+                    # Skip the long menu again and reach the first source
+                    # listing by keyboard. Preserve indentation when copied.
+                    page.keyboard.press("Tab")
+                    expect(
+                        page.get_by_role("link", name="Skip to content")
+                    ).to_be_focused()
+                    page.keyboard.press("Enter")
+                    expect(page.get_by_role("main")).to_be_focused()
+                    page.keyboard.press("Tab")
+                    expect(
+                        page.get_by_role("link", name="the Hug 3 wheel")
+                    ).to_be_focused()
+                    page.keyboard.press("Tab")
+                    snippet = page.get_by_role("group", name="Code example").first
+                    expect(snippet).to_be_focused()
+                    self.assertEqual(
+                        snippet.text_content(), source.read_text(encoding="utf-8")
+                    )
+                    self.assertLessEqual(
+                        page.evaluate("document.documentElement.scrollWidth"), 320
+                    )
+                    self.check_horizontal_scroll(snippet)
+                    if scripts:
+                        page.set_viewport_size({"width": 1280, "height": 800})
+                        expect(snippet).to_have_attribute("tabindex", "-1")
+                        page.set_viewport_size({"width": 320, "height": 640})
+                        expect(snippet).to_have_attribute("tabindex", "0")
+                    page.close()
+
+    def check_horizontal_scroll(self, region):
+        region.press("ArrowRight")
+        expect(region).to_be_focused()
+        # Firefox can stall Playwright's property matcher on file://
+        # documents with scripts off. Observe actual keyboard scrolling.
+        deadline = time.monotonic() + 3
+        while region.evaluate("node => node.scrollLeft") == 0:
+            if time.monotonic() >= deadline:
+                self.fail("ArrowRight did not scroll the focused region")
+            time.sleep(0.02)
 
     def read_site(self, page, scripts, width):
         def check_layout(name):
@@ -164,15 +232,7 @@ class DocumentationTests(unittest.TestCase):
         check_layout("function")
         if width == 320:
             table = main.get_by_role("region", name="Parameters")
-            table.press("ArrowRight")
-            expect(table).to_be_focused()
-            # Firefox can stall Playwright's property matcher on a file://
-            # document with scripts off. Observe actual keyboard scrolling.
-            deadline = time.monotonic() + 3
-            while table.evaluate("node => node.scrollLeft") == 0:
-                if time.monotonic() >= deadline:
-                    self.fail("ArrowRight did not scroll the parameter table")
-                time.sleep(0.02)
+            self.check_horizontal_scroll(table)
         if scripts:
             # A nested page needs a different relative path back to its peers.
             query.fill("packed parcel")

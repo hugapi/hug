@@ -3,34 +3,57 @@ use super::{
     bindings::Names, exports::Exports, nullable_member, redaction, simple_type, typing_name,
 };
 use ruff_python_ast::{Expr, Stmt};
-use ruff_text_size::Ranged;
+use ruff_text_size::{Ranged, TextSize};
 use std::collections::BTreeMap;
 
-pub(super) type Aliases<'a> = BTreeMap<&'a str, &'a Expr>;
+#[derive(Default)]
+pub(super) struct Aliases<'a> {
+    pub(super) values: BTreeMap<&'a str, &'a Expr>,
+    literal: Option<TextSize>,
+    typing: Option<TextSize>,
+}
+
+impl Aliases<'_> {
+    // Offering choices for publication needs stronger evidence than a
+    // syntactic Literal-shaped hint. Require a unique typing import.
+    pub(super) fn trusted_literal(&self, expr: &Expr) -> bool {
+        let Expr::Subscript(sub) = expr else {
+            return false;
+        };
+        let import = match sub.value.as_ref() {
+            Expr::Name(_) => self.literal,
+            Expr::Attribute(_) => self.typing,
+            _ => None,
+        };
+        import.is_some_and(|at| at < expr.start())
+    }
+}
 
 pub(super) fn collect<'a>(
     body: &'a [Stmt],
     exports: &Exports<'_>,
     bindings: &mut Option<Names<'a>>,
 ) -> Aliases<'a> {
-    let mut aliases = Aliases::new();
-    let mut literal = false;
-    let mut typing = false;
+    let mut aliases = Aliases::default();
     for stmt in body {
         match stmt {
             Stmt::ImportFrom(i)
                 if i.level == 0 && i.module.as_ref().is_some_and(|m| m == "typing") =>
             {
-                literal |= i
-                    .names
+                if i.names
                     .iter()
-                    .any(|a| a.name.as_str() == "Literal" && a.asname.is_none());
+                    .any(|a| a.name.as_str() == "Literal" && a.asname.is_none())
+                {
+                    aliases.literal = Some(i.start());
+                }
             }
             Stmt::Import(i) => {
-                typing |= i
-                    .names
+                if i.names
                     .iter()
-                    .any(|a| a.name.as_str() == "typing" && a.asname.is_none());
+                    .any(|a| a.name.as_str() == "typing" && a.asname.is_none())
+                {
+                    aliases.typing = Some(i.start());
+                }
             }
             Stmt::Assign(a) => {
                 let ([Expr::Name(name)], Expr::Subscript(sub)) =
@@ -42,8 +65,8 @@ pub(super) fn collect<'a>(
                     continue;
                 }
                 let origin = match sub.value.as_ref() {
-                    Expr::Name(_) if literal => "Literal",
-                    Expr::Attribute(_) if typing => "typing",
+                    Expr::Name(_) if aliases.literal.is_some() => "Literal",
+                    Expr::Attribute(_) if aliases.typing.is_some() => "typing",
                     _ => continue,
                 };
                 // Deferred annotations can see later assignments. Never choose
@@ -57,16 +80,25 @@ pub(super) fn collect<'a>(
                     && exports.includes(id)
                     && !redaction(id).1
                 {
-                    aliases.insert(id, a.value.as_ref());
+                    aliases.values.insert(id, a.value.as_ref());
                 }
             }
             _ => {}
         }
     }
+    if aliases.literal.is_some() || aliases.typing.is_some() {
+        let names = bindings.get_or_insert_with(|| Names::collect(body));
+        if names.dynamic || !names.unique("Literal") {
+            aliases.literal = None;
+        }
+        if names.dynamic || !names.unique("typing") {
+            aliases.typing = None;
+        }
+    }
     // A large choice set can be referenced thousands of times in a small
     // file. Bound expansion before copying values into per-field evidence.
     // Count the whole module so target selection and hover stay consistent.
-    if !aliases.is_empty() {
+    if !aliases.values.is_empty() {
         let mut remaining = 4 * 1024 * 1024;
         for stmt in body {
             let Stmt::FunctionDef(f) = stmt else { continue };
@@ -77,10 +109,10 @@ pub(super) fn collect<'a>(
                 let Expr::Name(n) = nullable_member(expr).unwrap_or(expr) else {
                     continue;
                 };
-                if let Some(value) = aliases.get(n.id.as_str()) {
+                if let Some(value) = aliases.values.get(n.id.as_str()) {
                     let bytes = value.range().len().to_usize();
                     if bytes > remaining {
-                        return Aliases::new();
+                        return Aliases::default();
                     }
                     remaining -= bytes;
                 }

@@ -24,6 +24,10 @@
 }
 .composed .reader { display: grid; gap: .85rem; padding-top: 1.4rem; border-top: 1px solid #d2e1ef; }
 .composed .reader h2 { font-size: 1.3rem; letter-spacing: -.025em; }
+.composed .filters { display: flex; flex-wrap: wrap; align-items: end; }
+.composed .filters label { flex: 1 1 12rem; }
+.composed .filters select { font-weight: 400; }
+.composed .filters button { margin: 0; }
 .composed .scroll { overflow-x: auto; border-radius: .75rem; border: 1px solid #d2e1ef; }
 .composed table { border-collapse: collapse; width: 100%; text-align: left; }
 .composed :is(th, td) { padding: .9rem 1rem; min-width: 8rem; vertical-align: top; white-space: pre-wrap; }

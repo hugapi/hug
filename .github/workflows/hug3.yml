@@ -74,6 +74,12 @@ jobs:
         env:
           RUSTUP_TOOLCHAIN: "1.100.0"
       - run: python tools/check_wheel.py dist
+      - name: Verify the offline participant kit
+        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
+        run: |
+          wheels=(dist/*.whl)
+          export HUG_TRIAL_WHEEL="${wheels[0]}"
+          python -IB -m unittest discover -s tests -p test_trial_kit.py -v
       - name: Require template and PNG example dependencies for CLI and browser tests
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
         run: |

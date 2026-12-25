@@ -144,6 +144,7 @@ impl Tables<'_, '_> {
             let value = &keyword.value;
             match keyword.arg.as_deref() {
                 Some("columns") => self.columns(value),
+                Some("filters") => self.filters(call, value),
                 Some(name @ ("page_size" | "refresh_every")) => self.limit(value, name),
                 Some(name @ ("refresh_on" | "invalidate_on"))
                     if !matches!(value, Expr::NoneLiteral(_)) =>
@@ -197,6 +198,59 @@ impl Tables<'_, '_> {
         self.forms.contains(name)
             && layout.tables.contains(&table.start())
             && layout.names.get(name) == Some(&1)
+    }
+
+    fn filters(&mut self, call: &ExprCall, value: &Expr) {
+        const CORRECTION: &str = "List each public keyword-only reader filter once. Use a string Literal with a default from its choices. Exclude private, sensitive, cursor and limit parameters.";
+        let items = match value {
+            Expr::List(list) => &list.elts,
+            Expr::Tuple(tuple) => &tuple.elts,
+            _ => return self.invalid_filter(value, CORRECTION),
+        };
+        let reader = match call.arguments.find_argument_value("reader", 0) {
+            Some(Expr::Name(n)) => Some(n.id.as_str()),
+            _ => None,
+        };
+        let mut seen = BTreeSet::new();
+        for item in items {
+            let Expr::StringLiteral(text) = item else {
+                self.invalid_filter(item, CORRECTION);
+                continue;
+            };
+            let name = text.value.to_str();
+            if name.is_empty()
+                || name.starts_with('_')
+                || name.contains('.')
+                || crate::hide_default(name)
+                || matches!(name, "cursor" | "limit")
+                || !seen.insert(name)
+            {
+                self.invalid_filter(item, CORRECTION);
+                continue;
+            }
+            match reader.and_then(|target| self.checks.readers.get(target)) {
+                Some(fields) if fields.allowed.contains(name) => {}
+                Some(fields) if !fields.unknown.contains(name) => {
+                    self.invalid_filter(item, CORRECTION)
+                }
+                _ => self.unresolved(item, "filters", CORRECTION),
+            }
+        }
+    }
+
+    fn invalid_filter(&mut self, value: &Expr, correction: &str) {
+        if literal(value) {
+            self.checks.report(
+                "HUG-TABLE-006",
+                "error",
+                value.range(),
+                None,
+                "Invalid table filter.",
+                correction,
+            );
+        } else {
+            self.unresolved(value, "filters", correction);
+        }
     }
 
     fn columns(&mut self, value: &Expr) {
@@ -257,7 +311,7 @@ impl Tables<'_, '_> {
         } else {
             (
                 "HUG-TABLE-003",
-                "Set refresh_every to a positive integer in seconds or None.",
+                "Set refresh_every to an integer from 1 to 4_294_967_295 seconds or None.",
             )
         };
         let (operand, negative) = match value {
@@ -272,10 +326,8 @@ impl Tables<'_, '_> {
         };
         if let Expr::NumberLiteral(number) = operand {
             if let Number::Int(int) = &number.value {
-                if !negative
-                    && int.as_u64() != Some(0)
-                    && (!page || int.as_u8().is_some_and(|v| v <= 100))
-                {
+                let max = if page { 100 } else { u64::from(u32::MAX) };
+                if !negative && int.as_u64().is_some_and(|v| (1..=max).contains(&v)) {
                     return;
                 }
             }
@@ -290,5 +342,34 @@ impl Tables<'_, '_> {
             format!("Invalid {option} for a table."),
             correction,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::check_text;
+    use std::path::Path;
+
+    #[test]
+    fn table_bounds_include_the_maximum_but_reject_overflow() {
+        let check =
+            |options: &str| check_text(Path::new("app.py"), &format!("hug.table(rows, {options})"));
+        assert!(check("page_size=1, refresh_every=1").is_empty());
+        assert!(check("page_size=+100, refresh_every=+0xffff_ffff").is_empty());
+        assert!(check("refresh_every=None").is_empty());
+        for (options, code, maximum) in [
+            ("page_size=101", "HUG-TABLE-002", "100"),
+            ("refresh_every=4294967296", "HUG-TABLE-003", "4_294_967_295"),
+            (
+                "refresh_every=18446744073709551616",
+                "HUG-TABLE-003",
+                "4_294_967_295",
+            ),
+        ] {
+            let findings = check(options);
+            assert_eq!(findings.len(), 1, "{options}");
+            assert_eq!(findings[0].code, code);
+            assert!(findings[0].correction.contains(maximum));
+        }
     }
 }
