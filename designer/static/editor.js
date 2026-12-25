@@ -1,3 +1,4 @@
+import { startFunction } from "./functions.js";
 import * as management from "./management.js";
 import * as compose from "./compose.js";
 import { $, el, icon, button, row } from "./controls.js";
@@ -1444,11 +1445,17 @@ function managePage() {
   });
 }
 $("manage").onclick = managePage;
+function reversalLabel(token, redo) {
+  return (
+    (redo ? "Redo " : "Undo ") +
+    (token.startsWith("stub-") ? "function creation" : "page change")
+  );
+}
 function reversalButton(result) {
   if (!result.reverse) return;
   const change = $("reverse");
   change.hidden = false;
-  change.textContent = result.redo ? "Redo page change" : "Undo page change";
+  change.textContent = reversalLabel(result.reverse, result.redo);
   change.onclick = () => reviewOperation(null, result.reverse);
 }
 async function reviewOperation(operation, token) {
@@ -1467,11 +1474,7 @@ async function reviewOperation(operation, token) {
     const ack = management.showOperation(body, result, showDiff);
     const cancel = button("Cancel", close, "secondary");
     const save = button(
-      token
-        ? result.redo
-          ? "Redo page change"
-          : "Undo page change"
-        : "Save page change",
+      token ? reversalLabel(token, result.redo) : "Save page change",
       async () => {
         if (!ack.checked || saving) return;
         saving = true;
@@ -1488,10 +1491,17 @@ async function reviewOperation(operation, token) {
           reversalButton(saved);
           targets = (await api("project")).targets;
           if (saved.target === null) {
-            clearSelection(
-              "Page removed",
-              "Check existing links and clients before running this module.",
-            );
+            if (token?.startsWith("stub-")) {
+              clearSelection(
+                "Function creation undone",
+                "The new module was removed. Redo creation to restore it.",
+              );
+              if (!catalog().length) newActions($("empty"));
+            } else
+              clearSelection(
+                "Page removed",
+                "Check existing links and clients before running this module.",
+              );
             close();
           } else await open(saved.target);
           $("status").textContent = "Saved";
@@ -1571,8 +1581,7 @@ $("discard").onclick = () => {
           "Choose another page or start a new one.",
         );
         if (previous != null) open(previous);
-        else if (!catalog().length)
-          $("empty").append(button("New page", newPage, "primary", "plus"));
+        else if (!catalog().length) newActions($("empty"));
       },
       "primary",
     ),
@@ -1812,6 +1821,72 @@ $("saved-history").onclick = async () => {
   }
 };
 
+function newFunction() {
+  if (dirty() || saving) {
+    dialog(
+      "Finish your current changes",
+      el(
+        "p",
+        "",
+        "Save or discard the current draft before starting a new function.",
+      ),
+    );
+    buttons.append(
+      button("Back to design", close, "secondary"),
+      button("Review changes", review, "primary"),
+    );
+    return;
+  }
+  startFunction({
+    api,
+    dialog,
+    buttons,
+    close,
+    showDiff,
+    failure,
+    save: async (signature, digest) => {
+      saving = true;
+      $("close").disabled = true;
+      try {
+        const result = await api("stub", {
+          signature,
+          mode: "save",
+          digest,
+          acknowledged: true,
+        });
+        reversalButton(result);
+        targets = (await api("project")).targets;
+        await open(result.target);
+        if (target !== result.target)
+          throw Error(
+            "The new function was saved. Reopen its module to continue.",
+          );
+        notice(
+          "Replace the placeholder on line " +
+            result.body_line +
+            " in " +
+            signature.path +
+            " before running. Use View source details to open your editor.",
+        );
+        $("source").focus();
+      } finally {
+        saving = false;
+        $("close").disabled = false;
+        controls(!modal.open);
+      }
+    },
+  });
+}
+function newFunctionButton() {
+  return button("New function", newFunction, "secondary", "code");
+}
+function newActions(panel) {
+  panel.append(
+    newFunctionButton(),
+    button("New page", newPage, "primary", "plus"),
+  );
+}
+
 function project() {
   const input = el("input"),
     list = el("div");
@@ -1819,7 +1894,7 @@ function project() {
   input.setAttribute("aria-label", input.placeholder);
   input.type = "search";
   dialog("Choose a function or page", input, list);
-  buttons.append(button("New page", newPage, "primary", "plus"));
+  newActions(buttons);
   const render = () => {
     list.replaceChildren();
     let shown = 0;
@@ -2088,11 +2163,10 @@ try {
     project();
   } else
     empty(
-      "No public functions or pages found",
-      "This project may intentionally keep its interfaces private. Check __all__ and the selected folder before changing what is public.",
+      "Start with a function or page",
+      "No public functions or pages were found. Create a typed Python function or begin a page with a heading.",
     );
-  if (!visible.length)
-    $("empty").append(button("New page", newPage, "primary", "plus"));
+  if (!visible.length) newActions($("empty"));
 } catch (e) {
   empty("Couldn’t open the project", e.message);
 }

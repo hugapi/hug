@@ -149,7 +149,9 @@ export function showOperation(body, result, showDiff) {
   label.append(
     ack,
     document.createTextNode(
-      "I reviewed the affected routes, connections and access rules.",
+      result.body_line
+        ? "I reviewed the function and the change to its file."
+        : "I reviewed the affected routes, connections and access rules.",
     ),
   );
   summary.append(el("h3", "", "Access and effects"), items, label);
@@ -160,7 +162,7 @@ export function showOperation(body, result, showDiff) {
     example.title = "Proposed page layout";
     example.setAttribute("sandbox", "");
     example.srcdoc = result.html;
-    file.append(example);
+    summary.insertBefore(example, label);
   }
   body.replaceChildren(file, summary);
   return ack;

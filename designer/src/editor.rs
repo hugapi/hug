@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex};
 mod creation;
 mod management;
 mod reversal;
+mod signature;
+mod stub_save;
 
 const INVALID: &str = "Saved settings do not match this form. Check the sibling .hug.toml file for stale field names, unsupported properties and syntax errors.";
 const STALE: &str = "The source or settings changed. Compare with disk before saving.";
@@ -21,6 +23,13 @@ const MISSING: &str =
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Action {
     Project,
+    Stub {
+        signature: signature::Signature,
+        mode: pages::Mode,
+        digest: Option<String>,
+        #[serde(default)]
+        acknowledged: bool,
+    },
     Create {
         intent: hug_author::Intent,
         mode: pages::Mode,
@@ -116,6 +125,7 @@ pub struct Project {
     targets: Mutex<Vec<Arc<Target>>>,
     history: Mutex<Option<creation::History>>,
     reversal: Mutex<Option<reversal::Reversal>>,
+    stub_reversal: Mutex<Option<stub_save::Reversal>>,
 }
 
 struct Target {
@@ -157,6 +167,7 @@ impl Project {
             targets: Mutex::new(targets),
             history: Mutex::default(),
             reversal: Mutex::default(),
+            stub_reversal: Mutex::default(),
         })
     }
 
@@ -179,6 +190,7 @@ impl Project {
             targets: Mutex::new(targets),
             history: Mutex::default(),
             reversal: Mutex::default(),
+            stub_reversal: Mutex::default(),
         })
     }
 
@@ -194,6 +206,7 @@ impl Project {
             targets: Mutex::new(vec![Arc::new(symbol.into())]),
             history: Mutex::default(),
             reversal: Mutex::default(),
+            stub_reversal: Mutex::default(),
         })
     }
 
@@ -249,6 +262,19 @@ impl Project {
             }
             Action::RunStatus => return control()?.status(),
             Action::Stop { id } => return control()?.stop(&id),
+            Action::Stub {
+                signature,
+                mode,
+                digest,
+                acknowledged,
+            } => {
+                let _guard = if matches!(mode, pages::Mode::Save) {
+                    Some(grouped()?)
+                } else {
+                    None
+                };
+                return self.stub(signature, mode, digest, acknowledged);
+            }
             Action::Create {
                 intent,
                 mode,
@@ -273,6 +299,9 @@ impl Project {
                 } else {
                     None
                 };
+                if token.starts_with("stub-") {
+                    return self.reverse_stub(&token, digest, acknowledged);
+                }
                 return self.reverse(&token, digest, acknowledged);
             }
             Action::Manage {

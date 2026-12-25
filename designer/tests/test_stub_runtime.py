@@ -1,0 +1,190 @@
+"""Design a typed function in a fresh directory. Use a known local implementation only."""
+
+import ast
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from urllib.parse import urlencode
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_runtime import HUG, RUNTIME, SUFFIX, api, request, server
+
+SIGNATURE = {
+    "path": "actions.py",
+    "name": "calculate_shipping",
+    "fields": [
+        {
+            "name": "weight",
+            "kind": "float",
+            "nullable": False,
+            "initial": {"kind": "required"},
+        },
+        {
+            "name": "international",
+            "kind": "bool",
+            "nullable": False,
+            "initial": {"kind": "value", "value": "false"},
+        },
+    ],
+    "result": "float",
+}
+SOURCE = """def calculate_shipping(
+    *,
+    weight: float,
+    international: bool = False,
+) -> float:
+    raise NotImplementedError
+"""
+WORKER = Path(RUNTIME).with_name("hug" + SUFFIX)
+
+
+class NewFunction(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(
+            self.enterContext(tempfile.TemporaryDirectory(prefix="New function "))
+        )
+        self.path = self.root / "actions.py"
+        self.editor = self.enterContext(
+            server(self.root, HUG, "design", "--no-open", python=sys.executable)
+        )
+        self.assertEqual(api(self.editor, "project")["targets"], [])
+
+    def propose(self, mode="review", signature=SIGNATURE, **kwargs):
+        return api(self.editor, "stub", mode=mode, signature=signature, **kwargs)
+
+    def create(self):
+        inspection = self.propose("preview")
+        self.assertIn('type="number"', inspection["html"])
+        self.assertIn('type="checkbox"', inspection["html"])
+        self.assertNotIn("<form", inspection["html"])
+        self.assertNotIn("digest", inspection)
+        self.assertEqual(inspection["source"], SOURCE)
+        review = self.propose()
+        self.assertEqual(review["body_line"], 6)
+        self.assertIn("raise NotImplementedError", review["diff"])
+        self.assertEqual(list(self.root.iterdir()), [])
+        saved = self.propose("save", digest=review["digest"], acknowledged=True)
+        self.assertEqual(self.path.read_bytes(), SOURCE.encode())
+        return saved
+
+    def test_implement_in_code_then_reopen_and_run_with_hug_alone(self):
+        saved = self.create()
+        page = api(self.editor, "open", target=saved["target"])
+        position = api(
+            self.editor, "location", target=saved["target"], revision=page["revision"]
+        )
+        self.assertEqual((position["file"], position["line"]), ("actions.py", 1))
+        implementation = SOURCE.replace(
+            "raise NotImplementedError",
+            "return weight * (4.5 if international else 1.25)",
+        )
+        self.path.write_bytes(implementation.encode())
+        refreshed = api(self.editor, "open", target=saved["target"])
+        self.assertNotEqual(page["revision"], refreshed["revision"])
+        api(self.editor, "reverse", token=saved["reverse"], status=409)
+        self.assertEqual(self.path.read_bytes(), implementation.encode())
+        with server(
+            self.root,
+            WORKER,
+            "ui",
+            "--no-open",
+            "actions.py:calculate_shipping",
+            python=RUNTIME,
+        ) as app:
+            markup, cookie = request(app)
+            self.assertIn("Calculate Shipping", markup)
+            response, _ = request(
+                app,
+                body=urlencode(
+                    {
+                        "weight": "10",
+                        "_hug_csrf": re.search(
+                            r'name="_hug_csrf" value="([^"]+)"', markup
+                        )[1],
+                    }
+                ),
+                headers={
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "Cookie": cookie.split(";")[0],
+                    "Origin": f"http://{app.netloc}",
+                },
+            )
+            self.assertIn('<pre id="hug-result">12.5</pre>', response)
+
+    def test_reversible_only_before_implementation(self):
+        saved = self.create()
+        for redo in (True, False):
+            plan = api(self.editor, "reverse", token=saved["reverse"])
+            self.assertIn("raise NotImplementedError", plan["diff"])
+            result = api(
+                self.editor,
+                "reverse",
+                token=saved["reverse"],
+                digest=plan["digest"],
+                acknowledged=True,
+            )
+            self.assertEqual(result["redo"], redo)
+            self.assertEqual(self.path.exists(), not redo)
+            api(self.editor, "reverse", token=saved["reverse"], status=409)
+            saved = result
+        self.assertEqual(self.path.read_bytes(), SOURCE.encode())
+
+    def test_reject_collision_stale_review_and_invalid_input(self):
+        digest = self.propose()["digest"]
+        self.propose("save", digest=digest, status=409)
+        self.propose(
+            "save",
+            signature=dict(SIGNATURE, result="int"),
+            digest=digest,
+            acknowledged=True,
+            status=409,
+        )
+        for path in ("../x.py", "hug.py", "nested/a.py", "data.txt", "__init__.py"):
+            self.propose(signature=dict(SIGNATURE, path=path), status=409)
+        self.propose(signature=dict(SIGNATURE, name="_private"), status=409)
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.path.with_suffix(".hug.toml").write_text("[calculate_shipping]\n")
+        self.propose("save", digest=digest, acknowledged=True, status=409)
+        self.assertFalse(self.path.exists())
+        self.path.write_text("# Keep me\n")
+        self.propose("save", digest=digest, acknowledged=True, status=409)
+        self.assertEqual(self.path.read_text(), "# Keep me\n")
+
+    def test_literal_defaults_keep_their_meanings(self):
+        text = 'Hello "there"\n# literal text'
+        fields = [
+            {
+                "name": "message",
+                "kind": "str",
+                "nullable": False,
+                "initial": {"kind": "value", "value": text},
+            },
+            {
+                "name": "count",
+                "kind": "int",
+                "nullable": False,
+                "initial": {"kind": "value", "value": "9007199254740993"},
+            },
+            {
+                "name": "items",
+                "kind": "list[str]",
+                "nullable": True,
+                "initial": {"kind": "none"},
+            },
+        ]
+        draft = self.propose(signature=dict(SIGNATURE, fields=fields, result=None))
+        module = ast.parse(draft["source"])
+        self.assertEqual(len(module.body), 1)
+        function = module.body[0]
+        self.assertIsNone(function.returns)
+        self.assertEqual(
+            [ast.literal_eval(item) for item in function.args.kw_defaults],
+            [text, 9007199254740993, None],
+        )
+        self.assertFalse(self.path.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
