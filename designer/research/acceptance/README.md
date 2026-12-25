@@ -4,7 +4,8 @@ Use one row to follow a particular task or run the installed checks
 below. The [Maple Street exercise](#maple-street-tool-library) starts
 with a working application. The [maintenance exercise](board-maintenance.md)
 follows ten changes to a saved board. The [Vim exercise](vim.md)
-checks source locations and competing edits. The [Fifteen-Minute Application
+checks source locations and competing edits. The [keyboard focus study](accessibility.md)
+checks Chromium’s accessibility tree. The [Fifteen-Minute Application
 protocol](../trials/README.md) records separate human and scripted trials.
 
 | Task | Observed outcome | Limits of this evidence |

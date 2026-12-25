@@ -13,12 +13,15 @@ every request to the staff area. Keep it on loopback.
 ```python
 import hug
 
+
 def identify(request) -> str:
     raise PermissionError
+
 
 @hug.page("/staff", provide={"_actor": identify})
 def staff(*, _actor):
     return hug.text("Team desk")
+
 
 @hug.page("/")
 def home():
