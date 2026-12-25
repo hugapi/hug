@@ -45,6 +45,24 @@ load this file into the disposable browser and verify its version. Without
 it the focus, landmark and keyboard regressions still run. Check any
 incomplete findings manually, including content outside the viewport.
 
+Run the [two-page shipping tutorial](../docs/shipping-site.md) in isolation
+with the installed wheel and optional axe file.
+
+```sh
+python -IB -m unittest discover -s browser_tests -p test_accessibility.py -k shipping_site -v
+```
+
+The test uses the keyboard to visit the packing guide, return to the
+calculator, submit a missing weight and correct it via the summary link.
+It checks that the field exposes the same correction to assistive technology,
+the international choice survives, and the corrected quote is 45.0.
+It repeats the flow with scripts disabled and author styles switched
+off after navigation. Axe scans the styled pages, errors and result.
+The error check also doubles the root font size at a 320 CSS pixel
+viewport. After a native navigation the visible result has the status
+role. After a partial update only the persistent live region carries a
+short success notice. Check browser zoom and actual speech manually.
+
 ## Synthetic preview checks
 
 Run the keyboard and privacy checks independently with the same installed

@@ -85,6 +85,7 @@ class ShippingBrowserTests(unittest.TestCase):
                 page.keyboard.press("Enter")
                 summary = page.locator("#hug-errors")
                 expect(summary).to_be_focused()
+                expect(weight).to_have_accessible_description("Weight is required.")
                 # A failed numeric submission switches to a text field.
                 page.keyboard.press("Tab")
                 page.keyboard.press("Tab")
@@ -98,6 +99,9 @@ class ShippingBrowserTests(unittest.TestCase):
                 page.keyboard.press("Enter")
                 expect(weight).to_be_focused()
                 expect(weight).to_have_value("10x")
+                expect(weight).to_have_accessible_description(
+                    "Weight must be a finite number."
+                )
                 page.keyboard.press("Shift+Tab")
                 expect(link).to_be_focused()
                 page.keyboard.press("Tab")
@@ -179,7 +183,7 @@ class ShippingBrowserTests(unittest.TestCase):
         expect(result).to_have_count(0)
         expect(international).to_be_checked()
         expect(weight).to_have_attribute("aria-invalid", "true")
-        expect(weight).to_have_accessible_description(re.compile(r"\S"))
+        expect(weight).to_have_accessible_description("Weight is required.")
         check_layout("error")
 
         summary.get_by_role("link").click()

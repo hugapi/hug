@@ -306,3 +306,8 @@ twenty posts at a time. It does not measure writes or saturated capacity.
 The [editor exercise](benchmarks/editor.md) measures stale, syntactically
 broken and repaired unsaved buffers. It verifies hover, completion and
 navigation on the same inputs. These timings exclude editor UI work.
+
+The [protected HTML board](benchmarks/board_html.md) exercises complete
+page reads, independent table updates and POST followed by confirmation.
+It verifies keyboard use, revocation and commit counts before comparison.
+Keep the three workloads separate when interpreting the reports.

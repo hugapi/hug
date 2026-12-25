@@ -82,7 +82,7 @@ class RecordForms(unittest.TestCase):
         zone = delivery.get_by_label("Zone")
         expect(zone).to_be_focused()
         expect(zone).to_have_attribute("aria-invalid", "true")
-        expect(zone).to_have_accessible_description("Zone must be an integer.")
+        expect(zone).to_have_accessible_description("Zone is required.")
         expect(pickup.get_by_label("Zone")).to_have_value("1")
         self.assertFalse(constructed.exists())
         self.assertTrue(

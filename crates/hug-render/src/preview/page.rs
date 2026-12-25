@@ -1,7 +1,7 @@
 //! Static page previews. Only render known display properties, never a live
 //! form, action URL, event binding, default, or snippet of arbitrary source.
 use crate::{components, humanize, Escape};
-use hug_source::{LayoutNode, PageLayout, Section};
+use hug_source::{LayoutNode, PageLayout, Section, SectionUse};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -67,54 +67,83 @@ fn placeholder(node: &LayoutNode) -> String {
     html
 }
 
-type Sections<'a> = BTreeMap<usize, &'a Section>;
+type Sections<'a> = BTreeMap<usize, (&'a Section, &'a SectionUse)>;
+
+const STALE: &str = "Reinspect the page and its shared sections together.";
+const TOO_LARGE: &str = "The expanded sections exceed 16 MiB. Preview a smaller page.";
+
+fn arguments_match(node: &LayoutNode, section: &Section, usage: &SectionUse) -> bool {
+    section.parameters.len() == usage.arguments.len()
+        && node.properties.len() == usage.arguments.len() + 1
+        && section.parameters.iter().all(|name| {
+            let Some(argument) = usage.arguments.get(name) else {
+                return false;
+            };
+            node.properties
+                .get(&format!("arg.{name}"))
+                .is_some_and(|literal| {
+                    literal.span == argument.span
+                        && literal.value == argument.value
+                        && node.span.start < literal.span.start
+                        && literal.span.start < literal.span.end
+                        && literal.span.end < node.span.end
+                })
+        })
+}
 
 fn render<'a>(
     node: &'a LayoutNode,
     path: &str,
     title: &mut Option<&'a str>,
     sections: &Sections<'a>,
+    usage: Option<&'a SectionUse>,
     remaining: &mut usize,
 ) -> Result<String, String> {
-    let section = if path.is_empty() {
-        None
-    } else {
-        sections.get(&node.span.start)
+    let section = sections.get(&node.span.start).filter(|_| usage.is_none());
+    let (node, usage) = match section {
+        Some((definition, call)) => (&definition.root, Some(*call)),
+        None => (node, usage),
     };
-    let node = section.map_or(node, |s| &s.root);
+    let content = || match property(node, "parameter") {
+        Some(name) => usage
+            .and_then(|call| call.arguments.get(name))
+            .map(|arg| arg.value.as_str())
+            .ok_or(STALE),
+        None => Ok(property(node, "text").unwrap_or_default()),
+    };
+    let mut children_bytes = 0;
     let mut html = match node.kind.as_str() {
         "row" | "column" => {
-            let mut body=String::new();
+            let mut body = String::new();
             for (i, child) in node.children.iter().enumerate() {
                 // Section descendants belong to the helper definition, never
                 // to editable child paths in the referencing page.
-                let next = if section.is_some() || path.is_empty() {
+                let next = if usage.is_some() {
                     String::new()
                 } else {
                     format!("{path}.{i}")
                 };
-                body.push_str(&render(child, &next, title, sections, remaining)?);
+                body.push_str(&render(child, &next, title, sections, usage, remaining)?);
             }
+            children_bytes = body.len();
             components::group(&node.kind, &body)
         }
-        "text" => components::text(property(node, "text").unwrap_or_default()),
+        "text" => components::text(content()?),
         "heading" => {
+            let value = content()?;
             let level = property(node, "level").and_then(|s| s.parse().ok()).unwrap_or(1);
             if level == 1 && title.is_none() {
-                *title = property(node, "text").filter(|s| !s.trim().is_empty());
+                *title = (!value.trim().is_empty()).then_some(value);
             }
-            components::section_heading(property(node, "text").unwrap_or_default(), level)
+            components::section_heading(value, level)
         }
         "form" | "table" => placeholder(node),
         _ => r#"<div class="outline unknown"><strong>Read-only section</strong><p class="detail">This part cannot be previewed from source.</p></div>"#.into(),
     };
     // Each helper emits one element with a fixed opening tag. Attach the
     // structural address directly so rows retain their native flex children.
-    if path.is_empty() {
-        return Ok(html);
-    }
-    if let Some(end) = html.find('>') {
-        if let Some(section) = section {
+    if let Some(end) = html.find('>').filter(|_| !path.is_empty()) {
+        if let Some((section, _)) = section {
             html.insert_str(
                 end,
                 &format!(r#" data-hug-section="{}""#, Escape(&section.name)),
@@ -122,10 +151,12 @@ fn render<'a>(
         }
         html.insert_str(end, &format!(r#" data-hug-node="{path}""#));
     }
-    if section.is_some() {
+    // Charge each escaped leaf before appending it to a group. A single
+    // call can repeat a long argument many times within one definition.
+    if usage.is_some() {
         *remaining = remaining
-            .checked_sub(html.len())
-            .ok_or("The expanded sections exceed 16 MiB. Preview a smaller page.")?;
+            .checked_sub(html.len() - children_bytes)
+            .ok_or(TOO_LARGE)?;
     }
     Ok(html)
 }
@@ -175,23 +206,23 @@ pub fn page_with_sections(
     let mut remaining = 16usize * 1024 * 1024;
     for section in sections {
         for usage in section.uses.iter().filter(|u| u.page == layout.name) {
-            let stale = "Reinspect the page and its shared sections together.";
             let mut node = &layout.root;
             for &index in &usage.path {
-                node = node.children.get(index).ok_or(stale)?;
+                node = node.children.get(index).ok_or(STALE)?;
             }
             if node.kind != "section"
                 || usage.call != node.span
                 || property(node, "section") != Some(section.name.as_str())
-                || uses.insert(node.span.start, section).is_some()
+                || !arguments_match(node, section, usage)
+                || uses.insert(node.span.start, (section, usage)).is_some()
             {
-                return Err(stale.into());
+                return Err(STALE.into());
             }
             let bytes = section
                 .definition
                 .end
                 .checked_sub(section.definition.start)
-                .ok_or(stale)?;
+                .ok_or(STALE)?;
             remaining = remaining
                 .checked_sub(bytes)
                 .ok_or("Choose a smaller set of sections for preview.")?;
@@ -202,7 +233,7 @@ pub fn page_with_sections(
     let name = humanize(&layout.name);
     let mut heading = None;
     let mut expansion = 16 * 1024 * 1024;
-    let body = render(&layout.root, "0", &mut heading, &uses, &mut expansion)?;
+    let body = render(&layout.root, "0", &mut heading, &uses, None, &mut expansion)?;
     let fallback = if heading.is_some() {
         String::new()
     } else {

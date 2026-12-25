@@ -218,3 +218,96 @@ def ａccueil():
     assert_eq!(children[1].kind, "opaque");
     assert_eq!(children[2].kind, "opaque");
 }
+
+#[test]
+fn required_display_parameters_keep_their_own_keyword_spans() {
+    let text = r#"import hug
+raise RuntimeError("no preview import")
+def pickup(*, location: str, hours: str):
+    """Tell visitors where to collect a parcel."""
+    return hug.column(hug.heading(location, level=2), hug.row(hug.text(hours), hug.text(location)))
+
+@hug.page("/")
+def quote():
+    return hug.column(
+        pickup(hours='9–5', location="Café"),
+        pickup(location="A & B", hours="Weekends"),
+    )
+"#;
+    let catalog = section_catalog(Path::new("app.py"), text, &BTreeMap::new()).unwrap();
+    let [helper] = catalog.sections.as_slice() else {
+        panic!()
+    };
+    assert_eq!(helper.parameters, ["location", "hours"]);
+    assert_eq!(
+        helper.docstring.as_deref(),
+        Some("Tell visitors where to collect a parcel.")
+    );
+    let heading = &helper.root.children[0];
+    assert!(!heading.properties.contains_key("text"));
+    assert_eq!(
+        extract(text, heading.properties["parameter"].span),
+        "location"
+    );
+    let [first, second] = helper.uses.as_slice() else {
+        panic!()
+    };
+    assert_eq!(first.arguments["location"].value, "Café");
+    assert_eq!(extract(text, first.arguments["hours"].span), "'9–5'");
+    assert_eq!(second.arguments["hours"].value, "Weekends");
+    let node = &catalog.pages[0].root.children[1];
+    assert_eq!(
+        node.properties["arg.location"].span,
+        second.arguments["location"].span
+    );
+    assert_eq!(node.properties["arg.location"].value, "A & B");
+    assert!(!serde_json::to_string(&catalog)
+        .unwrap()
+        .contains("Tell visitors"));
+}
+
+#[test]
+fn computed_or_incomplete_section_arguments_are_opaque() {
+    for call in [
+        r#"pickup("here")"#,
+        "pickup()",
+        "pickup(place=source)",
+        "pickup(**data)",
+        r#"pickup(place="a" "b")"#,
+        r#"pickup(place="  ")"#,
+        r#"pickup(place="a", extra="b")"#,
+        r#"pickup(other="a")"#,
+        r#"pickup(place=f"{x}")"#,
+        r#"pickup(place="\x00")"#,
+    ] {
+        let text=format!("import hug\ndef pickup(*, place: str): return hug.heading(place)\n@hug.page('/')\ndef home(): return hug.row({call})");
+        let catalog = section_catalog(Path::new("app.py"), &text, &BTreeMap::new()).unwrap();
+        assert_eq!(catalog.pages[0].root.children[0].kind, "opaque", "{call}");
+        assert!(catalog.sections[0].uses.is_empty());
+    }
+}
+
+#[test]
+fn section_parameters_cannot_capture_application_values_or_change_structure() {
+    for definition in [
+        "def pick(place: str): return hug.heading(place)",
+        "def pick(*, place: str='x'): return hug.heading(place)",
+        "def pick(*, place: str): return hug.heading(other)",
+        "def pick(*, hug: str): return hug.heading(hug)",
+        "def pick(*, _actor: str): return hug.text(_actor)",
+        "def pick(*, level: str): return hug.heading('ok', level=level)",
+        "def pick(*, place: str): return hug.text(place.upper())",
+        "def pick(*, place: str, ignored: str): return hug.text(place)",
+        "def pick(*, place: int): return hug.text(place)",
+        "def pick(*, place: str): return hug.form(place)",
+        "str = int\ndef pick(*, place: str): return hug.text(place)",
+    ] {
+        let text = format!("import hug\n{definition}\n");
+        assert!(
+            sections_in_workspace(Path::new("app.py"), &text, &BTreeMap::new())
+                .unwrap()
+                .is_empty(),
+            "{definition}"
+        );
+    }
+}

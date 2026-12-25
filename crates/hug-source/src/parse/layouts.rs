@@ -586,6 +586,10 @@ impl Scope<'_> {
     }
 
     fn node(&self, expr: &Expr, depth: usize) -> Option<LayoutNode> {
+        self.display_node(expr, depth, &[])
+    }
+
+    fn display_node(&self, expr: &Expr, depth: usize, parameters: &[String]) -> Option<LayoutNode> {
         if depth > 32 {
             return None;
         }
@@ -609,7 +613,7 @@ impl Scope<'_> {
                     return None;
                 }
                 for child in args {
-                    if let Some(known) = self.node(child, depth + 1) {
+                    if let Some(known) = self.display_node(child, depth + 1, parameters) {
                         node.children.push(known);
                     } else {
                         // Opaque code may use the same control a second time.
@@ -626,11 +630,17 @@ impl Scope<'_> {
             }
             "heading" | "text" => {
                 let [value] = args else { return None };
+                let (key, text) = match value {
+                    Expr::Name(n) if parameters.iter().any(|p| p == n.id.as_str()) => {
+                        ("parameter", n.id.to_string())
+                    }
+                    _ => ("text", literal(value)?),
+                };
                 node.properties.insert(
-                    "text".into(),
+                    key.into(),
                     LayoutProperty {
                         span: span(value),
-                        value: literal(value)?,
+                        value: text,
                     },
                 );
             }

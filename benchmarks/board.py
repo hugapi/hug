@@ -171,7 +171,7 @@ async def uvicorn_origin(process):
 
 
 @asynccontextmanager
-async def server(name, folder, args, binary):
+async def server(name, folder, args, binary, *, html=False):
     import aiohttp
     import psutil
 
@@ -198,14 +198,19 @@ async def server(name, folder, args, binary):
                         raise RuntimeError("Hug did not announce a loopback URL")
                 else:
                     origin = await uvicorn_origin(psutil.Process(proc.pid))
-                url = origin + "posts"
+                url = origin if html else origin + "posts"
                 while proc.returncode is None:
                     try:
-                        status, mime, body, _ = await fetch(session, url + "?limit=bad")
+                        status, mime, body, _ = await fetch(
+                            session, url if html else url + "?limit=bad"
+                        )
                     except aiohttp.ClientConnectorError:
                         await asyncio.sleep(0.01)
                         continue
-                    if not rejected_limit(name, status, mime, body):
+                    if html:
+                        if status != 403:
+                            raise RuntimeError(f"{name} served an anonymous reader")
+                    elif not rejected_limit(name, status, mime, body):
                         raise RuntimeError(f"{name} failed limit rejection")
                     break
                 else:

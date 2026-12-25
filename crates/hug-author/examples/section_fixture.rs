@@ -1,5 +1,8 @@
 //! Insert the tutorial's second shipping note and preview both pages from stdin.
-use hug_author::{insert_section, inspect_site, set_section_text, Target, Workspace};
+use hug_author::{
+    insert_section, insert_section_with_args, inspect_site, set_section_argument, set_section_text,
+    Target, Workspace,
+};
 use hug_render::preview::{page_from_catalog, page_with_sections};
 use hug_source::section_catalog;
 use serde_json::json;
@@ -7,7 +10,8 @@ use std::{collections::BTreeMap, io, path::Path};
 
 fn main() -> Result<(), String> {
     let mut files: Workspace = serde_json::from_reader(io::stdin()).map_err(|e| e.to_string())?;
-    let actor = match std::env::args().nth(1).as_deref() {
+    let mut args = std::env::args().skip(1);
+    let actor = match args.next().as_deref() {
         Some("public") => None,
         Some("guarded") => Some(Target {
             name: "identify".into(),
@@ -15,32 +19,56 @@ fn main() -> Result<(), String> {
         }),
         _ => return Err("Choose public or guarded.".into()),
     };
-    let edit = insert_section(
-        &files,
-        "app.py",
-        "checkout",
-        &[],
-        1,
-        "shipping_note",
-        actor.as_ref(),
-    )
-    .map_err(|errors| errors.join("\n"))?;
     let path = Path::new("app.py");
     let before = section_catalog(path, &files["app.py"], &files)?;
-    files.extend(edit.files.clone());
-    let edit = if let Some(value) = std::env::args().nth(2) {
-        let revision = set_section_text(&files, "app.py", "shipping_note", &[1], &value)
+    let revision = args.next();
+    let edit = match args.next().as_deref() {
+        Some("insert-day") => insert_section_with_args(
+            &files,
+            "app.py",
+            "checkout",
+            &[],
+            1,
+            "shipping_note",
+            &BTreeMap::from([("day".into(), revision.ok_or("Missing day.")?)]),
+            actor.as_ref(),
+        ),
+        Some("edit-day") => set_section_argument(
+            &files,
+            "app.py",
+            "checkout",
+            &[1],
+            "day",
+            &revision.ok_or("Missing day.")?,
+            actor.as_ref(),
+        ),
+        None => {
+            let inserted = insert_section(
+                &files,
+                "app.py",
+                "checkout",
+                &[],
+                1,
+                "shipping_note",
+                actor.as_ref(),
+            )
             .map_err(|errors| errors.join("\n"))?;
-        files.extend(revision.files.clone());
-        revision
-    } else {
-        edit
-    };
+            if let Some(value) = revision {
+                files.extend(inserted.files);
+                set_section_text(&files, "app.py", "shipping_note", &[1], &value)
+            } else {
+                Ok(inserted)
+            }
+        }
+        _ => return Err("Unknown edit.".into()),
+    }
+    .map_err(|errors| errors.join("\n"))?;
+    files.extend(edit.files.clone());
     let site = inspect_site(&files, "app.py")
         .map_err(|errors| errors.join("\n"))?
         .unwrap_or_default();
     let catalog = section_catalog(path, &files["app.py"], &files)?;
-    // An old layout lacks the new call at this position.
+    // Reject both a missing call and a stale value at identical byte offsets.
     let old = before
         .guarded
         .iter()

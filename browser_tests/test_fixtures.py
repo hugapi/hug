@@ -73,8 +73,8 @@ class BrowserFixtures(unittest.TestCase):
                 {"browser": {"weight": "10"}, "expect": 12.5},
                 {"browser": {"weight": "10", "international": True}, "expect": 45},
                 {
-                    "browser": {"weight": "bad"},
-                    "error": {"field": "weight", "code": "invalid_float"},
+                    "browser": {"weight": ""},
+                    "error": {"field": "weight", "code": "required"},
                 },
             ],
         )
@@ -111,8 +111,8 @@ class BrowserFixtures(unittest.TestCase):
             run(
                 quote,
                 {
-                    "browser": {"weight": "bad"},
-                    "error": {"field": "weight", "code": "invalid_float"},
+                    "browser": {"weight": ""},
+                    "error": {"field": "weight", "code": "required"},
                 },
             )
         )
