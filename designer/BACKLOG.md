@@ -43,7 +43,7 @@ through the [Hug integration agreement](INTEGRATION.md).
 | Shipping | Repeat cold install and round trip on each supported platform. |
 | CSV | Confirm transformation choices, invalid content recovery and result presentation. |
 | Images | Demonstrate appropriate input and result previews without accessing private files. |
-| Expenses | Check categorization, approvals, totals, filtering and transaction failures. |
+| Expenses | Repeat the [local role exercise](research/acceptance/expenses.md) with independent signed-in users. Check concurrent filings and failure recovery. |
 | Blog | Author pages, navigation, shared content, a theme and a subsequent redesign. |
 | Board | Create from an empty project. Verify two-session updates, pagination, validation, focus, reset and restart. |
 | Issue tracker | Extend the [two-role rehearsal](research/acceptance/triage.md) to independent human tasks. |

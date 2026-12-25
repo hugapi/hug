@@ -135,3 +135,4 @@ and [renamed fields](docs/page-repair.md).
 - [Architecture](ARCHITECTURE.md), [Hug compatibility](INTEGRATION.md) and [security](SECURITY.md)
 - [Contributing](CONTRIBUTING.md), [timings](BENCHMARKS.md) and [maintenance trials](research/trials/README.md)
 - [Two-desk library exercise](research/acceptance/README.md)
+- [Personal expenses and approval queue](research/acceptance/expenses.md)
