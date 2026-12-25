@@ -458,7 +458,22 @@ impl Request {
                     .map_err(|e| super::application_error(py, e, site.quiet_errors()))?,
             )
         };
-        let (actor, mut root): (Option<String>, Node) = site
+        // Render only application permission refusals for document requests.
+        // Session checks and fragment responses keep their existing behavior.
+        let application_failure = |status| {
+            if status == StatusCode::FORBIDDEN
+                && self.table.is_none()
+                && self.form.is_none()
+                && header_value(&self.headers, "accept")
+                    .and_then(|value| value.split(',').next())
+                    .is_some_and(|media| media.trim().eq_ignore_ascii_case("text/html"))
+            {
+                Ok((status, Html(hug_render::page_access_required())).into_response())
+            } else {
+                Err(status)
+            }
+        };
+        let (actor, mut root): (Option<String>, Node) = match site
             .app
             .function
             .bind(py)
@@ -471,8 +486,12 @@ impl Request {
                     tree.get_item(0)?.extract()?,
                     Node::load(&tree.get_item(1)?, site)?,
                 ))
-            })
-            .map_err(|e| super::application_error(py, e, site.quiet_errors()))?;
+            }) {
+            Ok(page) => page,
+            Err(e) => {
+                return application_failure(super::application_error(py, e, site.quiet_errors()))
+            }
+        };
         root.bind_tables(&table_state)?;
         if self.values.is_none() && self.table.is_none() {
             (self.id, self.token) = session(site, &self.headers, None)?;
@@ -530,7 +549,7 @@ impl Request {
                                 site.quiet_errors() || !form.target.identifiers.is_empty(),
                             );
                             if status == StatusCode::FORBIDDEN {
-                                return Err(status);
+                                return application_failure(status);
                             }
                             data.errors.insert(String::new(),"No result was available. Check the outcome before submitting again.".into());
                         }
@@ -681,7 +700,10 @@ impl Request {
                 }
             })
             .unwrap_or(&plan.name);
-        let content = site.measure(method, "render", || root.render(py, &view))?;
+        let content = match site.measure(method, "render", || root.render(py, &view)) {
+            Ok(content) => content,
+            Err(status) => return application_failure(status),
+        };
         let html = site.measure(method, "document", || {
             ui::page_with_site(
                 title,

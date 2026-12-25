@@ -42,6 +42,18 @@ press Control+A or Command+A in the field before typing.
 Enhanced component pages focus the field directly for unmodified clicks
 and Enter. They keep the native link for modified clicks.
 
+## When access changes
+
+If a full page request loses permission, the browser shows **Access
+required**. Check the account or ask the site owner for access. Tab to
+**Open this page again** and press Enter. This requests the same page
+without resubmitting the form. The refusal page contains no draft, rows
+or account details.
+
+A refusal can occur while reading results after a save. Check the outcome
+before submitting again. With enhanced forms the message appears in place
+and the local draft can still be copied.
+
 ## Manual checks
 
 Repeat the board flow with a keyboard and a screen reader. Check the label
