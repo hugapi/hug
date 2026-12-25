@@ -22,7 +22,7 @@ in the running application.
 
 1. In a copy of [the board](../../examples/board/board.py), add
    `hug.heading("Contribute", level=3),` after the page heading.
-   Open `hug design board.py:home`.
+   Open `hug design --web board.py:home`.
 2. Open the review. Under **Items to review**, activate **Check heading
    level**. Focus returns to that layer. Choose **Edit layout** and set
    its level to Heading 2. Reopen the review to see the new order.

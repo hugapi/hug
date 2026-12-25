@@ -7,7 +7,7 @@ open the file from the board directory and select `home`. Opening the
 That separate workflow keeps [presentation changes in TOML](storage.md).
 
 ```sh
-hug design board.py
+hug design --web board.py
 ```
 
 ## Navigate Layers

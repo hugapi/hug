@@ -10,7 +10,7 @@ trust. The editor never grants permission to publish or deploy.
 
 1. Use [the paired installation](../tools/README.md). Copy
    [the example](../../examples/shipping/file.py) to a disposable directory
-   and read the entire file. From there, run `hug design calculate_shipping`.
+   and read the entire file. From there, run `hug design --web calculate_shipping`.
 2. Review and save any edits. Choose **Run locally** and check the file,
    function and execution mode. **Cancel** has initial focus. Press Escape
    to return to editing without importing anything.

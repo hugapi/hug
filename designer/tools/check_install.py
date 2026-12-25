@@ -229,7 +229,7 @@ def install_pair(hug, editor, previous, interpreter):
         (project / "file.py").write_bytes(source)
         settings = project / "file.hug.toml"
         native = subprocess.run(
-            [cli, "design", "--native", NAME],
+            [cli, "design", NAME],
             check=False,
             cwd=project,
             env=dict(env, HUG_PYTHON=str(both), QT_QPA_PLATFORM="offscreen"),

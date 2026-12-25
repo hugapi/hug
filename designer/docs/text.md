@@ -2,7 +2,7 @@
 
 Use the [installation rehearsal](../tools/README.md). Copy just
 `examples/csv_tool/file.py` into an empty directory and run
-`hug design convert_csv` there. The example in the repository also
+`hug design --web convert_csv` there. The example in the repository also
 includes a ready-made companion file. Leave it behind to try the edits.
 
 1. Select the top layer. Set **Form title** to **CSV converter**.
@@ -36,7 +36,7 @@ hint = "Paste rows here and choose the delimiter they use."
 ```
 
 Reopen the form. Check each saved setting and the empty sample. To test
-the transformation, stop the editor and run `hug ui convert_csv` on
+the transformation, stop the editor and run `hug ui --web convert_csv` on
 the trusted copy. This executes Python. Submit the following with
 **comma** and **tab** selected.
 

@@ -23,7 +23,7 @@ from test_site_runtime import APP, AUTH
 (Path(sys.argv[1]) / "auth.py").write_bytes(AUTH)
 PY
 cd "$DEMO"
-hug design .
+hug design --web .
 ```
 
 Keep this exercise local. The provider accepts fictional identities
@@ -150,7 +150,7 @@ Remove every link to keep just the theme. **Default style** clears
 the visual settings while retaining any remaining links. Clearing
 both removes `hug.site(...)` after review. Use **Undo page change**
 to restore the most recent saved change. Reopen the full module with
-`hug design .` if a single-page launch cannot review the other links.
+`hug design --web .` if a single-page launch cannot review the other links.
 Keep computed settings and comments attached to the declaration in Python.
 
 ## Reproduce the checks

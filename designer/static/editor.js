@@ -1552,7 +1552,7 @@ function source() {
       "note",
       "This command imports the module. Submitting the live form calls the function.",
     ),
-    el("pre", "", "hug ui " + localTarget),
+    el("pre", "", "hug ui --web " + localTarget),
   );
 }
 $("source").onclick = () => {

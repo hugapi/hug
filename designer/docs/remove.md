@@ -19,7 +19,7 @@ POSIX shell from the checkout root.
 DEMO=$(mktemp -d)
 cp examples/board/board.py "$DEMO/app.py"
 cd "$DEMO"
-hug design .
+hug design --web .
 ```
 
 Open `home`. Read the entire example and [run the trusted copy](run.md).

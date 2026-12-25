@@ -1,7 +1,7 @@
 # Give each library desk its own hours
 
 Save this example as `file.py` in a fresh directory. Run
-`hug design file.py` with the [paired installation](../tools/README.md).
+`hug design --web file.py` with the [paired installation](../tools/README.md).
 The desk notice is a Python function. The location and hours belong
 to each call. The card reminder belongs to the definition.
 
@@ -98,7 +98,7 @@ and the [installed tests](../tests/test_site_runtime.py).
 ## Reuse a workshop schedule
 
 Copy [the print studio](../examples/studio/app.py) to its own directory
-and run `hug design app.py`. Open **welcome**. Select **This week at the
+and run `hug design --web app.py`. Open **welcome**. Select **This week at the
 press**. Check the reader's location, visible columns, table key and
 process filter in Properties. Choose **Edit this use**, enter a new title
 and review the Python diff. Check that only one call changes. Save and

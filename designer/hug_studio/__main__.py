@@ -28,6 +28,22 @@ def check_native(binary, args):
         sys.exit(error)
 
 
+def launch_mode(args):
+    """Consume only the CLI's trailing interface flags, preserving target values."""
+    no_open = args[-1:] == ["--no-open"]
+    if no_open:
+        args = args[:-1]
+    if args[-1:] == ["--web"]:
+        return "web", args[:-1] + (["--no-open"] if no_open else [])
+    if args[-1:] == ["--native"]:
+        if no_open:
+            sys.exit("Use --no-open with hug design --web.")
+        args = args[:-1]
+    elif no_open:
+        return "web", [*args, "--no-open"]
+    return "native", args
+
+
 def main():
     if not sys.flags.isolated:
         sys.exit("Start hug studio with hug design.")
@@ -36,8 +52,9 @@ def main():
     )
     if not binary.is_file():
         sys.exit("hug studio is missing. Reinstall hug-studio in this environment.")
-    if sys.argv[-1] == "--native":
-        check_native(binary, sys.argv[1:-1])
+    mode, args = launch_mode(sys.argv[1:])
+    if mode == "native":
+        check_native(binary, args)
         try:
             from hug._desktop import form_widget, page_widget
 
@@ -48,8 +65,14 @@ def main():
             )
         if not callable(form_widget) or not callable(page_widget):
             sys.exit("Reinstall matching hug and hug-studio desktop builds.")
-        sys.exit(run(binary, sys.argv[1:-1]))
-    command = [str(binary), *sys.argv[1:]]
+        if sys.platform.startswith("linux") and not any(
+            os.getenv(key) for key in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")
+        ):
+            sys.exit(
+                "No desktop display found. Start hug design in a desktop session or use hug design --web."
+            )
+        sys.exit(run(binary, args))
+    command = [str(binary), *args]
     if os.name == "nt":
         # The Windows CRT execv can split a project path at spaces. Let
         # subprocess quote the argv sequence and wait for the editor.

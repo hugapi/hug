@@ -4,7 +4,7 @@ A print studio displays its hours on the home page and on the class
 listing. Keep that information in one ordinary Python function.
 
 Save this example as `file.py` in a disposable folder and run
-`hug design file.py` with the [matching installation](../tools/README.md).
+`hug design --web file.py` with the [matching installation](../tools/README.md).
 
 ```python
 import hug

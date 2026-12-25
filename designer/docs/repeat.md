@@ -25,7 +25,7 @@ for name, data in {"app.py": APP, "auth.py": AUTH, "tasks.py": TASKS}.items():
     (Path(sys.argv[1]) / name).write_bytes(data)
 PY
 cd "$DEMO"
-hug design .
+hug design --web .
 ```
 
 Open `home`. The existing form's Python name is `editor`. Its default

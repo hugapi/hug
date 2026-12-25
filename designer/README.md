@@ -6,20 +6,19 @@ relationships between a form and its readers. hug studio is an optional
 local editor under development. See [what works](IMPLEMENTATION_STATUS.md)
 and [known limitations](BACKLOG.md) before using it on a project.
 
-From the checkout root, use a fresh virtual environment and a trusted
-`designer/wheelhouse` containing both matching development wheels.
+**Desktop is the default.** For the [native editor](docs/native.md), use a
+fresh virtual environment and a trusted wheelhouse with matching development
+wheels for hug, hug studio, PySide6-Essentials and shiboken6.
 
 ```sh
-python -m pip install --no-index --find-links designer/wheelhouse --pre "hug[studio]"
+python -m pip install --no-index --find-links designer/wheelhouse --pre "hug[native,studio]"
 ```
 
-Run `hug design` from the project directory. Already have a development
-build? Follow the [replacement instructions](tools/README.md#moving-from-the-earlier-editor-name).
-Some older wheels have the same version number and lack the studio extra.
-
-Use `hug design --web` for the browser or [try the native editor](docs/native.md)
-with `hug design --native` and the optional Qt packages. The browser
-remains the default during development.
+Run `hug design` from the project directory. For a browser-only installation,
+use `"hug[studio]"` instead and run `hug design --web`. Use `hug ui` to
+run a trusted app on the desktop or `hug ui --web` in the browser.
+Missing Qt packages stop desktop startup. For older development builds,
+follow the [replacement instructions](tools/README.md#moving-from-the-earlier-editor-name).
 
 For help while editing in the browser, open **Using hug studio** under Layers.
 The guide works offline. Open **Keyboard shortcuts** beside it to find
@@ -29,7 +28,7 @@ For a self-guided exercise, try the [owner walkthrough](research/trials/owner.md
 
 ## Start in an empty folder
 
-With the matching development pair installed, run `hug design`. Choose
+With the matching development pair installed, run `hug design --web`. Choose
 **New function** to define inputs and preview the resulting form. Review
 the generated Python before saving. Use your editor to replace the
 placeholder. Follow [the typed function tutorial](docs/functions.md)
@@ -54,7 +53,7 @@ python -m pip install --pre --no-index --find-links "$ROOT/designer/wheelhouse" 
 mkdir "$WORK/shipping"
 cp examples/shipping/file.py "$WORK/shipping/"
 cd "$WORK/shipping"
-hug design calculate_shipping
+hug design --web calculate_shipping
 ```
 
 Use `--no-open` to get a private local link. Keep it to yourself. The
@@ -84,7 +83,7 @@ hint = "Include packaging."
 label = "Package weight (kg)"
 ```
 
-Stop the editor. In this **trusted copy** run `hug ui calculate_shipping`.
+Stop the editor. In this **trusted copy** run `hug ui --web calculate_shipping`.
 This imports Python. Enter 10 and leave International unchecked. **Get
 quote** should return 12.5. Stop it and reopen hug studio. Select the
 first layer, restore inferred properties, and review the diff. Saving
@@ -104,7 +103,7 @@ headings, follow updates and jump to a layer before saving.
 ## Customize an address inside a record
 
 Open the [nested shipping example](../docs/records.md) with
-`hug design quote`. Select **Zip Code** inside **Address**. Check the
+`hug design --web quote`. Select **Zip Code** inside **Address**. Check the
 path `parcel.address.zip_code` in the inspector and change its label to
 **Destination ZIP**. Review the quoted field name in the companion.
 
@@ -125,7 +124,7 @@ A group has no single input to receive focus.
 mkdir "$WORK/board"
 cp "$ROOT/examples/board/board.py" "$WORK/board/"
 cd "$WORK/board"
-hug design board.py:home
+hug design --web board.py:home
 ```
 
 Select the form. Use [Success settings](docs/layout.md#reset-a-shared-kiosk-after-each-post)
@@ -144,7 +143,7 @@ allowed edits and why some code remains read-only.
 
 ## Build a page
 
-Use `hug design .` in a disposable project. Start with **New page** and
+Use `hug design --web .` in a disposable project. Start with **New page** and
 choose a heading, module, function and route. Add a heading or text, or
 select an ordinary function from the component list. A table needs an
 explicit set of columns. A form can trigger a table refresh after a
@@ -163,7 +162,7 @@ Use **Run locally** only after reviewing the application and its environment.
 ## Style an application
 
 For a link inside the page, try [a guarded staff desk](docs/links.md).
-Try the [print studio](examples/studio/app.py) with `hug design app.py`
+Try the [print studio](examples/studio/app.py) with `hug design --web app.py`
 from a disposable copy of its folder. Open **welcome** and select
 **This week at the press**. Choose **Edit this use** and check the Python
 diff. The second page keeps its own title and uses the same schedule.

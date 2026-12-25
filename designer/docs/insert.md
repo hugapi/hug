@@ -31,7 +31,7 @@ for name, source in files.items():
     (Path(sys.argv[1]) / name).write_bytes(source)
 PY
 cd "$DEMO"
-hug design .
+hug design --web .
 ```
 
 ## Add the writer

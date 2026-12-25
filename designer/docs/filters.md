@@ -2,7 +2,7 @@
 
 Start with the [two-book example](../../docs/table-filters.md). Save it
 as `app.py` without the line `filters=["category"],`. In the same directory
-run `hug design app.py:library`. The table shows titles. The reader still
+run `hug design --web app.py:library`. The table shows titles. The reader still
 uses its default category.
 
 1. Select the table in **Layers**. Choose **Table filters**.
@@ -27,7 +27,7 @@ and cursor. Applying a filter resets the cursor on that table.
 ## Create a page with a filter
 
 Save just the imports and `books` function from the example in `catalog.py`.
-Run `hug design .` and choose **New page**, then **Create draft**. Search
+Run `hug design --web .` and choose **New page**, then **Create draft**. Search
 components for `books`, choose its table and enter `title` in **Public
 columns**. Choose **Add table**. In **Visitor filters** check **category**.
 The filter belongs to that table if you rearrange the draft. Review the

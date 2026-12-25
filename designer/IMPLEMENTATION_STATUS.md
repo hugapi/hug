@@ -17,6 +17,15 @@ automation run is evidence for its specific inputs and environment.
 
 ## Desktop and browser
 
+Protocol 26 selects the native editor by default. The browser remains
+available with `--web` or a private URL via `--no-open`. All previously
+recorded protocol 25 trials used explicit native selection or the earlier
+browser default. On Linux, the protocol 25 development pair `4023de69`
+(studio) and `906714e5` (hug) passed ten installed native Run cases,
+including the exact sign-in prompt for a selected non-root route. The
+earlier pair `7690abcd` and `c1c85f83` passed 316 checks with five skips
+in the general suite.
+
 The [native editor](docs/native.md) uses Qt Widgets and the shared Rust
 project. Installed Linux checks cover draft history, label and heading edits,
 new public pages, reversal, external edits and a round trip through the web

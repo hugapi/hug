@@ -30,7 +30,7 @@ def home():
     )
 ```
 
-1. Run `hug design file.py` and choose **home**. Open the whole file
+1. Run `hug design --web file.py` and choose **home**. Open the whole file
    so the destination is available. Select the heading and choose
    **Insert component** → **Page link**.
 2. Enter **Staff desk** for **Link text**. Under **Destination page**,

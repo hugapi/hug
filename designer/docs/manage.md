@@ -9,7 +9,7 @@ run these commands in a POSIX shell.
 DEMO=$(mktemp -d)
 cp examples/board/board.py "$DEMO/"
 cd "$DEMO"
-hug design .
+hug design --web .
 ```
 
 Open `home`. Save or discard pending edits first. Stop the running

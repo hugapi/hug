@@ -12,7 +12,7 @@ From the checkout root, try it in a disposable copy with
 DEMO=$(mktemp -d)
 cp examples/board/board.py "$DEMO/"
 cd "$DEMO"
-hug design board.py:home
+hug design --web board.py:home
 ```
 
 ## Change a saved table

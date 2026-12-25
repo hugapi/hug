@@ -14,7 +14,7 @@ an empty directory. Keep the original file intact.
 DEMO=$(mktemp -d)
 sed '/^@hug\.page(/,$d' designer/research/acceptance/library.py > "$DEMO/library.py"
 cd "$DEMO"
-hug design .
+hug design --web .
 ```
 
 This is a disposable local exercise with fictional loan slips. The draft

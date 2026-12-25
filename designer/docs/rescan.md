@@ -7,7 +7,7 @@ does not import your application, run a handler or write project files.
 
 Try this with the [shipping example](../../examples/shipping/file.py).
 
-1. Start `hug design .` in a disposable copy of the example directory.
+1. Start `hug design --web .` in a disposable copy of the example directory.
    Open `calculate_shipping`.
 2. In your Python editor, add a file named `packing.py`. Save this function.
 
@@ -34,9 +34,9 @@ their old lists. Refresh each one as needed.
 
 | Launch | Refresh includes |
 | --- | --- |
-| `hug design .` | Public functions and pages in the chosen directory tree, using hug's discovery rules |
-| `hug design file.py` | Public functions and pages in that file |
-| `hug design file.py:calculate_shipping` | That public function in that file |
+| `hug design --web .` | Public functions and pages in the chosen directory tree, using hug's discovery rules |
+| `hug design --web file.py` | Public functions and pages in that file |
+| `hug design --web file.py:calculate_shipping` | That public function in that file |
 
 A function chosen by name also stays tied to its original file. In a
 restricted launch, additional pages and functions you explicitly created

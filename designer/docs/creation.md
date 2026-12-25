@@ -59,7 +59,7 @@ in `board.sqlite3`. This example has no sign-in or row access checks.
 
 ## Make the draft
 
-Run `hug design .` in that folder. Keep the editor address private.
+Run `hug design --web .` in that folder. Keep the editor address private.
 It opens a browser session with permission to change the project.
 
 Use Tab and Shift+Tab to move between controls, Enter on buttons and
@@ -189,7 +189,7 @@ to a board, continue with [Manage pages](manage.md).
 ## Protect a different page
 
 For an application with an existing [request provider](../../docs/providers.md),
-open the whole project with `hug design .`. When creating a page or
+open the whole project with `hug design --web .`. When creating a page or
 adding one to a file, use **Page access** to select the provider by name,
 file and line. For example, `identify` could be a public, synchronous
 `def identify(request) -> str` in `auth.py`. A matching signature tells

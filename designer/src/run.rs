@@ -352,6 +352,17 @@ impl Runner {
         } else if page || surfaces.contains(&"ui") {
             "dev"
         } else if surfaces.is_empty() {
+            // A shadowed module binding can hide a decorator from the symbol
+            // inventory even when page or route discovery sees its registration.
+            let bytes = snapshot.source_bytes()?;
+            let text = std::str::from_utf8(&bytes).map_err(|_| STALE)?;
+            if !hug_author::routes::inspect("application", text)
+                .is_ok_and(|claims| claims.iter().all(|r| r.name != name))
+                || hug_source::pages_from_text(source, text)
+                    .is_ok_and(|pages| pages.iter().any(|p| p.name == name))
+            {
+                return Err("Cannot verify a standalone function. Review the application’s imports and route registrations in Python.".into());
+            }
             hug_render::preview::candidate(&symbol, snapshot.toml()).map_err(|_| STALE)?;
             if self.native {
                 "native"

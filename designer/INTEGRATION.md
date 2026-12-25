@@ -1,8 +1,14 @@
 # hug studio and hug
 
-[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/f488691924e21f4afa7265550ded2b1d96ee46e2/all) · [Evidence](IMPLEMENTATION_STATUS.md)
+[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/d5060faa0e3f72c97917502ad9fe30f54f1649a9/all) · [Evidence](IMPLEMENTATION_STATUS.md)
 
 ## Native and web interfaces
+
+Protocol 26 at `a9ac8a21` passes an explicit `--native` or `--web` after
+the protocol tag. The browser may also receive a final `--no-open`.
+Native is the default for both apps and studio. A missing display or Qt
+installation needs an actionable diagnostic. Never open a browser as a
+fallback. Use a matched pair for selected page launches with `--page`.
 
 Protocol 25 at `3c0635de` checks the installed adapter's protocol before
 entering either editor. The native entry point also checks the installed

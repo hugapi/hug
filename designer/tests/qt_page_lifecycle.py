@@ -167,6 +167,12 @@ class PageLifecycle(unittest.TestCase):
 
     def click(self, save):
         QTest.keyClick(self.app.focusWidget(), KEY.Key_Tab)
+        # Qt follows the platform's button order. On macOS Cancel
+        # can precede Save, but both must stay in the keyboard path.
+        if not save.hasFocus():
+            cancel = save.parentWidget().button(BUTTON.Cancel)
+            self.assertTrue(cancel.hasFocus())
+            QTest.keyClick(cancel, KEY.Key_Tab)
         self.assertTrue(save.hasFocus())
         QTest.keyClick(save, KEY.Key_Space)
         w = self.window

@@ -24,7 +24,7 @@ export GUIBUILDER_HUG_ONLY_PYTHON="$CHECK/only/bin/python"
 "$CHECK/both/bin/python" -I "$ROOT/designer/tests/test_runtime.py" -v
 ```
 
-Keep the combined environment for `hug design` and point the live worker at
+Keep the combined environment for `hug design --web` and point the live worker at
 the clean hug-only installation. The suite checks that the second interpreter
 cannot launch the editor, then submits a form through that worker. Leaving
 the variable unset tests both products together and omits this independence
@@ -66,7 +66,7 @@ module named `test_runtime`.
 
 All eight checks passed on the [recorded Linux wheel
 pair](../benchmarks/startup.md#first-installed-pair) using the real
-`hug design` launch command and a separate hug-only worker. In addition
+`hug design --web` launch command and a separate hug-only worker. In addition
 to the form checks, project selection distinguished two functions with the
 same name, skipped a private helper and honored an empty `__all__`. A local
 `hug_studio.py` could not shadow the installed editor. Missing or foreign
@@ -160,7 +160,7 @@ installation checks.
 
 ## Opening the editor
 
-Use `hug design . --no-open` to copy the printed private link into a local
+Use `hug design --web . --no-open` to copy the printed private link into a local
 browser yourself. Keep the entire link private. Automatic opening uses the
 system desktop utility at a fixed location outside the launch directory
 with a restricted environment. It ignores custom `BROWSER` commands and

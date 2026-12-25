@@ -4,7 +4,7 @@ Suppose you gave `weight` the label **Mass (kg)** on the
 [shipping form](../../examples/shipping/file.py). You now want to call the
 parameter `mass` in Python.
 
-1. Open the working form in `hug design calculate_shipping`. Save any form
+1. Open the working form in `hug design --web calculate_shipping`. Save any form
    edits first. Keep the editor running.
 2. Rename the Python parameter and update the code that uses it. Keep the
    companion TOML unchanged. Reopen the form in the same editor session.

@@ -1,9 +1,12 @@
 # Delivery gates
 
 Follow [hug's pinned proposals](../ROADMAP.md), especially
-[HOPE 313](https://github.com/hugapi/HOPE/blob/f488691924e21f4afa7265550ded2b1d96ee46e2/all/HOPE-313--Visual-Interface-Authoring.md).
-[HOPE 326](https://github.com/hugapi/HOPE/blob/f488691924e21f4afa7265550ded2b1d96ee46e2/all/HOPE-326--Native-and-Web-Interfaces.md)
+[HOPE 313](https://github.com/hugapi/HOPE/blob/d5060faa0e3f72c97917502ad9fe30f54f1649a9/all/HOPE-313--Visual-Interface-Authoring.md).
+[HOPE 326](https://github.com/hugapi/HOPE/blob/d5060faa0e3f72c97917502ad9fe30f54f1649a9/all/HOPE-326--Native-and-Web-Interfaces.md)
 requires evidence from both desktop and browser for each applicable gate.
+Native is the default for `hug design` and `hug ui`. Check the default
+with Qt installed and absent, explicit `--web`, and URL-only `--no-open`.
+A missing desktop dependency must give instructions without opening a browser.
 These gates belong to hug studio. hug tracks its own gates. Work can
 overlap. A gate needs evidence for the whole outcome, including failure
 cases. [Status](IMPLEMENTATION_STATUS.md) lists verified slices.

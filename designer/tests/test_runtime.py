@@ -85,6 +85,15 @@ def _stop_server(child, timeout=5):
 @contextmanager
 def server(root, *command, python=None):
     """Only visit a loopback URL reported by a freshly started process."""
+    # Only the current installed CLI. Upgrade checks also use earlier
+    # launchers which support --no-open but predate --web.
+    if (
+        command[0] == HUG
+        and command[1:2] in (("design",), ("ui",))
+        and "--web" not in command
+        and "--preview" not in command
+    ):
+        command = (*command[:2], "--web", *command[2:])
     with subprocess.Popen(
         command,
         cwd=root,
@@ -340,6 +349,21 @@ class Designer(Project):
                 self.assertEqual(proc.stdout, "")
                 self.assertIn("Reinstall hug and hug-studio together", proc.stderr)
         self.assertEqual(list(self.project.iterdir()), [self.source])
+
+    @unittest.skipIf(DIRECT, "Requires installed studio package")
+    def test_default_native_and_explicit_web_handoffs(self):
+        from hug_studio.__main__ import launch_mode
+
+        args = ["--source", "project --web.py", "--hug", str(HUG), *protocol_args()]
+        self.assertEqual(launch_mode(args), ("native", args))
+        self.assertEqual(launch_mode([*args, "--native"]), ("native", args))
+        self.assertEqual(launch_mode([*args, "--web"]), ("web", args))
+        for flags in (["--no-open"], ["--web", "--no-open"]):
+            self.assertEqual(
+                launch_mode([*args, *flags]), ("web", [*args, "--no-open"])
+            )
+        with self.assertRaisesRegex(SystemExit, "--web"):
+            launch_mode([*args, "--native", "--no-open"])
 
     @unittest.skipIf(DIRECT, "Requires installed studio package")
     def test_native_handoff_checks_installed_engine_before_qt(self):

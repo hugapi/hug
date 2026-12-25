@@ -8,7 +8,7 @@ a price until you implement the function.
 ```sh
 mkdir quotes
 cd quotes
-hug design
+hug design --web
 ```
 
 1. Choose **New function**. In a project with several functions, use that
@@ -37,7 +37,7 @@ def calculate_shipping(
    [run workflow](run.md) and try 10 with International unchecked.
    Expect 12.5. Stop the local process.
 6. Close hug studio. In the same folder run
-   `hug ui actions.py:calculate_shipping` with hug alone. Check the box
+   `hug ui --web actions.py:calculate_shipping` with hug alone. Check the box
    this time. A weight of 10 should return 45.0.
 
 ## Add a page during creation
@@ -84,7 +84,7 @@ See the [installed checks](../tests/test_stub_runtime.py) and
 ## Inspect a file input
 
 Open the [file example](../../docs/file-input.md) with
-`hug design file.py:count_lines`. Select **Document** to check the byte
+`hug design --web file.py:count_lines`. Select **Document** to check the byte
 limit and file type hint from Python. You can change the label and help
 text in the companion file. The picker stays disabled in **Design** and
 **Preview**. Keyboard preview skips it. This function is available as a

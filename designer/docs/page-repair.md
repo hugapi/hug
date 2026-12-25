@@ -28,7 +28,7 @@ def home():
     return editor
 ```
 
-1. Run `hug design .` and open `home`. Keep that page selected. Leave the
+1. Run `hug design --web .` and open `home`. Keep that page selected. Leave the
    application stopped while editing Python.
 2. In your text editor, change the parameter `text` to `body` and change
    `{text}` to `{body}` inside `send`. Leave `home` untouched and save.
@@ -64,7 +64,7 @@ Suppose `posts.py` contains the original `send` function. Both `app.py`
 and `reply.py` import it with `from posts import send`. In each module
 a page uses the form above, with its own clear and focus settings.
 
-1. Open the containing directory with `hug design .` and select a page
+1. Open the containing directory with `hug design --web .` and select a page
    that uses the form. In your Python editor, rename the parameter in
    `posts.py` and update the function body. Leave both pages unchanged.
 2. Return to the selected page. Choose a replacement separately for each

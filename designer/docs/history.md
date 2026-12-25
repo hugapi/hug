@@ -37,7 +37,7 @@ For example, from the project directory run the following in a POSIX shell.
 
 ```sh
 mkdir -m 700 "$HOME/.hug-studio-history"
-HUG_DESIGNER_HISTORY_DIR="$HOME/.hug-studio-history" hug design .
+HUG_DESIGNER_HISTORY_DIR="$HOME/.hug-studio-history" hug design --web .
 ```
 
 Use the same launch command when returning to the project. Choose an

@@ -22,7 +22,7 @@ def library():
     )
 ```
 
-1. Run `hug design file.py` with the [paired wheels](../tools/README.md).
+1. Run `hug design --web file.py` with the [paired wheels](../tools/README.md).
    Select the heading and choose **Insert component** → **Image**.
    Check **Asset mount** and enter `desk.png` for **Image file**.
    Use a path relative to the mount. Examples include `photos/desk.jpg`

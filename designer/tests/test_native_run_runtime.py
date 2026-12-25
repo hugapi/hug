@@ -51,7 +51,7 @@ print("private-app-output", flush=True)
 app.aboutToQuit.connect(lambda: Path("closed").touch())
 
 def _check():
-    if any(w.isVisible() for w in app.topLevelWidgets()):
+    if any(w.isVisible() and not w.windowTitle().startswith("Opening ") for w in app.topLevelWidgets()):
         login = app.activeModalWidget()
         if login is not None and login.windowTitle() in ("Sign in", "Sign in to /review"):
             login.rejected.connect(lambda: Path("rejected").touch())
@@ -61,6 +61,8 @@ def _check():
         Path("ready").write_text(str(os.getpid()))
         if Path("quit").exists():
             app.quit()
+    else:
+        QTimer.singleShot(10, _check)
 
 QTimer.singleShot(0, _check)
 """
@@ -174,6 +176,31 @@ class NativeRun(Project):
         self.assertNotIn(str(self.project), str(review))
         return selection | {"approval": review["approval"], "trust": True}
 
+    @unittest.skipUnless(
+        QT and sys.platform.startswith("linux"), "Requires Linux and Qt"
+    )
+    def test_default_without_display_is_actionable_and_import_free(self):
+        import subprocess
+
+        self.source.write_bytes(MARKER + FORM)
+        env = dict(os.environ, HUG_PYTHON=sys.executable)
+        for name in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM"):
+            env.pop(name, None)
+        result = subprocess.run(
+            [HUG, "design", NAME],
+            check=False,
+            cwd=self.project,
+            env=env,
+            timeout=10,
+            text=True,
+            capture_output=True,
+        )
+        self.assertGreater(result.returncode, 0)
+        self.assertIn("hug design --web", result.stderr)
+        self.assertIn("display", result.stderr)
+        self.assertFalse(result.stdout)
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
     def test_approval_single_use_stale_source_settings_and_no_client_paths(self):
         self.source.write_bytes(MARKER + FORM)
         with self.editor() as ask:
@@ -243,6 +270,21 @@ class NativeRun(Project):
                     self.assertFalse((self.project / "wrong").exists())
                     ask("stop", id=run["id"])
                 (self.project / "ready").unlink()
+
+    def test_ambiguous_page_never_runs_as_a_standalone_function(self):
+        self.source.write_bytes(MARKER + GUARDED + b"\nimport hug\n")
+        with self.editor("home") as ask:
+            opened = ask("open", target=0)
+            self.assertEqual(opened["page"]["route"], "/")
+            try:
+                review = ask("runreview", target=0, revision=opened["revision"])
+            except StudioError as error:
+                self.assertIn("standalone function", str(error))
+            else:
+                # A future source inventory may resolve both imports.
+                self.assertEqual(review["route"], "/")
+                self.assertTrue(review["sign_in"])
+        self.assertEqual(list(self.project.iterdir()), [self.source])
 
     def test_guarded_root_approval_is_explicit_and_does_not_sign_in(self):
         self.source.write_bytes(MARKER + GUARDED)

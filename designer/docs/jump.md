@@ -27,7 +27,7 @@ system where the VS Code command is installed at the given path, run
 ```sh
 export HUG_DESIGNER_EDITOR=/usr/bin/code
 export HUG_DESIGNER_EDITOR_KIND=vscode
-hug design calculate_shipping
+hug design --web calculate_shipping
 ```
 
 Use your installation's absolute path. Supply the program only. The adapter

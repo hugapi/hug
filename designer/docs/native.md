@@ -1,15 +1,19 @@
 # Try the native editor
 
-Use a fresh virtual environment. Put matching protocol 25 hug and hug studio
+Use a fresh virtual environment. Put matching protocol 26 hug and hug studio
 wheels, PySide6-Essentials (6.8 to below 7) and matching shiboken6 wheels
 for your Python and platform in a trusted wheelhouse. With that folder
 available as designer/wheelhouse, install from the checkout root.
 
 ```sh
-python -m pip install --no-index --find-links designer/wheelhouse --pre "hug-studio[native]"
+python -m pip install --no-index --find-links designer/wheelhouse --pre "hug[native,studio]"
 cd examples/shipping
-hug design --native file.py:calculate_shipping
+hug design file.py:calculate_shipping
 ```
+
+The desktop opens by default. Use `--native` to request it explicitly,
+`--web` to open a browser or `--no-open` to print the private web address.
+A missing Qt installation stops the native launch.
 
 Work in a copy if you intend to save changes. Select Weight, change Label,
 then choose Review changes. The preview is inert. Review the exact TOML
