@@ -29,6 +29,7 @@ class Registration:
     line: int
     template: str | None = None
     module_file: str | None = None
+    provide: Mapping[str, Callable] = field(default_factory=dict, repr=False)
 
 
 def bindings(module: ModuleType) -> tuple[Registration, ...]:
@@ -48,7 +49,15 @@ def _selection(include):
     return tuple(include)
 
 
-def _register(kind, name, *, defaults=None, output=None, include=None, template=None):
+def _register(
+    kind, name, *, defaults=None, output=None, include=None, template=None, provide=None
+):
+    providers = dict(provide or {})
+    if any(
+        not isinstance(key, str) or not key.startswith("_") or not callable(fn)
+        for key, fn in providers.items()
+    ):
+        raise ValueError("Bind providers to private parameters such as _actor.")
     selection = _selection(include)
     if kind != "cli" and (not isinstance(name, str) or not name.startswith("/")):
         raise ValueError("A route path must start with '/'.")
@@ -95,6 +104,7 @@ def _register(kind, name, *, defaults=None, output=None, include=None, template=
                 line,
                 template,
                 caller.f_globals.get("__file__"),
+                MappingProxyType(providers),
             )
         )
         return function
@@ -111,14 +121,24 @@ def cli(
     return _register("cli", name, defaults=defaults, output=output)
 
 
-def get(path: str, include: _Include | None = None) -> Callable[[_F], _F]:
+def get(
+    path: str,
+    include: _Include | None = None,
+    *,
+    provide: Mapping[str, Callable] | None = None,
+) -> Callable[[_F], _F]:
     """Register a GET path, optionally narrowing the public result fields."""
-    return _register("get", path, include=include)
+    return _register("get", path, include=include, provide=provide)
 
 
-def post(path: str, include: _Include | None = None) -> Callable[[_F], _F]:
+def post(
+    path: str,
+    include: _Include | None = None,
+    *,
+    provide: Mapping[str, Callable] | None = None,
+) -> Callable[[_F], _F]:
     """Register a POST path, optionally narrowing the public result fields."""
-    return _register("post", path, include=include)
+    return _register("post", path, include=include, provide=provide)
 
 
 def ui(path: str) -> Callable[[_F], _F]:
@@ -126,11 +146,16 @@ def ui(path: str) -> Callable[[_F], _F]:
     return _register("ui", path)
 
 
-def page(path: str, *, template: str | None = None) -> Callable[[_F], _F]:
+def page(
+    path: str,
+    *,
+    template: str | None = None,
+    provide: Mapping[str, Callable] | None = None,
+) -> Callable[[_F], _F]:
     """Bind a read-only page factory and its component actions."""
     if template is not None and (type(template) is not str or not template):
         raise ValueError("Expected a template name relative to templates/")
-    return _register("page", path, template=template)
+    return _register("page", path, template=template, provide=provide)
 
 
 def assets(prefix: str, *, directory: str) -> None:

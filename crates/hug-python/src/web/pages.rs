@@ -17,6 +17,7 @@ use std::{
 
 #[derive(Default)]
 pub(super) struct State {
+    actor: Option<String>,
     forms: BTreeMap<String, Py<PyAny>>,
     notices: BTreeMap<String, (Instant, Feedback)>,
 }
@@ -31,6 +32,7 @@ struct Feedback {
 }
 
 struct Form {
+    target: Py<PyAny>,
     key: String,
     app: App,
     button: Option<String>,
@@ -70,6 +72,7 @@ impl Node {
                     .collect::<PyResult<Vec<_>>>()?,
             ),
             "form" => Node::Form(Form {
+                target: node.get_item(6)?.unbind(),
                 key: value.extract()?,
                 app: compile(node.py(), node.get_item(2)?.extract()?)?,
                 button: node.get_item(3)?.extract()?,
@@ -101,7 +104,7 @@ impl Node {
     fn targets(&self, py: Python<'_>, out: &mut BTreeMap<String, Py<PyAny>>) {
         match self {
             Node::Form(f) => {
-                out.insert(f.key.clone(), f.app.function.clone_ref(py));
+                out.insert(f.key.clone(), f.target.clone_ref(py));
             }
             Node::Group(_, children) => {
                 for child in children {
@@ -112,15 +115,15 @@ impl Node {
         }
     }
 
-    fn render(&self, py: Python<'_>, view: &View) -> String {
-        match self {
+    fn render(&self, py: Python<'_>, view: &View) -> Result<String, StatusCode> {
+        Ok(match self {
             Node::Static(html) => html.clone(),
             Node::Group(kind, children) => ui::group(
                 kind,
                 &children
                     .iter()
                     .map(|n| n.render(py, view))
-                    .collect::<String>(),
+                    .collect::<Result<String, _>>()?,
             ),
             Node::Table(table)
                 if view.partial
@@ -129,7 +132,7 @@ impl Node {
             {
                 String::new()
             }
-            Node::Table(table) => table.render(py, view),
+            Node::Table(table) => table.render(py, view)?,
             Node::Form(form) if view.partial && form.key != view.feedback.key => String::new(),
             Node::Form(form) => {
                 let empty = Feedback::default();
@@ -155,7 +158,7 @@ impl Node {
                     },
                 )
             }
-        }
+        })
     }
 }
 
@@ -193,17 +196,22 @@ impl Table {
         Ok((rows, page.get_item("next_cursor")?.extract()?))
     }
 
-    fn render(&self, py: Python<'_>, view: &View) -> String {
+    fn render(&self, py: Python<'_>, view: &View) -> Result<String, StatusCode> {
         let mut cursors = view.cursors.clone();
         let param = format!("cursor.{}", self.key);
         let cursor = cursors.remove(&param);
         let newest = url(view.path, &cursors);
         let read = self.read(py, cursor.as_ref());
         let failed = read.is_err();
-        let (rows, next) = read.unwrap_or_else(|err| {
-            err.print(py);
-            (vec![], None)
-        });
+        let (rows, next) = match read {
+            Ok(rows) => rows,
+            Err(err) => {
+                if super::application_error(py, err) == StatusCode::FORBIDDEN {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                (vec![], None)
+            }
+        };
         let columns = self.columns.clone().unwrap_or_else(|| {
             rows.first()
                 .and_then(Value::as_object)
@@ -214,7 +222,7 @@ impl Table {
             cursors.insert(param, v);
             url(view.path, &cursors)
         });
-        ui::table(ui::TableOptions {
+        Ok(ui::table(ui::TableOptions {
             key: &self.key,
             columns: &columns,
             rows: &rows,
@@ -225,11 +233,12 @@ impl Table {
             failed,
             refresh_on: self.refresh.as_deref(),
             invalidate_on: self.invalidate.as_deref(),
-        })
+        }))
     }
 }
 
 struct Request {
+    headers: HeaderMap,
     id: String,
     token: String,
     table: Option<String>,
@@ -240,16 +249,18 @@ struct Request {
 
 impl Request {
     fn handle(mut self, site: &Shared, py: Python<'_>) -> Result<Response, StatusCode> {
-        let root = site
+        let (actor, root): (Option<String>, Node) = site
             .app
             .function
             .bind(py)
-            .call0()
-            .and_then(|tree| Node::load(&tree))
-            .map_err(|e| {
-                e.print(py);
-                StatusCode::INTERNAL_SERVER_ERROR
-            })?;
+            .call1((super::authorization(&self.headers)?.as_deref(),))
+            .and_then(|tree| {
+                Ok((
+                    tree.get_item(0)?.extract()?,
+                    Node::load(&tree.get_item(1)?)?,
+                ))
+            })
+            .map_err(|e| super::application_error(py, e))?;
         for param in self.cursors.keys() {
             if !param
                 .strip_prefix("cursor.")
@@ -257,6 +268,9 @@ impl Request {
             {
                 return Err(StatusCode::BAD_REQUEST);
             }
+        }
+        if self.values.is_none() && self.table.is_none() {
+            (self.id, self.token) = session(site, &self.headers)?;
         }
         let location = url(&site.path, &self.cursors);
         let update = |f: &mut dyn FnMut(&mut State, &mut String)| {
@@ -280,11 +294,12 @@ impl Request {
             };
             let mut matches = false;
             update(&mut |state, token| {
-                matches = *token == self.token
+                matches = state.actor == actor
+                    && *token == self.token
                     && state
                         .forms
                         .get(&key)
-                        .is_some_and(|old| old.is(&form.app.function))
+                        .is_some_and(|old| old.is(&form.target))
             })?;
             if !matches {
                 return Err(StatusCode::CONFLICT);
@@ -301,10 +316,12 @@ impl Request {
                     data.errors = errors.into_iter().map(|e| (e.field, e.message)).collect();
                 }
                 Ok(bound) => {
-                    match form.app.call(py, bound) {
+                    match form.app.call(py, bound, None) {
                         Err(e) => {
-                            e.print(py);
-                            status = StatusCode::INTERNAL_SERVER_ERROR;
+                            status = super::application_error(py, e);
+                            if status == StatusCode::FORBIDDEN {
+                                return Err(status);
+                            }
                             data.errors.insert(String::new(),"No result was available. Check the outcome before submitting again.".into());
                         }
                         Ok(result) => {
@@ -316,7 +333,7 @@ impl Request {
                                 data.values.insert(key.clone(), String::new());
                             }
                             update(&mut |state, token| {
-                                if *token != self.token {
+                                if state.actor != actor || *token != self.token {
                                     return;
                                 }
                                 state.notices.insert(
@@ -339,6 +356,11 @@ impl Request {
             }
             let rotation = nonce().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
             update(&mut |state, token| {
+                if state.actor != actor {
+                    state.notices.clear();
+                    state.actor.clone_from(&actor);
+                    token.clone_from(&rotation);
+                }
                 let mut current = BTreeMap::new();
                 root.targets(py, &mut current);
                 state.notices.retain(|key, (time, _)| {
@@ -384,7 +406,7 @@ impl Request {
             let Some(Node::Table(t)) = root.find(&key) else {
                 return Err(StatusCode::NOT_FOUND);
             };
-            return Ok(Html(t.render(py, &view)).into_response());
+            return Ok(Html(t.render(py, &view)?).into_response());
         }
         let nonce = nonce().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         let policy=format!("default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
@@ -399,7 +421,7 @@ impl Request {
             title,
             &location,
             &self.token,
-            &root.render(py, &view),
+            &root.render(py, &view)?,
             &nonce,
         );
         let cookie = format!(
@@ -469,16 +491,12 @@ pub(super) async fn get(
     if table.is_some() && form.is_some() {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let (id, token) = if table.is_some() {
-        (String::new(), String::new())
-    } else {
-        session(&site, &headers)?
-    };
     dispatch(
         site,
         Request {
-            id,
-            token,
+            headers,
+            id: String::new(),
+            token: String::new(),
             table,
             form,
             values: None,
@@ -508,6 +526,7 @@ pub(super) async fn post(
     dispatch(
         site,
         Request {
+            headers,
             id,
             token,
             table: None,

@@ -1,7 +1,6 @@
 """Adapt trusted page factories to native components without resolving client names."""
 
 import inspect
-from functools import lru_cache
 
 from ._components import Page, flatten
 from ._projection import compile_result
@@ -16,17 +15,30 @@ def describe(factory, await_result, handler):
         value = function(**kwargs)
         return await_result(value) if inspect.isawaitable(value) else value
 
-    @lru_cache(maxsize=256)
-    def action(function):
+    def action(function, context):
+        if not inspect.isfunction(function) or "<locals>" in function.__qualname__:
+            raise ValueError("Use a module-level Python function for a form action")
+        signature = inspect.signature(function, eval_str=True)
+        if "_actor" in context and "_actor" in signature.parameters:
+            from functools import partial
+
+            # Resolve identity again on POST. Never cache this bound callable.
+            function = partial(function, _actor=context["_actor"])
+            function.__name__ = function.func.__name__
+            function.__doc__ = function.func.__doc__
+            signature = signature.replace(
+                parameters=[
+                    p for p in signature.parameters.values() if p.name != "_actor"
+                ]
+            )
         return handler(
             function,
-            inspect.signature(function, eval_str=True),
+            signature,
             "ui",
             None,
             await_result,
         )
 
-    @lru_cache(maxsize=256)
     def reader(function):
         signature = inspect.signature(function, eval_str=True)
         paged = {"cursor", "limit"}.issubset(signature.parameters)
@@ -42,7 +54,12 @@ def describe(factory, await_result, handler):
                 if not isinstance(value, Page) or len(value.items) > limit:
                     raise ValueError("Expected a bounded Page")
                 return project(value)
-            if cursor is not None and (not cursor.isascii() or not cursor.isdecimal() or len(cursor)>16 or cursor.startswith("0")):
+            if cursor is not None and (
+                not cursor.isascii()
+                or not cursor.isdecimal()
+                or len(cursor) > 16
+                or cursor.startswith("0")
+            ):
                 raise ValueError("Expected a valid offset")
             offset = 0 if cursor is None else int(cursor)
             values = call(function)
@@ -56,8 +73,8 @@ def describe(factory, await_result, handler):
 
         return read
 
-    def build():
-        tree = call(factory)
+    def build(**kwargs):
+        tree = call(factory, **kwargs)
         if isinstance(tree, HTML):
             return ("html", str(tree))
         if isinstance(tree, str):
@@ -82,7 +99,7 @@ def describe(factory, await_result, handler):
                 return (kind, [adapt(child) for child in node[1]])
             _, key, component = node
             if kind == "form":
-                plan = action(component.function)
+                plan = action(component.function, kwargs)
                 names = {field[0] for field in plan[3]}
                 for name in (*component.clear_on_success, component.focus_on_success):
                     if name is not None and name not in names:
@@ -94,6 +111,7 @@ def describe(factory, await_result, handler):
                     component.button,
                     component.clear_on_success,
                     component.focus_on_success,
+                    component.function,
                 )
             return (
                 kind,

@@ -1,24 +1,18 @@
 """Drive the board over the installed dev server, including a second session."""
 
 import os
-import shutil
-import signal
-import socket
-import subprocess
-import tempfile
-import time
-import unittest
 from pathlib import Path
-from urllib.parse import urlsplit
 
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect
+
+if __package__:
+    from .dev_server import DevServerTests
+else:
+    from dev_server import DevServerTests
 
 
-class BoardTests(unittest.TestCase):
+class BoardTests(DevServerTests):
     def start_board(self, *, fail_read=False):
-        temp = tempfile.TemporaryDirectory(prefix="hug board ")
-        self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
         board = Path(__file__).resolve().parents[1] / "examples/board/board.py"
         # Shorten polling and page size for the test. The failure variant
         # waits for a manual retry so it cannot recover from a background poll.
@@ -34,58 +28,7 @@ class BoardTests(unittest.TestCase):
                 '        raise RuntimeError("reader unavailable")\n'
                 "    page = posts.recent",
             )
-        (self.root / "board.py").write_text(source, encoding="utf-8")
-        binary = shutil.which("hug")
-        self.assertIsNotNone(
-            binary, "Install the Hug wheel and activate its environment"
-        )
-        output = self.root / "url"
-        self.log = self.root / "log"
-        with output.open("wb") as out, self.log.open("wb") as err:
-            self.process = subprocess.Popen(
-                [binary, "dev", "board.py"],
-                cwd=self.root,
-                stdout=out,
-                stderr=err,
-                start_new_session=os.name != "nt",
-            )
-        self.addCleanup(self.stop)
-        deadline = time.monotonic() + 15
-        while time.monotonic() < deadline and self.process.poll() is None:
-            lines = output.read_text().splitlines()
-            if lines and lines[0].startswith("http://127.0.0.1:"):
-                self.url = lines[0]
-                break
-            time.sleep(0.05)
-        else:
-            self.fail(self.log.read_text())
-        playwright = self.enterContext(sync_playwright())
-        self.browser = playwright.chromium.launch()
-        self.addCleanup(self.browser.close)
-
-    def stop(self):
-        if self.process.poll() is None:
-            if os.name == "nt":
-                subprocess.run(
-                    ["taskkill", "/F", "/T", "/PID", str(self.process.pid)], check=True
-                )
-            else:
-                self.process.send_signal(signal.SIGINT)
-                try:
-                    self.assertEqual(
-                        self.process.wait(timeout=8), 0, self.log.read_text()
-                    )
-                except subprocess.TimeoutExpired:
-                    os.killpg(self.process.pid, signal.SIGKILL)
-                    self.process.wait()
-                    raise
-            self.process.wait(timeout=5)
-        if hasattr(self, "url"):
-            with socket.socket() as probe:
-                probe.settimeout(1)
-                self.assertNotEqual(
-                    probe.connect_ex(("127.0.0.1", urlsplit(self.url).port)), 0
-                )
+        self.start_dev(source)
 
     def open_board(self, scripts, width):
         page = self.browser.new_page(

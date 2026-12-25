@@ -218,3 +218,26 @@ For all three, install from the repository root with
 HTML escaping and require defined values. Keep templates trusted. Mount
 only a dedicated public asset directory with `hug.assets`. A template or
 stylesheet edit is visible on the next request.
+
+## Review who can act
+
+In the [expense tracker](https://github.com/hugapi/hug/tree/codex/hug-3/examples/expenses),
+run `EXPENSES_ACTOR=alex hug run expenses.py submit Books 50000` from a
+Bash shell. Switch to `EXPENSES_ACTOR=max hug run expenses.py recent`.
+Change the amount by one cent and compare the available actions. One
+Python rule controls both the list and approval under a SQLite write lock.
+The account selector is a local demonstration. Anyone controlling the
+environment can switch accounts.
+
+The [issue tracker](https://github.com/hugapi/hug/tree/codex/hug-3/examples/issues)
+uses two disposable tokens and per-account issue lists. Follow its setup
+instructions before starting `hug dev issues.py`. The server forgets the
+issues on reload. Look for these two lines to find the source of identity.
+
+```python
+@hug.get("/issues", provide={"_actor": _current_user})
+def list_issues(*, _actor: str) -> list[_Issue]:
+```
+
+The underscore keeps the argument out of client input. The provider checks
+the credential. The handler still decides which issues the user can read.

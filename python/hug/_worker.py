@@ -281,6 +281,8 @@ def _inspect(selected):
             if type(default) in (int, float, bool) and not _sensitive(p.name):
                 state = f"default {default}"
             print(f"  {p.name}   {label}   {state}")
+        if entry.provide:
+            print(f"  Request providers: {len(entry.provide)} (private)")
         if entry.include is not None:
             print(f"  Public selection: {', '.join(entry.include) or '(empty)'}")
     print("Effects and access rules unknown. No handlers invoked.")
@@ -306,6 +308,32 @@ def _sensitive(name):
 
 
 def _handler(function, signature, action, binding, await_result):
+    from ._providers import bind
+
+    providers = binding.provide if binding else {}
+    if providers:
+        for key in providers:
+            param = signature.parameters.get(key)
+            if param is None or param.kind not in (
+                param.POSITIONAL_OR_KEYWORD,
+                param.KEYWORD_ONLY,
+            ):
+                raise ValueError(
+                    f"{key}: expected an explicit private keyword parameter"
+                )
+        signature = signature.replace(
+            parameters=[
+                p for p in signature.parameters.values() if p.name not in providers
+            ]
+        )
+    handler, name, doc, fields = _adapter(
+        function, signature, action, binding, await_result
+    )
+    page = binding and binding.kind == "page" and not binding.template
+    return bind(handler, providers, page=page), name, doc, fields
+
+
+def _adapter(function, signature, action, binding, await_result):
     overrides = binding.defaults if binding else {}
     include = binding.include if binding else None
     if binding and binding.kind != "cli":

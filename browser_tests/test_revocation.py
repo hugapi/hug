@@ -1,0 +1,73 @@
+"""A protected table must stop displaying its old rows after access is lost."""
+
+from playwright.sync_api import expect
+
+if __package__:
+    from .dev_server import DevServerTests
+else:
+    from dev_server import DevServerTests
+
+
+APP = """
+from pathlib import Path
+
+import hug
+
+
+def identify(request):
+    if Path("revoked").exists():
+        raise PermissionError
+    return "ada"
+
+
+@hug.page("/", provide={"_actor": identify})
+def home(*, _actor):
+    def entries():
+        with Path("reads").open("a") as log:
+            log.write("read\\n")
+        return [{"title": f"{_actor}'s restricted note"}]
+
+    return hug.table(entries, columns=["title"], refresh_every=30)
+"""
+
+
+class RevocationTests(DevServerTests):
+    def test_poll_revokes_the_table_without_another_read(self):
+        self.start_dev(APP)
+        page = self.browser.new_page(viewport={"width": 320, "height": 640})
+        page.clock.install()
+        polls = []
+
+        def is_table_read(request):
+            return request.headers.get("x-hug-table") == "entries"
+
+        def track(request):
+            if is_table_read(request):
+                polls.append(request.url)
+
+        page.on("request", track)
+        page.goto(self.url)
+        table = page.get_by_role("table")
+        expect(table).to_contain_text("ada's restricted note")
+        expect(page.get_by_role("link", name="Refresh")).to_be_visible()
+
+        (self.root / "revoked").touch()
+        with page.expect_response(
+            lambda response: is_table_read(response.request), timeout=5000
+        ) as denied:
+            page.clock.fast_forward(30_000)
+        self.assertEqual(denied.value.status, 403)
+        expect(page.get_by_text("This table is no longer available.")).to_be_visible()
+        expect(table).to_have_count(0)
+        expect(page.get_by_role("link", name="Refresh")).to_have_count(0)
+        self.assertNotIn("restricted note", page.content())
+
+        # An access denial ends polling. A transient read error instead backs off.
+        page.clock.fast_forward(300_000)
+        self.assertEqual(polls, [self.url])
+        # Check the partial route directly too. Chromium need not retain an
+        # empty HTTP 403 response body for its network inspector.
+        direct = page.request.get(self.url, headers={"X-Hug-Table": "entries"})
+        self.assertEqual(direct.status, 403)
+        self.assertNotIn(b"restricted note", direct.body())
+        self.assertEqual((self.root / "reads").read_text().splitlines(), ["read"])

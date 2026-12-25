@@ -49,6 +49,29 @@ fn header_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name)?.to_str().ok()
 }
 
+fn authorization(headers: &HeaderMap) -> Result<Option<String>, StatusCode> {
+    if headers.get_all(header::AUTHORIZATION).iter().count() > 1 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    headers
+        .get(header::AUTHORIZATION)
+        .map(|h| {
+            h.to_str()
+                .map(str::to_owned)
+                .map_err(|_| StatusCode::BAD_REQUEST)
+        })
+        .transpose()
+}
+
+fn application_error(py: Python<'_>, error: pyo3::PyErr) -> StatusCode {
+    if error.is_instance_of::<pyo3::exceptions::PyPermissionError>(py) {
+        StatusCode::FORBIDDEN
+    } else {
+        error.print(py);
+        StatusCode::INTERNAL_SERVER_ERROR
+    }
+}
+
 async fn protect(
     State(site): State<Shared>,
     request: axum::extract::Request,
@@ -197,7 +220,7 @@ async fn submit(
             errors.into_iter().map(|e| (e.field, e.message)).collect(),
             None,
         ),
-        Ok(args) => match invoke(&site, args).await {
+        Ok(args) => match invoke(&site, args, None).await {
             Ok(value) => {
                 let output = match value {
                     serde_json::Value::Array(_) | serde_json::Value::Object(_) => {
@@ -234,7 +257,11 @@ async fn submit(
     Ok((status, Html(html)).into_response())
 }
 
-async fn invoke(site: &Shared, args: Inputs) -> Result<serde_json::Value, StatusCode> {
+async fn invoke(
+    site: &Shared,
+    args: Inputs,
+    auth: Option<String>,
+) -> Result<serde_json::Value, StatusCode> {
     let permit = site
         .capacity
         .clone()
@@ -244,10 +271,10 @@ async fn invoke(site: &Shared, args: Inputs) -> Result<serde_json::Value, Status
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         Python::attach(|py| {
-            worker.app.call(py, args).map_err(|e| {
-                e.print(py);
-                StatusCode::INTERNAL_SERVER_ERROR
-            })
+            worker
+                .app
+                .call(py, args, auth.as_deref())
+                .map_err(|e| application_error(py, e))
         })
     })
     .await
@@ -387,14 +414,21 @@ async fn operation(
         )
             .into_response());
     };
-    json_response(site, input, Source::Json).await
+    json_response(site, input, Source::Json, authorization(&headers)?).await
 }
 
 async fn query(
     State(site): State<Shared>,
+    headers: HeaderMap,
     axum::extract::RawQuery(raw): axum::extract::RawQuery,
 ) -> Result<Response, StatusCode> {
-    json_response(site, query_values(raw)?, Source::Query).await
+    json_response(
+        site,
+        query_values(raw)?,
+        Source::Query,
+        authorization(&headers)?,
+    )
+    .await
 }
 
 fn query_values(raw: Option<String>) -> Result<Inputs, StatusCode> {
@@ -412,6 +446,7 @@ fn query_values(raw: Option<String>) -> Result<Inputs, StatusCode> {
 
 async fn template(
     State(site): State<Shared>,
+    headers: HeaderMap,
     axum::extract::RawQuery(raw): axum::extract::RawQuery,
 ) -> Result<Response, StatusCode> {
     let bound = site
@@ -419,7 +454,7 @@ async fn template(
         .plan
         .bind(&query_values(raw)?, Source::Query)
         .map_err(|_| StatusCode::BAD_REQUEST)?;
-    match invoke(&site,bound).await? {
+    match invoke(&site,bound,authorization(&headers)?).await? {
         serde_json::Value::String(document)=>Ok(([(header::CONTENT_SECURITY_POLICY,"default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")],Html(document)).into_response()),
         _=>Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
@@ -429,9 +464,10 @@ async fn json_response(
     site: Shared,
     input: Inputs,
     source: Source,
+    auth: Option<String>,
 ) -> Result<Response, StatusCode> {
     match site.app.plan.bind(&input, source) {
-        Ok(args) => Ok(axum::Json(invoke(&site, args).await?).into_response()),
+        Ok(args) => Ok(axum::Json(invoke(&site, args, auth).await?).into_response()),
         Err(errors) => Ok((
             StatusCode::BAD_REQUEST,
             axum::Json(serde_json::json!({"errors":errors})),

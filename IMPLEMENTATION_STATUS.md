@@ -234,3 +234,22 @@ All gates are open. No deferrals have been approved.
   changes confined to explanatory strings.
 - Installed Linux wheel passed 134 tests with packaging, Jinja2 3.1.6
   and Pillow 13.0.0, plus six Chromium tests. Rust tests and lint passed.
+
+### Access checks and review tasks
+
+- M4/301. examples/expenses and tests/test_expenses.py cover the inclusive
+  manager limit, finance approval, teams, self-approval and concurrent writes.
+  Account selection is simulated. Human comprehension trials remain open.
+- M4/317. examples/issues and tests/test_issues.py exercise explicit
+  authorization and owner-specific read/write paths with local test tokens.
+  The store lasts one worker generation. No external identity integration.
+- M4/309–310. tests/test_providers.py covers cleanup, permission changes,
+  equal readers belonging to different accounts, feedback after an account
+  switch, duplicate headers and direct table/action access. Removed caching
+  of callable objects after reproducing incorrect cross-account reuse.
+  See ARCHITECTURE.md for the limited component identity contract.
+  Review session memory bounds, async provider lifetimes, concurrent
+  account changes and production deployment separately.
+- Installed Linux CPython 3.12 wheel passed 154 tests and seven Chromium
+  tests including browser_tests/test_revocation.py. Polling after revocation
+  removed restricted rows and stopped future requests.

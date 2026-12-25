@@ -60,7 +60,7 @@ struct App {
 }
 
 impl App {
-    fn call(&self, py: Python<'_>, args: Inputs) -> PyResult<Value> {
+    fn call(&self, py: Python<'_>, args: Inputs, authorization: Option<&str>) -> PyResult<Value> {
         let kwargs = PyDict::new(py);
         for (name, v) in args {
             match v {
@@ -72,7 +72,10 @@ impl App {
                 _ => return Err(PyValueError::new_err("Unsupported argument type")),
             }
         }
-        let result = self.function.bind(py).call((), Some(&kwargs))?;
+        let result = self
+            .function
+            .bind(py)
+            .call((authorization,), Some(&kwargs))?;
         projected(&result)
     }
 }
@@ -186,7 +189,7 @@ fn execute(
             }
             match app.plan.command(&args) {
                 Ok(inputs) => {
-                    let value = app.call(py, inputs)?;
+                    let value = app.call(py, inputs, None)?;
                     println!(
                         "{}",
                         if json {

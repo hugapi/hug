@@ -1,0 +1,137 @@
+"""Check the approval shown in the list and the authority to commit it."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import sysconfig
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Barrier
+
+HUG = Path(sysconfig.get_path("scripts")) / ("hug.exe" if os.name == "nt" else "hug")
+APP = Path(__file__).resolve().parents[1] / "examples/expenses/expenses.py"
+
+
+class Expenses(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        shutil.copy(APP, self.root)
+
+    def invoke(self, actor, *args):
+        env = dict(os.environ, HUG_PYTHON=sys.executable)
+        if actor is None:
+            env.pop("EXPENSES_ACTOR", None)
+        else:
+            env["EXPENSES_ACTOR"] = actor
+        return subprocess.run(
+            [HUG, *args],
+            cwd=self.root,
+            env=env,
+            capture_output=True,
+            encoding="utf-8",
+            timeout=10,
+            check=False,
+        )
+
+    def command(self, actor, *args, status=0):
+        result = self.invoke(actor, "run", "expenses.py", *map(str, args))
+        self.assertEqual(result.returncode, status, result)
+        if status:
+            self.assertFalse(result.stdout)
+            return result.stderr
+        return result.stdout.strip()
+
+    def rows(self, actor, *args):
+        return json.loads(self.command(actor, "recent", *args))
+
+    def denied(self, actor, expense):
+        self.assertIn(
+            "Approval denied", self.command(actor, "approve", expense, status=1)
+        )
+
+    def test_inclusive_limit_and_personal_totals(self):
+        exact = self.command("alex", "submit", "Train", 50_000)
+        above = self.command("alex", "submit", "Hotel", 50_001)
+        hotel, train = self.rows("max")
+        self.assertEqual(train["actions"], ["Approve"])
+        self.assertEqual(hotel["actions"], [])
+        self.denied("max", above)
+        self.assertEqual(self.command("max", "approve", exact), "Approved")
+        self.assertEqual(
+            json.loads(self.command("alex", "totals")),
+            {"pending": 50_001, "approved": 50_000},
+        )
+        self.assertEqual(self.rows("lee")[0]["actions"], ["Approve"])
+        self.assertEqual(self.command("lee", "approve", above), "Approved")
+        self.assertEqual(
+            json.loads(self.command("max", "totals")), {"pending": 0, "approved": 0}
+        )
+        self.assertEqual(
+            json.loads(self.command("alex", "totals")),
+            {"pending": 0, "approved": 100_001},
+        )
+        self.assertEqual(self.rows("alex", "--before", above)[0]["purpose"], "Train")
+
+    def test_self_approval_and_stale_actions(self):
+        for actor in ("max", "lee"):
+            expense = self.command(actor, "submit", "Parking", 125)
+            self.assertEqual(self.rows(actor)[0]["actions"], [])
+            self.denied(actor, expense)
+        self.command("max", "approve", expense)
+        self.denied("max", expense)
+        latest = self.rows("max")[0]
+        self.assertEqual(latest["status"], "approved")
+        self.assertEqual(latest["approved_by"], "max")
+        self.assertEqual(latest["actions"], [])
+
+    def test_reads_and_writes_are_scoped_independently(self):
+        expense = self.command("alex", "submit", "Studio bill", 100)
+        for actor in ("jo", "pat"):
+            self.assertEqual(self.rows(actor), [])
+            self.denied(actor, expense)
+        self.denied("max", 999)
+        self.command("pat", "submit", "Warehouse bill", 100)
+        self.assertEqual([row["purpose"] for row in self.rows("lee")], ["Studio bill"])
+        self.assertEqual(self.rows("alex")[0]["status"], "pending")
+        self.assertNotIn("team", self.rows("alex")[0])
+
+    def test_identity_is_not_a_command_argument(self):
+        inspect = self.invoke(None, "inspect", "--runtime", "expenses.py")
+        self.assertEqual(inspect.returncode, 0, inspect)
+        self.assertIn("CLI approve", inspect.stdout)
+        for actor in (None, "unknown"):
+            self.assertIn("EXPENSES_ACTOR", self.command(actor, "recent", status=1))
+        self.assertFalse((self.root / "expenses.sqlite3").exists())
+        expense = self.command("alex", "submit", "Pens", 100)
+        for option in ("--actor", "--approved-by", "--role"):
+            self.command("alex", "approve", expense, option, "lee", status=2)
+        self.assertEqual(self.rows("alex")[0]["status"], "pending")
+
+    def test_nonnegative_whole_cents(self):
+        self.command("alex", "submit", "Bus", "0.5", status=2)
+        self.command("alex", "submit", "Bus", -1, status=1)
+        self.command("alex", "submit", "   ", 100, status=1)
+        self.command("alex", "submit", "Courtesy ticket", 0)
+        self.assertEqual([row["amount_cents"] for row in self.rows("alex")], [0])
+
+    def test_concurrent_approvers_commit_once(self):
+        expense = self.command("alex", "submit", "Travel", 2000)
+        start = Barrier(2)
+
+        def approve(actor):
+            start.wait(timeout=5)
+            return self.invoke(actor, "run", "expenses.py", "approve", expense)
+
+        actors = ("max", "lee")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(approve, actors))
+        codes = [result.returncode for result in results]
+        self.assertCountEqual(codes, [0, 1], results)
+        self.assertIn("Approval denied", results[codes.index(1)].stderr)
+        self.assertEqual(self.rows("alex")[0]["approved_by"], actors[codes.index(0)])

@@ -40,3 +40,32 @@ remain responsible for access rules. The demo does not supply authentication.
 The optional Python store uses SQLite in the project interpreter to persist
 typed dataclasses. Storage is independent of public projection. A private
 field remains in the database even when excluded from public rows.
+
+## Request providers and component actions
+
+A registered GET, POST or template can bind private keyword parameters
+with `provide={"_actor": identify}`. Each synchronous provider receives a
+request with `authorization` set to the single Authorization header or
+`None`. Duplicate headers fail. Hug validates public inputs before acquiring
+providers in declaration order. A returned synchronous context manager
+stays open through the handler, awaiting and result projection. Exit runs
+in reverse order. Async handlers run on the worker loop, so avoid sharing
+thread-bound resources between a provider and an async handler.
+Raise PermissionError to deny access (HTTP 403). Each route owns its own
+binding. Registering a second route requires its own policy.
+
+A component page supports a single `_actor` identity provider returning
+a stable, nonempty, nonsecret account ID string. The page factory receives
+that name on every request, including table reads and direct submissions.
+A module-level form action declaring `_actor` receives the fresh identity.
+Table readers may close over it. Apply ownership checks inside each write
+and select rows for the current account. Never return credentials from
+the provider. Changing the account invalidates old form tokens and clears
+pending feedback. A fresh action closure cannot identify the same target
+across requests, so Hug requires stable Python functions for form actions.
+
+The development worker holds identities and short-lived feedback in memory.
+There is no login system, transport encryption or production session store.
+Use disposable local credentials. Test revocation during each operation,
+including writes that race account changes, before relying on an application
+policy. The developer controls application logging and exception contents.
