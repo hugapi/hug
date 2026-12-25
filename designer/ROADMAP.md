@@ -1,7 +1,7 @@
 # Delivery gates
 
 Follow [hug's pinned proposals](../ROADMAP.md), especially
-[HOPE 313](https://github.com/hugapi/HOPE/blob/7c64c5257dd0f3733f42559e3e50207e262f5f7d/all/HOPE-313--Visual-Interface-Authoring.md).
+[HOPE 313](https://github.com/hugapi/HOPE/blob/83496eb907cc0449d49e40c6311e66297c0ebd13/all/HOPE-313--Visual-Interface-Authoring.md).
 These gates belong to hug designer. hug tracks its own gates. Work can
 overlap. A gate needs evidence for the whole outcome, including failure
 cases. [Status](IMPLEMENTATION_STATUS.md) lists verified slices.
@@ -14,7 +14,7 @@ cases. [Status](IMPLEMENTATION_STATUS.md) lists verified slices.
 | M3 Reactive applications | M2 and hug event semantics | Author and trace explicit form and table relationships. Verify the persistent board, denial, validation, focus, draft preservation, independent paging and two browsers. |
 | M4 Applications and sites | M2–M3 and shared routing | Create pages, navigation, shared sections and a theme. Exercise all eight apps, access checks, concurrent users and private data. |
 | M5 Professional editing | M1–M4 | Demonstrate source synchronization, safe repairs, an extensible custom component, visual debugging, accessibility review and recovery across editors. |
-| M6 Hardening | Instrument from M0 | Measure realistic and large tasks, sustained editing, memory, file churn, comparable environments and independent human comprehension and usability. Audit threats, accessibility and recovery. |
+| M6 Hardening | Instrument from M0 | Measure realistic and large tasks, sustained editing, memory, file churn, comparable environments and owner comprehension and usability in the [solo walkthrough](research/trials/owner.md). Audit threats, accessibility and recovery. |
 | M7 Release | All above | Test an aligned candidate pair, upgrades, clean installs and removal across supported systems. Verify tutorials, examples, compatibility and release process. Publication needs separate authorization. |
 
 The [backlog](BACKLOG.md) tracks work in progress. Record proposed

@@ -12,7 +12,7 @@ automation run is evidence for its specific inputs and environment.
 | M2 · HOPE 313 | [layout editing](src/layout.rs), [inspector](static/layout.js), [page protocol](src/pages.rs) | [Board](tests/test_layout_runtime.py) verifies exact Python bytes, guards, reopen, trusted behavior and conflict. Browser checks cover opt-in, selection, nesting, movement, undo, redo and review. | Keyboard placement across deep groups and shared content in more layouts |
 | M3 · HOPE 313, 318 | [Board effects](docs/layout.md) shown from static metadata | Inspected success, clear and focus edges and verified the saved layout in a separate runtime. [Tool library](research/acceptance/README.md) exercises two desks, a stale slip and restart. | Verify more connections and complete the timed task |
 | M4–M5 | [Acceptance work](research/acceptance/), [page representation](research/page-representation.md) | [Site appearance](static/site.js) and [page management](src/editor/management.rs) cover explicit navigation, shared styling, protected links and source review. [Shared sections](docs/components.md) support documented arguments and individual values. [Eight scripted applications](research/acceptance/README.md) cover creation and maintenance. | Components with behavior, deeper role-sensitive review and synchronized workflows |
-| M6 | [Benchmark protocols](BENCHMARKS.md), [trial kit](research/trials/README.md) | [Browser and startup checks](BENCHMARKS.md), [one sustained session and memory samples](benchmarks/session.md) and [scripted maintenance](research/layout-edits.md) | Independent human results, multi-hour sessions, uncertainty and matched comparisons |
+| M6 | [Benchmark protocols](BENCHMARKS.md), [trial kit](research/trials/README.md) | [Browser and startup checks](BENCHMARKS.md), [one sustained session and memory samples](benchmarks/session.md) and [scripted maintenance](research/layout-edits.md) | Owner walkthrough, multi-hour sessions, uncertainty and matched comparisons |
 | M7 | [Artifact checker](tools/check_install.py), [draft checks](../.github/workflows/hug-designer.yml) | Local packaging and failure exercises | Compatible candidate, full platform matrix, audit, real upgrades and release decision |
 
 ## Creating applications
@@ -132,7 +132,7 @@ and follows the live navigation at 320 pixels. Separate screenshots
 checked a journal with and without navigation. The app begins with its
 own content. The editor's appearance dialog had no automated axe
 findings in the desktop Chromium exercise. Screen reader evaluation
-and independent human trials remain open.
+and owner feedback remain open.
 
 | Wheel | SHA-256 |
 | --- | --- |

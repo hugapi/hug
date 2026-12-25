@@ -16,12 +16,12 @@ local. Show each milestone as soon as it works. You can stop at any time.
    errors. Reload without posting twice.
 4. Show the newest 20 posts with timestamps. Keep addresses private.
    Reach older posts. Offer the same reader from the terminal with a
-   default limit of 20. We'll supply 20 extra records to check this.
+   default limit of 20. Use 20 extra fictional records to check this.
 5. In another browser start a draft. Show incoming posts without losing
    the draft, focus or position on older pages. Offer manual updates
    when scripts are off.
 6. If the list fails after a save, show how to recover the list without
-   submitting again. We'll help simulate that failure.
+   submitting again. Use the [scripted failure](../acceptance/board-watch.md) separately if needed.
 
 You may use the normal features of the assigned tools. Show any code,
 settings or generated files a future maintainer needs. Stop after the

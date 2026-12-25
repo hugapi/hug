@@ -62,7 +62,7 @@ help distinguish effort to change a design from effort to understand its
 dependencies. A shared theme reduces repeated edits and can make the
 source of a color harder to find. Show where the effective value comes
 from, what uses it, and what resetting it will reveal. In a review trial,
-ask participants to predict the affected pages *before* they edit.
+ask the owner to predict the affected pages *before* editing.
 Record wrong predictions alongside speed on changes 2, 5 and 10.
 
 ## Interaction patterns worth adapting

@@ -16,7 +16,7 @@ separate. A local warm result cannot establish a cross-platform budget.
 | How does a single edit scale to a thousand controls? | [Paired sessions and browser diagnostics](benchmarks/scale.md) compare five alternating pairs, with repeats for CPU contention. | Reusing Layers buttons changed the original 1,000-field edit p50 from 177.5 to 151.4 ms and redo from 135.3 to 68.7 ms. Results varied on the shared host. |
 | How does a large mixed page behave? | [Board layout](benchmarks/pages.md) changes headings, a form and nested text, drags a paragraph, verifies history, saves exact Python and reopens. | 100 trials per size, 200 and 1,000 components. At 1,000 the drag p95 was 259.8 ms and reopening took 230.7 ms at p95. |
 | What stays resident between editing bursts? | [Retention](benchmarks/retention.md) returns to the same project, idles between changes and closes a second tab after each cycle. | The three-cycle smoke check exercised the instrumentation. A multi-hour run requires its final completion record. |
-| Can a developer build and later change a board? | [Trial kit](research/trials/README.md) defines equivalent tasks, scoring, comparison groups and consent. | [Maintenance rehearsal](research/layout-edits.md) is scripted. There are no human five-minute creation or fifteen-minute deployment results. |
+| Can a developer build and later change a board? | [Trial kit](research/trials/README.md) defines equivalent tasks, scoring and a [solo walkthrough](research/trials/owner.md). | [Maintenance rehearsal](research/layout-edits.md) is scripted. There are no human five-minute creation or fifteen-minute deployment results. |
 
 ## Installed development pair, 25 December 2026
 

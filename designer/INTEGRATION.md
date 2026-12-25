@@ -1,6 +1,6 @@
 # hug designer and hug
 
-[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/7c64c5257dd0f3733f42559e3e50207e262f5f7d/all) · [Evidence](IMPLEMENTATION_STATUS.md)
+[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/83496eb907cc0449d49e40c6311e66297c0ebd13/all) · [Evidence](IMPLEMENTATION_STATUS.md)
 
 ## Agreed on 25 December 2026
 

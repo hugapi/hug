@@ -1,4 +1,7 @@
-# Fifteen-minute board trial · observer guide
+# Fifteen-minute board trial · measurement guide
+
+Start with the [solo walkthrough](owner.md). The owner is the sole
+human tester for 3.0. No recruitment or external testing is planned.
 
 These are instructions for gathering evidence. No human timings or
 deployment results are included. The kit extends [Hug's offline study](../../../research/usability/README.md)
@@ -6,8 +9,8 @@ and [scripted maintenance rehearsal](../layout-edits.md). The scorer
 uses Python 3.11+ and the standard library. It never launches an app.
 
 See the separate [three-path reference rehearsal](equivalent.md) for
-installed Hug, hug designer and Django parity checks. Do not give the
-solutions to participants before a first-exposure trial.
+installed Hug, hug designer and Django parity checks. Record any prior exposure to the
+solutions when interpreting a trial.
 
 ## Prepare equivalent tasks
 
@@ -34,23 +37,18 @@ arm. If a feature is missing, report the gap and retain the attempt.
 A prototype that lacks equivalent behavior cannot support speed claims.
 Do not pool different visual products or versions in a single score run.
 
-Record prior scripting, framework and visual-tool experience. Balance
-order within experience groups and rotate arms on return. A participant's
-first board starts as `first`, later empty-directory attempts as `repeat`.
-For maintenance from a supplied working copy use `reference` in a separate
-record and skip build scoring. Treat paired differences as exploratory
-because the participant has learned the task. Report each arm's missing
-and incomplete cases. The scorer supplies descriptive statistics only.
+Record prior experience and task order. Use `first` for the first
+board, `repeat` for later empty-directory attempts and `reference` for
+maintenance from a supplied working copy. Skip build scoring for the
+last case. Retain failures and incomplete attempts. A repeated run
+includes practice, so avoid inferring relative learnability from times.
 
-Get consent, choose a deletion date, assign random study IDs and store
-private copies of [record.toml](record.toml) outside the repository. Keep
-names, credentials, prompts, source and free-text notes out of records.
-Use `unaided` for independent humans and `assisted` after facilitator help.
-A human using AI belongs in `human_ai`. Autonomous model runs use `agent`,
-automated rehearsals `scripted`. Pin the model, prompt and tools for AI
-comparisons, recording token counts where available. Never relabel a
-rehearsal as human evidence. Keep incomplete attempts if someone times
-out and honor withdrawals.
+Optionally keep private copies of [record.toml](record.toml) outside
+the repository. Use an arbitrary local ID and omit names, credentials,
+prompts, source and free-text notes. Use `unaided` for a solo attempt,
+`assisted` for help and `human_ai` for AI assistance. Autonomous model
+runs use `agent` and automated rehearsals use `scripted`. Record the
+model, tools and token counts separately where available.
 
 ## Build and measure
 
@@ -99,8 +97,8 @@ on success. Record any extra preview and correction cycles using
 
 Run a separate five-minute repair after edit 2 and again on return. On
 fresh copies rename the message input, leaving the stored column unchanged.
-First leave a stale clear target, then a stale focus target. Alternate
-the order across participants. Record diagnosis, change and verification
+First leave a stale clear target, then a stale focus target. Record
+the order and whether the problem was familiar. Record diagnosis, change and verification
 durations separately. Require one write after correction, none for invalid
 input and the same quiet reset. Use equivalent defects on other stacks.
 
@@ -108,18 +106,18 @@ At build and each checkpoint count nonblank maintained code and configuration
 lines separately, including generated files developers must keep. Exclude
 vendor assets and disposable output. Record distinct deliberate choices,
 failed verification attempts and newly needed concepts in that task.
-Ask the developer to explain each new concept and count it once, even if
-used repeatedly. Agree on categories before the session. A missed or
+Explain each new concept and count it once, even if used repeatedly.
+Choose categories before starting. A missed or
 unobservable measure remains blank.
 
-A separate reviewer gets the actual diff and tests before execution.
+On a separate pass inspect the actual diff and tests before execution.
 Score one point each for correctly predicting who can read, which fields
 leave storage, where writes occur and whether refresh can repeat a write.
 Record time, `correct` out of four and `missed_critical` for any missed
 denial or exposure. Use a disposable change that exposes email in the
-reader despite a visually identical table to challenge the reviewer.
+reader despite a visually identical table. Record prior knowledge.
 A critical miss fails review regardless of speed. Keep this separate
-from the builder's technical result.
+from the technical result and from independent code review.
 
 ## Optional deployment study
 

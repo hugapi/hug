@@ -56,7 +56,7 @@ GUIBUILDER_DJANGO_PYTHON="$RUN/repair/bin/python" python -IB "$TRIAL/test_django
 Both timed drivers write one JSON metadata line followed by a row per
 completed path. Require exit status zero and all 18 rows per driver for
 a six-batch comparison. Keep partial reports on failure. These scripted
-records are separate from [participant scores](README.md#score-privately).
+records are separate from [owner scores](README.md#score-privately).
 Only the disposable copies of the known fixtures should be executed.
 
 ## What the first clock measures
@@ -248,7 +248,7 @@ The exercise leaves human choices, concepts learned, unaided failure
 rates, independent reviewer accuracy and other visual tools unmeasured.
 
 Both drivers recorded the earlier editor arm identifier. The current
-name is `designer` in both scripts and the participant template. This
+name is `designer` in both scripts and the owner template. This
 identifier changed after timing and has no effect on app code or actions.
 Raw trial files include the exact driver hashes. The assembly script
 was `9e0f3ca3687edef84e74ba95740302f5f54bbaa47576c627fd12f7fca1ac626b`

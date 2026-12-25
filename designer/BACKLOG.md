@@ -41,17 +41,17 @@ through the [hug integration agreement](INTEGRATION.md).
 | Application | Remaining challenge |
 | --- | --- |
 | Shipping | Repeat cold install and round trip on each supported platform. |
-| CSV | Test how users interpret transformation choices, invalid content and result presentation after the [scripted conversion](research/acceptance/converters.md). |
-| Images | Check the [file picker](research/acceptance/png-picker.md) and synthetic result guidance with independent users. |
-| Expenses | Repeat the [local role exercise](research/acceptance/expenses.md) with independent signed-in users. Check concurrent filings and failure recovery. |
-| Blog | Repeat the [journal redesign](research/acceptance/blog.md) with independent authors and assistive technology. |
-| Board | Repeat the [two-engine board](research/acceptance/board-watch.md) with independent participants and assess maintenance changes. |
-| Issue tracker | Extend the [two-role rehearsal](research/acceptance/triage.md) to independent human tasks. |
+| CSV | Test how the owner interprets transformation choices, invalid content and result presentation after the [scripted conversion](research/acceptance/converters.md). |
+| Images | Check the [file picker](research/acceptance/png-picker.md) and synthetic result guidance with the owner. |
+| Expenses | Repeat the [local role exercise](research/acceptance/expenses.md) with separate signed-in test accounts. Check concurrent filings and failure recovery. |
+| Blog | Repeat the [journal redesign](research/acceptance/blog.md) with the owner and assistive technology. |
+| Board | Repeat the [two-engine board](research/acceptance/board-watch.md) with the owner and assess maintenance changes. |
+| Issue tracker | Extend the [two-role rehearsal](research/acceptance/triage.md) to an owner walkthrough. |
 | Tool library | Assess the [manual helper adaptation](research/acceptance/lending.md) and test nested dependencies beyond the scripted stale return. |
 
 Reserve machine time for [benchmarks](BENCHMARKS.md). Evaluate cold and
 warm launch, memory, hundreds and thousands of controls, sustained edits,
 external file churn, long sessions, matched code and visual tasks and
 changes 2, 5 and 10. Separate scripted rehearsals, agent attempts, aided and
-unaided participants. Record failures. Any live deployment or publication
+unaided owner attempts. Record failures. Any live deployment or publication
 requires separate approval.

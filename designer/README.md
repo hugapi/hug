@@ -10,6 +10,8 @@ For help while editing, open **Using hug designer** under Layers.
 The guide works offline. Open **Keyboard shortcuts** beside it to find
 commands for moving, copying and reviewing changes.
 
+For a self-guided exercise, try the [owner walkthrough](research/trials/owner.md).
+
 ## Start in an empty folder
 
 With the matching development pair installed, run `hug design`. Choose
