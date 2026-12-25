@@ -36,6 +36,42 @@ EMAIL = "writer@example.org"
 DRAFT = "A note still in progress"
 
 
+def author_board(root, browser, hug, python):
+    """Build the tutorial page from a disposable copy of posts.py."""
+    with (
+        server(root, hug, "design", ".", "--no-open", python=python) as local,
+        browser.new_page() as page,
+    ):
+        page.set_default_timeout(5000)
+        page.goto(local.geturl())
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_role("button", name="New page").press("Enter")
+        dialog.get_by_label("Page heading").fill("Neighborhood board")
+        dialog.get_by_role("button", name="Create draft").press("Enter")
+        page.get_by_role("button", name="Add form · create_post in posts.py").press(
+            "Enter"
+        )
+        page.get_by_label("Button caption").fill("Share a post")
+        page.get_by_role("checkbox", name="text", exact=True).check()
+        page.get_by_label("Focus on success").select_option("text")
+        page.get_by_role("button", name="Add table · recent_posts in posts.py").press(
+            "Enter"
+        )
+        dialog.get_by_label("Public columns").fill("created, text")
+        dialog.get_by_role("button", name="Add table", exact=True).press("Enter")
+        page.get_by_label("Refresh after").select_option("create_post_form")
+        page.locator("#prop-refresh_every").fill("30")
+        page.keyboard.press("Control+s")
+        expect(dialog.locator("pre")).to_contain_text("refresh_every=30")
+        expect(dialog.locator("pre")).not_to_contain_text("_email")
+        expect(dialog).to_contain_text("No access provider")
+        if (root / "app.py").exists():
+            raise AssertionError("The page was written before review.")
+        dialog.get_by_role("checkbox").check()
+        dialog.get_by_role("button", name="Save changes").press("Enter")
+        expect(page.locator("#function")).to_have_text("home")
+
+
 class BoardWatch(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -72,39 +108,7 @@ class BoardWatch(unittest.TestCase):
         self.database = self.root / "board.sqlite3"
 
     def author(self):
-        with (
-            server(
-                self.root, HUG, "design", ".", "--no-open", python=sys.executable
-            ) as local,
-            self.browser.new_page() as page,
-        ):
-            page.set_default_timeout(5000)
-            page.goto(local.geturl())
-            dialog = page.get_by_role("dialog")
-            dialog.get_by_role("button", name="New page").press("Enter")
-            dialog.get_by_label("Page heading").fill("Neighborhood board")
-            dialog.get_by_role("button", name="Create draft").press("Enter")
-            page.get_by_role("button", name="Add form · create_post in posts.py").press(
-                "Enter"
-            )
-            page.get_by_label("Button caption").fill("Share a post")
-            page.get_by_role("checkbox", name="text", exact=True).check()
-            page.get_by_label("Focus on success").select_option("text")
-            page.get_by_role(
-                "button", name="Add table · recent_posts in posts.py"
-            ).press("Enter")
-            dialog.get_by_label("Public columns").fill("created, text")
-            dialog.get_by_role("button", name="Add table", exact=True).press("Enter")
-            page.get_by_label("Refresh after").select_option("create_post_form")
-            page.locator("#prop-refresh_every").fill("30")
-            page.keyboard.press("Control+s")
-            expect(dialog.locator("pre")).to_contain_text("refresh_every=30")
-            expect(dialog.locator("pre")).not_to_contain_text("_email")
-            expect(dialog).to_contain_text("No access provider")
-            self.assertFalse(self.entry.exists())
-            dialog.get_by_role("checkbox").check()
-            dialog.get_by_role("button", name="Save changes").press("Enter")
-            expect(page.locator("#function")).to_have_text("home")
+        author_board(self.root, self.browser, HUG, sys.executable)
         self.assertEqual(self.entry.read_bytes(), ENTRY)
         self.assertEqual(self.source.read_bytes(), POSTS)
         self.assertFalse(self.database.exists())
