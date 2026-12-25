@@ -5,7 +5,6 @@ from functools import partial
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -48,8 +47,6 @@ def _confirm(action, form, decide):
 
 
 def _filter_controls(layout, filters, key, table_title):
-    form = QFormLayout()
-    layout.addLayout(form)
     choices = {}
     for name, options, default in filters:
         title = name.replace("_", " ").title()
@@ -61,12 +58,13 @@ def _filter_controls(layout, filters, key, table_title):
         choices[name] = choice
         caption = _desktop.label(title)
         caption.setBuddy(choice)
-        form.addRow(caption, choice)
+        layout.addWidget(caption)
+        layout.addWidget(choice)
 
     apply = QPushButton("Apply")
     apply.setObjectName(f"{key}.apply")
     apply.setAccessibleName(f"Apply filters · {table_title}")
-    form.addRow(apply)
+    layout.addWidget(apply)
 
     return choices, apply
 
