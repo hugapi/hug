@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | Resource binding and local page links | Verify stable private IDs on protocol 20 and implement explicit internal links with guarded route checks |
-| Applications | Bound actions | Two browsers, delayed results, stale IDs and actors, linked readers with JS on and off |
-| Source | Local links | Expose literal link labels and destination spans. Dynamic calls remain opaque |
-| Storage | Durable commit costs | Compare journal and lock timings for single and concurrent writers. Preserve full durability |
+| Lead | Images and application scope | Require local mounted raster paths, explicit alt text, no asset requests in preview |
+| Applications | Installed site | Browser fallback, accessible names and request isolation for images |
+| Source | Image authoring | Preserve literals and settings. Require verified mounts for edits |
+| Storage | HTTP admission | Compare bounded writes, refusal, retained drafts and access after waiting |
 | hug designer team | Separate designer branch | Canvas, keyboard, review, multi-file recovery, editor and local run |
 
 ## Ready to assign

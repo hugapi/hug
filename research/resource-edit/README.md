@@ -115,3 +115,50 @@ confirmation of successful writes as separate design work.
 Run `python -IB -m unittest discover -s tests -p test_resource_partial.py -v`.
 The development wheel for this trial had SHA-256
 `337bbe264328ed8febd2489d9ee8a3983e3fd12c76ebcfc9cfc45bc2735ac723`.
+
+## When the account changes during a save
+
+The [browser exercise](../../browser_tests/test_resource_partial.py) gives
+each account a private change history. Both can edit book 7. Only Ada can
+edit book 8. A marker lets the test change the account behind the same demo
+header after the save commits and before the browser follows the 303.
+
+With native navigation, the next page shows Lin's own history or denies
+access. With enhancement, a redirect can succeed without a matching receipt.
+The previous implementation left Ada's rows visible in all three engines.
+The form now asks the user to check the outcome and removes the tables that
+were present at submission. A fresh table that replaced one of them meanwhile
+survives. Hug never repeats the POST.
+
+Two more cases hold a real successful response in the browser.
+
+* If a newer read replaced the linked table, Hug requests its current URL
+  again instead of installing the buffered rows. This costs one additional
+  GET in the race, keeps keyboard focus and preserves the receipt.
+* On a page with a form, an enhanced read supplies the current form token in
+  `X-Hug-Scope`. After the account changes, the server returns 409 before
+  invoking the reader. All tables retire. The buffered success still
+  confirms “Saved.” without rendering the private result. Reload to enter
+  the new account's view.
+
+These checks protect subsequent updates. A browser can retain previously
+delivered content and local drafts. An application switching accounts should
+navigate to a fresh page. The provider and each operation still own access
+checks, including for ordinary GETs.
+
+Follow the [browser setup](../../browser_tests/README.md), then run for each
+installed engine.
+
+```sh
+for engine in chromium firefox webkit; do
+    HUG_BROWSER=$engine python -IB -m unittest discover -s browser_tests -p test_resource_partial.py -v
+done
+```
+
+All six browser tests passed in each engine on Linux with CPython 3.12,
+Playwright 1.66.1 and the local development wheel with SHA-256
+`92cbbe0b7836ee962566ed3c81b3816e56216bb0dd59fc61aba3560f8c12ca38`.
+The first three tests run with scripts both disabled and enabled. The
+remaining three control when the enhanced client processes a response.
+The missing-receipt case supplies the body of a second GET after the
+first request consumed the single-use confirmation.
