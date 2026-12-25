@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 
 from . import _native
 from ._desktop import label, run_task
+from ._desktop_open import open_page
 from ._desktop_page import prepare_page, render_page
 from ._desktop_theme import apply_theme
 
@@ -202,9 +203,14 @@ def build_site(bindings, site, await_result, *, images=None, account=None, start
     back.clicked.connect(lambda: visit())
     root = routes[start]
     session = None
-    if account is not None:
+    if account is None:
+        content = open_page(lambda _: prepare_layout(root, None))
+        if content is None:
+            return None
+    else:
         session = account.open_root(root.function)
         if session is None:
             return None
-    display(page(start, root, session, prepare_layout(root, session)))
+        content = prepare_layout(root, session)
+    display(page(start, root, session, content))
     return panel

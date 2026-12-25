@@ -15,7 +15,7 @@ from pathlib import Path
 
 import hug
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLineEdit
 
 app = QApplication.instance() or QApplication([])
 
@@ -23,13 +23,18 @@ app = QApplication.instance() or QApplication([])
 def check_window():
     modal = app.activeModalWidget()
     if modal:
-        Path("prompt").touch()
-        modal.reject()
+        if modal.findChild(QLineEdit, "authorization"):
+            Path("prompt").touch()
+            modal.reject()
+            return
+        QTimer.singleShot(10, check_window)
         return
     for window in app.topLevelWidgets():
         if window.isVisible():
             Path("shown").write_text(window.windowTitle())
-    app.exit(0)
+            app.exit(0)
+            return
+    QTimer.singleShot(10, check_window)
 
 
 QTimer.singleShot(0, check_window)
@@ -97,7 +102,7 @@ class DesktopStartPage(unittest.TestCase):
         (root / "report.html").write_text("<p>Report</p>")
         options = ["--sign-in"] if sign_in else []
         child = subprocess.run(
-            [HUG, "ui", "--native", "--page", page, *options, "app.py"],
+            [HUG, "ui", "--page", page, *options, "app.py"],
             cwd=root,
             env=dict(
                 os.environ, HUG_PYTHON=sys.executable, QT_QPA_PLATFORM="offscreen"

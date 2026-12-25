@@ -37,6 +37,9 @@ def identify(request):
     raise AssertionError("No provider call while closing")
 
 def ready():
+    if not any(w.isVisible() and (w.inherits("QScrollArea") or w.findChild(QLineEdit, "authorization")) for w in app.topLevelWidgets()):
+        QTimer.singleShot(10, ready)
+        return
     if Path("submit").exists():
         window = next(w for w in app.topLevelWidgets() if w.isVisible())
         window.findChild(QLineEdit, "note").setText("once")

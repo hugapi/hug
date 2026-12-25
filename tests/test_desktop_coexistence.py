@@ -131,6 +131,11 @@ def _drive(signals):
         window.close()
 
     def drive():
+        if not any(
+            w.isVisible() and w.inherits("QScrollArea") for w in app.topLevelWidgets()
+        ):
+            QTimer.singleShot(10, drive)
+            return
         try:
             QTest.qWait(10)
             exercise()
