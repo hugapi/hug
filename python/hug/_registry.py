@@ -40,6 +40,17 @@ class _RouteError(ValueError):
     """A route declaration could not bind its parameters."""
 
 
+class _RegistrationConflict(ValueError):
+    """Keep registration locations separate from the local exception message."""
+
+    def __init__(self, message, filename, first, second, method=None):
+        super().__init__(message)
+        self.filename = filename
+        self.first = first
+        self.second = second
+        self.method = method
+
+
 def bindings(module: ModuleType) -> tuple[Registration, ...]:
     """Return a snapshot without triggering module-level attribute hooks."""
     return tuple(vars(module).get("__hug_bindings__", ()))
@@ -122,15 +133,22 @@ def _register(
                     from . import _native
 
                     if _native.route_overlap(label, previous.name, False):
-                        raise ValueError(
-                            f"Overlapping routes at lines {previous.line} and {line}. Use distinct paths."
+                        raise _RegistrationConflict(
+                            f"Overlapping routes at lines {previous.line} and {line}. Use distinct paths.",
+                            caller.f_code.co_filename,
+                            previous.line,
+                            line,
                         )
                 continue
             for method in _METHODS[kind]:
                 if method in _METHODS[previous.kind]:
-                    raise ValueError(
+                    raise _RegistrationConflict(
                         f"Duplicate {method} {label} at lines {previous.line} and {line}. "
-                        "Give each registration a distinct name or path."
+                        "Give each registration a distinct name or path.",
+                        caller.f_code.co_filename,
+                        previous.line,
+                        line,
+                        method,
                     )
         entries.append(
             Registration(

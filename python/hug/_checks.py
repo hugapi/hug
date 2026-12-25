@@ -7,7 +7,7 @@ from contextlib import redirect_stdout
 
 from . import _native
 from ._projection import planning
-from ._registry import _RouteError, bindings, prepare_site
+from ._registry import _RegistrationConflict, _RouteError, bindings, prepare_site
 from ._signatures import signature as resolved_signature
 from ._templates import _TemplateDependencyError
 
@@ -17,19 +17,27 @@ SCOPE = (
 )
 
 
-def _diagnostic(path, line, code, reason, correction, severity="error"):
+def _location(path, line):
     return {
         "file": str(path),
         "line": line,
         "column": 1,
         "end_line": line,
         "end_column": 1,
+    }
+
+
+def _diagnostic(
+    path, line, code, reason, correction, severity="error", *, related=None
+):
+    return {
+        **_location(path, line),
         "evidence": "runtime",
         "code": code,
         "reason": reason,
         "correction": correction,
         "severity": severity,
-        "related": None,
+        "related": related,
     }
 
 
@@ -37,6 +45,30 @@ def _validate(path, load, handler):
     try:
         module = load(path)
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - isolate application failures
+        # Report only known registration facts in the selected file. Computed
+        # route labels and unrelated exception messages may contain private data.
+        if type(exc) is _RegistrationConflict and exc.filename == str(path):
+            if exc.method == "CLI":
+                code = "HUG-CLI-001"
+                reason = "Two commands use the same name."
+                correction = "Give each command a distinct name."
+            else:
+                code = "HUG-ROUTE-001"
+                reason = (
+                    f"Two registrations claim the same {exc.method} path."
+                    if exc.method in ("GET", "POST")
+                    else "Two route patterns overlap."
+                )
+                correction = "Use distinct routes or remove the duplicate registration."
+            yield _diagnostic(
+                path,
+                exc.second,
+                code,
+                reason,
+                correction,
+                related=_location(path, exc.first),
+            )
+            return
         line = 1
         frame = exc.__traceback__
         while frame:
@@ -140,5 +172,10 @@ def report(path, args, load, handler):
                 f"  {d['reason']}\n  {d['correction']}",
                 file=sys.stderr,
             )
+            if related := d["related"]:
+                print(
+                    f"  Related declaration at {related['file']}:{related['line']}:1",
+                    file=sys.stderr,
+                )
         print(SCOPE, file=sys.stderr)
     return int(any(d["severity"] == "error" or "--strict" in args for d in diagnostics))

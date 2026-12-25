@@ -236,11 +236,19 @@ def _fields(signature, overrides, converters=None, records=None):
             raise ValueError(
                 f"{name}: choose a supported Python type such as {name}: str"
             )
-        if param.default is not empty and (
-            type(param.default) is not annotation
-            or (kind is None and choices and param.default not in choices)
-        ):
-            raise ValueError(f"{name}: default does not match the declared type")
+        if param.default is not empty:
+            value = param.default
+            if annotation is float and type(value) is int:
+                # Omission keeps Python's int. An explicit form submission
+                # converts to float and must preserve the same numeric value.
+                if not (-(1 << 63) <= value < (1 << 63) and float(value) == value):
+                    raise ValueError(
+                        f"{name}: use a signed 64-bit integer default exactly representable as a float"
+                    )
+            elif type(value) is not annotation or (
+                kind is None and choices and value not in choices
+            ):
+                raise ValueError(f"{name}: default does not match the declared type")
         yield (
             name,
             kind or annotation.__name__,
