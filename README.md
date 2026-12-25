@@ -29,7 +29,18 @@ a browser. Stop it with Ctrl+C. Name a specific file with `file.py:calculate_shi
 
 With [hug studio](docs/designer.md) installed, try
 `hug design calculate_shipping` to edit the form and review the changes.
-The resulting application runs with the core package alone.
+The resulting web application runs with the core package alone.
+
+Prefer a desktop window? With the [native extra](docs/installation.md#add-just-the-features-you-use),
+run `hug ui --native calculate_shipping`. It uses Qt Widgets without a
+browser. Use `hug design --native calculate_shipping` with the matching
+studio wheel to edit the same Python project.
+
+For a complete application try the
+[message board](https://github.com/hugapi/hug/tree/codex/hug-3/examples/board).
+In its directory run `hug ui --web board.py` or `hug ui --native board.py`.
+Both use the same SQLite file. The [library](https://github.com/hugapi/hug/tree/codex/hug-3/examples/library)
+shows how to bind an edit to one record and check permission again on save.
 
 Try `hug ui --preview calculate_shipping` to explore the form with sample
 values and submission disabled. Preview, static inspection and `hug docs

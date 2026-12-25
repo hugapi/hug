@@ -235,7 +235,7 @@ and to other providers. It never forwards your sign-in to another provider.
 
 The protected window checks the account and page again on Back.
 If access is denied, it hides every page and requires a fresh sign-in.
-The [bound book editor](#edit-the-book-you-open) also works in protected
+The [bound book editor](#edit-the-book-you-opened) also works in protected
 desktop pages. A public desktop page cannot bind private identifiers.
 
 A link reveals its label and destination to everyone viewing the source

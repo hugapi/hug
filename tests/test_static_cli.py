@@ -211,6 +211,38 @@ def report(
         error = self.cli("ui", "--no-open", "file.py", status=2).stderr
         self.assertIn("distinct names", error)
 
+    def test_page_chooser_explains_web_launch_without_importing(self):
+        help_text = self.cli("ui", "--help").stdout
+        self.assertIn("bare FILE.py selects a function", help_text)
+        self.assertIn("hug ui --web FILE.py", help_text)
+        source = SHIPPING + '\nimport hug\n@hug.page("/")\ndef home(): pass\n'
+        for exports, expected in (
+            ("", "Choose a function"),
+            ("__all__ = []", "No public functions"),
+        ):
+            with self.subTest(exports=exports):
+                self.file.write_text(source + exports, encoding="utf-8")
+                error = self.cli("ui", "--no-open", "file.py", status=2).stderr
+                self.assertIn(expected, error)
+                self.assertIn('trust this file and it registers @hug.page("/")', error)
+                self.assertIn("  hug ui --web file.py\n", error)
+                if exports:
+                    self.assertNotIn("home", error)
+                for args in (("ui", "--preview", "file.py"), ("ui", ".")):
+                    error = self.cli(*args, status=2).stderr
+                    self.assertNotIn("hug ui --web", error)
+
+    def test_plain_chooser_and_paths_with_shell_punctuation(self):
+        self.file.write_text(SHIPPING + "\ndef second(): pass\n", encoding="utf-8")
+        error = self.cli("ui", "file.py", status=2).stderr
+        self.assertIn("Choose a function", error)
+        self.assertNotIn("hug ui --web", error)
+        other = self.root / "demo & more.py"
+        other.write_text(SHIPPING + "\n__all__ = []\n", encoding="utf-8")
+        error = self.cli("ui", other.name, status=2).stderr
+        self.assertIn("hug ui --web FILE.py", error)
+        self.assertNotIn(other.name, error)
+
     def test_raw_defaults_and_private_fields_are_never_rendered(self):
         self.file.write_text(
             'def report(value=get("sentinel"), token=987654, _hidden=4): pass',

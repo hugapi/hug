@@ -18,6 +18,11 @@ from playwright.sync_api import expect, sync_playwright
 
 from hug._browser_fixture import browser_name, launch_browser
 
+if __package__:
+    from .test_shipping import ui_server
+else:
+    from test_shipping import ui_server
+
 PROJECT = Path(__file__).resolve().parents[1]
 EXAMPLES = PROJECT / "examples"
 AXE = os.environ.get("HUG_AXE_JS")
@@ -57,8 +62,8 @@ class AccessibilityTests(unittest.TestCase):
     def test_shipping_site_keyboard_and_field_errors(self):
         for source in ("file.py", "app.py"):
             shutil.copy(EXAMPLES / "shipping" / source, self.root)
-        self.open_server("app.py")
-        url = self.page.url
+        url = self.enterContext(ui_server(self.root, "--web", target="app.py"))
+        self.page.goto(url)
         for enhanced in (True, False):
             with self.subTest(enhanced=enhanced):
                 if enhanced:

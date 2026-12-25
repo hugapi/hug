@@ -1,4 +1,4 @@
-name: Upgrade from worker protocol 24 and roll back
+name: Upgrade worker protocol 24 to 25 and roll back
 
 on:
   workflow_dispatch:
