@@ -5,10 +5,13 @@ Use the [installation rehearsal](../tools/README.md). Copy just
 `hug design convert_csv` there. The example in the repository also
 includes a ready-made companion file. Leave it behind to try the edits.
 
-1. Select **Text**. Change **Visible rows** from a single line to
+1. Select the top layer. Set **Form title** to **CSV converter**.
+   The browser tab uses this title too. Select **Text**. Change **Visible rows** from a single line to
    **8 rows**. This controls the height. People can enter more rows.
    Set **Hint** to “Paste rows here and choose the delimiter they use.”
-2. Select **Result**. Change **Line wrapping** to **Keep lines together**.
+2. Select **Result**. Set **Result heading** to **Converted rows**.
+   Add a **Result hint** of “Copy the rows into your spreadsheet.”
+   Change **Line wrapping** to **Keep lines together**.
    Paste a few lines with tabs into **Sample output**. Try the phone
    preview. A long line can scroll inside the result. In a running app
    the result accepts keyboard focus for scrolling.
@@ -21,6 +24,9 @@ includes a ready-made companion file. Leave it behind to try the edits.
 
 ```toml
 [convert_csv]
+title = "CSV converter"
+result_label = "Converted rows"
+result_hint = "Copy the rows into your spreadsheet."
 button = "Convert CSV"
 wrap_result = false
 
@@ -47,7 +53,8 @@ before importing into another tool.
 ## Restore a single line
 
 Choose **Reset** beside **Visible rows**. This removes only the height
-setting. Resetting **Result** restores default wrapping. Check the diff
+setting. Reset next to **Line wrapping** restores default wrapping.
+Resetting the whole result also removes its heading and hint. Check the diff
 for preserved unrelated hints, labels and other functions before saving.
 Choosing **Always wrap** records an explicit true value.
 

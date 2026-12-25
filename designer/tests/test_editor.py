@@ -65,6 +65,58 @@ class Editor(Project):
         expect(self.page.get_by_role("dialog")).not_to_be_visible()
         expect(self.page.locator("#status")).to_have_text("Saved")
 
+    def test_custom_form_identity_guidance_and_live_result(self):
+        self.start()
+        p, frame = self.page, self.preview
+        p.locator('#tree [data-key="@form"]').click()
+        p.get_by_label("Form title", exact=True).fill("Parcel studio")
+        expect(frame.locator("h1")).to_have_text("Parcel studio")
+        expect(p.locator('#tree [data-key="@form"]')).to_have_text("Parcel studio")
+        expect(p.locator('#tree [data-key="@button"]')).to_have_text(
+            "Calculate Shipping"
+        )
+        p.locator('#tree [data-key="@result"]').click()
+        p.locator("#prop-result_label").fill("Estimated postage")
+        p.locator("#prop-result_hint").fill("Rates are in USD. <b>Tax excluded.</b>")
+        expect(frame.locator(".result h2")).to_have_text("Estimated postage")
+        expect(frame.locator(".result b")).to_have_count(0)
+        self.review()
+        self.save()
+        expected = {
+            "title": "Parcel studio",
+            "result_label": "Estimated postage",
+            "result_hint": "Rates are in USD. <b>Tax excluded.</b>",
+        }
+        self.assertEqual(tomllib.loads(self.settings.read_text())[NAME], expected)
+        p.reload()
+        expect(frame.locator(".result h2")).to_have_text("Estimated postage")
+        with (
+            server(
+                self.project, HUG, "ui", NAME, "--no-open", python=sys.executable
+            ) as url,
+            self.browser.new_page(java_script_enabled=False) as app,
+        ):
+            app.goto(url.geturl())
+            expect(app).to_have_title("Parcel studio")
+            expect(app.locator("h1")).to_have_text("Parcel studio")
+            expect(app.locator("nav,body > header,.result")).to_have_count(0)
+            app.locator('input[name="weight"]').fill("10")
+            app.get_by_role("button", name="Calculate Shipping").click()
+            expect(app.locator("#hug-result")).to_have_text("12.5")
+            expect(app.locator(".result h2")).to_have_text("Estimated postage")
+            expect(app.locator(".result")).to_contain_text(expected["result_hint"])
+            expect(app.locator(".result b")).to_have_count(0)
+        p.locator('#tree [data-key="@result"]').click()
+        p.locator("#reset").click()
+        expect(frame.locator(".result h2")).to_have_text("Result")
+        p.locator('#tree [data-key="@form"]').click()
+        p.locator('[data-prop="title"]').click()
+        expect(frame.locator("h1")).to_have_text("Calculate Shipping")
+        self.review()
+        self.save()
+        self.assertEqual(tomllib.loads(self.settings.read_text()), {})
+        self.assertEqual(self.source.read_bytes(), self.original)
+
     def test_spreadsheet_rows_and_result_wrapping_round_trip(self):
         original = (EXAMPLES / "csv_tool/file.py").read_bytes()
         self.source.write_bytes(original + b"\nraise RuntimeError('never import')\n")
@@ -75,6 +127,7 @@ class Editor(Project):
         self.start("convert_csv")
         p, frame = self.page, self.preview
         p.locator('#tree [data-key="text"]').click()
+        expect(frame.locator('select[name="target"]')).to_have_value("tab")
         rows = p.get_by_role("combobox", name="Visible rows")
         expect(rows).to_have_value("")
         rows.select_option("8")

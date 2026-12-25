@@ -1,6 +1,6 @@
 # GuiBuilder and Hug
 
-[Hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/087fbe4c9665e737840cbda24aefd98b1ce7b3f0/all) · [Evidence](IMPLEMENTATION_STATUS.md)
+[Hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/c8e768aa8f215e0c4cc73b2f2a62a37c0038aada/all) · [Evidence](IMPLEMENTATION_STATUS.md)
 
 ## Agreed on 25 December 2026
 
@@ -18,7 +18,7 @@ committed revisions. Do not copy changes out of another checkout.
 | Launcher | Hug resolves the target. Invoke the selected interpreter with `-I -m hug_designer --source ABSOLUTE_PY_FILE --function NAME --hug ABSOLUTE_HUG_CLI [--no-open]`. Omit the function pair for a file. For a directory or empty invocation replace source and function with `--project ABSOLUTE_DIRECTORY`. | Test missing and installed optional package, namesakes and local shadow packages. |
 | Static input | Use hug-source public symbols, never import to infer, never execute to preview. | Project, single target, import marker, private names, stale source. |
 | Form | Hug owns hug-render preview feature. Call preview::candidate on the full proposed TOML, preview::render for inert HTML and describe_presentation for value origins. | Compare with `hug ui --preview`, `hug inspect --presentation --json` and trusted `hug ui` after explicit save. |
-| Disk | Beside a selected source only, at most 64 KiB UTF-8. Preserve comments and unrelated functions. The editor can change button, order, label and hint on a temporary form. | Refuse stale source, stale TOML and unsafe files. Delete overrides and check original behavior. |
+| Disk | Beside a selected source only, at most 64 KiB UTF-8. Preserve comments and unrelated functions. The editor can change title, button, order, input labels, hints, plain text height and result presentation on a temporary form. | Refuse stale source, stale TOML and unsafe files. Delete overrides and check original behavior. |
 | Application | A temporary form says nothing about registered page layouts or permissions. Hug supplies pages_from_text and preview::page, including opaque components and read-only bindings. | Compare reviewed Python bytes and independently exercise the board and access denial. |
 
 ## Revision ledger
@@ -110,3 +110,13 @@ candidate bytes and observed dependency set. Check the updated proposal pin with
   selection scope, displays each candidate and reviews the inverse.
 - `8e5faade` canonicalizes the trusted root for Windows file launches.
   Recheck both the direct editor fixture and the full launcher on Windows.
+- `b624af07` supplies grouped field repair. Verified choices can update
+  the clear and focus references on several pages. Existing handlers,
+  inputs, storage and providers remain outside this edit.
+- `ebbfefe2` adds multiline input and line wrapping. `7e9ca7d8` adds a
+  public literal selection index, title, result label and result hint.
+  Check these settings in [the text walkthrough](docs/text.md). Build
+  the CLI and worker together for protocol 14. At HOPE `c8e768a` a
+  handler can reject a known public input explicitly. The designer
+  continues to use fictional data and never invokes validation to
+  discover such a rule. Check the [runtime contract](../docs/input-errors.md).

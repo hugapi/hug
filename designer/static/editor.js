@@ -61,6 +61,8 @@ const field = (key) => model.fields?.find((f) => f.name === key);
 const order = () => draft.order ?? model.defaults.order.value;
 const label = (k) =>
   draft.fields?.[k]?.label ?? model.defaults.fields[k].label.value;
+const formTitle = () => model.defaults.button.value;
+const resultProperties = ["result_label", "result_hint", "wrap_result"];
 const caption = () => draft.button ?? model.defaults.button.value;
 const equal = (a, b) =>
   a === b ||
@@ -472,8 +474,8 @@ function outline() {
   if (model.page) {
     for (const [key, { title, node }] of tree) add(key, title, node.kind);
   } else {
-    add("@form", model.defaults.button.value, "form");
-    add("@result", "Result", "result");
+    add("@form", draft.title ?? formTitle(), "form");
+    add("@result", draft.result_label ?? "Result", "result");
     for (const key of order()) add(key, label(key), glyph(field(key)));
     add("@button", caption(), "button");
   }
@@ -509,7 +511,7 @@ function syncOrigins() {
     : selection === "@form"
       ? !Object.keys(draft).length
       : selection === "@result"
-        ? draft.wrap_result === undefined
+        ? resultProperties.every((prop) => draft[prop] === undefined)
         : selection !== "@button" || (!draft.button && draft.button !== "");
 }
 function displayChoice(panel, prop, title, choices) {
@@ -553,26 +555,31 @@ function displayChoice(panel, prop, title, choices) {
 }
 function property(block, prop, title, placeholder) {
   const key = selection;
-  const isButton = prop === "button";
-  const inferred = isButton
-    ? model.defaults.button.value
+  const global = key.startsWith("@");
+  const hint = prop === "hint" || prop === "result_hint";
+  const inferred = global
+    ? {
+        title: formTitle(),
+        button: model.defaults.button.value,
+        result_label: "Result",
+        result_hint: "",
+      }[prop]
     : model.defaults.fields[key][prop].value;
   const entry = el("div"),
     head = el("div", "prop-heading"),
-    input = el(prop === "hint" ? "textarea" : "input");
-  if (prop === "hint") input.rows = 2;
+    input = el(hint ? "textarea" : "input");
+  if (hint) input.rows = 2;
   const l = el("label", "", title);
   l.htmlFor = input.id = "prop-" + prop;
   input.value =
-    (isButton ? draft.button : draft.fields?.[key]?.[prop]) ?? inferred ?? "";
+    (global ? draft[prop] : draft.fields?.[key]?.[prop]) ?? inferred ?? "";
   input.placeholder = placeholder;
   input.autocomplete = "off";
   const set = (next, value) => {
-    const remove =
-      value === inferred || value === null || (prop === "hint" && !value);
-    if (isButton) {
-      if (remove) delete next.button;
-      else next.button = value;
+    const remove = value === inferred || value === null || (hint && !value);
+    if (global) {
+      if (remove) delete next[prop];
+      else next[prop] = value;
     } else {
       next.fields ??= {};
       if (!Object.hasOwn(next.fields, key)) next.fields[key] = {};
@@ -770,7 +777,15 @@ function inspector() {
     const reason = el("div", "origin");
     reason.append(
       icon("info", 15),
-      el("span", "", "Hug chose this control from " + f.reason + "."),
+      el(
+        "span",
+        "",
+        text && draft.fields?.[k]?.rows
+          ? "Hug inferred a text input from " +
+              f.reason +
+              ". Visible rows makes it multiline."
+          : "Hug chose this control from " + f.reason + ".",
+      ),
     );
     binding.append(reason);
   } else if (k === "@button") {
@@ -785,11 +800,12 @@ function inspector() {
       ),
     );
   } else if (k === "@form") {
+    property(info, "title", "Form title", "Title");
     info.append(
       el(
         "p",
         "note",
-        "Title and description come from the Python function and its docstring.",
+        "The title also appears in the browser tab. The description comes from the Python docstring.",
       ),
       row("Fields", String(order().length)),
       row("Order", draft.order ? "Custom" : "Signature"),
@@ -801,6 +817,13 @@ function inspector() {
       ),
     );
   } else {
+    property(info, "result_label", "Result heading", "Result");
+    property(
+      info,
+      "result_hint",
+      "Result hint",
+      "Explain how to use the result",
+    );
     displayChoice(info, "wrap_result", "Line wrapping", [
       ["", "Wrap · default"],
       [false, "Keep lines together"],
@@ -849,7 +872,8 @@ function inspector() {
     edit((next) => {
       if (f && next.fields) delete next.fields[k];
       if (k === "@button") delete next.button;
-      if (k === "@result") delete next.wrap_result;
+      if (k === "@result")
+        for (const prop of resultProperties) delete next[prop];
       if (k === "@form") for (const p of Object.keys(next)) delete next[p];
     });
     selectedRow()?.focus();
