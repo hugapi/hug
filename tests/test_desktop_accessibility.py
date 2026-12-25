@@ -136,12 +136,13 @@ class DesktopAccessibility(unittest.TestCase):
 
     def test_board_submit_and_reach_paging_in_one_tab_from_table(self):
         from hug import _desktop
+        from hug._registry import bindings
 
         board = self.load("board/board.py")
         private = "sender@example.org"
         for index in range(20):
             board.create_post(private, f"Earlier {index}")
-        _desktop.launch_page(board.home, self.bridge)
+        _desktop.launch_site(bindings(board), None, self.bridge)
         role = self.access.Role
         text = self.access.Text
         self.focused("email", role.EditableText, "Email")

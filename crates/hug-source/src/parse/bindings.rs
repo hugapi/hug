@@ -63,7 +63,8 @@ impl<'a> SourceOrderVisitor<'a> for Names<'a> {
             }
             Expr::Call(call)
                 if member(call) == Some("table")
-                    && call.arguments.find_keyword("filters").is_some() =>
+                    && (call.arguments.find_keyword("filters").is_some()
+                        || call.arguments.find_keyword("columns").is_some()) =>
             {
                 if let Some(Expr::Name(reader)) = call.arguments.find_argument_value("reader", 0) {
                     self.targets.insert(reader.id.as_str());

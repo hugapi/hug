@@ -292,7 +292,7 @@ pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
             } else if !f.named() {
                 f.name.clone()
             } else {
-                format!("--{}", f.name.replace('_', "-"))
+                crate::completion::named_flags(f).join(" / ")
             };
             write!(keywords, " {usage}").unwrap();
             write!(

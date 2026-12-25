@@ -1,5 +1,5 @@
 //! Local and adjacent reader and form evidence. No Python module search.
-use super::{exports, source, Checks};
+use super::{exports, source, tables, Checks};
 use crate::parse::{aliases, bindings::Names, layouts::BindingChanges, signature_with_aliases};
 use ruff_python_ast::{Stmt, StmtFunctionDef};
 use ruff_text_size::{Ranged, TextRange};
@@ -119,6 +119,7 @@ pub(super) fn resolve<'a>(
     checks: &mut Checks<'a>,
     body: &'a [Stmt],
     inputs: Inputs<'_>,
+    columns: &mut tables::Columns<'a>,
 ) -> Fields<'a> {
     let mut result = Fields::new();
     let names = Names::collect(body);
@@ -132,6 +133,7 @@ pub(super) fn resolve<'a>(
         return result;
     }
     let filters = checks.source.contains("filters");
+    let rows = checks.source.contains("columns") && tables::uses_hug(body, &names);
     // A computed __all__ does not change a direct call in this file. Its
     // literal arguments can still be checked without advertising a signature.
     let public = exports::read(body);
@@ -274,7 +276,7 @@ pub(super) fn resolve<'a>(
         } else {
             vec![]
         };
-        let hints = filters.then(|| aliases::collect(sibling, &exports, &mut None));
+        let hints = (filters || rows).then(|| aliases::collect(sibling, &exports, &mut None));
         let (mut offset, mut line) = (0, 1);
         let functions: BTreeMap<_, _> = sibling
             .iter()
@@ -304,12 +306,24 @@ pub(super) fn resolve<'a>(
             let Some(&(f, line)) = functions.get(original) else {
                 continue;
             };
-            let (form, filter) = resolved.entry(original).or_insert_with(|| {
+            let (form, filter, row) = resolved.entry(original).or_insert_with(|| {
                 (
                     Rc::new(Form::new(f, Some((&filename, line)), &hover)),
-                    hints.as_ref().map(|hints| Rc::new(reader(f, hints))),
+                    hints
+                        .as_ref()
+                        .filter(|_| filters)
+                        .map(|hints| Rc::new(reader(f, hints))),
+                    hints
+                        .as_ref()
+                        .filter(|_| rows)
+                        .and_then(|hints| tables::row(hints, f.start())),
                 )
             });
+            if let Some(fields) = row {
+                // The editor range is local to the page. The correction
+                // points to the definition in the adjacent source.
+                columns.insert(name, (alias.range(), fields.clone()));
+            }
             if let Some(filter) = filter {
                 checks.readers.insert(name, filter.clone());
             }

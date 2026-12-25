@@ -42,6 +42,42 @@ class CommandDocsTests(unittest.TestCase):
         self.assertEqual(result.returncode, status, result)
         return result.stderr if status else result.stdout
 
+    def test_reference_search_and_live_help_agree_after_rename(self):
+        for directory, name in (("old", "insured"), ("new", "fully_insured")):
+            (self.root / "file.py").write_text(
+                f"def delivery(*, {name}: bool | None = True, limit: int | None = 5, "
+                f"signature: bool): return [{name}, limit, signature]\n",
+                encoding="utf-8",
+            )
+            self.cli("docs", ".", "--build", directory)
+            site = self.root / directory
+            page = site / "reference/file/delivery/index.html"
+            search = json.loads((site / "_hug/index.json").read_bytes())
+            entry = next(row for row in search if row["title"] == "delivery")
+            flag = name.replace("_", "-")
+            expected = {
+                f"--{flag}",
+                f"--no-{flag}",
+                f"--null-{flag}",
+                "--limit",
+                "--null-limit",
+                "--signature",
+            }
+            for source in (
+                page.read_text(encoding="utf-8")
+                .split("<tbody>")[1]
+                .split("</tbody>")[0],
+                entry["text"],
+                self.cli("run", "delivery", "--help"),
+                self.cli("completion", "--", "run", "delivery", "--"),
+            ):
+                options = set(re.findall(r"--[a-z-]+", source)) - {"--help"}
+                self.assertEqual(options, expected)
+            args = ("--null-limit", "--signature", "true")
+            for prefix, value in (("no", False), ("null", None)):
+                result = self.cli("run", "delivery", f"--{prefix}-{flag}", *args)
+                self.assertEqual(json.loads(result), [value, None, True])
+
     def test_reference_covers_installed_commands_and_examples(self):
         menu = self.cli("--help").partition("Try this")[0]
         advertised = set(re.findall(r"^  ([a-z]+) ", menu, re.MULTILINE))

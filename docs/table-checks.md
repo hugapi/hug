@@ -11,9 +11,17 @@ second column from `"text"` to `"txet"`. Run `hug check --strict board.py`.
 Its `hug.Page[Post]` annotation lets Hug check the columns even before
 you save the first message. Restore `"text"` and check again.
 
-This check needs a direct reference to a public, undecorated local reader
+This check needs a direct reference to a public, undecorated reader
 returning `hug.Page[T]` or `list[T]` and a simple local dataclass `T` with
-known fields. For an imported or wrapped reader, a dictionary or a dynamic
+known fields. The reader can live in the same file or come from a
+direct import such as `from board import recent_posts as feed` in an
+adjacent non-package module. A diagnostic points to the local import and
+names the reader's file and line. An editor can opt into checking open
+sibling buffers. An isolated stdin buffer never reads adjacent files.
+
+Use the source check for layout errors. The separate `--runtime` mode
+checks live registrations and never invokes the page to discover columns.
+For a wrapped reader, a dictionary, an ambiguous import or a dynamic
 result, verify the columns with a real read.
 
 To check the table wiring in isolation, save this as `view.py` and run

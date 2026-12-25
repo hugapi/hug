@@ -126,7 +126,7 @@ class DocumentationTests(unittest.TestCase):
             "<strong>shipping</strong>",
             "kilograms",
             "calculate_shipping(10)",
-            "--international",
+            "--international / --no-international",
             "Required",
             "False",
             "hug run file.py:calculate_shipping --help",
@@ -137,6 +137,7 @@ class DocumentationTests(unittest.TestCase):
         for key in (path, "_hug/index.json"):
             self.assertNotIn(b"international", updated[key])
             self.assertIn(b"--overseas", updated[key])
+            self.assertIn(b"--no-overseas", updated[key])
 
     def test_config_selects_one_module_excludes_other_files_and_escapes_html(self):
         self.write(
