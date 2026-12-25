@@ -84,6 +84,7 @@ application examples, including temporary loopback servers.
   export HUG_MANAGE_FIXTURE="$fixtures/manage_fixture"
   export HUG_READERS_FIXTURE="$fixtures/readers_fixture"
   export HUG_REPAIR_FIXTURE="$fixtures/repair_fixture"
+  export HUG_REPAIR_BATCH_FIXTURE="$fixtures/repair_batch"
   export HUG_REPEATED_TABLES_FIXTURE="$fixtures/repeated_tables"
   export HUG_SECTION_FIXTURE="$fixtures/section_fixture"
   export HUG_STUB_FIXTURE="$fixtures/stub_fixture"
