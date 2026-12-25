@@ -21,6 +21,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   diff       Compare two saved function descriptions offline
   dev        Run explicitly registered routes from an app file
   inspect --runtime FILE.py [FUNCTION]   Import and list live bindings
+  profile    Measure a trusted registered app locally (FILE.py)
   serve      Serve a local JSON POST endpoint and /openapi.json
   list       Find public functions without importing the project
   check      Check a Python file for interface mistakes (--strict, --json)
@@ -148,7 +149,7 @@ fn dispatch() -> Result<u8, String> {
         "lsp" => return lsp::run(args),
         "diff" => return diff::run(args),
         "check" | "list" => return static_tools::run(&action, args),
-        "inspect" | "docs" | "run" | "ui" | "serve" | "test" | "dev" => {}
+        "inspect" | "docs" | "run" | "ui" | "serve" | "test" | "dev" | "profile" => {}
         _ => return Err(format!("Unknown command {action:?}. Try hug --help.")),
     }
     let runtime = action == "inspect" && args.next_if(|a| a == "--runtime").is_some();
@@ -169,10 +170,15 @@ fn dispatch() -> Result<u8, String> {
     if action == "ui" && !no_open {
         no_open = args.next_if(|a| a == "--no-open").is_some();
     }
-    if runtime || action == "dev" || (action == "run" && target.ends_with(".py")) {
+    if runtime
+        || action == "dev"
+        || action == "profile"
+        || (action == "run" && target.ends_with(".py"))
+    {
         if !target.ends_with(".py") {
             return Err("Select an application file ending in .py".into());
         }
+        let discovery = std::time::Instant::now();
         let path = Path::new(&target)
             .canonicalize()
             .map_err(|e| format!("{target}: {e}"))?;
@@ -187,6 +193,16 @@ fn dispatch() -> Result<u8, String> {
             });
         }
         let metadata = source::script_metadata(&path)?;
+        if action == "profile" {
+            if args.peek().is_some() {
+                return Err("Usage: hug profile FILE.py".into());
+            }
+            eprintln!(
+                "hug profile startup discovery={}us",
+                discovery.elapsed().as_micros()
+            );
+            return worker("profile", &path, "", metadata.as_ref(), args);
+        }
         let selector = match action.as_str() {
             "run" => args
                 .next()
@@ -312,6 +328,12 @@ fn command(
     let mut cmd = Command::new(python);
     cmd.env_remove("HUG_INTERNAL_PORT");
     cmd.env_remove("HUG_INTERNAL_CLI");
+    cmd.env_remove("HUG_INTERNAL_STARTED");
+    if action == "profile" {
+        if let Ok(timestamp) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+            cmd.env("HUG_INTERNAL_STARTED", timestamp.as_nanos().to_string());
+        }
+    }
     if action == "interfaces" {
         cmd.env(
             "HUG_INTERNAL_CLI",

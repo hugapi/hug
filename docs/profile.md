@@ -1,0 +1,82 @@
+# Reading local request profiles
+
+From `examples/timer`, run `hug profile timer.py`. Open the printed URL
+with `timer` appended and submit the form twice. Visit
+`seconds?minutes=2` on the same origin to exercise the JSON route.
+Use Ctrl+C to stop. This command imports a trusted registered app once.
+It serves on loopback and does not reload files or export data.
+
+Startup lines separate file resolution and script discovery, interpreter
+and worker launch, application import, Python plan construction, native
+plan construction and router setup. The launch estimate spans processes
+using the system clock. Other stages use monotonic clocks. Gaps include
+requirement checks, selection, event-loop setup and network startup.
+
+For JSON routes, binding measures typed field conversion after parsing.
+Admission measures the immediate capacity decision. Callback includes
+interpreter attachment, providers, invocation and public result projection.
+Serialization measures creating a successful JSON response. For component
+pages the page stage includes the entire blocking task, from interpreter
+attachment through rendering. Routing latency, cancellation and per-child
+render timings are still unmeasured.
+
+Hug's opt-in local profiler writes a summary to standard error for each
+registered route and method. For example, two completed requests to a
+shipping endpoint might produce this line.
+
+```text
+hug profile POST /calculate-shipping requests=2 refused=1 total[n=2 window=2 p50=94.000us] callback[n=1 window=1 last=230.000us]
+```
+
+One request returned HTTP 503. Only one callback was measured. The median
+uses the lower of the two total times, so it can be shorter than the single
+callback. Check refusals and counts before interpreting latency.
+
+## Counts and timings
+
+- `requests` counts requests the worker recorded as finished, including
+  errors. `refused` counts all HTTP 503 responses among them. A 503 alone
+  does not identify its cause. A disconnected client may leave an unfinished
+  request even if application code went on to commit a write.
+- `total` measures elapsed time at the server's request boundary. Network
+  delivery to the client and browser rendering are outside this measurement.
+  A `callback` measures the instrumented callback boundary and can include
+  framework work. It does not isolate time spent in the user's Python function.
+- Each named stage counts its own observations. Some requests skip stages,
+  others repeat them, and concurrent requests can contribute stage timings
+  before they finish. Stage timings can overlap or be nested. Do not add
+  percentiles or subtract them from the total to infer missing work.
+- `n` is the cumulative sample count for that stage. `window` is the number
+  of samples retained, up to the latest 1,024 in recording order. A single
+  observation shows `last`. Nearest-rank p50, p95 and p99 appear at 2, 20 and
+  100 observations respectively. Values marked `us` are microseconds.
+  Startup timings are separate from these request samples.
+
+## Scope and cost
+
+The recorder groups by the route literal from registration and by `GET`,
+`POST` or `OTHER`. Stage labels are fixed by the framework. It receives
+no incoming URI, argument values, headers or response bodies. Registered
+route names are visible in the output. Keep secrets out of those names.
+The recorder has no file storage, exporter or external collector.
+
+Each worker reports at 1, 2, 4, 8 and subsequent powers of two completed
+requests per route and method. When the recorder is dropped it reports any
+new observations since the last line, including pending stage samples.
+Abrupt termination can lose the final line. A new worker starts with fresh
+counters. Compare counts within one worker, especially across reloads.
+
+Each observed distribution retains at most 8 KiB of timing values plus
+bookkeeping. Reporting sorts a temporary copy of one window at a time.
+Profiling adds locking, timing and output costs. A slow stderr consumer
+can delay a reporting thread. Measure normal performance with profiling off.
+
+## Check the recorder in isolation
+
+The recorder uses only the Rust standard library. Run these commands from
+the repository root without loading the Python extension.
+
+```sh
+rustc --edition 2021 --test crates/hug-python/src/web/profile.rs -o /tmp/hug-profile-tests
+/tmp/hug-profile-tests
+```

@@ -254,3 +254,8 @@ findings and `--strict` to fail on an empty registry. Static checks and
 runtime checks answer different questions. Run both when reviewing an app.
 Application imports and annotations can run arbitrary Python. A successful
 check leaves permissions and dynamic page content unverified.
+
+For the [disposable shipping checks](https://github.com/hugapi/hug/blob/codex/hug-3/docs/fixtures.md),
+run `hug test calculate_shipping --interfaces` in `examples/shipping`.
+To [see where time goes](https://github.com/hugapi/hug/blob/codex/hug-3/docs/profile.md),
+run `hug profile timer.py` in `examples/timer` and open the timer route.

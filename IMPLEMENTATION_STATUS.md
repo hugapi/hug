@@ -275,3 +275,16 @@ All gates are open. No deferrals have been approved.
   Linux ran 170 installed tests with the two experimental protocol tests
   skipped, plus seven browser tests. The four editor tests passed separately
   on an experimental build. Unbounded load and memory still need study.
+
+### Browser fixtures and local profiling
+
+- M5/320. docs/fixtures.md and browser_tests/test_fixtures.py exercise the
+  optional Chromium adapter through the in-memory router. The browser
+  verifies keyboard focus, labels, displayed answers and field codes.
+  Use Python or HTTP cases to distinguish JSON types with identical text.
+- M5/323. docs/profile.md and tests/test_profile.py cover local startup
+  phases and bounded per-route summaries. Overload now gives a JSON
+  explanation before callback execution. The Linux wheel passed 169
+  installed tests with two feature-gated skips and ten Chromium tests.
+  Four recorder tests also run directly with rustc. Timing coverage gaps,
+  disconnected write telemetry, export and overhead comparisons remain open.

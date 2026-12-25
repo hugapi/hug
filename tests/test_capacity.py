@@ -89,7 +89,7 @@ class CapacityTests(unittest.TestCase):
         # The response must arrive before *any* blocked callback is released.
         response = self.submit(ticket).getresponse()
         self.assertEqual(response.status, 503)
-        response.read()
+        self.assertIn("did not start", json.loads(response.read())["error"])
 
     def assert_writes(self, tickets):
         status, body = api_request(self.host, "/audit")

@@ -1,6 +1,7 @@
 //! One loopback listener for the selected function. Never expose sibling routes.
 mod assets;
 mod pages;
+mod profile;
 use super::App;
 use axum::{
     extract::{DefaultBodyLimit, State},
@@ -37,6 +38,28 @@ struct Site {
     cookie: String,
     sessions: Mutex<BTreeMap<String, Session>>,
     capacity: Arc<Semaphore>,
+    profile: Option<profile::Route>,
+}
+
+impl Site {
+    fn measure<T>(&self, method: &str, stage: &'static str, operation: impl FnOnce() -> T) -> T {
+        let Some(profile) = &self.profile else {
+            return operation();
+        };
+        let start = Instant::now();
+        let result = operation();
+        profile.sample(method, stage, start.elapsed());
+        result
+    }
+
+    fn admit(&self, method: &str) -> Result<tokio::sync::OwnedSemaphorePermit, StatusCode> {
+        self.measure(method, "admission", || {
+            self.capacity
+                .clone()
+                .try_acquire_owned()
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
+        })
+    }
 }
 
 fn nonce() -> io::Result<String> {
@@ -93,7 +116,18 @@ async fn protect(
         .await;
         return StatusCode::FORBIDDEN.into_response();
     }
+    let sample = site
+        .profile
+        .as_ref()
+        .map(|p| (p, request.method().clone(), Instant::now()));
     let mut response = next.run(request).await;
+    if let Some((profile, method, started)) = sample {
+        profile.finish(
+            method.as_str(),
+            response.status().as_u16(),
+            started.elapsed(),
+        );
+    }
     let headers = response.headers_mut();
     headers.insert(
         header::CACHE_CONTROL,
@@ -214,7 +248,9 @@ async fn submit(
         .iter()
         .map(|(k, v)| (k.clone(), v.clone().into()))
         .collect();
-    let bound = site.app.plan.bind(&inputs, Source::Form);
+    let bound = site.measure("POST", "binding", || {
+        site.app.plan.bind(&inputs, Source::Form)
+    });
     let codes = bound
         .as_ref()
         .err()
@@ -228,7 +264,7 @@ async fn submit(
             errors.into_iter().map(|e| (e.field, e.message)).collect(),
             None,
         ),
-        Ok(args) => match invoke(&site, args, None).await {
+        Ok(args) => match invoke(&site, args, None, "POST").await {
             Ok(value) => {
                 let output = match value {
                     serde_json::Value::Array(_) | serde_json::Value::Object(_) => {
@@ -270,20 +306,19 @@ async fn invoke(
     site: &Shared,
     args: Inputs,
     auth: Option<String>,
+    method: &'static str,
 ) -> Result<serde_json::Value, StatusCode> {
-    let permit = site
-        .capacity
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let permit = site.admit(method)?;
     let worker = site.clone();
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        Python::attach(|py| {
-            worker
-                .app
-                .call(py, args, auth.as_deref())
-                .map_err(|e| application_error(py, e))
+        worker.measure(method, "callback", || {
+            Python::attach(|py| {
+                worker
+                    .app
+                    .call(py, args, auth.as_deref())
+                    .map_err(|e| application_error(py, e))
+            })
         })
     })
     .await
@@ -296,7 +331,7 @@ pub fn serve(app: App, api: bool, open: bool) -> io::Result<()> {
     } else {
         ("ui", "/".into())
     };
-    listen(vec![(kind.into(), path, app)], api, open, vec![])
+    listen(vec![(kind.into(), path, app)], api, open, vec![], false)
 }
 
 pub fn listen(
@@ -304,6 +339,7 @@ pub fn listen(
     api: bool,
     open: bool,
     mounts: Vec<(String, std::path::PathBuf)>,
+    profile: bool,
 ) -> io::Result<()> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -317,7 +353,21 @@ pub fn listen(
             let listener = tokio::net::TcpListener::bind(("127.0.0.1", port.unwrap_or(0))).await?;
             let host = listener.local_addr()?.to_string();
             let url = format!("http://{host}/");
-            let router = build_router(routes, api, mounts, host, listener.local_addr()?.port())?;
+            let start = profile.then(Instant::now);
+            let router = build_router(
+                routes,
+                api,
+                mounts,
+                host,
+                listener.local_addr()?.port(),
+                profile,
+            )?;
+            if let Some(start) = start {
+                eprintln!(
+                    "hug profile startup router={}us",
+                    start.elapsed().as_micros()
+                );
+            }
             println!("{url}");
             io::stdout().flush()?;
             if open {
@@ -409,7 +459,7 @@ async fn template(
         .plan
         .bind(&query_values(raw)?, Source::Query)
         .map_err(|_| StatusCode::BAD_REQUEST)?;
-    match invoke(&site,bound,authorization(&headers)?).await? {
+    match invoke(&site,bound,authorization(&headers)?,"GET").await? {
         serde_json::Value::String(document)=>Ok(([(header::CONTENT_SECURITY_POLICY,"default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")],Html(document)).into_response()),
         _=>Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
@@ -421,8 +471,29 @@ async fn json_response(
     source: Source,
     auth: Option<String>,
 ) -> Result<Response, StatusCode> {
-    match site.app.plan.bind(&input, source) {
-        Ok(args) => Ok(axum::Json(invoke(&site, args, auth).await?).into_response()),
+    let method = if source == Source::Query {
+        "GET"
+    } else {
+        "POST"
+    };
+    match site.measure(method, "binding", || site.app.plan.bind(&input, source)) {
+        Ok(args) => {
+            let result =
+                match invoke(&site, args, auth, method).await {
+                    Ok(value) => value,
+                    Err(StatusCode::SERVICE_UNAVAILABLE) => return Ok((
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        axum::Json(
+                            serde_json::json!({"error":"Hug is busy. This call did not start."}),
+                        ),
+                    )
+                        .into_response()),
+                    Err(status) => return Err(status),
+                };
+            Ok(site.measure(method, "serialization", || {
+                axum::Json(result).into_response()
+            }))
+        }
         Err(errors) => Ok((
             StatusCode::BAD_REQUEST,
             axum::Json(serde_json::json!({"errors":errors})),
@@ -437,6 +508,7 @@ fn build_router(
     mounts: Vec<(String, std::path::PathBuf)>,
     host: String,
     port: u16,
+    profile: bool,
 ) -> io::Result<Router> {
     let mut router = Router::new();
     let capacity = Arc::new(Semaphore::new(16));
@@ -463,6 +535,7 @@ fn build_router(
             path: path.clone(),
             sessions: Mutex::new(BTreeMap::new()),
             capacity: capacity.clone(),
+            profile: profile.then(|| profile::Route::new(path.clone())),
         });
         let (methods, endpoint) = match kind.as_str() {
             "template" => ("GET", get(template)),

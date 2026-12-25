@@ -458,14 +458,17 @@ async fn dispatch(
             return Err(StatusCode::BAD_REQUEST);
         }
     }
-    let permit = site
-        .capacity
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let method = if request.values.is_some() {
+        "POST"
+    } else {
+        "GET"
+    };
+    let permit = site.admit(method)?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        Python::attach(|py| request.handle(&site, py))
+        site.measure(method, "page", || {
+            Python::attach(|py| request.handle(&site, py))
+        })
     })
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?

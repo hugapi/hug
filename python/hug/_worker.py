@@ -134,6 +134,20 @@ def _examples(target, function, name):
 
 def main():
     version, action, filename, name, *args = sys.argv[1:]
+    profile = action == "profile"
+    if profile:
+        from time import perf_counter_ns, time_ns
+
+        action = "dev"
+        stamp = os.environ.pop("HUG_INTERNAL_STARTED", None)
+        if stamp:
+            elapsed = time_ns() - int(stamp)
+            if elapsed >= 0:
+                print(
+                    f"hug profile startup interpreter_and_worker={elapsed // 1000}us",
+                    file=sys.stderr,
+                )
+
     if _native.version() != version:
         sys.exit(
             f"Expected Hug {version}, found {_native.version()} in {sys.executable}. "
@@ -161,7 +175,12 @@ def main():
 
         return report(Path(filename), args, _load, _handler)
     try:
+        if profile:
+            before_import = perf_counter_ns()
         target = _load(Path(filename))
+        if profile:
+            elapsed = perf_counter_ns() - before_import
+            print(f"hug profile startup import={elapsed // 1000}us", file=sys.stderr)
         selected = _select(target, action, name)
         if action == "test":
             return _examples(target, selected[0][0], name)
@@ -173,6 +192,8 @@ def main():
 
     def execute(await_result=None):
         try:
+            if profile:
+                before_plans = perf_counter_ns()
             signatures = {}
             plans = []
             for function, registration in selected:
@@ -194,6 +215,12 @@ def main():
                 print("Try hug ui --help for a typed wrapper example.", file=sys.stderr)
             return 2
         if action == "dev":
+            if profile:
+                elapsed = perf_counter_ns() - before_plans
+                print(
+                    f"hug profile startup python_planning={elapsed // 1000}us",
+                    file=sys.stderr,
+                )
             _native.dev(
                 [
                     (
@@ -204,6 +231,7 @@ def main():
                     for binding, plan in plans
                 ],
                 vars(target).get("__hug_assets__", []),
+                profile,
             )
             return 0
         binding, plan = plans[0]

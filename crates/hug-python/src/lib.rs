@@ -143,12 +143,20 @@ fn dev(
     py: Python<'_>,
     routes: Vec<(String, String, Handler)>,
     assets: Vec<(String, std::path::PathBuf)>,
+    profile: bool,
 ) -> PyResult<()> {
+    let started = profile.then(std::time::Instant::now);
     let routes = routes
         .into_iter()
         .map(|(kind, path, handler)| Ok((kind, path, compile(py, handler)?)))
         .collect::<PyResult<Vec<_>>>()?;
-    Ok(py.detach(move || web::listen(routes, false, false, assets))?)
+    if let Some(start) = started {
+        eprintln!(
+            "hug profile startup native_planning={}us",
+            start.elapsed().as_micros()
+        );
+    }
+    Ok(py.detach(move || web::listen(routes, false, false, assets, profile))?)
 }
 
 #[pyfunction]

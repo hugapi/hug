@@ -30,6 +30,7 @@ impl Client {
             vec![],
             HOST.into(),
             0,
+            false,
         )?;
         Ok(Self {
             router,
