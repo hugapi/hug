@@ -48,12 +48,17 @@ pub fn schema(plan: &Plan, path: &str) -> Value {
                 json!({"type":"string","pattern":r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\.[0-9]{1,3})?)?$"})
             }
             Kind::Email => json!({"type":"string","format":"email"}),
-            Kind::NullableText => json!({"type":["string","null"]}),
             Kind::NonEmpty | Kind::NonEmptyTextArea(_) => json!({"type":"string","pattern":r"\S"}),
             Kind::Text | Kind::TextArea(_) => json!({"type":"string"}),
             Kind::Boolean => json!({"type":"boolean"}),
             Kind::Choices(options) => json!({"type":"string","enum":options}),
         };
+        if field.nullable {
+            schema["type"] = json!([schema["type"], "null"]);
+            if let Some(values) = schema.get_mut("enum").and_then(Value::as_array_mut) {
+                values.push(Value::Null);
+            }
+        }
         match &field.default {
             Some(default) => schema["default"] = default.clone(),
             None => required.push(&field.name),

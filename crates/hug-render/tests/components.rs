@@ -7,19 +7,16 @@ fn board(kind: Kind) -> Plan {
     Plan {
         name: "create_post".into(),
         doc: String::new(),
-        fields: [
-            ("email", Kind::Email),
-            ("text", kind),
-            ("note", Kind::NullableText),
-        ]
-        .into_iter()
-        .map(|(name, kind)| Field {
-            name: name.into(),
-            kind,
-            keyword_only: false,
-            default: (name == "note").then_some(Value::Null),
-        })
-        .collect(),
+        fields: [("email", Kind::Email), ("text", kind), ("note", Kind::Text)]
+            .into_iter()
+            .map(|(name, kind)| Field {
+                name: name.into(),
+                kind,
+                keyword_only: false,
+                nullable: name == "note",
+                default: (name == "note").then_some(Value::Null),
+            })
+            .collect(),
     }
 }
 

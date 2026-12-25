@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from typing import Any, TypeAlias
 
-_Field: TypeAlias = tuple[str, str, list[str], Any, bool]
+_Field: TypeAlias = tuple[str, str, list[str], Any, bool, bool, bool]
 _Handler: TypeAlias = tuple[Callable[..., Any], str, str, list[_Field]]
 
 def version() -> str: ...

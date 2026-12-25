@@ -8,7 +8,8 @@ import sys
 from datetime import date, datetime, time
 from enum import EnumType
 from pathlib import Path
-from typing import Annotated, Literal, get_args, get_origin
+from types import NoneType, UnionType
+from typing import Annotated, Literal, Union, get_args, get_origin
 
 from . import _native
 from ._projection import ProjectionError, compile_result
@@ -54,6 +55,15 @@ def _fields(signature, overrides, converters=None):
         annotation = param.annotation
         if annotation is empty and param.default is not empty:
             annotation = type(param.default)
+        required = param.default is empty
+        nullable = False
+        if get_origin(annotation) in (UnionType, Union):
+            members = get_args(annotation)
+            if len(members) == 2 and NoneType in members:
+                annotation = next(t for t in members if t is not NoneType)
+                nullable = True
+                if param.default is None:
+                    param = param.replace(default=empty)
         choices = []
         kind = None
         if get_origin(annotation) is Annotated:
@@ -80,9 +90,6 @@ def _fields(signature, overrides, converters=None):
                 raise ValueError(f"{name}: omit the default for list[str]")
             kind = "strings"
             annotation = str
-        if annotation == (str | None):
-            annotation = str
-            kind = "default_null_text" if param.default is None else "nullable_text"
         if converters is not None and isinstance(annotation, EnumType):
             from ._enums import options
 
@@ -123,13 +130,9 @@ def _fields(signature, overrides, converters=None):
             raise ValueError(
                 f"{name}: choose a supported Python type such as {name}: str"
             )
-        if (
-            kind != "default_null_text"
-            and param.default is not empty
-            and (
-                type(param.default) is not annotation
-                or (kind is None and choices and param.default not in choices)
-            )
+        if param.default is not empty and (
+            type(param.default) is not annotation
+            or (kind is None and choices and param.default not in choices)
         ):
             raise ValueError(f"{name}: default does not match the declared type")
         yield (
@@ -138,6 +141,8 @@ def _fields(signature, overrides, converters=None):
             choices,
             None if param.default is empty else param.default,
             param.kind == param.KEYWORD_ONLY,
+            nullable,
+            required,
         )
 
 
@@ -483,7 +488,7 @@ def _adapter(function, signature, action, binding, await_result):
         if overrides:
             kwargs = {**overrides, **kwargs}
         for field, convert in converters.items():
-            if field in kwargs:
+            if kwargs.get(field) is not None:
                 kwargs[field] = convert(kwargs[field])
         if positional:
             values = [kwargs.pop(key, default) for key, default in positional]

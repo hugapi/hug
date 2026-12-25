@@ -13,6 +13,7 @@ pub struct Field {
     pub name: String,
     pub kind: Kind,
     pub keyword_only: bool,
+    pub nullable: bool,
     pub default: Option<serde_json::Value>,
 }
 
@@ -26,7 +27,6 @@ pub enum Kind {
     DateTime,
     NonEmpty,
     NonEmptyTextArea(u16),
-    NullableText,
     TextArea(u16),
     Integer,
     Float,
@@ -83,12 +83,13 @@ fn email(address: &str) -> bool {
 
 impl Field {
     pub fn named(&self) -> bool {
-        self.keyword_only
-            || self.default.is_some()
-            || matches!(self.kind, Kind::NullableText | Kind::Strings)
+        self.keyword_only || self.default.is_some() || self.nullable || self.kind == Kind::Strings
     }
 
     fn parse(&self, raw: &Value, source: Source) -> Result<Value, FieldError> {
+        if self.nullable && raw.is_null() {
+            return Ok(Value::Null);
+        }
         let text = raw.as_str();
         let external = source != Source::Json;
         let error = |code, expected: &str| FieldError {
@@ -123,8 +124,6 @@ impl Field {
                 .filter(|s| email(s))
                 .map(|_| raw.clone())
                 .ok_or_else(|| error("invalid_email", "an email address such as name@example.org")),
-            Kind::NullableText if raw.is_null() || raw.is_string() => Ok(raw.clone()),
-            Kind::NullableText => Err(error("invalid_text", "text or null")),
             Kind::NonEmpty | Kind::NonEmptyTextArea(_) => text
                 .filter(|s| !s.trim().is_empty())
                 .map(|_| raw.clone())
@@ -162,11 +161,9 @@ impl Plan {
         let mut errors = Errors::new();
         for name in input.keys() {
             if source == Source::Form
-                && name.strip_prefix("_hug_null.").is_some_and(|key| {
-                    self.fields
-                        .iter()
-                        .any(|f| f.name == key && f.kind == Kind::NullableText)
-                })
+                && name
+                    .strip_prefix("_hug_null.")
+                    .is_some_and(|key| self.fields.iter().any(|f| f.name == key && f.nullable))
             {
                 continue;
             }
@@ -180,7 +177,7 @@ impl Plan {
         }
         for field in &self.fields {
             let name = &field.name;
-            if field.kind == Kind::NullableText && source == Source::Form {
+            if field.nullable && source == Source::Form {
                 if let Some(marker) = input.get(&format!("_hug_null.{name}")) {
                     if marker == "true" {
                         args.insert(name.clone(), Value::Null);
@@ -230,7 +227,7 @@ impl Plan {
         for field in self.fields.iter().filter(|f| f.named()) {
             let name = field.name.replace('_', "-");
             for prefix in ["--", "--no-", "--null-"] {
-                if prefix == "--null-" && field.kind != Kind::NullableText {
+                if prefix == "--null-" && !field.nullable {
                     continue;
                 }
                 if prefix == "--no-" && !(field.kind == Kind::Boolean && field.default.is_some()) {
@@ -259,11 +256,10 @@ impl Plan {
                     return Err(format!("Use {} instead of {arg}", arg.replace('_', "-")));
                 }
                 let option = arg[2..].replace('-', "_");
-                if let Some(name) = option.strip_prefix("null_").filter(|key| {
-                    self.fields
-                        .iter()
-                        .any(|f| f.kind == Kind::NullableText && f.name == *key)
-                }) {
+                if let Some(name) = option
+                    .strip_prefix("null_")
+                    .filter(|key| self.fields.iter().any(|f| f.nullable && f.name == *key))
+                {
                     if input.insert(name.to_owned(), Value::Null).is_some() {
                         return Err(format!("{name} was supplied twice"));
                     }
@@ -331,12 +327,14 @@ mod tests {
                 Field {
                     name: "weight".into(),
                     keyword_only: false,
+                    nullable: false,
                     kind: Kind::Float,
                     default: None,
                 },
                 Field {
                     name: "large".into(),
                     keyword_only: false,
+                    nullable: false,
                     kind: Kind::Boolean,
                     default: Some(true.into()),
                 },

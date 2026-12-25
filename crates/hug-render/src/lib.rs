@@ -362,26 +362,15 @@ fn control(
                 )
                 .unwrap();
             }
-            Kind::NullableText => {
-                let marker = format!("_hug_null.{}", field.name);
-                let initial = state.errors.is_empty()
-                    && state.result.is_none()
-                    && !state.values.contains_key(&field.name);
-                let null = state.values.get(&marker).is_some_and(|v| v == "true")
-                    || (initial && field.default == Some(Value::Null));
-                let checked = if null { " checked" } else { "" };
-                write!(html, r#"<input type="text" {attrs} value="{}">
-<label class="check" for="{id}-null"><input type="checkbox" id="{id}-null" name="{}" value="true"{checked}>Use null for {}</label>"#,Escape(&value),Escape(&marker),Escape(&label)).unwrap();
-            }
             Kind::Boolean | Kind::Choices(_) => {
                 write!(html, "<select {attrs}>").unwrap();
                 // Browsers select the first enabled option by default. A
                 // required field needs an explicit choice, especially Yes/No.
                 let current = (!value.is_empty()
                     || state.values.contains_key(&field.name)
-                    || field.default.is_some())
+                    || field.default.as_ref().is_some_and(|d| !d.is_null()))
                 .then_some(value.as_ref());
-                if field.default.is_none() || error.is_some() {
+                if current.is_none() || field.default.is_none() || error.is_some() {
                     let selected = if current.is_none() || error.is_some() {
                         " selected"
                     } else {
@@ -425,6 +414,17 @@ fn control(
                 .unwrap();
             }
         }
+    }
+    if field.nullable {
+        let marker = format!("_hug_null.{}", field.name);
+        let initial = state.errors.is_empty()
+            && state.result.is_none()
+            && state.edit.is_none()
+            && !state.values.contains_key(&field.name);
+        let null = state.values.get(&marker).is_some_and(|v| v == "true")
+            || (initial && field.default == Some(Value::Null));
+        let checked = if null { " checked" } else { "" };
+        write!(html,r#"<label class="check" for="{id}-null"><input type="checkbox" id="{id}-null" name="{}" value="true"{checked}>Use null for {}</label>"#,Escape(&marker),Escape(&label)).unwrap();
     }
     if let Some(hint) = hint {
         write!(html, r#"<small id="{id}-hint">{}</small>"#, Escape(hint)).unwrap();

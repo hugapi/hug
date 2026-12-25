@@ -8,6 +8,7 @@ fn field(name: &str, kind: Kind, default: Option<Value>) -> Field {
         name: name.into(),
         kind,
         keyword_only: false,
+        nullable: false,
         default,
     }
 }

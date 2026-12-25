@@ -360,3 +360,11 @@ All gates are open. No deferrals have been approved.
   other engines and support for user preferences remain open.
 - [Hosted CI for d05bc8b0](https://github.com/hugapi/hug/actions/runs/51745006102)
   passed the expanded Linux browser, editor, recorder and platform checks.
+
+### Nullable inputs
+
+- M2/305. [Nullable inputs](docs/nullable.md) and tests/test_nullable.py
+  distinguish required parameters, defaults and explicit null across
+  scalar, temporal, choice and string list inputs. The same compiled
+  field drives CLI flags, form controls and the JSON schema. General
+  unions and nested record inputs remain open.

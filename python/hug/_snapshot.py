@@ -54,11 +54,7 @@ def _describe(fn, entry, handler, sensitive):
         fn, signature, "command" if entry.kind == "cli" else "dev", entry, None
     )
     inputs = []
-    for name, kind, choices, default, _ in fields:
-        required = (
-            signature.parameters[name].default is inspect.Parameter.empty
-            and name not in entry.defaults
-        )
+    for name, kind, choices, default, _, nullable, required in fields:
         choice = kind == "str" and bool(choices)
         safe_default = None
         if not required and not sensitive(name):
@@ -66,10 +62,11 @@ def _describe(fn, entry, handler, sensitive):
                 safe_default = repr(default)
             elif choice:
                 safe_default = default
+        label = "choices" if choice else kind
         inputs.append(
             {
                 "name": name,
-                "type": "choices" if choice else kind,
+                "type": f"optional[{label}]" if nullable else label,
                 "required": required,
                 "choices": choices if choice else [],
                 "default": safe_default,

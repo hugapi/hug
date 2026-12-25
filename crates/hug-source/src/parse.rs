@@ -264,6 +264,12 @@ fn parameter(
             Some("float" | "int") => Some("number"),
             Some("str") => Some(text.as_ref().map_or("text", |t| t.control)),
             Some("str | None") => Some("nullable_text"),
+            Some("int | None" | "float | None") => Some("nullable_number"),
+            Some("bool | None") if required => Some("nullable_select"),
+            Some("bool | None") => Some("nullable_checkbox"),
+            Some("date | None") => Some("nullable_date"),
+            Some("time | None") => Some("nullable_time"),
+            Some("datetime | None") => Some("nullable_datetime-local"),
             Some(value) if value.starts_with("Literal[") => Some("select"),
             _ => None,
         }
@@ -305,9 +311,12 @@ fn annotation(expr: &Expr) -> Option<String> {
             match (union.left.as_ref(), union.right.as_ref()) {
                 (Expr::Name(name), Expr::NoneLiteral(_))
                 | (Expr::NoneLiteral(_), Expr::Name(name))
-                    if name.id == "str" =>
+                    if matches!(
+                        name.id.as_str(),
+                        "str" | "int" | "float" | "bool" | "date" | "time" | "datetime"
+                    ) =>
                 {
-                    Some("str | None".into())
+                    Some(format!("{} | None", name.id))
                 }
                 _ => None,
             }

@@ -20,7 +20,15 @@ fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
-type Description = (String, String, Vec<String>, Option<Py<PyAny>>, bool);
+type Description = (
+    String,
+    String,
+    Vec<String>,
+    Option<Py<PyAny>>,
+    bool,
+    bool,
+    bool,
+);
 
 fn scalar(value: &Bound<'_, PyAny>) -> PyResult<Value> {
     if value.is_none() {
@@ -108,49 +116,51 @@ type Handler = (Py<PyAny>, String, String, Vec<Description>);
 fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<App> {
     let fields = fields
         .into_iter()
-        .map(|(name, ty, choices, default, keyword_only)| {
-            let kind = match ty.as_str() {
-                "strings" => Kind::Strings,
-                "date" => Kind::Date,
-                "time" => Kind::Time,
-                "datetime" => Kind::DateTime,
-                "email" => Kind::Email,
-                "nonempty" => Kind::NonEmpty,
-                "nullable_text" | "default_null_text" => Kind::NullableText,
-                "textarea" | "nonempty_textarea" => {
-                    let rows = choices
-                        .first()
-                        .and_then(|v| v.parse().ok())
-                        .ok_or_else(|| PyValueError::new_err("Expected textarea height"))?;
-                    if ty == "textarea" {
-                        Kind::TextArea(rows)
-                    } else {
-                        Kind::NonEmptyTextArea(rows)
+        .map(
+            |(name, ty, choices, default, keyword_only, nullable, required)| {
+                let kind = match ty.as_str() {
+                    "strings" => Kind::Strings,
+                    "date" => Kind::Date,
+                    "time" => Kind::Time,
+                    "datetime" => Kind::DateTime,
+                    "email" => Kind::Email,
+                    "nonempty" => Kind::NonEmpty,
+                    "textarea" | "nonempty_textarea" => {
+                        let rows = choices
+                            .first()
+                            .and_then(|v| v.parse().ok())
+                            .ok_or_else(|| PyValueError::new_err("Expected textarea height"))?;
+                        if ty == "textarea" {
+                            Kind::TextArea(rows)
+                        } else {
+                            Kind::NonEmptyTextArea(rows)
+                        }
                     }
-                }
-                "int" => Kind::Integer,
-                "float" => Kind::Float,
-                "bool" => Kind::Boolean,
-                "str" if !choices.is_empty() => Kind::Choices(choices),
-                "str" => Kind::Text,
-                _ => {
-                    return Err(PyValueError::new_err(format!(
-                        "Unsupported type for {name}"
-                    )))
-                }
-            };
-            let default = if ty == "default_null_text" {
-                Some(Value::Null)
-            } else {
-                default.map(|x| scalar(x.bind(py))).transpose()?
-            };
-            Ok(Field {
-                name,
-                kind,
-                keyword_only,
-                default,
-            })
-        })
+                    "int" => Kind::Integer,
+                    "float" => Kind::Float,
+                    "bool" => Kind::Boolean,
+                    "str" if !choices.is_empty() => Kind::Choices(choices),
+                    "str" => Kind::Text,
+                    _ => {
+                        return Err(PyValueError::new_err(format!(
+                            "Unsupported type for {name}"
+                        )))
+                    }
+                };
+                let default = if nullable && !required && default.is_none() {
+                    Some(Value::Null)
+                } else {
+                    default.map(|x| scalar(x.bind(py))).transpose()?
+                };
+                Ok(Field {
+                    name,
+                    kind,
+                    keyword_only,
+                    nullable,
+                    default,
+                })
+            },
+        )
         .collect::<PyResult<_>>()?;
     Ok(App {
         presentation: Default::default(),
@@ -237,17 +247,20 @@ fn execute(
                     } else {
                         field.name.clone()
                     };
-                    match &field.kind {
-                        Kind::Strings => println!("  {flag} TEXT (repeat for each item)"),
-                        Kind::NullableText => {
-                            println!("  {flag} TEXT / --null-{}", field.name.replace('_', "-"))
-                        }
-                        Kind::Choices(values) => println!("  {flag} {{{}}}", values.join(",")),
+                    let hint = match &field.kind {
+                        Kind::Strings => "TEXT (repeat for each item)".to_owned(),
+                        Kind::Choices(values) => format!("{{{}}}", values.join(",")),
                         Kind::Boolean if field.default.is_some() => {
-                            println!("  {flag} / --no-{}", field.name.replace('_', "-"))
+                            format!("/ --no-{}", field.name.replace('_', "-"))
                         }
-                        kind => println!("  {flag}  {kind:?}"),
-                    }
+                        kind => format!("{kind:?}"),
+                    };
+                    let null = if field.nullable {
+                        format!(" / --null-{}", field.name.replace('_', "-"))
+                    } else {
+                        String::new()
+                    };
+                    println!("  {flag} {hint}{null}");
                 }
                 return Ok(0);
             }
