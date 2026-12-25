@@ -25,7 +25,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "7"
+_PROTOCOL = "8"
 
 
 def _handshake(tag):
@@ -542,31 +542,6 @@ def _adapter(function, signature, action, binding, await_result, *, scoped=False
             or set(binding.name.split("/")) & {".", ".."}
         ):
             raise ValueError("Use a literal local route such as /timer.")
-    if binding and binding.template:
-        from ._templates import renderer
-
-        fields = list(_fields(signature, {}))
-        if any(_sensitive(f[0]) for f in fields):
-            raise ValueError("Do not accept secrets from a query string.")
-        render = renderer(
-            binding.module_file,
-            binding.template,
-            function,
-            signature.return_annotation,
-            await_result,
-        )
-        return render, function.__name__, inspect.getdoc(function) or "", fields
-    if binding and binding.kind == "page":
-        from ._pages import describe
-
-        if signature.parameters:
-            raise ValueError("Page factories currently take no arguments.")
-        return (
-            describe(function, await_result, _handler),
-            function.__name__,
-            inspect.getdoc(function) or "",
-            [],
-        )
     unknown = set(overrides) - {
         k for k in signature.parameters if not k.startswith("_")
     }
@@ -604,6 +579,27 @@ def _adapter(function, signature, action, binding, await_result, *, scoped=False
             values = [kwargs.pop(key, default) for key, default in positional]
             return function(*values, **kwargs)
         return function(**kwargs)
+
+    if binding and binding.kind == "page":
+        if binding.template:
+            from ._templates import renderer
+
+            render = renderer(
+                binding.module_file,
+                binding.template,
+                call,
+                signature.return_annotation,
+                await_result,
+            )
+        else:
+            from ._pages import describe
+
+            if any(field.startswith("cursor.") for field, *_ in fields):
+                raise ValueError(
+                    "Rename the cursor record. Pages reserve cursor.* for table navigation."
+                )
+            render = describe(call, await_result, _handler)
+        return render, function.__name__, inspect.getdoc(function) or "", fields
 
     if binding and binding.kind == "stream":
         from ._streams import streaming

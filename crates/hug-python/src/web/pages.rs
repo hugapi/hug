@@ -1,4 +1,5 @@
 //! Resolve actions only against the current server-authored tree.
+mod query;
 use super::{header, header_value, nonce, session, submission, Fields, Shared};
 use crate::{display, projected, App, PreparedForm};
 use axum::{
@@ -9,6 +10,7 @@ use axum::{
 use hug_core::{Inputs, Source};
 use hug_render::{components as ui, expired, FormState};
 use pyo3::{exceptions::PyValueError, prelude::*};
+use query::{url, Query};
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
@@ -18,6 +20,7 @@ use std::{
 #[derive(Default)]
 pub(super) struct State {
     actor: Option<String>,
+    filters: String,
     forms: BTreeMap<String, Target>,
     notices: BTreeMap<String, (Instant, Feedback)>,
 }
@@ -234,20 +237,11 @@ impl Node {
 struct View<'a> {
     path: &'a str,
     url: &'a str,
+    filters: &'a str,
     cursors: &'a Fields,
     token: &'a str,
     feedback: &'a Feedback,
     partial: bool,
-}
-
-fn url(path: &str, cursors: &Fields) -> String {
-    if cursors.is_empty() {
-        return path.to_owned();
-    }
-    let query = form_urlencoded::Serializer::new(String::new())
-        .extend_pairs(cursors)
-        .finish();
-    format!("{path}?{query}")
 }
 
 impl Table {
@@ -269,7 +263,7 @@ impl Table {
         let mut cursors = view.cursors.clone();
         let param = format!("cursor.{}", self.key);
         let cursor = cursors.remove(&param);
-        let newest = url(view.path, &cursors);
+        let newest = url(view.path, view.filters, &cursors);
         let read = self.read(py, cursor.as_ref());
         let failed = read.is_err();
         let (rows, next) = match read {
@@ -289,7 +283,7 @@ impl Table {
         });
         let next_url = next.map(|v| {
             cursors.insert(param, v);
-            url(view.path, &cursors)
+            url(view.path, view.filters, &cursors)
         });
         Ok(ui::table(ui::TableOptions {
             key: &self.key,
@@ -313,16 +307,29 @@ struct Request {
     table: Option<String>,
     form: Option<String>,
     values: Option<Inputs>,
-    cursors: Fields,
+    query: Query,
 }
 
 impl Request {
     fn handle(mut self, site: &Shared, py: Python<'_>) -> Result<Response, StatusCode> {
+        let Query {
+            args,
+            filters,
+            cursors,
+        } = self.query;
+        let kwargs = if args.is_empty() {
+            None
+        } else {
+            Some(App::kwargs(py, args).map_err(|e| super::application_error(py, e))?)
+        };
         let (actor, root): (Option<String>, Node) = site
             .app
             .function
             .bind(py)
-            .call1((super::authorization(&self.headers)?.as_deref(),))
+            .call(
+                (super::authorization(&self.headers)?.as_deref(),),
+                kwargs.as_ref(),
+            )
             .and_then(|tree| {
                 Ok((
                     tree.get_item(0)?.extract()?,
@@ -330,7 +337,7 @@ impl Request {
                 ))
             })
             .map_err(|e| super::application_error(py, e))?;
-        for param in self.cursors.keys() {
+        for param in cursors.keys() {
             if !param
                 .strip_prefix("cursor.")
                 .is_some_and(|key| matches!(root.find(key), Some(Node::Table(_))))
@@ -341,7 +348,7 @@ impl Request {
         if self.values.is_none() && self.table.is_none() {
             (self.id, self.token) = session(site, &self.headers)?;
         }
-        let location = url(&site.path, &self.cursors);
+        let location = url(&site.path, &filters, &cursors);
         let update = |f: &mut dyn FnMut(&mut State, &mut String)| {
             let mut sessions = site
                 .sessions
@@ -366,6 +373,7 @@ impl Request {
             let mut matches = false;
             update(&mut |state, token| {
                 matches = state.actor == actor
+                    && state.filters == filters
                     && *token == self.token
                     && state
                         .forms
@@ -407,7 +415,10 @@ impl Request {
                                 data.values.remove(key);
                             }
                             update(&mut |state, token| {
-                                if state.actor != actor || *token != self.token {
+                                if state.actor != actor
+                                    || state.filters != filters
+                                    || *token != self.token
+                                {
                                     return;
                                 }
                                 state.remember(std::mem::take(&mut data));
@@ -427,9 +438,12 @@ impl Request {
             }
             let rotation = nonce().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
             update(&mut |state, token| {
-                if state.actor != actor {
+                // A filter can change the meaning of a form even when its
+                // callback stays the same. Paging alone preserves the scope.
+                if state.actor != actor || state.filters != filters {
                     state.notices.clear();
                     state.actor.clone_from(&actor);
+                    state.filters.clone_from(&filters);
                     token.clone_from(&rotation);
                 }
                 let mut current = BTreeMap::new();
@@ -468,7 +482,8 @@ impl Request {
         let view = View {
             path: &site.path,
             url: &location,
-            cursors: &self.cursors,
+            filters: &filters,
+            cursors: &cursors,
             token: &self.token,
             feedback: &data,
             partial: self.form.is_some(),
@@ -511,21 +526,11 @@ impl Request {
     }
 }
 
-async fn dispatch(
-    site: Shared,
-    mut request: Request,
-    raw: Option<String>,
-) -> Result<Response, StatusCode> {
-    for (k, v) in form_urlencoded::parse(raw.as_deref().unwrap_or_default().as_bytes()) {
-        if v.len() > 1024
-            || request
-                .cursors
-                .insert(k.into_owned(), v.into_owned())
-                .is_some()
-        {
-            return Err(StatusCode::BAD_REQUEST);
-        }
-    }
+fn page_query(site: &Shared, raw: Option<String>) -> Result<Query, StatusCode> {
+    Query::bind(&site.app.plan, super::query_values(site, raw)?)
+}
+
+async fn dispatch(site: Shared, request: Request) -> Result<Response, StatusCode> {
     let method = if request.values.is_some() {
         "POST"
     } else {
@@ -568,6 +573,7 @@ pub(super) async fn get(
     if table.is_some() && form.is_some() {
         return Err(StatusCode::BAD_REQUEST);
     }
+    let query = page_query(&site, raw)?;
     dispatch(
         site,
         Request {
@@ -577,9 +583,8 @@ pub(super) async fn get(
             table,
             form,
             values: None,
-            cursors: Fields::new(),
+            query,
         },
-        raw,
     )
     .await
 }
@@ -594,9 +599,14 @@ pub(super) async fn post(
     if headers.contains_key("x-hug-table") {
         return Err(StatusCode::BAD_REQUEST);
     }
+    let query = page_query(&site, raw);
     let (id, token, values) = match submission(&site, &headers, &body) {
         Err(StatusCode::FORBIDDEN) => {
-            return Ok((StatusCode::FORBIDDEN, Html(expired(&site.path))).into_response())
+            let recovery = query
+                .as_ref()
+                .map(|q| url(&site.path, &q.filters, &q.cursors))
+                .unwrap_or_else(|_| site.path.clone());
+            return Ok((StatusCode::FORBIDDEN, Html(expired(&recovery))).into_response());
         }
         other => other?,
     };
@@ -609,9 +619,8 @@ pub(super) async fn post(
             table: None,
             form,
             values: Some(values),
-            cursors: Fields::new(),
+            query: query?,
         },
-        raw,
     )
     .await
 }

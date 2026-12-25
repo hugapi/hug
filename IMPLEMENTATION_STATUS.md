@@ -551,3 +551,13 @@ All gates are open. No deferrals have been approved.
   nested public output paths, incomplete evidence and key-like default
   suppression across text and JSON. See docs/runtime-diff.md. Opaque
   return annotations still require manual review and response tests.
+
+### Authored pages
+
+- M4/308. Component, text and template pages share typed query conversion.
+  tests/test_page_query.py, tests/test_website.py and browser_tests/test_page_query.py
+  cover filters, provider ordering, pagination, feedback isolation and redirects.
+  See docs/commands.md. Dynamic route segments remain outside this work.
+- M4/309. tests/test_table_columns.py checks developer feedback for missing
+  table fields, including typed empty results and reader denial. A dynamic
+  empty result has no schema to check. See docs/2.-message-board.md.

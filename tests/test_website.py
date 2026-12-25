@@ -80,3 +80,20 @@ hug.assets("/assets",directory="assets")
             self.assertEqual(request(host)[0], 500)
             self.assertNotIn("private-marker", request(host)[2])
             self.assertEqual(request(host, path="/templates/base.html")[0], 404)
+
+    @unittest.skipUnless(importlib.util.find_spec("jinja2"), "requires hug[templates]")
+    def test_template_uses_the_same_query_converters(self):
+        self.script.write_text("""
+from datetime import date
+import hug
+
+@hug.page("/", template="date.html")
+def home(when: date, /):
+    return {"year": when.year}
+""")
+        templates = self.app / "templates"
+        templates.mkdir()
+        (templates / "date.html").write_text("<p>{{ year }}</p>")
+        with server(self.root, "web/site.py", dev=True) as host:
+            self.assertEqual(request(host, path="/?when=2023-02-29")[0], 400)
+            self.assertEqual(request(host, path="/?when=2024-02-29")[2], "<p>2024</p>")

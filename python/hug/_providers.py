@@ -72,9 +72,9 @@ def bind(handler, providers, *, page=False, asynchronous=None, bridge=None):
         if providers and set(providers) != {"_actor"}:
             raise ValueError("Component pages accept one _actor provider")
 
-        def build(authorization=None, /):
+        def build(authorization=None, /, **kwargs):
             if not providers:
-                return None, handler()
+                return None, handler(**kwargs)
             try:
                 actor = providers["_actor"](Request(authorization))
             except PermissionError:
@@ -85,7 +85,7 @@ def bind(handler, providers, *, page=False, asynchronous=None, bridge=None):
                 actor.close()
             if type(actor) is not str or not actor or actor == authorization:
                 raise PermissionError("Expected a stable account name")
-            return actor, handler(_actor=actor)
+            return actor, handler(_actor=actor, **kwargs)
 
         return build
 

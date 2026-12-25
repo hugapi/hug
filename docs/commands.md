@@ -206,3 +206,26 @@ hug docs . --build site
 `--explain` shows the selected inputs. `--build` needs a new output path.
 Open `site/index.html` from disk to browse and search offline. Review the
 export before sharing it, especially the contents of docstrings and guides.
+
+## Bookmark a filtered page
+
+Save this as `catalog.py` and run `hug dev catalog.py`.
+
+    import hug
+
+    @hug.page("/")
+    def catalog(tag: list[str], available: bool = False):
+        title = "Available" if available else "All items"
+        return hug.column(hug.heading(title), hug.text(", ".join(tag)))
+
+Open `/?tag=books&tag=games&available=true` on the printed origin.
+Query fields use the same conversions as JSON GET routes. Include at
+least one tag. An invalid or missing argument returns 400 before the
+page or its identity provider runs. Keep secrets out of URLs.
+
+When a page includes forms and tables, pagination and submissions
+preserve explicit filters. Hug reserves `cursor.*` for tables. Form
+actions receive their own submitted fields and declared dependencies.
+A filter never grants permission to edit a record. Recheck access in
+the action. Opening a different filter in another tab can expire an
+older form in the same session. Reload the intended view before submitting.

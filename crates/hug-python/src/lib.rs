@@ -321,7 +321,7 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("PROTOCOL", "7")?;
+    module.add("PROTOCOL", "8")?;
     #[cfg(unix)]
     module.add_function(wrap_pyfunction!(prepare_dev, module)?)?;
     module.add("PlanError", module.py().get_type::<PlanError>())?;

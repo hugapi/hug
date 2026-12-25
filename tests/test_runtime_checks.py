@@ -121,3 +121,22 @@ async def missing_wrapper(*, _db): pass
 """)
         findings = self.check("--json", status=1)
         self.assertEqual([item["line"] for item in findings], [14, 17, 23])
+
+    def test_page_cursor_record_and_sensitive_filters(self):
+        self.file.write_text("""
+from dataclasses import dataclass
+import hug
+
+@dataclass
+class Filters:
+    since: int
+
+@hug.page("/valid")
+def valid(filters: Filters): pass
+@hug.page("/conflict")
+def conflict(cursor: Filters): pass
+@hug.page("/unsafe")
+def unsafe(password: str): pass
+""")
+        issues = self.check("--json", status=1)
+        self.assertEqual([d["line"] for d in issues], [11, 13])
