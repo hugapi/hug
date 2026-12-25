@@ -64,6 +64,19 @@ fn inert(word: &str) -> bool {
             .all(|c| c.is_alphanumeric() || "_-.".contains(c))
 }
 
+/// Include every spelling for a known named input in completion and offline docs.
+pub(crate) fn named_flags(field: &hug_source::StaticField) -> Vec<String> {
+    let flag = field.name.replace('_', "-");
+    let mut flags = vec![format!("--{flag}")];
+    if matches!(field.control, Some("checkbox" | "nullable_checkbox")) {
+        flags.push(format!("--no-{flag}"));
+    }
+    if field.nullable() {
+        flags.push(format!("--null-{flag}"));
+    }
+    flags
+}
+
 fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let mut add = |words: &str| out.extend(words.split_whitespace().map(String::from));
@@ -85,9 +98,9 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                     if field.control.is_none() || !field.named() {
                         continue;
                     }
-                    let flag = field.name.replace('_', "-");
+                    let flags = named_flags(&field);
                     if let Some((option, _)) = prefix.split_once('=') {
-                        if option == format!("--{flag}")
+                        if option == flags[0]
                             && matches!(field.control, Some("select" | "nullable_select"))
                         {
                             out.extend(
@@ -100,13 +113,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                         }
                         continue;
                     }
-                    out.insert(format!("--{flag}"));
-                    if matches!(field.control, Some("checkbox" | "nullable_checkbox")) {
-                        out.insert(format!("--no-{flag}"));
-                    }
-                    if field.nullable() {
-                        out.insert(format!("--null-{flag}"));
-                    }
+                    out.extend(flags);
                 }
             }
         }
