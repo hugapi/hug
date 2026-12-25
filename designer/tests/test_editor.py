@@ -204,6 +204,53 @@ class Editor(Project):
         self.assertEqual(self.settings.read_bytes(), settings.replace(b"rows=8\n", b""))
         self.assertEqual(self.source.read_bytes(), changed)
 
+    def test_canvas_reveals_distant_layer_without_stealing_focus(self):
+        fields = ", ".join(f"parcel_{i}: str" for i in range(80))
+        self.source.write_text(f"def parcels({fields}): pass\n")
+        self.start("parcels")
+        p = self.page
+        for key in ("parcel_79", "parcel_0"):
+            self.preview.locator(f'[data-key="{key}"]').click()
+            row = p.locator(f'#tree [data-key="{key}"]')
+            expect(row).to_have_attribute("aria-current", "true")
+            expect(row).to_be_in_viewport(ratio=0.98)
+            expect(row).not_to_be_focused()
+        expect(p.locator("#undo")).to_be_disabled()
+        self.assertFalse(self.settings.exists())
+
+    def test_layers_parent_child_and_filtered_keyboard_navigation(self):
+        source = BOARD.replace(
+            b"        composer,",
+            b'        hug.row(hug.column(composer), hug.text("Share")),',
+        )
+        p = self.open_board(source)
+        root = p.locator('#tree [data-key="0"]')
+        root.focus()
+        for key, address in (
+            ("ArrowRight", "0.0"),
+            ("ArrowDown", "0.1"),
+            ("ArrowRight", "0.1.0"),
+            ("ArrowRight", "0.1.0.0"),
+            ("ArrowLeft", "0.1.0"),
+            ("ArrowLeft", "0.1"),
+            ("End", "0.2"),
+            ("Home", "0"),
+        ):
+            p.keyboard.press(key)
+            row = p.locator(f'#tree [data-key="{address}"]')
+            expect(row).to_be_focused()
+            expect(row).to_have_attribute("aria-current", "true")
+            expect(self.preview.locator("[data-selected]")).to_have_attribute(
+                "data-key", address
+            )
+        p.locator("#filter").fill("create_post")
+        expect(p.locator("#tree button")).to_have_count(1)
+        p.locator("#tree button").press("ArrowLeft")
+        expect(p.locator('#tree [data-key="0.1.0"]')).to_be_focused()
+        expect(p.locator("#filter")).to_have_value("")
+        expect(p.locator("#undo")).to_be_disabled()
+        self.assertEqual(self.source.read_bytes(), source)
+
     def test_large_form_retains_layer_nodes_for_edits_and_history(self):
         fields = ", ".join(f"parcel_{i}: str" for i in range(1000))
         source = f"def parcels({fields}): pass\n".encode()

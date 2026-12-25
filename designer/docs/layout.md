@@ -10,6 +10,15 @@ That separate workflow keeps [presentation changes in TOML](storage.md).
 hug design board.py
 ```
 
+## Navigate Layers
+
+With a page layer focused, use ↑ and ↓ for adjacent items, ← for the
+parent and → for the first child. Home and End select the first and
+last listed layers. A selection clears the layer search and reveals
+the item in the full hierarchy. Press Enter for its first editable
+property or action. On a wide screen, clicking the canvas also scrolls
+the selected layer into view without transferring keyboard focus to it.
+
 ## Move a layer on the canvas
 
 In **Design**, drag **Post board** onto the form below it. A blue line

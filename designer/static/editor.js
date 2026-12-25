@@ -360,7 +360,10 @@ function choose(key, reveal = true) {
   row?.setAttribute("aria-current", "true");
   inspector();
   highlight(reveal);
-  if (reveal) selectedRow()?.scrollIntoView({ block: "nearest" });
+  // Keep the selected layer visible beside the canvas. On a stacked
+  // screen, tapping the canvas should take the author to Properties.
+  if (reveal || !matchMedia("(max-width:850px)").matches)
+    row?.scrollIntoView({ block: "nearest" });
 }
 const glyph = (f) => f.control?.replace(/^nullable_/, "") || "text";
 function labelRow(b, key, text) {
@@ -475,6 +478,13 @@ function outline() {
     if (entry) {
       b.style.setProperty("--depth", Math.min(5, entry.path.length));
       b.setAttribute("aria-label", text + " · " + kind);
+      if (entry.parent) {
+        const parent = tree.get(entry.parent);
+        b.setAttribute(
+          "aria-description",
+          `${entry.index + 1} of ${parent.node.children.length} in ${parent.title}, level ${entry.path.length + 1}`,
+        );
+      }
     }
     if (draggableLayer(key)) {
       b.draggable = true;
@@ -546,6 +556,26 @@ function outline() {
           .querySelector("input,textarea,select,button:enabled")
           ?.focus();
         return;
+      }
+      if (
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.isComposing
+      ) {
+        let destination;
+        if (e.key === "Home") destination = list.firstElementChild.dataset.key;
+        if (e.key === "End") destination = list.lastElementChild.dataset.key;
+        if (entry && e.key === "ArrowLeft") destination = entry.parent;
+        if (entry?.node.children.length && e.key === "ArrowRight")
+          destination = key + ".0";
+        if (destination) {
+          e.preventDefault();
+          choose(destination);
+          selectedRow()?.focus();
+          return;
+        }
       }
       const delta = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
       if (!delta) return;
@@ -1623,6 +1653,8 @@ function keys() {
     "Keyboard shortcuts",
     ...[
       ["Choose adjacent layer", "↑ / ↓"],
+      ["First or last listed layer", "Home / End"],
+      ["Parent or first child on a page", "← / →"],
       ["Move focused layer", "Alt + ↑ / ↓"],
       ["Copy or paste in page Layers", "Ctrl + C / V"],
       ["Duplicate page layer", "Ctrl + D"],
