@@ -43,7 +43,7 @@
         <button
           id="project"
           aria-haspopup="dialog"
-          aria-label="Choose a function"
+          aria-label="Choose a function or page"
         >
           <span id="function">Open project</span><i data-icon="down"></i>
         </button>
@@ -71,6 +71,9 @@
         <div class="panel-title">
           <h2>Layers</h2>
           <span id="count"></span>
+          <button id="new" title="Create a new page">
+            <i data-icon="plus"></i>New page
+          </button>
         </div>
         <label class="search"
           ><i data-icon="search"></i
@@ -81,7 +84,21 @@
             placeholder="Search layers"
         /></label>
         <div id="tree"></div>
+        <section id="palette" hidden aria-label="Insert components">
+          <div class="panel-title"><h2>Insert</h2></div>
+          <label class="search"
+            ><i data-icon="search"></i>
+            <input
+              id="palette-filter"
+              type="search"
+              aria-label="Search components"
+              placeholder="Search components"
+            />
+          </label>
+          <div id="palette-list"></div>
+        </section>
         <div class="bottom">
+          <button id="saved-history" hidden>Undo page creation</button>
           <button id="source" disabled>
             <i data-icon="code"></i>View source details<i data-icon="right"></i>
           </button>

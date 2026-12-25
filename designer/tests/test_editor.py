@@ -215,6 +215,83 @@ class Editor(Project):
         expect(p.locator("#run")).to_have_text("Run locally")
         expect(p.locator("#status")).to_have_text("Stopped")
 
+    def test_new_board_review_and_undo_saved_file(self):
+        self.source.write_bytes(BOARD.split(b"@hug.page")[0])
+        app = self.project / "app.py"
+        self.start(".")
+        p = self.page
+        p.get_by_role("dialog").get_by_role("button", name="New page").click()
+        p.locator("#new-heading").fill("Neighborhood board")
+        p.get_by_role("button", name="Create draft").click()
+        palette = p.locator("#palette-filter")
+        expect(palette).to_be_focused()
+        palette.fill("create_post")
+        p.keyboard.press("Tab")
+        p.keyboard.press("Enter")
+        p.locator("#prop-button").fill("Share a post")
+        p.get_by_role("checkbox", name="text").check()
+        p.locator("#prop-focus_on_success").select_option("text")
+        expect(self.preview.locator(".outline h2")).to_have_text("Share a post")
+        palette.fill("table")
+        p.get_by_role("button", name="Add table · recent_posts in file.py").click()
+        p.get_by_label("Public columns").fill("created, text")
+        p.get_by_role("button", name="Add table", exact=True).click()
+        p.locator("#prop-refresh_on").select_option("create_post_form")
+        p.locator("#prop-refresh_every").fill("30")
+        self.assertFalse(app.exists())
+        self.review()
+        expect(p.locator("#body pre")).to_contain_text(
+            "refresh_on=create_post_form.success"
+        )
+        expect(p.locator("#body")).to_contain_text("No access provider")
+        expect(p.locator("#body pre")).not_to_contain_text("_email")
+        expect(p.get_by_role("button", name="Save changes")).to_be_disabled()
+        p.locator(".ack input").check()
+        self.save()
+        data = app.read_bytes()
+        self.assertIn(b'clear_on_success=["text"]', data)
+        self.assertFalse((self.project / "board.sqlite3").exists())
+        expect(self.preview.locator("h1")).to_have_text("Neighborhood board")
+        p.get_by_role("button", name="Undo page creation").click()
+        p.get_by_role("button", name="Remove created file").click()
+        expect(p.locator("#empty")).to_be_visible()
+        self.assertFalse(app.exists())
+        p.get_by_role("button", name="Redo page creation").click()
+        p.get_by_role("button", name="Restore created file").click()
+        expect(p.get_by_role("dialog")).to_be_hidden()
+        expect(p.locator("#framebox")).to_be_visible()
+        expect(self.preview.locator("h1")).to_have_text("Neighborhood board")
+        self.assertEqual(app.read_bytes(), data)
+        self.assertEqual(self.source.read_bytes(), BOARD.split(b"@hug.page")[0])
+
+    def test_drag_existing_function_to_page_and_resist_stale_writes(self):
+        self.start()
+        p = self.page
+        p.locator("#new").click()
+        p.locator("#new-heading").fill("Shipping quotes")
+        p.locator("#new-route").fill("/shipping")
+        p.get_by_role("button", name="Create draft").click()
+        item = p.get_by_role("button", name="Add form · calculate_shipping in file.py")
+        expect(self.preview.locator("h1")).to_have_text("Shipping quotes")
+        item.drag_to(self.preview.locator("h1"))
+        expect(self.preview.locator(".outline")).to_have_count(1)
+        p.locator("#prop-button").fill("Get quote")
+        self.review()
+        expect(p.locator("#body pre")).to_contain_text('@hug.page("/shipping")')
+        self.source.write_bytes(self.original + b"# edited outside\n")
+        p.locator(".ack input").check()
+        p.get_by_role("button", name="Save changes").click()
+        expect(p.locator(".warning")).to_be_visible()
+        self.assertFalse((self.project / "app.py").exists())
+        p.keyboard.press("Escape")
+        self.review()
+        p.locator(".ack input").check()
+        self.save()
+        expect(self.preview.locator(".outline")).to_contain_text("Get quote")
+        self.assertEqual(
+            self.source.read_bytes(), self.original + b"# edited outside\n"
+        )
+
     def test_registered_cli_does_not_suggest_live_form(self):
         self.source.write_bytes(
             b"import hug\n@hug.cli()\ndef submit(cost: int): return cost\n"

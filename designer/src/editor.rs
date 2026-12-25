@@ -92,6 +92,7 @@ struct Target {
     source: PathBuf,
     name: String,
     line: usize,
+    removed: std::sync::atomic::AtomicBool,
     fields: Vec<String>,
     surfaces: Vec<&'static str>,
     baseline: Mutex<Option<repair::Baseline>>,
@@ -103,6 +104,7 @@ impl From<Symbol> for Target {
             source: s.path,
             name: s.name,
             line: s.line,
+            removed: std::sync::atomic::AtomicBool::new(false),
             fields: s.fields.into_iter().map(|f| f.name).collect(),
             surfaces: s.authored_surfaces,
             baseline: Mutex::default(),
@@ -240,7 +242,7 @@ impl Project {
                     .iter()
                     .map(|t| {
                         let file = t.source.strip_prefix(&self.root).unwrap_or(&t.source);
-                        json!({"name": t.name, "file": file.to_string_lossy(), "line": t.line, "surfaces":t.surfaces,"fields":t.fields})
+                        json!({"name": t.name, "file": file.to_string_lossy(), "line": t.line, "surfaces":t.surfaces,"fields":t.fields,"removed":t.removed.load(std::sync::atomic::Ordering::Relaxed)})
                     })
                     .collect::<Vec<_>>();
                 return Ok(

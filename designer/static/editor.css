@@ -831,3 +831,145 @@ textarea {
     padding-inline: 1px;
   }
 }
+
+#layers .panel-title {
+  gap: 9px;
+  justify-content: flex-start;
+}
+#new {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--primary);
+  background: var(--light);
+  min-height: 28px;
+  padding: 4px 8px;
+  gap: 4px;
+}
+#palette {
+  border-top: 1px solid var(--line);
+}
+#palette-list {
+  padding: 0 10px 14px;
+}
+.component {
+  display: flex;
+  width: 100%;
+  text-align: left;
+  justify-content: start;
+  padding: 8px 10px;
+  gap: 10px;
+  font-size: 13px;
+  cursor: grab;
+}
+.component div {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.component small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.component i:first-child {
+  color: var(--primary);
+}
+.component i:last-child {
+  color: var(--muted);
+  margin-left: auto;
+}
+fieldset {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-width: 0;
+}
+legend,
+fieldset label,
+.ack {
+  font-size: 13px;
+}
+fieldset label,
+.ack {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+fieldset input[type="checkbox"],
+.ack input {
+  width: 16px;
+  height: 16px;
+  margin: 1px;
+  accent-color: var(--primary);
+  flex: none;
+}
+#body ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13px;
+  color: var(--muted);
+}
+#body li + li {
+  margin-top: 5px;
+}
+#body .review-block {
+  max-height: 30vh;
+  overflow: auto;
+}
+#new:enabled:hover {
+  background: var(--soft);
+}
+#body .target .tag {
+  margin-left: auto;
+}
+#body .target .tag ~ i {
+  margin-left: 0;
+}
+@media (max-width: 600px) {
+  .bottom {
+    flex-wrap: wrap;
+  }
+  .bottom button {
+    flex: 1;
+  }
+}
+
+.change-summary {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+.change-summary .ack {
+  background: var(--light);
+  padding: 12px;
+  border-radius: 8px;
+}
+.change-summary li {
+  line-height: 1.55;
+}
+.change-summary li::marker {
+  color: var(--primary);
+}
+@media (min-width: 840px) {
+  dialog:has(.change-summary) {
+    width: min(1000px, 95vw);
+  }
+  #body:has(.change-summary) {
+    grid-template-columns: minmax(0, 1.27fr) minmax(0, 1fr);
+    column-gap: 26px;
+  }
+  #body:has(.change-summary) > pre {
+    grid-column: 1;
+    max-height: 64vh;
+  }
+  #body:has(.change-summary) > .warning {
+    grid-column: 1/-1;
+  }
+  #body .change-summary {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  #body .change-summary .review-block {
+    max-height: 43vh;
+  }
+}

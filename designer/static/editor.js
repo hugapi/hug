@@ -1,3 +1,4 @@
+import * as compose from "./compose.js";
 import { $, el, icon, button, row } from "./controls.js";
 import { inspectPage, layers } from "./layout.js";
 const token = /^#[a-f0-9]{64}$/.test(location.hash)
@@ -56,9 +57,16 @@ const equal = (a, b) =>
     typeof b === "object" &&
     Object.keys(a).length === Object.keys(b).length &&
     Object.keys(a).every((k) => Object.hasOwn(b, k) && equal(a[k], b[k])));
-const dirty = () => model && !equal(model.overrides, draft);
+const dirty = () => model && (model.create || !equal(model.overrides, draft));
 const payload = () => ({ target, revision: model.revision, overrides: draft });
 function send(mode, data) {
+  if (model.create)
+    return api("create", {
+      mode,
+      intent: data.overrides,
+      digest: data.digest,
+      acknowledged: data.acknowledged,
+    });
   if (model.repair) {
     const { target, revision, overrides, digest } = data;
     const { stale, order } = model.repair;
@@ -147,7 +155,7 @@ function redraw(rebuild) {
   if (model.repair) return repairPanel();
   if (model.page) {
     controls();
-    if (!draft.edits.length) {
+    if (!model.create && !draft.edits.length) {
       ++epoch;
       clearTimeout(timer);
       projectPage(model);
@@ -186,7 +194,12 @@ function redraw(rebuild) {
     rebuild ? 0 : 90,
   );
 }
-async function changeLayout(op, nextSelection, property = null) {
+async function changeLayout(
+  op,
+  nextSelection,
+  property = null,
+  candidate = null,
+) {
   if (!editing || arranging || conflict) return;
   if (property) {
     const key = selection + "." + property;
@@ -201,7 +214,7 @@ async function changeLayout(op, nextSelection, property = null) {
   group = null;
   const before = draft,
     original = model;
-  const next = { edits: [...draft.edits, op] };
+  const next = candidate ?? { edits: [...draft.edits, op] };
   arranging = true;
   controls();
   $("properties").inert = true;
@@ -225,12 +238,13 @@ async function changeLayout(op, nextSelection, property = null) {
     $("properties").inert = false;
     controls();
     if (draft === next) {
-      if (op.op === "insert") $("prop-text")?.select();
+      if (op?.op === "insert") $("prop-text")?.select();
       else selectedRow()?.focus();
     }
   }
 }
 function move(key, index) {
+  if (model.create) return arrange("move", index, key);
   if (model.page) {
     const entry = tree.get(key);
     if (
@@ -300,7 +314,10 @@ function outline() {
       b.style.setProperty("--depth", Math.min(5, entry.path.length));
       b.setAttribute("aria-label", text + " · " + kind);
     }
-    if (field(key) || (editing && entry?.movable)) {
+    if (
+      field(key) ||
+      (editing && (entry?.movable || (model.create && entry?.parent)))
+    ) {
       b.draggable = true;
       b.append(icon("grip", 14));
       b.ondragstart = (e) => {
@@ -459,6 +476,28 @@ function inspector() {
   };
   panel.replaceChildren();
   $("reset").hidden = Boolean(model.page);
+  if (model.create) {
+    $("reset").onclick = null;
+    return compose.properties({
+      intent: draft,
+      selection,
+      tree,
+      block,
+      catalog: catalog(),
+      choose,
+      arrange,
+      update: (prop, value) =>
+        edit(
+          (next) => {
+            compose.locate(next, selection)[prop] = value;
+          },
+          selection + "." + prop,
+        ),
+      finish: () => {
+        group = null;
+      },
+    });
+  }
   if (model.page) {
     $("reset").onclick = null;
     return inspectPage({
@@ -718,10 +757,15 @@ function display(nextHtml) {
       .editing [data-key]:hover:not(:has([data-key]:hover)) { outline:1px dashed #3578ba; outline-offset:5px }
       .editing [data-key][data-selected] { outline:2px solid #146fc2; outline-offset:6px; box-shadow:0 0 0 6px #e2effd }
       .editing .preview-fields>button { pointer-events:auto }
+ .editing [data-key].drop {border-bottom:4px solid #146fc2;background:#e2effd}
       @media(forced-colors:active){ .editing [data-key][data-selected] { outline:3px solid Highlight } }
     `;
     d.head.append(css);
     if (model.page) {
+      if (model.create)
+        compose.dropTarget(d, catalog(), (choice, key) => {
+          if (!trying) insert(choice, key);
+        });
       for (const node of d.querySelectorAll("[data-hug-node]"))
         node.dataset.key = node.dataset.hugNode;
     } else {
@@ -791,6 +835,21 @@ function failure(message) {
 }
 function source() {
   if (!model) return;
+  if (model.create) {
+    dialog(
+      "Draft source",
+      row("New file", draft.path),
+      row("Page", draft.name),
+      row("Route", draft.route),
+      el(
+        "p",
+        "",
+        "This page is still a draft. Review changes to see the proposed Python.",
+      ),
+    );
+    buttons.append(button("Review changes", review, "primary"));
+    return;
+  }
   const file = targets[target].file;
   const localTarget =
     /^[a-zA-Z0-9_./-]+$/.test(file) && !file.startsWith("-")
@@ -1048,11 +1107,36 @@ async function review() {
       el(
         "p",
         "note",
-        model.page
-          ? "Saving changes the selected layout in your Python file. The page has not been executed."
-          : "Only presentation changes. Your Python file stays untouched.",
+        model.create
+          ? "Saving creates a new module. Stop other development servers first. No application code runs here."
+          : model.page
+            ? "Saving changes the selected layout in your Python file. The page has not been executed."
+            : "Only presentation changes. Your Python file stays untouched.",
       ),
     );
+    let acknowledged;
+    if (model.create) {
+      const items = el("ul", "review-block");
+      items.tabIndex = 0;
+      for (const line of result.review) items.append(el("li", "", line));
+      const label = el("label", "ack");
+      acknowledged = el("input");
+      acknowledged.type = "checkbox";
+      label.append(
+        acknowledged,
+        document.createTextNode(
+          "I reviewed the imports, access and effects of this new page.",
+        ),
+      );
+      const summary = el("div", "change-summary");
+      summary.append(
+        el("h3", "", "Access and effects"),
+        items,
+        body.querySelector(".note"),
+        label,
+      );
+      body.append(summary);
+    }
     const save = button(
       "Save changes",
       async () => {
@@ -1061,8 +1145,20 @@ async function review() {
         $("close").disabled = true;
         cancel.disabled = true;
         try {
-          const saved = await send("save", { ...data, digest });
-          apply(saved, !model.page && !model.repair);
+          const saved = await send("save", {
+            ...data,
+            digest,
+            acknowledged: acknowledged?.checked,
+          });
+          if (model.create) {
+            targets = (await api("project")).targets;
+            await open(saved.target);
+            if (target !== saved.target)
+              throw Error(
+                "Module saved. Reopen the project to inspect the new page.",
+              );
+            historyButton(target);
+          } else apply(saved, !model.page && !model.repair);
           close();
           $("status").textContent = "Saved";
           selectedRow()?.focus();
@@ -1078,9 +1174,14 @@ async function review() {
       "primary",
     );
     const cancel = button("Back to design", close, "secondary");
-    save.disabled = !diff;
+    save.disabled = !diff || Boolean(acknowledged);
+    if (acknowledged)
+      acknowledged.onchange = () => {
+        save.disabled = !acknowledged.checked || !diff;
+      };
     buttons.append(cancel, save);
-    cancel.focus();
+    if (acknowledged) acknowledged.focus();
+    else cancel.focus();
   } catch (e) {
     body.replaceChildren();
     failure(e.message);
@@ -1175,7 +1276,9 @@ function apply(next, keepHistory = false) {
   epoch++;
   model = next.repair ? { ...next, overrides: {} } : next;
   tree = model.page ? layers(model.page.root) : null;
-  editing = false;
+  editing = Boolean(model.create);
+  $("palette").hidden = !model.create;
+  if (model.create) compose.palette(catalog(), insert);
   group = null;
   frame.title = model.page ? "Page layout preview" : "Synthetic form preview";
   draft = structuredClone(model.overrides);
@@ -1187,7 +1290,7 @@ function apply(next, keepHistory = false) {
   else if (!model.repair && !field(selection) && !selection?.startsWith("@"))
     selection = model.fields[0]?.name ?? "@button";
   $("source").disabled = false;
-  $("file").textContent = targets[target].file;
+  $("file").textContent = model.create ? model.settings : targets[target].file;
   $("function").textContent = model.name;
   document.title = model.name + " · GuiBuilder";
   $("empty").hidden = true;
@@ -1233,6 +1336,209 @@ async function open(id) {
     }
   }
 }
+// New pages use a structured Hug intent. The editor never constructs
+// Python expressions or simulates a component render.
+const catalog = () => targets.map((t, id) => ({ ...t, id }));
+function newPage() {
+  if (dirty()) {
+    dialog(
+      "Finish your current changes",
+      el("p", "", "Save or undo the current changes before creating a page."),
+    );
+    buttons.append(
+      button("Back to design", close, "secondary"),
+      button("Review changes", review, "primary"),
+    );
+    return;
+  }
+  dialog("New page");
+  const read = compose.createForm(body);
+  const create = button(
+    "Create draft",
+    async () => {
+      const intent = read();
+      create.disabled = true;
+      try {
+        const result = await api("create", { mode: "preview", intent });
+        if (!modal.open || !create.isConnected) return;
+        target = null;
+        sample = "";
+        preserved.clear();
+        html = "";
+        close();
+        apply({ ...result, create: true, overrides: intent });
+        choose("0");
+        $("palette-filter").focus();
+      } catch (e) {
+        failure(e.message);
+        create.disabled = false;
+      }
+    },
+    "primary",
+  );
+  buttons.append(button("Cancel", close, "secondary"), create);
+}
+$("new").onclick = newPage;
+function insert({ kind, fn }, atKey = null) {
+  if (!model.create || arranging) return;
+  const key = atKey ?? selection;
+  const entry = tree.get(key);
+  if (!entry) return;
+  const group = compose.locate(draft, key).children ? key : entry.parent;
+  const at = atKey
+    ? group === key
+      ? compose.locate(draft, key).children.length
+      : entry.index + 1
+    : Number($("at").value);
+  function add(columns) {
+    const next = structuredClone(draft);
+    compose
+      .locate(next, group)
+      .children.splice(at, 0, compose.makeComponent(kind, next, fn, columns));
+    return changeLayout(null, group + "." + at, null, next);
+  }
+  if (kind !== "table") return add();
+  dialog(
+    "Add a table",
+    row("Reader", fn.file + " · " + fn.name),
+    el(
+      "p",
+      "note",
+      "Enter the public field names to display, separated by commas. Check the reader’s permissions before exposing any data.",
+    ),
+  );
+  const columns = el("input");
+  columns.setAttribute("aria-label", "Public columns");
+  columns.placeholder = "created, text";
+  body.append(columns);
+  buttons.append(
+    button("Cancel", close, "secondary"),
+    button(
+      "Add table",
+      () => {
+        const names = columns.value.split(",").map((k) => k.trim());
+        close();
+        add(names);
+      },
+      "primary",
+    ),
+  );
+  columns.focus();
+}
+function arrange(op, value, key = selection) {
+  const entry = tree.get(key);
+  if (!entry?.parent) return;
+  const next = structuredClone(draft);
+  const items = compose.locate(next, entry.parent).children;
+  const node = items[entry.index];
+  let selected = key;
+  if (op === "move") {
+    if (value < 0 || value >= items.length || value === entry.index) return;
+    items.splice(entry.index, 1);
+    items.splice(value, 0, node);
+    selected = entry.parent + "." + value;
+  } else if (op === "wrap") {
+    items[entry.index] = { kind: value, children: [node] };
+  } else if (op === "duplicate") {
+    const copy = structuredClone(node);
+    if (copy.kind === "form")
+      copy.binding = compose.nextBinding(next, copy.target.name);
+    items.splice(entry.index + 1, 0, copy);
+    selected = entry.parent + "." + (entry.index + 1);
+  } else if (op === "remove") {
+    items.splice(entry.index, 1);
+    selected = entry.parent;
+  }
+  return changeLayout(null, selected, null, next);
+}
+let savedTarget;
+function historyButton(id, removed = false) {
+  savedTarget = id;
+  $("saved-history").hidden = false;
+  $("saved-history").textContent = removed
+    ? "Redo page creation"
+    : "Undo page creation";
+}
+$("saved-history").onclick = async () => {
+  if (dirty())
+    return notice("Review or undo your draft before changing a saved file.");
+  const id = savedTarget;
+  dialog("Review saved change", el("p", "", "Reading the reviewed file…"));
+  try {
+    const change = await api("history", { target: id });
+    const label = change.removing
+      ? "Remove created file"
+      : "Restore created file";
+    dialog(
+      label,
+      el(
+        "p",
+        "note",
+        "Check the whole file. Any external changes will stop this operation.",
+      ),
+      showDiff(change.diff),
+    );
+    const confirm = button(
+      label,
+      async () => {
+        confirm.disabled = true;
+        saving = true;
+        $("close").disabled = true;
+        cancel.disabled = true;
+        try {
+          const result = await api("history", {
+            target: id,
+            digest: change.digest,
+          });
+          historyButton(id, result.removed);
+          targets[id].removed = result.removed;
+          if (!result.removed) await open(id);
+          else {
+            close();
+            if (target === id) {
+              model = null;
+              target = null;
+              draft = null;
+              tree = null;
+              undo = [];
+              redo = [];
+              epoch++;
+              clearTimeout(timer);
+              frame.onload = null;
+              frame.removeAttribute("srcdoc");
+              html = "";
+              $("tree").replaceChildren();
+              $("properties").replaceChildren();
+              $("count").textContent = "0";
+              $("file").textContent = "";
+              $("function").textContent = "Open project";
+              $("source").disabled = true;
+              $("palette").hidden = true;
+              empty(
+                "Page creation undone",
+                "Your original functions are unchanged. Reopen a function or redo the creation.",
+              );
+            }
+          }
+        } catch (e) {
+          failure(e.message);
+        } finally {
+          saving = false;
+          $("close").disabled = false;
+          cancel.disabled = false;
+          controls();
+        }
+      },
+      "primary",
+    );
+    const cancel = button("Cancel", close, "secondary");
+    buttons.append(cancel, confirm);
+    cancel.focus();
+  } catch (e) {
+    failure(e.message);
+  }
+};
+
 function project() {
   const input = el("input"),
     list = el("div");
@@ -1240,47 +1546,51 @@ function project() {
   input.setAttribute("aria-label", input.placeholder);
   input.type = "search";
   dialog("Choose a function or page", input, list);
+  buttons.append(button("New page", newPage, "primary", "plus"));
   const render = () => {
     list.replaceChildren();
     let shown = 0;
-    targets.forEach(({ name, file, line, surfaces = [] }, i) => {
-      if (
-        !(name + " " + file + " " + surfaces.join(" "))
-          .toLowerCase()
-          .includes(input.value.toLowerCase())
-      )
-        return;
-      if (shown++ >= 100) return;
-      const b = button(
-        name,
-        () => {
-          if (i === target) return close();
-          if (dirty()) {
-            dialog(
-              "Unsaved changes",
-              el(
-                "p",
-                "",
-                "Discard your edits to " +
-                  model.name +
-                  " before opening " +
-                  name +
-                  "?",
-              ),
-            );
-            buttons.append(
-              button("Keep editing", close, "secondary"),
-              button("Discard and open", () => open(i), "primary"),
-            );
-          } else open(i);
-        },
-        "target",
-        "form",
-      );
-      if (surfaces.length) b.append(el("span", "tag", surfaces.join(", ")));
-      b.append(el("code", "", file + ":" + line), icon("right"));
-      list.append(b);
-    });
+    targets.forEach(
+      ({ name, file, line, surfaces = [], removed = false }, i) => {
+        if (removed) return;
+        if (
+          !(name + " " + file + " " + surfaces.join(" "))
+            .toLowerCase()
+            .includes(input.value.toLowerCase())
+        )
+          return;
+        if (shown++ >= 100) return;
+        const b = button(
+          name,
+          () => {
+            if (i === target) return close();
+            if (dirty()) {
+              dialog(
+                "Unsaved changes",
+                el(
+                  "p",
+                  "",
+                  "Discard your edits to " +
+                    model.name +
+                    " before opening " +
+                    name +
+                    "?",
+                ),
+              );
+              buttons.append(
+                button("Keep editing", close, "secondary"),
+                button("Discard and open", () => open(i), "primary"),
+              );
+            } else open(i);
+          },
+          "target",
+          "form",
+        );
+        if (surfaces.length) b.append(el("span", "tag", surfaces.join(", ")));
+        b.append(el("code", "", file + ":" + line), icon("right"));
+        list.append(b);
+      },
+    );
     if (!shown) list.append(el("p", "note", "No matching public functions."));
     if (shown > 100)
       list.append(
@@ -1433,7 +1743,7 @@ async function compare() {
 }
 $("compare").onclick = compare;
 async function watch() {
-  if (!model || document.hidden || modal.open || saving) return;
+  if (!model || model.create || document.hidden || modal.open || saving) return;
   const original = model;
   try {
     const state = await api("status", { target });
@@ -1472,6 +1782,17 @@ try {
   if (data.version !== 1)
     throw Error("Reopen GuiBuilder with a matching version of Hug.");
   targets = data.targets;
+  if (data.recovery?.length) {
+    const alert = el(
+      "div",
+      "warning",
+      "Interrupted save found. Back up this folder before further edits and review " +
+        data.recovery.join(", ") +
+        ".",
+    );
+    alert.setAttribute("role", "alert");
+    $("layers").prepend(alert);
+  }
   if (targets.length === 1) await open(0);
   else if (targets.length) {
     empty(
@@ -1485,6 +1806,8 @@ try {
       "No public functions or pages found",
       "This project may intentionally keep its interfaces private. Check __all__ and the selected folder before changing what is public.",
     );
+  if (!targets.length)
+    $("empty").append(button("New page", newPage, "primary", "plus"));
 } catch (e) {
   empty("Couldn’t open the project", e.message);
 }

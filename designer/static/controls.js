@@ -28,6 +28,7 @@ const paths = {
   grip: "M9 5h.3m6 0h.3M9 12h.3m6 0h.3M9 19h.3m6 0h.3",
   up: "M12 20V4m-7 7 7-7 7 7",
   lower: "M12 4v16m-7-7 7 7 7-7",
+  plus: "M12 4v16M4 12h16",
   heading: "M4 4v16M15 4v16M4 12h11M20 14v6",
   table: "M3 4h18v16H3zM3 9h18M3 14h18M10 9v11",
   row: "M3 5h7v14H3zM14 5h7v14h-7z",
