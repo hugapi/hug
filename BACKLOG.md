@@ -20,7 +20,7 @@ Next native gates include desktop accessibility on each platform,
 platform packaging, and paired edit-to-run tests. Require
 explicit support before enabling a composition. Keep unsupported pages closed.
 
-[Offline studio pairing](research/studio-pair.md) and
+[Offline studio pairing](research/studio-pair26.md) and
 [worker migration](research/runtime-upgrade.md) have local evidence.
 The [SQLite trial](benchmarks/storage_http.md) found a read latency
 regression with serialized admission. Retain direct writes.
@@ -37,7 +37,7 @@ See [core](research/core-readiness.md) and [application](research/application-re
 reviews for reproductions. Never infer access from a provider count.
 
 1. Extend the [release evidence](research/release-evidence.md) from the local
-   protocol 25 kit to repaired wheel and cross-platform artifact identities.
+   protocol 26 kit to repaired wheel and cross-platform artifact identities.
 2. Verify exact wheel and upgrade evidence for Windows, Linux and macOS.
    Preserve platform limits in the release checklist.
 3. Recheck the WebKit keyboard issue and screen reader behavior.

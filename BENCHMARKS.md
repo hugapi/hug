@@ -20,6 +20,11 @@ The separate [native startup trial](benchmarks/native_startup.md)
 measured 106.153 ms p95 from launching the installed CLI through enabled
 shipping controls on an offscreen Qt platform. It excludes display painting.
 
+The [protocol 26 smoke check](benchmarks/native_default.md) alternated
+the default launch and explicit `--native`. All 40 shipping results were
+correct, with ready p95 of 155.0 and 155.2 ms respectively on CPython
+3.13.18. This shared host trial cannot establish a speed difference.
+
 The [one-minute mixed trials](benchmarks/mixed.md#one-minute-trials)
 on `c36c5871` scheduled 750 immediate quotes and 250 async waits per
 second. All 710,000 POSTs passed, including warmup and recovery. Median
