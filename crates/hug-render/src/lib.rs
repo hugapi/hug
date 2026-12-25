@@ -70,11 +70,13 @@ pub fn form(plan: &Plan, state: &FormState<'_>) -> String {
     let illustration = include_str!("masthead.svg");
     let heading = humanize(&plan.name);
     let title = Escape(&heading);
+    let result = state.result.filter(|_| state.errors.is_empty());
+    let status = if result.is_some() { "Result · " } else { "" };
     let mut html = format!(
         r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title} · hug</title><style>{css}</style></head>
+<title>{status}{title} · hug</title><style>{css}</style></head>
 <body class="hug"><main><header>{illustration}<h1>{title}</h1>"#
     );
     let description = plan
@@ -88,9 +90,15 @@ pub fn form(plan: &Plan, state: &FormState<'_>) -> String {
     if !description.is_empty() {
         write!(html, "<p>{}</p>", Escape(&description)).unwrap();
     }
+    html.push_str("</header>");
+    if let Some(value) = result {
+        // Keep the answer above long forms without changing keyboard focus.
+        // A full navigation can announce its title before any live region.
+        write!(html, r#"<section class="result" aria-labelledby="hug-result-title" aria-live="polite"><h2 id="hug-result-title">Result</h2><pre id="hug-result">{}</pre></section>"#, Escape(value)).unwrap();
+    }
     write!(
         html,
-        r#"</header><form method="post" action="/" novalidate>
+        r#"<form method="post" action="/" novalidate>
 <input type="hidden" name="_hug_csrf" value="{}">"#,
         Escape(state.token)
     )
@@ -117,11 +125,6 @@ pub fn form(plan: &Plan, state: &FormState<'_>) -> String {
         control(&mut html, field, state);
     }
     write!(html, r#"<button type="submit">{title}</button></form>"#).unwrap();
-    if let (true, Some(result)) = (state.errors.is_empty(), state.result) {
-        // A full-page POST resets scroll and focus. Bring the answer into
-        // view even when the form is taller than the viewport.
-        write!(html, r#"<section class="result" aria-labelledby="hug-result-title" tabindex="-1" autofocus><h2 id="hug-result-title">Result</h2><pre id="hug-result">{}</pre></section>"#, Escape(result)).unwrap();
-    }
     html.push_str("</main></body></html>");
     html
 }

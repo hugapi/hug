@@ -115,6 +115,10 @@ class ShippingBrowserTests(unittest.TestCase):
         expect(action).to_be_focused()
         page.keyboard.press("Enter")
         expect(result).to_contain_text("12.5")
+        expect(page).to_have_title("Result · Calculate Shipping · hug")
+        expect(result.locator("pre")).to_be_in_viewport(ratio=1)
+        page.keyboard.press("Tab")
+        expect(weight).to_be_focused()
 
         # A failed submission must replace the old answer, preserve the
         # checkbox and focus the recovery path before the next retry.
@@ -125,6 +129,7 @@ class ShippingBrowserTests(unittest.TestCase):
         self.assertEqual(response.value.status, 400)
         summary = page.locator("#hug-errors")
         expect(summary).to_be_focused()
+        expect(page).to_have_title("Calculate Shipping · hug")
         expect(result).to_have_count(0)
         expect(international).to_be_checked()
         expect(weight).to_have_attribute("aria-invalid", "true")

@@ -147,8 +147,9 @@ fn preserve_false_zero_and_empty_input_instead_of_reapplying_defaults() {
     assert!(page.contains(r#"name="note" value="""#));
     assert!(page.contains(r#"<option value="false" selected>No</option>"#));
     assert!(page.contains(r#"<pre id="hug-result">0</pre>"#));
-    assert!(page.contains(r#"aria-labelledby="hug-result-title" tabindex="-1" autofocus"#));
-    assert_eq!(page.matches("autofocus").count(), 1);
+    assert!(page.contains(r#"aria-labelledby="hug-result-title" aria-live="polite""#));
+    assert!(!page.contains("autofocus"));
+    assert!(page.find("<pre").unwrap() < page.find("<form").unwrap());
 }
 
 #[test]

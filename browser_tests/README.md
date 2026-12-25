@@ -18,4 +18,5 @@ double-size text. This does not substitute for a manual screen reader review.
 
 The second test edits the function, restarts Hug and exercises the new
 select control and a default-true checkbox. It checks focus and result
-visibility in a 320 × 568 viewport.
+visibility in a 320 × 568 viewport. Successful submissions show the result
+above the form, so Tab goes directly to the first field for another quote.

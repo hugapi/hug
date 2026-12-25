@@ -100,12 +100,13 @@
 .hug #hug-errors ul { padding-inline-start: 1.25rem; margin-top: .3rem; }
 .hug a { color: inherit; text-underline-offset: .2em; }
 .hug .result {
-  margin: 0 var(--hug-space) var(--hug-space);
+  margin: 1.5rem var(--hug-space) 0;
   background: #eaf8f0;
   padding: 1rem 1.25rem;
   border-radius: .75rem;
 }
 .hug .result h2 { color: var(--hug-accent); font-size: .9375rem; }
+.hug .result + form { padding-top: 1.25rem; }
 .hug pre { white-space: pre-wrap; font: 1.125rem/1.5 ui-monospace, monospace; }
 @media (forced-colors: active) {
   .hug button { border-color: ButtonText; }

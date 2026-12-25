@@ -112,10 +112,11 @@ class ShippingEditTests(unittest.TestCase):
         self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 320)
         if directory := os.environ.get("HUG_SCREENSHOTS"):
             page.screenshot(path=Path(directory) / "shipping-edit.png", full_page=True)
-        expect(result).to_be_focused()
+        expect(result).not_to_be_focused()
+        expect(result).to_have_attribute("aria-live", "polite")
         expect(result.locator("pre")).to_be_in_viewport(ratio=1)
-        page.keyboard.press("Shift+Tab")
-        expect(page.get_by_role("button", name="Calculate Shipping")).to_be_focused()
+        page.keyboard.press("Tab")
+        expect(weight).to_be_focused()
 
 
 if __name__ == "__main__":
