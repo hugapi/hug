@@ -32,7 +32,11 @@ let proposal = hug_author::set_form_success(
 
 Use an empty list to stop resetting fields. Pass `None` for focus to
 remove the explicit target. Choose only public fields on the selected
-form. For a protected page the last argument must identify the same
+form. For a record input such as `parcel`, the parent groups controls.
+Only a leaf such as `parcel.weight` can receive focus. Edit nested or
+unresolved targets in Python and test against the live form.
+
+For a protected page the last argument must identify the same
 provider as the page. Other placements of the same function keep their
 own settings, including their [table connections](table-options.md).
 
