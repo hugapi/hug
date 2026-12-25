@@ -1,4 +1,5 @@
 include Cargo.toml Cargo.lock
+include tools/check_wheel.py
 graft crates
 recursive-include examples *.py *.html *.css *.md
 global-exclude __pycache__ *.py[cod]

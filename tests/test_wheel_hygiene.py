@@ -1,0 +1,93 @@
+"""Fail closed on accidental packaging changes before starting an install."""
+
+import base64
+import hashlib
+import os
+import runpy
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from zipfile import ZipFile
+
+CHECK = runpy.run_path(
+    str(Path(__file__).resolve().parents[1] / "tools/check_wheel.py")
+)
+INFO = "hug-3.0.0a1.dist-info"
+NATIVE = "hug/_native.pyd" if os.name == "nt" else "hug/_native.abi3.so"
+BINARY = "hug-3.0.0a1.data/scripts/" + ("hug.exe" if os.name == "nt" else "hug")
+
+
+class WheelHygiene(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+        self.wheel = self.root / "hug-3.0.0a1-cp311-abi3-test.whl"
+        (self.root / "pyproject.toml").write_text('[project]\nversion = "3.0.0a1"')
+        (self.root / "LICENSE").write_bytes(b"License")
+        (self.root / "python/hug").mkdir(parents=True)
+        (self.root / "python/hug/__init__.py").write_bytes(b"pass\r\n")
+        self.payload = {
+            "hug/__init__.py": b"pass\n",
+            NATIVE: b"extension",
+            BINARY: b"command",
+            f"{INFO}/licenses/LICENSE": b"License",
+            f"{INFO}/WHEEL": b"Wheel-Version: 1.0\n",
+            f"{INFO}/METADATA": b"Name: hug\nVersion: 3.0.0a1\n",
+        }
+
+    def archive(self, *, change=None):
+        rows = [f"{INFO}/RECORD,,\n"]
+        for name, data in self.payload.items():
+            digest = (
+                base64.urlsafe_b64encode(hashlib.sha256(data).digest())
+                .decode()
+                .rstrip("=")
+            )
+            rows.append(f"{name},sha256={digest},{len(data)}\n")
+        with ZipFile(self.wheel, "w") as archive:
+            for name, data in self.payload.items():
+                archive.writestr(name, b"changed" if change == name else data)
+            archive.writestr(f"{INFO}/RECORD", "".join(rows))
+        return CHECK["verify_payload"](self.wheel, self.root)
+
+    def test_clean_checkout_accepts_cross_platform_line_endings(self):
+        self.assertGreater(self.archive(), 0)
+
+    def test_rejects_missing_executable_and_stale_package(self):
+        with patch.dict(self.payload):
+            del self.payload[BINARY]
+            with self.assertRaisesRegex(ValueError, "missing"):
+                self.archive()
+        self.payload["hug/__init__.py"] = b"previous version"
+        with self.assertRaisesRegex(ValueError, "differ"):
+            self.archive()
+
+    def test_rejects_accidental_extra_files_without_printing_them(self):
+        self.payload[".env"] = b"do-not-log"
+        with self.assertRaises(ValueError) as caught:
+            self.archive()
+        self.assertNotIn("do-not-log", str(caught.exception))
+
+    def test_rejects_corrupt_native_payload(self):
+        with self.assertRaisesRegex(ValueError, "RECORD"):
+            self.archive(change=NATIVE)
+
+    def test_rejects_inconsistent_version_metadata(self):
+        self.payload[f"{INFO}/METADATA"] = b"Name: hug\nVersion: 2.0.0\n"
+        with self.assertRaisesRegex(ValueError, "version"):
+            self.archive()
+
+    def test_installer_environment_omits_credentials_and_project_overrides(self):
+        inherited = {
+            "GITHUB_TOKEN": "private",
+            "PIP_INDEX_URL": "private",
+            "HUG_PYTHON": "wrong",
+            "PYTHONPATH": "wrong",
+        }
+        with patch.dict(os.environ, inherited):
+            env = CHECK["clean_environment"](self.root, self.root / "scripts")
+        self.assertTrue(inherited.keys().isdisjoint(env))
+        self.assertEqual(env["PATH"], str(self.root / "scripts"))
+        self.assertEqual(env["PIP_CONFIG_FILE"], os.devnull)

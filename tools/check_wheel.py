@@ -1,23 +1,121 @@
-"""Install a local wheel offline, test from a clean directory and verify removal."""
+"""Verify a trusted local Hug wheel against this checkout, install offline and remove it."""
 
 import argparse
+import base64
+import csv
+import hashlib
+import io
 import os
 import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 import venv
 import zipfile
+from email.parser import BytesHeaderParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def check(wheel: Path):
+def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
+    """Catch stale builds and unexpected files before executing any wheel code."""
+    with (checkout / "pyproject.toml").open("rb") as project:
+        version = tomllib.load(project)["project"]["version"]
+    if (
+        not wheel.name.startswith(f"hug-{version}-cp311-abi3-")
+        or wheel.suffix != ".whl"
+    ):
+        raise ValueError(
+            "Expected this checkout's Hug version and cp311-abi3 wheel tag."
+        )
+    info = f"hug-{version}.dist-info"
+    record = f"{info}/RECORD"
+    sources = {
+        path.relative_to(checkout / "python").as_posix(): path
+        for path in (checkout / "python/hug").rglob("*")
+        if path.suffix in (".py", ".pyi") or path.name == "py.typed"
+    }
+    sources[f"{info}/licenses/LICENSE"] = checkout / "LICENSE"
+    executable = "hug.exe" if os.name == "nt" else "hug"
+    expected = set(sources) | {
+        f"hug-{version}.data/scripts/{executable}",
+        f"{info}/METADATA",
+        f"{info}/WHEEL",
+        record,
+    }
     with zipfile.ZipFile(wheel) as archive:
-        installed_size = sum(item.file_size for item in archive.infolist())
-        if len(archive.namelist()) != len(set(archive.namelist())):
+        members = set(archive.namelist())
+        if len(members) != len(archive.namelist()):
             raise ValueError("Duplicate wheel members")
+        extensions = members & {
+            "hug/_native.abi3.so",
+            "hug/_native.pyd",
+            "hug/_native.abi3.pyd",
+        }
+        if (
+            len(extensions) != 1
+            or members - extensions - {f"{info}/top_level.txt"} != expected
+        ):
+            raise ValueError(
+                "Unexpected or missing wheel files. Rebuild from a clean checkout."
+            )
+        metadata = BytesHeaderParser().parsebytes(archive.read(f"{info}/METADATA"))
+        if metadata["Name"] != "hug" or metadata["Version"] != version:
+            raise ValueError("Package name or version does not match this checkout.")
+
+        verify_record(archive, record, sources)
+        return sum(item.file_size for item in archive.infolist())
+
+
+def verify_record(archive: zipfile.ZipFile, record: str, sources: dict[str, Path]):
+    """Catch accidental corruption. A matching RECORD cannot authenticate the builder."""
+    pending = {record: ("", "")}
+    for name in set(archive.namelist()) - {record}:
+        data = archive.read(name)
+        digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest())
+        pending[name] = ("sha256=" + digest.decode().rstrip("="), str(len(data)))
+        if name in sources:
+            source = sources[name].read_bytes()
+            if data.replace(b"\r\n", b"\n") != source.replace(b"\r\n", b"\n"):
+                raise ValueError(
+                    "Wheel contents differ from this checkout. Rebuild the wheel."
+                )
+    for row in csv.reader(io.StringIO(archive.read(record).decode("utf-8"))):
+        if len(row) != 3 or pending.pop(row[0], None) != (row[1], row[2]):
+            raise ValueError("Invalid wheel RECORD entry or checksum.")
+    if pending:
+        raise ValueError("Incomplete wheel RECORD.")
+
+
+def clean_environment(directory: Path, scripts: Path) -> dict[str, str]:
+    """Pass only platform essentials, with no caller credentials or project overrides."""
+    keep = (
+        "SYSTEMROOT",
+        "WINDIR",
+        "PATHEXT",
+        "COMSPEC",
+        "LANG",
+        "LC_ALL",
+        "LD_LIBRARY_PATH",
+        "DYLD_LIBRARY_PATH",
+        "TMPDIR",
+        "TMP",
+        "TEMP",
+    )
+    return {
+        **{k: os.environ[k] for k in keep if k in os.environ},
+        "PATH": str(scripts),
+        "VIRTUAL_ENV": str(directory),
+        "HOME": str(directory),
+        "USERPROFILE": str(directory),
+        "PIP_CONFIG_FILE": os.devnull,
+    }
+
+
+def check(wheel: Path):
+    installed_size = verify_payload(wheel)
     print(f"{wheel.name}: {wheel.stat().st_size:,} bytes, {installed_size:,} unpacked")
 
     with tempfile.TemporaryDirectory(prefix="hug wheel ") as work:
@@ -27,8 +125,7 @@ def check(wheel: Path):
         python = scripts / ("python.exe" if os.name == "nt" else "python")
         hug = scripts / ("hug.exe" if os.name == "nt" else "hug")
         # A wheel install may only use local files. Keep the compiler off PATH.
-        env = dict(os.environ, PATH=str(scripts), VIRTUAL_ENV=str(directory))
-        env.pop("PYTHONPATH", None)
+        env = clean_environment(directory, scripts)
 
         def run(*args):
             subprocess.run(args, check=True, cwd=work, env=env, timeout=60)
@@ -44,11 +141,37 @@ def check(wheel: Path):
             "--python",
             python,
         )
-        install = (*pip, "install", "--no-index", "--only-binary=:all:", wheel)
+        install = (
+            *pip,
+            "install",
+            "--no-deps",
+            "--no-index",
+            "--only-binary=:all:",
+            wheel,
+        )
         start = time.perf_counter()
         run(*install)
         print(f"Offline install: {(time.perf_counter() - start) * 1000:.1f} ms")
+        run(*pip, "check")
         run(python, "-I", ROOT / "tests/test_packaging.py", "-v")
+        project = Path(work) / "plain project"
+        project.mkdir()
+        script = project / "file.py"
+        source = (ROOT / "examples/shipping/file.py").read_bytes()
+        script.write_bytes(source)
+        quote = subprocess.check_output(
+            [hug, "run", "calculate_shipping", "10", "--international"],
+            cwd=project,
+            env=env,
+            text=True,
+            timeout=15,
+        )
+        if (
+            quote != "45.0\n"
+            or list(project.iterdir()) != [script]
+            or script.read_bytes() != source
+        ):
+            raise RuntimeError("Shipping quote was incorrect or changed the project.")
         run(*install, "--upgrade", "--force-reinstall")
         run(python, "-I", ROOT / "tests/test_packaging.py", "-v")
         run(*pip, "uninstall", "-y", "hug")
