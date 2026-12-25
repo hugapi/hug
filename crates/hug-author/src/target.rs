@@ -136,6 +136,11 @@ impl Index {
                 "Choose a function with fixed inputs and a regular return value for {name}."
             ));
         }
+        if symbol.fields.iter().any(|field| field.file.is_some()) {
+            return Err(format!(
+                "{name} takes a file. Use a standalone UI for file inputs."
+            ));
+        }
         if matches!(role, Role::Table(_)) {
             validate_reader(f, symbol)?;
         } else {

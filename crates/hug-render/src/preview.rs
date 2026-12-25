@@ -44,6 +44,9 @@ impl Presentation {
 }
 
 fn sample(field: &StaticField) -> Result<(Field, Value), String> {
+    if field.file.is_some() && field.control.is_none() {
+        return Err(format!("{}: {}", field.name, field.reason));
+    }
     let control = field.control.unwrap_or_default();
     let (kind, sample) = match control.strip_prefix("nullable_").unwrap_or(control) {
         "number" => (
@@ -70,6 +73,16 @@ fn sample(field: &StaticField) -> Result<(Field, Value), String> {
         "time" => (Kind::Time, json!("10:30")),
         "datetime-local" => (Kind::DateTime, json!("2026-01-15T10:30")),
         "text" => (Kind::Text, json!("Example")),
+        "file" => {
+            let file = field.file.as_ref().ok_or("Missing file input limits.")?;
+            (
+                Kind::File {
+                    max_bytes: file.max_bytes,
+                    accept: file.accept.clone(),
+                },
+                Value::Null,
+            )
+        }
         "email" => (Kind::Email, json!("sample@example.org")),
         "textarea" => (Kind::TextArea(field.rows.unwrap_or(4)), json!("Example")),
         "repeatable_text" => (Kind::Strings, json!(["Example"])),
@@ -122,6 +135,48 @@ pub use page::{page, page_from_catalog, page_with_sections, page_with_site};
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn file_picker_discloses_constraints_without_receiving_data() {
+        let source = "import hug\nfrom typing import Annotated\nraise RuntimeError('no import')\ndef upload(png: Annotated[bytes, hug.File(max_bytes=24_000, accept='image/png')], /): pass";
+        let symbol = hug_source::symbols_from_text(std::path::Path::new("app.py"), source)
+            .unwrap()
+            .remove(0);
+        let html = render(&symbol, &Presentation::default()).unwrap();
+        let input = html
+            .split("<input ")
+            .skip(1)
+            .filter_map(|tag| tag.split_once('>'))
+            .map(|(attrs, _)| attrs)
+            .find(|attrs| attrs.contains(r#"type="file""#))
+            .unwrap();
+        assert!(
+            input.contains("disabled") && !input.contains("name=") && !input.contains("value="),
+            "{input}"
+        );
+        assert!(html.contains("24000 bytes") && html.contains("image/png"));
+        assert!(!html.contains("<form") && !html.contains("<script"));
+        for (changed, message) in [
+            (format!("{source}\nhug.ui('/')(upload)"), "unregistered"),
+            (
+                source.replace(", /", ", /, tags: list[str]"),
+                "without list",
+            ),
+            (
+                source.replace(", /", " = b'private-canary', /"),
+                "without a default",
+            ),
+        ] {
+            let symbol = hug_source::symbols_from_text(std::path::Path::new("app.py"), &changed)
+                .unwrap()
+                .remove(0);
+            let error = render(&symbol, &Presentation::default()).unwrap_err();
+            assert!(
+                error.contains(message) && !error.contains("private-canary"),
+                "{error}"
+            );
+        }
+    }
 
     #[test]
     fn unsaved_and_reopened_forms_match_without_reading_live_values() {

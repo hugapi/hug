@@ -11,9 +11,21 @@ pub(super) struct Aliases<'a> {
     pub(super) values: BTreeMap<&'a str, &'a Expr>,
     literal: Option<TextSize>,
     typing: Option<TextSize>,
+    hug: Option<TextSize>,
+    annotated: Option<TextSize>,
 }
 
 impl Aliases<'_> {
+    pub(super) fn trusted_file(&self, annotated: &Expr) -> bool {
+        let import = match annotated {
+            Expr::Name(_) => self.annotated,
+            Expr::Attribute(_) => self.typing,
+            _ => None,
+        };
+        import.is_some_and(|at| at < annotated.start())
+            && self.hug.is_some_and(|at| at < annotated.start())
+    }
+
     // Offering choices for publication needs stronger evidence than a
     // syntactic Literal-shaped hint. Require a unique typing import.
     pub(super) fn trusted_literal(&self, expr: &Expr) -> bool {
@@ -46,6 +58,12 @@ pub(super) fn collect<'a>(
                 {
                     aliases.literal = Some(i.start());
                 }
+                if i.names
+                    .iter()
+                    .any(|a| a.name.as_str() == "Annotated" && a.asname.is_none())
+                {
+                    aliases.annotated = Some(i.start());
+                }
             }
             Stmt::Import(i) => {
                 if i.names
@@ -53,6 +71,12 @@ pub(super) fn collect<'a>(
                     .any(|a| a.name.as_str() == "typing" && a.asname.is_none())
                 {
                     aliases.typing = Some(i.start());
+                }
+                if i.names
+                    .iter()
+                    .any(|a| a.name.as_str() == "hug" && a.asname.is_none())
+                {
+                    aliases.hug = Some(i.start());
                 }
             }
             Stmt::Assign(a) => {
@@ -86,8 +110,14 @@ pub(super) fn collect<'a>(
             _ => {}
         }
     }
-    if aliases.literal.is_some() || aliases.typing.is_some() {
+    if aliases.literal.is_some() || aliases.typing.is_some() || aliases.annotated.is_some() {
         let names = bindings.get_or_insert_with(|| Names::collect(body));
+        if !names.unbound("bytes") || !names.unique("hug") {
+            aliases.hug = None;
+        }
+        if !names.unique("Annotated") {
+            aliases.annotated = None;
+        }
         if names.dynamic || !names.unique("Literal") {
             aliases.literal = None;
         }

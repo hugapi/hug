@@ -125,3 +125,21 @@ fn local_functions_do_not_import_their_own_module() {
     assert!(proposal.files["board.py"].starts_with(&files.remove("board.py").unwrap()));
     assert!(!proposal.files["board.py"].contains("from board"));
 }
+
+#[test]
+fn file_choosers_stay_out_of_page_proposals_and_suggestions() {
+    let (mut files, mut value) = board();
+    let source = "import hug\nfrom typing import Annotated\ndef create_post(data: Annotated[bytes, hug.File(max_bytes=1024)]): pass";
+    files.insert("board.py".into(), source.into());
+    value["root"] = json!({"kind":"form","binding":"composer","clear_on_success":[],"target":{"path":"board.py","name":"create_post"}});
+    let intent = serde_json::from_value(value).unwrap();
+    let errors = plan(&files, &intent).unwrap_err();
+    assert!(errors.join(" ").contains("standalone UI"), "{errors:?}");
+    let symbols = hug_source::symbols_from_text(std::path::Path::new("board.py"), source).unwrap();
+    let suggestions = hug_author::suggest::suggest(&symbols);
+    assert!(suggestions.candidates[0].layout.is_none());
+    assert!(suggestions.candidates[0]
+        .unknowns
+        .join(" ")
+        .contains("standalone UI"));
+}

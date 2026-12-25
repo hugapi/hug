@@ -295,6 +295,7 @@ fn project(
 // Copy public field names. The optional actor catalog keeps provider
 // identifiers separately, qualified by their own source path.
 struct ControlFields {
+    standalone_only: bool,
     names: Vec<String>,
     success: BTreeSet<String>,
     filters: Arc<[StaticField]>,
@@ -303,10 +304,12 @@ struct ControlFields {
 type LocalFields<'a> = BTreeMap<&'a str, (&'a StmtFunctionDef, OnceCell<ControlFields>)>;
 
 fn control_fields(function: &StmtFunctionDef, hints: &aliases::Aliases<'_>) -> ControlFields {
+    let mut standalone_only = false;
     let mut fields = Vec::new();
     let mut controls = BTreeSet::new();
     let mut filters = Vec::new();
     for field in signature_with_aliases(function, hints).1 {
+        standalone_only |= field.file.is_some();
         if field.control.is_some() {
             controls.insert(field.name.clone());
         }
@@ -316,6 +319,7 @@ fn control_fields(function: &StmtFunctionDef, hints: &aliases::Aliases<'_>) -> C
         }
     }
     ControlFields {
+        standalone_only,
         names: fields,
         success: controls,
         filters: filters.into(),
@@ -725,6 +729,9 @@ impl Scope<'_> {
                     } else {
                         self.imported.get(target.id.as_str())?
                     };
+                if fields.standalone_only {
+                    return None;
+                }
                 if kind == "form" {
                     node.fields.clone_from(&fields.names);
                     node.success_fields.clone_from(&fields.success);

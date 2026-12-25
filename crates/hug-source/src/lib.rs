@@ -66,12 +66,20 @@ pub struct Symbol {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct FileMetadata {
+    pub max_bytes: usize,
+    pub accept: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct StaticField {
     pub name: String,
     #[serde(rename = "type")]
     pub annotation: Option<String>,
     #[serde(skip)]
     pub rows: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<FileMetadata>,
     pub control: Option<&'static str>,
     pub binding: &'static str,
     /// Python display text, only for known safe defaults. An optional

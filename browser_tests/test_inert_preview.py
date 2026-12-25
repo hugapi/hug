@@ -192,3 +192,43 @@ class InertPreview(unittest.TestCase):
         )
         self.assertEqual(requests, [("GET", self.url, None)] * 3)
         self.check_files(repaired)
+
+
+class InertFileInput(unittest.TestCase):
+    def test_preview_never_opens_a_picker_or_submits_a_file(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "file.py").write_text(
+            "from typing import Annotated\n"
+            "import hug\n"
+            "raise AssertionError('preview must not import')\n"
+            "def upload(png: Annotated[bytes, hug.File(max_bytes=24_000, accept='image/png')]): pass\n",
+            encoding="utf-8",
+        )
+        url = self.enterContext(ui_server(root, "--preview", target="upload"))
+        browser = launch_browser(self.enterContext(sync_playwright()))
+        self.addCleanup(browser.close)
+        for scripts in (True, False):
+            with self.subTest(scripts=scripts):
+                page = browser.new_page(java_script_enabled=scripts)
+                self.addCleanup(page.close)
+                requests = []
+                pickers = []
+                page.on(
+                    "request",
+                    lambda request, requests=requests: requests.append(
+                        (request.method, request.url)
+                    ),
+                )
+                page.on("filechooser", pickers.append)
+                page.goto(url)
+                picker = page.locator('input[type="file"]')
+                expect(picker).to_be_disabled()
+                self.assertIsNone(picker.get_attribute("name"))
+                expect(page.locator("body")).to_contain_text("24000 bytes")
+                expect(page.locator("body")).to_contain_text("image/png")
+                expect(page.locator("form, script")).to_have_count(0)
+                page.keyboard.press("Tab")
+                expect(picker).not_to_be_focused()
+                page.keyboard.press("Enter")
+                self.assertEqual(pickers, [])
+                self.assertEqual(requests, [("GET", url)])
