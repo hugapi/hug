@@ -65,6 +65,7 @@ struct Target {
     source: PathBuf,
     name: String,
     line: usize,
+    surfaces: Vec<&'static str>,
     baseline: Mutex<Option<repair::Baseline>>,
 }
 
@@ -74,6 +75,7 @@ impl From<Symbol> for Target {
             source: s.path,
             name: s.name,
             line: s.line,
+            surfaces: s.authored_surfaces,
             baseline: Mutex::default(),
         }
     }
@@ -134,7 +136,7 @@ impl Project {
                     .iter()
                     .map(|t| {
                         let file = t.source.strip_prefix(&self.root).unwrap_or(&t.source);
-                        json!({"name": t.name, "file": file.to_string_lossy(), "line": t.line})
+                        json!({"name": t.name, "file": file.to_string_lossy(), "line": t.line, "surfaces":t.surfaces})
                     })
                     .collect::<Vec<_>>();
                 return Ok(json!({"version":1, "targets":targets}));
@@ -290,7 +292,7 @@ impl Target {
         *baseline = repair::Baseline::remember(&symbol, &before, &overrides);
         Ok(json!({
             "revision":before.revision(), "name":self.name,
-            "settings":settings,
+            "settings":settings, "surfaces":symbol.authored_surfaces,
             "line":symbol.line, "fields":fields, "warnings":symbol.warnings,
             "overrides":overrides, "defaults":defaults, "html":html
         }))

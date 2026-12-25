@@ -83,3 +83,74 @@ annotation and optional conventional comparison cases were outside this
 run. The framework's Chromium suite passed 30 checks, skipping a WebKit-only
 probe. These framework results cover Hug's existing browser interfaces.
 Manual editor accessibility and browser evaluation require their own evidence.
+
+## Clean install at b560ba7a
+
+On 25 December 2026 the [offline installer check](../tools/README.md)
+rebuilt both wheels from the files at `b560ba7a` in a directory with spaces
+in its name. The build used Rust 1.100.0, cached Cargo dependencies and
+CPython 3.12.16 on Fedora Linux x86-64. All eight form and four
+[page](layout.md) checks passed, including a separate Hug-only worker.
+Reinstalling the same editor version preserved the reviewed shipping
+design. Removing the editor left the Python source and companion intact
+and Hug still reported the saved button. An upgrade from an older editor
+version remains untested.
+
+| Linux wheel | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Hug 3.0.0a2, cp311-abi3 | 5,224,277 | `693801608a259fe673990d8809a0c20ab74cb092976f3727760df5031598df18` |
+| hug-designer 0.1.0a1, cp312-cp312 | 2,985,581 | `bb23c6254b11dbfd32be9f26c472a47eb5738db2d86d45365101648318948c62` |
+
+The framework checks used a separate build of Hug `1be1b99c` with SHA-256
+`071e4fb31861af3182deacc5f0c030148d1210d748e07d5d99d6327ec983f719`.
+All unpacked wheel members were byte-identical to those in the table.
+Ruff checked 169 files. Rust 1.100.1 passed formatting, Clippy with
+warnings denied, 84 workspace tests and 21 Python extension tests.
+
+| CPython | Framework cases | Passed | Skipped |
+| --- | ---: | ---: | ---: |
+| 3.11.15 | 414 | 392 | 22 |
+| 3.12.16 with Jinja2 and Pillow | 414 | 405 | 9 |
+| 3.14.10 | 414 | 393 | 21 |
+
+The minimal 3.11 and 3.14 installs skipped 13 optional rendering and
+script checks covered on 3.12. The deferred annotation check passed on
+3.14. A separate experimental build passed the seven gated editor checks.
+The conventional comparison also passed in a separate 3.12 environment
+with FastAPI 0.168.4 and Uvicorn 0.58.0. Chromium with axe passed 30
+framework browser tests and skipped one WebKit-specific case. These
+results apply only to the named builds on Linux.
+
+## Check the editor in a browser
+
+Run the [editor suite](../tests/test_editor.py) from the checkout root in
+an environment with both wheels installed. The test needs local Playwright
+browsers. Point `HUG_AXE_JS` at a trusted copy of axe-core 4.10.3 to include
+the automated accessibility scan. Without that variable the scan is skipped.
+
+```sh
+python -m pip install --only-binary=:all: playwright==1.66.1
+python -m playwright install firefox webkit
+export HUG_AXE_JS="/absolute/path/to/axe.min.js"
+GUIBUILDER_BROWSER=firefox python -IB designer/tests/test_editor.py -v
+GUIBUILDER_BROWSER=webkit python -IB designer/tests/test_editor.py -v
+```
+
+On 25 December 2026 all 11 cases at `635e67b2` passed separately on
+headless Firefox 162.0.1 and WebKit 27.2 with axe enabled. The tests
+covered keyboard editing, drag and drop, source review, two windows,
+external changes, opaque code, inert examples and five viewport widths
+from 320 to 1440 pixels. The automated scan ran at 320 and 1440 pixels.
+Manual keyboard and assistive technology evaluations remain separate.
+
+These were Playwright's Ubuntu fallback builds on Fedora Linux x86-64,
+with CPython 3.12.16. The temporary WebKit bundle used the Ubuntu 24.04
+ICU 74, libjpeg-turbo8 and libmanette libraries. No system packages
+changed. The builds do not establish behavior in Safari or on mobile
+devices. Use the wheel hashes to distinguish these runs from the earlier
+installation checks.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| Hug at `a223d906` | `c109d0e7da2389ec00240c11dcd485baa08046808db655a55360f2d4ddf6c78d` |
+| hug-designer 0.1.0a1 | `70046f8ba1d2878db238bfa5455af672b8d5a3e510e63e3ce082c1b0052b7824` |

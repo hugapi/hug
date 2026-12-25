@@ -84,7 +84,7 @@ does not simulate power loss. Other platforms require their own runs.
 
 ## Scoped layout writes
 
-The [page edit extension to HOPE 313](https://github.com/hugapi/HOPE/blob/12a90f755eeb979f22dc08f6e6345125364540d2/all/HOPE-313--Visual-Interface-Authoring.md)
+The [page edit extension to HOPE 313](https://github.com/hugapi/HOPE/blob/04c5137174a2a4afa5461b415a9c76f57b759d62/all/HOPE-313--Visual-Interface-Authoring.md)
 allows a separate [reviewed page workflow](layout.md). The editor first
 checks a snapshot of both files. Only Rust computes a replacement range
 from the selected page. It rejects a whole-file rewrite, reparses each

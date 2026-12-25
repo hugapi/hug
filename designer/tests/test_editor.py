@@ -185,6 +185,17 @@ class Editor(Project):
         )
         self.assertCountEqual(self.project.iterdir(), [self.source, self.settings])
 
+    def test_registered_cli_does_not_suggest_live_form(self):
+        self.source.write_bytes(
+            b"import hug\n@hug.cli()\ndef submit(cost: int): return cost\n"
+        )
+        self.start("file.py:submit")
+        expect(self.page.locator("#properties")).to_contain_text("Registered in Python")
+        self.page.locator("#source").click()
+        expect(self.page.locator("#body")).to_contain_text("cli")
+        expect(self.page.locator("#body")).not_to_contain_text("hug ui")
+        self.assertFalse(self.settings.exists())
+
     def test_bad_draft_and_external_edit(self):
         self.start()
         p = self.page

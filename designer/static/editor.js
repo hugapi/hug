@@ -607,6 +607,16 @@ function inspector() {
     row("Defined in", targets[target].file + ":" + model.line),
     row("Presentation", model.settings),
   );
+  if (model.surfaces?.length) {
+    note.append(
+      row("Registered in Python", model.surfaces.join(", ")),
+      el(
+        "p",
+        "note",
+        "This is a synthetic form. Settings cannot add a web route or grant access. Check the registered interfaces before running.",
+      ),
+    );
+  }
   for (const warning of model.warnings)
     note.append(el("p", "warning", warning));
   $("reset").onclick = () => {
@@ -801,6 +811,22 @@ function source() {
         "This imports the module. Loading a page can call data readers and submitting can change stored data.",
       ),
       el("pre", "", "hug dev " + localTarget.split(":")[0]),
+    );
+    return;
+  }
+  if (model.surfaces?.length) {
+    dialog(
+      "Source details",
+      row("Location", file + ":" + model.line),
+      row("Function", model.name),
+      row("Registrations", model.surfaces.join(", ")),
+      el(
+        "p",
+        "",
+        "This temporary form shows the public signature. Its settings do not register a web interface or change existing routes. Review Python for access rules and side effects.",
+      ),
+      el("h3", "", "Inspect without importing"),
+      el("pre", "", "hug inspect " + localTarget + " --presentation"),
     );
     return;
   }
@@ -1087,9 +1113,11 @@ function project() {
   const render = () => {
     list.replaceChildren();
     let shown = 0;
-    targets.forEach(({ name, file, line }, i) => {
+    targets.forEach(({ name, file, line, surfaces = [] }, i) => {
       if (
-        !(name + " " + file).toLowerCase().includes(input.value.toLowerCase())
+        !(name + " " + file + " " + surfaces.join(" "))
+          .toLowerCase()
+          .includes(input.value.toLowerCase())
       )
         return;
       if (shown++ >= 100) return;
@@ -1119,6 +1147,7 @@ function project() {
         "target",
         "form",
       );
+      if (surfaces.length) b.append(el("span", "tag", surfaces.join(", ")));
       b.append(el("code", "", file + ":" + line), icon("right"));
       list.append(b);
     });

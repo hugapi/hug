@@ -106,5 +106,5 @@ the newest 20 posts.
 That rehearsal checks trusted application behavior separately from
 editing. It provides no browser focus, unaided usability or deployment
 evidence. See the [maintenance study](../research/layout-edits.md) and
-[HOPE 313](https://github.com/hugapi/HOPE/blob/12a90f755eeb979f22dc08f6e6345125364540d2/all/HOPE-313--Visual-Interface-Authoring.md)
+[HOPE 313](https://github.com/hugapi/HOPE/blob/04c5137174a2a4afa5461b415a9c76f57b759d62/all/HOPE-313--Visual-Interface-Authoring.md)
 for the wider evaluation.
