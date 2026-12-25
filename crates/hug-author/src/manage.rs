@@ -1,10 +1,10 @@
 //! Add or remove a single declaration. Leave shared handlers and storage alone.
 use crate::{
     change_route::{references as links, select, Selected},
-    identifier, quoted, routes, Proposal, Workspace,
+    identifier, routes, Proposal, Workspace,
 };
-use hug_source::{pages_in_workspace, LayoutNode};
-use ruff_python_ast::{Expr, Stmt, StmtFunctionDef};
+use hug_source::{pages_in_workspace, ActorPageLayout, LayoutNode};
+use ruff_python_ast::{Stmt, StmtFunctionDef};
 use ruff_text_size::Ranged;
 use std::{borrow::Cow, path::Path};
 
@@ -58,60 +58,28 @@ fn literal(node: &LayoutNode) -> bool {
     node.kind != "opaque" && node.children.iter().all(literal)
 }
 
-// Guarded pages deliberately have no editable layout. Check a private copy of
-// the body using the same literal grammar, without ever emitting that copy.
+// Keep the actual decorator and signature in the inspected source. An
+// expression in a decorator runs each time Python creates a declaration.
 fn check_body(
     files: &Workspace,
     path: &str,
     selected: &Selected<'_>,
     f: &StmtFunctionDef,
 ) -> Result<(), String> {
-    let manual = "Keep custom page logic, templates and computed providers in Python.";
-    if f.returns.is_some() || f.is_async {
-        return Err(manual.into());
-    }
-    if literal(&selected.root) {
+    if !f.is_async
+        && f.returns.is_none()
+        && (literal(&selected.root)
+            || ActorPageLayout::existing(
+                Path::new(path),
+                selected.source,
+                files,
+                &selected.route.name,
+            )?
+            .is_some())
+    {
         return Ok(());
     }
-    let Expr::Call(call) = &f.decorator_list[0].expression else {
-        return Err(manual.into());
-    };
-    let Some(Expr::Dict(map)) = call.arguments.find_keyword("provide").map(|k| &k.value) else {
-        return Err(manual.into());
-    };
-    let [item] = map.items.as_slice() else {
-        return Err(manual.into());
-    };
-    let [actor] = f.parameters.kwonlyargs.as_slice() else {
-        return Err(manual.into());
-    };
-    if !matches!(&item.key, Some(Expr::StringLiteral(key)) if key.value.to_str() == "_actor")
-        || !matches!(item.value, Expr::Name(_))
-        || call.arguments.find_keyword("template").is_some()
-        || f.parameters.iter().count() != 1
-        || actor.name().as_str() != "_actor"
-        || actor.default().is_some()
-        || actor.parameter.annotation.is_some()
-    {
-        return Err(manual.into());
-    }
-    let mut check = selected.source.to_owned();
-    check.replace_range(
-        f.parameters.start().to_usize()..f.parameters.end().to_usize(),
-        "()",
-    );
-    check.replace_range(
-        call.arguments.start().to_usize()..call.arguments.end().to_usize(),
-        &format!("({})", quoted(&selected.route.path)),
-    );
-    let pages = pages_in_workspace(Path::new(path), &check, files)?;
-    if !pages
-        .iter()
-        .any(|p| p.name == selected.route.name && literal(&p.root))
-    {
-        return Err(manual.into());
-    }
-    Ok(())
+    Err("Review the page body and provider in Python. Use a literal layout, a named provider and resolved actions.".into())
 }
 
 fn require_unreferenced(

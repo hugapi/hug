@@ -14,8 +14,8 @@ mod hover;
 mod layouts;
 pub use layouts::{
     actor_provider, ambiguous_module, pages, pages_from_text, pages_in_workspace,
-    pages_with_actor_in_workspace, stable_binding, ActorPageLayout, ActorReference, ByteSpan,
-    LayoutNode, LayoutProperty, PageLayout,
+    pages_with_actor_in_workspace, stable_binding, ActorControl, ActorPageLayout, ActorReference,
+    ByteSpan, LayoutNode, LayoutProperty, PageLayout,
 };
 mod imports;
 mod script;

@@ -8,9 +8,9 @@ mod source;
 pub use parse::{
     actor_provider, ambiguous_module, analyze_editor, check, check_text, hide_default,
     local_imports, pages, pages_from_text, pages_in_workspace, pages_with_actor_in_workspace,
-    script_metadata, stable_binding, symbols_from_text, ActorPageLayout, ActorReference, ByteSpan,
-    Diagnostic, EditorAnalysis, FieldHover, LayoutNode, LayoutProperty, PageLayout, ScriptMetadata,
-    Span,
+    script_metadata, stable_binding, symbols_from_text, ActorControl, ActorPageLayout,
+    ActorReference, ByteSpan, Diagnostic, EditorAnalysis, FieldHover, LayoutNode, LayoutProperty,
+    PageLayout, ScriptMetadata, Span,
 };
 
 use serde::Serialize;

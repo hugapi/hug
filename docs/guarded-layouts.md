@@ -40,3 +40,26 @@ It follows direct, unaliased sibling imports. Conditional layouts, computed
 provider mappings, unknown actions and ambiguous imports produce no entry.
 An omitted page has unknown status. Never infer public access from absence.
 The general `pages_in_workspace` inspector keeps these layouts opaque.
+
+## Check who receives the account name
+
+Read `ActorPageLayout.controls` in layout order. There is one entry for
+each form or table, even when several placements call the same function.
+
+- `node` gives zero-based child indices. The form above is at `[1]`
+  because the heading comes first. A control at the root uses `[]`.
+- `kind` is `form` or `table`. A named control records its local
+  `binding`, such as `editor`. An inline control has no binding.
+- `target` names the action or reader. Jump to `definition` in `path`
+  to inspect the function.
+- `receives_actor` is true when Hug passes the account as `_actor`.
+  A shared function receives no account from this binding. The page
+  still checks its provider.
+
+For example, changing `save(title: str, *, _actor: str)` to
+`save(title: str)` can leave the form looking identical. Its
+`receives_actor` changes from true to false. Compare the reviewed and
+current workspace snapshots before saving, including sibling files.
+Highlight every affected placement and review whether the change is
+intentional. An unchanged signature cannot prove what a function does
+with the account.

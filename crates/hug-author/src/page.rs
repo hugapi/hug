@@ -351,7 +351,12 @@ impl Draft<'_> {
             .iter()
             .find(|s| &s.name == name)
             .ok_or("Choose a public function declared in the selected file.")?;
-        crate::target::validate(source, symbol, role)?;
+        let scoped = crate::target::validate(source, symbol, role)?;
+        if scoped {
+            self.review.push(format!("Pass the verified account to {origin}.{name} as _actor. Check that it enforces the intended account permissions."));
+        } else if role == Role::Table(true) {
+            self.review.push(format!("Shared reader {origin}.{name} receives no account. All admitted users must be allowed to see its rows."));
+        }
         if matches!(role, Role::Form(_)) {
             let inputs = symbol
                 .fields
@@ -448,7 +453,7 @@ impl Draft<'_> {
                 refresh_on,
                 refresh_every,
             } => {
-                self.select(target, Role::Table)?;
+                self.select(target, Role::Table(self.guarded))?;
                 if columns.is_empty()
                     || columns.iter().any(|c| !identifier(c))
                     || columns.iter().collect::<BTreeSet<_>>().len() != columns.len()

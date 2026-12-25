@@ -46,10 +46,12 @@ BOTH = ["open", "recent None 1"]
 @unittest.skipUnless(
     GENERATOR, "Set HUG_READERS_FIXTURE to the readers_fixture executable"
 )
-class GeneratedReadersTests(unittest.TestCase):
+class ReaderFixture(unittest.TestCase):
+    tasks = TASKS
+
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        files = {"auth.py": AUTH, "tasks.py": TASKS}
+        files = {"auth.py": AUTH, "tasks.py": self.tasks}
         result = subprocess.run(
             [Path(GENERATOR).resolve()],
             cwd=self.root,
@@ -67,6 +69,8 @@ class GeneratedReadersTests(unittest.TestCase):
             (self.root / name).write_text(source, encoding="utf-8")
         self.host = self.enterContext(server(self.root, "app.py", dev=True))
 
+
+class GeneratedReadersTests(ReaderFixture):
     def calls(self):
         log = self.root / "calls"
         return log.read_text().splitlines() if log.exists() else []
@@ -131,3 +135,28 @@ class GeneratedReadersTests(unittest.TestCase):
             self.assertNotIn("New task", page)
         self.assertEqual(request(self.host, fields, **headers)[0], 403)
         self.assertEqual(self.calls(), BOTH + ["save"])
+
+
+class GeneratedScopedReaders(ReaderFixture):
+    tasks = (
+        TASKS.replace("def open_tasks():", "def open_tasks(*, _actor: str):")
+        .replace('"First task"', '_actor + " task"')
+        .replace("limit: int = 1)", "limit: int = 1, *, _actor: str)")
+        .replace('"Recent task"', '_actor + " recent"')
+    )
+
+    def test_generated_readers_rebind_identity_on_each_request(self):
+        status, cookie, page = request(self.host, Authorization="test a")
+        self.assertEqual(status, 200)
+        self.assertIn("Ada task", page)
+        self.assertIn("Ada recent", page)
+        for key, label in [("recent_tasks", "recent"), ("open_tasks", "task")]:
+            status, _, page = request(
+                self.host,
+                Authorization="test b",
+                Cookie=cookie.split(";")[0],
+                **{"X-Hug-Table": key},
+            )
+            self.assertEqual(status, 200)
+            self.assertIn("Lin " + label, page)
+            self.assertNotIn("Ada", page)

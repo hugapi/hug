@@ -92,16 +92,24 @@ def describe(factory, await_result, handler):
 
     def reader(function):
         signature = resolved_signature(function)
+        actor = signature.parameters.get("_actor")
+        if actor is not None and (
+            actor.kind not in (actor.KEYWORD_ONLY, actor.POSITIONAL_OR_KEYWORD)
+            or actor.default is not actor.empty
+        ):
+            raise ValueError(
+                "Use a required _actor keyword argument for a table reader"
+            )
         paged = {"cursor", "limit"}.issubset(signature.parameters)
-        if paged:
-            signature.bind(cursor=None, limit=1)
-        else:
-            signature.bind()
+        inputs = {"cursor": None, "limit": 1} if paged else {}
+        if actor is not None:
+            inputs["_actor"] = None
+        signature.bind(**inputs)
         project = compile_result(signature.return_annotation)
 
-        def read(cursor, limit):
+        def read(cursor, limit, **scope):
             if paged:
-                value = call(function, cursor=cursor, limit=limit)
+                value = call(function, cursor=cursor, limit=limit, **scope)
                 if not isinstance(value, Page) or len(value.items) > limit:
                     raise ValueError("Expected a bounded Page")
                 return project(value)
@@ -113,7 +121,7 @@ def describe(factory, await_result, handler):
             ):
                 raise ValueError("Expected a valid offset")
             offset = 0 if cursor is None else int(cursor)
-            values = call(function)
+            values = call(function, **scope)
             if type(values) not in (tuple, list) or offset < 0 or offset > len(values):
                 raise ValueError("Expected a bounded sequence and valid offset")
             end = offset + limit
@@ -122,7 +130,7 @@ def describe(factory, await_result, handler):
                 "next_cursor": str(end) if end < len(values) else None,
             }
 
-        return read, _declared_columns(signature.return_annotation)
+        return read, _declared_columns(signature.return_annotation), actor is not None
 
     cached_action = lru_cache(maxsize=256)(action)
     cached_reader = lru_cache(maxsize=256)(reader)
@@ -174,7 +182,12 @@ def describe(factory, await_result, handler):
                     component.destructive,
                 )
             prepare = cached_reader if stable_function(component.reader) else reader
-            read, declared = prepare(component.reader)
+            read, declared, scoped = prepare(component.reader)
+            if scoped:
+                if "_actor" not in kwargs:
+                    raise PermissionError
+                # Only the request's component tree may retain the account.
+                read = partial(read, _actor=kwargs["_actor"])
             if component.columns:
                 read = partial(_read_columns, read, declared, component.columns)
             return (

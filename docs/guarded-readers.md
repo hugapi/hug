@@ -38,12 +38,11 @@ def home(*, _actor):
   `hug.Page` with at most `limit` rows and an optional next cursor.
   Check the cursor before using it to select records.
 
-**Generated table readers do not receive `_actor`.** If readers need
-different data for each account, write the page factory in Python and
-bind each reader to the verified identity before selecting rows. Keep
-access decisions in the query or application code. Choosing columns
-controls which values appear in the table. It does not restrict which
-records a reader can access.
+The shared readers above receive no identity. For different rows per
+account, declare a required keyword parameter `_actor: str` and
+[scope the query to the current account](scoped-readers.md).
+Choosing columns controls which values appear in the table. It does
+not restrict which records a reader can access.
 
 ## Check the request sequence
 

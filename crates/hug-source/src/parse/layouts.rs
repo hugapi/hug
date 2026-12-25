@@ -15,7 +15,9 @@ use std::{
 
 mod actor;
 mod origin;
-pub use actor::{actor_provider, pages_with_actor_in_workspace, ActorPageLayout, ActorReference};
+pub use actor::{
+    actor_provider, pages_with_actor_in_workspace, ActorControl, ActorPageLayout, ActorReference,
+};
 pub use origin::ambiguous_module;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -113,7 +115,7 @@ fn project(
     path: &Path,
     text: &str,
     files: &BTreeMap<String, String>,
-    mut guarded: Option<&mut Vec<ActorPageLayout>>,
+    mut catalog: Option<&mut actor::Catalog>,
 ) -> Result<Vec<PageLayout>, String> {
     if !utf8(text) {
         return Err("Layout inspection needs UTF-8 source without a byte-order mark.".into());
@@ -135,8 +137,7 @@ fn project(
             }
         }
     }
-    let mut catalog = guarded.as_ref().map(|_| actor::Catalog::default());
-    let imported = sibling_fields(path, body, files, catalog.as_mut());
+    let imported = sibling_fields(path, body, files, catalog.as_deref_mut());
     let import = direct_import(body)
         .filter(|_| BindingChanges::stable(body, functions.keys().chain(imported.keys()).copied()));
     let names = Names::collect(body);
@@ -186,7 +187,7 @@ fn project(
                 imported: &imported,
                 locals: BTreeMap::new(),
             };
-            let root = if guarded.is_none()
+            let root = if catalog.is_none()
                 && trusted_spelling
                 && function.decorator_list.len() == 1
                 && args.args.len() + args.keywords.len() == 1 + usize::from(title.is_some())
@@ -209,9 +210,9 @@ fn project(
                 route_span,
                 root,
             };
-            if let (Some(out), Some(catalog)) = (&mut guarded, &catalog) {
+            if let Some(catalog) = &mut catalog {
                 if let Some(page) = catalog.guarded(page, &mut scope, function, call, body) {
-                    out.push(page);
+                    catalog.pages.push(page);
                 }
             } else {
                 pages.push(page);

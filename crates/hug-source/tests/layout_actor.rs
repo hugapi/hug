@@ -140,3 +140,96 @@ fn no_partial_projection_for_dynamic_controls_or_authority() {
         assert!(read(&text, &files()).is_empty(), "{text}");
     }
 }
+
+#[test]
+fn repeated_controls_record_every_placement_in_layout_order() {
+    let text = r#"import hug
+from auth import member
+from actions import save, recent
+
+@hug.page("/", provide={"_actor": member})
+def home(*, _actor):
+    lower = hug.form(save, key="lower")
+    feed = hug.table(recent, key="feed", columns=["title"])
+    upper = hug.form(save, key="upper")
+    return hug.column(
+        hug.heading("Drafts"), upper, hug.row(feed, lower),
+        hug.table(recent, key="summary", columns=["title"]),
+    )
+"#;
+    let mut siblings = files();
+    let source = "# 📦\r\ndef save(title: str, _actor): pass\r\ndef recent(): return []\r\n";
+    siblings.insert("actions.py".into(), source.into());
+    let page = read(text, &siblings).remove(0);
+    let controls = &page.controls;
+    assert_eq!(controls, &read(text, &siblings)[0].controls);
+    let evidence = controls
+        .iter()
+        .map(|control| {
+            assert_eq!(control.path, "actions.py");
+            let span = control.definition;
+            assert_eq!(&source[span.start..span.end], control.target);
+            (
+                control.node.clone(),
+                control.kind.as_str(),
+                control.binding.as_deref(),
+                control.target.as_str(),
+                control.receives_actor,
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        evidence,
+        [
+            (vec![1], "form", Some("upper"), "save", true),
+            (vec![2, 0], "table", Some("feed"), "recent", false),
+            (vec![2, 1], "form", Some("lower"), "save", true),
+            (vec![3], "table", None, "recent", false),
+        ]
+    );
+
+    // Only the sibling changes. Both signatures still bind successfully.
+    let revised = "def save(title: str): pass\ndef recent(*, _actor: str): return []\n";
+    siblings.insert("actions.py".into(), revised.into());
+    let after = read(text, &siblings).remove(0);
+    assert_eq!(
+        serde_json::to_value(&page.layout).unwrap(),
+        serde_json::to_value(&after.layout).unwrap()
+    );
+    for (before, current) in controls.iter().zip(&after.controls) {
+        assert_eq!(before.node, current.node);
+        assert_ne!(before.receives_actor, current.receives_actor);
+    }
+    assert_eq!(after.controls.len(), controls.len());
+    let ordinary = pages_in_workspace(Path::new("app.py"), text, &siblings).unwrap();
+    let json = serde_json::to_value(&ordinary[0]).unwrap();
+    assert!(json.get("controls").is_none());
+    assert_eq!(json["root"]["kind"], "opaque");
+}
+
+#[test]
+fn root_control_points_into_the_live_draft() {
+    let text = format!(
+        r#"import hug
+from auth import member
+{ACTIONS}
+@hug.page("/", provide={{"_actor": member}})
+def drafts(*, _actor): return hug.form(save)
+"#
+    );
+    let page = read(&text, &files()).remove(0);
+    let [control] = page.controls.as_slice() else {
+        panic!("{page:?}")
+    };
+    assert!(control.node.is_empty());
+    assert!(control.receives_actor);
+    assert_eq!(control.path, "app.py");
+    assert_eq!(
+        &text[control.definition.start..control.definition.end],
+        "save"
+    );
+    assert_eq!(
+        serde_json::to_value(&page).unwrap()["controls"][0]["receives_actor"],
+        true
+    );
+}

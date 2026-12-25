@@ -10,6 +10,10 @@ use std::{
 /// Check declaration shape only. The caller must also establish binding
 /// identity and review any authorization decisions inside the provider.
 pub fn actor_provider(function: &StmtFunctionDef) -> bool {
+    provider_shape(function, false)
+}
+
+fn provider_shape(function: &StmtFunctionDef, allow_unannotated: bool) -> bool {
     let params = &function.parameters;
     !function.is_async
         && function.type_params.is_none()
@@ -18,7 +22,8 @@ pub fn actor_provider(function: &StmtFunctionDef) -> bool {
         && params.args.len() == 1
         && params.args[0].name().as_str() == "request"
         && params.args[0].default.is_none()
-        && matches!(function.returns.as_deref(), Some(Expr::Name(n)) if n.id=="str")
+        && ((allow_unannotated && function.returns.is_none())
+            || matches!(function.returns.as_deref(), Some(Expr::Name(n)) if n.id=="str"))
         && !generator(function)
 }
 
@@ -32,6 +37,24 @@ fn generator(function: &StmtFunctionDef) -> bool {
 pub struct ActorPageLayout {
     pub layout: PageLayout,
     pub actor: ActorReference,
+    /// One entry per form or table placement in layout order.
+    pub controls: Vec<ActorControl>,
+}
+
+/// How a control's current declaration receives identity. This is independent
+/// of whether its implementation checks permissions or filters records.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ActorControl {
+    /// Zero-based child indices from the root. A root control has an empty path.
+    pub node: Vec<usize>,
+    pub kind: String,
+    pub binding: Option<String>,
+    pub target: String,
+    /// Workspace-relative source containing the target definition.
+    pub path: String,
+    /// The identifier after def in that source.
+    pub definition: ByteSpan,
+    pub receives_actor: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -52,24 +75,59 @@ pub fn pages_with_actor_in_workspace(
     text: &str,
     files: &BTreeMap<String, String>,
 ) -> Result<Vec<ActorPageLayout>, String> {
+    inspect(path, text, files, None)
+}
+
+impl ActorPageLayout {
+    /// Check one existing declaration before a whole-page edit. Handwritten
+    /// pages may spell out path= and omit the provider return annotation.
+    /// Keep generation and control rewiring on the stricter workspace API.
+    pub fn existing(
+        path: &Path,
+        text: &str,
+        files: &BTreeMap<String, String>,
+        page: &str,
+    ) -> Result<Option<Self>, String> {
+        Ok(inspect(path, text, files, Some(page.into()))?.pop())
+    }
+}
+
+fn inspect(
+    path: &Path,
+    text: &str,
+    files: &BTreeMap<String, String>,
+    existing: Option<String>,
+) -> Result<Vec<ActorPageLayout>, String> {
     let Some(name) = path.to_str() else {
         return Ok(Vec::new());
     };
     if name.contains([':', '\\']) || name.split('/').any(|p| matches!(p, "" | "." | "..")) {
         return Err("Use a workspace-relative path for provider references.".into());
     }
-    let mut pages = Vec::new();
-    project(path, text, files, Some(&mut pages))?;
-    pages.sort_by_key(|page| page.layout.line);
-    Ok(pages)
+    let mut catalog = Catalog {
+        existing,
+        ..Default::default()
+    };
+    project(path, text, files, Some(&mut catalog))?;
+    catalog.pages.sort_by_key(|page| page.layout.line);
+    Ok(catalog.pages)
 }
 
 /// Keep only declaration facts from the same pass that supplied field names.
 /// No sibling AST or provider body crosses the source boundary.
 #[derive(Default)]
 pub(super) struct Catalog {
-    providers: BTreeMap<String, (String, ByteSpan)>,
-    actions: BTreeSet<String>,
+    existing: Option<String>,
+    pub(super) pages: Vec<ActorPageLayout>,
+    functions: BTreeMap<String, Callable>,
+}
+
+struct Callable {
+    path: String,
+    definition: ByteSpan,
+    provider: bool,
+    reader: bool,
+    receives_actor: bool,
 }
 
 impl Catalog {
@@ -84,10 +142,6 @@ impl Catalog {
             return;
         }
         let name = function.name.as_str();
-        if actor_provider(function) {
-            self.providers
-                .insert(name.into(), (path.into(), span(&function.name)));
-        }
         let mut seen = BTreeSet::new();
         for p in params.iter() {
             let id = p.name().as_str();
@@ -105,21 +159,65 @@ impl Catalog {
                 return;
             }
         }
-        self.actions.insert(name.into());
+        // Match reader signature.bind(**inputs) in _pages.py. Hug supplies
+        // cursor and limit only as a pair. Other public inputs need defaults.
+        let paged = params.includes("cursor") && params.includes("limit");
+        let reader = params.iter().all(|p| {
+            let id = p.name().as_str();
+            if paged && matches!(id, "cursor" | "limit") {
+                !params.posonlyargs.iter().any(|p| p.name().as_str() == id)
+            } else {
+                id == "_actor" || p.default().is_some()
+            }
+        });
+        self.functions.insert(
+            name.into(),
+            Callable {
+                path: path.into(),
+                definition: span(&function.name),
+                provider: provider_shape(function, self.existing.is_some()),
+                reader,
+                receives_actor: params.includes("_actor"),
+            },
+        );
     }
 
-    fn resolved(&self, node: &LayoutNode, actor: &str) -> bool {
+    // Traverse placements, not assignments or function names. A repeated
+    // action can appear on opposite sides of a table with different keys.
+    fn controls(
+        &self,
+        node: &LayoutNode,
+        actor: &str,
+        indices: &mut Vec<usize>,
+        out: &mut Vec<ActorControl>,
+    ) -> Option<()> {
         match node.kind.as_str() {
-            "opaque" => false,
-            "form" | "table" => node
-                .target
-                .as_deref()
-                .is_some_and(|t| t != actor && self.actions.contains(t)),
-            _ => node
-                .children
-                .iter()
-                .all(|child| self.resolved(child, actor)),
+            "opaque" => return None,
+            "table" | "form" => {
+                let target = node.target.as_ref()?;
+                let function = self.functions.get(target)?;
+                if target == actor || (node.kind == "table" && !function.reader) {
+                    return None;
+                }
+                out.push(ActorControl {
+                    node: indices.clone(),
+                    kind: node.kind.clone(),
+                    binding: node.binding.clone(),
+                    target: target.clone(),
+                    path: function.path.clone(),
+                    definition: function.definition,
+                    receives_actor: function.receives_actor,
+                });
+            }
+            _ => {
+                for (index, child) in node.children.iter().enumerate() {
+                    indices.push(index);
+                    self.controls(child, actor, indices, out)?;
+                    indices.pop();
+                }
+            }
         }
+        Some(())
     }
 
     pub(super) fn guarded(
@@ -133,8 +231,12 @@ impl Catalog {
         layout.route_span?;
         let args = &call.arguments;
         let params = &function.parameters;
-        if args.args.len() != 1
-            || args.keywords.len() != 1 + usize::from(layout.title.is_some())
+        if self
+            .existing
+            .as_ref()
+            .is_some_and(|name| name != &layout.name)
+            || (self.existing.is_none() && args.args.len() != 1)
+            || args.args.len() + args.keywords.len() != 2 + usize::from(layout.title.is_some())
             || function.is_async
             || function.returns.is_some()
             || params.len() != 1
@@ -158,7 +260,7 @@ impl Catalog {
         if literal(pair.key.as_ref()?)? != "_actor" || !scope.names.unique(name) {
             return None;
         }
-        let (path, definition) = self.providers.get(name)?;
+        let declaration = self.functions.get(name).filter(|f| f.provider)?;
         // The decorator evaluates as soon as Python reaches the declaration.
         if !body
             .iter()
@@ -175,16 +277,16 @@ impl Catalog {
             return None;
         }
         layout.root = scope.layout(function)?;
-        if !self.resolved(&layout.root, name) {
-            return None;
-        }
+        let mut controls = Vec::new();
+        self.controls(&layout.root, name, &mut Vec::new(), &mut controls)?;
         Some(ActorPageLayout {
             layout,
+            controls,
             actor: ActorReference {
                 name: name.into(),
-                path: path.clone(),
+                path: declaration.path.clone(),
                 reference: span(provider),
-                definition: *definition,
+                definition: declaration.definition,
             },
         })
     }

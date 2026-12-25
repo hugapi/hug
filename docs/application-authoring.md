@@ -100,8 +100,9 @@ def home(*, _actor):
 The form action can accept `def save(text: str, *, _actor: str)`.
 Hug supplies the actor server-side. Check permissions for the specific
 write inside the action. A shared table reader must be safe for every
-account admitted to this page. The planner rejects a reader that expects
-private inputs. Keep account-specific readers in hand-written Python.
+account admitted to this page. Declare a required `_actor: str`
+keyword parameter on a [scoped reader](scoped-readers.md) to receive
+the verified identity. Apply the access rule before pagination.
 
 The ordinary layout inspector leaves guarded bodies opaque. Preserve
 the original provider during [page management](page-management.md).
