@@ -158,7 +158,18 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
                 Ok(1 + prefix.bytes().filter(|c| *c == b'\n').count())
             };
             let line = line_at(&provider.path, provider.definition.start)?;
-            let mut result=document(path,&inputs.revision,&known.layout,Some("Guarded page. Its layout is read-only. Review the identity provider and every action in Python.".into()));
+            let mut result = document(
+                path,
+                &inputs.revision,
+                &known.layout,
+                Some(
+                    "Guarded page. Review the identity provider and each action in Python.".into(),
+                ),
+            );
+            result["edit_display"] = json!(
+                inputs.dependencies.len() == 2 * inputs.files.len()
+                    && layout::display_eligible(&pages, &known.layout, text).is_ok()
+            );
             result["actor"] = json!({"path":provider.path,"name":provider.name,"line":line});
             let mut controls = Vec::new();
             for control in known.controls {
@@ -201,6 +212,7 @@ pub fn change(
     name: &str,
     revision: &str,
     edits: &[layout::Edit],
+    actor: Option<&hug_author::Target>,
     mode: Mode,
     digest: Option<String>,
 ) -> Result<Value, String> {
@@ -214,8 +226,11 @@ pub fn change(
         );
     }
     let module = local_name(path)?;
-    let candidate = layout::apply_in(&sources.files, module, &original, name, edits)?;
-    let layout = layout::inspect_in(&sources.files, module, &candidate, name)?;
+    if actor.is_some() && sources.dependencies.len() != 2 * sources.files.len() {
+        return Err("Check the encoding of each imported module before editing this page.".into());
+    }
+    let (candidate, layout) =
+        layout::apply_in(&sources.files, module, &original, name, edits, actor)?;
     let html = preview::page(&layout);
     if matches!(mode, Mode::Preview) {
         return Ok(json!({"page":layout,"html":html}));

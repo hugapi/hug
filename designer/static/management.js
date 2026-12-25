@@ -1,5 +1,7 @@
 import { el, button, row } from "./controls.js";
+import { appearance } from "./site.js";
 export function managePage({
+  previewSite,
   model,
   tree,
   selection,
@@ -106,6 +108,25 @@ export function managePage({
       body.append(button("Repair form references", repair, "primary", "diff"));
     if (!model.readonly || model.actor)
       body.append(button("Insert component", insert, "secondary", "plus"));
+    if (model.site_routes?.length)
+      body.append(
+        button(
+          "Site appearance",
+          () =>
+            appearance({
+              model,
+              dialog,
+              buttons,
+              back: show,
+              preview: previewSite,
+              reviewOperation,
+            }),
+          "secondary",
+          "desktop",
+        ),
+      );
+    else if (model.site_error)
+      body.append(el("p", "warning", model.site_error));
     body.append(route, rename, duplicate, add);
     const tables = [...tree.values()].filter((t) => t.node.kind === "table");
     if (tables.length)

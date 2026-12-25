@@ -100,13 +100,76 @@ function forms(root) {
   visit(root);
   return found;
 }
-export function nextBinding(intent, name) {
-  const used = new Set(forms(intent.root).map((f) => f.binding));
+function nextBinding(intent, name) {
+  return uniqueBinding(new Set(forms(intent.root).map((f) => f.binding)), name);
+}
+function uniqueBinding(used, name) {
   const base = name + "_form";
   let i = 2,
     value = base;
   while (used.has(value)) value = base + "_" + i++;
   return value;
+}
+// Keep external event targets for comparison, without sample input.
+export function copyLayer(intent, key) {
+  const node = structuredClone(locate(intent, key));
+  const writers = new Map(forms(intent.root).map((f) => [f.binding, f.target]));
+  return { node, writers };
+}
+export function pasteLayer(intent, clip) {
+  const node = structuredClone(clip.node);
+  const current = new Map(forms(intent.root).map((f) => [f.binding, f.target]));
+  const used = new Set(current.keys());
+  const aliases = new Map();
+  for (const form of forms(node)) {
+    const fresh = uniqueBinding(used, form.target.name);
+    used.add(fresh);
+    aliases.set(form.binding, fresh);
+    form.binding = fresh;
+  }
+  function reconnect(item) {
+    const event = item.refresh_on;
+    if (event && aliases.has(event)) item.refresh_on = aliases.get(event);
+    else if (event) {
+      const before = clip.writers.get(event),
+        after = current.get(event);
+      if (
+        !before ||
+        !after ||
+        before.path !== after.path ||
+        before.name !== after.name
+      )
+        throw Error(
+          "The copied table’s refresh source changed. Copy it again with the form.",
+        );
+    }
+    item.children?.forEach(reconnect);
+  }
+  reconnect(node);
+  return node;
+}
+export function canTransfer(tree, from, to) {
+  const entry = tree.get(from);
+  return (
+    entry?.parent &&
+    to !== entry.parent &&
+    from !== to &&
+    !to.startsWith(from + ".") &&
+    tree.get(entry.parent).node.children.length > 1 &&
+    ["column", "row"].includes(tree.get(to)?.node.kind)
+  );
+}
+export function transfer(intent, tree, key, to) {
+  if (!canTransfer(tree, key, to)) return;
+  const { parent, index } = tree.get(key);
+  const target = locate(intent, to);
+  const [node] = locate(intent, parent).children.splice(index, 1);
+  const at = target.children.push(node) - 1;
+  // Removing a preceding sibling may have moved the destination.
+  const path = address(to);
+  const depth = address(parent).length;
+  if (to.startsWith(parent + ".") && path[depth] > index) path[depth]--;
+  return [0, ...path, at].join(".");
 }
 export function makeComponent(kind, intent, fn, columns) {
   if (kind === "form")
@@ -259,6 +322,7 @@ export function properties({
   choose,
   update,
   arrange,
+  clipboard,
   finish,
 }) {
   const node = locate(intent, selection);
@@ -396,6 +460,18 @@ export function properties({
     ],
   );
   where.title = "Choose a component from the Insert panel";
+  const clip = el("div", "row");
+  if (entry.parent)
+    clip.append(button("Copy", () => arrange("copy"), "secondary"));
+  if (clipboard)
+    clip.append(
+      button(
+        "Paste " + clipboard.node.kind,
+        () => arrange("paste"),
+        "secondary",
+      ),
+    );
+  if (clip.childElementCount) location.append(clip);
   if (entry.parent) {
     const order = block();
     const actions = el("div", "row");
@@ -422,6 +498,25 @@ export function properties({
       button("Duplicate", () => arrange("duplicate"), "secondary"),
       remove,
     );
+    const places = [...tree.keys()].filter((to) =>
+      canTransfer(tree, selection, to),
+    );
+    if (places.length) {
+      const destination = input(order, "Move into", "", "move-into", [
+        ["", "Choose a group"],
+        ...places.map((to) => [to, tree.get(to).title + " · " + to]),
+      ]);
+      const action = button(
+        "Move to end",
+        () => arrange("transfer", destination.value),
+        "secondary",
+      );
+      action.disabled = true;
+      destination.onchange = () => {
+        action.disabled = !destination.value;
+      };
+      order.append(action);
+    }
     const wrap = el("div", "row");
     for (const kind of ["row", "column"])
       wrap.append(

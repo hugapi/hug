@@ -95,6 +95,7 @@ pub enum Action {
         target: usize,
         revision: String,
         edits: Vec<layout::Edit>,
+        actor: Option<hug_author::Target>,
         mode: pages::Mode,
         digest: Option<String>,
     },
@@ -379,6 +380,7 @@ impl Project {
                 target,
                 revision,
                 edits,
+                actor,
                 mode,
                 digest,
             } => {
@@ -388,7 +390,15 @@ impl Project {
                 } else {
                     None
                 };
-                return pages::change(&t.source, &t.name, &revision, &edits, mode, digest);
+                return pages::change(
+                    &t.source,
+                    &t.name,
+                    &revision,
+                    &edits,
+                    actor.as_ref(),
+                    mode,
+                    digest,
+                );
             }
             Action::Repair {
                 target,

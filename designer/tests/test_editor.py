@@ -215,6 +215,55 @@ class Editor(Project):
         expect(p.locator("#run")).to_have_text("Run locally")
         expect(p.locator("#status")).to_have_text("Stopped")
 
+    def test_draft_clipboard_remaps_internal_events_and_moves_between_groups(self):
+        actions = BOARD.split(b"@hug.page")[0]
+        self.source.write_bytes(actions)
+        self.start(".")
+        p = self.page
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_role("button", name="New page").click()
+        p.get_by_role("button", name="Create draft").click()
+        p.get_by_role("button", name="Add form · create_post in file.py").click()
+        p.get_by_role("button", name="Wrap in row").click()
+        p.get_by_role("button", name="Add table · recent_posts in file.py").click()
+        p.get_by_label("Public columns").fill("created, text")
+        p.get_by_role("button", name="Add table", exact=True).click()
+        p.locator("#prop-refresh_on").select_option("create_post_form")
+
+        def layer(key):
+            return p.locator(f'#tree [data-key="{key}"]')
+
+        layer("0.1").press("Control+c")
+        layer("0").press("Control+v")
+        expect(layer("0.2.1")).to_be_visible()
+        layer("0.2.1").press("Enter")
+        refresh = p.locator("#prop-refresh_on")
+        expect(refresh).to_have_value("create_post_form_2")
+        p.keyboard.press("Control+z")
+        expect(layer("0.2")).to_have_count(0)
+        p.keyboard.press("Control+Shift+z")
+        expect(layer("0.2.1")).to_be_visible()
+        # The first item moves into a later group. The destination's address changes.
+        layer("0.0").press("Enter")
+        p.get_by_label("Move into", exact=True).select_option("0.1")
+        p.get_by_role("button", name="Move to end").click()
+        expect(layer("0.0.2")).to_be_focused()
+        expect(layer("0.0.2")).to_have_text("Welcome")
+        layer("0.0.2").drag_to(layer("0.1"))
+        expect(layer("0.1.2")).to_have_text("Welcome")
+        layer("0.1.2").press("Control+d")
+        expect(layer("0.1.3")).to_have_text("Welcome")
+        layer("0.1.3").press("Delete")
+        expect(layer("0.1.3")).to_have_count(0)
+        self.review()
+        source = dialog.locator("pre")
+        for form in ("create_post_form", "create_post_form_2"):
+            expect(source).to_contain_text(f'key="{form}"')
+            expect(source).to_contain_text(f"refresh_on={form}.success")
+        self.assertFalse((self.project / "app.py").exists())
+        self.assertEqual(self.source.read_bytes(), actions)
+        self.assertFalse((self.project / "board.sqlite3").exists())
+
     def test_new_board_review_and_undo_saved_file(self):
         self.source.write_bytes(BOARD.split(b"@hug.page")[0])
         app = self.project / "app.py"
@@ -742,6 +791,48 @@ def home():
         self.assertIn(b'columns=["count"]', source)
         self.assertFalse((self.project / "read").exists())
         self.assertFalse((self.project / "imported").exists())
+
+    def test_guarded_captions_and_detached_removal(self):
+        from test_actor_runtime import AUTH, IMPORTS, PAGE, TASKS
+
+        before = b"import hug\n" + IMPORTS + PAGE
+        self.source.write_bytes(before)
+        (self.project / "auth.py").write_bytes(AUTH)
+        (self.project / "tasks.py").write_bytes(TASKS)
+        self.start(".")
+        p = self.page
+        p.get_by_role("dialog").get_by_role("button", name="home").click()
+        self.preview.locator('[data-hug-node="0.0"]').click()
+        expect(p.locator("#properties")).to_contain_text("Disconnect the table refresh")
+        remove = p.get_by_role("button", name="Remove component", exact=True)
+        expect(remove).to_have_count(0)
+        self.preview.locator('[data-hug-node="0.2"]').click()
+        p.get_by_role("button", name="Edit display text").press("Enter")
+        expect(p.locator("#prop-button")).to_be_focused()
+        expect(p.locator("#tree [draggable=true]")).to_have_count(0)
+        expect(p.get_by_role("button", name="Move up")).to_have_count(0)
+        p.locator("#prop-button").fill("Submit request")
+        expect(self.preview.locator(".outline h2").last).to_have_text("Submit request")
+        self.review()
+        expect(p.locator("#body pre")).to_contain_text('button="Submit request"')
+        self.assertEqual(self.source.read_bytes(), before)
+        self.save()
+        renamed = before.replace(b"Save below", b"Submit request")
+        self.assertEqual(self.source.read_bytes(), renamed)
+        self.preview.locator('[data-hug-node="0.2"]').click()
+        remove.press("Enter")
+        expect(p.locator(".proposed-file pre")).to_contain_text("Submit request")
+        self.assertEqual(self.source.read_bytes(), renamed)
+        self.approve()
+        self.assertNotIn(b"Submit request", self.source.read_bytes())
+        self.assertIn(b"refresh_on=first.success", self.source.read_bytes())
+        p.locator("#reverse").click()
+        self.approve("Undo page change")
+        self.assertEqual(self.source.read_bytes(), renamed)
+        self.assertEqual((self.project / "auth.py").read_bytes(), AUTH)
+        self.assertEqual((self.project / "tasks.py").read_bytes(), TASKS)
+        self.assertFalse((self.project / "imported").exists())
+        self.assertFalse((self.project / "read").exists())
 
     def test_confirm_renamed_input_updates_success_options_only(self):
         p = self.open_board()

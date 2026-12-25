@@ -42,6 +42,9 @@ pub enum Operation {
         route: String,
     },
     Remove,
+    RemoveComponent {
+        path: Vec<usize>,
+    },
     Connect {
         path: Vec<usize>,
         binding: Option<String>,
@@ -55,7 +58,7 @@ pub enum Operation {
 const CHECK: &str =
     "Review the selected Python module, its routes and access before applying this change.";
 const ACCESS: &str =
-    "Check the page's access provider and imports in Python before changing connections.";
+    "Check the page's access provider and imports in Python before changing controls or connections.";
 const MODULE: &str = "Choose an unambiguous standalone page in this project.";
 fn name(path: &Path) -> Result<&str, String> {
     path.file_name()
@@ -460,6 +463,10 @@ impl Project {
                 }
                 let actor=provider(&files,path,page)?;
                 hug_author::insert_component(&files,path,page,parent,*index,component,actor.as_ref())
+            }
+            Operation::RemoveComponent { path: indices } => {
+                let actor = provider(&files, path, page)?;
+                hug_author::remove_component(&files, path, page, indices, actor.as_ref())
             }
             Operation::Connect {
                 path: indices,

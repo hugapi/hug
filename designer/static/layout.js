@@ -93,6 +93,16 @@ export function inspectPage({
   }
   if (model.readonly) {
     info.append(el("p", "warning", model.readonly));
+    if (model.edit_display && !editing)
+      info.append(button("Edit display text", enable, "primary", "code"));
+    else if (editing)
+      info.append(
+        el(
+          "p",
+          "note",
+          "Editing captions, headings and text. Check the Python diff before saving.",
+        ),
+      );
   } else if (!editing) {
     info.append(
       el(
@@ -115,6 +125,52 @@ export function inspectPage({
   }
   if (!editing && (!model.readonly || model.actor))
     info.append(button("Insert component", insert, "secondary", "plus"));
+  if (
+    !editing &&
+    (!model.readonly || model.actor) &&
+    parent &&
+    tree.get(parent).node.children.length > 1 &&
+    (kind === "form" || kind === "table" || movable(node))
+  ) {
+    const linked =
+      kind === "form" &&
+      node.binding &&
+      [...tree.values()].some(
+        ({ node: other }) =>
+          other.kind === "table" &&
+          get(other, "refresh_on") === node.binding + ".success",
+      );
+    if (
+      kind === "table" &&
+      (get(node, "refresh_on") || get(node, "invalidate_on"))
+    )
+      info.append(
+        el(
+          "p",
+          "note",
+          get(node, "invalidate_on")
+            ? "Remove the invalidation link in Python before removing this table."
+            : "Disconnect the table refresh in Manage page before removing this table.",
+        ),
+      );
+    else if (linked)
+      info.append(
+        el(
+          "p",
+          "note",
+          "Disconnect the table refresh in Manage page before removing this form.",
+        ),
+      );
+    else
+      info.append(
+        button(
+          "Remove component",
+          () => reviewOperation({ kind: "remove_component", path }),
+          "secondary",
+          "close",
+        ),
+      );
+  }
   const hint = model.connection_hints?.find(
     (item) => item.table.join(".") === path.join("."),
   );
@@ -167,7 +223,7 @@ export function inspectPage({
     if (kind === "heading")
       info.append(row("Level", get(node, "level") ?? "1"));
   }
-  if (editing && (container(node) || parent)) {
+  if (editing && !model.actor && (container(node) || parent)) {
     const group = container(node) ? selection : parent;
     const total = tree.get(group).node.children.length;
     const insert = block();
@@ -199,7 +255,7 @@ export function inspectPage({
       actions,
     );
   }
-  if (editing && movable(node)) {
+  if (editing && !model.actor && movable(node)) {
     const layout = block();
     layout.append(el("h3", "", "Arrange"));
     if (parent) {

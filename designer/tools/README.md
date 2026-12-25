@@ -61,8 +61,9 @@ The [workflow](../../.github/workflows/guibuilder.yml) has read-only
 repository permissions and no publication step. It tests CPython 3.12 on
 Linux, macOS and Windows. It checks [suite discovery and build
 flags](../tests/test_installer.py) on all three. Linux also checks
-formatting, lint, Chromium, axe, [editing](../benchmarks/browser.md)
-and [startup](../benchmarks/startup.md). A green run on one architecture
+formatting, lint, Chromium, axe, [editing](../benchmarks/browser.md),
+[startup](../benchmarks/startup.md) and [session](../benchmarks/session.md)
+smoke checks. A green run on one architecture
 does not certify other architectures, Python versions or portable Linux
 compatibility. Retain the commit, platform and logged wheel hashes
 alongside each result.

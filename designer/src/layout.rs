@@ -52,7 +52,7 @@ pub enum Edit {
 /// No file access, project import, handler evaluation or source regeneration.
 #[cfg(test)]
 fn apply(path: &Path, original: &str, page: &str, edits: &[Edit]) -> Result<String, String> {
-    apply_in(&BTreeMap::new(), path, original, page, edits)
+    apply_in(&BTreeMap::new(), path, original, page, edits, None).map(|(source, _)| source)
 }
 
 pub fn apply_in(
@@ -61,55 +61,144 @@ pub fn apply_in(
     original: &str,
     page: &str,
     edits: &[Edit],
-) -> Result<String, String> {
+    actor: Option<&hug_author::Target>,
+) -> Result<(String, PageLayout), String> {
     // Bound repeated reparsing and growth from repeated duplicate operations.
     if edits.len() > 128 {
         return Err("Review and save a smaller set of page changes.".into());
     }
     let mut source = original.to_owned();
-    let mut layout = inspect_in(files, path, &source, page)?;
+    let (mut layout, mut evidence) = inspect_in(files, path, &source, page, actor)?;
     for edit in edits {
+        if actor.is_some()
+            && !matches!(
+                edit,
+                Edit::Text { .. } | Edit::Level { .. } | Edit::Button { .. }
+            )
+        {
+            return Err(
+                "On a guarded page, edit only text, heading levels and button captions.".into(),
+            );
+        }
         let (span, replacement) = change(&source, &layout.root, edit)?;
         source.get(span.clone()).ok_or(STALE)?;
         if source.len() - span.len() + replacement.len() > original.len() + 256 * 1024 {
             return Err("Review and save a smaller set of page changes.".into());
         }
+        if let Some(guard) = &mut evidence {
+            guard.translate(path, &span, replacement.len())?;
+        }
         source.replace_range(span, &replacement);
-        let next = inspect_in(files, path, &source, page)?;
+        let (next, verified) = inspect_in(files, path, &source, page, actor)?;
+        if evidence != verified {
+            return Err(BEHAVIOR.into());
+        }
         if layout.route != next.route || protected(&layout.root) != protected(&next.root) {
             return Err(BEHAVIOR.into());
         }
         layout = next;
     }
-    Ok(source)
+    Ok((source, layout))
+}
+
+// Re-parsing must prove the same local provider reference and definitions,
+// even when an edit before a later declaration changes its byte offset.
+// The expected provider name and module come from the explicit selection.
+#[derive(PartialEq)]
+struct Evidence {
+    reference: ByteSpan,
+    module: String,
+    definition: ByteSpan,
+    controls: Vec<hug_source::ActorControl>,
+}
+impl Evidence {
+    fn translate(
+        &mut self,
+        path: &Path,
+        changed: &Range<usize>,
+        bytes: usize,
+    ) -> Result<(), String> {
+        let adjust = |span: &mut ByteSpan| -> Result<(), String> {
+            if span.start >= changed.end {
+                span.start = span.start - changed.len() + bytes;
+                span.end = span.end - changed.len() + bytes;
+            } else if span.end > changed.start {
+                return Err(BEHAVIOR.into());
+            }
+            Ok(())
+        };
+        adjust(&mut self.reference)?;
+        if Path::new(&self.module) == path {
+            adjust(&mut self.definition)?;
+        }
+        for control in &mut self.controls {
+            if Path::new(&control.path) == path {
+                adjust(&mut control.definition)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Return the exact layout accepted by the editor, or a read-only reason.
 #[cfg(test)]
 fn inspect(path: &Path, source: &str, page: &str) -> Result<PageLayout, String> {
-    inspect_in(&BTreeMap::new(), path, source, page)
+    inspect_in(&BTreeMap::new(), path, source, page, None).map(|(layout, _)| layout)
 }
-pub fn inspect_in(
+fn inspect_in(
     files: &BTreeMap<String, String>,
     path: &Path,
     source: &str,
     page: &str,
-) -> Result<PageLayout, String> {
+    actor: Option<&hug_author::Target>,
+) -> Result<(PageLayout, Option<Evidence>), String> {
     let mut pages = pages_in_workspace(path, source, files).map_err(|_| {
         "Check Python syntax, public names and source encoding before editing this page."
     })?;
     let index = pages.iter().position(|p| p.name == page).ok_or(UNKNOWN)?;
+    if let Some(target) = actor {
+        let mut matches = hug_source::pages_with_actor_in_workspace(path, source, files)?
+            .into_iter()
+            .filter(|p| p.layout.name == page);
+        let guarded = matches.next().ok_or(OPAQUE)?;
+        let provider = guarded.actor;
+        if matches.next().is_some() || target.name != provider.name || target.path != provider.path
+        {
+            return Err("Check the page’s identity provider and reopen the page.".into());
+        }
+        display_eligible(&pages, &guarded.layout, source)?;
+        return Ok((
+            guarded.layout,
+            Some(Evidence {
+                reference: provider.reference,
+                module: provider.path,
+                definition: provider.definition,
+                controls: guarded.controls,
+            }),
+        ));
+    }
     editable(&pages, index, source)?;
-    Ok(pages.swap_remove(index))
+    Ok((pages.swap_remove(index), None))
 }
 
 pub(super) fn editable(pages: &[PageLayout], index: usize, source: &str) -> Result<(), String> {
-    let selected = &pages[index];
+    display_eligible(pages, &pages[index], source)
+}
+
+pub(super) fn display_eligible(
+    pages: &[PageLayout],
+    selected: &PageLayout,
+    source: &str,
+) -> Result<(), String> {
+    let mut same = pages
+        .iter()
+        .filter(|p| p.name == selected.name || p.route == selected.route);
+    let original = same.next().ok_or(UNKNOWN)?;
     if selected.route.is_none()
-        || pages
-            .iter()
-            .enumerate()
-            .any(|(i, p)| i != index && (p.name == selected.name || p.route == selected.route))
+        || original.name != selected.name
+        || original.route != selected.route
+        || original.line != selected.line
+        || same.next().is_some()
     {
         return Err(UNKNOWN.into());
     }
@@ -422,6 +511,78 @@ mod tests {
 
     fn page(body: &str) -> String {
         format!("import hug\n@hug.page('/')\ndef home():\n    return {body}\n")
+    }
+
+    #[test]
+    fn guarded_captions_preserve_definitions_after_page_and_deny_structural_edits() {
+        let source = r#"import hug
+
+def identify(request) -> str:
+    return "fixture"
+
+@hug.page("/", provide={"_actor": identify})
+def home(*, _actor):
+    return hug.column(hug.heading("Desk"), hug.form(save, button="Send"))
+
+def save(text: str, *, _actor: str):
+    pass
+"#;
+        let actor = hug_author::Target {
+            path: "app.py".into(),
+            name: "identify".into(),
+        };
+        let files = BTreeMap::new();
+        let apply = |edits: Vec<Edit>, provider| {
+            apply_in(
+                &files,
+                Path::new("app.py"),
+                source,
+                "home",
+                &edits,
+                provider,
+            )
+        };
+        let change = || Edit::Button {
+            path: vec![1],
+            value: "Save ✍".into(),
+        };
+        assert!(apply(vec![change()], None).is_err());
+        assert!(apply(
+            vec![Edit::Move {
+                path: vec![0],
+                to: 1
+            }],
+            Some(&actor)
+        )
+        .is_err());
+        let (candidate, _) = apply(
+            vec![
+                change(),
+                Edit::Text {
+                    path: vec![0],
+                    value: "Library desk".into(),
+                },
+            ],
+            Some(&actor),
+        )
+        .unwrap();
+        assert_eq!(
+            candidate,
+            source
+                .replace("Desk", "Library desk")
+                .replace("Send", "Save ✍")
+        );
+        let ambiguous =
+            format!("{source}\n@hug.page(\"/\")\ndef copy():\n    return hug.text(\"copy\")\n");
+        assert!(apply_in(
+            &files,
+            Path::new("app.py"),
+            &ambiguous,
+            "home",
+            &[change()],
+            Some(&actor)
+        )
+        .is_err());
     }
 
     #[test]

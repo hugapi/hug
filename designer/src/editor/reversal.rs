@@ -663,4 +663,100 @@ def home():
             assert_eq!(fs::read(&posts).unwrap(), handler);
         }
     }
+
+    fn removal(path: &[usize]) -> Value {
+        json!({"kind":"remove_component","path":path})
+    }
+
+    #[test]
+    fn remove_a_single_unlinked_placement_without_stranding_a_shared_action() {
+        let (_dir, file) = fixture();
+        let source = PAGES.replace(
+            r#"    return hug.heading("Home")"#,
+            "    top = hug.form(quote, key='top')\n    bottom = hug.form(quote, key='bottom')\n    return hug.column(hug.heading('Home'), hug.row(top, bottom))",
+        );
+        fs::write(&file, &source).unwrap();
+        let project = Project::one(&file, "home").unwrap();
+        for path in [&[][..], &[1], &[1, 2], &[0, 0]] {
+            assert!(review(&project, 0, removal(path)).is_err());
+        }
+        let op = removal(&[1, 1]);
+        let checked = review(&project, 0, op.clone()).unwrap();
+        assert!(!checked.to_string().contains("private-canary"));
+        assert!(checked["review"]
+            .to_string()
+            .contains("does not revoke access"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        let saved = change(&project, 0, op);
+        let expected = source
+            .replace("    bottom = hug.form(quote, key='bottom')\n", "")
+            .replace("hug.row(top, bottom)", "hug.row(top)");
+        assert_eq!(fs::read_to_string(&file).unwrap(), expected);
+        assert_eq!(saved["target"], 0);
+        assert!(review(&project, 0, removal(&[1, 0])).is_err());
+        let undo = reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        reverse(&project, &undo);
+        assert_eq!(fs::read_to_string(&file).unwrap(), expected);
+    }
+
+    #[test]
+    fn guarded_removal_preserves_the_provider_and_rechecks_it_before_undo() {
+        for (index, expected) in [
+            (
+                0,
+                BOARD
+                    .replace("    composer = hug.form(save)\n", "")
+                    .replace("composer, ", ""),
+            ),
+            (1, BOARD.replace(", hug.table(rows)", "")),
+        ] {
+            let (_dir, file) = fixture();
+            let auth = file.with_file_name("policy.py");
+            fs::write(&auth, AUTH).unwrap();
+            let source = BOARD.replace('\n', "\r\n");
+            fs::write(&file, &source).unwrap();
+            let project = Project::one(&file, "home").unwrap();
+            let op = removal(&[index]);
+            let checked = review(&project, 0, op.clone()).unwrap();
+            assert_eq!(checked["actor"]["name"], "member");
+            assert!(!checked.to_string().contains("private-canary"));
+            let saved = change(&project, 0, op);
+            let reduced = expected.replace('\n', "\r\n");
+            assert_eq!(fs::read_to_string(&file).unwrap(), reduced);
+            let undo = reverse(&project, &saved);
+            assert_eq!(fs::read_to_string(&file).unwrap(), source);
+            let redo = reverse(&project, &undo);
+            assert_eq!(fs::read_to_string(&file).unwrap(), reduced);
+            fs::write(&auth, format!("{AUTH}# new provider\n")).unwrap();
+            assert!(project
+                .reverse(redo["reverse"].as_str().unwrap(), None, false)
+                .is_err());
+            assert_eq!(fs::read_to_string(&file).unwrap(), reduced);
+        }
+    }
+
+    #[test]
+    fn removal_refuses_attached_comments_event_endpoints_and_unresolved_access() {
+        let (_dir, file) = fixture();
+        fs::write(&file, BOARD).unwrap();
+        let project = Project::one(&file, "home").unwrap();
+        assert!(review(&project, 0, removal(&[0])).is_err());
+        fs::write(file.with_file_name("policy.py"), AUTH).unwrap();
+        for event in ["refresh_on", "invalidate_on"] {
+            let linked = BOARD.replace(
+                "table(rows)",
+                &format!("table(rows, {event}=composer.success)"),
+            );
+            fs::write(&file, &linked).unwrap();
+            for index in [0, 1] {
+                assert!(review(&project, 0, removal(&[index])).is_err());
+            }
+            assert_eq!(fs::read_to_string(&file).unwrap(), linked);
+        }
+        let commented = BOARD.replace("form(save)", "form(save)  # keep registration note");
+        fs::write(&file, &commented).unwrap();
+        assert!(review(&project, 0, removal(&[0])).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), commented);
+    }
 }

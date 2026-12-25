@@ -46,6 +46,7 @@ let trying = false,
   conflict = false,
   saving = false;
 let tree,
+  clipboard,
   editing = false,
   arranging = false;
 const field = (key) => model.fields?.find((f) => f.name === key);
@@ -107,6 +108,9 @@ function send(mode, data) {
     target,
     revision,
     edits: overrides.edits,
+    actor: model.actor
+      ? { name: model.actor.name, path: model.actor.path }
+      : undefined,
     mode,
     digest,
   });
@@ -266,6 +270,7 @@ function move(key, index) {
   if (model.page) {
     const entry = tree.get(key);
     if (
+      model.actor ||
       !entry?.movable ||
       index < 0 ||
       index === entry.index ||
@@ -334,7 +339,8 @@ function outline() {
     }
     if (
       field(key) ||
-      (editing && (entry?.movable || (model.create && entry?.parent)))
+      (editing &&
+        ((!model.actor && entry?.movable) || (model.create && entry?.parent)))
     ) {
       b.draggable = true;
       b.append(icon("grip", 14));
@@ -347,15 +353,22 @@ function outline() {
         dragging = null;
       };
     }
-    if (field(key) || (editing && entry?.parent)) {
+    if (
+      field(key) ||
+      (editing && (!model.actor || model.create) && entry?.parent) ||
+      (model.create && entry)
+    ) {
+      const transfer = () =>
+        model.create && compose.canTransfer(tree, dragging, key);
       const accepts = () =>
-        dragging && (!entry || tree.get(dragging)?.parent === entry.parent);
+        dragging &&
+        (!entry || transfer() || tree.get(dragging)?.parent === entry.parent);
       const position = (k) => (entry ? tree.get(k).index : order().indexOf(k));
       b.ondragover = (e) => {
         if (accepts()) {
           e.preventDefault();
           b.classList.add(
-            position(dragging) < position(key)
+            transfer() || position(dragging) < position(key)
               ? "dragging-after"
               : "dragging-over",
           );
@@ -367,11 +380,25 @@ function outline() {
         if (accepts()) {
           e.preventDefault();
           b.classList.remove("dragging-over", "dragging-after");
-          move(dragging, position(key));
+          if (transfer()) arrange("transfer", key, dragging);
+          else move(dragging, position(key));
         }
       };
     }
     b.onkeydown = (e) => {
+      if (model.create && !e.altKey && !e.isComposing) {
+        const op =
+          e.ctrlKey || e.metaKey
+            ? { c: "copy", v: "paste", d: "duplicate" }[e.key.toLowerCase()]
+            : e.key === "Delete"
+              ? "remove"
+              : null;
+        if (op) {
+          e.preventDefault();
+          if (!e.repeat) arrange(op, null, key);
+          return;
+        }
+      }
       if (e.key === "Enter") {
         e.preventDefault();
         choose(key);
@@ -505,6 +532,7 @@ function inspector() {
       catalog: catalog(),
       choose,
       arrange,
+      clipboard,
       update: (prop, value) =>
         edit(
           (next) => {
@@ -1134,7 +1162,10 @@ function keys() {
     "Keyboard shortcuts",
     ...[
       ["Choose adjacent layer", "↑ / ↓"],
-      ["Move focused field", "Alt + ↑ / ↓"],
+      ["Move focused layer", "Alt + ↑ / ↓"],
+      ["Copy or paste in draft Layers", "Ctrl + C / V"],
+      ["Duplicate draft layer", "Ctrl + D"],
+      ["Remove draft layer", "Delete"],
       ["Undo", "Ctrl + Z"],
       ["Redo", "Ctrl + Shift + Z"],
       ["Review changes", "Ctrl + S"],
@@ -1383,6 +1414,7 @@ function apply(next, keepHistory = false) {
   epoch++;
   model = next.repair ? { ...next, overrides: {} } : next;
   tree = model.page ? layers(model.page.root) : null;
+  clipboard = null;
   editing = Boolean(model.create);
   $("palette").hidden = !model.create;
   $("manage").hidden = !model.page || model.create === true;
@@ -1463,8 +1495,11 @@ function pageActions() {
 }
 function managePage() {
   if (dirty() || !model?.page || model.create || saving) return;
+  const context = { target, revision: model.revision };
   management.managePage({
     model,
+    previewSite: (operation) =>
+      api("manage", { ...context, mode: "preview", operation }),
     tree,
     selection,
     dialog,
@@ -1491,7 +1526,7 @@ function reversalButton(result) {
   change.textContent = reversalLabel(result.reverse, result.redo);
   change.onclick = () => reviewOperation(null, result.reverse);
 }
-async function reviewOperation(operation, token) {
+async function reviewOperation(operation, token, back) {
   if (saving) return;
   if (dirty())
     return notice("Save or discard your draft before changing a saved page.");
@@ -1505,7 +1540,11 @@ async function reviewOperation(operation, token) {
     const result = await api(op, request);
     if (!modal.open || !checking.isConnected) return;
     const ack = management.showOperation(body, result, showDiff);
-    const cancel = button("Cancel", close, "secondary");
+    const cancel = button(
+      back ? "Back to appearance" : "Cancel",
+      back || close,
+      "secondary",
+    );
     const save = button(
       token ? reversalLabel(token, result.redo) : "Save page change",
       async () => {
@@ -1559,11 +1598,14 @@ async function reviewOperation(operation, token) {
     if (!checking.isConnected) return;
     body.replaceChildren();
     failure(e.message);
-    buttons.append(button("Close", close, "secondary"));
+    buttons.append(
+      button(back ? "Back to appearance" : "Close", back || close, "secondary"),
+    );
   }
 }
 function clearSelection(title, text) {
   model = null;
+  clipboard = null;
   target = null;
   draft = null;
   tree = null;
@@ -1745,9 +1787,45 @@ function insert({ kind, fn }, atKey = null) {
   columns.focus();
 }
 function arrange(op, value, key = selection) {
+  if (!model?.create || arranging || conflict) return;
   const entry = tree.get(key);
-  if (!entry?.parent) return;
+  if (!entry) return;
+  if (op === "copy") {
+    if (!entry.parent) return;
+    clipboard = compose.copyLayer(draft, key);
+    choose(key, false);
+    selectedRow()?.focus();
+    $("status").textContent = "Copied " + clipboard.node.kind;
+    return;
+  }
   const next = structuredClone(draft);
+  if (op === "paste" || op === "duplicate") {
+    if (op === "duplicate" && !entry.parent) return;
+    const clip = op === "paste" ? clipboard : compose.copyLayer(draft, key);
+    if (!clip) return;
+    const group =
+      op === "paste" && compose.locate(next, key).children ? key : entry.parent;
+    const items = compose.locate(next, group).children;
+    const at =
+      op === "paste" && key === selection
+        ? Number($("at").value)
+        : group === key
+          ? items.length
+          : entry.index + 1;
+    try {
+      items.splice(at, 0, compose.pasteLayer(next, clip));
+    } catch (error) {
+      notice(error.message);
+      return;
+    }
+    return changeLayout(null, group + "." + at, null, next);
+  }
+  if (!entry.parent) return;
+  if (op === "transfer") {
+    const moved = compose.transfer(next, tree, key, value);
+    if (moved) return changeLayout(null, moved, null, next);
+    return;
+  }
   const items = compose.locate(next, entry.parent).children;
   const node = items[entry.index];
   let selected = key;
@@ -1758,13 +1836,11 @@ function arrange(op, value, key = selection) {
     selected = entry.parent + "." + value;
   } else if (op === "wrap") {
     items[entry.index] = { kind: value, children: [node] };
-  } else if (op === "duplicate") {
-    const copy = structuredClone(node);
-    if (copy.kind === "form")
-      copy.binding = compose.nextBinding(next, copy.target.name);
-    items.splice(entry.index + 1, 0, copy);
-    selected = entry.parent + "." + (entry.index + 1);
   } else if (op === "remove") {
+    if (items.length === 1)
+      return notice(
+        "A group needs at least one component. Add another item first.",
+      );
     items.splice(entry.index, 1);
     selected = entry.parent;
   }

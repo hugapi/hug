@@ -1233,3 +1233,62 @@ fieldset input[type="checkbox"],
   min-width: 0;
   width: 100%;
 }
+.site-sample,
+.site-link,
+.site-links {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  align-content: start;
+}
+.site-controls {
+  align-content: start;
+  gap: 8px;
+}
+.site-controls .prop-heading {
+  margin-bottom: 0;
+}
+.site-controls h3 {
+  margin-top: 12px;
+}
+.site-link {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+  background: var(--light);
+}
+.site-presets,
+.site-link-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.site-presets .classic {
+  color: #245c90;
+  font:
+    bold 16px Georgia,
+    serif;
+  background: #e6f1ff;
+  border-color: #b9d7f1;
+}
+.site-link-tools button {
+  font-size: 13px;
+  padding: 6px;
+}
+@media (min-width: 840px) {
+  dialog:has(.site-sample) {
+    width: min(1100px, 95vw);
+  }
+  #body:has(.site-sample) {
+    grid-template-columns: minmax(300px, 1fr) minmax(0, 1.85fr);
+    gap: 24px;
+  }
+  .site-sample {
+    position: sticky;
+    top: 68px;
+    align-self: start;
+  }
+  .site-sample iframe {
+    height: 52dvh;
+  }
+}

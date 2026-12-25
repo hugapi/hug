@@ -152,14 +152,9 @@ impl Project {
                 else {
                     continue;
                 };
-                let Ok(symbols) = hug_source::symbols_from_text(Path::new(file), &source) else {
+                let Ok(eligible) = hug_author::actor_candidates(Path::new(file), &source) else {
                     continue;
                 };
-                let eligible = symbols
-                    .iter()
-                    .filter(|s| hug_author::actor_candidate(&source, s))
-                    .map(|s| (s.name.clone(), s.line))
-                    .collect::<std::collections::BTreeMap<_, _>>();
                 files.insert(file, eligible);
             }
             if let Some(line) = files[file].get(&t.name) {

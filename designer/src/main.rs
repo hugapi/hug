@@ -121,6 +121,10 @@ fn router(session: Arc<Session>) -> Router {
             get(|| async { asset("text/javascript", include_str!("../static/compose.js")) }),
         )
         .route(
+            "/site.js",
+            get(|| async { asset("text/javascript", include_str!("../static/site.js")) }),
+        )
+        .route(
             "/management.js",
             get(|| async { asset("text/javascript", include_str!("../static/management.js")) }),
         )
