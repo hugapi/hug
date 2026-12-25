@@ -67,6 +67,10 @@ pub struct PageLayout {
     pub name: String,
     pub line: usize,
     pub route: Option<String>,
+    /// The exact literal on a uniquely bound page, including its quotes.
+    /// Distinct from layout ownership, which may remain opaque.
+    #[serde(skip)]
+    pub route_span: Option<ByteSpan>,
     pub root: LayoutNode,
 }
 
@@ -116,8 +120,9 @@ pub fn pages_in_workspace(
         }
     }
     let imported = sibling_fields(path, body, files);
-    let trusted_spelling = direct_import(body)
-        && BindingChanges::stable(body, functions.keys().chain(imported.keys()).copied());
+    let import = direct_import(body)
+        .filter(|_| BindingChanges::stable(body, functions.keys().chain(imported.keys()).copied()));
+    let names = Names::collect(body);
     let mut pages = Vec::new();
     for (&name, &function) in &functions {
         for decorator in &function.decorator_list {
@@ -127,12 +132,24 @@ pub fn pages_in_workspace(
             if checks::member(call) != Some("page") {
                 continue;
             }
-            let route = call
-                .arguments
-                .args
-                .first()
-                .or_else(|| call.arguments.find_keyword("path").map(|k| &k.value))
-                .and_then(literal);
+            let trusted_spelling = import.is_some_and(|at| at < call.start().to_usize());
+            let args = &call.arguments;
+            let value = args.find_argument_value("path", 0);
+            let route = value.and_then(literal);
+            let route_span = value
+                .filter(|_| {
+                    trusted_spelling
+                        && route.is_some()
+                        && names.unique(name)
+                        && function.type_params.is_none()
+                        && function.decorator_list.len() == 1
+                        && args.args.len() <= 1
+                        && (args.args.is_empty() || args.find_keyword("path").is_none())
+                        && args.keywords.iter().all(|kw| {
+                            matches!(kw.arg.as_deref(), Some("path" | "provide" | "template"))
+                        })
+                })
+                .map(span);
             let mut scope = Scope {
                 functions: &functions,
                 imported: &imported,
@@ -156,6 +173,7 @@ pub fn pages_in_workspace(
                     .matches(['\r', '\n'])
                     .count(),
                 route,
+                route_span,
                 root,
             });
             break;
@@ -382,8 +400,8 @@ impl<'a> Visitor<'a> for BindingChanges<'a> {
 
 // Keep the first editing surface narrow. A second binding, a conditional
 // declaration or a monkey-patched component can invalidate the spelling.
-fn direct_import(body: &[Stmt]) -> bool {
-    let mut found = false;
+fn direct_import(body: &[Stmt]) -> Option<usize> {
+    let mut found = None;
     for stmt in body {
         match stmt {
             Stmt::Import(i) => {
@@ -393,10 +411,10 @@ fn direct_import(body: &[Stmt]) -> bool {
                         |n| n.as_str(),
                     );
                     if name == "hug" {
-                        if found || alias.name.as_str() != "hug" {
-                            return false;
+                        if found.is_some() || alias.name.as_str() != "hug" {
+                            return None;
                         }
-                        found = true;
+                        found = Some(stmt.start().to_usize());
                     }
                 }
             }
@@ -412,7 +430,7 @@ fn direct_import(body: &[Stmt]) -> bool {
                     .all(|e| matches!(e,Expr::Name(n) if n.id!="hug")) => {}
             Stmt::AnnAssign(a) if matches!(&*a.target,Expr::Name(n) if n.id!="hug") => {}
             Stmt::Expr(_) | Stmt::Raise(_) | Stmt::Pass(_) => {}
-            _ => return false,
+            _ => return None,
         }
     }
     found
