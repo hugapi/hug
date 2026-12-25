@@ -141,8 +141,8 @@ class ReloadSession(unittest.TestCase):
         finally:
             conn.close()
 
-    def unavailable(self, *, write=False):
-        result = self.request(write=write, timeout=1)
+    def unavailable(self, *, write=False, timeout=1):
+        result = self.request(write=write, timeout=timeout)
         if os.name == "nt":
             return result is None
         return result is not None and result[0] == 503 and b"did not run" in result[1]
@@ -352,7 +352,11 @@ while not Path("allow-import").exists():
             self.wait_for(lambda: "begin 1" in self.events.read_text())
             self.save(APP.replace("N", "2"))
             self.wait_for(lambda: "Unavailable during reload" in self.err.read_text())
-            self.wait_for(self.unavailable)
+            # Windows can retry a refused TCP connection for the entire
+            # one-second HTTP drain budget. Leave time for the pending write.
+            self.wait_for(
+                lambda: self.unavailable(timeout=0.1 if os.name == "nt" else 1)
+            )
             (self.root / "release").touch()
             self.assertEqual(pending.result(timeout=5), (200, b"1"))
         self.wait_for(lambda: self.request() == (200, b"2"))

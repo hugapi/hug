@@ -126,6 +126,16 @@ class DesignerLaunchTests(unittest.TestCase):
         self.assertEqual(source.read_text(), original)
         self.assertEqual(list(folder.iterdir()), [source])
 
+    @unittest.skipUnless(os.name == "nt", "Windows path spelling")
+    def test_picker_accepts_resolved_file_with_different_cwd_spelling(self):
+        selected = self.source.resolve()
+        self.root = self.root.with_name("PROJECT")
+        if not self.root.is_dir():
+            self.skipTest("This Windows directory is case-sensitive")
+        args = json.loads(self.launch("--no-open", str(selected)).stdout)
+        self.assert_path(args[1], selected)
+        self.assert_rejected_file(selected.parent / ".." / "project" / "quote.py")
+
     def assert_rejected_file(self, path):
         for target in (path, f"{path}:quote"):
             with self.subTest(target=target):
@@ -150,6 +160,8 @@ class DesignerLaunchTests(unittest.TestCase):
             self.skipTest(f"Cannot create test symlinks: {error}")
         self.assert_rejected_file("linked.py")
         self.assert_rejected_file("alias/quote.py")
+        self.assert_rejected_file(self.root.resolve() / "linked.py")
+        self.assert_rejected_file(self.root.resolve() / "alias" / "quote.py")
 
     def test_missing_editor_ignores_project_shadow(self):
         self.editor.unlink()
