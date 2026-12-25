@@ -256,3 +256,41 @@ checks locally after the fix. Repeat on Windows before claiming support.
 | --- | --- |
 | Hug | `bfc8e90cfcabdaedfade5b50f4103127acfb9288e2a2ec190633c2d6da900462` |
 | GuiBuilder | `501ccf51fa17522d7720369c1fec01968c1ffae2df3903989fb0563942c74e7b` |
+
+### Reuse, saved behavior and interrupted writes
+
+- [Desk notice](docs/components.md) exercises searchable Python sections,
+  placement by keyboard or pointer and separate changes to local inputs
+  and shared literals. The installed [site cases](tests/test_site_runtime.py)
+  cover guarded insertion, a same-length local change, a second page,
+  missing and unknown inputs, private notes and single-page scope.
+  The browser exercise passed in Chromium, Firefox and WebKit on
+  `8fea26e4`. A separate Chromium drag, inspector, 320 px modal and
+  review check had no automated axe findings.
+- [Table settings](docs/table.md) and [form success](docs/layout.md#reset-a-shared-kiosk-after-each-post)
+  passed their browser cases in all three engines with Hug `fbf18fb8`
+  and editor `d095dfb1` (wheel SHA-256 prefix). The kiosk fixture verifies
+  failure, correction, refresh, cleared inputs, focus and undo. The
+  [protected case](tests/test_actor_runtime.py) exercises two placements,
+  provider drift and private fields. The nested record focus restriction
+  at `038cb4dc` still needs integration.
+- [Recovery](tests/test_recovery_runtime.py) covers interrupted single
+  file saves. Reopen and rescan show names without reading staged bytes.
+  A disappearing selection invalidates its pending Run approval.
+- [Scale](benchmarks/scale.md) records the 200 and 1,000 field comparison,
+  contention and repeated timings. [Long session](benchmarks/retention.md)
+  results are pending. The [maintenance study](research/acceptance/board-maintenance.md)
+  checks ten edits and renamed fields. These are scripted exercises.
+- The [hosted editor jobs](https://github.com/hugapi/hug/actions/runs/51819064901)
+  at `d2bc2a3c` passed Linux and Windows. The macOS job was canceled
+  before assignment. Two separate Hug jobs failed on this older pair.
+  Repeat on a common candidate before relying on platform support.
+
+The combined Linux build at `5c642763` passed 118 Rust tests and
+195 installed checks including the table cases added at `3f8a8efd`.
+CPython 3.12.16, Linux x86-64, Chromium for installed browser tests.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| Hug `fbf18fb8` | `6fe06a48b042f36b79c3a204a20395ca1359636a08c9ca96a44a38d6b26f692d` |
+| GuiBuilder | `69163206dbdde8bdb66ac946870fcb605417391f4d20cb2e5e9ba63390d758ea` |
