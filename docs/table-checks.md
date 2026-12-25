@@ -31,7 +31,7 @@ its first occurrence. A private name stays out of the diagnostic text.
 | --- | --- | --- |
 | HUG-TABLE-001 | `columns=["_email"]` | Choose distinct, nonblank public names in a list or tuple. |
 | HUG-TABLE-002 | `page_size=101` | Choose an integer from 1 to 100. |
-| HUG-TABLE-003 | `refresh_every=0` | Use positive whole seconds or omit polling. |
+| HUG-TABLE-003 | `refresh_every=0` | Use 1 to `4_294_967_295` whole seconds or omit polling. |
 | HUG-TABLE-004 | Add `invalidate_on=composer.success` alongside `refresh_on` | Choose one response to a successful submission. |
 | HUG-TABLE-005 | `refresh_on=missing.success` | Check the form name and placement. This reference is unresolved. |
 

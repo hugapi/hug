@@ -213,16 +213,22 @@ def table(
     invalidate_on: _Success | None = None,
     refresh_every: int | None = None,
 ) -> Table:
-    """Describe a public projection and optional read-only updates."""
+    """Describe a public projection and optional read-only updates.
+
+    Choose 1 to 100 rows per page. For periodic reads, set refresh_every
+    to an integer from 1 to 4_294_967_295 seconds. None disables polling.
+    """
     if not callable(reader):
         raise TypeError("Pass a callable to table")
     selected = None if columns is None else _names(columns, "columns")
     if type(page_size) is not int or not 1 <= page_size <= 100:
         raise ValueError("page_size must be an integer from 1 to 100")
     if refresh_every is not None and (
-        type(refresh_every) is not int or refresh_every < 1
+        type(refresh_every) is not int or not 1 <= refresh_every <= 4_294_967_295
     ):
-        raise ValueError("refresh_every must be a positive integer in seconds")
+        raise ValueError(
+            "Set refresh_every to an integer from 1 to 4_294_967_295 seconds or None."
+        )
     if refresh_on is not None and invalidate_on is not None:
         raise ValueError("Choose either refresh_on or invalidate_on")
     for event in (refresh_on, invalidate_on):
