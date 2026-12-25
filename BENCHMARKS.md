@@ -38,3 +38,31 @@ isolation or peer comparison. It cannot establish production performance.
 with the local environment path replaced by `<venv>`. The 500 launches
 per tool measure a single international shipping quote including process
 startup. They do not measure server throughput or developer productivity.
+
+## Local HTTP shipping comparison
+
+[Harness and protocol](benchmarks/http.md) · [Raw measurements, gzip](benchmarks/results/linux-http-alpha1.json.gz)
+
+| Single worker on loopback | First correct POST p50 | Scheduled p99 at 1,000/s | Closed-loop burst, correct/s |
+| --- | ---: | ---: | ---: |
+| Hug 3.0.0a1 | 32.09 ms | 0.231 ms | 17,543 |
+| FastAPI 0.168.4 + Uvicorn 0.58.0 | 184.77 ms | 0.838 ms | 5,413 |
+| FastAPI 0.168.4 + Granian 2.8.10 | 245.16 ms | 0.758 ms | 5,858 |
+
+Run `python -I benchmarks/http.py --launches 20 --repeat 5 --warmup 3 --seconds 10 --burst 5000`
+after the setup in the protocol. The last two columns are medians over five
+runs. All 270,000 requests across warmup, fixed load and burst returned the
+expected JSON. All 15 post-burst checks succeeded. There were no drops.
+The three stacks use the same Python function. The ASGI stacks also call a
+synchronous endpoint wrapper with a strict Pydantic model.
+
+This short test used CPython 3.12.16 on a shared Ryzen AI Max+ 395 Linux
+workstation. Eight clients and the server shared the machine. System load
+over one minute ranged from 1.69 at start to 2.34 at finish. This tests one
+small response, with shorter windows than the full HOPE 315 protocol.
+The burst includes client overhead. Sustained capacity remains unmeasured.
+
+Wheel SHA-256 `7b2806b193a68cc10e3d53ea1a9e30140f835171fdd1e4696da16ddb4afbc691`.
+This build includes the provider changes from 7c847e62 before final lint
+edits. The uncompressed report SHA-256 is
+`ef4528a886b58ade7a990b30aec68c3fb3a73ca5809fe5e4cc1b308370f6817f`.
