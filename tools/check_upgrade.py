@@ -154,6 +154,13 @@ def check(previous, following, *, protocol_upgrade=False):
                 wheel,
             )
             run(*pip, "check")
+            run(
+                python,
+                "-IB",
+                Path(__file__).with_name("check_wheel.py").resolve(),
+                "--installed",
+                wheel,
+            )
             metadata, adapter, native, protocol, extension_protocol = json.loads(
                 run(python, "-I", "-c", IDENTITY).stdout
             )

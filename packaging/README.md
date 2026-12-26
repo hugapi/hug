@@ -123,13 +123,14 @@ test -f "${wheels[0]}"
 export HUG_TRIAL_WHEEL="${wheels[0]}"
 python -IB -m pip install --no-index --find-links wheelhouse --only-binary=:all: "${HUG_TRIAL_WHEEL}[native]"
 python -IB -m pip check
-python -IB tests/test_native_distribution.py NativeDistribution.test_installed_payload_matches_trial_wheel -v
+python -IB tools/check_wheel.py --installed "$HUG_TRIAL_WHEEL"
 ```
 
-The test locates the installed command and files through the distribution's
+The checker locates the installed command and files through the distribution's
 `RECORD` and compares their bytes with the selected wheel. It excludes
-installer-generated files and the rewritten `RECORD`. A skip means no
-wheel was selected. Keep the original verified digest with the results
+installer-generated files and the rewritten `RECORD`. It cannot identify
+unrecorded files left in the environment. Use a clean environment for
+release checks. Keep the original verified digest with the results
 and check Qt startup separately.
 
 ## macOS architecture checks

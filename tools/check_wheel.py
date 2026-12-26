@@ -173,6 +173,46 @@ def verify_source_paths(data: bytes, checkout: Path):
             )
 
 
+def verify_installed(wheel: Path):
+    """Compare this interpreter's installed Hug files with a trusted wheel."""
+    import importlib.metadata
+    import sysconfig
+
+    distribution = importlib.metadata.distribution("hug")
+    installed = {entry.as_posix(): entry.locate() for entry in distribution.files or ()}
+    info = f"hug-{distribution.version}"
+    executable = "hug.exe" if os.name == "nt" else "hug"
+    script = f"{info}.data/scripts/{executable}"
+    launchers = [path for path in installed.values() if path.name == executable]
+    expected = Path(sysconfig.get_path("scripts")) / executable
+    if len(launchers) != 1 or not expected.samefile(launchers[0]):
+        raise ValueError(
+            "Expected one installed Hug executable in the scripts directory."
+        )
+    installed[script] = expected
+    with zipfile.ZipFile(wheel) as archive:
+        members = {item.filename for item in archive.infolist() if not item.is_dir()}
+        if not {script, "hug/__init__.py"} <= members:
+            raise ValueError("Expected a Hug wheel matching the installed version.")
+        package = {
+            name
+            for name in installed
+            if name.startswith("hug/") and "/__pycache__/" not in name
+        }
+        if package != {name for name in members if name.startswith("hug/")}:
+            raise ValueError(
+                "The installed Hug package file list differs from the wheel."
+            )
+        # Pip relocates the CLI, rewrites RECORD and adds installer metadata.
+        for name in sorted(members - {f"{info}.dist-info/RECORD"}):
+            if name not in installed or installed[name].read_bytes() != archive.read(
+                name
+            ):
+                raise ValueError(
+                    f"{name} differs from the wheel. Install the exact wheel in a fresh environment."
+                )
+
+
 def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
     """Catch stale builds and unexpected files before executing any wheel code."""
     with (checkout / "pyproject.toml").open("rb") as project:
@@ -494,14 +534,13 @@ def check(wheel: Path, *, forms: bool = False, receipt: Path | None = None):
         run(*install)
         print(f"Offline install: {(time.perf_counter() - start) * 1000:.1f} ms")
         run(*pip, "check")
+        run(python, "-IB", Path(__file__).resolve(), "--installed", wheel.resolve())
         run(python, "-I", ROOT / "tests/test_packaging.py", "-v")
         # Require both optional interfaces to be absent even if the build
         # interpreter has them installed. Older upgrade baselines lack this test.
         extras = ROOT / "tests/test_native_distribution.py"
         if extras.is_file():
-            env["HUG_TRIAL_WHEEL"] = str(wheel.resolve())
             run(python, "-I", extras, "--base-only", "-v")
-            del env["HUG_TRIAL_WHEEL"]
         # The macOS upgrade job also copies this checker into the pinned a1
         # checkout. verify_payload already required an exact version match.
         if not wheel.name.startswith("hug-3.0.0a1-"):
@@ -561,6 +600,7 @@ def check(wheel: Path, *, forms: bool = False, receipt: Path | None = None):
         ):
             raise RuntimeError("Shipping quote was incorrect or changed the project.")
         run(*install, "--upgrade", "--force-reinstall")
+        run(python, "-IB", Path(__file__).resolve(), "--installed", wheel.resolve())
         run(python, "-I", ROOT / "tests/test_packaging.py", "-v")
         run(*pip, "uninstall", "-y", "hug")
         if hug.exists():
@@ -580,6 +620,11 @@ def check(wheel: Path, *, forms: bool = False, receipt: Path | None = None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--installed",
+        action="store_true",
+        help="Compare the active environment with one trusted wheel without reinstalling",
+    )
+    parser.add_argument(
         "--forms",
         action="store_true",
         help="Check missing UI dependencies and exercise installed HTTP forms on loopback",
@@ -596,6 +641,15 @@ if __name__ == "__main__":
     )
     options = parser.parse_args()
     path = options.wheel.resolve()
+    if options.installed:
+        if options.forms or options.receipt or path.suffix != ".whl":
+            parser.error("--installed requires one wheel and no other options.")
+        try:
+            verify_installed(path)
+        except (ValueError, OSError, ImportError, zipfile.BadZipFile) as error:
+            parser.error(str(error))
+        print("Installed Hug files match the wheel.")
+        raise SystemExit(0)
     if path.is_file() and path.name.endswith(".tar.gz"):
         if options.forms or options.receipt:
             parser.error("--forms and --receipt require an installable wheel.")

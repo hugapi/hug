@@ -21,6 +21,11 @@ in their paths. Child commands see only the environment's scripts on
 PATH. Pip uses local wheels, disables indexes, dependency resolution,
 caches and version checks, and performs an ordinary in-place upgrade.
 
+At each installation, including rollback, the driver runs
+`tools/check_wheel.py --installed WHEEL` with the target interpreter.
+This [compares the installed files](README.md) even when two development
+builds have the same package version.
+
 1. Check the installed version and protocol across the adapter and native
    extension, run `pip check` and compare the CLI version with the package.
    Save a copy of the working CLI outside the environment. Use that copy

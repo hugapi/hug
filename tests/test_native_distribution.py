@@ -18,41 +18,25 @@ BASE_ONLY = __name__ == "__main__" and "--base-only" in sys.argv
 
 class NativeDistribution(unittest.TestCase):
     @unittest.skipUnless(os.getenv("HUG_TRIAL_WHEEL"), "requires a trusted local wheel")
-    def test_installed_payload_matches_trial_wheel(self):
-        # pip can add Qt without replacing a different same-version build.
-        # Follow the installed RECORD for the relocated script, but compare
-        # actual bytes rather than relying on the installed hashes.
-        distribution = importlib.metadata.distribution("hug")
-        installed = {
-            entry.as_posix(): entry.locate() for entry in distribution.files or ()
-        }
-        info = f"hug-{distribution.version}"
-        script = f"{info}.data/scripts/{HUG.name}"
-        launchers = [path for path in installed.values() if path.name == HUG.name]
-        self.assertEqual(len(launchers), 1)
-        self.assertTrue(HUG.samefile(launchers[0]))
-        installed[script] = launchers[0]
-        with ZipFile(os.environ["HUG_TRIAL_WHEEL"]) as wheel:
-            members = {
-                entry.filename for entry in wheel.infolist() if not entry.is_dir()
-            }
-            self.assertIn(script, members)
-            self.assertIn("hug/__init__.py", members)
-            self.assertEqual(
-                {name for name in members if name.startswith("hug/")},
-                {
-                    name
-                    for name in installed
-                    if name.startswith("hug/") and "/__pycache__/" not in name
-                },
-            )
-            # Installers rewrite RECORD and add their own metadata.
-            for name in sorted(members - {f"{info}.dist-info/RECORD"}):
-                self.assertIn(name, installed)
-                self.assertTrue(
-                    installed[name].read_bytes() == wheel.read(name),
-                    f"{name} differs from HUG_TRIAL_WHEEL. Install the exact wheel in a fresh environment.",
-                )
+    def test_same_version_with_different_bytes_fails_verification(self):
+        source = Path(os.environ["HUG_TRIAL_WHEEL"]).resolve()
+        checker = Path(__file__).resolve().parents[1] / "tools/check_wheel.py"
+        changed = self.root / source.name
+        with ZipFile(source) as wheel, ZipFile(changed, "w") as other:
+            for item in wheel.infolist():
+                data = wheel.read(item)
+                if item.filename == "hug/__init__.py":
+                    data += b"\n"
+                other.writestr(item.filename, data)
+        result = subprocess.run(
+            [sys.executable, "-IB", checker, "--installed", changed],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("hug/__init__.py differs from the wheel", result.stderr)
 
     def test_every_python_dependency_requires_its_own_extra(self):
         metadata = importlib.metadata.metadata("hug")

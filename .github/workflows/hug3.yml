@@ -130,7 +130,7 @@ jobs:
           wheels=(dist/hug-*.whl)
           python -m pip install --only-binary=:all: "${wheels[0]}[native]"
           python -m pip check
-          HUG_TRIAL_WHEEL="${wheels[0]}" python -IB tests/test_native_distribution.py NativeDistribution.test_installed_payload_matches_trial_wheel -v
+          python -IB tools/check_wheel.py --installed "${wheels[0]}"
           python -IB -c "from PySide6 import QtTest, QtWidgets"
           python -IB -m unittest discover -s tests -p "test_desktop*.py" -v
           python -IB -m unittest discover -s tests -p test_native_fixtures.py -v
