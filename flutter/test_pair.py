@@ -22,9 +22,9 @@ def calculate_shipping(weight: float, international: bool = False):
 
 
 @contextmanager
-def launch(browser, start, root, *command):
+def launch(browser, start, root, *command, target="calculate_shipping"):
     with subprocess.Popen(
-        [start, "hug", *command, "--no-open", "calculate_shipping"],
+        [start, "hug", *command, "--no-open", target],
         cwd=root,
         stdout=subprocess.PIPE,
         text=True,
@@ -95,6 +95,32 @@ def trial(browser, start, root):
     )
 
 
+def greeting(browser, start, root):
+    source = root / "file.py"
+    original = (
+        'from pathlib import Path\nPath("imported").touch()\n'
+        "def greeting(name):\n"
+        '    return f"Hello {name}"\n'
+    )
+    source.write_text(original)
+    with launch(
+        browser, start, root, "design", "--web", "--flutter", target="greeting"
+    ) as editor:
+        enter(editor, "Label for name", "Your name")
+        editor.get_by_role("button", name="Review changes").click()
+        editor.get_by_role("button", name="Save changes").click()
+        editor.wait_for_timeout(600)
+        assert "Your name" in (root / "file.hug.toml").read_text()
+    assert not (root / "imported").exists()
+    with launch(browser, start, root, "web", "--flutter", target="greeting") as app:
+        enter(app, "Your name (required)", "007")
+        app.get_by_role("button", name="Greeting").click()
+        app.wait_for_timeout(600)
+        assert "Hello 007" in app.locator("body").aria_snapshot()
+    assert source.read_text() == original
+    print("Untyped greeting reopened with its label and preserved 007.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
@@ -103,6 +129,8 @@ def main():
         browser = driver.chromium.launch()
         try:
             trial(browser, args.launcher.absolute(), Path(scratch))
+            with tempfile.TemporaryDirectory() as fresh:
+                greeting(browser, args.launcher.absolute(), Path(fresh))
         finally:
             browser.close()
 

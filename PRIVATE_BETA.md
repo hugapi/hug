@@ -22,6 +22,29 @@ Your files live in `~/Projects/hug-beta/projects`. Try `cd ../blank` then
 and quotes. In quotes try `hug test quote_shipping --example International`.
 Only execute trusted projects. Use fictional data.
 
+## Try a function without annotations
+
+In a fresh beta terminal, use an empty folder and save this as `file.py`.
+
+```python
+def greeting(name):
+    return f"Hello {name}"
+```
+
+Try `hug ui greeting` or `hug web greeting`. Enter `007` and expect
+`Hello 007`. Open `hug design greeting` or `hug design --web greeting`
+to change the label without touching Python. The paired Flutter preview
+also accepts `hug ui --flutter greeting`, `hug web --flutter greeting`,
+`hug design --flutter greeting` and `hug design --web --flutter greeting`.
+
+Selecting this function by name passes literal text, including spaces
+and an empty string. The Python type stays unknown. Use `name: str`
+to include the form in automatic directory layout. This shortcut applies
+to simple public inputs without a default in ordinary local functions.
+It leaves registered interfaces, CLI invocation and library inference alone.
+Flutter still requires a plain local module, visible controls and supported
+literal defaults. A label change cannot grant access.
+
 ## Check or change versions
 
 Run `~/Projects/hug-beta/start status`. **Active** is the pair a new
@@ -31,8 +54,9 @@ commit IDs because different builds can share a version and protocol.
 Inside an existing beta terminal, run `echo "$HUG_BETA_VERSION"` to see
 which pair that session uses.
 
-The [grouped project update](research/beta-adaptive.md) was installed as
-**hug 2ee3b782 + studio ec223895**. Check the IDs before updating.
+The untyped greeting update pairs **hug de808743 + studio 41bf69fa**.
+The [previous build](research/beta-adaptive.md) paired hug 2ee3b782
+with studio ec223895. Check the IDs before updating.
 `~/Projects/hug-beta/start update` installs whatever is currently staged,
 offline. To restore the previous pair, run
 `~/Projects/hug-beta/start rollback`. After either change, type `exit`
@@ -150,8 +174,8 @@ colliding names, an import sentinel and a protected page before sign-off.
 
 ## Flutter preview
 
-The [verified bundle](research/flutter-preview.md) is
-`flutter-549a75c2297307e8`. It is installed alongside the original runtime.
+The greeting update uses `flutter-9496e208db188509`. Rolling back
+restores the [earlier bundle](research/flutter-preview.md) with its original pair.
 No install command or SDK is required to try it.
 
 In a **new** terminal run `~/Projects/hug-beta/start`. Check for the

@@ -165,6 +165,16 @@ def rehearse(launcher, *, installed):
             return running(launcher, "hug", "ui", "--flutter", target)
         return running(launcher, "python", "-IB", ROOT / "runtime.py", target)
 
+    with launch("greeting"):
+        enter("Name", "007")
+        tap("button", "Greeting")
+        wait(
+            lambda: any("Hello 007" in (node.get_name() or "") for node in nodes()),
+            "Named text greeting",
+        )
+        print("Untyped greeting preserved 007.")
+    wait(lambda: not list(nodes()), "Close greeting")
+
     with launch("calculate_shipping"):
         enter("Weight", "10")
         tap("check box", "International")
@@ -275,6 +285,9 @@ if __name__ == "__main__":
     ):
         scratch = Path(tmp)
         (scratch / "file.py").write_bytes((EXAMPLES / "shipping/file.py").read_bytes())
+        (scratch / "hello.py").write_text(
+            'def greeting(name):\n    return f"Hello {name}"\n', encoding="utf-8"
+        )
         board = (EXAMPLES / "board/board.py").read_text(encoding="utf-8")
         board = board.replace("refresh_every=30", "refresh_every=2")
         (scratch / "board.py").write_text(board, encoding="utf-8")

@@ -110,7 +110,33 @@ for platform scope and the builds used.
 
 ## Evidence log
 
-### 26 December 2026 · Foundations review
+### 26 December 2026 · Named text inputs (HOPE 331)
+
+The [private beta](PRIVATE_BETA.md#try-a-function-without-annotations)
+pairs core `de808743` with studio `41bf69fa` and Flutter
+`flutter-9496e208db188509`. This closes the untyped greeting launch
+and preview gap below for explicit local selection. The canonical type
+remains unknown. Named inspection lists `selected_text` separately.
+The worker checks the source location, name and parameter list before
+using text in its local signature. Direct Python and automatic module
+eligibility stay unchanged. Trusted imports still execute project code.
+
+- Linux CPython 3.12 passed [native](tests/test_desktop_greeting.py)
+  and [browser](tests/test_web_command.py) checks for empty input,
+  spaces and leading zeroes. Missing input and conditional replacement
+  were refused in web tests. The [source tests](crates/hug-source/tests/selected_text.rs)
+  cover unresolved annotations, private inputs and library exclusion.
+- The [Flutter Linux exercise](flutter/native_smoke.py) and
+  [Chromium studio round trip](flutter/test_pair.py) returned Hello 007.
+  Studio also verified a keyboard label save in the native Flutter host
+  without importing the file. The preview retains its narrower module,
+  visibility and literal-default limits.
+- A disposable installation switched from the previous grouped build,
+  rolled back and restored this pair with a matching preview each time.
+  The scratch edit survived both switches. No mobile or other desktop
+  platform result is claimed.
+
+### 26 December 2026 · Foundations review before the greeting update
 
 In a disposable project the protocol 28 private beta found `greeting(name)`
 with `hug inspect greeting --json`. Type and control were null. Source
