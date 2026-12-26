@@ -397,7 +397,7 @@ class _EditorState extends State<Editor> {
             property('Hint for $name', 'hint', field: name),
           ],
           Text(
-            'Saved in ${doc!['settings']}',
+            'Changes save to ${doc!['settings']}',
             style: const TextStyle(color: muted),
           ),
         ],
