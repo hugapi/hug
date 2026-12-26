@@ -101,3 +101,15 @@ fn ignore_local_only_symbols_and_paths_outside_the_project() {
     }
     assert!(project(&source).entries.is_empty());
 }
+
+#[test]
+fn one_pass_keeps_hidden_pages_separate_from_public_tools() {
+    use hug_source::adaptive::module_from_text;
+    let path = Path::new("absent.py");
+    let source="import hug\n__all__=['sum']\ndef sum(x:int): return x\n@hug.page('/')\ndef private(): pass\n";
+    let (symbols, has_page) = module_from_text(path, source).unwrap();
+    assert!(has_page);
+    assert_eq!(symbols.len(), 1);
+    assert_eq!(symbols[0].name, "sum");
+    assert!(module_from_text(path, "def broken(").is_err());
+}
