@@ -3966,7 +3966,10 @@ async function readScope(scope) {
     )
   )
     throw Error("This selection is no longer available. Refresh the project.");
-  const { adaptive } = await api("adaptive_scope", { scope });
+  const { adaptive } = await api("adaptive_scope", {
+    scope,
+    scope_revision: overviewRoot.scope_revision,
+  });
   const next = formOverview({ adaptive, targets }, true);
   if (!next || next.scope !== scope)
     throw Error(

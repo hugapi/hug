@@ -52,6 +52,21 @@ class Adaptive(unittest.TestCase):
                 self.assertEqual(self.file.read_bytes(), SENTINEL + SHIPPING)
                 self.assertEqual(list(self.root.iterdir()), [self.file])
 
+    def test_scope_cache_invalidated_by_another_clients_rescan(self):
+        with self.launch(".") as url:
+            first = api(url, "project")["adaptive"]["scope_revision"]
+            self.assertEqual(api(url, "rescan")["adaptive"]["scope_revision"], first)
+            (self.root / "new.py").write_bytes(SENTINEL + SHIPPING)
+            second = api(url, "rescan")["adaptive"]["scope_revision"]
+            self.assertNotEqual(second, first)
+            api(
+                url, "adaptive_scope", scope="file.py", scope_revision=first, status=409
+            )
+            current = api(url, "adaptive_scope", scope="file.py", scope_revision=second)
+            self.assertEqual(current["adaptive"]["scope_revision"], second)
+            self.assertNotIn("scopes", current["adaptive"])
+            self.assertFalse((self.root / "imported").exists())
+
     def test_named_launch_never_expands_or_lists_siblings(self):
         with self.launch("file.py:calculate_shipping") as url:
             for op in ("project", "rescan"):
@@ -218,6 +233,20 @@ class Adaptive(unittest.TestCase):
                 {"project": 4, "file.py": 2, "east": 2, "east/tools": 2, path: 2},
             )
             module = view(path)
+            revision = app["scope_revision"]
+            compact = api(url, "adaptive_scope", scope=path, scope_revision=revision)
+            self.assertNotIn("scopes", compact["adaptive"])
+            self.assertEqual(compact["adaptive"] | {"scopes": app["scopes"]}, module)
+            api(
+                url, "adaptive_scope", scope=path, scope_revision="obsolete", status=409
+            )
+            api(
+                url,
+                "adaptive_scope",
+                scope="unknown",
+                scope_revision=revision,
+                status=409,
+            )
             self.assertEqual(module["layout"], "stack")
             self.assertEqual(module["preference"], "inherit")
             self.assertEqual(module["order"], [])

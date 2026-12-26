@@ -7,6 +7,7 @@ use hug_source::{
     Symbol,
 };
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -20,6 +21,7 @@ pub(super) struct Overview {
     model: adaptive::Model,
     settings: Result<String, String>,
     scopes: BTreeMap<String, usize>,
+    scope_revision: String,
     search: BTreeMap<(PathBuf, String), (String, String)>,
     module: Option<String>,
 }
@@ -130,7 +132,16 @@ impl Overview {
                 );
             }
         }
+        // Cache identity for public navigation labels and counts only. Never
+        // use it to validate source edits or to authorize an application run.
+        let mut hash = Sha256::new();
+        for (path, count) in &scopes {
+            hash.update(path.as_bytes());
+            hash.update([0]);
+            hash.update((*count as u64).to_le_bytes());
+        }
         Self {
+            scope_revision: format!("{:x}", hash.finalize()),
             model,
             settings,
             scopes,
@@ -145,6 +156,7 @@ impl Overview {
             targets,
             self.module.as_deref().unwrap_or(PROJECT),
             true,
+            None,
         )
         .ok()
     }
@@ -155,7 +167,11 @@ impl Overview {
         targets: &[Arc<Target>],
         scope: &str,
         fallback: bool,
+        scope_revision: Option<&str>,
     ) -> Result<Value, String> {
+        if scope_revision.is_some_and(|id| id != self.scope_revision) {
+            return Err(MISSING.into());
+        }
         let count = *self.scopes.get(scope).ok_or(MISSING)?;
         let mut ids = BTreeMap::new();
         for (id, target) in targets.iter().enumerate() {
@@ -220,20 +236,6 @@ impl Overview {
             .take(order.len())
             .map(|e| &e["target"])
             .collect::<Vec<_>>();
-        let scopes = self
-            .scopes
-            .iter()
-            .map(|(path, count)| {
-                let kind = if path == PROJECT {
-                    "project"
-                } else if path.ends_with(".py") {
-                    "module"
-                } else {
-                    "package"
-                };
-                json!({"scope":path,"kind":kind,"count":count})
-            })
-            .collect::<Vec<_>>();
         let run_scope = model.entries.first().and_then(|first| {
             if count == 0
                 || warning.is_some()
@@ -252,12 +254,30 @@ impl Overview {
                 .then_some(file)
         });
         let default = if scope == PROJECT { "auto" } else { "inherit" };
-        Ok(json!({
+        let mut view = json!({
             "layout": model.layout, "entries":entries,
             "preference": preference.as_deref().unwrap_or(default),
-            "warning":warning, "scope":scope, "scopes":scopes, "origins":origins,
+            "warning":warning, "scope":scope, "scope_revision":self.scope_revision, "origins":origins,
             "order":order, "editable":self.module.is_none() && count>=2, "run_scope":run_scope
-        }))
+        });
+        if scope_revision.is_none() {
+            let scopes = self
+                .scopes
+                .iter()
+                .map(|(path, count)| {
+                    let kind = if path == PROJECT {
+                        "project"
+                    } else if path.ends_with(".py") {
+                        "module"
+                    } else {
+                        "package"
+                    };
+                    json!({"scope":path,"kind":kind,"count":count})
+                })
+                .collect::<Vec<_>>();
+            view["scopes"] = Value::Array(scopes);
+        }
+        Ok(view)
     }
 }
 // Keep the exact transaction server-side. Approval is single-use.
@@ -318,16 +338,23 @@ impl Project {
         Ok(names)
     }
 
-    pub(super) fn adaptive_scope(&self, scope: &str) -> Result<Value, String> {
+    pub(super) fn adaptive_scope(
+        &self,
+        scope: &str,
+        scope_revision: Option<&str>,
+    ) -> Result<Value, String> {
         if !self.scope.recursive() {
             return Err(MISSING.into());
         }
         let targets = self.targets.lock().map_err(|_| STALE)?;
         let overview = self.overview.lock().map_err(|_| STALE)?;
-        let mut view = overview
-            .as_ref()
-            .ok_or(MISSING)?
-            .view(&self.root, &targets, scope, true)?;
+        let mut view = overview.as_ref().ok_or(MISSING)?.view(
+            &self.root,
+            &targets,
+            scope,
+            true,
+            scope_revision,
+        )?;
         view["history"] = json!(self.arrangement.lock().map_err(|_| STALE)?.history());
         Ok(json!({"adaptive":view}))
     }
@@ -412,7 +439,7 @@ impl Project {
             return Err("There are no project layout changes to save.".into());
         }
         let adaptive = Overview::relative(&symbols, Ok(candidate.clone()), None)
-            .view(&self.root, &targets, scope, false)?;
+            .view(&self.root, &targets, scope, false, None)?;
         if adaptive["editable"] != true {
             return Err("Choose a project with at least two eligible forms.".into());
         }

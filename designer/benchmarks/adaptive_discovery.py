@@ -158,8 +158,12 @@ def sample(root, tag, groups, scoped, *, broken=None):
         if refreshed != project | {"added": [], "updated": [], "removed": []}:
             raise ValueError("Unexpected changes on unchanged rescan.")
         if scoped:
-            model = ask("adaptive_scope", scope=MODULE)["adaptive"]
-            row["adaptive_scope"]["listed_scopes"] = len(model["scopes"])
+            revision = project["adaptive"].get("scope_revision")
+            cache = {"scope_revision": revision} if revision else {}
+            model = ask("adaptive_scope", scope=MODULE, **cache)["adaptive"]
+            if revision and ("scopes" in model or model["scope_revision"] != revision):
+                raise ValueError("Expected a compact scope reply.")
+            row["adaptive_scope"]["listed_scopes"] = len(model.get("scopes", ()))
             if (
                 model["scope"] != MODULE
                 or [e["name"] for e in model["entries"]] != [NAME, "add"]

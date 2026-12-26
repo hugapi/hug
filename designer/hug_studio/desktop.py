@@ -903,8 +903,15 @@ class Studio(QMainWindow):
                     for item in plan.get("scopes", ())
                 )
             ):
+
+                def scoped(data):
+                    data["adaptive"]["scopes"] = plan["scopes"]
+                    self.show_overview(data)
+
                 self.refresh_choices(
-                    "adaptive_scope", self.show_overview, {"scope": scope}
+                    "adaptive_scope",
+                    scoped,
+                    {"scope": scope, "scope_revision": plan["scope_revision"]},
                 )
             else:
                 self.show_overview(project)

@@ -44,6 +44,7 @@ pub enum Action {
     #[serde(rename = "adaptive_scope")]
     AdaptiveScope {
         scope: String,
+        scope_revision: Option<String>,
     },
     #[serde(rename = "adaptive_layout")]
     AdaptiveLayout {
@@ -611,9 +612,12 @@ impl Project {
                 require_clear()?;
                 return control()?.module_start(&scope, &approval, trust);
             }
-            Action::AdaptiveScope { scope } => {
+            Action::AdaptiveScope {
+                scope,
+                scope_revision,
+            } => {
                 require_clear()?;
-                return self.adaptive_scope(&scope);
+                return self.adaptive_scope(&scope, scope_revision.as_deref());
             }
             Action::AdaptiveLayout {
                 scope,
