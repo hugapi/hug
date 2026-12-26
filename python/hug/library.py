@@ -23,11 +23,14 @@ def bind(function, /, **types):
     return prepare(function, **types)
 
 
-def browse(target: str, *, root: str | Path | None = None) -> dict[str, Any]:
+def browse(
+    target: str, *, root: str | Path | None = None, only: bool = False
+) -> dict[str, Any]:
     """Return a fresh version-one catalog for a module or qualified function.
 
     By default, search the current directory and this interpreter's library
     roots. Pass the directory containing a package to select its origin.
+    Set only=True for a qualified name to omit siblings and launch reviews.
     Suggestions are advisory. This function never imports the target.
     """
     if (
@@ -42,6 +45,10 @@ def browse(target: str, *, root: str | Path | None = None) -> dict[str, Any]:
     ):
         raise ValueError("Choose a public Python name such as calendar.isleap.")
     command = [str(_executable()), "library", target, "--json"]
+    if only:
+        if "." not in target:
+            raise ValueError("Choose a qualified function such as calendar.isleap.")
+        command.append("--only")
     if root is not None:
         command.extend(("--root", str(Path(root).absolute())))
     # Select the environment of this caller, independent of shell activation
