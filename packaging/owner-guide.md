@@ -27,7 +27,7 @@ python -m pip check
 hug --protocol
 ```
 
-Expect `3.0.0-alpha.2+protocol.27`. You can use the browser commands
+Expect `{{protocol}}`. You can use the browser commands
 below immediately. The default desktop windows need a graphical session
 and Qt.
 
