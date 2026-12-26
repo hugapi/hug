@@ -8,12 +8,12 @@ pub use files::public as public_identifier;
 mod inference;
 pub mod inspection;
 pub use inference::Suggestion;
-mod review;
+pub(crate) mod review;
 pub use review::review;
 
 use crate::Symbol;
 use declarations::{Binding, Names};
-use files::Files;
+pub(crate) use files::Files;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::Path;

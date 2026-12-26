@@ -146,31 +146,32 @@ pub fn project_with_settings(symbols: &[Symbol], text: &str) -> Result<Model, St
 }
 
 pub fn scoped_with_settings(symbols: &[Symbol], text: &str, scope: &str) -> Result<Model, String> {
-    resolve(symbols, text, scope, false).map(|(model, _)| model)
+    resolve_model(project(symbols), text, scope, false).map(|(model, _)| model)
 }
 
 /// Explicit-file launch sees only this module. Ignore sibling order entries
 /// rather than loading other files just to recheck their names.
 pub fn module_with_settings(symbols: &[Symbol], text: &str, path: &str) -> Result<Model, String> {
-    if !path.ends_with(".py") {
-        return Err("Select a Python module.".into());
-    }
-    resolve(symbols, text, path, true).map(|(model, _)| model)
+    resolve_model(project(symbols), text, path, true).map(|(model, _)| model)
 }
 
 pub fn explain(symbols: &[Symbol], text: &str, scope: &str) -> Result<Origins, String> {
-    resolve(symbols, text, scope, false).map(|(_, origins)| origins)
+    resolve_model(project(symbols), text, scope, false).map(|(_, origins)| origins)
 }
 
-fn resolve(
-    symbols: &[Symbol],
+/// Apply preferences to a supplied source projection in discovery order.
+/// Only set module_only for one explicitly selected file without its siblings.
+pub fn resolve_model(
+    mut model: Model,
     text: &str,
     scope: &str,
     module_only: bool,
 ) -> Result<(Model, Origins), String> {
     check_scope(scope)?;
+    if module_only && !scope.ends_with(".py") {
+        return Err("Select a Python module.".into());
+    }
     let document = parse(text)?;
-    let mut model = project(symbols);
     let mut eligible = BTreeMap::new();
     for (index, entry) in model.entries.iter().enumerate().filter(|(_, e)| e.eligible) {
         let Some(path) = entry.path.to_str() else {

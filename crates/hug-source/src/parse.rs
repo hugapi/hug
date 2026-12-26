@@ -60,7 +60,12 @@ pub fn script_metadata(file: &Path) -> Result<Option<ScriptMetadata>, String> {
 /// and unexported ones. This selects an application launch, without claiming
 /// a usable root route, inspecting the page body or exposing its name.
 pub fn has_page_declaration(path: &Path) -> Result<bool, String> {
-    let (parsed, _) = parse_source(path, &source::read(path)?)?;
+    has_page_declaration_from_text(path, &source::read(path)?)
+}
+
+/// Inspect a supplied revision without reopening the source or invoking Python.
+pub fn has_page_declaration_from_text(path: &Path, text: &str) -> Result<bool, String> {
+    let (parsed, _) = parse_source(path, text)?;
     Ok(surfaces::has_page(&parsed.syntax().body))
 }
 
