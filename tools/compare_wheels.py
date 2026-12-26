@@ -34,6 +34,9 @@ def stage(work: Path) -> None:
     # The CLI embeds the manual at compile time. Stage its Markdown guides
     # and reference modules without copying example databases or build output.
     for pattern in (
+        "artwork/hug-3/banner.png",
+        "artwork/hug-3/logo.png",
+        "artwork/hug-3/icon.png",
         "docs/**/*.md",
         "examples/shipping/file.py",
         "examples/express/file.py",

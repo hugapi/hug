@@ -46,7 +46,7 @@ path = "crates/hug-cli/Cargo.toml"
 cargo-manifest-args = ["--locked"]
 
 [tool.hug.docs]
-title = "Hug 3"
+title = "hug 3.0"
 modules = ["examples.shipping.file", "examples.express.file", "examples.timer.timer", "python.hug.docs"]
 
 [tool.ruff]

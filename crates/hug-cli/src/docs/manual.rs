@@ -50,6 +50,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/lifespan.md",
     "docs/movement.md",
     "docs/nullable.md",
+    "docs/offline-trial.md",
     "docs/origins.md",
     "docs/page-management.md",
     "docs/page-preview.md",
@@ -88,6 +89,16 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/troubleshooting.md",
 ];
 
+// Only the manual may resolve these files without a project root.
+pub(super) fn asset(path: &str) -> Option<&'static [u8]> {
+    match path {
+        "artwork/hug-3/banner.png" => Some(include_bytes!("../../../../artwork/hug-3/banner.png")),
+        "artwork/hug-3/logo.png" => Some(include_bytes!("../../../../artwork/hug-3/logo.png")),
+        "artwork/hug-3/icon.png" => Some(include_bytes!("../../../../artwork/hug-3/icon.png")),
+        _ => None,
+    }
+}
+
 pub(crate) fn build() -> Result<Files, String> {
     let mut pages = vec![project::home(include_str!("../../../../README.md").into())];
     for &(path, text) in GUIDES {
@@ -103,7 +114,7 @@ pub(crate) fn build() -> Result<Files, String> {
         }
     }
     // No project root means a missing asset can never fall back to local files.
-    super::render(None, "Hug 3", pages)
+    super::render(None, "hug 3.0", pages)
 }
 
 #[test]

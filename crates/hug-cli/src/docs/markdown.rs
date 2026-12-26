@@ -101,23 +101,26 @@ impl<'a> Links<'a> {
         let missing = || {
             format!("{location}: broken local link to {path:?}. Include the guide or a local raster image.")
         };
-        let root = self.root.ok_or_else(missing)?;
         if !matches!(
             Path::new(&path).extension().and_then(|s| s.to_str()),
             Some("png" | "jpg" | "jpeg" | "gif" | "webp")
         ) || !anchor.is_empty()
             || !project::safe_path(&path)
-            || !project::present(root, &path)?
-            || !root.join(&path).is_file()
         {
             return Err(missing());
         }
         let output = format!("_hug/assets/{path}");
         if !files.contains_key(&output) {
-            files.insert(
-                output.clone(),
-                fs::read(root.join(&path)).map_err(|_| missing())?,
-            );
+            let bytes = match self.root {
+                Some(root) => {
+                    if !project::present(root, &path)? || !root.join(&path).is_file() {
+                        return Err(missing());
+                    }
+                    fs::read(root.join(&path)).map_err(|_| missing())?
+                }
+                None => super::manual::asset(&path).ok_or_else(missing)?.to_vec(),
+            };
+            files.insert(output.clone(), bytes);
         }
         Ok(format!("{prefix}{}", url(&output)))
     }

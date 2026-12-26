@@ -1,7 +1,11 @@
-# Hug 3 · ordinary Python, native tools
+# hug 3.0
+
+![hug — embrace simplicity.](artwork/hug-3/banner.png)
+
+Turn ordinary Python functions into commands, native apps, web forms and APIs.
 
 Early development branch. Build from this checkout using the
-[contributor instructions](https://github.com/hugapi/hug/blob/codex/hug-3/CONTRIBUTING.md). Published Hug 2 packages
+[contributor instructions](https://github.com/hugapi/hug/blob/codex/hug-3/CONTRIBUTING.md). Published hug 2 packages
 do not include these commands.
 
 Run `hug docs --manual` to browse the installed guides offline.
@@ -332,3 +336,9 @@ omission, zero, false and an explicit null.
 For a registered app, try the [isolated HTTPS exercise](docs/proxy.md)
 with a native Unix worker and a local reverse proxy. This branch is
 still experimental.
+
+## hug 3.0 artwork
+
+[Transparent koala logo](artwork/hug-3/logo.png) ·
+[App icon](artwork/hug-3/icon.png) ·
+[Banner with “embrace simplicity.”](artwork/hug-3/banner.png)

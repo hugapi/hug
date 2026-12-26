@@ -53,6 +53,15 @@ class Manual(unittest.TestCase):
 
         self.assertEqual(files(source), files(copy))
         self.assertIn(Path("_hug/index.js"), files(copy))
+        home = (copy / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(home.count("<h1"), 1)
+        self.assertIn("embrace simplicity.", home)
+        for name in ("banner.png", "logo.png", "icon.png"):
+            asset = Path("artwork/hug-3") / name
+            self.assertIn(f"_hug/assets/{asset.as_posix()}", home)
+            self.assertEqual(
+                (copy / "_hug/assets" / asset).read_bytes(), (ROOT / asset).read_bytes()
+            )
         for name in files(source):
             with self.subTest(path=name):
                 self.assertTrue(
