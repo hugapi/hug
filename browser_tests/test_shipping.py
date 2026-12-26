@@ -114,9 +114,19 @@ def home():
                         "Weight must be a finite number. Use a decimal point, for example 1.25."
                     )
                     self.assertFalse(log.exists())
+                    summary = page.get_by_role("region", name="Check your submission")
+                    expect(summary).to_be_focused()
+                    links = summary.get_by_role("link")
+                    expect(links).to_have_count(2)
+                    for link in links.all():
+                        page.keyboard.press("Tab")
+                        expect(link).to_be_focused()
                     for control, value in ((weight, "+2.5"), (boxes, "2")):
-                        control.press("ControlOrMeta+a")
+                        page.keyboard.press("Tab")
+                        expect(control).to_be_focused()
+                        page.keyboard.press("ControlOrMeta+a")
                         page.keyboard.type(value)
+                        expect(control).to_have_value(value)
                     page.keyboard.press("Enter")
                     expect(page.locator("form pre, #hug-result")).to_have_text("6.25")
                     self.assertEqual(log.read_text().splitlines(), ["2.5 2"])
