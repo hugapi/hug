@@ -11,8 +11,9 @@ Opening a form starts another worker and requires separate approval.
 
 ## Check from a terminal
 
-These checks work without a display. On Windows and Linux, first run
-`python -c "import sys; print('math' in sys.builtin_module_names)"`.
+These checks work without a display. In the interpreter you trust, run
+`python -I -S -c "import sys; print('math' in sys.builtin_module_names)"`.
+If you set `HUG_PYTHON`, use that executable instead of `python`.
 If it prints `True`, skip to the built-in commands below. Otherwise try
 the file-backed extension.
 
@@ -59,6 +60,9 @@ Enter `81` and submit for `9.0`. Stop a web session with Ctrl+C.
 ## When math is built into the interpreter
 
 Request the built-in origin explicitly. Only `math.sqrt` is supported.
+Static browsing only sees files, so it may find no match or show a
+project's `math.py`. Never rely on a matching name to choose between them.
+Use `--builtin` without a directory or review ID.
 
 ```sh
 hug library math.sqrt --builtin --inspect --trust-library --json
