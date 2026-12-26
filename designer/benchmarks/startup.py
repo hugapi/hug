@@ -22,13 +22,16 @@ DESIGNER = SCRIPTS / f"hug-studio{SUFFIX}"
 
 
 def assets():
-    """Snapshot every embedded file, including transitive script imports."""
+    """Snapshot the project shell and every directly served asset."""
     directory = TESTS.parent / "static"
     files = {"/": (directory / "index.html").read_bytes()}
     for path in sorted(directory.rglob("*")):
         if path.is_symlink():
             raise ValueError("Unexpected symlink in the asset directory.")
-        if path.is_file() and path != directory / "index.html":
+        if path.is_file() and path not in (
+            directory / "index.html",
+            directory / "library.html",
+        ):
             files["/" + path.relative_to(directory).as_posix()] = path.read_bytes()
     if b"hug studio" not in files["/"] or not all(files.values()):
         raise ValueError("Missing editor shell or empty local asset.")
@@ -158,7 +161,11 @@ def main():
     if not DESIGNER.is_file() or not HUG.is_file():
         parser.error("Install both release wheels into the driver's environment.")
     files = assets()
+    library = (TESTS.parent / "static/library.html").read_bytes()
+    if not library:
+        raise ValueError("Missing library shell.")
     environment = {
+        "library_shell_sha256": hashlib.sha256(library).hexdigest(),
         "assets": {
             path: {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
             for path, data in files.items()
@@ -182,6 +189,19 @@ def main():
         root = Path(folder)
         target = generate(root, args.files)
         digest = fingerprint(root)
+        # Both editors serve their document at /. Verify the other shell
+        # separately so a project launch never requests a nonexistent URL.
+        with server(
+            root,
+            HUG,
+            "design",
+            "--web",
+            "--library",
+            "calendar.isleap",
+            "--no-open",
+            python=sys.executable,
+        ) as url:
+            fetch_assets(url, {"/": library})
         for mode in samples:
             launch(root, target, args.files, mode, files)
         for index in range(args.samples):

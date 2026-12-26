@@ -24,7 +24,9 @@ and compares the project fingerprint before and after the batch. Any
 failed check aborts the run.
 
 The driver reads the [static directory](../static) once before starting
-the clock. Each launch requests the shell at `/` and every other file at
+the clock. Project and library sessions each serve a different document
+at `/`. One untimed library launch verifies its HTML. Each timed project
+launch requests the project document at `/` and each JS and CSS file at
 its relative URL, including modules imported by other scripts. An empty,
 missing or byte-different asset fails the run. The report includes each
 URL, byte count and SHA-256 in `environment.assets`. Compare that map
