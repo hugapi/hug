@@ -11,6 +11,7 @@ through the [hug integration agreement](INTEGRATION.md).
 | hug authoring | Provider-aware editing, signature checks, reusable components and semantic styling | Denial on identity change, stale actions, unsupported bodies and component preservation |
 | Editor | Extend display and shared table sections to keyed actions and verify keyboard navigation | Verified keys, independent refreshes and focus, no handler activity or inferred access |
 | Storage | Extend verified inverses across multiple modules and source edits | Concurrent writers, changed source and companion, link substitution, interrupted install and recovery |
+| Examples | Verify selected interface checks on all supported systems and align regression capture across hosts | Named and explicit cases, unseen data, stale review, adapter failure, reset and replay |
 | Workflow | Exercise editor jumps and live synchronization with more complex changes | Trusted editor setup, failed starts, stale signatures, multi-window reconciliation |
 | Acceptance | Build and maintain applications through the editor and compare with code | Traceable tasks, private fields, invalid data, onboarding, rollback and independent use |
 | Integration | Compatible builds and browser coverage | Repeat on aligned revisions and independent OS runners, record accessibility failures |

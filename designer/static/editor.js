@@ -1328,6 +1328,177 @@ async function testExample(entry) {
   }
 }
 
+const interfaceAdapters = {
+  python: ["Python", "Call the function with the saved Python arguments."],
+  cli: ["CLI", "Check the command line with the saved arguments."],
+  http: ["HTTP", "Check the request and response inside a test worker."],
+  native: [
+    "Desktop",
+    "Check an offscreen desktop form. Requires desktop support.",
+  ],
+  browser: [
+    "Browser",
+    "Check a form in a fresh headless browser. Requires browser support.",
+  ],
+};
+
+$("interfaces").onclick = async () => {
+  if ($("interfaces").disabled || $("interfaces").hidden) return;
+  const current = model;
+  const request = { target, revision: current.revision };
+  const file = targets[target].file;
+  const fixture = file.replace(/\.py$/, "") + "." + current.name + ".hug.json";
+  const active = (node) =>
+    modal.open &&
+    node.isConnected &&
+    current === model &&
+    target === request.target;
+  const waiting = el("p", "", "Reading the saved interface cases…");
+  waiting.setAttribute("role", "status");
+  exampleDialog("Check interfaces", waiting);
+  const cancel = button("Cancel", close, "secondary");
+  buttons.append(cancel);
+  cancel.focus();
+
+  try {
+    const plan = await api("interfacetest", request);
+    if (!active(waiting)) return;
+    if (!plan.approval || !plan.review || !plan.cases?.length)
+      throw Error("No verified cases. Check the saved fixture.");
+
+    const cases = el("select");
+    cases.add(new Option("Choose a case", ""));
+    for (const item of plan.cases) {
+      const source = item.source === "example" ? "Example" : "Explicit inputs";
+      const check = item.expectation === "error" ? "Error" : "Return";
+      cases.add(
+        new Option(`Case ${item.index} · ${source} · ${check}`, item.index),
+      );
+    }
+    const adapter = el("select");
+    const field = (name, input) => {
+      const label = el("label");
+      label.append(el("span", "prop-heading", name), input);
+      return label;
+    };
+    const details = el("p", "note");
+    details.setAttribute("role", "status");
+    const consent = el("label", "ack");
+    const trust = el("input");
+    trust.type = "checkbox";
+    trust.autocomplete = "off";
+    consent.append(trust, "I trust this project and authorize this one check.");
+    const other = [
+      plan.docs && "documentation",
+      plan.doctest && "doctest discovery",
+    ].filter(Boolean);
+    body.replaceChildren(
+      row("Function", current.name),
+      row("Fixture", fixture),
+      row("Form settings", plan.presentation ? "Saved" : "Defaults"),
+      ...(other.length ? [row("Full suite only", other.join(", "))] : []),
+      field("Case", cases),
+      field("Adapter", adapter),
+      details,
+      el("p", "warning", plan.review),
+      consent,
+    );
+
+    const selected = () => plan.cases[Number(cases.value) - 1];
+    const run = button(
+      "Trust and test",
+      async () => {
+        const item = selected();
+        const key = adapter.value;
+        if (
+          !active(run) ||
+          saving ||
+          run.disabled ||
+          !trust.checked ||
+          !item?.adapters.includes(key)
+        )
+          return;
+        const title = `Case ${item.index} · ${interfaceAdapters[key][0]}`;
+        const progress = el("p", "", "Running " + title + "…");
+        progress.setAttribute("role", "status");
+        saving = $("close").disabled = true;
+        dialog("Interface check", progress);
+        try {
+          const result = await api("interfacetest", {
+            ...request,
+            approval: plan.approval,
+            case: item.index,
+            adapter: key,
+            trust: true,
+          });
+          if (!active(progress)) return;
+          if (
+            result.case !== item.index ||
+            result.adapter !== key ||
+            typeof result.passed !== "boolean"
+          )
+            throw Error("Could not verify the selected case and adapter.");
+          progress.textContent =
+            title + (result.passed ? " passed." : " failed.");
+          if (!result.passed)
+            body.append(
+              el(
+                "p",
+                "note",
+                "Check the saved inputs and expectation against your function.",
+              ),
+            );
+        } catch (e) {
+          if (!active(progress)) return;
+          progress.textContent =
+            "Check the saved files and any external effects before starting a new review.";
+          failure(e.message);
+        } finally {
+          saving = $("close").disabled = false;
+          if (active(progress)) {
+            const back = button("Back to editor", close, "primary");
+            buttons.append(back);
+            back.focus();
+          }
+        }
+      },
+      "primary",
+      "play",
+    );
+    buttons.append(run);
+
+    function resetConsent() {
+      trust.checked = false;
+      run.disabled = true;
+      trust.disabled = !adapter.value;
+      details.textContent = adapter.value
+        ? interfaceAdapters[adapter.value][1]
+        : "Choose one case and one adapter. Inputs and expected values stay in the saved files.";
+    }
+    function selectCase() {
+      const item = selected();
+      adapter.replaceChildren(new Option("Choose an adapter", ""));
+      adapter.disabled = !item;
+      for (const key of item?.adapters ?? [])
+        adapter.add(new Option(interfaceAdapters[key][0], key));
+      resetConsent();
+    }
+    trust.onchange = () => {
+      run.disabled = !trust.checked;
+    };
+    cases.onchange = selectCase;
+    adapter.onchange = resetConsent;
+    selectCase();
+    cases.focus();
+  } catch (e) {
+    if (!active(waiting)) return;
+    dialog("Check interfaces", row("Fixture", fixture));
+    failure(e.message);
+    buttons.append(cancel);
+    cancel.focus();
+  }
+};
+
 async function authorExample(kind, selected) {
   const repair = model?.example_repair;
   if (
@@ -2130,6 +2301,21 @@ function runLabel() {
       Boolean(model.repair) ||
       conflict ||
       Boolean(routeOnly));
+  const check = $("interfaces");
+  check.hidden = Boolean(
+    !model ||
+    model.page ||
+    model.create ||
+    model.repair ||
+    model.source_only ||
+    model.surfaces?.length,
+  );
+  check.disabled = b.disabled || saving || Boolean(running);
+  check.title = running
+    ? "Stop the app before checking interfaces"
+    : check.disabled
+      ? "Save your work before checking interfaces"
+      : "Review one saved case and adapter";
   b.replaceChildren(
     icon(running ? "stop" : "play", 14),
     document.createTextNode(running ? "Running · Stop" : "Run locally"),
@@ -2387,6 +2573,10 @@ $("guide").onclick = () => {
     [
       "Understand a read-only layer",
       "Open View source details to find the Python. The editor leaves code it cannot safely interpret alone. If a file changes while you work, compare your draft with the latest files before saving.",
+    ],
+    [
+      "Check a function across interfaces",
+      "Save the function and its interface cases, for example file.calculate_shipping.hug.json. Choose Check interfaces, select one case and one adapter, then review what it will run. Only test trusted code with disposable resources. Changing the selection clears your consent.",
     ],
     [
       "Preview or run",

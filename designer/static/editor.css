@@ -1011,7 +1011,7 @@ fieldset input[type="checkbox"],
     flex-wrap: wrap;
   }
   .bottom button {
-    flex: 1;
+    flex: 1 1 128px;
   }
 }
 

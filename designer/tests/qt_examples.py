@@ -1,4 +1,4 @@
-"""Exercise example authoring and explicitly trust one synthetic Python assertion."""
+"""Exercise example authoring and reviewed, one-at-a-time synthetic tests."""
 
 import json
 import sys
@@ -18,9 +18,10 @@ from PySide6.QtWidgets import (
 )
 
 from hug_studio.example_edit import ExampleEdit, SampleInputs
-from hug_studio.sample_output import ExampleTest
+from hug_studio.sample_output import ExampleTest, InterfaceTest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qt_desktop
 import qt_options
 
 KEY = Qt.Key
@@ -596,6 +597,197 @@ def home(count: int, label: str, fee: float | None, lane: Literal["", "road"], a
         self.approve(d)
         self.assertTrue(d.problem.text())
         self.assertFalse(d.save.isVisible())
+        self.press(d.cancel)
+        self.unchanged()
+
+
+class InterfaceChecks(qt_options.StudioCase):
+    press = Examples.press
+
+    def shipping(self, *, drift=False):
+        w = qt_desktop.Desktop.open(self, "shipping/file.py", "calculate_shipping")
+        w.watch.stop()
+        self.root = self.path.parent
+        self.fixture = self.path.with_suffix(".calculate_shipping.hug.json")
+        quotes = qt_desktop.ROOT / "examples/quotes"
+        # The worker uses a fresh directory. An absolute marker in our own
+        # disposable project measures imports and calls across that boundary.
+        marker = self.root / "events"
+        probe = f"""from pathlib import Path
+_events = Path({str(marker)!r})
+with _events.open("ab") as stream: stream.write(b"I")
+""".encode()
+        source = (
+            (quotes / "file.py")
+            .read_bytes()
+            .replace(b"quote_shipping", b"calculate_shipping")
+        )
+        source = source.replace(
+            b"    if weight < 0:",
+            b"""    with _events.open("ab") as stream: stream.write(b"C")
+    if weight < 0:""",
+        )
+        if drift:
+            source = source.replace(b"4.50", b"4.75")
+        self.files = {
+            self.path.name: probe + source,
+            self.fixture.name: (quotes / "file.quote_shipping.hug.json").read_bytes(),
+        }
+        for name, data in self.files.items():
+            (self.root / name).write_bytes(data)
+        self.addCleanup(self.unchanged)
+        w.reload()
+        self.wait(lambda: not w.pending)
+        self.unchanged()
+        return w
+
+    def plan(self):
+        self.press(self.window.examples.interface)
+        d = QApplication.activeModalWidget()
+        self.assertIsInstance(d, InterfaceTest)
+        text = d.summary.toPlainText()
+        self.assertIn(self.fixture.name, text)
+        self.assertIn("account, files or network", text)
+        self.assertNotIn("heavy", text)
+        self.assertNotIn("International", text)
+        self.assertEqual(d.case.count(), 4)
+        self.assertTrue(d.case.hasFocus())
+        self.assertEqual(d.case.currentIndex(), -1)
+        self.assertFalse(
+            d.adapter.isEnabled() or d.trust.isEnabled() or d.run.isEnabled()
+        )
+        self.unchanged()
+        return d
+
+    def test_keyboard_authorizes_exactly_one_adapter_and_resets_on_change(self):
+        w = self.shipping()
+        with patch.object(w.session, "request", wraps=w.session.request) as service:
+            d = self.plan()
+            QTest.keyClick(d.case, KEY.Key_Down)
+            self.assertIn("Example", d.case.currentText())
+            self.assertEqual(d.adapter.currentIndex(), -1)
+            self.assertFalse(d.trust.isEnabled())
+            QTest.keyClick(d.case, KEY.Key_Tab)
+            self.assertTrue(d.adapter.hasFocus())
+            QTest.keyClick(d.adapter, KEY.Key_Down)
+            self.assertEqual(d.adapter.currentData(), "python")
+            self.press(d.trust)
+            self.assertTrue(d.run.isEnabled())
+            d.adapter.setCurrentIndex(d.adapter.findData("http"))
+            self.assertFalse(d.trust.isChecked() or d.run.isEnabled())
+            self.press(d.trust)
+            d.case.setCurrentIndex(1)
+            self.assertEqual(d.adapter.currentIndex(), -1)
+            self.assertFalse(
+                d.trust.isEnabled() or d.trust.isChecked() or d.run.isEnabled()
+            )
+            d.adapter.setCurrentIndex(d.adapter.findData("cli"))
+            self.assertIn("case 2 through CLI", d.trust.text())
+            self.press(d.trust)
+            QTest.keyClick(d.trust, KEY.Key_Tab)
+            self.assertTrue(d.run.hasFocus())
+            self.assertEqual(service.call_count, 1)
+            self.unchanged()
+            QTest.keyClick(d.run, KEY.Key_Space)
+            self.assertFalse(d.run.isEnabled())
+            self.wait(lambda: not w.pending)
+            self.files["events"] = b"IC"
+            self.assertEqual(service.call_count, 2)
+            review, execute = service.call_args_list
+            self.assertEqual(review.args, ("interfacetest",))
+            self.assertEqual(set(review.kwargs), {"target", "revision"})
+            self.assertEqual(execute.args, review.args)
+            self.assertEqual(
+                execute.kwargs,
+                review.kwargs
+                | {
+                    "case": 2,
+                    "adapter": "cli",
+                    "approval": execute.kwargs["approval"],
+                    "trust": True,
+                },
+            )
+            self.assertIn("Case 2 · CLI · Test passed.", d.summary.toPlainText())
+            self.assertFalse(d.approval or d.run.isVisible() or d.trust.isVisible())
+            self.press(d.cancel)
+            self.unchanged()
+        d = self.plan()
+        self.press(d.cancel)
+        self.unchanged()
+
+    def test_drift_fails_one_check_and_invalid_http_passes_without_a_call(self):
+        self.shipping(drift=True)
+        for index, adapter, result, events in (
+            (2, "python", "Case 2 · Python · Test failed.", b"IC"),
+            (4, "http", "Case 4 · HTTP · Test passed.", b"ICI"),
+        ):
+            d = self.plan()
+            d.case.setCurrentIndex(index - 1)
+            if index == 4:
+                self.assertIn("Explicit input", d.case.currentText())
+                self.assertIn("Expected error", d.case.currentText())
+                self.assertEqual(d.adapter.count(), 1)
+                self.assertEqual(d.adapter.currentIndex(), -1)
+            d.adapter.setCurrentIndex(d.adapter.findData(adapter))
+            self.press(d.trust)
+            self.press(d.run)
+            self.files["events"] = events
+            self.assertEqual(
+                d.summary.toPlainText(), f"{self.fixture.name}\n\n{result}"
+            )
+            self.press(d.cancel)
+            self.unchanged()
+
+    def test_separate_native_check_uses_only_the_selected_adapter(self):
+        self.shipping()
+        fixture = json.loads(self.fixture.read_bytes())
+        fixture["cases"][0]["adapters"] = ["native", "browser"]
+        self.files[self.fixture.name] = json.dumps(fixture).encode()
+        self.fixture.write_bytes(self.files[self.fixture.name])
+        d = self.plan()
+        d.case.setCurrentIndex(0)
+        d.adapter.setCurrentIndex(d.adapter.findData("browser"))
+        self.assertIn("headless", d.adapter.accessibleDescription())
+        self.press(d.trust)
+        d.adapter.setCurrentIndex(d.adapter.findData("native"))
+        self.assertFalse(d.run.isEnabled())
+        self.assertIn("offscreen", d.adapter.accessibleDescription())
+        self.assertIn("external", d.trust.accessibleDescription().lower())
+        self.unchanged()
+        self.press(d.trust)
+        self.press(d.run)
+        self.files["events"] = b"IC"
+        self.assertIn("Case 1 · Native · Test passed.", d.summary.toPlainText())
+        self.press(d.cancel)
+        self.unchanged()
+
+    def test_page_has_no_standalone_fixture_action(self):
+        w = qt_desktop.Desktop.open(self, "board/board.py", "home")
+        self.assertFalse(w.examples.interface.isVisible())
+
+    def test_changed_fixture_clears_review_and_missing_fixture_offers_no_execution(
+        self,
+    ):
+        w = self.shipping()
+        d = self.plan()
+        d.case.setCurrentIndex(0)
+        d.adapter.setCurrentIndex(0)
+        self.press(d.trust)
+        self.files[self.fixture.name] += b"\n"
+        self.fixture.write_bytes(self.files[self.fixture.name])
+        self.press(d.run)
+        self.assertIn("Review the saved files", d.summary.toPlainText())
+        self.assertFalse(d.approval or d.case.count() or d.adapter.count())
+        self.assertFalse(d.run.isVisible() or d.trust.isChecked())
+        self.press(d.cancel)
+        self.unchanged()
+        self.fixture.unlink()
+        self.files.pop(self.fixture.name)
+        self.press(w.examples.interface)
+        d = QApplication.activeModalWidget()
+        self.assertIn(self.fixture.name, d.summary.toPlainText())
+        self.assertIn("Declare interface cases", d.summary.toPlainText())
+        self.assertFalse(d.run.isVisible() or d.approval)
         self.press(d.cancel)
         self.unchanged()
 

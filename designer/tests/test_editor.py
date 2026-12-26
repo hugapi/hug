@@ -1273,6 +1273,214 @@ def calculate_shipping(weight: int):
         expect(dialog).not_to_contain_text("Observed")
         self.assertEqual(list(self.project.iterdir()), [self.source])
 
+    def interface_fixture(self):
+        log = self.project / "activity"
+        source = (EXAMPLES / "quotes/file.py").read_text(encoding="utf-8")
+        self.source.write_text(
+            source.replace("quote_shipping", "calculate_shipping")
+            .replace(
+                "import hug",
+                f"import hug\nfrom pathlib import Path\nlog = Path({str(log)!r})\n"
+                'with log.open("a") as stream:\n    print("import", file=stream)',
+            )
+            .replace(
+                "    if weight < 0:",
+                '    with log.open("a") as stream:\n'
+                '        print("call", file=stream)\n    if weight < 0:',
+            ),
+            encoding="utf-8",
+        )
+        fixture = self.source.with_suffix(".calculate_shipping.hug.json")
+        fixture.write_bytes(
+            (EXAMPLES / "quotes/file.quote_shipping.hug.json").read_bytes()
+        )
+        return fixture, log
+
+    def test_interface_check_reviews_one_adapter_and_forgets_consent(self):
+        fixture, log = self.interface_fixture()
+        saved = self.source.read_bytes(), fixture.read_bytes()
+        self.start()
+        p = self.page
+        requests = []
+
+        def track(request):
+            if request.url.endswith("/api"):
+                data = request.post_data_json
+                if data.get("op") == "interfacetest":
+                    requests.append(data)
+
+        p.on("request", track)
+        p.reload()
+        check = p.get_by_role("button", name="Check interfaces")
+        expect(check).to_be_enabled()
+        p.locator("#prop-label").fill("Mass")
+        expect(check).to_be_disabled()
+        p.locator("#undo").click()
+        expect(check).to_be_enabled()
+        self.assertEqual(requests, [])
+        p.set_viewport_size({"width": 320, "height": 680})
+        check.press("Enter")
+        dialog = p.get_by_role("dialog")
+        case = dialog.get_by_role("combobox", name="Case")
+        adapter = dialog.get_by_role("combobox", name="Adapter")
+        consent = dialog.get_by_role("checkbox")
+        run = dialog.get_by_role("button", name="Trust and test")
+        expect(case).to_be_focused()
+        expect(case).to_have_value("")
+        expect(adapter).to_be_disabled()
+        expect(consent).to_be_disabled()
+        expect(run).to_be_disabled()
+        expect(dialog).to_contain_text(fixture.name)
+        expect(dialog).to_contain_text("External effects are unknown")
+        expect(dialog).not_to_contain_text("heavy")
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(set(requests[0]), {"op", "target", "revision"})
+        case.select_option("1")
+        adapter.select_option("python")
+        consent.press("Space")
+        expect(run).to_be_enabled()
+        adapter.select_option("cli")
+        expect(consent).not_to_be_checked()
+        expect(run).to_be_disabled()
+        consent.check()
+        case.select_option("4")
+        expect(adapter).to_have_value("")
+        expect(adapter.locator("option")).to_have_text(["Choose an adapter", "HTTP"])
+        expect(consent).not_to_be_checked()
+        expect(run).to_be_disabled()
+        self.assertTrue(dialog.evaluate("d=>d.scrollWidth<=d.clientWidth"))
+        self.assertLessEqual(p.evaluate("document.body.scrollWidth"), 320)
+        if axe := os.environ.get("HUG_AXE_JS"):
+            p.evaluate(Path(axe).read_text(encoding="utf-8"))
+            self.assertEqual(
+                p.evaluate("async()=> (await axe.run()).violations.map(v=>v.id)"), []
+            )
+        p.keyboard.press("Escape")
+        expect(check).to_be_focused()
+        self.assertEqual(len(requests), 1)
+        self.assertFalse(log.exists())
+
+        check.press("Enter")
+        expect(case).to_be_focused()
+        expect(case).to_have_value("")
+        expect(consent).not_to_be_checked()
+        case.select_option("2")
+        case.press("Tab")
+        expect(adapter).to_be_focused()
+        adapter.select_option("http")
+        adapter.press("Tab")
+        expect(consent).to_be_focused()
+        p.keyboard.press("Space")
+        self.assertEqual(requests, [requests[0]] * 2)
+        self.assertFalse(log.exists())
+        run.press("Enter")
+        expect(dialog.get_by_role("status")).to_have_text("Case 2 · HTTP passed.")
+        expect(run).to_have_count(0)
+        self.assertEqual(log.read_text().splitlines(), ["import", "call"])
+        self.assertEqual(len(requests), 3)
+        self.assertTrue(requests[2]["approval"])
+        self.assertEqual(
+            requests[2],
+            {
+                **requests[0],
+                "approval": requests[2]["approval"],
+                "case": 2,
+                "adapter": "http",
+                "trust": True,
+            },
+        )
+        dialog.get_by_role("button", name="Back to editor").press("Enter")
+        expect(p.locator("#body")).to_be_empty()
+        self.assertEqual((self.source.read_bytes(), fixture.read_bytes()), saved)
+
+    def test_interface_check_rejects_stale_fixture_and_redacts_failed_result(self):
+        fixture, log = self.interface_fixture()
+        self.source.write_bytes(self.source.read_bytes().replace(b"4.50", b"4.75"))
+        self.start()
+        p = self.page
+        check = p.get_by_role("button", name="Check interfaces")
+        dialog = p.get_by_role("dialog")
+        run = dialog.get_by_role("button", name="Trust and test")
+        for stale in (True, False):
+            check.click()
+            dialog.get_by_role("combobox", name="Case").select_option("2")
+            dialog.get_by_role("combobox", name="Adapter").select_option("python")
+            dialog.get_by_role("checkbox").check()
+            if stale:
+                fixture.write_bytes(fixture.read_bytes() + b"\n")
+            run.click()
+            if stale:
+                expect(dialog.get_by_role("alert")).to_be_visible()
+                self.assertFalse(log.exists())
+            else:
+                expect(dialog.get_by_role("status")).to_have_text(
+                    "Case 2 · Python failed."
+                )
+                expect(dialog).not_to_contain_text("47.5")
+                expect(dialog).not_to_contain_text("45")
+                self.assertEqual(log.read_text().splitlines(), ["import", "call"])
+            expect(run).to_have_count(0)
+            expect(dialog.get_by_role("checkbox")).to_have_count(0)
+            dialog.get_by_role("button", name="Back to editor").click()
+            expect(p.locator("#body")).to_be_empty()
+
+    def test_interface_check_ignores_a_cancelled_plan_and_lists_optional_adapters(self):
+        fixture, log = self.interface_fixture()
+        fixture.write_bytes(
+            b'{"version":1,"docs":"Private documentation","cases":[{'
+            b'"browser":{"weight":"10"},"native":{"weight":"10"},"expect":12.5}]}'
+        )
+        self.start()
+        p = self.page
+        held = []
+
+        def hold_first(route):
+            if not held and route.request.post_data_json["op"] == "interfacetest":
+                held.append(route)
+            else:
+                route.continue_()
+
+        p.route("**/api", hold_first)
+        check = p.get_by_role("button", name="Check interfaces")
+        with p.expect_request(
+            lambda r: (
+                r.url.endswith("/api") and r.post_data_json["op"] == "interfacetest"
+            )
+        ):
+            check.click()
+        p.keyboard.press("Escape")
+        p.locator("#guide").click()
+        with p.expect_response(lambda r: r.request == held[0].request) as reply:
+            held[0].continue_()
+        reply.value.finished()
+        expect(p.get_by_role("dialog", name="Using hug studio")).to_be_visible()
+        p.keyboard.press("Escape")
+        check.click()
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_role("combobox", name="Case").select_option("1")
+        expect(dialog).to_contain_text("Full suite only")
+        expect(dialog).not_to_contain_text("Private documentation")
+        adapter = dialog.get_by_role("combobox", name="Adapter")
+        for value, hint in (
+            ("browser", "headless browser"),
+            ("native", "offscreen desktop"),
+        ):
+            adapter.select_option(value)
+            expect(dialog.get_by_role("status")).to_contain_text(hint)
+        p.keyboard.press("Escape")
+        expect(p.locator("#body")).to_be_empty()
+        self.assertFalse(log.exists())
+
+    def test_interface_check_missing_fixture_does_not_offer_execution(self):
+        self.start()
+        p = self.page
+        p.get_by_role("button", name="Check interfaces").click()
+        dialog = p.get_by_role("dialog")
+        expect(dialog.get_by_role("alert")).to_be_visible()
+        expect(dialog).to_contain_text("file.calculate_shipping.hug.json")
+        expect(dialog.get_by_role("checkbox")).to_have_count(0)
+        expect(dialog.get_by_role("button", name="Trust and test")).to_have_count(0)
+
     def test_synthetic_examples_do_not_validate_submit_or_persist(self):
         self.source.write_bytes(TRIPWIRE)
         self.start()

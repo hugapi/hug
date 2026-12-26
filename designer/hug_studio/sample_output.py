@@ -1,6 +1,7 @@
-"""Inert examples, sample output and an explicitly reviewed, one-use Python test."""
+"""Inert examples and separate, one-use Python and interface checks."""
 
 import json
+from itertools import pairwise
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, Slot
@@ -8,6 +9,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QFormLayout,
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
@@ -50,43 +52,34 @@ def _observed(result):
     return "Observed result · Withheld"
 
 
-class ExampleTest(QDialog):
+class _TestReview(QDialog):
     """Only an explicit decision in this modal can use the approval once."""
 
-    def __init__(self, panel, case):
+    def __init__(self, panel, title, op):
         super().__init__(panel.studio)
+        self.title = title
+        self.op = op
         self.studio = panel.studio
         self.generation = self.studio.generation
-        self.name = panel.choice.currentText()
         self.selection = {
             "target": self.studio.target,
             "revision": self.studio.draft.opened["revision"],
-            "id": case["id"],
         }
         self.approval = None
-        self.expected = None
         self.running = self.closed = False
         self.setAttribute(Qt.WA_DeleteOnClose)
-        self.setWindowTitle("Review Python test")
+        self.setWindowTitle(f"Review {title}")
         self.resize(580, 470)
         box = QVBoxLayout(self)
-        self.summary = QPlainTextEdit("Checking the saved example…")
-        self.summary.setAccessibleName("Python test review")
+        self.summary = QPlainTextEdit("Checking the saved files…")
+        self.summary.setAccessibleName(f"{title} review")
         self.summary.setReadOnly(True)
         self.summary.setUndoRedoEnabled(False)
         self.summary.setTabChangesFocus(True)
         box.addWidget(self.summary)
-        self.show_result = QCheckBox("Show the observed result for this run")
-        self.show_result.setEnabled(False)
-        self.warning = QLabel(
-            "Results may contain private data. Studio shows them here without saving or changing the expectation. "
-            "Returned text is shown only when it matches the expected text and the test passes. "
-            "For exceptions, only recognized built-in names are shown."
-        )
-        self.warning.setWordWrap(True)
-        self.show_result.setAccessibleDescription(self.warning.text())
-        box.addWidget(self.show_result)
-        box.addWidget(self.warning)
+        self.options = QWidget()
+        self.options.setEnabled(False)
+        box.addWidget(self.options)
         self.trust = QCheckBox("I trust this project, its imports and this one test.")
         self.trust.setEnabled(False)
         box.addWidget(self.trust)
@@ -103,11 +96,14 @@ class ExampleTest(QDialog):
         buttons.addWidget(self.cancel)
         buttons.addWidget(self.run)
         box.addLayout(buttons)
-        self.setTabOrder(self.summary, self.show_result)
-        self.setTabOrder(self.show_result, self.trust)
-        self.setTabOrder(self.trust, self.run)
+
+    def begin(self, *controls):
+        for previous, current in pairwise(
+            (self.summary, *controls, self.trust, self.run)
+        ):
+            self.setTabOrder(previous, current)
         self.open()
-        self.studio.request("exampletest", self.selection, self.reviewed)
+        self.studio.request(self.op, self.selection, self.receive_review)
 
     def focusNextPrevChild(self, forward):
         if self.run.isEnabled() and self.run.isVisible():
@@ -119,76 +115,235 @@ class ExampleTest(QDialog):
                 return True
         return super().focusNextPrevChild(forward)
 
-    def reviewed(self, data, error):
+    def stale(self):
+        return self.generation != self.studio.generation or self.studio.conflict
+
+    def receive_review(self, data, error):
         if self.closed:
             return
-        if error:
-            self.verdict(None, error)
+        if error or self.stale():
+            self.verdict(
+                None, error or "Reopen the saved function and review it again."
+            )
             return
         self.approval = data["approval"]
-        self.expected = _expectation(data["expectation"])
-        values = json.dumps(data["inputs"], ensure_ascii=False, indent=2)
-        self.summary.setPlainText(
-            f"{data['file']} · {data['name']} · {self.name}\n\n{data['review']}\n\n"
-            f"{self.expected}\n\nInputs\n{values}"
-        )
-        self.show_result.setEnabled(True)
-        self.trust.setEnabled(True)
-        self.summary.setFocus()
+        self.options.setEnabled(True)
+        self.reviewed(data)
 
     def execute(self):
-        if not self.approval or not self.trust.isChecked():
+        if (
+            not self.approval
+            or not self.trust.isChecked()
+            or not self.trust.isEnabled()
+        ):
             return
         approval, self.approval = self.approval, None
-        if self.generation != self.studio.generation or self.studio.conflict:
+        if self.stale():
             self.verdict(None, "Reopen the saved function and review it again.")
             return
         self.running = True
-        self.show_result.setEnabled(False)
+        self.options.setEnabled(False)
         self.trust.setEnabled(False)
         self.run.setEnabled(False)
         self.cancel.setEnabled(False)
-        self.summary.setPlainText("Running one Python test…")
-        payload = self.selection | {"approval": approval, "trust": True}
-        if self.show_result.isChecked():
-            payload["show_result"] = True
-        else:
-            self.expected = None
-        self.studio.request("exampletest", payload, self.verdict)
+        self.summary.setPlainText("Running one test…")
+        payload = self.selection | self.chosen() | {"approval": approval, "trust": True}
+        self.studio.request(self.op, payload, self.verdict)
 
     def verdict(self, data, error):
         self.running = False
         self.approval = None
-        expected, self.expected = self.expected, None
-        self.show_result.setChecked(False)
-        self.show_result.hide()
-        self.warning.hide()
+        self.options.hide()
+        self.trust.setChecked(False)
         self.trust.hide()
         self.run.hide()
         self.cancel.setText("Close")
         self.cancel.setEnabled(True)
-        self.setWindowTitle("Python test result")
-        self.summary.setAccessibleName("Python test result")
-        if error:
-            self.studio.examples.reset()
-            self.summary.setPlainText(
-                error + "\n\nReview the saved example before trying again."
-            )
-        else:
-            text = "Test passed." if data["passed"] else "Test failed."
-            if expected:
-                text += f"\n\n{expected}\n\n{_observed(data.get('observed'))}"
-            self.summary.setPlainText(text)
+        self.setWindowTitle(f"{self.title} result")
+        self.summary.setAccessibleName(f"{self.title} result")
+        self.summary.setPlainText(self.result_text(data, error))
         self.cancel.setFocus()
 
     def reject(self):
         if not self.running:
             self.closed = True
             self.approval = None
-            self.expected = None
-            self.show_result.setChecked(False)
             self.summary.clear()
             super().reject()
+
+
+class ExampleTest(_TestReview):
+    def __init__(self, panel, case):
+        super().__init__(panel, "Python test", "exampletest")
+        self.name = panel.choice.currentText()
+        self.selection["id"] = case["id"]
+        self.expected = None
+        box = QVBoxLayout(self.options)
+        box.setContentsMargins(0, 0, 0, 0)
+        self.show_result = QCheckBox("Show the observed result for this run")
+        self.warning = QLabel(
+            "Results may contain private data. Studio shows them here without saving or changing the expectation. "
+            "Returned text is shown only when it matches the expected text and the test passes. "
+            "For exceptions, only recognized built-in names are shown."
+        )
+        self.warning.setWordWrap(True)
+        self.show_result.setAccessibleDescription(self.warning.text())
+        box.addWidget(self.show_result)
+        box.addWidget(self.warning)
+        self.begin(self.show_result)
+
+    def reviewed(self, data):
+        self.expected = _expectation(data["expectation"])
+        values = json.dumps(data["inputs"], ensure_ascii=False, indent=2)
+        self.summary.setPlainText(
+            f"{data['file']} · {data['name']} · {self.name}\n\n{data['review']}\n\n"
+            f"{self.expected}\n\nInputs\n{values}"
+        )
+        self.trust.setEnabled(True)
+        self.summary.setFocus()
+
+    def chosen(self):
+        if self.show_result.isChecked():
+            return {"show_result": True}
+        self.expected = None
+        return {}
+
+    def result_text(self, data, error):
+        expected, self.expected = self.expected, None
+        self.show_result.setChecked(False)
+        if error:
+            self.studio.examples.reset()
+            return error + "\n\nReview the saved example before trying again."
+        text = "Test passed." if data["passed"] else "Test failed."
+        if expected:
+            text += f"\n\n{expected}\n\n{_observed(data.get('observed'))}"
+        return text
+
+    def reject(self):
+        if not self.running:
+            self.expected = None
+            self.show_result.setChecked(False)
+        super().reject()
+
+
+_ADAPTERS = {
+    "python": ("Python", "Call the saved function directly."),
+    "cli": ("CLI", "Check command-line input and output."),
+    "http": ("HTTP", "Check a request through the HTTP router in the worker."),
+    "native": ("Native", "Use a desktop form offscreen. Requires the native extra."),
+    "browser": (
+        "Browser",
+        "Use a headless browser. Requires the browser extra and a prepared browser.",
+    ),
+}
+
+
+class InterfaceTest(_TestReview):
+    """Choose one declared case and one of its adapters without exposing values."""
+
+    def __init__(self, panel):
+        super().__init__(panel, "interface test", "interfacetest")
+        self.resize(620, 520)
+        target = self.studio.targets[self.studio.target]
+        self.fixture = f"{Path(target['file']).stem}.{target['name']}.hug.json"
+        self.requested = None
+        self.options.setObjectName("panel")
+        form = QFormLayout(self.options)
+        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        self.case = QComboBox()
+        self.case.setAccessibleName("Interface case")
+        self.case.setAccessibleDescription(
+            f"Choose one saved case from {self.fixture}."
+        )
+        self.case.setPlaceholderText("Choose a case…")
+        form.addRow("&Case", self.case)
+        self.adapter = QComboBox()
+        self.adapter.setAccessibleName("Adapter")
+        self.adapter.setPlaceholderText("Choose an adapter…")
+        self.adapter.setEnabled(False)
+        form.addRow("&Adapter", self.adapter)
+        self.detail = QLabel("Choose a case to see its declared adapters.")
+        self.detail.setTextFormat(Qt.PlainText)
+        self.detail.setWordWrap(True)
+        form.addRow(self.detail)
+        self.case.currentIndexChanged.connect(self.select_case)
+        self.adapter.currentIndexChanged.connect(self.select_adapter)
+        self.run.setText("Run this check")
+        self.begin(self.case, self.adapter)
+
+    def reviewed(self, data):
+        suite = []
+        self.trust.setAccessibleDescription(data["review"])
+        if data["docs"]:
+            suite.append("documentation")
+        if data["doctest"]:
+            suite.append("doctest scan")
+        notes = "Separate suite checks · " + (", ".join(suite) or "None")
+        settings = "Yes" if data["presentation"] else "No"
+        self.summary.setPlainText(
+            f"{self.fixture}\n\n{data['review']}\n\n"
+            f"Saved form settings · {settings}\n{notes}\n"
+            "Only saved files are used. Review the fixture and its resources before running a check."
+        )
+        for case in data["cases"]:
+            source = "Example" if case["source"] == "example" else "Explicit input"
+            expect = "return" if case["expectation"] == "returns" else "error"
+            self.case.addItem(
+                f"Case {case['index']} · {source} · Expected {expect}", case
+            )
+        self.case.setCurrentIndex(-1)
+        self.case.setFocus()
+
+    def select_case(self):
+        self.adapter.clear()
+        case = self.case.currentData()
+        if case:
+            for name in case["adapters"]:
+                self.adapter.addItem(_ADAPTERS[name][0], name)
+        self.adapter.setCurrentIndex(-1)
+        self.adapter.setEnabled(bool(case))
+        self.select_adapter()
+
+    def select_adapter(self):
+        self.trust.setChecked(False)
+        name = self.adapter.currentData()
+        self.trust.setEnabled(bool(name))
+        if name:
+            title, detail = _ADAPTERS[name]
+            index = self.case.currentData()["index"]
+            self.trust.setText(
+                f"I trust this project and its imports for case {index} through {title}."
+            )
+        else:
+            detail = (
+                "Choose an adapter."
+                if self.case.currentData()
+                else "Choose a case to see its declared adapters."
+            )
+            self.trust.setText("I trust this project, its imports and this one test.")
+        self.detail.setText(detail)
+        self.adapter.setAccessibleDescription(detail)
+
+    def chosen(self):
+        self.requested = {
+            "case": self.case.currentData()["index"],
+            "adapter": self.adapter.currentData(),
+        }
+        return self.requested
+
+    def result_text(self, data, error):
+        self.case.clear()
+        self.adapter.clear()
+        if error:
+            return f"{self.fixture}\n\n{error}\n\nReview the saved files before trying again."
+        if (
+            data["case"] != self.requested["case"]
+            or data["adapter"] != self.requested["adapter"]
+        ):
+            return "Could not confirm the result for the selected check. Check for external effects before trying again."
+        adapter = _ADAPTERS[data["adapter"]][0]
+        verdict = "passed" if data["passed"] else "failed"
+        return f"{self.fixture}\n\nCase {data['case']} · {adapter} · Test {verdict}."
 
 
 class Examples(QWidget):
@@ -237,6 +392,12 @@ class Examples(QWidget):
         tests.addWidget(self.test)
         tests.addWidget(self.samples)
         box.addLayout(tests)
+        self.interface = QPushButton("Review interface test…")
+        self.interface.setAccessibleDescription(
+            "Review one case and one adapter from the saved .hug.json fixture."
+        )
+        self.interface.clicked.connect(self.review_interface)
+        box.addWidget(self.interface)
         box.addWidget(self.capture)
         commands = QHBoxLayout()
         self.repair = QPushButton("Repair example inputs")
@@ -280,6 +441,15 @@ class Examples(QWidget):
             self.pending = None
             ExampleTest(self, case)
 
+    def review_interface(self):
+        if (
+            self.standalone
+            and self.interface.isEnabled()
+            and not self.studio.sample.manual
+        ):
+            self.pending = None
+            InterfaceTest(self)
+
     def change(self):
         self.pending = None
         if self.sender() is self.repair:
@@ -300,8 +470,16 @@ class Examples(QWidget):
         self.cases = doc.get("examples", [])
         self.issues = doc.get("example_issues", [])
         self.editable = doc.get("example_editable", False)
+        self.standalone = bool(
+            doc.get("name")
+            and not doc.get("page")
+            and not doc.get("surfaces")
+            and not doc.get("source_only")
+            and not doc.get("repair")
+        )
         self.setVisible(
-            bool(self.cases or self.issues or self.editable) and not doc.get("page")
+            bool(self.cases or self.issues or self.editable or self.standalone)
+            and not doc.get("page")
         )
         self.repair.setVisible(bool(doc.get("example_repair")))
         self.reverse.setText(
@@ -332,6 +510,7 @@ class Examples(QWidget):
         )
         self.samples.setText("Edit sample inputs…" if manual else "Sample inputs…")
         self.capture.setVisible(manual)
+        self.interface.setVisible(self.standalone and not manual)
         self.new.setVisible(self.editable and not manual)
         self.details.setVisible(bool(self.cases or self.issues or manual))
         for button in self.choice, self.load, self.test:

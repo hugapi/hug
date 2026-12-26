@@ -162,3 +162,36 @@ their exact range. Choose **Negative** to compare the expected and
 observed `ValueError`.
 An input-only case has no assertion to run. For multiple adapters,
 review the [interface fixture](../../docs/fixtures.md) and its reset requirements.
+
+## Check one interface
+
+In a disposable copy of [quotes](../../examples/quotes), open
+`hug design quote_shipping` or `hug design --web quote_shipping`.
+Read [the fixture](../../examples/quotes/file.quote_shipping.hug.json)
+and the Python it exercises. A fixture can contain private data. Keep it
+out of version control unless it is safe to share.
+
+1. Choose **Review interface test** on desktop or **Check interfaces**
+   in the browser. The plan lists cases and their declared adapters.
+   It omits inputs and expected values. Planning does not import the
+   application or start a test.
+2. Select case 2 and HTTP. Check that case 2 names International in
+   the fixture and that the example expects 45. Only authorize this
+   check if you trust the code and have disposable test resources.
+3. Read the verdict. The HTTP adapter runs in a test worker. Other
+   cases, adapters, documentation and doctests stay idle. To try the
+   malformed weight, review again and choose case 4 and HTTP.
+4. To exercise the same International example in both form renderers,
+   add `"native"` and `"browser"` to the second case's `adapters` array.
+   Review and run each separately. The native check uses offscreen Qt.
+   The browser check needs Playwright and an installed engine.
+   Set `HUG_BROWSER` to `chromium`, `firefox` or `webkit` before opening
+   studio to choose the engine. Use an absolute path for a custom
+   `PLAYWRIGHT_BROWSERS_PATH` cache.
+
+The fixture must be a regular UTF-8 file up to 64 KiB. Each approval
+is single use and expires after a minute. If a file changes, review a
+fresh plan. The [installed runner](../../docs/fixtures.md#run-one-reviewed-check)
+uses a temporary directory and a new process for each check. Review
+dependencies and reset external resources yourself. A timeout or failure
+can leave changes on disk or in a service. Studio never retries a check.
