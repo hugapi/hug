@@ -98,3 +98,38 @@ Keep examples suitable for sharing. Never include secrets, credentials,
 local paths or live records. Checks for common sensitive values cannot
 recognize every secret. Stale inputs, duplicate examples and unsafe files
 can disable loading. Check the source or companion and reopen the function.
+
+## Save a regression example
+
+Use the shipping function above in a disposable project. Start without
+the companion file, or edit **Empty parcel** instead of adding it twice.
+
+1. Choose **New example** (or **New** beside an existing companion case).
+   Use `empty` as the stable ID and **Empty parcel** as the name.
+2. Set weight to `0`. Omit international to exercise the Python default.
+   In the browser, **Use preview inputs** starts from temporary values.
+   Check each input, especially an omitted value versus an explicit false.
+3. Choose a numeric return and enter `0` based on the shipping rule.
+   Choose an exception type for a failure or **Inputs only** for an
+   illustration. Never copy a faulty answer into the expectation.
+4. Select **Review example** and inspect the entire file change. Confirm
+   that every value can be shared before saving. A changed Python file
+   or companion invalidates the review.
+5. Select the case to edit or delete it. Removing the last case proposes
+   deleting the companion. Review **Undo example change** to reverse the
+   last save. Redo requires its own review. Presentation drafts stay separate.
+
+## Check one saved expectation
+
+Select **International**. Choose **Review test…** on desktop or **Test
+example** in the browser. Check the saved inputs, independent expectation,
+file and function. Only approve trusted Python with disposable data.
+Importing a module can have effects before the function runs. A fresh
+worker does not reset databases, files or external services.
+
+The editor shows a pass or fail verdict and withholds actual output
+and exception text. Close the result, change the international rate to
+`4.75` in Python, reopen and run the same case again. The saved expectation
+stays `45`, so the comparison should fail. Restore `4.50` afterward.
+An input-only case has no assertion to run. For multiple adapters,
+review the [interface fixture](../../docs/fixtures.md) and its reset requirements.

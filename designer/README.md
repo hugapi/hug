@@ -8,7 +8,7 @@ and [known limitations](BACKLOG.md) before using it on a project.
 
 **Desktop is the default.** For the [native editor](docs/native.md), use a
 fresh virtual environment and a trusted wheelhouse with matching protocol
-27 wheels for hug and hug studio, plus PySide6-Essentials and shiboken6.
+28 wheels for hug and hug studio, plus PySide6-Essentials and shiboken6.
 
 ```sh
 python -m pip install --no-index --find-links designer/wheelhouse --pre "hug[native,studio]"
@@ -34,6 +34,8 @@ On desktop, press **F1** for [keyboard shortcuts and a first edit](docs/native-k
 For help while editing in the browser, open **Using hug studio** under Layers.
 The guide works offline. Open **Keyboard shortcuts** beside it to find
 commands for moving, copying and reviewing changes.
+
+Try [calendar.isleap](docs/libraries.md) to inspect a Python library or [save a regression example](docs/examples.md#save-a-regression-example) for the shipping calculator.
 
 For a self-guided exercise, try the [owner walkthrough](research/trials/owner.md).
 

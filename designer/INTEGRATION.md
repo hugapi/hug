@@ -407,3 +407,27 @@ After integrating `81529c7d`, a separate debug studio executable passed
 138 Rust tests and nine [example checks](tests/test_examples_runtime.py)
 with the interim core. This includes collisions with Python names and
 inputs, revision checks and undo. The trial installation remains unchanged.
+
+### Library browsing and selected assertions, protocol 28
+
+Linux x86-64, from the two source archives
+
+| Package | Wheel SHA-256 |
+| --- | --- |
+| hug `dd81e78b` | `7cb2a9f159f1f6235d4d926b38aa5027f77e3da76d859961bebbaf63d570f28f` |
+| hug studio `78e3df72` | `88d4fdc79f44feb28daea8ae0d1d6ca0c7c0413605188bc42de3542602111230` |
+
+The offline checker compared the wheels to the archived checkout, installed,
+reinstalled and removed studio. CPython 3.12 ran 198 checks with 8 skips.
+CPython 3.15 with offscreen Qt ran all 14 native run checks, 10 application
+run checks, 5 rescan checks and 239 Qt checks. The focused browser selection
+passed in Chromium, Firefox and WebKit, with 5 launch, 2 library and 10
+example cases per engine. The [installed package trial](research/acceptance/test_installed_library.py)
+confirmed inert lookup on both transports, then one deliberate Python call.
+
+[Additional tests](tests/test_library_runtime.py) exercised the same wheels
+with typed `calendar.isleap`, an explicitly selected compiled `math.sqrt`
+and a re-exported parcel quote. All eleven passed on CPython 3.12. These
+use the studio service to start a reviewed library form. The archive has
+no library Run controls yet. Its library browsing and example tests used
+the actual interfaces. Later shutdown changes are outside this wheel pair.

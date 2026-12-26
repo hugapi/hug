@@ -1,6 +1,6 @@
 # Try the native editor
 
-Use a fresh virtual environment. Put matching protocol 27 hug and hug studio
+Use a fresh virtual environment. Put matching protocol 28 hug and hug studio
 wheels, PySide6-Essentials (6.8 to below 7) and matching shiboken6 wheels
 for your Python and platform in a trusted wheelhouse. With that folder
 available as designer/wheelhouse, install from the checkout root.

@@ -704,12 +704,17 @@ checks covered required Boolean choices in Qt and all three web engines.
 The keyboard fix for reaching Save passed simulated Mac button ordering
 on Linux. A real macOS result is still needed.
 
-### First-class example checks
+### First-class examples and existing libraries
 
-[Trial evidence](INTEGRATION.md#named-examples-protocol-27-development-pair)
-covers explicit selection and inert previews in both editors. A shipping
-price change failed the selected Python, CLI and HTTP adapters against
-the original expectation. Companion create, replace, remove and reversal
-are backend operations. Interactive editing, repairs, capture and comparison
-in both editors still need acceptance. The library catalog is available in
-core. The studio explorer and trusted execution workflow remain open.
+[Protocol 28 evidence](INTEGRATION.md#library-browsing-and-selected-assertions-protocol-28)
+covers named examples from three origins, typed companion editing and
+one-use Python tests in both editors. A changed rate fails the original
+assertion. Review and undo check source and companion revisions. The
+browser can capture preview inputs. Signature repair, richer adapter
+workflows and composed examples still need acceptance.
+
+The [library view](docs/libraries.md) searches modules without executing
+Python. Both hosts show source and stub evidence. The backend binds a
+reviewed scalar run to the selected origin and rejects changed files before
+import. Run controls in both hosts, drag into compositions and verified
+reopening of generated forms remain open.

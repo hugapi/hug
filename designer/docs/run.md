@@ -47,7 +47,7 @@ The editor uses `--no-open` to get an address you can open yourself.
 For an inert sample form, use `hug web --preview calculate_shipping`.
 
 Use `--page` to choose a starting page. It is required when the module
-has no page at `/`. Use protocol 27 for the web command with `--page`.
+has no page at `/`. Use protocol 27 or later for the web command with `--page`.
 For a composed page, **Web** serves all registered pages in the module
 and mounted assets. It omits standalone forms and HTTP APIs. Stop and
 restart to pick up changes. In the browser editor, a page also offers
