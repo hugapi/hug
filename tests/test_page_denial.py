@@ -30,6 +30,11 @@ def history(*, _actor: str):
     return [{"text": "row-marker"}]
 
 
+@hug.ui("/writer-marker", provide={"_actor": identify})
+def standalone(note: str, *, _actor: str):
+    save(note, _actor=_actor)
+
+
 @hug.page("/records/{resource}", provide={"_actor": identify})
 def home(resource: str, category: str, *, _actor: str):
     return hug.column(
@@ -128,3 +133,68 @@ class DocumentDenial(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertNotIn("Access required", html)
         self.assertFalse((self.root / "writes").exists())
+
+    def test_changed_scope_or_missing_action_offers_fresh_get_without_draft(self):
+        fields, session = self.form()
+        for path, key in (
+            (PATH, "previous-marker"),
+            ("/records/new-marker?category=query-marker", "save"),
+        ):
+            with self.subTest(path=path, key=key):
+                values = dict(fields, _hug_form=key, note="commit-marker")
+                status, cookie, html = request(
+                    self.host, values, path=path, **session, **BROWSER
+                )
+                self.assertEqual((status, cookie), (409, None))
+                self.assertIn("<h1>Form out of date</h1>", html)
+                self.assertIn('href="">Open this page again</a>', html)
+                for private in (
+                    "-marker",
+                    "test visitor",
+                    fields["_hug_csrf"],
+                    "<form",
+                ):
+                    self.assertNotIn(private, html)
+                for extra in (
+                    {},
+                    {"Accept": "application/json"},
+                    BROWSER | {"X-Hug-Form": key},
+                ):
+                    self.assertEqual(
+                        request(self.host, values, path=path, **session, **extra),
+                        (409, None, ""),
+                    )
+        self.assertFalse((self.root / "writes").exists())
+
+    def test_standalone_handler_denial_never_assumes_a_write_outcome(self):
+        path = "/writer-marker"
+        status, cookie, form = request(self.host, path=path, **ACTOR)
+        self.assertEqual(status, 200)
+        headers = ACTOR | {"Cookie": cookie.split(";")[0]}
+        token = re.search(r'name="_hug_csrf" value="([^"]+)"', form)[1]
+        fields = {"_hug_csrf": token, "note": "commit-marker"}
+        status, cookie, html = request(
+            self.host, fields, path=path, **headers, **BROWSER
+        )
+        self.assertEqual((status, cookie), (403, None))
+        self.assertIn("<h1>Access required</h1>", html)
+        self.assertIn("check the outcome before submitting again", html)
+        self.assertEqual((self.root / "writes").read_text(), "saved\n")
+        for private in (
+            "-marker",
+            "test visitor",
+            token,
+            "<form",
+            "Nothing was submitted",
+        ):
+            self.assertNotIn(private, html)
+        fields["note"] = "draft-marker"
+        for extra in (
+            {},
+            {"Accept": "application/json"},
+            BROWSER | {"X-Hug-Form": "save"},
+        ):
+            self.assertEqual(
+                request(self.host, fields, path=path, **headers, **extra),
+                (403, None, ""),
+            )

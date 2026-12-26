@@ -230,6 +230,23 @@ fn session_failure(headers: &HeaderMap, status: StatusCode) -> Result<Response, 
     }
 }
 
+// Document navigation can recover via a fresh GET. Machine requests and
+// partial updates keep their status-only response.
+fn document_failure(headers: &HeaderMap, status: StatusCode) -> Result<Response, StatusCode> {
+    if !wants_html(headers)
+        || headers.contains_key("x-hug-table")
+        || headers.contains_key("x-hug-form")
+    {
+        return Err(status);
+    }
+    let html = match status {
+        StatusCode::FORBIDDEN => hug_render::page_access_required(),
+        StatusCode::CONFLICT => hug_render::page_changed(),
+        _ => return Err(status),
+    };
+    Ok((status, Html(html)).into_response())
+}
+
 fn session(
     site: &Site,
     headers: &HeaderMap,
@@ -489,7 +506,7 @@ async fn submit(
                 };
                 (StatusCode::OK, Fields::new(), Some(output))
             }
-            Err(StatusCode::FORBIDDEN) => return Err(StatusCode::FORBIDDEN),
+            Err(StatusCode::FORBIDDEN) => return document_failure(&headers, StatusCode::FORBIDDEN),
             Err(status) => {
                 let message = if status == StatusCode::SERVICE_UNAVAILABLE {
                     "Hug is busy. This call did not start. Wait a moment before submitting again."

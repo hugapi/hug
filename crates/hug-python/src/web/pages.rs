@@ -514,19 +514,7 @@ impl Request {
                     .map_err(|e| super::application_error(py, e, site.quiet_errors()))?,
             )
         };
-        // Render only application permission refusals for document requests.
-        // Session checks and fragment responses keep their existing behavior.
-        let application_failure = |status| {
-            if status == StatusCode::FORBIDDEN
-                && self.table.is_none()
-                && self.form.is_none()
-                && super::wants_html(&self.headers)
-            {
-                Ok((status, Html(hug_render::page_access_required())).into_response())
-            } else {
-                Err(status)
-            }
-        };
+        let application_failure = |status| super::document_failure(&self.headers, status);
         let (actor, mut root): (Option<String>, Node) = match site
             .app
             .function
@@ -595,7 +583,7 @@ impl Request {
                 return Err(StatusCode::BAD_REQUEST);
             }
             let Some(Node::Form(form)) = root.find(&key) else {
-                return Err(StatusCode::CONFLICT);
+                return application_failure(StatusCode::CONFLICT);
             };
             let mut matches = false;
             update(&mut |state, token| {
@@ -607,7 +595,7 @@ impl Request {
                         .is_some_and(|old| old.is(&form.target))
             })?;
             if !matches {
-                return Err(StatusCode::CONFLICT);
+                return application_failure(StatusCode::CONFLICT);
             }
             data.key = key;
             data.edit = super::fields::edit(&form.app.plan, &mut values)?;
