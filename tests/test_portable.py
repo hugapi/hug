@@ -23,7 +23,15 @@ class PortableReport(unittest.TestCase):
         engine.write_text(
             r"""#!/usr/bin/env bash
 set -eu
-[[ $* == *build-manylinux.sh* ]] && exit 0
+if [[ $* == *build-manylinux.sh* ]]; then
+    for arg in "$@"; do
+        if [[ $arg == *:/source:ro,Z ]]; then
+            cmp packaging/owner-guide.md "${arg%:/source:ro,Z}/packaging/owner-guide.md"
+            exit 0
+        fi
+    done
+    exit 1
+fi
 [[ $* == *"--network none"* && $* == *":/output:ro,Z"* ]]
 program=${@: -2:1}
 program=${program//\/upgrade\//$TMPDIR\/upgrade\/}
