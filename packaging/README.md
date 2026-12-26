@@ -103,6 +103,36 @@ Review skips for optional dependencies, feature builds and platform-specific
 cases. Run browser tests separately from the checkout. Use the wheel in
 `dist` with a previous trusted release for the [upgrade check](upgrade.md).
 
+## Verify the installed core after adding Qt
+
+Two development wheels can share the same Hug version and worker
+protocol. With pip 26.1.2 on Linux, installing a second wheel with
+`[native]` added Qt but kept the first core. Both `pip check` and
+`hug --protocol` succeeded. The CLI and six package files still differed
+from the requested wheel.
+
+Start in a fresh environment with the trusted Hug wheel and compatible
+PySide6 Essentials and shiboken6 wheels in `wheelhouse`. From the source
+root in Bash, select exactly one candidate.
+
+```bash
+set -eu
+wheels=(wheelhouse/hug-*.whl)
+test "${#wheels[@]}" -eq 1
+test -f "${wheels[0]}"
+export HUG_TRIAL_WHEEL="${wheels[0]}"
+python -IB -m pip install --no-index --find-links wheelhouse --only-binary=:all: "${HUG_TRIAL_WHEEL}[native]"
+python -IB -m pip check
+python -IB tools/check_wheel.py --installed "$HUG_TRIAL_WHEEL"
+```
+
+The checker locates the installed command and files through the distribution's
+`RECORD` and compares their bytes with the selected wheel. It excludes
+installer-generated files and the rewritten `RECORD`. It cannot identify
+unrecorded files left in the environment. Use a clean environment for
+release checks. Keep the original verified digest with the results
+and check Qt startup separately.
+
 ## macOS architecture checks
 
 An installed test on Apple Silicon can succeed even when the wheel

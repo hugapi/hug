@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import _desktop, _worker
-from ._fixtures import _equal
+from ._fixtures import _equal, _public_path
 
 
 def _named(control, name):
@@ -90,7 +90,7 @@ def _fill(fields, values):
         return False
     for field in fields:
         key, name = field["name"], field["label"]
-        if not key.isidentifier() or key.startswith("_"):
+        if not _public_path(key):
             return False
         focus = QApplication.focusWidget()
         if not focus:
@@ -158,13 +158,18 @@ def _matches(form, reply, case, description):
     )
 
 
-def run(function, case, source=None) -> bool:
-    """The fixture runner starts a separate process for each native case."""
+def offscreen_app():
+    """Check the actual platform in both the probe and each fresh fixture child."""
     if os.environ.get("QT_QPA_PLATFORM") != "offscreen":
-        return False
-    app = QApplication.instance() or QApplication([])
+        raise SystemExit(2)
+    app = _desktop.initialize("Native fixtures require the Qt offscreen plugin.")
     if app.platformName() != "offscreen":
-        return False
+        raise SystemExit(2)
+    return app
+
+
+def run(app, function, case, source=None) -> bool:
+    """The fixture runner starts a separate process for each native case."""
 
     def exercise(description, submit):
         replies = []

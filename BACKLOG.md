@@ -11,9 +11,9 @@ Keep isolated build directories and environments for parallel verification.
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
 | Lead | Release evidence | Track the [frozen Linux trial](research/release-evidence.md), platform jobs and next build separately |
-| Access | Native board | Keep keyboard paging, selection and scroll stable when a poll returns unchanged content |
-| Parity | Portable job summary | Surface matched receipts and the first failed interpreter without uploading distributions |
-| Numbers | Desktop performance | Reproduce first interaction, CPU and memory across repeated submissions |
+| Access | Native startup | Verify broken display and missing backend diagnostics before project imports in launches and fixtures |
+| Parity | Cross-interface fixtures | Check public dotted paths, duplicate labels, empty choices and typed booleans with each engine |
+| Numbers | Profile evidence | Compare template and component measurement boundaries, failures and privacy |
 | hug studio team | Native workspace and browser editor | Share inert widgets, review, save, rollback, run and verify both interfaces |
 
 Next native gates include desktop accessibility on each platform,

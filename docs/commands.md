@@ -209,10 +209,16 @@ application.
 ### Use a desktop window
 
 With the [native extra](installation.md#add-just-the-features-you-use),
-run `hug ui --native calculate_shipping`. Enter 10 and press Return.
+run `hug ui calculate_shipping`. Enter 10 and press Return.
 The desktop window uses Qt Widgets and the same Rust input checks as
 the browser. It starts no HTTP server. Use `hug ui --web calculate_shipping`
 to choose the browser explicitly. A missing desktop runtime never starts a web server.
+
+Hug starts Qt before importing your application. A missing or unusable
+display can therefore stop the launch before your module runs. Set
+platform options in the environment before launch. If your module uses
+Qt directly, share `QApplication.instance()`. Creating a second application
+in the same process fails.
 
 From a copy of the board example, run `hug ui --native board.py` to
 open its public root page. This imports trusted code and can write to

@@ -63,11 +63,45 @@ class BrowserFixtures(unittest.TestCase):
                     '<form action="/unexpected" method="post"><button>Demo</button></form>',
                 )
 
-            return exercise(request, {})
+            return exercise(request, {}, set())
 
         with patch("hug._browser_fixture._worker.fixture_ui", intercept):
             self.assertFalse(run(demo, {"browser": {}, "expect": "unused"}))
         self.assertEqual(calls, [None])
+
+    def test_record_choices_keep_empty_text_and_booleans_distinct(self):
+        with tempfile.TemporaryDirectory() as root:
+            marker = Path(root, "calls")
+            source = f"""from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+@dataclass
+class Parcel:
+    code: Literal["", "true", "false"]
+    express: bool
+
+def calculate_shipping(parcel: Parcel):
+    with Path({str(marker)!r}).open("a") as calls:
+        print(parcel.code, parcel.express, sep="/", file=calls)
+    return 1
+"""
+
+            def case(code, express):
+                return {
+                    "browser": {"parcel.code": code, "parcel.express": express},
+                    "expect": 1,
+                }
+
+            result = self.interfaces(
+                source,
+                [case("", True), case("true", "false"), case(False, True)],
+            )
+            self.assertEqual(result.returncode, 1, result)
+            self.assertIn("case 1 browser: PASS", result.stdout)
+            self.assertIn("case 2 browser: PASS", result.stdout)
+            self.assertIn("case 3 browser: FAIL", result.stderr)
+            self.assertEqual(marker.read_text().splitlines(), ["/True", "true/False"])
 
     def test_shipping_in_disposable_processes(self):
         result = self.interfaces(
@@ -84,6 +118,33 @@ class BrowserFixtures(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         for index in range(1, 4):
             self.assertIn(f"case {index} browser: PASS", result.stdout)
+
+    @unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires hug[native]")
+    def test_documented_record_paths_distinguish_two_zone_controls(self):
+        guide = (SHIPPING.parents[2] / "docs/fixtures.md").read_text(encoding="utf-8")
+        section = guide.split("## Test a field inside a record")[1]
+        source = section.split("```python\n")[1].split("```")[0]
+        cases = json.loads(section.split("```json")[1].split("```")[0])["cases"]
+        result = self.interfaces(source, cases)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for adapter in ("cli", "http", "browser", "native"):
+            self.assertIn(f"case 1 {adapter}: PASS", result.stdout)
+        for adapter in ("browser", "native"):
+            self.assertIn(f"case 2 {adapter}: PASS", result.stdout)
+
+        wrong_field = cases[1] | {
+            "error": {"field": "parcel.origin.zone", "code": "required"}
+        }
+        result = self.interfaces(
+            source,
+            [cases[1], wrong_field],
+            '[calculate_shipping.fields."parcel.destination.zone"]\n'
+            'label = "Arrival"\nhint = "Enter a zone."\n',
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        for adapter in ("browser", "native"):
+            self.assertIn(f"case 1 {adapter}: PASS", result.stdout)
+            self.assertIn(f"case 2 {adapter}: FAIL", result.stderr)
 
     @unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires hug[native]")
     def test_documented_cases_across_five_interfaces(self):

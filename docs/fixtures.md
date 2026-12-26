@@ -128,7 +128,61 @@ objects and arrays. The response must match every key at every level.
 Object key order is irrelevant. Array order and length matter. Numbers
 compare by value, and booleans stay distinct even inside arrays. Duplicate
 keys and nonfinite numbers invalidate the fixture before any example runs.
-Use dots for nested field paths in HTTP-only error checks.
+Use dots for nested field paths in error checks.
+
+## Test a field inside a record
+
+Use the full path to identify a control, even if its visible label is
+just **Zone**. For example, save this as `file.py`.
+
+```python
+from dataclasses import dataclass
+
+
+@dataclass
+class Address:
+    zone: int
+    _note: str = ""
+
+
+@dataclass
+class Parcel:
+    origin: Address
+    destination: Address
+
+
+def calculate_shipping(parcel: Parcel):
+    return 4 if parcel.origin.zone == parcel.destination.zone else 8
+```
+
+With both UI extras and a prepared browser, save this as
+`file.calculate_shipping.hug.json` and run
+`hug test calculate_shipping --interfaces`.
+
+```json
+{
+  "version": 1,
+  "cases": [
+    {
+      "cli": ["--parcel.origin.zone", "1", "--parcel.destination.zone", "2"],
+      "http": {"parcel": {"origin": {"zone": 1}, "destination": {"zone": 2}}},
+      "native": {"parcel.origin.zone": "1", "parcel.destination.zone": "2"},
+      "browser": {"parcel.origin.zone": "1", "parcel.destination.zone": "2"},
+      "expect": 8
+    },
+    {
+      "native": {"parcel.origin.zone": "1", "parcel.destination.zone": ""},
+      "browser": {"parcel.origin.zone": "1", "parcel.destination.zone": ""},
+      "error": {"field": "parcel.destination.zone", "code": "required"}
+    }
+  ]
+}
+```
+
+The HTTP body contains nested objects. The forms and flags use public
+field paths. Neither form accepts `parcel.origin._note`. The correction
+must lead to the destination, even though both addresses have a zone.
+Omit an adapter when you don't want to run it.
 
 ## Test the desktop form
 
@@ -204,8 +258,11 @@ Back in `examples/shipping`, append this case to the fixture's
 }
 ```
 
-Use text for input and select values, and booleans for checkboxes. Omitted
-controls retain their rendered defaults. Hug checks accessible names, tabs
+Use text for inputs and choices, and JSON booleans for checkboxes. A
+required boolean dropdown accepts `true` or `false` and their text forms
+`"true"` or `"false"`. For a `Literal` choice, use the exact string,
+including `""` for an empty choice. A boolean cannot select a text choice.
+Omitted controls retain their rendered defaults. Hug checks accessible names, tabs
 through the controls, submits with Enter and checks the result or focused
 error summary.
 

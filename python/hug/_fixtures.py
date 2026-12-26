@@ -54,6 +54,12 @@ def _read(sidecar):
     return fixture
 
 
+def _public_path(name):
+    return all(
+        part.isidentifier() and not part.startswith("_") for part in name.split(".")
+    )
+
+
 def _validate(case):
     if (
         not isinstance(case, dict)
@@ -74,8 +80,7 @@ def _validate(case):
             continue
         values = case[adapter]
         if not isinstance(values, dict) or not all(
-            k.isidentifier() and not k.startswith("_") and type(v) in (str, bool)
-            for k, v in values.items()
+            _public_path(k) and type(v) in (str, bool) for k, v in values.items()
         ):
             raise ValueError(
                 f"Give {adapter} public input names and text or boolean values."
@@ -96,8 +101,7 @@ def _validate(case):
             or not isinstance(error["code"], str)
             or not error["code"].isidentifier()
             or not isinstance(error["field"], str)
-            or not all(part.isidentifier() for part in error["field"].split("."))
-            or ("." in error["field"] and not http_only)
+            or not _public_path(error["field"])
         ):
             raise ValueError("Use error with field and code for external inputs only.")
     elif "expect" not in case:
@@ -131,6 +135,10 @@ def _exercise(adapter, name, case):
     """Run one declared check inside its own disposable child."""
     from . import _worker
 
+    if adapter == "native":
+        from . import _native_fixture
+
+        app = _native_fixture.offscreen_app()
     module = _worker._load(Path("case.py").resolve())
     function, _ = _worker._select(module, "serve", name)[0]
     if adapter == "browser":
@@ -138,9 +146,7 @@ def _exercise(adapter, name, case):
 
         return run(function, case, Path("case.py"))
     if adapter == "native":
-        from ._native_fixture import run
-
-        return run(function, case, Path("case.py"))
+        return _native_fixture.run(app, function, case, Path("case.py"))
     if adapter == "python":
         value = function(**case["python"])
         if inspect.isawaitable(value):
@@ -240,8 +246,7 @@ def _ready(adapter):
     # Test the platform in a clean child, before copying any project files.
     # Import checks alone miss missing browser binaries and Qt plugins.
     probe = (
-        "from hug._native_fixture import QApplication; app = QApplication([]); "
-        "raise SystemExit(app.platformName() != 'offscreen')"
+        "from hug._native_fixture import offscreen_app; app = offscreen_app()"
         if adapter == "native"
         else "from hug._browser_fixture import probe; probe()"
     )
@@ -324,8 +329,7 @@ def run(path: Path, name: str, cli: Path) -> int:
             return 2
     if "native" in selected and not _ready("native"):
         print(
-            "Native fixtures need hug[native] with working Qt offscreen support "
-            "in this environment. No examples ran.",
+            "Native fixtures need hug[native] and the Qt offscreen plugin. No examples ran.",
             file=sys.stderr,
         )
         return 2

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from test_runtime import FIXTURE, HUG
 
@@ -54,7 +55,8 @@ def calculate_shipping(weight: float):
         for case in (
             {"native": {"_actor": "private-input"}, "expect": 1},
             {"native": {"weight": 10}, "expect": 1},
-            {"native": {"a.b": "10"}, "expect": 1},
+            {"native": {"a._b": "10"}, "expect": 1},
+            {"native": {"a..b": "10"}, "expect": 1},
             {"native": {"weight": "10"}, "expect": [1]},
             {"native": {}, "error": {"field": "weight"}},
         ):
@@ -73,6 +75,54 @@ def calculate_shipping(weight: float):
         )
         self.assertIn("hug[native]", result.stderr)
         self.assertNotIn(": PASS", result.stdout)
+        self.assertFalse(self.marker.exists())
+
+    @unittest.skipUnless(HAS_QT, "requires hug[native]")
+    def test_offscreen_platform_ready_before_module_import(self):
+        source = (
+            """import os
+if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+    from PySide6.QtWidgets import QApplication
+    assert QApplication.instance().platformName() == "offscreen"
+"""
+            + self.probe
+        )
+        with patch.dict(
+            os.environ,
+            DISPLAY=":99999",
+            WAYLAND_DISPLAY="private-stale-display",
+            QT_QPA_PLATFORM="private-missing-platform",
+            QT_FATAL_WARNINGS="1",
+        ):
+            self.exercise(source, {"native": {"weight": "10"}, "expect": 12.5})
+
+    @unittest.skipUnless(HAS_QT, "requires hug[native]")
+    def test_missing_platform_exits_cleanly_in_probe_and_case_before_import(self):
+        from hug import _fixtures
+
+        # Restrict plugin discovery in disposable children only.
+        disable = "from PySide6.QtCore import QCoreApplication; QCoreApplication.setLibraryPaths([]); "
+        process = _fixtures._process
+        statuses = []
+
+        def without_plugins(cmd, adapter):
+            child = process([*cmd[:-1], disable + cmd[-1]], adapter)
+            statuses.append(child.returncode)
+            return child
+
+        with patch.object(_fixtures, "_process", without_plugins):
+            self.assertFalse(_fixtures._ready("native"))
+        self.assertEqual(statuses, [2])
+        exercise = (
+            "from hug._fixtures import _exercise; "
+            "_exercise('native', 'calculate_shipping', {'native': {'weight': '10'}, 'expect': 12.5})"
+        )
+        child = process(
+            [sys.executable, "-I", "-B", "-c", disable + exercise],
+            "native",
+            self.probe.encode(),
+        )
+        self.assertEqual(child.returncode, 2, child)
         self.assertFalse(self.marker.exists())
 
     @unittest.skipUnless(HAS_QT, "requires hug[native]")

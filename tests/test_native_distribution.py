@@ -10,12 +10,34 @@ import sysconfig
 import tempfile
 import unittest
 from pathlib import Path
+from zipfile import ZipFile
 
 HUG = Path(sysconfig.get_path("scripts")) / ("hug.exe" if os.name == "nt" else "hug")
 BASE_ONLY = __name__ == "__main__" and "--base-only" in sys.argv
 
 
 class NativeDistribution(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("HUG_TRIAL_WHEEL"), "requires a trusted local wheel")
+    def test_same_version_with_different_bytes_fails_verification(self):
+        source = Path(os.environ["HUG_TRIAL_WHEEL"]).resolve()
+        checker = Path(__file__).resolve().parents[1] / "tools/check_wheel.py"
+        changed = self.root / source.name
+        with ZipFile(source) as wheel, ZipFile(changed, "w") as other:
+            for item in wheel.infolist():
+                data = wheel.read(item)
+                if item.filename == "hug/__init__.py":
+                    data += b"\n"
+                other.writestr(item.filename, data)
+        result = subprocess.run(
+            [sys.executable, "-IB", checker, "--installed", changed],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("hug/__init__.py differs from the wheel", result.stderr)
+
     def test_every_python_dependency_requires_its_own_extra(self):
         metadata = importlib.metadata.metadata("hug")
         self.assertEqual(metadata["Requires-Python"], ">=3.11")

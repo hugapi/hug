@@ -176,6 +176,42 @@ class Fixtures(unittest.TestCase):
         self.assertIn("case 2 http: PASS", report.stdout)
         self.assertNotIn("internal rate", report.stdout + report.stderr)
 
+    def test_cli_and_http_match_the_documented_destination_not_the_origin(self):
+        guide = (SHIPPING.parents[1] / "docs/fixtures.md").read_text(encoding="utf-8")
+        example = guide.split("## Test a field inside a record")[1]
+        source = example.split("```python\n")[1].split("```")[0]
+        fixture = json.loads(example.split("```json\n")[1].split("```")[0])
+        self.file.write_text(source, encoding="utf-8")
+        self.sidecar = self.root / "file.calculate_shipping.hug.json"
+        valid, correction = fixture["cases"]
+        required = correction["error"]
+        missing = {
+            "cli": ["--parcel.origin.zone", "1"],
+            "http": {"parcel": {"origin": {"zone": 1}, "destination": {}}},
+        }
+        invalid = {
+            "cli": [*missing["cli"], "--parcel.destination.zone", "private-zone"],
+            "http": {
+                "parcel": {
+                    "origin": {"zone": 1},
+                    "destination": {"zone": "private-zone"},
+                }
+            },
+        }
+        wrong = {"field": "parcel.origin.zone", "code": "invalid_integer"}
+        self.configure(
+            {key: valid[key] for key in ("cli", "http", "expect")},
+            missing | {"error": required},
+            invalid | {"error": required | {"code": "invalid_integer"}},
+            invalid | {"error": wrong},
+        )
+        report = self.invoke("calculate_shipping", "--interfaces", status=1)
+        for adapter in ("cli", "http"):
+            for number in (1, 2, 3):
+                self.assertIn(f"case {number} {adapter}: PASS", report.stdout)
+            self.assertIn(f"case 4 {adapter}: FAIL", report.stderr)
+        self.assertNotIn("private-zone", report.stdout + report.stderr)
+
     def test_http_arrays_preserve_order_shape_and_scalar_types(self):
         self.file.write_text(
             "def quote(tag: list[str]):\n"

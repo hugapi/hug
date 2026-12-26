@@ -708,14 +708,12 @@ async fn template(
     headers: HeaderMap,
     axum::extract::RawQuery(raw): axum::extract::RawQuery,
 ) -> Result<Response, StatusCode> {
+    let input = query_values(&site, raw)?;
+    let captures = paths::values(&site.path, uri.path())?;
     let bound = site
-        .app
-        .plan
-        .bind_http(
-            query_values(&site, raw)?,
-            Source::Query,
-            paths::values(&site.path, uri.path())?,
-        )
+        .measure("GET", "binding", || {
+            site.app.plan.bind_http(input, Source::Query, captures)
+        })
         .map_err(|_| StatusCode::BAD_REQUEST)?;
     match invoke(&site,bound,authorization(&headers)?,"GET",None).await? {
         crate::Outcome::Rejected(_) => Err(StatusCode::BAD_REQUEST),
