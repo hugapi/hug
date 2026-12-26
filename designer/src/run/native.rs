@@ -1,4 +1,4 @@
-//! The native pipe selects this backend. Requests cannot supply flags,
+//! A reviewed native surface selects this backend. Requests cannot supply flags,
 //! executable names, environment values, or a different application path.
 use super::{pages, Snapshot, STALE};
 use std::{env, path::Path, process::Command};

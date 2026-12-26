@@ -196,7 +196,7 @@ class Project(unittest.TestCase):
         return report
 
     def preview(self, name=NAME):
-        with server(self.project, HUG, "ui", "--preview", "--no-open", name) as url:
+        with server(self.project, HUG, "web", "--preview", "--no-open", name) as url:
             html, _ = request(url)
             request(url, body=b"", status=405)
         self.assertIn("Example result", html)
@@ -278,7 +278,7 @@ class Designer(Project):
         return inspect.signature(shipping), help_text, failure, schema
 
     def live_form(self):
-        with server(self.project, HUG, "ui", "--no-open", NAME, python=RUNTIME) as url:
+        with server(self.project, HUG, "web", "--no-open", NAME, python=RUNTIME) as url:
             html, cookie = request(url)
             token = re.search(r'name="_hug_csrf" value="([^"]+)"', html)[1]
             headers = {

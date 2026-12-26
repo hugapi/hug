@@ -37,7 +37,7 @@ def calculate_shipping(
    [run workflow](run.md) and try 10 with International unchecked.
    Expect 12.5. Stop the local process.
 6. Close hug studio. In the same folder run
-   `hug ui --web actions.py:calculate_shipping` with hug alone. Check the box
+   `hug web actions.py:calculate_shipping` with hug alone. Check the box
    this time. A weight of 10 should return 45.0.
 
 ## Add a page during creation
@@ -110,8 +110,9 @@ If a provider appears while you have unsaved changes, **Compare** lets
 you keep the draft or discard it and reopen. It will not automatically
 reapply the draft. The file watcher can return to the editable form
 after you change the Python and save it. Review the application's
-access rules independently before using **Run locally**, which starts
-the registered application in a separate process.
+access rules independently before using **Run locally**. A registered
+standalone form runs through `hug dev file.py` in a separate process
+with all registered web routes and automatic reload.
 
 These checks use hug's source facts about recognized registrations.
 Dynamic registration elsewhere, imports and arbitrary decorators can

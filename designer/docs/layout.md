@@ -69,7 +69,8 @@ structure. A form shows its submit caption below the inputs. Selecting
 the caption selects its form. The caption stays out of the heading list.
 The preview does not call the page function, submit a form, fetch data
 or prove authorization. Only start a trusted application deliberately.
-With the editor closed, run `hug dev board.py` to exercise your own copy.
+With the editor closed, run `hug web --no-open board.py` and open the
+printed address to exercise your own copy.
 
 ## Reset a shared kiosk after each post
 

@@ -14,9 +14,23 @@ hug-studio --protocol
 ```
 
 For the current pair both commands should print
-`3.0.0-alpha.2+protocol.26`. For rollback, reinstall both earlier wheels
-and check for protocol 25. A mixed pair can pass `pip check` while the
+`3.0.0-alpha.2+protocol.27`. For rollback, reinstall both earlier wheels
+and check for protocol 26. A mixed pair can pass `pip check` while the
 launcher refuses to open the editor.
+
+## Protocols 26 and 27
+
+Use separate wheel directories. The new pair uses `hug web` for browser apps
+and accepts a reviewed non-root starting page with `hug web --page /review app.py`.
+Both pairs default to native apps and native studio.
+
+```sh
+python -IB designer/tools/paired_upgrade.py "$PAIR26" "$PAIR27" --protocols 26-27
+```
+
+The rehearsal checks mixed workers before import, including the new page
+command, and mixed editor versions before opening either host. It also
+reopens saved work after upgrade, reinstall, rollback and recovery.
 
 ## Protocols 25 and 26
 

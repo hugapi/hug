@@ -34,8 +34,14 @@ from test_table_runtime import FILTER, SHELVES
 SHIPPING = (ROOT / "examples/shipping/file.py").read_bytes()
 FIRST = EDIT
 SECOND = EDIT | {"button": "Estimate fee"}
-STUDIO = (25, 26)
-PROTOCOLS = {"14-16": (14, 16), "19-20": (19, 20), "22-23": (22, 23), "25-26": STUDIO}
+STUDIO = (25, 26, 27)
+PROTOCOLS = {
+    "14-16": (14, 16),
+    "19-20": (19, 20),
+    "22-23": (22, 23),
+    "25-26": (25, 26),
+    "26-27": (26, 27),
+}
 SHELF = SHELVES.replace(b', filters=["category"]', b"")
 FILTERED = SHELF.replace(
     b'columns=["title"]', b'columns=["title"], filters=["category"]', 1
@@ -224,14 +230,16 @@ def studio_interfaces(venv, root, protocol, design, expected):
     for mode in native_modes(protocol):
         for op, status, package in (("design", 1, "hug-studio"), ("ui", 2, "hug")):
             message = command(venv, root, op, NAME, *mode, status=status)
-            if f"{package}[native]" not in message or f"hug {op} --web" not in message:
+            browser = "hug web" if protocol >= 27 and op == "ui" else f"hug {op} --web"
+            if f"{package}[native]" not in message or browser not in message:
                 raise ValueError(f"Missing desktop install help for hug {op}.")
 
     cli = python.with_name("hug" + SUFFIX)
     with server(root, cli, "design", "--web", "--no-open", NAME, python=python) as url:
         if api(url, "open", target=0)["overrides"] != design:
             raise ValueError("The explicit web editor lost the shipping design.")
-    with server(root, cli, "ui", "--web", "--no-open", NAME, python=python) as url:
+    web = ("web",) if protocol >= 27 else ("ui", "--web")
+    with server(root, cli, *web, "--no-open", NAME, python=python) as url:
         html, cookie = request(url)
         token = re.search(r'name="_hug_csrf" value="([^"]+)"', html)
         if not cookie or not token or f">{design['button']}</button>" not in html:
@@ -251,13 +259,13 @@ def studio_interfaces(venv, root, protocol, design, expected):
 
 
 def native_modes(protocol):
-    # Bare protocol 25 opens a browser. Only 26 defaults to desktop.
+    # Bare protocol 25 opens a browser. From protocol 26 desktop is the default.
     yield ("--native",)
-    if protocol == 26:
+    if protocol >= 26:
         yield ()
 
 
-def crossed_studio(root, older, newer, before, after):
+def crossed_studio(root, older, newer, before, after, protocols):
     """Reject crossed workers and editors before UI startup or project imports."""
     root.mkdir()
     (root / "file.py").write_bytes(TRIPWIRE)
@@ -279,12 +287,23 @@ def crossed_studio(root, older, newer, before, after):
         refusals += 1
 
     # The intact installations must refuse the other environment's worker.
-    mismatch = ("protocol 25", "protocol 26", "HUG_PYTHON")
-    for venv, other, protocol in ((older, newer, 25), (newer, older, 26)):
+    prior, following = protocols
+    mismatch = (f"protocol {prior}", f"protocol {following}", "HUG_PYTHON")
+    for venv, other, protocol in ((older, newer, prior), (newer, older, following)):
         refuse(venv, ("run", NAME, "10"), 1, *mismatch, worker=other[0])
         for mode in (*native_modes(protocol), ("--web", "--no-open")):
             for op, status in (("design", 2), ("ui", 1)):
                 refuse(venv, (op, NAME, *mode), status, *mismatch, worker=other[0])
+
+        if protocol >= 27:
+            refuse(venv, ("web", NAME, "--no-open"), 1, *mismatch, worker=other[0])
+            refuse(
+                venv,
+                ("web", "--page", "/review", "file.py", "--no-open"),
+                1,
+                *mismatch,
+                worker=other[0],
+            )
 
         # An untagged web handoff and a wrongly tagged native pipe must
         # also fail at the installed binary, independent of the adapter.
@@ -297,7 +316,10 @@ def crossed_studio(root, older, newer, before, after):
             refuse(venv, launch, 1, "missing hug protocol", program="hug-studio")
 
     # Both mixed installations satisfy pip because the versions are identical.
-    for wheels, protocol in (((after[0], before[1]), 26), ((before[0], after[1]), 25)):
+    for wheels, protocol in (
+        ((after[0], before[1]), following),
+        ((before[0], after[1]), prior),
+    ):
         install(older, wheels, protocol)
         for mode in (*native_modes(protocol), ("--web", "--no-open")):
             refuse(
@@ -423,7 +445,7 @@ def filter_page(venv, root, protocol, *, add=False):
 
 def rehearse(before, after, interpreter, *, protocols=(14, 16), guarded=True):
     prior, next_protocol = protocols
-    studio = protocols == STUDIO
+    studio = protocols[0] in STUDIO
     editor = "hug-studio" if studio else "hug-designer"
     with tempfile.TemporaryDirectory(prefix="paired upgrade ") as folder:
         root = Path(folder).resolve(strict=True)
@@ -444,7 +466,9 @@ def rehearse(before, after, interpreter, *, protocols=(14, 16), guarded=True):
             reopen(current, project, prior, FIRST, "Dispatches", first)
             install(current, after, next_protocol)
             if studio:
-                crossed_studio(root / "worker guard", older, current, before, after)
+                crossed_studio(
+                    root / "worker guard", older, current, before, after, protocols
+                )
             else:
                 crossed(
                     root / "worker guard",
@@ -582,9 +606,9 @@ if __name__ == "__main__":
     protocols = PROTOCOLS[args.protocols or "14-16"]
     if args.compare and args.protocols not in (None, "14-16"):
         parser.error("--compare only applies to the 14-16 rehearsal.")
-    before = pair(args.before.resolve(strict=True), studio=protocols == STUDIO)
+    before = pair(args.before.resolve(strict=True), studio=protocols[0] in STUDIO)
     after = pair(
-        args.after.resolve(strict=True), studio=args.rename or protocols == STUDIO
+        args.after.resolve(strict=True), studio=args.rename or protocols[0] in STUDIO
     )
     if args.rename:
         for interpreter in args.python or [sys.executable]:

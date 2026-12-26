@@ -1514,7 +1514,7 @@ function source() {
         "note",
         "This imports the module. Loading a page can call data readers and submitting can change stored data.",
       ),
-      el("pre", "", "hug dev " + localTarget.split(":")[0]),
+      el("pre", "", "hug web " + localTarget.split(":")[0]),
     );
     return;
   }
@@ -1552,7 +1552,7 @@ function source() {
       "note",
       "This command imports the module. Submitting the live form calls the function.",
     ),
-    el("pre", "", "hug ui --web " + localTarget),
+    el("pre", "", "hug web " + localTarget),
   );
 }
 $("source").onclick = () => {
@@ -1583,25 +1583,46 @@ function runLabel() {
         : "Review and start the trusted application";
 }
 function describeRun(state) {
-  running = state;
-  runLabel();
-  const link = el("a", "app-link", "Open running app");
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  link.href = state.url;
-  dialog(
-    "Running locally",
+  const native = state.kind === "native";
+  const details = [
     row("Module", state.file),
-    row("Address", state.url),
-    el(
-      "p",
-      "note",
-      state.kind === "dev"
-        ? "hug reloads code changes. Reload your app tab to use the new version. Stop this run before saving Python changes in hug studio."
-        : "Stop and restart to pick up changes to this form.",
+    row(
+      "Run on",
+      native ? "Desktop" : state.kind === "dev" ? "Web with reload" : "Web",
     ),
-    link,
-  );
+  ];
+  if (native) {
+    if (state.route) details.push(row("Page", state.route));
+    details.push(
+      el(
+        "p",
+        "",
+        "The desktop process has started. Check its window on the computer running hug studio. Restart to pick up changes.",
+      ),
+      el(
+        "p",
+        "note",
+        "Stopping can interrupt work in progress. Finish any writes first.",
+      ),
+    );
+  } else {
+    const link = el("a", "app-link", "Open running app");
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.href = state.url;
+    details.push(
+      row("Address", state.url),
+      el(
+        "p",
+        "note",
+        state.kind === "dev"
+          ? "hug reloads code changes. Reload your app tab to use the new version. Stop this run before saving Python changes in hug studio."
+          : "Stop and restart to pick up changes to this app.",
+      ),
+      link,
+    );
+  }
+  dialog("Running locally", ...details);
   const stop = button(
     "Stop app",
     async () => {
@@ -1610,86 +1631,174 @@ function describeRun(state) {
         await api("stop", { id: state.id });
         running = null;
         runLabel();
-        close();
+        if (modal.open && stop.isConnected) close();
         $("status").textContent = "Stopped";
       } catch (e) {
-        failure(e.message);
+        if (modal.open && stop.isConnected) failure(e.message);
         stop.disabled = false;
       }
     },
     "secondary",
     "stop",
   );
-  buttons.append(stop, button("Back to design", close, "primary"));
+  const back = button("Back to design", close, "primary");
+  buttons.append(stop, back);
+  back.focus();
+  return stop;
 }
-$("run").onclick = async () => {
-  const previous = model;
-  dialog("Run locally", el("p", "", "Checking the selected files…"));
-  try {
-    const state = await api("runstatus");
-    if (!modal.open || previous !== model) return;
-    if (state.running) return describeRun(state);
+
+function trackRun(state, show) {
+  running = state;
+  runLabel();
+  const stop = show ? describeRun(state) : null;
+  // Starting a native process does not prove its window opened. Check for
+  // launch failures and ordinary exits, even after returning to design.
+  if (state.kind !== "native") return;
+  async function check() {
+    if (running !== state) return;
+    let error;
+    try {
+      const current = await api("runstatus");
+      if (current.running && current.id === state.id)
+        return setTimeout(check, 1000);
+    } catch (e) {
+      error = e.message;
+    }
+    if (running !== state) return;
+    if (stop?.disabled) return setTimeout(check, 1000);
     running = null;
     runLabel();
-    if (!model || dirty() || conflict) return close();
-    const request = { target, revision: model.revision };
-    const info = await api("runreview", request);
-    if (!modal.open || previous !== model) return;
-    const dev = info.kind === "dev";
-    dialog(
-      "Run trusted Python?",
-      row("File", info.file),
-      row("Function", info.name),
-      el(
-        "p",
-        "warning",
-        "Running imports Python and its dependencies. Module code can access files, the network and other resources with your user permissions.",
-      ),
-      el(
-        "p",
-        "",
-        dev
-          ? "hug will serve every registered route in this module on loopback and reload local edits. Opening a page can read data."
-          : "hug will serve a live local form. Submitting it calls your function and can change data.",
-      ),
-      el(
-        "p",
-        "note",
-        "Only continue if you trust the project and its dependencies. A local run does not publish the application.",
-      ),
-    );
-    if (info.route) body.prepend(row("Route", info.route));
-    const start = button(
-      "Trust and run",
-      async () => {
-        start.disabled = true;
-        const label = el("p", "note", "Starting the saved application…");
-        body.append(label);
-        try {
-          const result = await api("run", {
-            ...request,
-            approval: info.approval,
-            trust: true,
-          });
-          running = result;
-          runLabel();
-          if (modal.open && label.isConnected) describeRun(result);
-        } catch (e) {
-          if (label.isConnected) {
-            label.remove();
-            failure(e.message);
+    if (modal.open && stop?.isConnected) {
+      dialog(
+        "Desktop status",
+        el(
+          "p",
+          "",
+          error
+            ? "Check the application before running it again."
+            : "The desktop app has closed.",
+        ),
+      );
+      if (error) failure(error);
+      const back = button("Back to design", close, "primary");
+      buttons.append(back);
+      back.focus();
+    } else if (error) notice(error);
+  }
+  setTimeout(check, 1000);
+}
+
+function reviewRun(previous) {
+  const request = { target, revision: previous.revision };
+  const registered = !previous.page && previous.surfaces?.includes("ui");
+  const choice = el("select");
+  choice.setAttribute("aria-label", "Run on");
+  choice.add(new Option("Web", "web"));
+  choice.add(new Option("Desktop", "native"));
+  if (previous.page) choice.add(new Option("Web with reload", "dev"));
+  const control = row("Run on", registered ? "Web with reload" : choice);
+  const cancel = button("Cancel", close, "secondary");
+  async function review() {
+    const surface = choice.value;
+    const checking = el("p", "", "Checking the selected files…");
+    checking.setAttribute("role", "status");
+    // Remove the old approval before a different surface can be trusted.
+    choice.disabled = true;
+    dialog("Run trusted Python?", control, checking);
+    buttons.append(cancel);
+    try {
+      const info = await api("runreview", { ...request, surface });
+      if (!modal.open || !checking.isConnected || previous !== model) return;
+      if (info.kind !== (registered ? "dev" : surface))
+        throw Error(
+          "The requested run option could not be verified. Reopen Run locally.",
+        );
+      const details = [row("File", info.file), row("Function", info.name)];
+      if (info.route) details.push(row("Route", info.route));
+      if (info.sign_in)
+        details.push(
+          el(
+            "p",
+            "",
+            "This page requests sign-in. The Python provider checks access.",
+          ),
+        );
+      const scope =
+        info.kind === "native"
+          ? "hug opens a desktop window on this computer. Opening a page can read data. Changes require a restart."
+          : info.kind === "dev"
+            ? "hug serves every registered route in this module on loopback and reloads local edits. Opening a page can read data."
+            : info.route
+              ? "hug serves all registered pages and mounted assets in this module on loopback. Opening a page can read data. Changes require a restart."
+              : "hug serves a live form on loopback. Submitting it calls your function.";
+      checking.replaceWith(
+        ...details,
+        el(
+          "p",
+          "warning",
+          "Running imports Python and its dependencies. Module code can access files, the network and other resources with your user permissions.",
+        ),
+        el("p", "", scope),
+        el(
+          "p",
+          "note",
+          "Submitting forms can change data. Only continue if you trust this project and its dependencies. A local run does not publish the application.",
+        ),
+      );
+      const start = button(
+        "Trust and run",
+        async () => {
+          start.disabled = choice.disabled = true;
+          cancel.textContent = "Back to design";
+          const label = el("p", "note", "Starting the saved application…");
+          body.append(label);
+          try {
+            const result = await api("run", {
+              ...request,
+              approval: info.approval,
+              trust: true,
+            });
+            trackRun(result, modal.open && label.isConnected);
+          } catch (e) {
+            if (modal.open && label.isConnected) {
+              label.remove();
+              failure(e.message);
+            } else notice(e.message);
           }
-        }
-      },
-      "primary",
-      "play",
-    );
-    const cancel = button("Cancel", close, "secondary");
-    buttons.append(cancel, start);
+        },
+        "primary",
+        "play",
+      );
+      buttons.append(start);
+    } catch (e) {
+      if (!modal.open || !checking.isConnected) return;
+      checking.remove();
+      failure(e.message);
+    }
+    choice.disabled = false;
     cancel.focus();
+  }
+  choice.onchange = review;
+  review();
+}
+
+$("run").onclick = async () => {
+  const previous = model;
+  const checking = el("p", "", "Checking the selected files…");
+  dialog("Run locally", checking);
+  try {
+    const state = await api("runstatus");
+    if (!modal.open || !checking.isConnected || previous !== model) return;
+    if (state.running) return trackRun(state, true);
+    running = null;
+    runLabel();
+    if ($("run").disabled) return close();
+    reviewRun(previous);
   } catch (e) {
-    if (modal.open) {
-      body.replaceChildren();
+    if (modal.open && checking.isConnected) {
+      running = null;
+      runLabel();
+      checking.remove();
       failure(e.message);
     }
   }
@@ -1719,7 +1828,7 @@ $("guide").onclick = () => {
     ],
     [
       "Preview or run",
-      "Preview uses sample values and never submits a form. To test real data, review and save first. Run locally starts Python and can change data or contact other services. Only run projects and environments you trust.",
+      "Preview uses sample values and never submits a form. To test real data, review and save first. Run locally lets you review Web or Desktop before starting Python. Pages also offer Web with reload. Registered web forms run with reload. Any run can change data or contact other services. Only run projects and environments you trust.",
     ],
   ];
   dialog(

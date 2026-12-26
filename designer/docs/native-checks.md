@@ -21,7 +21,7 @@ the draft and files unchanged.
 ## Try the board
 
 Copy [board.py](../../examples/board/board.py) to a private folder.
-From that folder run `hug design board.py:home --native`. In the
+From that folder run `hug design board.py:home`. In the
 report, choose **Read · recent_posts**. The reader refreshes after
 `composer.success` and polls every 30 seconds. Inspect **Submit · composer**
 to see which inputs clear and where focus moves on success. The report

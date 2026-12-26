@@ -160,7 +160,7 @@ class RescanRuntime(unittest.TestCase):
             revision = api(url, "open", target=0)["revision"]
             selected = {"target": 0, "revision": revision}
             review = api(url, "runreview", **selected)
-            self.assertEqual(review["kind"], "dev")
+            self.assertEqual(review["kind"], "web")
             mask.write_bytes(b"home = unused\n")
             self.assertEqual(api(url, "rescan")["removed"], [0])
             api(

@@ -80,7 +80,7 @@ class Editor(Project):
         self.assertCountEqual(self.project.iterdir(), [self.source])
         with (
             server(
-                self.project, HUG, "ui", "home", "--no-open", python=sys.executable
+                self.project, HUG, "web", "home", "--no-open", python=sys.executable
             ) as url,
             self.browser.new_page() as live,
         ):
@@ -171,7 +171,7 @@ def quote(parcel: Parcel, insured: bool=False):
         self.start()
         with (
             server(
-                self.project, HUG, "ui", NAME, "--no-open", python=sys.executable
+                self.project, HUG, "web", NAME, "--no-open", python=sys.executable
             ) as url,
             self.browser.new_page(java_script_enabled=False) as app,
         ):
@@ -234,7 +234,7 @@ def quote(parcel: Parcel, insured: bool=False):
         expect(frame.locator(".result h2")).to_have_text("Estimated postage")
         with (
             server(
-                self.project, HUG, "ui", NAME, "--no-open", python=sys.executable
+                self.project, HUG, "web", NAME, "--no-open", python=sys.executable
             ) as url,
             self.browser.new_page(java_script_enabled=False) as app,
         ):
@@ -705,6 +705,8 @@ def calculate_shipping(weight: int, *, _actor):
         p.locator("#run").click()
         dialog = p.get_by_role("dialog")
         expect(dialog).to_contain_text("/quotes")
+        expect(dialog).to_contain_text("Web with reload")
+        expect(dialog.get_by_role("combobox", name="Run on")).to_have_count(0)
         expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
         dialog.get_by_role("button", name="Trust and run").click()
         link = dialog.get_by_role("link", name="Open running app")
@@ -728,6 +730,139 @@ def calculate_shipping(weight: int, *, _actor):
         app.close()
         dialog.get_by_role("button", name="Stop app").click()
         expect(p.locator("#run")).to_have_text("Run locally")
+
+    def test_run_review_replaces_approval_on_surface_switch(self):
+        self.source.write_bytes(TRIPWIRE)
+        self.start()
+        p = self.page
+        dialog = p.get_by_role("dialog")
+        p.locator("#source").click()
+        expect(dialog).to_contain_text("hug web file.py:calculate_shipping")
+        p.keyboard.press("Escape")
+
+        def is_review(response):
+            return (
+                response.url.endswith("/api")
+                and response.request.post_data_json["op"] == "runreview"
+            )
+
+        with p.expect_response(is_review) as initial:
+            p.locator("#run").click()
+        surface = dialog.get_by_role("combobox", name="Run on")
+        expect(surface).to_have_value("web")
+        expect(surface.locator("option")).to_have_text(["Web", "Desktop"])
+        trust = dialog.get_by_role("button", name="Trust and run")
+        expect(trust).to_be_visible()
+        pending = []
+
+        def pause_native(route):
+            if route.request.post_data_json.get("surface") == "native":
+                pending.append(route)
+            else:
+                route.continue_()
+
+        p.route("**/api", pause_native)
+        with p.expect_request(
+            lambda r: (
+                r.url.endswith("/api") and r.post_data_json.get("surface") == "native"
+            )
+        ):
+            surface.select_option("native")
+        expect(trust).to_have_count(0)
+        expect(surface).to_be_disabled()
+        self.assertEqual(len(pending), 1)
+        with p.expect_response(is_review) as native:
+            pending[0].continue_()
+        expect(dialog).to_contain_text("desktop window")
+        expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
+        with p.expect_response(is_review) as restored:
+            surface.select_option("web")
+        expect(dialog).to_contain_text("live form on loopback")
+        expect(trust).to_be_visible()
+        reviews = [r.value.json() for r in (initial, native, restored)]
+        self.assertEqual([r["kind"] for r in reviews], ["web", "native", "web"])
+        self.assertEqual(len({r["approval"] for r in reviews}), 3)
+        p.keyboard.press("Escape")
+        self.assertCountEqual(self.project.iterdir(), [self.source])
+
+    def test_denied_native_review_preserves_web_choice_without_running(self):
+        from test_native_run_runtime import GUARDED, MARKER
+
+        # The second import makes the guarded page opaque to native discovery.
+        self.source.write_bytes(MARKER + GUARDED + b"\nimport hug\n")
+        self.start("file.py:home")
+        p = self.page
+        dialog = p.get_by_role("dialog")
+        p.locator("#source").click()
+        expect(dialog).to_contain_text("hug web file.py")
+        p.keyboard.press("Escape")
+        p.locator("#run").click()
+        surface = dialog.get_by_role("combobox", name="Run on")
+        expect(dialog).to_contain_text("registered pages and mounted assets")
+        expect(surface).to_have_value("web")
+        surface.select_option("native")
+        expect(dialog.get_by_role("alert")).to_contain_text("verified component page")
+        trust = dialog.get_by_role("button", name="Trust and run")
+        expect(trust).to_have_count(0)
+        surface.select_option("dev")
+        expect(dialog).to_contain_text("every registered route")
+        expect(dialog).to_contain_text("reloads local edits")
+        expect(trust).to_be_visible()
+        surface.select_option("web")
+        expect(dialog).to_contain_text("Changes require a restart")
+        expect(dialog).not_to_contain_text("reloads local edits")
+        p.keyboard.press("Escape")
+        self.assertCountEqual(self.project.iterdir(), [self.source])
+
+    def test_desktop_run_from_web_checks_sign_in_or_reports_missing_qt(self):
+        import time
+        from unittest.mock import patch
+
+        from test_native_run_runtime import GUARDED, OBSERVE, QT
+
+        (self.project / "observer.py").write_bytes(OBSERVE)
+        self.source.write_bytes(
+            b"import observer\nfrom pathlib import Path\n"
+            + GUARDED.replace(b'"/"', b'"/review"')
+        )
+        with patch.dict(os.environ, QT_QPA_PLATFORM="offscreen"):
+            self.start("file.py:home")
+        p = self.page
+        p.locator("#run").click()
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_role("combobox", name="Run on").select_option("native")
+        expect(dialog).to_contain_text("/review")
+        expect(dialog).to_contain_text("This page requests sign-in")
+        self.assertFalse((self.project / "imported").exists())
+        dialog.get_by_role("button", name="Trust and run").click()
+        if QT:
+            expect(dialog).to_contain_text("desktop process has started")
+            deadline = time.monotonic() + 10
+            while not (self.project / "ready").exists():
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.05)
+            self.assertEqual(
+                (self.project / "sign-in").read_text(), "Sign in to /review"
+            )
+            dialog.get_by_role("button", name="Back to design").click()
+            expect(p.locator("#run")).to_have_text("Running · Stop")
+            p.locator("#run").click()
+            expect(dialog).to_contain_text("Desktop")
+            expect(dialog).to_contain_text("/review")
+            expect(dialog.get_by_role("link")).to_have_count(0)
+            expect(dialog).not_to_contain_text("Address")
+            dialog.get_by_role("button", name="Stop app").click()
+            expect(p.locator("#status")).to_have_text("Stopped")
+        else:
+            expect(dialog.get_by_role("alert")).to_contain_text(
+                "hug[native]", timeout=10000
+            )
+            expect(dialog.get_by_role("link")).to_have_count(0)
+            expect(dialog.get_by_role("button", name="Stop app")).to_have_count(0)
+        expect(p.locator("#run")).to_have_text("Run locally")
+        self.assertEqual(len(p.context.pages), 1)
+        self.assertFalse((self.project / "identity").exists())
+        self.assertFalse((self.project / "leaked").exists())
 
     def test_trusted_run_and_stop_from_the_editor(self):
         self.start()
@@ -1216,6 +1351,7 @@ def shelf(section: str):
         expect(location).to_have_value("file.py:3")
         expect(location).not_to_be_editable()
         expect(self.page.locator("#body")).not_to_contain_text("hug ui")
+        expect(self.page.locator("#body")).not_to_contain_text("hug web")
         self.assertFalse(self.settings.exists())
 
     def test_bad_draft_and_external_edit(self):

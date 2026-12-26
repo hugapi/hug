@@ -112,8 +112,9 @@ class KeyboardHelp(QDialog):
             "Save and run",
             "Review before writing",
             "Draft edits stay in memory. Review changes opens a diff. Save writes "
-            "the file. Run app asks for trust before running saved Python and its "
-            "imports with your permissions.",
+            "the file. Run app opens a desktop window. File → Run web app starts a "
+            "local server. Select its address to open a browser. Each asks for trust "
+            "before running saved Python and its imports with your permissions.",
             [
                 ("Review changes", window.review_action),
                 ("Compare with disk", window.compare_action),

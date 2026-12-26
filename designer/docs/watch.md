@@ -18,7 +18,8 @@ renamed or removed functions, use
   continues and the next valid version can replace the stale preview.
 
 A running application is a separate process. Follow [Run locally](run.md)
-for the distinction between a temporary form and a development server.
+for the distinction between a desktop app, a web app and a development
+server with automatic reload.
 The editor never retries an application action or submission.
 
 ## Keep a caption while editing Python

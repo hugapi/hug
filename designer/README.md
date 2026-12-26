@@ -7,17 +7,27 @@ local editor under development. See [what works](IMPLEMENTATION_STATUS.md)
 and [known limitations](BACKLOG.md) before using it on a project.
 
 **Desktop is the default.** For the [native editor](docs/native.md), use a
-fresh virtual environment and a trusted wheelhouse with matching development
-wheels for hug, hug studio, PySide6-Essentials and shiboken6.
+fresh virtual environment and a trusted wheelhouse with matching protocol
+27 wheels for hug and hug studio, plus PySide6-Essentials and shiboken6.
 
 ```sh
 python -m pip install --no-index --find-links designer/wheelhouse --pre "hug[native,studio]"
 ```
 
-Run `hug design` from the project directory. For a browser-only installation,
-use `"hug[studio]"` instead and run `hug design --web`. Use `hug ui` to
-run a trusted app on the desktop or `hug ui --web` in the browser.
-Missing Qt packages stop desktop startup. For older development builds,
+For a browser-only installation, use `"hug[studio]"`. Run these commands
+from the project directory. Replace `TARGET` with a function name such as
+`calculate_shipping` or a page module such as `board.py`.
+
+| Task | Desktop | Browser |
+| --- | --- | --- |
+| Open the editor | `hug design TARGET` | `hug design --web TARGET` |
+| Run trusted Python | `hug ui TARGET` | `hug web TARGET` |
+
+Either editor can launch a desktop window or a browser app for an
+ordinary function or composed page. The [run guide](docs/run.md) covers
+registered forms and access checks. Desktop use requires Qt. To inspect
+an ordinary form without importing Python, try `hug web --preview TARGET`.
+For older development builds,
 follow the [replacement instructions](tools/README.md#moving-from-the-earlier-editor-name).
 
 On desktop, press **F1** for [keyboard shortcuts and a first edit](docs/native-keyboard.md).
@@ -56,7 +66,7 @@ Select **Weight** and change **Label** to **Package weight (kg)**.
 Choose **Review changes**. Check that only `file.hug.toml` changes,
 then save. Close the editor and run `hug ui calculate_shipping`.
 A weight of 10 should give 12.5, or 45 with **International** selected.
-Close that window and try `hug ui --web calculate_shipping` to check
+Close that window and try `hug web calculate_shipping` to check
 the same label in the browser. Both versions run the saved Python.
 
 For a page, try [finding a function](docs/palette-native.md) and
@@ -109,7 +119,7 @@ hint = "Include packaging."
 label = "Package weight (kg)"
 ```
 
-Stop the editor. In this **trusted copy** run `hug ui --web calculate_shipping`.
+Stop the editor. In this **trusted copy** run `hug web calculate_shipping`.
 This imports Python. Enter 10 and leave International unchecked. **Get
 quote** should return 12.5. Stop it and reopen hug studio. Select the
 first layer, restore inferred properties, and review the diff. Saving
@@ -166,6 +176,11 @@ heading, add display text or set a caption. **Review changes** now shows
 a Python diff. Save only when it matches your intent. Check the result in
 your normal editor. The [board walkthrough](docs/layout.md) explains the
 allowed edits and why some code remains read-only.
+
+To try the trusted board outside the editor, use `hug web --no-open board.py`
+and visit the printed address. Stop it with Ctrl+C. With desktop support,
+run `hug ui board.py` to open the same board in a window. Submitting in
+either app stores a post in the local database.
 
 ## Build a page
 

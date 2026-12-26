@@ -1,6 +1,6 @@
 # Try the native editor
 
-Use a fresh virtual environment. Put matching protocol 26 hug and hug studio
+Use a fresh virtual environment. Put matching protocol 27 hug and hug studio
 wheels, PySide6-Essentials (6.8 to below 7) and matching shiboken6 wheels
 for your Python and platform in a trusted wheelhouse. With that folder
 available as designer/wheelhouse, install from the checkout root.
@@ -11,18 +11,19 @@ cd examples/shipping
 hug design file.py:calculate_shipping
 ```
 
-The desktop opens by default. Use `--native` to request it explicitly,
-`--web` to open a browser or `--no-open` to print the private web address.
-A missing Qt installation stops the native launch.
+The desktop opens by default. Use `hug design --web file.py:calculate_shipping`
+for the browser editor. Add `--no-open` to print its private address.
+A missing Qt installation stops desktop startup. Either editor can run
+an ordinary function or a composed page on the desktop or the web.
 
 Press **F1** for the [keyboard guide](native-keyboard.md). It works on
 the welcome screen and inside the editor.
 
 Work in a copy if you intend to save changes. Select Weight, change Label,
 then choose Review changes. The preview is inert. Review the exact TOML
-diff and save. Open the same file with `hug design --web file.py:calculate_shipping`.
-The new label should appear there too. To run a **trusted** example,
-use `hug ui --native calculate_shipping` or `hug ui --web calculate_shipping`.
+diff and save. Open the same file in the browser editor. The new label
+should appear there too. To run a **trusted** example from the terminal,
+use `hug ui calculate_shipping` or `hug web calculate_shipping`.
 Running loads Python and can perform effects.
 
 In an empty directory run `hug design`. **New function** lets you start
@@ -74,7 +75,8 @@ through `recent_posts`, before the page decorator. In that directory run
 5. Choose **Preview page**. Confirm that the address stays out of the
    table and check which functions run when a visitor submits or refreshes.
    Review the Python before saving. With the default filename, run
-   `hug ui app.py` or `hug ui --web app.py` to try the saved board.
+   `hug ui app.py` for a desktop window or `hug web --no-open app.py`
+   to print the board's browser address.
 
 If a reader offers visitor filters, use Space to check them in display
 order. Uncheck and recheck one to move it to the end. Its choices and
@@ -160,26 +162,33 @@ again before removing or restoring them.
 
 ## Run a saved application
 
-Select a saved standalone function or a verified page with a fixed address.
-Use Run app (Ctrl+Return). Review the file, target and page address
-before granting trust. A guarded page opens a sign-in prompt. Canceling that prompt
-does not call the identity provider. A started process does not mean
-the window is ready. Look for the application window and check for a
-startup error if it closes. The editor does not relay private console
-output or automatically retry. Use a virtual environment with Python
-and hug installed together. On Windows the native launcher starts with
-only the system directory on the executable search path. Qt may add its
-own library directory.
+Select a saved ordinary function or a verified page with a fixed address.
+Choose **File → Run app** (Ctrl+Return) for a desktop window or **File →
+Run web app** for a browser. Review the file, destination and page address
+before granting trust. For a web run, select the address in the status
+bar to open it in your browser. For a registered standalone `@hug.ui`
+form, choose **Run web app**. This starts `hug dev` with all the
+application's web routes and source reload. See
+[what each command runs](run.md#know-what-will-run).
+
+On the desktop a guarded page opens a sign-in prompt. Canceling that
+prompt does not call the identity provider. Check the application
+window after launch. A process can start and exit with an error before
+the window appears. The editor does not relay private console output or
+automatically retry. Use a virtual environment with Python and hug installed
+together. On Windows the native launcher starts with only the system
+directory on the executable search path. Qt may add its own library directory.
 
 Use the application's own close command after pending work finishes.
 Stop app can force termination, interrupt writes and leave external
 effects in place. The editor does not automatically restart a running
 desktop application after changes. Stop it before grouped writes.
-To open another page with a different provider, stop the running app,
-select the second page and review Run again. This starts a new application
-with its own sign-in. For addresses other than `/`, install a matching
-hug build supporting `hug ui --native --page /review app.py`.
-Use the web editor for registered standalone web forms.
+To open another desktop page with a different provider, stop the
+running app, select the second page and review Run again. This starts a
+new application with its own sign-in. From the terminal, use
+`hug ui --page /review app.py` for a public page at `/review`, or
+`hug ui --page /review --sign-in app.py` if the page requires sign-in.
+Use `hug web --page /review --no-open app.py` to print the browser address.
 
 If opening the project reveals an interrupted save, follow the recovery
 guide. Back up the project first. The guide shows relative marker names

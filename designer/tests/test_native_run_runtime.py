@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from threading import Timer
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from hug_studio.session import Session, StudioError
 
@@ -19,7 +20,10 @@ from test_runtime import (
     SCRIPTS,
     SUFFIX,
     Project,
+    api,
     protocol_args,
+    request,
+    server,
     source_argument,
 )
 
@@ -349,6 +353,64 @@ class NativeRun(Project):
             self.assertEqual(result.read_text(), "12.5")
             self.assertTrue((self.project / "closed").exists())
             self.assertEqual(ask("runstatus"), {"running": False})
+
+    def test_native_editor_serves_web_functions_and_pages(self):
+        (self.project / "rates.py").write_bytes(self.original)
+        for name, source, label in ((NAME, FORM, "Weight"), ("home", PAGE, "Quotes")):
+            self.source.write_bytes(MARKER + source)
+            with self.editor(name) as ask:
+                selected = {"target": 0, "revision": ask("open", target=0)["revision"]}
+                prior = ask("runreview", **selected, surface="native")
+                review = ask("runreview", **selected, surface="web")
+                self.assertEqual(review["kind"], "web")
+                self.assertNotIn("url", review)
+                self.assertFalse((self.project / "imported").exists())
+                ask("run", **selected, approval=prior["approval"], trust=True, ok=False)
+                review = ask("runreview", **selected, surface="web")
+                run = ask("run", **selected, approval=review["approval"], trust=True)
+                url = urlsplit(run["url"])
+                self.assertEqual((url.hostname, url.path), ("127.0.0.1", "/"))
+                self.assertIn(label, request(url, "/")[0])
+                self.assertFalse((self.project / "called").exists())
+                self.assertFalse(ask("stop", id=run["id"])["running"])
+                (self.project / "imported").unlink()
+
+    @unittest.skipUnless(QT, "Requires Qt offscreen")
+    def test_browser_editor_opens_a_real_desktop_window_for_form_and_page(self):
+        (self.project / "rates.py").write_bytes(self.original)
+        (self.project / "observer.py").write_bytes(OBSERVE)
+        for name, source in ((NAME, FORM), ("home", PAGE)):
+            self.source.write_bytes(
+                b"import observer\nfrom pathlib import Path\n" + source
+            )
+            with (
+                patch.dict(os.environ, QT_QPA_PLATFORM="offscreen"),
+                server(
+                    self.project,
+                    HUG,
+                    "design",
+                    "--web",
+                    "--no-open",
+                    f"file.py:{name}",
+                    python=sys.executable,
+                ) as url,
+            ):
+
+                def ask(op, **payload):
+                    return api(url, op, **payload)
+
+                selected = {"target": 0, "revision": ask("open", target=0)["revision"]}
+                review = ask("runreview", **selected, surface="native")
+                self.assertEqual(review["kind"], "native")
+                self.assertFalse((self.project / "imported").exists())
+                proposal = dict(selected, approval=review["approval"], trust=True)
+                api(url, "run", status=400, **proposal, surface="web")
+                run = self.start(ask, proposal)
+                self.assertNotIn("url", run)
+                self.ready(ask, run)
+                self.assertFalse(ask("stop", id=run["id"])["running"])
+                for marker in ("ready", "imported"):
+                    (self.project / marker).unlink()
 
     def test_web_form_and_command_bindings_are_not_temporary_native_forms(self):
         for decorator in ('@hug.ui("/quotes")', '@hug.cli("quote")'):

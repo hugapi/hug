@@ -61,8 +61,9 @@ layer, with the definition's filename and line in Properties. Follow the
 3. **Back to shared text** keeps your edits. Once you are satisfied,
    review and acknowledge the change, then save it. **Undo page change**
    offers a reviewed inverse of the latest saved operation in this session.
-4. In a trusted copy, run `hug dev file.py` with hug alone. Check both
-   `/` and `/classes`. Each starts with its own title. To offer a menu,
+4. In a trusted copy, run `hug web --no-open file.py` with hug alone.
+   At the printed address check both `/` and `/classes`. Each starts
+   with its own title. To offer a menu,
    [choose links explicitly](site.md).
 
 ## Change just the home page

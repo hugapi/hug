@@ -45,11 +45,12 @@ To add something new, choose **Page → Insert component** and use
 
 ## Run only trusted code
 
-The Run app shortcut opens a separate trust review for a saved target.
+Choose **File → Run app** (Ctrl+Return) to open a trust review for the
+desktop. Choose **File → Run web app** to review a browser launch.
 Check the file, function or route and the project's imports. Approving
 runs Python with your permissions. It can change files, contact services
 or expose data. Cancel if you are unsure.
 
-While an app is running, the same command becomes **Stop app**. Let work
-finish and close the application normally when possible. A forced stop
-can interrupt writes.
+Let pending work finish. Close a desktop app normally when possible.
+Use **Stop app** to end a local server. Closing a browser tab leaves the
+server running. A forced stop can interrupt writes.

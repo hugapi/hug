@@ -7,7 +7,7 @@ You can inspect the result without importing the application.
 
 ```sh
 hug inspect calculate_shipping --presentation
-hug ui --preview calculate_shipping
+hug web --preview calculate_shipping
 ```
 
 ## What gets written

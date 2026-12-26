@@ -233,7 +233,7 @@ class Board(unittest.TestCase):
                 timeout=10,
             )
         with server(
-            live, HUG, "ui", "--web", "--no-open", "app.py", python=sys.executable
+            live, HUG, "web", "--no-open", "app.py", python=sys.executable
         ) as url:
             # The native process alone uses a test entry point with the observer.
             (live / "instrumented.py").write_text(

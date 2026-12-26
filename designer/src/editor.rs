@@ -89,6 +89,7 @@ pub enum Action {
         digest: Option<String>,
     },
     RunReview {
+        surface: Option<crate::run::Surface>,
         target: usize,
         revision: String,
     },
@@ -329,10 +330,14 @@ impl Project {
             Ok(guard)
         };
         let (id, revision, overrides, digest) = match action {
-            Action::RunReview { target, revision } => {
+            Action::RunReview {
+                target,
+                revision,
+                surface,
+            } => {
                 let mut runner = control()?;
                 let t = self.target(target)?;
-                return runner.review(target, &t.source, &t.name, &revision);
+                return runner.review(target, &t.source, &t.name, &revision, surface);
             }
             Action::Run {
                 target,

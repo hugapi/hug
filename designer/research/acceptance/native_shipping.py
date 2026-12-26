@@ -152,7 +152,7 @@ class Shipping(unittest.TestCase):
             companion.write_bytes(settings)
             self.replay(package)
             with server(
-                root, self.hug, "ui", "--web", "--no-open", NAME, python=self.python
+                root, self.hug, "web", "--no-open", NAME, python=self.python
             ) as url:
                 self.browser(url, "live")
             self.assertEqual(module.read_bytes(), source)

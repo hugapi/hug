@@ -11,7 +11,7 @@ from zipfile import ZipFile, ZipInfo
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_install import DESIGNER, ROOT, SUFFIX, environment, verify_editor
 from check_wheel import verify_payload
-from test_runtime import api, server
+from test_runtime import api, request, server
 
 START = """# Try hug studio locally
 
@@ -27,12 +27,19 @@ python -m pip install --no-index --only-binary=:all: --find-links wheelhouse --p
 python -m pip check
 hug --protocol
 cd project
-hug design --no-open
+hug design --web --no-open
 ```
 
-Open the printed address in a browser. Keep the link private. It allows
+Check that the protocol ends in `+protocol.27`. Open the printed address
+in a browser. Keep the link private. It allows
 edits to this project. Stop the editor with Ctrl+C before changing folders.
 Use fictional data and loopback only. No account or remote service is needed.
+
+This two-wheel exercise uses the web editor. In a separate installation
+with desktop support, `hug design TARGET` opens the native editor and
+`hug design --web TARGET` opens the browser editor. Either can run a
+trusted function or page on the desktop or the web. Desktop windows
+require Qt. This archive does not include Qt.
 
 ## Try it from scratch
 
@@ -53,24 +60,30 @@ Stop the editor. From the project folder, try either command sequence.
 
 ```sh
 cd ../shipping
-hug design calculate_shipping --no-open
+hug design --web calculate_shipping --no-open
 ```
 
 Select **Weight** and set its label to **Package weight (kg)**. Review
-and save. Check the TOML, then try 10 in the running form. The default
-rate gives 12.5. The international rate gives 45.
+and save. Check the TOML, then stop the editor. To see the label without
+importing the function, try `hug web --preview calculate_shipping`. Stop
+the preview with Ctrl+C. On this trusted copy run `hug web calculate_shipping`
+and enter 10. The default rate gives 12.5. The international rate gives 45.
+Stop the server with Ctrl+C. With Qt installed, `hug ui calculate_shipping`
+runs the same function in a desktop window.
 
 ```sh
 cd ../board
-hug design board.py:home --no-open
+hug design --web board.py:home --no-open
 ```
 
 Select **create_post**. The dashed outline marks the table it refreshes.
 Check which field clears and receives focus. Submitting in the running
 app creates local SQLite data. This example has no access provider.
-Inspect the source and use fictional addresses. Stop the app from the
-editor before closing the session. To keep working with hug alone,
-uninstall just the editor with `python -m pip uninstall hug-studio`.
+Inspect the source and use fictional addresses. Choose **Run locally**
+with **Run on** set to **Web**. Stop the app from the editor before
+closing the session. To try the saved board separately, run
+`hug web --no-open board.py` and open the printed address. Stop with
+Ctrl+C.
 
 ## Edit a site with two pages
 
@@ -78,7 +91,7 @@ From the archive root with the same environment active, use these commands.
 
 ```sh
 cd studio
-hug design app.py --no-open
+hug design --web app.py --no-open
 ```
 
 Open **welcome**. Choose **This week at the press** in the preview,
@@ -87,8 +100,12 @@ Open **studio**. The same schedule still has its original heading here.
 Change the visitor note on this page. Check that the home page kept
 its original directions. Run locally and filter by **Screen**. Only
 **Botanical posters** should remain. Both pages are public and all
-class information is fictional.
+class information is fictional. To try the second page directly after
+stopping the editor, run `hug web --page /studio --no-open app.py` and
+visit the printed address.
 
+After the exercises, you can keep working with hug alone by removing the
+editor with `python -m pip uninstall hug-studio`.
 The two wheel digests are in SHA256SUMS. Keep the pair together.
 """
 
@@ -126,11 +143,23 @@ def build(wheels, destination):
             data = source.read_bytes()
             (project / file).write_bytes(data)
             with server(
-                project, hug, "design", f"{file}:{name}", "--no-open", python=python
+                project,
+                hug,
+                "design",
+                "--web",
+                f"{file}:{name}",
+                "--no-open",
+                python=python,
             ) as url:
                 doc = api(url, "open", target=0)
                 if doc["name"] != name or not doc.get("html"):
                     raise ValueError(f"Could not preview {example}.")
+            if example == "shipping":
+                with server(project, hug, "web", "--preview", "--no-open", name) as url:
+                    html, _ = request(url)
+                    request(url, body=b"", status=405)
+                if "Example result" not in html or "<form" in html:
+                    raise ValueError("Expected an inert shipping preview.")
             if (
                 list(project.iterdir()) != [project / file]
                 or (project / file).read_bytes() != data
@@ -141,7 +170,9 @@ def build(wheels, destination):
         studio.mkdir()
         sample = (DESIGNER / "examples/studio/app.py").read_bytes()
         (studio / "app.py").write_bytes(sample)
-        with server(studio, hug, "design", "app.py", "--no-open", python=python) as url:
+        with server(
+            studio, hug, "design", "--web", "app.py", "--no-open", python=python
+        ) as url:
             targets = api(url, "project")["targets"]
             for name in ("welcome", "studio"):
                 (index,) = (i for i, t in enumerate(targets) if t["name"] == name)

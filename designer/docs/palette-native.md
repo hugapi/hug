@@ -45,7 +45,7 @@ files = {"app.py": WITH_FORM, "auth.py": AUTH, "tasks.py": TASKS, "shipping.py":
 for name, data in files.items():
     (Path(sys.argv[1]) / name).write_bytes(data)
 PY
-(cd "$DEMO" && hug design . --native)
+(cd "$DEMO" && hug design .)
 ```
 
 1. Open `home` and select the form below **My tasks**. Open Insert

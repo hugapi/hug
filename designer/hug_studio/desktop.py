@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import signal
 from contextlib import contextmanager
 from functools import partial
@@ -13,9 +14,10 @@ from PySide6.QtCore import (
     Qt,
     QThreadPool,
     QTimer,
+    QUrl,
     Signal,
 )
-from PySide6.QtGui import QAction, QDrag, QFontDatabase, QKeySequence
+from PySide6.QtGui import QAction, QDesktopServices, QDrag, QFontDatabase, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -236,17 +238,51 @@ class Layers(QTreeWidget):
         super().keyPressEvent(event)
 
 
+def _web_address(url, route):
+    """Only link to the literal loopback origin and path approved for this run."""
+    if not isinstance(url, str):
+        return None
+    match = re.fullmatch(
+        r"http://127\.0\.0\.1:([1-9][0-9]{3,4})(/[A-Za-z0-9/._~-]*)", url
+    )
+    if not match:
+        return None
+    port, path = match.groups()
+    if (
+        1024 <= int(port) <= 65535
+        and path == (route or "/")
+        and "//" not in path
+        and not {".", ".."}.intersection(path.split("/"))
+    ):
+        return url
+    return None
+
+
 class NativeRun(QObject):
     """Approve one saved selection and supervise only its own process."""
 
     def __init__(self, window, menu):
         super().__init__(window)
         self.window = window
-        self.action = QAction("Run app", window)
-        menu.addAction(self.action)
+        self.action = menu.addAction("Run app")
         self.action.setShortcut("Ctrl+Return")
-        self.action.triggered.connect(self.choose)
+        self.action.triggered.connect(lambda: self.choose("native"))
+        self.web_action = menu.addAction("Run web app")
+        self.web_action.triggered.connect(lambda: self.choose("web"))
+        self.link = QPushButton()
+        self.link.setObjectName("openWebApp")
+        self.link.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.link.setAccessibleName("Open web app in browser")
+        self.link.setStyleSheet(
+            "QPushButton { color: #245c90; text-decoration: underline; padding: 3px 8px; }"
+            "QPushButton:focus { border: 2px solid #245c90; }"
+        )
+        self.link.clicked.connect(self.open_web)
+        window.statusBar().addPermanentWidget(self.link)
+        self.link.hide()
         self.process = None
+        self.reviewed_web = None
+        self.url = None
         self.failure = None
         self.busy = False
         self.timer = QTimer(self)
@@ -254,23 +290,18 @@ class NativeRun(QObject):
         self.timer.setInterval(1000)
 
     def update(self, clean):
-        self.action.setText("Stop app" if self.process else "Run app")
-        self.action.setEnabled(
-            not self.busy
-            and (
-                self.process is not None
-                or (
-                    clean
-                    and self.window.target is not None
-                    and not self.window.conflict
-                )
-            )
-        )
+        running = self.process is not None
+        ready = clean and self.window.target is not None and not self.window.conflict
+        self.action.setText("Stop app" if running else "Run app")
+        self.action.setEnabled(not self.busy and (running or ready))
+        self.web_action.setEnabled(not self.busy and not running and ready)
+        self.link.setEnabled(not self.busy and self.url is not None)
 
-    def choose(self):
+    def choose(self, surface):
         w = self.window
         if self.process:
-            if self.confirm_stop():
+            active = self.process
+            if self.confirm_stop() and self.process == active:
                 self.busy = True
                 w.controls()
                 w.request("stop", {"id": self.process}, self.status)
@@ -282,25 +313,26 @@ class NativeRun(QObject):
         selection = {"target": w.target, "revision": w.draft.opened["revision"]}
 
         def review(data, error):
+            allowed = ("native",) if surface == "native" else ("web", "dev")
             if (
                 error
                 or token != w.generation
                 or w.conflict
-                or data.get("kind") != "native"
+                or data.get("kind") not in allowed
             ):
                 self.busy = False
                 w.controls()
-                w.message(
-                    error or "Select a current saved native target before running."
-                )
+                w.message(error or "Select a current saved target and review it again.")
                 return
-            dialog = QDialog(w)
-            dialog.setWindowTitle("Run saved Python")
-            dialog.setMinimumWidth(460)
+            web = surface == "web"
+            route = data.get("route")
+            dialog = SourceReview(w)
+            dialog.setWindowTitle("Run local web app" if web else "Run saved Python")
+            dialog.setMinimumWidth(420)
             box = QVBoxLayout(dialog)
             box.addWidget(label(f"{data['file']} · {data['name']}", True))
-            if data.get("route"):
-                box.addWidget(label(f"Page address  {data['route']}"))
+            if route:
+                box.addWidget(label(f"Page address  {route}"))
             if data.get("sign_in"):
                 box.addWidget(
                     label(
@@ -309,23 +341,49 @@ class NativeRun(QObject):
                 )
             box.addWidget(
                 label(
-                    "Running imports the saved module and its dependencies with your account’s permissions. This can change files, contact services or expose data. Review the project first. Changes made later require a restart."
+                    "Running imports the saved module and its dependencies with your account’s permissions. This can change files, contact services or expose data. Review the project first."
                 )
             )
-            consent = QCheckBox("I trust this project and its imports.")
+            if web:
+                if data["kind"] == "dev":
+                    scope = "The development server exposes all registered routes in this module. It automatically reloads saved changes and can run new code without another prompt."
+                elif route:
+                    scope = "This opens the module’s pages and mounted assets to local requests. Restart to load saved changes."
+                else:
+                    scope = "This runs the selected form on a local server. Restart to load saved changes."
+                box.addWidget(label(scope))
+                box.addWidget(
+                    label(
+                        "Other local users and programs can reach the server on 127.0.0.1. Opening a page can read data. Submitting a form can change data."
+                    )
+                )
+            else:
+                box.addWidget(
+                    label("Opens a desktop window. Restart to load saved changes.")
+                )
+            consent = dialog.approve
+            consent.setText("I trust this project and its imports.")
             box.addWidget(consent)
-            buttons = QDialogButtonBox(BUTTON.Cancel)
-            start = buttons.addButton("Run app", QDialogButtonBox.ButtonRole.AcceptRole)
+            buttons = dialog.buttons
+            start = buttons.button(BUTTON.Save)
+            start.setText("Run web app" if web else "Run app")
             start.setEnabled(False)
             consent.toggled.connect(start.setEnabled)
             buttons.accepted.connect(dialog.accept)
             buttons.rejected.connect(dialog.reject)
             box.addWidget(buttons)
             buttons.button(BUTTON.Cancel).setDefault(True)
+            consent.setFocus()
 
             def decide(result):
                 dialog.deleteLater()
-                if result and consent.isChecked() and token == w.generation:
+                if (
+                    result
+                    and consent.isChecked()
+                    and token == w.generation
+                    and not w.conflict
+                ):
+                    self.reviewed_web = (data["kind"], route) if web else None
                     w.request(
                         "run",
                         selection | {"approval": data["approval"], "trust": True},
@@ -338,7 +396,7 @@ class NativeRun(QObject):
             dialog.finished.connect(decide)
             dialog.open()
 
-        w.request("runreview", selection, review)
+        w.request("runreview", selection | {"surface": surface}, review)
 
     def confirm_stop(self):
         return (
@@ -353,19 +411,55 @@ class NativeRun(QObject):
         )
 
     def poll(self):
+        def received(data, error):
+            if not self.busy:
+                self.status(data, error)
+
         if self.process and not self.busy and not self.window.pending:
-            self.window.request("runstatus", {}, self.status)
+            self.window.request("runstatus", {}, received)
+
+    def open_web(self):
+        # A server can exit between polls. Recheck before invoking the browser.
+        process, url = self.process, self.url
+        if self.busy or not process or not url:
+            return
+        self.busy = True
+        self.window.controls()
+
+        def checked(data, error):
+            self.status(data, error)
+            if self.process != process or self.url != url:
+                return
+            if not QDesktopServices.openUrl(QUrl(url)):
+                self.window.message(f"Could not open a browser. Open {url} manually.")
+
+        self.window.request("runstatus", {}, checked)
 
     def status(self, data, error):
         w = self.window
         self.busy = False
+        url = None
         if error:
             self.failure = error
             w.message(error)
             if self.process:
                 self.timer.start()
         elif data.get("running"):
-            if not self.process:
+            if self.reviewed_web:
+                if (
+                    self.reviewed_web == (data.get("kind"), data.get("route"))
+                    and (not self.process or self.process == data["id"])
+                    and (not self.url or self.url == data.get("url"))
+                ):
+                    url = _web_address(data.get("url"), data.get("route"))
+                if not url:
+                    self.reviewed_web = None
+                    w.message(
+                        "No verified web address. Stop the app and review it again."
+                    )
+                elif not self.process:
+                    w.message("Web app running.")
+            elif not self.process:
                 w.message(
                     "Application process started. Check its window for readiness."
                 )
@@ -373,8 +467,16 @@ class NativeRun(QObject):
             self.timer.start()
         else:
             self.timer.stop()
-            self.process = None
+            self.process = self.reviewed_web = None
             w.message(self.failure or "Application process stopped.")
+        if url != self.url:
+            self.url = url
+            self.link.setText(
+                self.link.fontMetrics().elidedText(url or "", Qt.ElideRight, 280)
+            )
+            self.link.setToolTip(url or "")
+            self.link.setAccessibleDescription(url or "")
+            self.link.setVisible(bool(url))
         w.controls()
 
 

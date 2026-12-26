@@ -15,7 +15,8 @@ uses its default category.
    public information and can appear in bookmarks, history and logs.
 4. Acknowledge the change and save. Check the preview. It shows the
    control without calling the reader or fetching a book.
-5. In a trusted copy run `hug dev app.py`. Select **fiction** and **Apply**.
+5. In a trusted copy run `hug web --no-open app.py`. Open the printed
+   address. Select **fiction** and **Apply**.
    Check that only Frankenstein remains, including with JavaScript off.
    Select **all** to restore both books.
 

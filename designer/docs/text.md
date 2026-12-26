@@ -36,7 +36,7 @@ hint = "Paste rows here and choose the delimiter they use."
 ```
 
 Reopen the form. Check each saved setting and the empty sample. To test
-the transformation, stop the editor and run `hug ui --web convert_csv` on
+the transformation, stop the editor and run `hug web convert_csv` on
 the trusted copy. This executes Python. Submit the following with
 **comma** and **tab** selected.
 

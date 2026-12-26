@@ -3,6 +3,7 @@
 mod native;
 
 use crate::{pages, storage::Snapshot};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     env,
@@ -29,10 +30,12 @@ fn nonce() -> Result<String, String> {
 
 // Always derive the endpoint from a literal loopback address. In particular,
 // a module's output is never an arbitrary link, log or error in the editor.
-fn address(line: &str) -> Option<String> {
+fn address(line: &str, expected_path: &str) -> Option<String> {
     let line = line.strip_suffix('\n')?;
     let line = line.strip_suffix('\r').unwrap_or(line);
-    let port = line.strip_prefix("http://127.0.0.1:")?.strip_suffix('/')?;
+    let port = line
+        .strip_prefix("http://127.0.0.1:")?
+        .strip_suffix(expected_path)?;
     let number = port.parse::<u16>().ok()?;
     (number >= 1024 && port == number.to_string()).then(|| line.to_owned())
 }
@@ -99,7 +102,7 @@ impl Review {
             .stderr(Stdio::null());
         if self.kind == "native" {
             native::display(&mut cmd)?;
-            cmd.stdout(Stdio::null()).args(["ui", "--native"]);
+            cmd.stdout(Stdio::null()).arg("ui");
             if self.page {
                 let route = self.route.as_deref().ok_or(STALE)?;
                 if route != "/" {
@@ -115,7 +118,16 @@ impl Review {
         } else if self.kind == "dev" {
             cmd.args(["dev", &format!("./{file}")]);
         } else {
-            cmd.args(["ui", "--no-open", &format!("./{file}:{}", self.name)]);
+            cmd.args(["web", "--no-open"]);
+            let target = if self.page {
+                if let Some(route) = self.route.as_deref().filter(|path| *path != "/") {
+                    cmd.args(["--page", route]);
+                }
+                format!("./{file}")
+            } else {
+                format!("./{file}:{}", self.name)
+            };
+            cmd.arg(target);
         }
         #[cfg(unix)]
         {
@@ -202,16 +214,24 @@ impl Running {
         }
         let output = run.child.stdout.take().ok_or(START)?;
         let (tx, rx) = mpsc::sync_channel(1);
+        // hug web reports the selected page, while hug dev reports its root.
+        // Accept only that exact path. Never navigate to arbitrary app output.
+        let expected = if review.kind == "web" {
+            review.route.as_deref().unwrap_or("/")
+        } else {
+            "/"
+        }
+        .to_owned();
         thread::Builder::new()
             .spawn(move || {
                 let mut reader = BufReader::new(output);
                 let mut line = String::new();
                 let reported = reader
                     .by_ref()
-                    .take(64)
+                    .take(64 + expected.len() as u64)
                     .read_line(&mut line)
                     .ok()
-                    .and_then(|_| address(&line));
+                    .and_then(|_| address(&line, &expected));
                 let _ = tx.send(reported);
                 // Keep consuming stdout across reloads without retaining app logs.
                 let _ = io::copy(&mut reader, &mut io::sink());
@@ -221,7 +241,7 @@ impl Running {
         if !run.live()? {
             return Err(START.into());
         }
-        if let Some(route) = review.route {
+        if let Some(route) = review.route.filter(|_| review.kind == "dev") {
             url.push_str(&route[1..]);
         }
         run.details["url"] = json!(url);
@@ -279,9 +299,18 @@ impl Drop for Running {
     }
 }
 
+// The host supplies a default. Only the approved review selects a child.
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Surface {
+    Native,
+    Web,
+    Dev,
+}
+
 // The session mutex also serializes grouped saves with any launch.
 pub struct Runner {
-    native: bool,
+    default_surface: Surface,
     hug: PathBuf,
     review: Option<Review>,
     running: Option<Running>,
@@ -290,7 +319,7 @@ pub struct Runner {
 impl Runner {
     pub fn new(hug: &Path) -> Self {
         Self {
-            native: false,
+            default_surface: Surface::Web,
             hug: hug.to_owned(),
             review: None,
             running: None,
@@ -299,7 +328,7 @@ impl Runner {
 
     pub fn native(hug: &Path) -> Self {
         Self {
-            native: true,
+            default_surface: Surface::Native,
             ..Self::new(hug)
         }
     }
@@ -307,8 +336,9 @@ impl Runner {
     fn reap(&mut self) -> Result<(), String> {
         if let Some(run) = &mut self.running {
             if let Some(status) = run.child.try_wait().map_err(|_| STOP)? {
+                let native = run.details["kind"] == "native";
                 self.running = None;
-                if self.native && !status.success() {
+                if native && !status.success() {
                     return Err(native::FAILED.into());
                 }
             }
@@ -322,6 +352,7 @@ impl Runner {
         source: &Path,
         name: &str,
         revision: &str,
+        surface: Option<Surface>,
     ) -> Result<Value, String> {
         self.reap()?;
         if self.running.is_some() {
@@ -345,12 +376,21 @@ impl Runner {
         if version(source, &snapshot, page)? != revision {
             return Err(STALE.into());
         }
-        let kind = if self.native && page {
-            "native"
-        } else if self.native && surfaces.contains(&"ui") {
-            return Err("This function has a registered web form. Use hug design --web to run its verified route.".into());
-        } else if page || surfaces.contains(&"ui") {
+        let surface = surface.unwrap_or(self.default_surface);
+        let native = surface == Surface::Native;
+        let kind = if page {
+            match surface {
+                Surface::Native => "native",
+                Surface::Web => "web",
+                Surface::Dev => "dev",
+            }
+        } else if surfaces.contains(&"ui") {
+            if native {
+                return Err("This function has a registered web form. Choose the web run to preserve its route and access checks.".into());
+            }
             "dev"
+        } else if surface == Surface::Dev {
+            return Err("Live reload requires a registered page or form.".into());
         } else if surfaces.is_empty() {
             // A shadowed module binding can hide a decorator from the symbol
             // inventory even when page or route discovery sees its registration.
@@ -364,10 +404,10 @@ impl Runner {
                 return Err("Cannot verify a standalone function. Review the application’s imports and route registrations in Python.".into());
             }
             hug_render::preview::candidate(&symbol, snapshot.toml()).map_err(|_| STALE)?;
-            if self.native {
+            if native {
                 "native"
             } else {
-                "ui"
+                "web"
             }
         } else {
             return Err("This function has authored bindings without a visual interface. Use its registered interface.".into());
@@ -393,7 +433,7 @@ impl Runner {
         if version(source, &Snapshot::read(source)?, page)? != revision {
             return Err(STALE.into());
         }
-        let sign_in = self.native
+        let sign_in = native
             && page
             && native::sign_in(source, name, route.as_deref().ok_or(STALE)?, &snapshot)?;
         let review = Review {
@@ -490,10 +530,10 @@ mod tests {
             "http://127.0.0.1:65536/\n",
             "http://0.0.0.0:3315/\n",
         ] {
-            assert!(address(bad).is_none());
+            assert!(address(bad, "/").is_none());
         }
         assert_eq!(
-            address("http://127.0.0.1:52431/\r\n").unwrap(),
+            address("http://127.0.0.1:52431/\r\n", "/").unwrap(),
             "http://127.0.0.1:52431/"
         );
         for bad in [
@@ -507,6 +547,9 @@ mod tests {
         ] {
             assert!(!safe_route(bad));
         }
+        assert!(address("http://127.0.0.1:52431/quotes\n", "/quotes").is_some());
+        assert!(address("http://127.0.0.1:52431/other/quotes\n", "/quotes").is_none());
+        assert!(address("http://127.0.0.1:52431/\n", "/quotes").is_none());
         assert!(safe_route("/"));
         assert!(safe_route("/quotes/box-size"));
     }
@@ -518,7 +561,7 @@ mod tests {
             source: "never.py".into(),
             name: "quote".to_owned(),
             revision: "revision".to_owned(),
-            kind: "ui",
+            kind: "web",
             page: false,
             sign_in: false,
             route: None,

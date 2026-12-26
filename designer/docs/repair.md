@@ -20,7 +20,7 @@ parameter `mass` in Python.
    may be incomplete. Reset the order and arrange the fields again.
 6. Check the proposed diff and preview, then save. Reopen the form and
    verify the labels, hints and order. Run `hug inspect calculate_shipping
-   --presentation` or `hug ui --preview calculate_shipping` independently.
+   --presentation` or `hug web --preview calculate_shipping` independently.
 
 hug studio changes only the [sibling TOML](storage.md). The Python rename
 itself may affect callers, CLI arguments, public data or other application

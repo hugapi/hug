@@ -355,6 +355,175 @@ class Desktop(unittest.TestCase):
         self.wait(lambda: not w.runner.busy and w.runner.process is None)
         self.assertTrue(w.function_action.isEnabled())
 
+    def test_web_address_is_bound_to_the_approved_loopback_route(self):
+        from hug_studio.desktop import _web_address
+
+        base = "http://127.0.0.1:49122"
+        self.assertEqual(_web_address(base + "/", None), base + "/")
+        route = "/quotes/box-size"
+        self.assertEqual(_web_address(base + route, route), base + route)
+        for url in (
+            None,
+            "https://127.0.0.1:49122/",
+            "http://127.0.0.1:80/",
+            "http://127.0.0.1:65536/",
+            "http://127.0.0.1:08080/",
+            "http://localhost:49122/",
+            base + "@example.org/",
+            base + "/other",
+            base + "/#token",
+            base + "/?name=x",
+            base + "/\n",
+        ):
+            with self.subTest(url=url):
+                self.assertIsNone(_web_address(url, "/"))
+        for path in ("//example.org", "/../other", "/a/./b", "/%2F", "/a\\b"):
+            self.assertIsNone(_web_address(base + path, path))
+
+    def web_review(self, w):
+        from PySide6.QtWidgets import QCheckBox, QLabel
+
+        run = w.runner
+        self.assertTrue(run.web_action.isEnabled())
+        self.assertTrue(run.link.isHidden())
+        run.web_action.trigger()
+        self.wait(lambda: self.app.activeModalWidget() is not None)
+        review = self.app.activeModalWidget()
+        self.assertEqual(review.windowTitle(), "Run local web app")
+        words = " ".join(item.text() for item in review.findChildren(QLabel))
+        for term in (
+            "imports",
+            "permissions",
+            "change files",
+            "127.0.0.1",
+            "local users",
+        ):
+            self.assertIn(term, words)
+        self.assertFalse((self.path.parent / "imported").exists())
+        self.assertFalse(run.action.isEnabled())
+        self.assertFalse(run.web_action.isEnabled())
+        consent = review.findChild(QCheckBox)
+        start = review.findChild(QDialogButtonBox).button(
+            QDialogButtonBox.StandardButton.Save
+        )
+        self.assertEqual(start.text(), "Run web app")
+        self.assertFalse(start.isEnabled())
+        self.wait(consent.hasFocus)
+        QTest.keyClick(consent, Qt.Key.Key_Space)
+        self.assertTrue(start.isEnabled())
+        for _ in range(2):
+            QTest.keyClick(self.app.focusWidget(), Qt.Key.Key_Tab)
+            if start.hasFocus():
+                break
+        self.assertTrue(start.hasFocus())
+        return start, words
+
+    def test_web_run_consent_stale_review_and_expired_link(self):
+        from unittest.mock import patch
+
+        w = self.open("shipping/file.py", "calculate_shipping")
+        run = w.runner
+        browser = self.enterContext(patch("hug_studio.desktop.QDesktopServices"))
+        menu = next(
+            action.menu()
+            for action in w.menuBar().actions()
+            if action.text().replace("&", "") == "File"
+        )
+        self.assertIn(run.web_action, menu.actions())
+        self.type_text("label", "Draft")
+        self.assertFalse(run.web_action.isEnabled())
+        w.undo_action.trigger()
+        self.wait(lambda: run.web_action.isEnabled() and not w.pending)
+        start, text = self.web_review(w)
+        self.assertIn("selected form", text)
+        QTest.keyClick(start, Qt.Key.Key_Escape)
+        self.wait(lambda: not run.busy)
+        self.assertIsNone(run.process)
+
+        start, _ = self.web_review(w)
+        self.path.write_bytes(self.original + b"# changed externally\n")
+        QTest.keyClick(start, Qt.Key.Key_Space)
+        self.wait(lambda: not run.busy and not w.pending)
+        self.assertIsNone(run.process)
+        self.assertTrue(run.link.isHidden())
+        w.reload()
+        self.wait(lambda: not w.pending and run.web_action.isEnabled())
+
+        start, _ = self.web_review(w)
+        QTest.keyClick(start, Qt.Key.Key_Space)
+        self.wait(lambda: run.url and not w.pending)
+        self.assertRegex(run.url, r"^http://127\.0\.0\.1:[0-9]+/$")
+        # Exit between the last status update and activation of the displayed link.
+        run.timer.stop()
+        self.session.request("stop", id=run.process)
+        w.activateWindow()
+        run.link.setFocus()
+        self.wait(run.link.hasFocus)
+        QTest.keyClick(run.link, Qt.Key.Key_Space)
+        self.wait(lambda: not run.busy and run.process is None)
+        browser.openUrl.assert_not_called()
+        self.assertTrue(run.link.isHidden())
+
+    def check_web_route(self, example, name, route, scope):
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QMessageBox
+
+        w = self.open(example, name)
+        run = w.runner
+        browser = self.enterContext(patch("hug_studio.desktop.QDesktopServices"))
+        with patch.object(self.session, "request", wraps=self.session.request) as pipe:
+            start, words = self.web_review(w)
+            self.assertIn("Page address  " + route, words)
+            for term in scope:
+                self.assertIn(term, words)
+            QTest.keyClick(start, Qt.Key.Key_Space)
+            self.wait(lambda: run.url and not run.busy)
+        calls = {call.args[0]: call.kwargs for call in pipe.call_args_list}
+        self.assertEqual(calls["runreview"]["surface"], "web")
+        self.assertEqual(set(calls["run"]), {"target", "revision", "approval", "trust"})
+        self.assertTrue(calls["run"]["trust"])
+        self.assertTrue((self.path.parent / "imported").exists())
+        self.assertFalse(run.web_action.isEnabled())
+        self.assertEqual(run.action.text(), "Stop app")
+        self.assertRegex(run.url, r"^http://127\.0\.0\.1:[0-9]+" + route + "$")
+        browser.openUrl.assert_not_called()
+        self.assertTrue(run.link.isVisible())
+        self.assertEqual(run.link.accessibleDescription(), run.url)
+        w.activateWindow()
+        run.link.setFocus()
+        self.wait(run.link.hasFocus)
+        QTest.keyClick(run.link, Qt.Key.Key_Space)
+        self.wait(lambda: browser.openUrl.called)
+        browser.openUrl.assert_called_once()
+        self.assertEqual(browser.openUrl.call_args.args[0].toString(), run.url)
+        with patch.object(
+            QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes
+        ):
+            run.action.trigger()
+        self.wait(lambda: not run.busy and run.process is None)
+        self.assertTrue(run.link.isHidden())
+        self.assertIsNone(run.url)
+        self.assertTrue(run.web_action.isEnabled())
+        self.assertEqual(run.action.text(), "Run app")
+
+    def test_web_page_review_scopes_the_server_to_pages_and_assets(self):
+        self.check_web_route(
+            "board/board.py", "home", "/", ("pages and mounted assets", "Restart")
+        )
+
+    def test_registered_web_form_discloses_reloading_and_other_routes(self):
+        self.check_web_route(
+            "timer/timer.py",
+            "seconds",
+            "/timer",
+            (
+                "all registered routes",
+                "automatically reloads",
+                "without another prompt",
+            ),
+        )
+
     def compare(self):
         w = self.window
         w.poll()

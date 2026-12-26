@@ -64,14 +64,14 @@ class TrustedRun(Project):
             python=sys.executable,
         )
 
-    def review(self, url, kind="ui"):
+    def review(self, url, kind="web", *, surface=None, page=False):
         revision = api(url, "open", target=0)["revision"]
         choice = {"target": 0, "revision": revision}
-        review = api(url, "runreview", **choice)
+        review = api(url, "runreview", **choice, surface=surface)
         self.assertEqual(review["kind"], kind)
         self.assertEqual(review["file"], "file.py")
         self.assertEqual(review["target"], 0)
-        self.assertEqual(review["route"], "/quotes" if kind == "dev" else None)
+        self.assertEqual(review["route"], "/quotes" if page or kind == "dev" else None)
         self.assertNotIn("url", review)
         return {**choice, "approval": review["approval"], "trust": True}
 
@@ -96,6 +96,9 @@ class TrustedRun(Project):
         self.source.write_bytes(FORM)
         with self.designer() as url:
             self.assertEqual(api(url, "runstatus"), {"running": False})
+            choice = {"target": 0, "revision": api(url, "open", target=0)["revision"]}
+            api(url, "runreview", status=400, **choice, surface="shell")
+            api(url, "runreview", status=409, **choice, surface="dev")
             first = self.review(url)
             api(url, "run", status=400, **first, argv=["--help"])
             api(url, "run", status=409, **{**first, "trust": False})
@@ -231,16 +234,36 @@ def calculate_shipping(weight: int, *, _actor):
             self.assertEqual(api(url, "runstatus")["id"], new)
         self.closed(other)
 
+    def test_web_starts_at_reviewed_nonroot_page_and_excludes_api_routes(self):
+        self.source.write_bytes(
+            PAGE
+            + b"""
+@hug.get("/extra")
+def extra():
+    return "private route"
+"""
+        )
+        (self.project / "rates.py").write_bytes(self.original)
+        with self.designer("home") as url:
+            proposal = self.review(url, surface="web", page=True)
+            self.assertFalse((self.project / "imported").exists())
+            run, app = self.start(url, proposal)
+            self.assertEqual(app.path, "/quotes")
+            self.assertIn("Rates", request(app, app.path)[0])
+            request(app, "/extra", status=404)
+            api(url, "stop", id=run)
+        self.closed(app)
+
     def test_page_depends_on_saved_sibling_and_only_loads_on_request(self):
         self.source.write_bytes(PAGE)
         rates = self.project / "rates.py"
         rates.write_bytes(self.original)
         with self.designer("home") as url:
-            original = self.review(url, "dev")
+            original = self.review(url, "dev", surface="dev")
             rates.write_bytes(self.original + b"\n# changed\n")
             api(url, "run", status=409, **original)
             self.assertFalse((self.project / "imported").exists())
-            run, app = self.start(url, self.review(url, "dev"))
+            run, app = self.start(url, self.review(url, "dev", surface="dev"))
             self.assertEqual(app.path, "/quotes")
             self.assertTrue((self.project / "imported").is_file())
             self.assertFalse((self.project / "opened").exists())

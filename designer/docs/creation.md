@@ -158,7 +158,8 @@ post nor created the database.
 
 ## Run the trusted copy
 
-Choose **Run locally**. Check the file, page function and route.
+Choose **Run locally** and leave **Run on** set to **Web**. Check the
+file, page function and route.
 Running imports Python with your user permissions. Loading the page
 can read data. Submitting it can write data. If you trust this copy
 and its dependencies, choose **Trust and run**, then **Open running app**.
@@ -182,9 +183,10 @@ Choose **Redo page creation**, review the addition and choose **Restore
 created file**. If a file changed in another editor, preserve the newer
 work and compare it with the proposal before retrying.
 
-The restored `app.py` also runs with `hug dev app.py` in an environment
-with hug alone. End local servers with Ctrl+C. To add a separate archive
-to a board, continue with [Manage pages](manage.md).
+To try the restored board with hug alone, run `hug web --no-open app.py`
+and visit the printed address. End the local server with Ctrl+C. With
+desktop support, `hug ui app.py` opens a window on the same board.
+To add a separate archive, continue with [Manage pages](manage.md).
 
 ## Protect a different page
 
