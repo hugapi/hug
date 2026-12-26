@@ -85,10 +85,17 @@ pub(super) fn describe(result: &mut Value, symbol: &Symbol, snapshot: &Snapshot)
             ExampleExpectation::Returns(_) => "returns",
             ExampleExpectation::Raises(_) => "raises",
         };
-        choices.push(json!({
+        let mut choice = json!({
             "id":selection(snapshot, text.as_deref(), &symbol.name, &item.id),
             "name":case.name, "source":case.source, "line":case.line, "expectation":kind
-        }));
+        });
+        if case.source == "companion" {
+            choice["case_id"] = json!(item.id);
+        }
+        choices.push(choice);
+    }
+    if catalog.issues.is_empty() && symbol.example_eligible {
+        result["example_editable"] = json!(true);
     }
     if catalog.issues.is_empty() && !choices.is_empty() {
         result["examples"] = Value::Array(choices);

@@ -168,6 +168,7 @@ class Examples(Project):
         stale = self.catalog()
         self.assertTrue(stale["example_issues"])
         self.assertFalse(stale.get("examples"))
+        self.assertFalse(stale.get("example_editable"))
         self.assertFalse((self.project / "imported").exists())
 
     def test_unsafe_duplicate_or_unsupported_values_are_withheld(self):
@@ -202,6 +203,7 @@ class Examples(Project):
     def test_companion_review_replace_delete_undo_and_redo(self):
         entry = ZERO.copy()
         create = {"kind": "create", "id": entry.pop("id"), "case": entry}
+        self.assertTrue(self.catalog()["example_editable"])
         request = self.edit(create)
         self.assertFalse(self.companion.exists())
         api(
@@ -211,6 +213,8 @@ class Examples(Project):
         first = self.companion.read_bytes()
         self.assertEqual(json.loads(first)["cases"], [ZERO])
         opened = self.catalog()
+        self.assertEqual(opened["examples"][-1]["case_id"], "zero")
+        self.assertNotIn("case_id", opened["examples"][0])
         self.edit({"kind": "remove", "selection": opened["examples"][0]["id"]}, 409)
         case = entry | {"name": "Zero weight"}
         change = self.edit(
