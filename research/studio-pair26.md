@@ -97,6 +97,31 @@ unset HUG_PYTHON
 QT_QPA_PLATFORM=offscreen timeout -k 10s 180s python -IB -m unittest discover -s designer/tests -p 'qt_*.py' -v
 ```
 
+### Installed editor at d42f97e0
+
+This separate Linux x86-64 check used the same `98c4716d` core and
+fresh CPython 3.12.16 environments with Qt 6.12.1. The owner kit above
+still contains the earlier editor.
+
+| hug studio artifact | SHA-256 |
+| --- | --- |
+| Source archive | `b141dbe9d682ddea03a3388ac27caf9990360c32a8e637c8e0ec2e594cbc8af2` |
+| Wheel | `faff39ea85bf899435ff33c5bdc079f4bfa0aecef42168db43798fa7ea4ed6ee` |
+
+The editor's source checker verified 157 archive members against
+`d42f97e0149c05b9cdb8beaa67d8bead5af9e647`. Both wheel payload checks
+and `pip check` passed. All 39 core and 26 editor Python package files
+including typing files matched the Git export. Running
+[`verify_pair.py`](../tools/verify_pair.py) with `--qt` and no kit
+output confirmed both the inert web preview and the native editor window.
+
+The combined discovery command above passed all 205 tests across 24
+modules in 25.693 seconds from `git archive d42f97e0`. The five
+`qt_lifecycle_retention.py` cases covered repeated save and recovery,
+queued dialogs, window closure and retiring page state. Separate runs
+of `test_studio_session.py` and `test_native_run_runtime.py` passed 13
+and 12 tests respectively. No tests skipped.
+
 ## Assemble a new kit
 
 Place only the two trusted application wheels
