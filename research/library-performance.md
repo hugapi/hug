@@ -1,0 +1,129 @@
+# Fresh library catalog launches on Linux
+
+The [library benchmark](../benchmarks/library.py) measures the installed
+`hug library TARGET --json` command used by Python applications. The scope
+ends when the CLI exits and the parent has read both pipes. This excludes
+application-side JSON decoding, interface rendering, human review, trusted
+imports and calls.
+
+## Reproduce
+
+Use a Linux CPython installation with a file-backed `math` extension, no
+matching stub and a normal uncompressed standard library. Use an empty
+virtual environment. Choose a quiet available CPU and record its SMT sibling.
+The original run used logical CPU 6, sibling 22. Supply the path of one exact
+wheel as `WHEEL`.
+
+```sh
+python3.12 -m venv .bench-library
+py=.bench-library/bin/python
+"$py" -m pip install --no-index --no-deps "$WHEEL"
+taskset -c 6 "$py" -IB benchmarks/library.py --wheel "$WHEEL" --samples 3 > smoke.json
+for n in 1 2 3 4 5
+do
+    taskset -c 6 "$py" -IB benchmarks/library.py --wheel "$WHEEL" --samples 100 > "library-$n.json"
+done
+```
+
+Each report includes raw nanoseconds, byte counts, reviews, contributing
+files, host observations and artifact digests. The driver checks that the
+installed executable matches the one in the wheel. An untimed launch per
+case warms filesystem caches and supplies the reference output. Every timed
+launch uses a fresh process. The driver shuffles cases each round with seed
+328. The child receives only the selected interpreter path in `HUG_PYTHON`.
+
+The generated projects export aliases of functions in one or 16 nested
+modules. The package initializer would create a marker if imported. The
+driver checks for that marker after every launch, verifies origins and
+suggestions, and requires byte-identical output for each case throughout
+one run. Review IDs are specific to a project location and revision, so
+the comparison restarts for each temporary tree.
+
+## Host and artifacts
+
+This was a shared Linux development machine with an AMD Ryzen AI Max+ 395,
+CPython 3.12.16, kernel 7.3.8-300.fc45.x86_64 and tmpfs fixtures. Affinity
+restricted the driver and children. It did not reserve a physical core,
+control neighboring builds, fix CPU frequency or drop system caches.
+No CPU quota was visible at the usual cgroup v2 location.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| desktop88 protocol 28 wheel | `cb2ce671cfecb04b83bbc7b3bbc565bb31826822b188c7218f52270f01582c53` |
+| Installed CLI | `807c3ea7cdc5065cc0350761a11ff7900efa4e2361e65b319f04fbad9a41d43a` |
+| Synthetic tree | `9a2e1e958f49f85f7a96bee4baec3d129e5c3152bf266ffd302ecad88658f5c8` |
+
+## Results
+
+All 10,500 measured launches completed with unchanged output and no import
+marker. One-minute system load at run boundaries ranged from 4.91 to 6.13.
+Each cell reports the median of five run-level statistics. Each run has 100
+observations per case. P50 is the median and p95 uses nearest rank. The
+range covers the five run-level p95 values.
+
+| Target | Functions | Review hints | Bytes | p50 ms | p95 ms | p95 range ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `--version` control | — | — | 18 | 1.530 | 1.610 | 1.592–1.901 |
+| `calendar` | 6 | 6 | 3,748 | 2.302 | 2.542 | 2.446–2.882 |
+| `calendar.isleap` | 6 | 6 | 3,759 | 2.899 | 3.234 | 3.040–3.441 |
+| `colorsys` | 6 | 6 | 7,275 | 1.865 | 2.050 | 1.976–2.363 |
+| `colorsys.rgb_to_hsv` | 6 | 6 | 7,294 | 2.030 | 2.212 | 2.077–2.752 |
+| `math.sqrt` | 1 | 1 | 467 | 1.692 | 1.879 | 1.758–2.521 |
+| `lib0001a` | 1 | 1 | 1,113 | 1.723 | 1.877 | 1.818–2.674 |
+| `lib0128a` | 128 | 128 | 63,220 | 2.665 | 3.123 | 2.954–4.656 |
+| `lib0129a` | 129 | 0 | 60,097 | 2.343 | 2.638 | 2.431–4.642 |
+| `lib0128b` | 128 | 128 | 65,139 | 3.487 | 3.848 | 3.701–4.790 |
+| `lib0129b` | 129 | 0 | 62,016 | 2.625 | 3.172 | 3.017–4.089 |
+| `lib1024b` | 1,024 | 0 | 474,628 | 8.901 | 10.126 | 9.415–11.819 |
+| `lib1024b.quote0000` | 1,024 | 1 | 474,673 | 9.584 | 11.048 | 10.247–14.549 |
+| `lib1024b.nested` | 0 | 0 | 1,425 | 1.736 | 1.888 | 1.815–2.222 |
+| `lib1024b.nested.m00` | 64 | 64 | 31,709 | 2.189 | 2.407 | 2.356–4.131 |
+
+`math.sqrt` represents an explicitly named, unverified compiled member with
+no known fields. The worker would need a separate trust decision. The
+`calendar` and `colorsys` checks verify integer and floating-point
+suggestions respectively. Opening the nested package listed only its 16
+immediate children, while the top-level package explicitly re-exported
+all 1,024 functions.
+
+## Estimate review work
+
+The [JSON description](../crates/hug-cli/src/library.rs) attaches a review
+hint to every callable through 128 entries. Above 128, only an explicitly
+selected function receives one. The default text command skips this work.
+For each run, estimate the threshold effect by subtracting the text
+difference from the JSON difference, using that run's medians.
+
+```text
+(JSON128 − JSON129) − (text128 − text129)
+```
+
+| Nested source modules | Contributing files | Text p50 ms at 128 | Text p50 ms at 129 | Estimated cost of 128 hints, median ms | Range ms |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 3 | 2.082 | 2.090 | 0.330 | 0.320–0.447 |
+| 16 | 18 | 2.344 | 2.343 | 0.862 | 0.860–0.916 |
+
+The packages differ by one function. Text controls account approximately
+for the extra declaration. The estimate includes JSON serialization and
+transfer of the added hints. Its precision is limited by that extra
+function, distinct package names and shared-host scheduling. It cannot
+isolate hash time. Text mode also emits a different representation.
+
+## Next experiments
+
+1. For qualified names, [lookup](../crates/hug-cli/src/library.rs) resolves
+   the function and browses its module again. Try browsing once and selecting
+   from that catalog. Preserve explicit unverified extension targets and
+   origin checks. The qualified 1,024-entry case cost an extra 0.685 ms at
+   the median of paired run differences, with a 0.671–0.718 ms range.
+2. When the consumer needs just one review, measure a separate selected-only
+   response. The current JSON retained 1,023 siblings. Plain text for
+   `lib1024b.quote0000` printed 128 bytes at 5.555 ms p50 versus 474,673
+   bytes and 9.584 ms p50 for JSON. This contrast includes formatting,
+   metadata and pipe traffic. Existing catalog consumers need the siblings.
+3. If bulk review is important, [review](../crates/hug-source/src/library/review.rs)
+   currently searches the callable list, canonicalizes the root and serializes
+   the revisions for every hint. Measure preparing those shared inputs once
+   per catalog. Require identical hints on every target and stale detection
+   for changed initializers, implementations and stubs. Avoid caching across
+   separate reads of a potentially edited project.
