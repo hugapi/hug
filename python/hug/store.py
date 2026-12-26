@@ -1,20 +1,23 @@
-"""Explicit, append-only dataclass collections for local applications."""
+"""Explicit, local dataclass collections. No routes or publication."""
 
 import json
 import math
 import os
 import sys
-from bisect import bisect_left
-from contextlib import closing
-from dataclasses import fields, is_dataclass
-from datetime import datetime
+from collections.abc import Callable
+from contextlib import closing, contextmanager
+from dataclasses import dataclass, field, fields, is_dataclass
+from datetime import UTC, date, datetime
 from pathlib import Path
-from threading import Lock
-from typing import Generic, TypeVar, get_type_hints
+from tempfile import TemporaryDirectory
+from threading import RLock
+from types import UnionType
+from typing import Generic, TypeVar, Union, get_args, get_origin, get_type_hints
+from weakref import finalize
 
 from ._components import Page
 
-__all__ = ["memory", "sqlite"]
+__all__ = ["Conflict", "Snapshot", "memory", "sqlite"]
 
 _T = TypeVar("_T")
 _SCHEMA_ERROR = (
@@ -24,6 +27,20 @@ _INCOMPLETE = "Collection storage is incomplete. Stop writes and check the datab
 _BAD_CURSOR = (
     "Invalid cursor. Start with cursor=None or use this collection's next_cursor."
 )
+_CONFLICT = "Record unavailable or changed. Refresh and review before trying again."
+
+
+class Conflict(LookupError):
+    """The requested record or operation no longer matches the stored state."""
+
+
+@dataclass(frozen=True, slots=True)
+class Snapshot(Generic[_T]):
+    """A detached record with its insertion ID and observed revision."""
+
+    id: int
+    revision: int
+    record: _T = field(repr=False)
 
 
 def _unique_fields(pairs):
@@ -31,6 +48,20 @@ def _unique_fields(pairs):
     if len(data) != len(pairs):
         raise ValueError
     return data
+
+
+def _positive(value):
+    if type(value) is not int or not 1 <= value < 2**63:
+        raise ValueError("Use a positive stored ID or revision.")
+    return value
+
+
+def _comparable(value):
+    # A repeated wall time may have two offsets in the same zone. Python
+    # ignores fold when both operands share a tzinfo object.
+    if type(value) is datetime:
+        return value - datetime(1970, 1, 1, tzinfo=UTC)
+    return value
 
 
 def _validate(kind, value):
@@ -47,33 +78,63 @@ def _validate(kind, value):
 
 
 class _Collection(Generic[_T]):
-    def __init__(self, database, name: str, record: type[_T]):
+    def __init__(self, database, name: str, record: type[_T], check_update):
         if not isinstance(name, str) or not name:
             raise ValueError("Choose a nonempty collection name.")
         if not isinstance(record, type) or not is_dataclass(record):
             raise TypeError("Bind a dataclass type to this collection.")
+        if check_update is not None and not callable(check_update):
+            raise TypeError(
+                "Use a function to check the previous and proposed records."
+            )
         self._database = database
         self._record = record
         self._name = name
+        self._check_update = check_update
         hints = get_type_hints(record)
-        self._fields = {f.name: hints[f.name] for f in fields(record)}
-        for kind in self._fields.values():
-            if kind not in (str, int, float, bool, datetime):
-                raise TypeError("Use str, int, float, bool or aware datetime fields.")
-        self._schema = json.dumps(
-            {key: kind.__name__ for key, kind in self._fields.items()}, sort_keys=True
-        )
+        self._fields = {}
+        self._optional = set()
+        schema = {}
+        for f in fields(record):
+            kind = hints[f.name]
+            if get_origin(kind) in (Union, UnionType):
+                args = get_args(kind)
+                if len(args) == 2 and type(None) in args:
+                    kind = next(arg for arg in args if arg is not type(None))
+                    self._optional.add(f.name)
+            if kind not in (str, int, float, bool, date, datetime):
+                raise TypeError(
+                    "Use str, int, float, bool, date or aware datetime fields, optionally nullable."
+                )
+            self._fields[f.name] = kind
+            schema[f.name] = kind.__name__ + ("?" if f.name in self._optional else "")
+        self._schema = json.dumps(schema, sort_keys=True)
 
-    def add(self, record: _T) -> int:
-        """Commit one snapshot, including private fields, and return its insertion ID."""
+    def _validate_field(self, key, value):
+        if key not in self._fields:
+            raise ValueError("Choose a declared record field.")
+        if value is not None or key not in self._optional:
+            _validate(self._fields[key], value)
+
+    def _encode(self, record):
+        data = {}
+        for key in self._fields:
+            value = getattr(record, key)
+            self._validate_field(key, value)
+            data[key] = value.isoformat() if isinstance(value, date) else value
+        return json.dumps(data, sort_keys=True)
+
+    def add(self, record: _T, *, operation: str | None = None) -> int:
+        """Commit one snapshot. An optional operation key identifies an exact replay."""
         if type(record) is not self._record:
             raise TypeError("Expected the dataclass bound to this collection.")
-        data = {}
-        for key, kind in self._fields.items():
-            value = getattr(record, key)
-            _validate(kind, value)
-            data[key] = value.isoformat() if kind is datetime else value
-        return self._database._add(self._name, self._schema, json.dumps(data))
+        if operation is not None and (
+            type(operation) is not str or not 1 <= len(operation) <= 128
+        ):
+            raise ValueError("Choose an operation key of 1 to 128 characters.")
+        return self._database._add(
+            self._name, self._schema, self._encode(record), operation
+        )
 
     def _decode(self, payload, decode):
         try:
@@ -86,9 +147,9 @@ class _Collection(Generic[_T]):
             if type(data) is not dict or data.keys() != self._fields.keys():
                 raise ValueError
             for key, kind in self._fields.items():
-                if kind is datetime:
-                    data[key] = datetime.fromisoformat(data[key])
-                _validate(kind, data[key])
+                if kind in (date, datetime) and data[key] is not None:
+                    data[key] = kind.fromisoformat(data[key])
+                self._validate_field(key, data[key])
         except (ValueError, TypeError, RecursionError):
             raise ValueError(
                 "Invalid stored record. Check the collection schema."
@@ -100,11 +161,100 @@ class _Collection(Generic[_T]):
             object.__setattr__(snapshot, key, value)
         return snapshot
 
-    def recent(self, cursor: str | None = None, limit: int = 20) -> Page[_T]:
-        """Read 1–100 snapshots newest first, continuing below the last returned ID."""
+    def get(self, identifier: int) -> Snapshot[_T]:
+        """Read one current snapshot or raise Conflict."""
+        _positive(identifier)
+        with self._database._transaction() as db:
+            revision, payload = self._database._lookup(
+                db, self._name, self._schema, identifier
+            )
+            decode = json.JSONDecoder(object_pairs_hook=_unique_fields).decode
+            return Snapshot(identifier, revision, self._decode(payload, decode))
+
+    def update(self, identifier: int, revision: int, /, **changes) -> Snapshot[_T]:
+        """Apply named fields to the observed revision, checking the transition once."""
+        if not changes:
+            raise ValueError("Choose at least one field to change.")
+        for key, value in changes.items():
+            self._validate_field(key, value)
+        _positive(revision)
+        _positive(revision + 1)
+        decode = json.JSONDecoder(object_pairs_hook=_unique_fields).decode
+        with self._database._edit(self._name, self._schema, identifier, revision) as (
+            db,
+            payload,
+        ):
+            previous = self._decode(payload, decode)
+            proposed = self._decode(payload, decode)
+            for key, value in changes.items():
+                object.__setattr__(proposed, key, value)
+            encoded = self._encode(proposed)
+            before = db.total_changes
+            row = db.execute(
+                "UPDATE hug_records SET payload=?, revision=revision+1 "
+                "WHERE collection=? AND id=? AND revision=?",
+                (encoded, self._name, identifier, revision),
+            )
+            if row.rowcount != 1 or db.total_changes != before + 1:
+                raise ValueError("SQLite did not update exactly one record.")
+            if self._check_update is not None:
+                if self._check_update(previous, proposed) is not None:
+                    raise TypeError(
+                        "A transition check must raise on refusal or return None."
+                    )
+                if self._encode(proposed) != encoded:
+                    raise ValueError(
+                        "A transition check must not change the proposed record."
+                    )
+        return Snapshot(identifier, revision + 1, proposed)
+
+    def delete(self, identifier: int, revision: int) -> None:
+        """Remove one observed revision. Keep the ID reserved, even on legacy files."""
+        with self._database._edit(self._name, self._schema, identifier, revision) as (
+            db,
+            _,
+        ):
+            # Empty collection names cannot be bound. Retain just a vacant
+            # slot so SQLite's INTEGER PRIMARY KEY never reuses the latest ID.
+            before = db.total_changes
+            row = db.execute(
+                "UPDATE hug_records SET collection='', payload='' "
+                "WHERE collection=? AND id=? AND revision=?",
+                (self._name, identifier, revision),
+            )
+            if row.rowcount != 1 or db.total_changes != before + 1:
+                raise ValueError("SQLite did not remove exactly one record.")
+
+    def recent(
+        self,
+        cursor: str | None = None,
+        limit: int = 20,
+        *,
+        where=None,
+        between=None,
+        oldest_first: bool = False,
+    ) -> Page[_T]:
+        """Read 1–100 records in insertion order, newest first by default."""
+        page = self.snapshots(
+            cursor, limit, where=where, between=between, oldest_first=oldest_first
+        )
+        return Page([item.record for item in page.items], page.next_cursor)
+
+    def snapshots(
+        self,
+        cursor: str | None = None,
+        limit: int = 20,
+        *,
+        where=None,
+        between=None,
+        oldest_first: bool = False,
+    ) -> Page[Snapshot[_T]]:
+        """Include identity and revision. Match equal fields and half-open ranges before paging."""
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("Choose a limit from 1 to 100.")
-        before = None
+        if type(oldest_first) is not bool:
+            raise ValueError("Choose True or False for oldest_first.")
+        boundary = None
         if cursor is not None:
             if not (
                 type(cursor) is str
@@ -115,57 +265,102 @@ class _Collection(Generic[_T]):
                 and int(cursor) < 2**63
             ):
                 raise ValueError(_BAD_CURSOR)
-            before = int(cursor)
-        rows = self._database._recent(self._name, self._schema, before, limit + 1)
-        if not rows:
-            return Page([])
-        next_cursor = str(rows[limit - 1][0]) if len(rows) > limit else None
-        # Share the parser across this page only, never across concurrent reads.
-        decode = json.JSONDecoder(object_pairs_hook=_unique_fields).decode
-        return Page(
-            [self._decode(payload, decode) for _, payload in rows[:limit]], next_cursor
-        )
+            boundary = int(cursor)
+
+        where = {} if where is None else dict(where)
+        between = {} if between is None else dict(between)
+        for key, value in where.items():
+            self._validate_field(key, value)
+            where[key] = _comparable(value)
+        for key, (start, stop) in between.items():
+            self._validate_field(key, start)
+            self._validate_field(key, stop)
+            start, stop = between[key] = (_comparable(start), _comparable(stop))
+            if start is None or stop is None or start >= stop:
+                raise ValueError("Choose a range with a start before its end.")
+
+        items = []
+        decode = None
+        with self._database._transaction() as db:
+            rows = self._database._rows(
+                db,
+                self._name,
+                self._schema,
+                boundary,
+                oldest_first,
+                -1 if where or between else limit + 1,
+            )
+            for identifier, revision, payload in rows:
+                # Share the parser across this page only, never across concurrent reads.
+                if decode is None:
+                    decode = json.JSONDecoder(object_pairs_hook=_unique_fields).decode
+                record = self._decode(payload, decode)
+                if any(_comparable(getattr(record, k)) != v for k, v in where.items()):
+                    continue
+                if any(
+                    (v := getattr(record, k)) is None or not lo <= _comparable(v) < hi
+                    for k, (lo, hi) in between.items()
+                ):
+                    continue
+                if len(items) == limit:
+                    return Page(items, str(items[-1].id))
+                items.append(
+                    Snapshot(_positive(identifier), _positive(revision), record)
+                )
+        return Page(items)
 
 
-class _Database:
-    def collection(self, name: str, record: type[_T]) -> _Collection[_T]:
-        """Bind a record definition without creating files or loading data."""
-        return _Collection(self, name, record)
-
-
-class _Memory(_Database):
-    def __init__(self):
-        self._lock = Lock()
-        self._collections = {}
-        self._id = 0
-
-    def _add(self, name, schema, payload):
-        with self._lock:
-            current, rows = self._collections.setdefault(name, (schema, []))
-            if current != schema:
-                raise ValueError(_SCHEMA_ERROR)
-            self._id += 1
-            rows.append((self._id, payload))
-            return self._id
-
-    def _recent(self, name, schema, before, count):
-        with self._lock:
-            current, rows = self._collections.get(name, (schema, []))
-            if current != schema:
-                raise ValueError(_SCHEMA_ERROR)
-            end = len(rows)
-            if before is not None:
-                end = bisect_left(rows, (before,))
-                if end == len(rows) or rows[end][0] != before:
-                    raise ValueError(_BAD_CURSOR)
-            return rows[max(0, end - count) : end][::-1]
-
-
-class _SQLite(_Database):
-    def __init__(self, path):
-        self._path = Path(path).resolve()
-        if "HUG_INTERNAL_PORT" in os.environ:
+class _SQLite:
+    def __init__(self, path=None):
+        self._path = path
+        if path is None:
+            self._lock = RLock()
+            self._memory = None
+        elif "HUG_INTERNAL_PORT" in os.environ:
             print(f"hug: SQLite database {self._path}", file=sys.stderr)
+
+    def collection(
+        self,
+        name: str,
+        record: type[_T],
+        *,
+        check_update: Callable[[_T, _T], None] | None = None,
+    ) -> _Collection[_T]:
+        """Bind a dataclass without I/O. A transition check raises to abort an update."""
+        return _Collection(self, name, record, check_update)
+
+    @contextmanager
+    def _transaction(self, *, write=False, create=False):
+        import sqlite3
+
+        statement = "BEGIN IMMEDIATE" if write else "BEGIN"
+        if self._path is None:
+            # Same transaction contract for isolated tests, no filesystem.
+            with self._lock:
+                if self._memory is None:
+                    self._memory = sqlite3.connect(":memory:", check_same_thread=False)
+                    finalize(self, self._memory.close)
+                if self._memory.in_transaction:
+                    raise RuntimeError("Do not call the store from a transition check.")
+                with self._memory as db:
+                    db.execute(statement)
+                    yield db
+            return
+        if not create and not self._path.exists():
+            yield None
+            return
+        # Only an explicit add may create a file. Keep the native path
+        # for appends, including installed transaction instrumentation.
+        if create:
+            connection = sqlite3.connect(self._path)
+        else:
+            mode = "rw" if write else "ro"
+            connection = sqlite3.connect(
+                self._path.as_uri() + "?mode=" + mode, uri=True
+            )
+        with closing(connection) as db, db:
+            db.execute(statement)
+            yield db
 
     @staticmethod
     def _initialized(connection):
@@ -195,18 +390,51 @@ class _SQLite(_Database):
             raise ValueError(_INCOMPLETE)
         return row
 
-    def _add(self, name, schema, payload):
-        import sqlite3
+    @staticmethod
+    def _columns(db):
+        return {row[1] for row in db.execute("PRAGMA table_info(hug_records)")}
 
-        with closing(sqlite3.connect(self._path)) as db, db:
-            # Serialize first writers before comparing schemas or adding a row.
-            db.execute("BEGIN IMMEDIATE")
+    def _revision(self, db):
+        # Read original append-only files without migrating them on reads.
+        return "revision" if "revision" in self._columns(db) else "1"
+
+    def _lookup(self, db, name, schema, identifier):
+        if (
+            db is None
+            or not self._initialized(db)
+            or not self._schema(db, name, schema)
+        ):
+            raise Conflict(_CONFLICT)
+        row = db.execute(
+            f"SELECT {self._revision(db)}, payload FROM hug_records WHERE collection=? AND id=?",
+            (name, identifier),
+        ).fetchone()
+        if row is None:
+            raise Conflict(_CONFLICT)
+        return _positive(row[0]), row[1]
+
+    @contextmanager
+    def _edit(self, name, schema, identifier, revision):
+        _positive(identifier)
+        _positive(revision)
+        with self._transaction(write=True) as db:
+            current, payload = self._lookup(db, name, schema, identifier)
+            if current != revision:
+                raise Conflict(_CONFLICT)
+            if self._revision(db) == "1":
+                db.execute(
+                    "ALTER TABLE hug_records ADD COLUMN revision INTEGER NOT NULL DEFAULT 1"
+                )
+            yield db, payload
+
+    def _add(self, name, schema, payload, operation):
+        with self._transaction(write=True, create=True) as db:
             if not self._initialized(db):
                 db.execute(
                     "CREATE TABLE hug_collections (name TEXT PRIMARY KEY, definition TEXT NOT NULL)"
                 )
                 db.execute(
-                    "CREATE TABLE hug_records (id INTEGER PRIMARY KEY, collection TEXT NOT NULL, payload TEXT NOT NULL)"
+                    "CREATE TABLE hug_records (id INTEGER PRIMARY KEY, collection TEXT NOT NULL, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1)"
                 )
             db.execute(
                 "CREATE INDEX IF NOT EXISTS hug_recent ON hug_records(collection, id)"
@@ -217,63 +445,106 @@ class _SQLite(_Database):
                 )
                 if definition.rowcount != 1:
                     raise ValueError("SQLite did not insert the collection definition.")
-            row = db.execute(
-                "INSERT INTO hug_records (collection, payload) VALUES (?, ?)",
-                (name, payload),
-            )
+            if operation is None:
+                row = db.execute(
+                    "INSERT INTO hug_records (collection, payload) VALUES (?, ?)",
+                    (name, payload),
+                )
+            else:
+                # The receipt lives on the record itself, even after deleting
+                # its payload. Preserve the original collection scope in the key.
+                if "operation" not in self._columns(db):
+                    db.execute("ALTER TABLE hug_records ADD COLUMN operation TEXT")
+                db.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS hug_operation ON hug_records(operation) "
+                    "WHERE operation IS NOT NULL"
+                )
+                key = json.dumps([name, operation])
+                previous = db.execute(
+                    "SELECT id FROM hug_records WHERE operation=?", (key,)
+                ).fetchone()
+                if previous:
+                    revision, saved = self._lookup(db, name, schema, previous[0])
+                    if revision != 1 or saved != payload:
+                        raise Conflict(_CONFLICT)
+                    return previous[0]
+                row = db.execute(
+                    "INSERT INTO hug_records (collection, payload, operation) VALUES (?, ?, ?)",
+                    (name, payload, key),
+                )
             # SQLite triggers can silently ignore an insert and leave a stale ID.
             if row.rowcount != 1 or not row.lastrowid:
                 raise ValueError("SQLite did not insert the record.")
         return row.lastrowid
 
-    def _recent(self, name, schema, before, count):
-        import sqlite3
-
-        def empty():
-            if before is not None:
+    def _rows(self, db, name, schema, boundary, oldest_first, count):
+        if (
+            db is None
+            or not self._initialized(db)
+            or not self._schema(db, name, schema)
+        ):
+            if boundary is not None:
                 raise ValueError(_BAD_CURSOR)
             return []
+        if boundary is not None:
+            found = db.execute(
+                "SELECT 1 FROM hug_records WHERE collection=? AND id=?",
+                (name, boundary),
+            ).fetchone()
+            if not found:
+                raise ValueError(_BAD_CURSOR)
+        if oldest_first:
+            order, comparison, end = "ASC", ">", boundary or 0
+        else:
+            order, comparison, end = "DESC", "<=", (boundary or 2**63) - 1
+        return db.execute(
+            f"SELECT id, {self._revision(db)}, payload FROM hug_records "
+            f"WHERE collection=? AND id {comparison} ? ORDER BY id {order} LIMIT ?",
+            (name, end, count),
+        )
 
-        if not self._path.exists():
-            return empty()
-        # Even a file removed between the existence check and open must never
-        # be recreated by a reader.
-        uri = self._path.as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True)) as db, db:
-            db.execute("BEGIN")
-            if not self._initialized(db) or not self._schema(db, name, schema):
-                return empty()
-            ceiling = 2**63 - 1
-            if before is not None:
-                found = db.execute(
-                    "SELECT 1 FROM hug_records WHERE collection=? AND id=?",
-                    (name, before),
-                ).fetchone()
-                if not found:
-                    raise ValueError(_BAD_CURSOR)
-                ceiling = before - 1
-            return db.execute(
-                "SELECT id, payload FROM hug_records "
-                "WHERE collection=? AND id<=? ORDER BY id DESC LIMIT ?",
-                (name, ceiling, count),
-            ).fetchall()
+    def backup(self, destination: str | Path) -> Path:
+        """Create a private SQLite backup at a new path. Never overwrite an existing file."""
+        import sqlite3
+
+        target = Path(destination).absolute()
+        with TemporaryDirectory(dir=target.parent) as folder:
+            with self._transaction() as source:
+                if source is None or not self._initialized(source):
+                    raise ValueError("Add a record before creating a backup.")
+                temp = Path(folder) / "backup.db"
+                temp.touch(mode=0o600, exist_ok=False)
+                with closing(sqlite3.connect(temp)) as copy:
+                    source.backup(copy)
+                    if copy.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                        raise ValueError("SQLite backup failed its integrity check.")
+            # Do not pair a fresh database with another file's journal.
+            for suffix in ("-journal", "-wal", "-shm"):
+                if os.path.lexists(str(target) + suffix):
+                    raise FileExistsError(
+                        "Choose a backup name without SQLite sidecar files."
+                    )
+            os.link(temp, target)
+        return target
 
 
-def memory() -> _Database:
-    """Create an empty, isolated, in-memory store."""
-    return _Memory()
+def memory() -> _SQLite:
+    """Create an isolated SQLite database in memory."""
+    return _SQLite()
 
 
-def sqlite(path: str | Path) -> _Database:
+def sqlite(path: str | Path) -> _SQLite:
     """Use a local SQLite file, opened lazily relative to the working directory.
 
     Bind a dataclass to a collection, add snapshots and read newest first.
 
         posts = hug.store.sqlite("board.sqlite3").collection("posts", Post)
-        posts.add(Post(...))
+        identifier = posts.add(Post(...))
         page = posts.recent(cursor=None, limit=20)
+        saved = posts.get(identifier)
+        posts.update(saved.id, saved.revision, text="Correction")
 
     Private fields are stored too. Choose public columns explicitly in
     hug.table and check permissions in the application's reader and writer.
     """
-    return _SQLite(path)
+    return _SQLite(Path(path).resolve())
