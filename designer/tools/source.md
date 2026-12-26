@@ -47,6 +47,13 @@ Cargo manifests, the editor lockfile, the Python launcher, the shared
 build helper and the board fixture used in native tests. The four local
 crates are `hug-author`, `hug-core`, `hug-render` and `hug-source`. They
 keep their original relative paths and inherit the workspace metadata.
+The archive combines the editor and its four dependencies in one Cargo
+workspace. The editor is the default member, its release profile applies
+at the root, and its unchanged lockfile moves to the workspace root.
+The four libraries omit their own test-only dependencies, which are
+outside the editor lock. Staging checks that every other section survives.
+Run framework crate tests in the full checkout.
+
 The staged Python project points setuptools at `designer/Cargo.toml`.
 A short root setup script delegates to the same editor build hook as
 a checkout build. The original checkout stays untouched.

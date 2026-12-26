@@ -65,6 +65,39 @@ def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT)
 
 
+def stage_workspace(paths):
+    """Keep all local crates under one workspace for stable Cargo package IDs."""
+    root = paths["Cargo.toml"]
+    editor = paths["designer/Cargo.toml"]
+    members = b'members = ["crates/*"]'
+    profile = b'[profile.release]\nstrip = "debuginfo"'
+    nested = b"[workspace]\n\n"
+    release = b"[profile.release]\nstrip = true"
+    if (
+        root.count(members) != 1
+        or root.count(profile) != 1
+        or not editor.startswith(nested)
+        or editor.count(release) != 1
+    ):
+        raise ValueError("Review the editor workspace and release profile.")
+    paths["Cargo.toml"] = root.replace(
+        members, b'members = ["crates/*", "designer"]\ndefault-members = ["designer"]'
+    ).replace(profile, release)
+    paths["designer/Cargo.toml"] = editor.removeprefix(nested).replace(release, b"")
+    paths["Cargo.lock"] = paths.pop("designer/Cargo.lock")
+    # These crates ship as libraries. Their own test-only edges are absent
+    # from the editor lock. Never drop a subsequent production section.
+    for crate in CRATES:
+        name = f"crates/{crate}/Cargo.toml"
+        original = paths[name]
+        library = original.partition(b"[dev-dependencies]")[0]
+        expected = tomllib.loads(original.decode())
+        expected.pop("dev-dependencies", None)
+        if tomllib.loads(library.decode()) != expected:
+            raise ValueError(f"Review test dependencies in {name}.")
+        paths[name] = library
+
+
 def inputs(commit):
     """Select Git objects directly. Ignore untracked, ignored and local changes."""
     paths = {}
@@ -142,6 +175,7 @@ def inputs(commit):
         "hug_studio/recovery.py",
     ):
         paths[name] = paths.pop("designer/" + name)
+    stage_workspace(paths)
     config = paths["pyproject.toml"]
     if config.count(b'path = "Cargo.toml"') != 1:
         raise ValueError("Review the Cargo manifest location.")

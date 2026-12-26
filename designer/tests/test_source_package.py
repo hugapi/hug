@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -44,7 +45,7 @@ class SourcePackage(unittest.TestCase):
         second = self.write(dict(reversed(self.members.items())))
         self.assertEqual(first.read_bytes(), second.read_bytes())
         members = source.inspect_archive(first, self.files)
-        self.assertIn("designer/Cargo.lock", members)
+        self.assertIn("Cargo.lock", members)
         self.assertTrue(
             members["THIRD_PARTY_NOTICES.txt"].startswith(
                 b"hug studio native dependency notices"
@@ -95,6 +96,37 @@ class SourcePackage(unittest.TestCase):
         )
         self.assertFalse(any(name.startswith("python/") for name in members))
 
+    def test_workspace_uses_editor_lock_and_keeps_production_dependencies(self):
+        def manifest(name):
+            return tomllib.loads(self.files[name].decode())
+
+        root = manifest("Cargo.toml")
+        self.assertEqual(root["workspace"]["default-members"], ["designer"])
+        self.assertEqual(root["workspace"]["members"], ["crates/*", "designer"])
+        self.assertTrue(root["profile"]["release"]["strip"])
+        self.assertNotIn("workspace", manifest("designer/Cargo.toml"))
+        self.assertIn("tempfile", manifest("designer/Cargo.toml")["dev-dependencies"])
+        self.assertEqual(
+            self.files["Cargo.lock"], source.git("show", "HEAD:designer/Cargo.lock")
+        )
+        for crate in source.CRATES:
+            path = f"crates/{crate}/Cargo.toml"
+            expected = tomllib.loads(source.git("show", "HEAD:" + path).decode())
+            expected.pop("dev-dependencies", None)
+            self.assertEqual(manifest(path), expected)
+
+    def test_workspace_refuses_unexpected_manifest_layout(self):
+        files = {
+            name: source.git("show", "HEAD:" + name)
+            for name in source.FILES
+            if name.endswith(("Cargo.toml", "Cargo.lock"))
+        }
+        with self.assertRaisesRegex(ValueError, "workspace"):
+            source.stage_workspace(files | {"Cargo.toml": b"[workspace]"})
+        files["crates/hug-source/Cargo.toml"] += b"\n[features]\nnew = []\n"
+        with self.assertRaisesRegex(ValueError, "test dependencies"):
+            source.stage_workspace(files)
+
     def test_distribution_description_matches_project(self):
         mismatched = {
             name: data.replace(b"Summary: hug studio,", b"Summary: different editor,")
@@ -108,7 +140,7 @@ class SourcePackage(unittest.TestCase):
 
     def test_changes_missing_files_and_extra_payloads_fail(self):
         incomplete = self.members.copy()
-        incomplete.pop("designer/Cargo.lock")
+        incomplete.pop("Cargo.lock")
         for label, members in (
             ("omission", incomplete),
             ("notices", self.members | {"THIRD_PARTY_NOTICES.txt": b"changed"}),
