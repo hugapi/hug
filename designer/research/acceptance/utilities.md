@@ -3,7 +3,7 @@
 Try the [CSV converter](../../../examples/csv_tool/README.md),
 [PNG thumbnailer](../../../examples/image_tool/README.md) and
 [expense ledger](../../../examples/expenses/README.md) in disposable copies.
-Use fictional inputs. The editor draws an inert form. Starting `hug ui`
+Use fictional inputs. The editor draws an inert form. Starting `hug ui --web`
 or `hug dev` runs trusted application code and submitting a form sends
 its inputs to that local server. Submitted text can reappear after errors.
 
@@ -30,7 +30,7 @@ Start with the supplied [CSV settings](../../../examples/csv_tool/file.hug.toml)
 To try making these settings yourself, follow [the text
 guide](../../docs/text.md) in another directory.
 
-1. In `"$DEMO/csv_tool"` run `hug design convert_csv`. Select **Text**.
+1. In `"$DEMO/csv_tool"` run `hug design --web convert_csv`. Select **Text**.
    Change **Visible rows** from 8 to 12. Keep the existing hint. Set
    the four labels to **Delimited rows**, **Input delimiter**, **Output
    delimiter** and **Trim spaces**. Change the button to **Convert rows**.
@@ -39,7 +39,7 @@ guide](../../docs/text.md) in another directory.
    in Preview. Inspect the changes and save. Check `file.hug.toml` for
    `rows = 12`, `wrap_result = false` and the original hint. The
    synthetic result should be absent.
-3. Close the editor. Start `hug ui convert_csv`. Paste the two lines
+3. Close the editor. Start `hug ui --web convert_csv`. Paste the two lines
    below and choose semicolon input, comma output and **Trim spaces**.
 
 ```text
@@ -54,11 +54,11 @@ Right Arrow. The result should scroll horizontally within the page.
 Enter `private.csv` and confirm the result is the literal name. This
 function accepts pasted text. It has no file chooser.
 
-For a different input, open `hug design spreadsheet_to_csv`. Its
+For a different input, open `hug design --web spreadsheet_to_csv`. Its
 eight-row input comes from `hug.TextArea(rows=8)` in
 [app.py](../../../examples/csv_tool/app.py). The inspector leaves the
 height to Python. Keep **Spreadsheet cells**, choose **Always
-wrap** for the result and save. In `hug ui spreadsheet_to_csv` enter
+wrap** for the result and save. In `hug ui --web spreadsheet_to_csv` enter
 `"Oak` with an opening quote only. The spreadsheet field should keep
 your input and point to a correction about quotation marks and cell
 lengths. Keep tab input and comma output. Paste the tab-separated
@@ -68,7 +68,7 @@ the first form's settings.
 
 ## Compare a PNG preview with a computed result
 
-In `"$DEMO/image_tool"` run `hug design png_to_text`. Rename the
+In `"$DEMO/image_tool"` run `hug design --web png_to_text`. Rename the
 controls **Base64 PNG**, **Maximum pixels** and **Dark background**.
 Keep the single-line input and the [existing
 hint](../../../examples/image_tool/file.hug.toml). Change the action
@@ -76,7 +76,7 @@ to **Show thumbnail**. Select **Result** and compare the two wrapping
 choices with a few lines of synthetic output. Restore **Keep lines
 together** and save. Leading spaces align the columns.
 
-Use `hug ui png_to_text` with Pillow and packaging installed. Paste the
+Use `hug ui --web png_to_text` with Pillow and packaging installed. Paste the
 [plus-sign sample](../../../examples/image_tool/README.md), choose size
 `5` and compare the five text rows with the example. Check the **PNG
 to text** heading and **Text thumbnail** result label. Invert the image.
@@ -100,10 +100,10 @@ correct a PNG or recover from an oversized submission without replaying it.
 
 ## File and summarize personal expenses
 
-In `"$DEMO/expenses"` compare `hug design submit` with `hug ui submit`.
-The former can save display overrides on a synthetic form. The latter
-declines because `submit` already has an authored CLI binding. Changing
-a caption cannot expose a new browser endpoint.
+In `"$DEMO/expenses"`, run `hug design --web submit`. You can save
+display overrides on a synthetic form. Then try `hug ui --web submit`.
+It declines because `submit` already has an authored CLI binding.
+Changing a caption cannot expose a new browser endpoint.
 
 The [companion](utilities.py) adds an explicit personal page. Its
 `record` action calls the ledger's existing `submit` function. The
@@ -111,7 +111,7 @@ operator chooses a fictional account in the environment. Anyone with
 access to this local page acts as that account. Protect the unencrypted
 database and keep this demo off shared networks.
 
-1. Run `hug design personal`. Select **Edit layout**, change the title to
+1. Run `hug design --web personal`. Select **Edit layout**, change the title to
    **Personal expenses** and the last form button to **Calculate totals**.
    Review the two changed Python literals and save.
 2. Run `EXPENSES_ACTOR=alex hug dev utilities.py`. Record a train fare of

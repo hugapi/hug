@@ -19,7 +19,7 @@ following in a POSIX shell from the checkout root.
 DEMO=$(mktemp -d)
 cp designer/research/acceptance/blog/app.py "$DEMO/"
 cd "$DEMO"
-hug design app.py
+hug design --web app.py
 ```
 
 1. Open **about**. Choose **Manage page** → **Add page to this file**.
@@ -82,7 +82,7 @@ window. All three pages should remain readable. Stop the worker.
 
 ## Correct one story and redesign the journal
 
-Reopen `hug design app.py`. Choose **archive**.
+Reopen `hug design --web app.py`. Choose **archive**.
 
 1. Select `Moths & <moonlight>`. Choose **Edit this use** and pick
    `story`. Enter **Four winter moths rested on the shed door.**

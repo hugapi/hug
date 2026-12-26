@@ -22,7 +22,7 @@ DEMO=$(mktemp -d)
 cp examples/expenses/expenses.py "$DEMO/ledger.py"
 cp designer/research/acceptance/expenses.py "$DEMO/"
 cd "$DEMO"
-hug design .
+hug design --web .
 ```
 
 The first copy is the [Hug expense ledger](../../../examples/expenses/expenses.py).

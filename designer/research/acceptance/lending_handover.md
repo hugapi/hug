@@ -68,7 +68,7 @@ The SQL update still checks the open loan, slip and tool together.
 1. Follow the [first loan](lending.md#prepare-the-first-loan) on a disposable
    copy. Leave **Fruit picker** on slip `72418`. Stop the worker before
    making the Python changes above. Keep the ledger.
-2. Open `hug design library.py`. On both pages add **handover** at the end
+2. Open `hug design --web library.py`. On both pages add **handover** at the end
    of the outer column. Enter **Shift snapshot. Refresh before counting.**
    Check the reader `outstanding`, key `pending`, column `tool` and lack of
    an account before each save.

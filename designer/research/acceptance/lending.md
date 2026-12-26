@@ -56,7 +56,7 @@ similar change to a helper with other callers.
 
 ## Reuse and revise
 
-1. Run `hug design library.py`. Open **checkout** and search **Reusable
+1. Run `hug design --web library.py`. Open **checkout** and search **Reusable
    sections** for `borrower`. This word appears in the instructions hint.
    Choose **Add section · desk_note** and place it last in the outer
    column. Enter **New loan** for the title and **Use a fresh paper slip.**

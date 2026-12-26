@@ -9,7 +9,7 @@ exercise with fictional stock and no orders, accounts or payment handling.
 
 ## Make both modules
 
-1. Run `hug design` in an empty, disposable directory. Choose **New
+1. Run `hug design --web` in an empty, disposable directory. Choose **New
    function**. Set **Python file** to `pricing.py`, **Function name** to
    `quote_prints` and **Return type** to `str`.
 2. Check **Create a page for this function** with Space. Set **Page file**

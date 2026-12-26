@@ -14,7 +14,7 @@ from the repository root with the paired wheels installed.
 DEMO=$(mktemp -d)
 cp -R examples/blog "$DEMO/"
 cd "$DEMO/blog"
-hug design blog.py
+hug design --web blog.py
 ```
 
 1. Open **home**, then **about**. Both carry the page label. The inspector

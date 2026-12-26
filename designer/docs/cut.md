@@ -1,8 +1,9 @@
 # Move a draft layer with Cut and Paste
 
-In a new page draft, select a form, table, heading, text or group in
-**Layers**. Press Ctrl+X or choose **Cut** in Properties. The original
-stays in place until the move succeeds. Use Command on macOS.
+In the browser editor, open a new page draft. Select a form, table,
+heading, text or group in **Layers**. Press Ctrl+X or choose **Cut**
+in Properties. The original stays in place until the move succeeds.
+Use Command on macOS.
 
 1. Choose the destination in Layers. Use the arrow keys or **Search
    layers**. A row or column accepts the layer at the end. A leaf

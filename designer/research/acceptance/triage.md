@@ -20,7 +20,7 @@ commands in a POSIX shell from the checkout root.
 DEMO=$(mktemp -d)
 cp designer/research/acceptance/desk.py designer/research/acceptance/triage.py "$DEMO/"
 cd "$DEMO"
-hug design triage.py
+hug design --web triage.py
 ```
 
 1. Open `reports` at `/`. Check the `reporter` provider in `desk.py`.

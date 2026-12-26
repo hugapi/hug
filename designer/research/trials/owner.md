@@ -1,6 +1,7 @@
 # Try hug studio on your own
 
-Start with the [paired installation](../../tools/README.md), an empty
+Start with the [desktop installation](../../docs/native.md) or the
+[web installation](../../tools/README.md), an empty
 directory and fictional data. Keep the app on loopback. Use your usual
 editor, accessibility tools and local help. Skip any task or stop at any
 point. No account, recording or telemetry is needed.

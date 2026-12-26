@@ -39,7 +39,7 @@ def worklist(
 
 ## Design both pages
 
-Run `hug design .` in that folder. Choose **New page**. Keep `app.py` and
+Run `hug design --web .` in that folder. Choose **New page**. Keep `app.py` and
 make the first page below. After its review and save choose **Manage page**,
 then **Add page to this file**, and make the second one. Choose the correct
 **Page access** provider each time.

@@ -1,9 +1,10 @@
 # Following changes on disk
 
-hug studio watches the selected file and its presentation companion while
-the tab is visible. For a composed page it also checks the direct sibling
-modules used for projection. It never imports an application to check
-whether it changed. To find new, renamed or removed functions, use
+With `hug design --web`, hug studio watches the selected file and its
+presentation companion while the tab is visible. For a composed page
+it also checks the direct sibling modules used for projection. It never
+imports an application to check whether it changed. To find new,
+renamed or removed functions, use
 [Refresh list](rescan.md) in the project picker.
 
 * Switch back to the editor after saving Python. Returning to the tab

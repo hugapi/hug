@@ -31,9 +31,9 @@ the variable unset tests both products together and omits this independence
 check. The environment choice is part of the result.
 
 In a development build, set `GUIBUILDER_BIN` to the absolute path of the
-native editor to bypass the optional launcher. This tests the service and
+compiled `hug-studio` executable to bypass the optional launcher. This tests the service and
 persistence, leaving package installation and launch unverified. With just
-hug installed and no override, the designer cases skip. Any skipped editor
+hug installed and no override, the editor cases skip. Any skipped editor
 case means the paired release check is incomplete.
 
 ## What the checks prove

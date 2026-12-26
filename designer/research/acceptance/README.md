@@ -165,7 +165,7 @@ database write. The browser never decides who gets the last tool.
 
 ### Authoring challenge
 
-Stop the trusted runtime before editing. Use `hug design library.py` on
+Stop the trusted runtime before editing. Use `hug design --web library.py` on
 the same copy with a page-capable editor. The [installed tests](test_library.py)
 exercise the page inspector directly through its local API.
 

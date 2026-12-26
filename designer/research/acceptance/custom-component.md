@@ -33,7 +33,7 @@ In `welcome`, add this last child after `visitor_note(...)`.
         collection(desk="Workshop pickup", hours="Saturday from noon"),
 ```
 
-1. Run `hug design app.py` and open **studio**. Keep the outer column
+1. Run `hug design --web app.py` and open **studio**. Keep the outer column
    selected. In **Search components**, type `staffed`. Tab to **Add
    section · collection** and press Enter. The match comes from the
    field help. An empty or blank heading leaves **Review insertion**

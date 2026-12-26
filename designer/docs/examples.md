@@ -1,8 +1,10 @@
 # Preview different results
 
-Open the [shipping calculator or post board](../README.md). Select the
-field, form or table you want to inspect, then choose **Preview**. On
-a page with several controls, **Example for** selects one placement.
+From the matching example folder, open the [shipping calculator](../README.md#browser)
+with `hug design --web calculate_shipping` or the [post board](../README.md#inspect-the-post-board)
+with `hug design --web board.py:home`. Select the field, form or table you want
+to inspect, then choose **Preview**. On a page with several controls,
+**Example for** selects one placement.
 Use **Preview state** to see what happens to the available space.
 
 - Choose **Long content** and switch to **Phone**. Look for important
