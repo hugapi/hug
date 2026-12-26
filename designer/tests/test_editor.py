@@ -1058,6 +1058,31 @@ def annotate(note: str, accepted: bool, count: int | None = None):
         self.assertEqual(json.loads(path.read_text())["cases"], [ZERO])
         self.assertEqual(self.source.read_bytes(), self.original)
 
+    def test_capture_distinguishes_empty_choice_from_literal_caption(self):
+        self.source.write_text(
+            "from typing import Literal\n"
+            'def home(status: Literal["", "(empty text)", "paid"]):\n'
+            "    return status\n",
+            encoding="utf-8",
+        )
+        self.start("home")
+        self.page.locator("#try").click()
+        preview = self.preview.locator('select[name="status"]')
+        preview.select_option(value="(empty text)")
+        self.page.get_by_role("button", name="New example").click()
+        dialog = self.page.get_by_role("dialog")
+        dialog.get_by_role("button", name="Use preview inputs").click()
+        choices = dialog.locator("select").filter(has_text="paid")
+        expect(choices.locator("option")).to_have_text(
+            ["Choose a value", '""', '"(empty text)"', '"paid"']
+        )
+        expect(choices).to_have_value("1")
+        dialog.get_by_role("button", name="Cancel").click()
+        preview.select_option(index=1)
+        self.page.get_by_role("button", name="New example").click()
+        dialog.get_by_role("button", name="Use preview inputs").click()
+        expect(choices).to_have_value("0")
+
     def test_review_capture_edit_delete_and_reverse_companion_example(self):
         import json
 

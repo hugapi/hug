@@ -75,3 +75,17 @@ Unknown types need review. A suggested control provides no access rights.
 The tests exercised Vim, not an interactive VS Code session. Owner feedback,
 on-screen usability, broader platform verification and production gates
 remain open. No human trial timings were collected.
+
+## Activated pair
+
+With hug 1b32536c and the same 3622566d studio wheel, 108 Qt checks,
+14 Chromium editor and Vim checks, and the three browser launch trials
+passed. Run the Ctrl+C test in a foreground process. A background shell
+job inherited ignored SIGINT and missed the prompt. The foreground run
+confirmed that canceling preserves the unsaved label.
+
+In the browser's New example dialog this build labels two distinct
+choices identically when a literal string is exactly `(empty text)` and
+another choice is empty. A subsequent development binary quotes the
+strings. Chromium, Firefox and WebKit distinguished the two captured
+values and passed the regression capture and reversal test.

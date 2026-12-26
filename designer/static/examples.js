@@ -292,7 +292,7 @@ function scalarEditor(panel, title, type, choices = []) {
       ["", "Choose a value"],
       ...values.map((value, i) => [
         String(i),
-        value === "" ? "(empty text)" : String(value),
+        typeof value === "string" ? JSON.stringify(value) : String(value),
       ]),
     ]);
     return {
