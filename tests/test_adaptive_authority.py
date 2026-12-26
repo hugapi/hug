@@ -207,3 +207,38 @@ globals()["quote"] = _internal
         error = self.command("ui", "--project-review", revision, "desk.py")
         self.assertIn("changed", error)
         self.assertFalse((self.root / "imported").exists())
+
+    def test_hidden_tools_stay_out_of_implicit_launch_and_remain_explicit(self):
+        settings = self.root / "hug.layout.toml"
+        self.write(PLAIN)
+        settings.write_text(
+            '[modules."desk.py"]\nhidden=["desk.py:estimate","desk.py:quote"]\n',
+            encoding="utf-8",
+        )
+        for target in (".", "desk.py"):
+            for command in ("web", "ui"):
+                self.assertIn(
+                    "All tools are hidden", self.command(command, "--no-open", target)
+                )
+        self.assertEqual(self.catalog()["module_capability"], "unavailable")
+        self.assertFalse((self.root / "imported").exists())
+        with self.launch("web", "--no-open", "desk.py:quote") as host:
+            self.assertIn("Estimate postage", request(host)[2])
+        settings.write_text(
+            '[modules."desk.py"]\nhidden=["desk.py:quote"]\n', encoding="utf-8"
+        )
+        with self.launch("web", "--no-open", ".") as host:
+            html = request(host)[2]
+            self.assertIn("Estimate", html)
+            self.assertNotIn("postage", html)
+        self.assertFalse((self.root / "called").exists())
+
+    def test_hiding_sole_function_or_stale_settings_never_falls_back(self):
+        self.write(PLAIN.split("def estimate")[0])
+        settings = self.root / "hug.layout.toml"
+        for name in ("quote", "removed"):
+            settings.write_text(
+                f'[modules."desk.py"]\nhidden=["desk.py:{name}"]\n', encoding="utf-8"
+            )
+            self.assertIn("hidden", self.command("web", "--no-open", "."))
+            self.assertFalse((self.root / "imported").exists())

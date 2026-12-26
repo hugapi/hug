@@ -181,26 +181,30 @@ pub fn form_with_settings(
             html.push_str(&text(summary));
         }
     }
-    if success {
-        html.push_str(r#"<div class="result" data-success role="status">"#);
-        if let Some(result) = state.result {
-            write!(
-                html,
-                "<h2>Result</h2><pre>{}{}</pre>",
-                super::preamble(result),
-                Escape(result)
-            )
-            .unwrap();
-        } else {
-            html.push_str("Saved.");
-        }
-        html.push_str("</div>");
-    }
     // A key may contain separators. Encode it once to preserve uniqueness in
     // every label, error link and aria-describedby target.
     let mut prefix = String::from("hug");
     for byte in options.key.as_bytes() {
         write!(prefix, "{byte:02x}").unwrap();
+    }
+    if success {
+        html.push_str(r#"<div class="result" data-success role="status">"#);
+        if let Some(result) = state.result {
+            if settings.is_some() {
+                super::result_content(&mut html, presentation, &prefix, result);
+            } else {
+                write!(
+                    html,
+                    "<h2>Result</h2><pre>{}{}</pre>",
+                    super::preamble(result),
+                    Escape(result)
+                )
+                .unwrap();
+            }
+        } else {
+            html.push_str("Saved.");
+        }
+        html.push_str("</div>");
     }
     let focus = if success { options.focus } else { None };
     let submitted = FormState {

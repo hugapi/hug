@@ -5,6 +5,7 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
   align-items: start;
 }
+.hug-adaptive[data-layout="grid"] > .column > h2 { grid-column: 1 / -1; }
 .hug-adaptive form {
   padding: clamp(.875rem, 2vw, 1.5rem);
   border: 1px solid #c8dbea;
@@ -19,6 +20,7 @@
 }
 .hug-adaptive > nav { display: grid; align-content: start; gap: .75rem; }
 .hug-adaptive > nav input { font-weight: 400; }
+.hug-adaptive > nav h2 { font-size: 1.05rem; padding: .75rem; }
 .hug-adaptive > nav div { max-height: 50vh; overflow: auto; padding: .4rem; }
 .hug-adaptive > nav button {
   width: 100%;

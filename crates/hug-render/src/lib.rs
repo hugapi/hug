@@ -198,6 +198,26 @@ fn preamble(value: &str) -> &'static str {
     }
 }
 
+// Standalone navigation and enhanced submissions own different live regions.
+// Share the visible result, with IDs scoped to the placement on a multi-tool page.
+fn result_content(html: &mut String, presentation: &Presentation, prefix: &str, value: &str) {
+    let label = presentation.result_label.as_deref().unwrap_or("Result");
+    write!(
+        html,
+        r#"<h2 id="{prefix}-result-title">{}</h2>"#,
+        Escape(label)
+    )
+    .unwrap();
+    if let Some(hint) = &presentation.result_hint {
+        write!(html, "<p>{}</p>", Escape(hint)).unwrap();
+    }
+    write!(html, r#"<pre id="{prefix}-result""#).unwrap();
+    if presentation.wrap_result == Some(false) {
+        write!(html, r#" class="unwrapped" tabindex="0" role="group" aria-labelledby="{prefix}-result-title""#).unwrap();
+    }
+    write!(html, ">{}{}</pre>", preamble(value), Escape(value)).unwrap();
+}
+
 /// Per-request content. The caller supplies public values only, and formats
 /// structured results as pretty JSON before handing them to the renderer.
 pub struct FormState<'a> {
@@ -426,23 +446,11 @@ fn standalone(
     if let Some(value) = result {
         // Keep the answer above long forms without changing keyboard focus.
         // A full navigation can announce its title before any live region.
-        let scroll = if presentation.wrap_result == Some(false) {
-            r#" class="unwrapped" tabindex="0" role="group" aria-labelledby="hug-result-title""#
-        } else {
-            ""
-        };
-        let label = presentation.result_label.as_deref().unwrap_or("Result");
-        write!(html, r#"<section class="result" aria-labelledby="hug-result-title" aria-live="polite"><h2 id="hug-result-title">{}</h2>"#, Escape(label)).unwrap();
-        if let Some(hint) = &presentation.result_hint {
-            write!(html, "<p>{}</p>", Escape(hint)).unwrap();
-        }
-        write!(
-            html,
-            r#"<pre id="hug-result"{scroll}>{}{}</pre></section>"#,
-            preamble(value),
-            Escape(value)
-        )
-        .unwrap();
+        html.push_str(
+            r#"<section class="result" aria-labelledby="hug-result-title" aria-live="polite">"#,
+        );
+        result_content(&mut html, presentation, "hug", value);
+        html.push_str("</section>");
     }
     if let Some(action) = action {
         let encoding = if has_file(plan) {

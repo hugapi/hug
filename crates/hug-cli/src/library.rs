@@ -103,15 +103,9 @@ pub(super) fn module_capability(
     if symbols.is_empty() || symbols.iter().any(|s| !s.authored_surfaces.is_empty()) {
         return Err(unavailable.into());
     }
-    let relative = PathBuf::from(module.replace('.', "/")).with_extension("py");
-    for symbol in &mut symbols {
-        symbol.path.clone_from(&relative);
-    }
-    if !adaptive::project(&symbols)
-        .entries
-        .iter()
-        .any(|e| e.eligible)
-    {
+    let (_, sections) =
+        crate::adaptive::tools(root, &review.path, &mut symbols, false).map_err(|_| unavailable)?;
+    if sections.is_empty() {
         return Err(unavailable.into());
     }
     Ok(("forms", review))

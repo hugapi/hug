@@ -1,6 +1,6 @@
 //! Local, trusted application launch. Discovery grants no HTTP routes.
 use super::{source, Path};
-use source::adaptive::Roots;
+use source::adaptive::{self, Roots, Section};
 use std::fs;
 use std::process::Command;
 
@@ -55,10 +55,7 @@ pub(super) fn launch(
         // Preserve the legacy headless form chooser for hug ui --no-open FILE.py.
         return Ok(None);
     }
-    if symbols.len() == 1 && !page {
-        return Ok(None);
-    }
-    let Some(cmd) = application(root, &path, symbols, desktop, page)? else {
+    let Some(cmd) = application(root, &path, symbols, desktop, page, false)? else {
         return Ok(None);
     };
     super::launch(cmd, no_open.then(|| "--no-open".to_owned()).into_iter()).map(Some)
@@ -75,7 +72,7 @@ pub(super) fn reviewed(
         return Err("The selected module changed. Review it again.".into());
     }
     let (symbols, page) = source::adaptive::module(&chosen.path)?;
-    let cmd = application(root, &chosen.path, symbols, desktop, page)?
+    let cmd = application(root, &chosen.path, symbols, desktop, page, true)?
         .ok_or("Choose an eligible module or an authored page.")?;
     if source::adaptive::review(root, module)?.revision != revision {
         return Err("The selected module changed. Review it again.".into());
@@ -89,6 +86,7 @@ fn application(
     mut symbols: Vec<source::Symbol>,
     desktop: bool,
     page: bool,
+    reviewed: bool,
 ) -> Result<Option<Command>, String> {
     if page {
         let metadata = source::script_metadata(path)?;
@@ -104,12 +102,59 @@ fn application(
     if symbols.is_empty() || symbols.iter().any(|s| !s.authored_surfaces.is_empty()) {
         return Ok(None);
     }
+    let (layout, sections) = tools(root, path, &mut symbols, true)?;
+    // The ordinary standalone path also loads named examples.
+    if sections.is_empty() || (!reviewed && symbols.len() == 1) {
+        return Ok(None);
+    }
+    if let [section] = sections.as_slice() {
+        if let [name] = section.names.as_slice() {
+            return super::command(
+                &super::interpreter()?,
+                if desktop {
+                    "implicit-desktop"
+                } else {
+                    "implicit-web"
+                },
+                path,
+                name,
+                symbols[0].script.as_ref(),
+            )
+            .map(Some);
+        }
+    }
+    let mut cmd = super::command(
+        &super::interpreter()?,
+        if desktop {
+            "adaptive-desktop"
+        } else {
+            "adaptive-web"
+        },
+        path,
+        &layout,
+        symbols[0].script.as_ref(),
+    )?;
+    for section in sections {
+        if let Some(label) = section.label {
+            cmd.arg("--group").arg(label);
+        }
+        cmd.args(section.names);
+    }
+    Ok(Some(cmd))
+}
+
+pub(super) fn tools(
+    root: &Path,
+    path: &Path,
+    symbols: &mut [source::Symbol],
+    explain: bool,
+) -> Result<(String, Vec<Section>), String> {
     let canonical = root.canonicalize().map_err(|e| e.to_string())?;
     let root = canonical.as_path();
     let parent = path.parent().ok_or("Choose a local module.")?;
     let project = if path.starts_with(root) { root } else { parent };
     let relative = path.strip_prefix(project).map_err(|e| e.to_string())?;
-    for symbol in &mut symbols {
+    for symbol in symbols.iter_mut() {
         symbol.path = relative.to_owned();
     }
     let file = project.join("hug.layout.toml");
@@ -125,43 +170,20 @@ fn application(
         .to_str()
         .ok_or("Use a UTF-8 module name.")?
         .replace(std::path::MAIN_SEPARATOR, "/");
-    let model = source::adaptive::settings::module_with_settings(&symbols, &settings, &module)?;
-    let mut names = Vec::new();
-    for entry in model.entries {
-        if entry.eligible {
-            names.push(entry.name)
-        } else if let Some(reason) = entry.reason {
-            eprintln!("{}: {reason}", entry.name)
+    let (model, origins) =
+        adaptive::settings::resolve_model(adaptive::project(symbols), &settings, &module, true)?;
+    if explain && symbols.len() > 1 {
+        for entry in &model.entries {
+            if let Some(reason) = &entry.reason {
+                eprintln!("{}: {reason}", entry.name);
+            }
         }
     }
-    match names.as_slice() {
-        [] => Ok(None),
-        [name] => super::command(
-            &super::interpreter()?,
-            if desktop {
-                "implicit-desktop"
-            } else {
-                "implicit-web"
-            },
-            path,
-            name,
-            symbols[0].script.as_ref(),
-        )
-        .map(Some),
-        _ => {
-            let mut cmd = super::command(
-                &super::interpreter()?,
-                if desktop {
-                    "adaptive-desktop"
-                } else {
-                    "adaptive-web"
-                },
-                path,
-                &model.layout,
-                symbols[0].script.as_ref(),
-            )?;
-            cmd.args(names);
-            Ok(Some(cmd))
-        }
+    let sections = adaptive::sections(&model, &origins.organization);
+    if sections.is_empty() && !origins.organization.hidden.is_empty() {
+        return Err(
+            "All tools are hidden. Restore a tool in hug studio or edit hug.layout.toml.".into(),
+        );
     }
+    Ok((model.layout, sections))
 }

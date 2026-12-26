@@ -13,7 +13,16 @@
   const empty = document.createElement("p");
   empty.setAttribute("role", "status");
   nav.append(label, list, empty);
-  const items = Array.from(group.querySelectorAll("form[data-hug-form]"), form => {
+  const items = [];
+  let heading;
+  const column = group.querySelector(":scope > .column");
+  for (const child of column.querySelectorAll(":scope > :is(h2, form[data-hug-form])")) {
+    if (child.matches("h2")) {
+      heading = child;
+      list.append(heading);
+      continue;
+    }
+    const form = child;
     // A response replaces its form, so keep selection on a stable parent.
     const pane = document.createElement("div");
     form.replaceWith(pane);
@@ -36,9 +45,9 @@
     list.append(button);
     const summary = form.querySelector(":scope > h2 + p")?.textContent || "";
     const labels = Array.from(form.querySelectorAll("label"), label => label.textContent);
-    const name = [button.textContent, form.dataset.hugForm, summary, ...labels].join(" ").toLowerCase();
-    return { button, pane, name };
-  });
+    const name = [heading?.textContent, button.textContent, form.dataset.hugForm, summary, ...labels].join(" ").toLowerCase();
+    items.push({ button, pane, name, heading });
+  }
   function show(selected) {
     for (const { button, pane } of items) {
       pane.hidden = pane !== selected;
@@ -47,7 +56,11 @@
   }
   search.addEventListener("input", () => {
     const query = search.value.trim().toLowerCase();
-    for (const { button, name } of items) button.hidden = !name.includes(query);
+    for (const heading of list.querySelectorAll("h2")) heading.hidden = true;
+    for (const { button, name, heading } of items) {
+      button.hidden = !name.includes(query);
+      if (heading && !button.hidden) heading.hidden = false;
+    }
     empty.textContent = list.querySelector("button:not([hidden])") ? "" : "No matching functions.";
   });
   search.addEventListener("keydown", event => {
@@ -57,5 +70,5 @@
     }
   });
   show(items.find(item => item.pane.querySelector(".errors, [data-success]"))?.pane || items[0].pane);
-  group.prepend(nav);
+  column.before(nav);
 })();

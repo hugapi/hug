@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -17,9 +18,16 @@ from . import _desktop
 
 
 class _Grid(QWidget):
-    def __init__(self, forms, *, stack):
+    def __init__(self, forms, *, stack, groups):
         super().__init__()
         self.forms = forms
+        self.headings = {}
+        previous = None
+        for index, form in enumerate(forms):
+            group = groups[form.objectName()] if groups else None
+            if group != previous:
+                self.headings[index] = _desktop.label(group, level=1)
+                previous = group
         self.limit = 1 if stack else min(len(forms), 3)
         self.preferred_width = (0, 580, 940, 1200)[self.limit]
         self.grid = QGridLayout(self)
@@ -38,23 +46,30 @@ class _Grid(QWidget):
             return
         # Move the existing widgets in place. Reparenting them would hide
         # controls and lose focus and keyboard traversal order.
-        for form in self.forms:
-            self.grid.removeWidget(form)
+        while self.grid.count():
+            self.grid.takeAt(0)
         for col in range(self.limit):
             self.grid.setColumnStretch(col, int(col < columns))
+        row = col = 0
         for index, form in enumerate(self.forms):
-            self.grid.addWidget(form, *divmod(index, columns))
+            if index in self.headings:
+                if col:
+                    row += 1
+                    col = 0
+                self.grid.addWidget(self.headings[index], row, 0, 1, columns)
+                row += 1
+            self.grid.addWidget(form, row, col)
+            col += 1
+            if col == columns:
+                row += 1
+                col = 0
         self.columns = columns
-        # A focused result can move below the viewport without a focus event.
-        current = self.focusWidget()
-        if current is not None and current.hasFocus():
-            _desktop._focus(current)
 
 
 class _Sidebar(QWidget):
     preferred_width = 940
 
-    def __init__(self, forms):
+    def __init__(self, forms, groups):
         super().__init__()
         self.box = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
         nav = QVBoxLayout()
@@ -73,34 +88,61 @@ class _Sidebar(QWidget):
         nav.addWidget(self.empty)
         self.pages = QStackedWidget()
         self.box.addWidget(self.pages, 3)
-        self.search_text = []
+        self.tools = {}
+        self.headings = []
+        previous = header = None
         for plan, settings in forms:
             form = _desktop._planned_form(plan, settings)
+            group = groups[form.objectName()] if groups else ""
+            if group and group != previous:
+                header = self.names.count()
+                self.headings.append(header)
+                item = QListWidgetItem(group, self.names)
+                item.setFlags(Qt.ItemFlag.NoItemFlags)
+                font = item.font()
+                font.setBold(True)
+                item.setFont(font)
+                previous = group
             # Index only display metadata once. Widget text can contain drafts,
             # defaults, validation errors and results.
             description = _desktop._describe(*plan[1:], json.loads(settings))
-            terms = [form.windowTitle(), form.objectName(), description["description"]]
+            terms = [
+                group,
+                form.windowTitle(),
+                form.objectName(),
+                description["description"],
+            ]
             for field in description["fields"]:
                 terms.extend((field["name"], field["label"]))
-            self.search_text.append(" ".join(terms).casefold())
+            self.tools[self.names.count()] = (
+                self.pages.addWidget(form),
+                header,
+                " ".join(terms).casefold(),
+            )
             self.names.addItem(form.windowTitle())
-            self.pages.addWidget(form)
-        self.names.currentRowChanged.connect(self.pages.setCurrentIndex)
-        self.names.setCurrentRow(0)
+        self.names.currentRowChanged.connect(self.select_tool)
+        self.names.setCurrentRow(next(iter(self.tools)))
         search.textChanged.connect(self.filter_names)
         search.returnPressed.connect(self.choose_first)
 
+    def select_tool(self, row):
+        if row in self.tools:
+            self.pages.setCurrentIndex(self.tools[row][0])
+
     def filter_names(self, text):
         query = text.strip().casefold()
-        found = False
-        for index, terms in enumerate(self.search_text):
+        found = set()
+        for index, (_, header, terms) in self.tools.items():
             match = query in terms
             self.names.setRowHidden(index, not match)
-            found = found or match
+            if match:
+                found.add(header)
+        for header in self.headings:
+            self.names.setRowHidden(header, header not in found)
         self.empty.setVisible(not found)
 
     def choose_first(self):
-        for index in range(self.names.count()):
+        for index in self.tools:
             if not self.names.isRowHidden(index):
                 self.names.setCurrentRow(index)
                 self.names.setFocus()
@@ -119,18 +161,18 @@ class _Sidebar(QWidget):
         super().resizeEvent(event)
 
 
-def launch(forms, layout) -> int:
+def launch(forms, layout, *, groups=None) -> int:
     if not forms or layout not in ("stack", "grid", "sidebar"):
         raise ValueError("Choose forms and a stack, grid or sidebar layout.")
 
     def build():
         if layout == "sidebar":
-            body = _Sidebar(forms)
+            body = _Sidebar(forms, groups)
         else:
             widgets = [
                 _desktop._planned_form(plan, settings) for plan, settings in forms
             ]
-            body = _Grid(widgets, stack=layout == "stack")
+            body = _Grid(widgets, stack=layout == "stack", groups=groups)
         body.setWindowTitle("Tools")
         return body
 
