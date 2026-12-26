@@ -223,3 +223,7 @@ file. To close the native editor, close its window. On Unix, Ctrl+C in the
 launching terminal requests the same checks. A pending save or open dialog
 can block closure. Finish or cancel the current operation and close again.
 Canceling a discard prompt leaves the draft open.
+
+On an eligible public page, [create a reusable section](native-section-extraction.md)
+from a nested group of headings and text. Review the new public function and
+the replacement call together.

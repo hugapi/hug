@@ -396,6 +396,7 @@ class Studio(QMainWindow):
             ("insert", "Insert component"),
             ("section", "Insert shared section"),
             ("edit_section", "Edit section text"),
+            ("extract_section", "Create reusable section"),
             ("repair", "Repair form inputs"),
             ("options", "Form or table options"),
             ("settings", "Layer settings"),
@@ -495,6 +496,7 @@ class Studio(QMainWindow):
             "options",
             "settings",
             "edit_section",
+            "extract_section",
             "repair",
             "insert",
             "section",
@@ -836,6 +838,10 @@ class Studio(QMainWindow):
             from .repair import RepairDialog
 
             form = RepairDialog(self, self.draft.opened, self.targets, self.previous)
+        elif kind == "extract_section":
+            from .section_extract import SectionExtractDialog
+
+            form = SectionExtractDialog(self, self.draft.opened, self.selection)
         elif kind == "edit_section":
             from .section_edit import SectionEditDialog
 
@@ -874,6 +880,7 @@ class Studio(QMainWindow):
         from .layer_settings import can_configure
         from .repair import can_repair
         from .section_edit import can_edit
+        from .section_extract import can_extract
         from .sections import can_place
 
         for kind, action in self.commands.items():
@@ -884,6 +891,12 @@ class Studio(QMainWindow):
                 )
             if kind == "repair":
                 allowed = allowed and can_repair(doc, self.targets, self.previous)
+            if kind == "extract_section":
+                allowed = (
+                    allowed
+                    and node.get("kind") in ("row", "column")
+                    and can_extract(doc, self.selection)
+                )
             if kind == "edit_section":
                 allowed = (
                     allowed

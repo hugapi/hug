@@ -110,6 +110,7 @@ jobs:
           python -IB designer/tests/qt_site.py -v
           python -IB designer/tests/qt_sections.py -v
           python -IB designer/tests/qt_section_edit.py -v
+          python -IB designer/tests/qt_section_extract.py -v
           python -IB designer/tests/qt_chooser.py -v
           python -IB designer/tests/qt_repair.py -v
           python -IB designer/tests/qt_presentation_repair.py -v

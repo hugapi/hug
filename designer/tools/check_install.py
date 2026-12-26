@@ -100,6 +100,7 @@ def verify_editor(wheel):
                 "repair",
                 "chooser",
                 "section_edit",
+                "section_extract",
                 "sections",
                 "page_actions",
                 "site",

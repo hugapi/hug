@@ -129,6 +129,7 @@ class Installer(unittest.TestCase):
                 "repair",
                 "chooser",
                 "section_edit",
+                "section_extract",
                 "sections",
                 "page_actions",
                 "site",
