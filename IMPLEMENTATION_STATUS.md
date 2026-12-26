@@ -62,6 +62,22 @@ remain separate release gates.
 
 ## Evidence log
 
+### 25 December 2026 · Desktop board and paired editing
+
+HOPE 306, 310, 313, 325 and 326. At `36f9d8ac` the installed Linux
+wheel passed 129 desktop checks with one base-only skip, including two
+concurrent web and native board tests. Each of the three browser engines
+passed all seven fixture tests. All 20 CLI runtime checks passed, including
+short help for plain and registered writers. The [board rehearsal](research/native-board.md)
+covers corrections during typing. Failed desktop reads back off, and
+hidden tables wait until redisplay. Two Qt versions reproduced the old
+hidden-read defects and passed the updated invalidation suite.
+
+The [paired editor check](research/studio-pair26.md#installed-editor-rehearsal)
+includes conflicts, grouped repairs, clipboard changes, undo and managed
+launches. Owner review, screen-reader speech and cross-platform parity
+remain separate gates.
+
 ### 25 December 2026 · Native interface fixtures and CLI arguments
 
 HOPE 320 and 326. The [fixture guide](docs/fixtures.md) exercises the

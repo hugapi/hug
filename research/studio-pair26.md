@@ -29,6 +29,37 @@ one row through restart. The email stayed out of the redirect and public
 table. Native launch without Qt explained installation and browser options.
 All six extracted checksums matched again after testing.
 
+## Installed editor rehearsal
+
+This separate Linux x86-64 rehearsal leaves the owner kit unchanged.
+CPython 3.12.16 with Qt 6.12.1 ran the editor tests from `f650391b`.
+Each of the two core wheels passed 210 checks with the same editor wheel.
+
+| Development wheel | SHA-256 |
+| --- | --- |
+| hug studio from f650391b | `3eb31770497e20c0c107f8127ef744d82a31a88c5a7c1350e7ac2bb7417eed40` |
+| Core with native fixtures | `f3e4405b0abfec5eefca0305b06b4dda5219e1c85a90248c29c84a00edafaf69` |
+| Core with live validation and polling changes at 36f9d8ac | `42d3b4874177d4259b642ef18edb78d6d3a9d030030e1b0f9f3e96ca73fa2a6a` |
+
+Install each pair in isolation. From the editor checkout, use one process
+per file as in the editor CI job.
+
+```sh
+export QT_QPA_PLATFORM=offscreen
+for suite in designer/tests/qt_*.py designer/tests/test_studio_session.py designer/tests/test_native_run_runtime.py
+do
+    python -IB "$suite" -v || exit 1
+done
+```
+
+The checks included native editing, clipboard, shared section extraction,
+comparison with disk, review, conflict handling, recovery, managed runs
+and round trips through the web editor API. The web API checks do not
+establish browser interaction. An additional experiment with all Qt
+modules sharing one process at this revision stalled on a dialog after
+earlier failures. The editor team reproduced a modal window left open
+by test teardown. Keep that experiment separate from the isolated results.
+
 ## Assemble a new kit
 
 Place only the two trusted application wheels
