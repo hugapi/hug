@@ -87,6 +87,15 @@ pub fn symbols_from_text(path: &Path, text: &str) -> Result<Vec<Symbol>, String>
     select_text(path, text, false, |_| true, None)
 }
 
+/// Return public functions and the presence of an authored page, including
+/// unexported pages, from the same source revision and parser pass.
+pub fn module_from_text(path: &Path, text: &str) -> Result<(Vec<Symbol>, bool), String> {
+    let (parsed, script) = parse_source(path, text)?;
+    let body = &parsed.syntax().body;
+    let symbols = select_body(path, text, body, script, false, |_| true, None)?;
+    Ok((symbols, surfaces::has_page(body)))
+}
+
 pub(super) fn index(
     path: &Path,
     classes: &mut Vec<crate::ClassDeclaration>,

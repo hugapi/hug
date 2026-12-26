@@ -21,13 +21,22 @@ class CommandDocsTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory(prefix="hug command guide ")
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        shipping, rates, timer, catalog = re.findall(
+        shipping, rates, addition, timer, catalog = re.findall(
             r"```python\n(.*?)```", COMMANDS, re.DOTALL
         )
+        self.addition = addition
         (self.root / "rates.py").write_text(rates, encoding="utf-8")
         (self.root / "catalog.py").write_text(catalog, encoding="utf-8")
         (self.root / "file.py").write_text(shipping, encoding="utf-8")
         (self.root / "timer.py").write_text(timer, encoding="utf-8")
+
+    def test_documented_second_function(self):
+        with (self.root / "file.py").open("a", encoding="utf-8") as source:
+            source.write("\n" + self.addition)
+        self.assertEqual(self.cli("run", "file.py:sum", "12", "8").strip(), "20")
+        self.assertEqual(
+            self.cli("run", "file.py:calculate_shipping", "10").strip(), "12.5"
+        )
 
     def test_documented_shipping_receipt(self):
         self.assertEqual(

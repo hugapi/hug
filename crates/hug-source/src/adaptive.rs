@@ -6,6 +6,12 @@ pub use review::{review, ReviewedModule};
 mod roots;
 pub use roots::{roots, Roots};
 pub mod settings;
+pub use crate::parse::module_from_text;
+
+/// Read one explicitly selected Python file using the same encoding rules as discovery.
+pub fn module(path: &std::path::Path) -> Result<(Vec<Symbol>, bool), String> {
+    module_from_text(path, &crate::source::read(path)?)
+}
 
 use crate::Symbol;
 use serde::Serialize;
