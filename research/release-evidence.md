@@ -7,6 +7,33 @@ identifies the source, binary and manual by digest. The repaired
 manylinux build at `79c44494` passed 21 checks on each of CPython
 3.11 through 3.15, with the same manual and its own wheel digest.
 
+## Numeric correction and recovery
+
+The [platform run](https://github.com/hugapi/hug/actions/runs/51883311901)
+at `61e59c94` passed all seven jobs including the Windows Qt startup checks.
+For the later [local pair](studio-pair26.md#numeric-correction-kit) the
+Linux x86-64 core came from the source archive at `70157f9e`.
+The [verification driver](../packaging/candidate.md) checked the same
+wheel through protocol 25 → 26 → 25, both inert studio previews and an
+export of the embedded manual. The [proxy exercise](interruptions.md#protocol-26-replay)
+then checked the same installation through interrupted commits.
+
+| Local artifact | SHA-256 |
+| --- | --- |
+| Source archive | `b1558488ab135e037f78d6d995e19d0679a3fc267d564584f9c90d864bf5ef0d` |
+| Wheel | `910554c0791b786bc174dcb5aaf59ddfccee082511a89a6a8dceccc4ea10291d` |
+| 76-file manual | `0cb18309192db0814b54b7faa7b07be9337e90d9f2dcf010b9c8377419b2e655` |
+| Candidate report with core and previous commit IDs | `a52c892769a522886238f9bacab587dcccdc477afa267ba942d0382a94b02e76` |
+
+On CPython 3.12 the installed suite passed 995 of 1,062 tests with 67
+skips. Each browser ran 114 cases. Chromium skipped 10, Firefox 13 and
+WebKit 12. Only the [script-free WebKit probe](webkit-fragments.md)
+had an expected failure. The keyboard test uses the Tab sequence from
+`c55a7d4c`. An earlier test directly selected each input and once
+observed a lone plus sign instead of the complete draft. The cause was
+unconfirmed. The new test checks focus and the full value before sending.
+The workspace passed 437 Rust tests plus 23 Python extension tests.
+
 ## From a fresh install to a working board
 
 The [portable check](https://github.com/hugapi/hug/actions/runs/51880828349)
