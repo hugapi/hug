@@ -5,6 +5,8 @@ It writes 1,000 or 10,000 small Python leaves across namespace groups of 100,
 plus one package initializer. Two modules define `add`. The initializer
 re-exports `shipping`. Each file would create an import marker if run.
 
+For the current folder browser, see [installed results](#installed-folder-browser-results).
+
 With 10,000 leaves, studio `7ff84c12` took a median **174 ms** to
 deliver and decode the first full project response. Opening the shipping form by
 its existing ID then took **0.39 ms**. Choosing its module through
@@ -135,3 +137,39 @@ the original bytes and retries the full open in the same child. This
 checks behavior with incomplete source and leaves no broken fixture
 behind. The driver checks for the import marker after each response and
 verifies the tree digest at the end of each run.
+
+## Installed folder browser results
+
+With studio `ec223895` and hug `2ee3b782`, opening the root of the
+10,000-leaf fixture took a median **6.04 ms**. A direct full inventory
+took **204.01 ms**. Summing the four browse intervals per sample from
+startup through the selected module gave medians of **2.50 ms** at 1k
+and **19.50 ms** at 10k. These intervals exclude UI rendering and user
+input. A search with one match still examined the whole fixture.
+
+Times are milliseconds through JSON decoding, first observation followed
+by the median of three more. Bytes include the complete reply line.
+
+| Operation | 1k first / median | 1k bytes | 10k first / median | 10k bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Start on root | 1.33 / 1.41 | 163 | 6.08 / 6.04 | 163 |
+| Select `tools` | 0.38 / 0.41 | 773 | 5.34 / 5.26 | 5,633 |
+| Select `tools.g000` | 0.41 / 0.40 | 5,628 | 4.72 / 4.53 | 5,628 |
+| Select `tools.g000.m00` | 0.24 / 0.28 | 348 | 4.60 / 4.05 | 348 |
+| Search `shipping` | 7.82 / 7.98 | 150 | 90.60 / 86.79 | 150 |
+| Search `add` | 8.06 / 8.21 | 227 | 97.40 / 93.24 | 227 |
+| Search `cost`, first 100 | 1.38 / 1.49 | 8,764 | 6.61 / 6.81 | 8,764 |
+| Open full project after browsing | 14.30 / 14.66 | 370,492 | 220.83 / 205.92 | 3,705,176 |
+| Start on full project | 16.33 / 16.04 | 370,492 | 198.17 / 204.01 | 3,705,176 |
+| Refresh full project | 16.34 / 15.82 | 370,529 | 212.37 / 217.64 | 3,705,213 |
+
+Both sizes passed the syntax-error, repair, retry and fixture digest
+checks. No import marker appeared. The warm tmpfs run used CPython
+3.12.16, Linux 7.3.8, protocol 28 and CPU 2. The host also ran GUI and
+installation tests. One-minute load averages were 4.42 before and 4.94
+after. The driver matched each installed executable to its wheel.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| hug | `e26eaf51f6d8792a60552edde3448b45a2924a6561250a568b431ff0773679f0` |
+| hug studio | `58f84808f49f178d1e15d7de3e613a7384761a2a632bc0a461ec852d85025ba1` |

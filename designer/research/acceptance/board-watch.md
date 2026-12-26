@@ -28,8 +28,9 @@ All applications run on loopback with disposable storage.
 ## Rehearse the seven board checks
 
 Start with `posts.py` containing only the definitions before the first
-page in [Hug's example](../../../examples/board/board.py). In hug studio
-create `app.py` using the heading **Neighborhood board**, the **Share
+page in [Hug's example](../../../examples/board/board.py). In the web
+editor choose **Browse project** then **New page**. To
+create `app.py`, use the heading **Neighborhood board**, the **Share
 a post** action and both refresh triggers. The test uses Chromium to
 create and review the draft. It verifies the exact Python before a
 separate Hug-only worker starts the application.

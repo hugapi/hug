@@ -28,6 +28,20 @@ def _internal(): pass
 '''
 )
 INIT = SENTINEL + b"from .rates import quote as shipping\n"
+PROTECTED = (
+    SENTINEL
+    + b"""
+import hug
+
+def identify(request) -> str:
+    Path(__file__).with_name("called").touch()
+    raise PermissionError
+
+@hug.page("/desk", provide={"_actor": identify})
+def desk(*, _actor):
+    return hug.heading("Members")
+"""
+)
 TEMP = ".guibuilder-abcdef0123456789abcdef0123456789.tmp"
 
 
@@ -84,6 +98,94 @@ class ProjectBrowse(unittest.TestCase):
                 targets = api(url, "project")["targets"]
                 self.assertTrue(targets)
                 self.assertFalse(any(t["name"].startswith("cost") for t in targets))
+
+    def assert_no_adaptive_run(self, url):
+        for surface in ("web", "native"):
+            api(
+                url,
+                "adaptive_run_review",
+                scope="parcel/rates.py",
+                surface=surface,
+                status=409,
+            )
+
+    def assert_desk(self, url, project):
+        self.assertNotIn("adaptive", project)
+        self.assertFalse(project["recovery"])
+        self.assert_no_adaptive_run(url)
+        api(url, "adaptive_scope", scope="parcel/rates.py", status=409)
+        targets = {
+            t["name"]: i for i, t in enumerate(project["targets"]) if not t["removed"]
+        }
+        self.assertEqual(api(url, "open", target=targets["quote"])["name"], "quote")
+        desk = targets["desk"]
+        page = api(url, "open", target=desk)
+        self.assertEqual(page["actor"]["name"], "identify")
+        self.assertEqual(page["actor"]["path"], "desk.py")
+        review = api(
+            url, "runreview", target=desk, revision=page["revision"], surface="native"
+        )
+        self.assertEqual(review["route"], "/desk")
+        self.assertTrue(review["sign_in"])
+        self.assertFalse(api(url, "runstatus")["running"])
+
+    def test_protected_page_precedes_browsed_public_sibling(self):
+        page = self.write("desk.py", PROTECTED)
+        with self.launch() as url:
+            self.assertTrue(tree(url)["deferred"])
+            (hit,) = search(url, "parcel.rates.quote")["matches"]
+            self.assertEqual(hit["name"], "quote")
+            self.assertNotIn("target", hit)
+            self.assert_no_adaptive_run(url)
+            self.assert_desk(url, api(url, "project"))
+        self.assertEqual(page.read_bytes(), PROTECTED)
+
+    def test_new_page_between_browsing_and_activation_with_or_without_pending_save(
+        self,
+    ):
+        for pending in (False, True):
+            with self.subTest(pending=pending), self.launch() as url:
+                (quote,) = tree(url, "parcel.rates")["callables"]
+                self.assertEqual(quote["origin"], "parcel.rates.quote")
+                self.assertNotIn("target", quote)
+                page = self.write("desk.py", PROTECTED)
+                if pending:
+                    marker = self.write("more/" + TEMP, b"PRIVATE_STAGE")
+                project = api(url, "project")
+                if pending:
+                    self.assertEqual(
+                        [Path(p).as_posix() for p in project["recovery"]],
+                        ["more/" + TEMP],
+                    )
+                    self.assertNotIn("adaptive", project)
+                    self.assert_no_adaptive_run(url)
+                    self.assertEqual(marker.read_bytes(), b"PRIVATE_STAGE")
+                    marker.unlink()
+                    project = api(url, "rescan")
+                self.assert_desk(url, project)
+                self.assertEqual(page.read_bytes(), PROTECTED)
+                page.unlink()
+        self.assertEqual((self.root / "parcel/rates.py").read_bytes(), TOOLS)
+
+    def test_refresh_retires_module_approval_when_authored_page_appears(self):
+        with self.launch() as url:
+            self.assertTrue(tree(url)["deferred"])
+            self.assertIn("adaptive", api(url, "project"))
+            review = api(
+                url, "adaptive_run_review", scope="parcel/rates.py", surface="web"
+            )
+            self.assertEqual(review["functions"], ["quote"])
+            self.write("desk.py", PROTECTED)
+            current = api(url, "rescan")
+            api(
+                url,
+                "adaptive_run",
+                scope="parcel/rates.py",
+                approval=review["approval"],
+                trust=True,
+                status=409,
+            )
+            self.assert_desk(url, current)
 
     def test_distant_failure_alias_and_explicit_transition_retry(self):
         distant = self.fillers[-1]

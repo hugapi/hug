@@ -11,13 +11,15 @@ Run these one at a time in the launcher's shipping directory.
 
 ```sh
 hug run calculate_shipping 10
-hug ui calculate_shipping
-hug web calculate_shipping
-hug design calculate_shipping
-hug design --web calculate_shipping
+hug ui .
+hug web .
+hug design .
+hug design --web .
 ```
 
-Expect 12.5 for 10, or 45 with International selected. Close each window
+Expect 12.5 for 10, or 45 with International selected. If the file also
+contains the [sum function](../../docs/adaptive.md), add 12 and 8 in the
+second form and check that the shipping result remains. Close each window
 or stop its server with Ctrl+C. In one editor change the button caption,
 review the diff and save. Open the other editor to verify the change.
 Try `cd ../blank` then `hug design .` for a fresh application. The board

@@ -139,3 +139,21 @@ The installed pair used these Linux x86-64 SHA-256 digests.
 | --- | --- |
 | hug | `e26eaf51f6d8792a60552edde3448b45a2924a6561250a568b431ff0773679f0` |
 | hug studio | `c7b94e2087a9066d6a03d3bb2661326e54d230647289daeb15c17a9070edf068` |
+
+### Large project navigation
+
+The Linux x86-64 pair used core `2ee3b782` from the preceding table and
+studio `ec223895` (wheel SHA-256
+`58f84808f49f178d1e15d7de3e613a7384761a2a632bc0a461ec852d85025ba1`).
+With more than 256 Python files the first view reads one level at a time.
+[Service checks](../../tests/test_project_browse_runtime.py) exercised the
+threshold, aliases, excluded paths, pending recovery and retry after a
+syntax error. [Discovery measurements](../../benchmarks/adaptive_discovery.md)
+report response sizes and timing separately from rendering.
+
+The installed pair passed six browsing service checks and 12 Qt tree
+checks. Each of Chromium, Firefox and WebKit passed 27 adaptive checks
+and both mixed picker exercises. The Chromium editor suite passed 103
+checks. The offline installation run passed 260 checks and skipped nine.
+The mixed trials used Qt offscreen. These results cover automated
+interaction and cannot establish human task times or screen-reader use.

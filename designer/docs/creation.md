@@ -66,7 +66,8 @@ Use Tab and Shift+Tab to move between controls, Enter on buttons and
 Space on checkboxes. Use the arrow keys to choose a value in a list.
 The insert buttons work from the keyboard. The preview uses no live rows.
 
-1. Choose **New page**. Set **Page heading** to **Neighborhood board**.
+1. From the forms overview choose **Browse project** then **New page**.
+   Set **Page heading** to **Neighborhood board**.
    Keep `app.py`, `home` and `/`. For this disposable public board leave
    **Page access** set to **No access provider**. Choose **Create draft**.
 2. In **Search components**, enter `create_post`. Choose the **Form**

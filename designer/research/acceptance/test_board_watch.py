@@ -39,6 +39,8 @@ def author_board(root, browser, hug, python):
     ):
         page.set_default_timeout(5000)
         page.goto(local.geturl())
+        expect(page.locator("#overview")).to_be_visible()
+        page.get_by_role("button", name="Choose a function or page").press("Enter")
         dialog = page.get_by_role("dialog")
         dialog.get_by_role("button", name="New page").press("Enter")
         dialog.get_by_label("Page heading").fill("Neighborhood board")

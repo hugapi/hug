@@ -256,3 +256,20 @@ rehearsal passed together on the following pair.
 | --- | --- |
 | Hug 3.0.0a2 | `c109d0e7da2389ec00240c11dcd485baa08046808db655a55360f2d4ddf6c78d` |
 | hug-studio 0.1.0a1 | `24e133024cf7d65f4e7ad1e82bd063dc0c65c53163e4e4aaa929ebc2d2a35fc8` |
+
+## Protocol 28 application rehearsal
+
+The [large project pair](adaptive-roundtrip.md#large-project-navigation)
+ran on Linux x86-64 with CPython 3.12.16 and Qt 6.12.1 offscreen. All
+eight tasks ran against disposable copies. The native study reported
+15 checks with Chromium, 12 with Firefox and 12 with WebKit, counting
+the issue desk's nested browser check once per engine. The three expense
+checks used Qt, HTTP and CLI and ran once. Two further checks exercised
+real board polling and the ten-change maintenance sequence.
+
+The browser study passed 31 of 33 checks on its first run. Two board
+checks expected the page chooser to appear automatically. Opening
+**Browse project** from the forms overview before **New page** corrected
+the driver. All four board checks then passed on the same wheels,
+including the 30-second refresh with Chromium and Firefox. These are
+scripted results, separate from the owner trial.

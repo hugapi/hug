@@ -63,6 +63,8 @@ class SavedTable(unittest.TestCase):
     def test_new_table_requires_explicit_columns_from_public_page_rows(self):
         actions = BOARD.split(b"@hug.page")[0]
         p = self.start(actions, catalog=True)
+        expect(p.locator("#overview")).to_be_visible()
+        p.get_by_role("button", name="Choose a function or page").press("Enter")
         panel = self.panel
         panel.get_by_role("button", name="New page", exact=True).press("Enter")
         panel.get_by_label("New Python file").fill("posts.py")
