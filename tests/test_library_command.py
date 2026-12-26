@@ -2,9 +2,10 @@
 
 import calendar
 import json
-import math
 import re
 import shutil
+import socket
+import sys
 import unittest
 from html import unescape
 from pathlib import Path
@@ -172,11 +173,9 @@ class LibraryCommand(unittest.TestCase):
         )
         self.assertIn("changed", error)
 
-    @unittest.skipUnless(
-        getattr(math, "__file__", None), "No file-backed math extension"
-    )
     def test_explicit_unverified_extension(self):
-        result = self.form("math.sqrt", {"x": "81"}, "--type", "x=float")
+        flags = ("--builtin",) if "math" in sys.builtin_module_names else ()
+        result = self.form("math.sqrt", {"x": "81"}, "--type", "x=float", *flags)
         self.assertEqual(result, 9.0)
         self.assertIs(type(result), float)
 
@@ -300,3 +299,39 @@ def cost(weight):
             self.assertEqual(status, 409)
         with self.assertRaises(OSError):
             request(form_host)
+
+    def test_import_output_cannot_supply_the_form_address_or_block_launch(self):
+        with socket.socket() as reserved:
+            reserved.bind(("127.0.0.1", 0))
+            wrong = f"127.0.0.1:{reserved.getsockname()[1]}"
+            (self.root / "noisy.py").write_text(
+                f"""import os
+print("http://{wrong}/", flush=True)
+os.write(1, b"startup-canary" * 10000)
+
+def twice(value: int):
+    print("result-canary" * 10000, flush=True)
+    return value * 2
+"""
+            )
+            with self.launch("web", "--no-open", "noisy.twice") as host:
+                catalog = request(host)[2]
+                review = re.search(r'name="review" value="([a-f0-9]+)"', catalog)[1]
+                status, _, ready = request(
+                    host, {"review": review}, path="/open", Origin=f"http://{host}"
+                )
+                self.assertEqual(status, 200)
+                self.assertNotIn(wrong, ready)
+                self.assertNotIn("startup-canary", ready)
+                form_host = re.search(r'href="http://(127.0.0.1:\d+)/"', ready)[1]
+                status, cookie, html = request(form_host)
+                self.assertEqual(status, 200)
+                token = re.search(r'name="_hug_csrf" value="([^"]+)"', html)[1]
+                status, _, result = request(
+                    form_host,
+                    {"_hug_csrf": token, "value": "21"},
+                    Cookie=cookie.split(";")[0],
+                )
+                self.assertEqual(status, 200)
+                self.assertIn('id="hug-result">42</pre>', result)
+                self.assertNotIn("result-canary", result)

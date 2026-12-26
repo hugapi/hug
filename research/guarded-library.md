@@ -28,7 +28,7 @@ the installed `hug dev` on loopback with scripts enabled and disabled.
 ## Results
 
 Linux x86-64, wheel SHA-256
-`04296e2e09af3859135eb62726e2c5508b2272f6dab1d6a13aff8cefe4b1ae68`.
+`2465f516ecbb28b14075f80f690e4b9b8b613fe2c3affdc856d5d3b326da84f1`.
 Passed on CPython 3.12.16 with Qt 6.12.1 and CPython 3.15.2 with Qt 6.11.2.
 Playwright 1.66.1 on CPython 3.12.16 passed all six browser configurations.
 
@@ -39,8 +39,10 @@ Playwright 1.66.1 on CPython 3.12.16 passed all six browser configurations.
 - With 2004 typed and the same credential, the provider changed from Ada to
   Lin before submission. The browser received 409 and lost the old result.
   With scripts enabled, focus moved to the form-unavailable message.
-  A fresh GET showed an empty form with no prior receipt. Qt hid the entire
-  form and result, then displayed the access-required message.
+  With scripts disabled, Tab reached **Open this page again** on the
+  **Form out of date** page. Enter issued a GET. Both paths opened an empty
+  form with no prior receipt. Qt hid the entire form and result, then
+  displayed the access-required message.
 
 These checks cover application behavior with automated keyboard input,
 headless browsers and offscreen Qt. Physical display, screen reader,

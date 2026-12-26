@@ -72,11 +72,10 @@ impl LibraryForm<'_> {
             if !identifier(name)
                 || !matches!(ty.as_str(), "int" | "float" | "str" | "bool")
                 || field.has_file_hint()
-                || (!field.inferred_from_default
-                    && field
-                        .annotation
-                        .as_ref()
-                        .is_some_and(|declared| declared != ty))
+                || field.annotation.as_deref().is_some_and(|expected| {
+                    expected != ty
+                        && !(field.inferred_from_default && expected == "int" && ty == "float")
+                })
             {
                 return Err(format!(
                     "Choose a compatible public scalar type for {name}."

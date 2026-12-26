@@ -159,43 +159,59 @@ def _registered(function):
     return False
 
 
-def _typed(function, name, types):
+class _BindingMismatch(ValueError):
+    """The live signature cannot support the requested library form."""
+
+
+def _shape(function):
     if inspect.isfunction(function) and (
         "__signature__" in vars(function) or "__wrapped__" in vars(function)
     ):
-        raise ValueError("Choose a direct function with its own signature.")
+        raise _BindingMismatch("Choose a direct function with its own signature.")
     try:
         signature = shape(function)
     except (TypeError, ValueError):
-        raise ValueError(
+        raise _BindingMismatch(
             "Use a Python wrapper with an inspectable signature."
         ) from None
-    if types.keys() - signature.parameters.keys():
-        raise ValueError("The parameter names changed. Review the live signature.")
-    fields = []
     for key, parameter in signature.parameters.items():
         if not _public(key) or _hide_default(key):
-            raise ValueError("Choose a function without private or sensitive inputs.")
+            raise _BindingMismatch(
+                "Choose a function without private or sensitive inputs."
+            )
         if parameter.kind in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD):
-            raise ValueError("Give variadic functions an explicit Python wrapper.")
+            raise _BindingMismatch(
+                "Give variadic functions an explicit Python wrapper."
+            )
+    return signature
+
+
+def _typed(function, name, types):
+    signature = _shape(function)
+    if types.keys() - signature.parameters.keys():
+        raise _BindingMismatch(
+            "The parameter names changed. Review the live signature."
+        )
+    fields = []
+    for key, parameter in signature.parameters.items():
         annotation = parameter.annotation
         if annotation is parameter.empty:
             annotation = types.get(key, type(parameter.default))
         elif type(annotation) is str:
             annotation = _TYPES.get(annotation)
         if not any(annotation is t for t in _TYPES.values()):
-            raise ValueError(
+            raise _BindingMismatch(
                 f"Confirm a scalar type for {key} or write a typed Python wrapper."
             )
         if key in types and annotation is not types[key]:
-            raise ValueError(f"Use the declared type for {key}.")
+            raise _BindingMismatch(f"Use the declared type for {key}.")
         default = parameter.default
         if (
             default is not parameter.empty
             and type(default) is not annotation
             and not (annotation is float and type(default) is int)
         ):
-            raise ValueError(f"Use a type compatible with the default for {key}.")
+            raise _BindingMismatch(f"Use a type compatible with the default for {key}.")
         fields.append(parameter.replace(annotation=annotation))
 
     result = signature.return_annotation
@@ -236,8 +252,12 @@ def resolve(
     The caller owns the interpreter and its search path. Origin records the
     defining function of a reviewed alias or re-export.
     """
-    selected, name = _selection(target)
-    defining, original = _selection(target if origin is None else origin)
+    confirmed = _confirmed(types)
+    function, name = _load(root, target, origin)
+    return _typed(function, name, confirmed)
+
+
+def _confirmed(types):
     if type(types) is not dict or any(
         not _public(key)
         or _hide_default(key)
@@ -246,6 +266,12 @@ def resolve(
         for key, value in types.items()
     ):
         raise ValueError("Confirm public parameter types with str, int, float or bool.")
+    return {k: _TYPES[v] for k, v in types.items()}
+
+
+def _load(root, target, origin):
+    selected, name = _selection(target)
+    defining, original = _selection(target if origin is None else origin)
     try:
         base = root.resolve(strict=True)
         paths = _preflight(base, selected)
@@ -283,4 +309,4 @@ def resolve(
         raise ValueError(_MISMATCH)
     if bindings(loaded) or bindings(source) or _registered(function):
         raise ValueError("Use the application's own registered Hug interfaces.")
-    return _typed(function, name, {k: _TYPES[v] for k, v in types.items()})
+    return function, name

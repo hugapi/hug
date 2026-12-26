@@ -66,7 +66,18 @@ class GuardedLibrary(DevServerTests):
                             expect(
                                 page.get_by_text("Form unavailable.", exact=False)
                             ).to_be_focused()
-                self.assertEqual(page.goto(self.url).status, 200)
+                            self.assertEqual(page.goto(self.url).status, 200)
+                        else:
+                            expect(
+                                page.get_by_role("heading", name="Form out of date")
+                            ).to_be_visible()
+                            expect(year).to_have_count(0)
+                            link = page.get_by_role("link", name="Open this page again")
+                            page.keyboard.press("Tab")
+                            expect(link).to_be_focused()
+                            with page.expect_request(self.url) as fresh:
+                                page.keyboard.press("Enter")
+                            self.assertEqual(fresh.value.method, "GET")
                 expect(year).to_be_empty()
                 expect(page.locator("[data-success]")).to_have_count(0)
         self.assertNotIn("synthetic-value", self.log.read_text())

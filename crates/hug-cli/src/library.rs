@@ -1,4 +1,6 @@
 //! Import-free selection. Only a reviewed function may enter a trusted worker.
+mod inspect;
+pub(crate) mod worker;
 use crate::{help, interpreter};
 use hug_source::library::{self, Catalog, Root};
 use serde_json::{json, Value};
@@ -91,14 +93,10 @@ pub(super) fn locate(root: Root, target: &str) -> Result<Selection, String> {
     let (catalog, function) = match library::browse(&root.path, target) {
         Ok(catalog) => (catalog, None),
         Err(reason) => {
-            let Some((module, name)) = target.rsplit_once('.') else {
+            let Some((_, name)) = target.rsplit_once('.') else {
                 return Err(reason);
             };
-            let call = library::resolve(&root.path, target)?;
-            let mut catalog = library::browse(&root.path, module)?;
-            if !catalog.callables.iter().any(|entry| entry.name == name) {
-                catalog.callables.push(call);
-            }
+            let catalog = library::browse_for(&root.path, target)?;
             (catalog, Some(name.to_owned()))
         }
     };
@@ -179,8 +177,12 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     let mut root = None;
     let mut json = false;
     let mut only = false;
+    let (mut inspect, mut trust, mut builtin) = (false, false, false);
     while let Some(flag) = args.next() {
         match flag.as_str() {
+            "--inspect" if !inspect => inspect = true,
+            "--trust-library" if !trust => trust = true,
+            "--builtin" if !builtin => builtin = true,
             "--only" if !only => only = true,
             "--json" if !json => json = true,
             "--root" if root.is_none() => root = Some(PathBuf::from(args.next().ok_or(usage)?)),
@@ -188,6 +190,12 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
         }
     }
     let project = env::current_dir().map_err(|e| e.to_string())?;
+    if inspect || trust || builtin {
+        if !inspect || !trust || only || (builtin && root.is_some()) {
+            return Err("Use hug library MODULE.FUNCTION --inspect --trust-library [--json]. This imports the library.".into());
+        }
+        return inspect_live(&project, &target, root.as_deref(), builtin, json);
+    }
     if only && !target.contains('.') {
         return Err("Use --only with a qualified function such as calendar.isleap.".into());
     }
@@ -325,4 +333,70 @@ pub(super) fn worker(
         }
     }
     Ok(command)
+}
+fn builtin_name(target: &str) -> Result<(), String> {
+    if target != "math.sqrt" {
+        return Err("Built-in selection currently supports only math.sqrt. Use file-backed discovery for other modules.".into());
+    }
+    Ok(())
+}
+
+pub fn builtin(
+    target: &str,
+    desktop: bool,
+    no_open: bool,
+    types: &std::collections::BTreeMap<String, String>,
+) -> Result<u8, String> {
+    builtin_name(target)?;
+    let mode = if desktop {
+        "library-desktop"
+    } else {
+        "library-web"
+    };
+    let mut command = crate::command(&interpreter()?, mode, Path::new("."), target, None)?;
+    command.env(
+        "HUG_INTERNAL_LIBRARY",
+        json!({"kind":"builtin","origin":target,"types":types}).to_string(),
+    );
+    if no_open {
+        command.arg("--no-open");
+    }
+    crate::launch(command, std::iter::empty())
+}
+
+fn inspect_live(
+    project: &Path,
+    target: &str,
+    root: Option<&Path>,
+    builtin: bool,
+    json: bool,
+) -> Result<u8, String> {
+    let selection;
+    let (path, kind, origin) = if builtin {
+        builtin_name(target)?;
+        (Path::new("."), "builtin", target)
+    } else {
+        selection = select_using(project, target, root, focused)?;
+        let call = &selection.catalog.callables[0];
+        if call.symbol.as_ref().is_some_and(|s| {
+            s.requires_private_input
+                || !s.authored_surfaces.is_empty()
+                || s.fields.iter().any(|f| hug_source::hide_default(&f.name))
+        }) {
+            return Err(
+                "Choose a public function without registration or sensitive inputs.".into(),
+            );
+        }
+        (
+            selection.root.path.as_path(),
+            selection.kind(),
+            call.origin.as_str(),
+        )
+    };
+    let mut command = crate::command(&interpreter()?, "library-inspect", path, target, None)?;
+    command.env(
+        "HUG_INTERNAL_LIBRARY",
+        json!({"kind":kind,"origin":origin}).to_string(),
+    );
+    inspect::run(command, target, origin, kind, json)
 }

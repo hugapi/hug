@@ -383,6 +383,14 @@ def main():
             print(f"{filename}:{metadata['line']}: {exc}", file=sys.stderr)
             return 2
         print(f"Script requirements verified with {sys.executable}", file=sys.stderr)
+    if action == "library-inspect":
+        import json
+
+        from ._library_inspect import run
+
+        return run(
+            Path(filename), name, json.loads(os.environ.pop("HUG_INTERNAL_LIBRARY"))
+        )
     if action == "example":
         from ._test_example import run
 
@@ -451,6 +459,9 @@ def _application(
         import json
 
         selection = json.loads(os.environ.pop("HUG_INTERNAL_LIBRARY"))
+        if action == "library-web" and args == ["--no-open", "--library-ready"]:
+            # Keep launch framing separate from ordinary module output.
+            args.append(os.environ.pop("HUG_INTERNAL_LIBRARY_READY"))
         action = "ui"
     if desktop:
         try:
@@ -499,9 +510,16 @@ def _application(
             if selection["kind"] == "project":
                 _use_live_source(root)
                 sys.path.insert(0, str(root))
-            function = resolve(
-                root, name, types=selection["types"], origin=selection["origin"]
-            )
+            if selection["kind"] == "builtin":
+                from ._library_inspect import resolve_builtin
+
+                function = resolve_builtin(
+                    name, types=selection["types"], origin=selection["origin"]
+                )
+            else:
+                function = resolve(
+                    root, name, types=selection["types"], origin=selection["origin"]
+                )
             selected = [(function, None)]
             target = None
         else:

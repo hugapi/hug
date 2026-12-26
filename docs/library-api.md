@@ -105,5 +105,11 @@ with a page provider. Restart the application after changing its libraries.
 
 Static layout metadata records the import spelling and the input types written in
 `bind`. It cannot confirm the installed signature, discover omitted
-defaults or detect every change to a dependency. Recheck a trusted
-application in its intended Python environment before sharing it.
+defaults or detect every change to a dependency. For a trusted
+application, run `hug check app.py --runtime` in the intended Python
+environment. It imports the application. If `HUG-LIBRARY-001` appears,
+compare the function’s current parameters and defaults with the names
+and types in `hug.library.bind`. Update the binding and any reset or focus
+settings that refer to a renamed input, then run the check again.
+
+If static information is missing, you can [inspect a trusted signature](library-inspection.md) before choosing the form inputs.

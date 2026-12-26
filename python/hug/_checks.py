@@ -6,6 +6,7 @@ import sys
 from contextlib import redirect_stdout
 
 from . import _native
+from ._library import _BindingMismatch
 from ._projection import planning
 from ._registry import _RegistrationConflict, _RouteError, bindings, prepare_site
 from ._signatures import signature as resolved_signature
@@ -76,6 +77,16 @@ def _validate(path, load, handler):
             if frame.tb_frame.f_code.co_filename == str(path):
                 line = frame.tb_lineno
             frame = frame.tb_next
+        if type(exc) is _BindingMismatch:
+            yield _diagnostic(
+                path,
+                line,
+                "HUG-LIBRARY-001",
+                "The library signature doesn't match the requested form.",
+                "Check the installed function's public parameters and defaults. "
+                "Update the names and types in hug.library.bind or use a typed wrapper.",
+            )
+            return
         if isinstance(exc, SyntaxError) and exc.filename == str(path):
             line = exc.lineno or line
         yield _diagnostic(

@@ -1,6 +1,10 @@
 //! Propose the files used by tests/test_generated_app.py. The caller owns saving.
 use hug_author::stubs::{generate_typed, Field, Kind};
-use hug_author::{attach_page, change_route, plan, Component, Intent, Target, Workspace};
+use hug_author::{
+    attach_page, change_route, plan, plan_library, Component, Intent, LibraryForm, Target,
+    Workspace,
+};
+use hug_source::library::browse;
 use std::io;
 
 fn board() -> Result<(Workspace, Component), String> {
@@ -72,6 +76,43 @@ fn shipping() -> Result<(Workspace, Component), String> {
     ))
 }
 
+fn library() -> Result<Workspace, String> {
+    let root = std::env::current_dir().map_err(|e| e.to_string())?;
+    let files: Workspace = serde_json::from_reader(io::stdin()).map_err(|e| e.to_string())?;
+    let catalog = browse(&root, "parcel_rates")?;
+    let selection = LibraryForm {
+        catalog: &catalog,
+        kind: "project",
+        function: "estimate",
+        action: "quote",
+        types: &[("weight".into(), "int".into())].into(),
+    };
+    let page = Intent::CreatePage {
+        path: "app.py".into(),
+        name: "home".into(),
+        route: "/".into(),
+        root: Component::Form {
+            target: Target {
+                path: "app.py".into(),
+                name: "quote".into(),
+            },
+            binding: "parcel".into(),
+            button: Some("Estimate postage".into()),
+            clear_on_success: vec![],
+            focus_on_success: None,
+        },
+    };
+    let proposal = plan_library(&files, &page, &selection, None).map_err(|e| e.join("\n"))?;
+    if !proposal
+        .review
+        .iter()
+        .any(|line| line.contains("parcel_rates.cost.postage"))
+    {
+        return Err("Missing the defining function in the review.".into());
+    }
+    Ok(proposal.files)
+}
+
 fn propose() -> Result<Workspace, String> {
     let (mut workspace, root) = match std::env::args().nth(1).as_deref() {
         Some(mode @ ("attach" | "move")) => {
@@ -108,10 +149,11 @@ fn propose() -> Result<Workspace, String> {
             let intent=batch.intent.ok_or("Expected a usable calculator.")?;
             return plan(&files,&intent).map(|p|p.files).map_err(|e|e.join("\n"));
         }
+        Some("library") => return library(),
         Some("board") => board()?,
         Some("shipping") => shipping()?,
         _ => return Err(
-            "Select existing (file.py on stdin), board (board.py on stdin), shipping, attach or move (workspace JSON on stdin)."
+            "Select existing (file.py on stdin), board (board.py on stdin), shipping, library, attach or move (workspace JSON on stdin)."
                 .into(),
         ),
     };

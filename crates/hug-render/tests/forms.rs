@@ -227,6 +227,17 @@ fn registered_form_and_recovery_return_to_the_same_escaped_route() {
 }
 
 #[test]
+fn stale_form_opens_a_new_document_without_resubmitting() {
+    let page = hug_render::page_changed();
+    assert!(page.contains("<title>Form out of date</title>"));
+    assert!(page.contains("<main><header><h1>Form out of date</h1>"));
+    assert!(page.contains(r#"<a class="recover" href="">Open this page again</a>"#));
+    for forbidden in ["<form", "<script", "<input", "refresh", "autofocus"] {
+        assert!(!page.contains(forbidden), "unexpected {forbidden}");
+    }
+}
+
+#[test]
 fn unavailable_page_is_a_static_notice_without_a_replay_action() {
     let page = hug_render::page_unavailable();
     assert!(page.contains(r#"<html lang="en">"#));

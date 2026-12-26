@@ -1356,7 +1356,7 @@ and [web drafts](browser_tests/test_example_loading.py) check reuse.
 [OpenAPI](tests/test_openapi_example.py) and [project references](tests/test_docs_examples.py)
 require opt-in for generated examples. See [the guide](docs/fixtures.md).
 The companion [edit planner](crates/hug-source/src/example_edits.rs) returns
-a proposal. Verify both studio hosts through editing, stale repair, preview,
+a proposal. [Rename tests](tests/test_example_recovery.py) exercise stale input repair. Verify both studio hosts through editing, stale repair, preview,
 a deliberate mismatch and recovery. Composed state fixtures remain open.
 
 ### 328 · Using existing Python libraries
@@ -1369,6 +1369,11 @@ check origin changes and the [parcel ledger trial](research/library-acceptance.m
 covers a real installed re-export. [Revision tests](crates/hug-source/tests/library_freshness.rs)
 cover changes to package initializers and same-size source edits. The revision
 hint cannot authorize execution. Compiled extensions without stubs have no
-verified static signature. Verify the reviewed selection and generated app in
+verified static signature. [Trusted inspection](docs/library-inspection.md)
+can request a live signature separately. The [planner](crates/hug-author/src/page/library.rs)
+checks the [import path](crates/hug-author/tests/library_origin.rs) and writes
+an ordinary Python import and reviewed scalar binding into the proposal.
+[Generated application tests](tests/test_generated_app.py) run that source
+on both surfaces. Verify the reviewed selection and generated app in
 both studio hosts, keep suggested types optional and test moving the authored
 app to a different environment. Broader stub coverage remains open.

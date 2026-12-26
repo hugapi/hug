@@ -9,6 +9,12 @@ a microbenchmark. No comparative claims until equivalent workloads pass.
 
 ## Linux release-mode review
 
+The [library command benchmark](research/library-performance.md) measures
+fresh processes on a warm filesystem. In a package with 1,024 re-exports,
+asking for one named function with `--only` reduced median time from 11.559
+to 2.649 ms and output from 474,673 to 1,051 bytes. A launch review still
+needs the full catalog.
+
 The [session comparison](benchmarks/page_sessions.md) follows 512 visits
 with and without cookies. Display and table pages now admit the next
 visitor without a session. The [form capacity test](research/session-limit.md)

@@ -230,6 +230,23 @@ fn session_failure(headers: &HeaderMap, status: StatusCode) -> Result<Response, 
     }
 }
 
+// Document navigation can recover via a fresh GET. Machine requests and
+// partial updates keep their status-only response.
+fn document_failure(headers: &HeaderMap, status: StatusCode) -> Result<Response, StatusCode> {
+    if !wants_html(headers)
+        || headers.contains_key("x-hug-table")
+        || headers.contains_key("x-hug-form")
+    {
+        return Err(status);
+    }
+    let html = match status {
+        StatusCode::FORBIDDEN => hug_render::page_access_required(),
+        StatusCode::CONFLICT => hug_render::page_changed(),
+        _ => return Err(status),
+    };
+    Ok((status, Html(html)).into_response())
+}
+
 fn session(
     site: &Site,
     headers: &HeaderMap,
@@ -489,7 +506,7 @@ async fn submit(
                 };
                 (StatusCode::OK, Fields::new(), Some(output))
             }
-            Err(StatusCode::FORBIDDEN) => return Err(StatusCode::FORBIDDEN),
+            Err(StatusCode::FORBIDDEN) => return document_failure(&headers, StatusCode::FORBIDDEN),
             Err(status) => {
                 let message = if status == StatusCode::SERVICE_UNAVAILABLE {
                     "Hug is busy. This call did not start. Wait a moment before submitting again."
@@ -585,7 +602,7 @@ async fn invoke(
     result.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
 }
 
-pub fn serve(app: App, api: bool, open: bool) -> io::Result<()> {
+pub fn serve(app: App, api: bool, open: bool, marker: Option<&str>) -> io::Result<()> {
     let (kind, path) = if api {
         ("post", format!("/{}", app.plan.name.replace('_', "-")))
     } else {
@@ -597,6 +614,7 @@ pub fn serve(app: App, api: bool, open: bool) -> io::Result<()> {
         (open, "/".into()),
         vec![],
         None,
+        marker,
     )
 }
 
@@ -606,6 +624,7 @@ pub fn listen(
     (open, path): (bool, String),
     mounts: Vec<(String, std::path::PathBuf)>,
     profile: Option<profile::Output>,
+    marker: Option<&str>,
 ) -> io::Result<()> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -650,7 +669,12 @@ pub fn listen(
             }
             #[cfg(unix)]
             let channel = channel.map(control::ready).transpose()?;
-            println!("{url}");
+            if let Some(marker) = marker {
+                // Separate even an unterminated import banner from readiness.
+                println!("\n{marker}{url}");
+            } else {
+                println!("{url}");
+            }
             io::stdout().flush()?;
             if open {
                 hug_launch::open_local_page(listener.local_addr()?.port(), &path);

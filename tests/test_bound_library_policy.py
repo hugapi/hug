@@ -1,6 +1,9 @@
 """Explicit imports and catalog selections have different evidence about aliases."""
 
 import importlib
+import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -10,6 +13,7 @@ from unittest.mock import patch
 import hug
 from hug._library import resolve
 from test_library_bind import desktop
+from test_runtime import HUG
 
 
 class LibraryOrigin(unittest.TestCase):
@@ -83,3 +87,28 @@ def next_price(n):
         with patch.object(self.package, "quote", rates.next_price):
             self.assertEqual(plan.submit({"n": "6"})["value"], 12)
         self.assertEqual(rates.calls, [6])
+
+    def test_runtime_check_explains_renamed_parameter_without_showing_application_data(
+        self,
+    ):
+        (self.root / "app.py").write_text("""import hug
+from parcel_policy import quote
+action = hug.library.bind(quote, private_canary=int)
+@hug.page("/")
+def home(): return hug.form(action)
+""")
+        result = subprocess.run(
+            [HUG, "check", "app.py", "--runtime", "--json"],
+            cwd=self.root,
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 1, result)
+        self.assertNotIn("private_canary", result.stdout + result.stderr)
+        (issue,) = json.loads(result.stdout)["diagnostics"]
+        self.assertEqual(issue["code"], "HUG-LIBRARY-001")
+        self.assertEqual(issue["line"], 3)
+        self.assertIn("hug.library.bind", issue["correction"])

@@ -328,6 +328,17 @@ pub fn page_access_required() -> String {
     html
 }
 
+/// The submitted placement no longer matches. A link requests a fresh
+/// document without echoing the old account, request path, fields or values.
+pub fn page_changed() -> String {
+    let mut html = page_start("Form out of date", "");
+    html.push_str(
+        r#"<p>This form no longer matches the current page or account. Check the details on the new page before submitting.</p></header>
+<a class="recover" href="">Open this page again</a></main></body></html>"#,
+    );
+    html
+}
+
 /// A same-document GET keeps the page query without reflecting any
 /// untrusted inputs into the response or replaying the rejected POST.
 pub fn form_too_large(limit: usize) -> String {
