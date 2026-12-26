@@ -3,6 +3,8 @@
 import os
 import re
 import signal
+import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -12,35 +14,40 @@ from http.client import HTTPConnection
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
-import test_worker_exit
 from test_runtime import HUG, request, server_process
 
 BLOCKED = """
+import os
+import socket
 import subprocess
 import sys
-
-subprocess.run([sys.executable, "-I", "-c", '''
-import fcntl, os, time
+import time
 from pathlib import Path
-with Path("starting").open("w") as file:
-    fcntl.flock(file, fcntl.LOCK_EX)
-    file.write(str(os.getppid()))
-    file.flush()
+
+# The worker and its helper each hold a separate port. Neither listens.
+guard = socket.socket()
+guard.bind(("127.0.0.1", 0))
+port = str(guard.getsockname()[1])
+if __name__ == "__main__":
+    Path("starting").write_text(" ".join([*sys.argv[1:], port]))
     Path("starting").rename("blocked")
-    time.sleep(15)
-'''], check=True)
+    time.sleep(20)
+else:
+    subprocess.run([sys.executable, "-I", __file__, str(os.getpid()), port], check=True)
 
 def quote(weight: int):
     return weight * 2
 """
 
 
-@unittest.skipUnless(os.name == "posix", "Unix process groups and signals")
 class LibraryShutdown(unittest.TestCase):
-    check_helper_stopped = test_worker_exit.WorkerExit.check_helper_stopped
-
     def test_interrupt_and_termination_stop_a_pending_import_and_its_helper(self):
-        for stop in (signal.SIGINT, signal.SIGTERM):
+        signals = (
+            (signal.CTRL_BREAK_EVENT,)
+            if os.name == "nt"
+            else (signal.SIGINT, signal.SIGTERM)
+        )
+        for stop in signals:
             with self.subTest(signal=stop), tempfile.TemporaryDirectory() as folder:
                 self.check_stop(Path(folder), stop)
 
@@ -54,6 +61,7 @@ class LibraryShutdown(unittest.TestCase):
             env=dict(os.environ, HUG_PYTHON=sys.executable),
             output=output,
             errors=errors,
+            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
         ) as browser:
 
             def wait(check):
@@ -74,7 +82,7 @@ class LibraryShutdown(unittest.TestCase):
                 }
 
             first, second = fields(), fields()
-            with closing(HTTPConnection(host, timeout=5)) as pending:
+            with closing(HTTPConnection(host, timeout=15)) as pending:
                 pending.request(
                     "POST",
                     "/open",
@@ -85,19 +93,40 @@ class LibraryShutdown(unittest.TestCase):
                     },
                 )
                 wait(blocked.exists)
-                pid = int(blocked.read_text())
+                pid, worker, helper = map(int, blocked.read_text().split())
                 self.assertNotEqual(pid, browser.pid)
-                os.kill(pid, 0)
+                for port in (worker, helper):
+                    with socket.socket() as probe, self.assertRaises(OSError):
+                        probe.bind(("127.0.0.1", port))
                 self.assertEqual(
                     request(host, first, path="/open", Origin=origin)[0], 403
                 )
                 self.assertEqual(
                     request(host, second, path="/open", Origin=origin)[0], 409
                 )
-                browser.send_signal(stop)
-                # Leave headroom for slow CI but don't wait for the 10s import timeout.
-                self.assertEqual(browser.wait(timeout=3), 0, errors.read_text())
-                with self.assertRaises(ProcessLookupError):
-                    os.kill(pid, 0)
-                self.check_helper_stopped(blocked)
+                try:
+                    browser.send_signal(stop)
+                except OSError as exc:
+                    # On Windows without a console, exercise the 10s startup
+                    # deadline and check both processes before test cleanup.
+                    if os.name != "nt" or exc.winerror != 6:
+                        raise
+                else:
+                    self.assertEqual(browser.wait(timeout=3), 0, errors.read_text())
+                    if os.name == "posix":
+                        with self.assertRaises(ProcessLookupError):
+                            os.kill(pid, 0)
                 self.assertEqual(pending.getresponse().status, 422)
+                # A killed helper may still be releasing its resources. Check
+                # its socket independently of PID reuse or zombie reaping.
+                deadline = time.monotonic() + 2
+                for port in (worker, helper):
+                    with socket.socket() as probe:
+                        while True:
+                            try:
+                                probe.bind(("127.0.0.1", port))
+                                break
+                            except OSError:
+                                if time.monotonic() >= deadline:
+                                    self.fail("Worker or helper still holds its socket")
+                                time.sleep(0.01)

@@ -56,18 +56,7 @@ pub(super) async fn start(mut command: Command) -> Result<Running, String> {
         .env("HUG_INTERNAL_LIBRARY_READY", &marker);
     // The preview server drains pending requests on shutdown. Listen before
     // spawning so that a blocked import cannot hold that drain open.
-    #[cfg(unix)]
-    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-        .map_err(|_| FAILED)?;
-    let stopping = async {
-        #[cfg(unix)]
-        tokio::select! {
-            _ = terminate.recv() => {},
-            _ = tokio::signal::ctrl_c() => {},
-        }
-        #[cfg(not(unix))]
-        let _ = tokio::signal::ctrl_c().await;
-    };
+    let stopping = crate::preview::shutdown().map_err(|_| FAILED)?;
     tokio::select! {
         biased;
         _ = stopping => Err(FAILED.into()),
@@ -84,6 +73,14 @@ async fn launch(
     {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        // Keep the venv redirector alive until the supervisor can stop its
+        // whole tree, even when the console interrupts the browser.
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP);
     }
     let child = command
         .stdin(Stdio::null())
