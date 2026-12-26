@@ -110,7 +110,24 @@ class BoardWatch(unittest.TestCase):
         self.database = self.root / "board.sqlite3"
 
     def author(self):
-        author_board(self.root, self.browser, HUG, sys.executable)
+        if native := os.environ.get("HUG_STUDIO_BOARD_QT_PYTHON"):
+            generated = subprocess.run(
+                [
+                    native,
+                    "-IB",
+                    Path(__file__).with_name("native_board.py"),
+                    "--compose-tutorial",
+                ],
+                check=False,
+                capture_output=True,
+                timeout=30,
+                env=dict(os.environ, QT_QPA_PLATFORM="offscreen"),
+            )
+            self.assertEqual(generated.returncode, 0, generated.stderr)
+            self.assertEqual(generated.stdout, ENTRY)
+            self.entry.write_bytes(generated.stdout)
+        else:
+            author_board(self.root, self.browser, HUG, sys.executable)
         self.assertEqual(self.entry.read_bytes(), ENTRY)
         self.assertEqual(self.source.read_bytes(), POSTS)
         self.assertFalse(self.database.exists())

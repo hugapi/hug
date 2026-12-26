@@ -78,7 +78,7 @@ class Board(unittest.TestCase):
                 w.pool.waitForDone()
 
     def linked(self, page):
-        _, _, writer, reader = page["root"]["children"]
+        writer, reader = page["root"]["children"][-2:]
         self.assertEqual(writer["target"], "create_post")
         self.assertEqual(reader["target"], "recent_posts")
         self.assertEqual(reader["fields"], ["created", "text"])

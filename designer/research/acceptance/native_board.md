@@ -61,3 +61,25 @@ do
     GUIBUILDER_BROWSER="$engine" python -IB research/acceptance/native_board.py || exit 1
 done
 ```
+
+## Follow the tutorial with native authoring
+
+The tutorial uses 20 rows and a real 30-second interval. Set
+`HUG_STUDIO_BOARD_QT_PYTHON` to an offscreen interpreter for the
+[board watch test](test_board_watch.py). This runs the native editor
+in a fresh temporary project. The browser driver accepts the emitted
+file only if every byte matches the expected tutorial page. It then
+runs the generated page with the separate framework installation.
+
+```sh
+export HUG_STUDIO_BOARD_QT_PYTHON=/path/to/qt/venv/bin/python
+export GUIBUILDER_HUG_ONLY_PYTHON=/path/to/core/venv/bin/python
+export GUIBUILDER_BOARD_READER=firefox
+python -IB research/acceptance/test_board_watch.py -v BoardWatch.test_real_poll_preserves_newest_and_older_drafts
+```
+
+The default path continues to compose the same app in the browser
+editor. The native path passed on Linux with Qt offscreen, Chromium
+and Firefox on protocol 26 (core wheel SHA-256 prefix `5236e857`).
+This is automated authoring from the supplied model and functions.
+It does not time a person starting with an empty directory.

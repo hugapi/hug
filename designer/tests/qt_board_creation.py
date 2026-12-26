@@ -131,9 +131,16 @@ class BoardCreation(unittest.TestCase):
         return dialog, save
 
     def confirm(self, dialog, save):
-        QTest.keyClick(dialog.findChild(QCheckBox), KEY.Key_Space)
-        self.assertTrue(save.isEnabled())
-        QTest.keyClick(save, KEY.Key_Space)
+        consent = dialog.findChild(QCheckBox)
+        for target, limit in ((consent, 6), (save, 2)):
+            for _ in range(limit):
+                if target.hasFocus():
+                    break
+                self.assertIsNotNone(self.app.focusWidget())
+                QTest.keyClick(self.app.focusWidget(), KEY.Key_Tab)
+            self.assertTrue(target.hasFocus(), repr(self.app.focusWidget()))
+            self.assertTrue(target.isEnabled())
+            QTest.keyClick(target, KEY.Key_Space)
         self.wait(lambda: not self.window.saving and not self.window.pending)
 
     def compose(self, d):
@@ -148,6 +155,9 @@ class BoardCreation(unittest.TestCase):
             [clear.item(i).text() for i in range(clear.count())], ["email", "text"]
         )
         QTest.keyClick(d.writer, KEY.Key_Tab)
+        self.assertTrue(d.caption.hasFocus())
+        self.assertFalse(d.caption.text())
+        QTest.keyClick(d.caption, KEY.Key_Tab)
         self.assertTrue(clear.hasFocus())
         QTest.keyClick(clear, KEY.Key_End)
         QTest.keyClick(clear, KEY.Key_Space)
@@ -193,6 +203,8 @@ class BoardCreation(unittest.TestCase):
         self.assertTrue(d.link.hasFocus())
         QTest.keyClick(d.link, KEY.Key_Space)
         QTest.keyClick(d.link, KEY.Key_Tab)
+        self.assertTrue(d.summary.hasFocus())
+        QTest.keyClick(d.summary, KEY.Key_Tab)
         self.assertTrue(d.preview.hasFocus(), d.problem.text())
         self.assertIn("15 seconds", d.preview.accessibleDescription())
 

@@ -50,6 +50,32 @@ class Board(unittest.TestCase):
         api(url, "manage", acknowledged=True, **commit)
         self.assertEqual(self.source.read_bytes(), expected)
 
+    def tutorial(self):
+        """Return only the generated source from a private copy of the trial fixture."""
+
+        def configure(form):
+            form.heading.setText("Neighborhood board")
+            form.text.clear()
+            form.caption.setText("Share a post")
+            form.success.clear.setCurrentRow(1)
+            self.assertEqual(form.success.clear.currentItem().text(), "text")
+            qt.QTest.keyClick(form.success.clear, qt.Qt.Key.Key_Space)
+            form.success.focus.setCurrentText("text")
+            self.assertEqual(form.page_size.value(), 20)
+            form.poll.setText("30")
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            posts = root / "posts.py"
+            source = qt.POSTS.removeprefix(qt.qt.MARKER).rstrip() + b"\n"
+            posts.write_bytes(source)
+            self.create(root, configure=configure)
+            self.assertEqual(posts.read_bytes(), source)
+            self.assertEqual(
+                sorted(p.name for p in root.iterdir()), ["app.py", "posts.py"]
+            )
+            return (root / "app.py").read_bytes()
+
     def test_first_save(self):
         def configure(form):
             form.success.clear.setCurrentRow(1)
@@ -165,4 +191,8 @@ class Board(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    if sys.argv[1:] == ["--compose-tutorial"]:
+        Board.setUpClass()
+        sys.stdout.buffer.write(Board().tutorial())
+    else:
+        unittest.main()

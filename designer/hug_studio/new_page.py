@@ -2,7 +2,7 @@
 
 from keyword import iskeyword
 
-from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtCore import QEvent, QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMenu,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -114,7 +115,7 @@ class NewPage(QDialog):
         self.setWindowTitle(f"Add page to {existing}" if existing else "New page")
         self.resize(580, 620)
         box = QVBoxLayout(self)
-        scroll = QScrollArea()
+        self.scroll = scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -142,6 +143,8 @@ class NewPage(QDialog):
         self.access.addItem("Public · no provider", "public")
         providers = {a["target"]: a for a in actors}
         self.writer = _row(form, "Form &action", QComboBox())
+        self.caption = _row(form, "Button caption", QLineEdit())
+        self.caption.setPlaceholderText("Use the function’s default")
         self.success = SuccessChoices()
         form.addRow(self.success)
         self.reader = _row(form, "Ta&ble reader", QComboBox())
@@ -194,6 +197,7 @@ class NewPage(QDialog):
         form.addRow(label, controls)
         self.page_size = _row(form, "Rows per page", QSpinBox())
         self.page_size.setRange(1, 100)
+        self.page_size.setValue(20)
         self.poll = _row(form, "Refresh interval in seconds", QLineEdit())
         self.poll.setPlaceholderText("Leave blank to turn off polling")
         self.poll.setAccessibleDescription(
@@ -203,16 +207,31 @@ class NewPage(QDialog):
         self.visitor_filters.setAccessibleDescription(
             "Press Space to offer filters in the order you check them. Choices and defaults will be public."
         )
+        self.visitor_filters.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.visitor_filters.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self._filter_order = []
         self.form = form
-        self.link = QCheckBox("Refresh the table after a successful &submission")
+        self.link = QCheckBox("Refresh table after &success")
+        self.link.setAccessibleDescription(
+            "Refresh the table after a successful submission."
+        )
+        self.reset_note = _note()
+        self.reset_note.hide()
+        form.addRow(self.reset_note)
         form.addRow(self.link)
 
         access = QLabel("Access and behavior")
         access.setObjectName("heading")
         form.addRow(access)
-        self.summary = _note()
+        self.summary = QPlainTextEdit()
+        self.summary.setAccessibleName(access.text())
+        self.summary.setReadOnly(True)
+        self.summary.setTabChangesFocus(True)
+        self.summary.setFixedHeight(self.summary.fontMetrics().lineSpacing() * 7 + 16)
         form.addRow(self.summary)
+        self.summary.installEventFilter(self)
         self.problem = self.review_error = _note()
         box.addWidget(self.problem)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
@@ -225,7 +244,8 @@ class NewPage(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         box.addWidget(buttons)
-        QWidget.setTabOrder(self.link, self.preview)
+        QWidget.setTabOrder(self.link, self.summary)
+        QWidget.setTabOrder(self.summary, self.preview)
         QWidget.setTabOrder(self.preview, cancel)
 
         self._files = {t["file"].casefold() for t in targets if not t.get("removed")}
@@ -233,6 +253,7 @@ class NewPage(QDialog):
             t["name"] for t in targets if t["file"] == existing and not t.get("removed")
         }
         self._choices = {}
+        self.caption.textChanged.connect(self._update)
         self.success.changed.connect(self._update)
         self.page_size.valueChanged.connect(self._update)
         self.poll.textChanged.connect(self._update)
@@ -243,15 +264,34 @@ class NewPage(QDialog):
         self.link.toggled.connect(self._update)
         for edit in (self.heading, self.path, self.name, self.route, self.columns):
             edit.textChanged.connect(self._update)
+        self._writer_changed()
         self._reader_changed()
         self.heading.setFocus()
         self.heading.selectAll()
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.FocusIn and watched is self.summary:
+            # Qt reveals only the caret. Show the final row so the end of
+            # the access notes can be read without a mouse in a small window.
+            bar = self.scroll.verticalScrollBar()
+            bar.setValue(bar.maximum())
+        return super().eventFilter(watched, event)
 
     def _reader_changed(self):
         # Revisit a reader without applying its public columns to a different one.
         reader = self.reader.currentData()
         # A different reader or provider requires a new decision about
         # repeated reads and public filters. Never carry these over.
+        if (
+            self.page_size.value() != 20
+            or self.poll.text()
+            or self._filter_order
+            or self.link.isChecked()
+        ):
+            self.reset_note.setText(
+                "Changing the reader or access reset the page size, filters and refresh settings."
+            )
+            self.reset_note.show()
         for field in (self.page_size, self.poll):
             self.form.setRowVisible(field, bool(reader))
         with (
@@ -285,7 +325,7 @@ class NewPage(QDialog):
             if _public(name):
                 menu.addAction(name)
         self.add.setVisible(bool(menu.actions()))
-        self._writer_changed()
+        self._reset_connection()
 
     def _add_column(self, action):
         existing = self.columns.text().rstrip()
@@ -295,8 +335,14 @@ class NewPage(QDialog):
         self.columns.setFocus()
 
     def _writer_changed(self):
+        writer = self.writer.currentData()
+        self.form.setRowVisible(self.caption, bool(writer))
+        self.caption.clear()
+        self.success.set_writer(writer)
+        self._reset_connection()
+
+    def _reset_connection(self):
         # Never silently transfer a success connection to a different function.
-        self.success.set_writer(self.writer.currentData())
         self.link.setChecked(False)
         self.link.setEnabled(
             bool(self.writer.currentData() and self.reader.currentData())
@@ -354,6 +400,12 @@ class NewPage(QDialog):
         ]
         if len(names) != len(set(names)):
             return "Choose different function names for the page, provider, form and table."
+        if (
+            self.writer.currentData()
+            and self.caption.text()
+            and not self.caption.text().strip()
+        ):
+            return "Enter a button caption or leave it empty."
         if self.reader.currentData():
             columns = self._names()
             if not all(map(_public, columns)) or len(set(columns)) != len(columns):
@@ -417,8 +469,8 @@ class NewPage(QDialog):
                 lines.append(
                     f"Visitors admitted to the page can read {', '.join(names)}."
                 )
-        self.summary.setText("\n".join(lines))
-        self.preview.setAccessibleDescription(self.summary.text())
+        self.summary.setPlainText("\n".join(lines))
+        self.preview.setAccessibleDescription(self.summary.toPlainText())
         problem = self._problem()
         self.problem.setText(problem)
         self.problem.setVisible(bool(problem))
@@ -445,7 +497,7 @@ class NewPage(QDialog):
                     "kind": "form",
                     "target": {"path": writer["file"], "name": writer["name"]},
                     "binding": binding,
-                    "button": None,
+                    "button": self.caption.text() or None,
                     "clear_on_success": self.success.clear_names(),
                     "focus_on_success": self.success.focus_name(),
                 }

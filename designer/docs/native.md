@@ -62,12 +62,12 @@ through `recent_posts`, before the page decorator. In that directory run
 `hug design` and choose **New page**. For a local trial use fictional data.
 
 1. Enter **Post board** as the heading. Check the new filename, route and access.
-2. Select `create_post` as the form action. Under **Clear after success**,
+2. Select `create_post` as the form action and enter `Share a post` as the
+   button caption. Under **Clear after success**,
    check only `text`. Set **Focus after success** to `text` to keep the
    address in place while preparing another message.
 3. Pick `recent_posts` as the table reader. Add `created` and `text` in
-   that order. Keep 20 rows per page. Check **Refresh the table after a
-   successful submission**.
+   that order. Keep 20 rows per page. Check **Refresh table after success**.
 4. For updates from other visitors, enter 30 seconds. Leaving the interval
    blank turns polling off. Changing the reader or page access resets the
    interval, page size, visitor filters and refresh connection.

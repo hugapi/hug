@@ -213,7 +213,8 @@ class Desktop(unittest.TestCase):
         page = self.app.activeModalWidget()
         page.writer.setCurrentText("calculate_shipping · actions.py")
         self.assertIn(
-            "calculate_shipping(weight, international, express)", page.summary.text()
+            "calculate_shipping(weight, international, express)",
+            page.summary.toPlainText(),
         )
         page.reject()
         self.assertEqual(path.read_bytes(), revised)

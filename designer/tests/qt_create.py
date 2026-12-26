@@ -241,7 +241,7 @@ class Creation(unittest.TestCase):
         d.access.setCurrentIndex(1)
         self.assertFalse(d.link.isChecked())
         self.assertNotIn("actor", d.payload())
-        self.assertIn("Public page", d.summary.text())
+        self.assertIn("Public page", d.summary.toPlainText())
         with self.assertRaises(StudioError):
             self.submit(d)
         self.assertEqual(self.files(), self.before)
@@ -311,7 +311,7 @@ def about(*, _actor):
         self.assertFalse(d.preview.isEnabled())
         d.route.setText("/help")
         self.assertTrue(d.preview.isEnabled())
-        self.assertIn("Each page has its own access rules.", d.summary.text())
+        self.assertIn("Each page has its own access rules.", d.summary.toPlainText())
         self.assertNotIn("actor", d.operation())
         review = self.submit(d)
         self.assertIn("No access provider", " ".join(review["review"]))
@@ -356,6 +356,12 @@ def about(*, _actor):
         self.assertTrue(d.writer.hasFocus())
         QTest.keyClick(d.writer, KEY.Key_Down)
         QTest.keyClick(d.writer, KEY.Key_Tab)
+        self.assertTrue(d.caption.hasFocus())
+        QTest.keyClicks(d.caption, " ")
+        self.assertFalse(d.preview.isEnabled())
+        d.caption.clear()
+        QTest.keyClicks(d.caption, "Share a post")
+        QTest.keyClick(d.caption, KEY.Key_Tab)
         self.assertTrue(d.success.clear.hasFocus())
         self.assertEqual(d.success.clear_names(), [])
         QTest.keyClick(d.success.clear, KEY.Key_Tab)
@@ -390,6 +396,8 @@ def about(*, _actor):
         ):
             self.assertIn(detail, d.preview.accessibleDescription())
         QTest.keyClick(d.link, KEY.Key_Tab)
+        self.assertTrue(d.summary.hasFocus())
+        QTest.keyClick(d.summary, KEY.Key_Tab)
         self.assertTrue(d.preview.hasFocus())
         QTest.keyClick(d.preview, KEY.Key_Return)
         self.assertEqual(d.result(), QDialog.DialogCode.Accepted)
@@ -402,6 +410,7 @@ def about(*, _actor):
         self.assertEqual(heading["properties"]["text"]["value"], "Neighborhood board")
         self.assertEqual(text["properties"]["text"]["value"], "Share a public update.")
         self.assertEqual(form["target"], "create_post")
+        self.assertEqual(form["properties"]["button"]["value"], "Share a post")
         self.assertEqual(table["target"], "recent_posts")
         self.assertEqual(table["fields"], ["created", "text"])
         self.assertEqual(
@@ -409,6 +418,62 @@ def about(*, _actor):
         )
         self.assertEqual(list(root.iterdir()), [root / "posts.py"])
         self.assertEqual((root / "posts.py").read_bytes(), MARKER + source)
+
+    def test_narrow_page_keeps_filters_and_long_names_reachable_by_keyboard(self):
+        from PySide6.QtWidgets import QScrollArea
+
+        for writer in (
+            "post",
+            "post_an_update_to_the_active_public_community_for_members_living_in_an_eligible_district",
+        ):
+            with self.subTest(writer=writer):
+                source = f"""from typing import Literal
+
+def {writer}(text: str):
+    raise AssertionError
+
+def messages(*, notification_preferences: Literal["all", "mentions"] = "all"):
+    raise AssertionError
+"""
+                _, session, d = self.project(source.encode())
+                d.resize(348, 332)
+                d.writer.setCurrentIndex(1)
+                d.reader.setCurrentIndex(1)
+                d.columns.setText("text")
+                d.poll.setFocus()
+                self.app.processEvents()
+                QTest.keyClick(d.poll, KEY.Key_Tab)
+                filters = d.visitor_filters
+                self.assertTrue(filters.hasFocus())
+                QTest.keyClick(filters, KEY.Key_Space)
+                self.app.processEvents()
+                self.assertEqual(
+                    d.findChild(QScrollArea).horizontalScrollBar().maximum(), 0
+                )
+                self.assertGreaterEqual(
+                    filters.viewport().height(), filters.sizeHintForRow(0)
+                )
+                self.assertEqual(filters.item(0).checkState(), Qt.CheckState.Checked)
+                QTest.keyClick(filters, KEY.Key_Tab)
+                self.assertTrue(d.link.hasFocus())
+                QTest.keyClick(d.link, KEY.Key_Tab)
+                self.assertTrue(d.summary.hasFocus())
+                self.assertTrue(d.summary.isReadOnly())
+                self.app.processEvents()
+                self.assertEqual(
+                    d.summary.visibleRegion().boundingRect().height(),
+                    d.summary.height(),
+                )
+                self.assertEqual(d.summary.horizontalScrollBar().maximum(), 0)
+                summary = d.summary.toPlainText()
+                self.assertIn(f"{writer}(text)", summary)
+                self.assertIn("notification_preferences", summary)
+                self.assertEqual(d.preview.accessibleDescription(), summary)
+                QTest.keyClick(d.summary, KEY.Key_Tab)
+                self.assertTrue(d.preview.hasFocus())
+                review = session.request("create", mode="review", **d.payload())
+                self.assertIn('filters=["notification_preferences"]', review["diff"])
+                d.close()
 
     def test_ordered_filters_and_polling_follow_the_reviewed_table(self):
         root, session, d = self.project(
@@ -486,6 +551,7 @@ def about(*, _actor):
         self.assertEqual(d.writer.count(), 4)
         self.assertEqual(d.reader.count(), 3)
         d.writer.setCurrentIndex(3)
+        d.caption.setText("Send")
         d.reader.setCurrentIndex(1)
         choices = d.add.menu().actions()
         self.assertEqual([a.text() for a in choices], ["text", "created"])
@@ -506,7 +572,9 @@ def about(*, _actor):
             self.assertIn("public column", d.problem.text())
         d.columns.setText("text")
         d.link.setChecked(True)
+        self.assertEqual(d.caption.text(), "Send")
         d.writer.setCurrentIndex(0)
+        self.assertEqual(d.caption.text(), "")
         self.assertFalse(d.link.isChecked())
         self.assertFalse(d.link.isEnabled())
         self.assertIsNone(d.payload()["intent"]["root"]["children"][-1]["refresh_on"])
@@ -535,7 +603,7 @@ def about(*, _actor):
         source = b"def note(text: str, *, _actor: str): raise AssertionError\n"
         root, session, d = self.project(source)
         d.writer.setCurrentIndex(1)
-        self.assertIn("no sign-in provider", d.summary.text())
+        self.assertIn("no sign-in provider", d.summary.toPlainText())
         with self.assertRaises(StudioError):
             session.request("create", mode="preview", **d.payload())
         d.writer.setCurrentIndex(0)
