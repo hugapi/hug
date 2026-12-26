@@ -207,6 +207,11 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     if target == "--builtins" {
         return builtins::run(args);
     }
+    let query = if target == "--search" {
+        Some(args.next().ok_or(usage)?)
+    } else {
+        None
+    };
     let mut root = None;
     let mut json = false;
     let mut only = false;
@@ -225,6 +230,15 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
         }
     }
     let project = env::current_dir().map_err(|e| e.to_string())?;
+    if let Some(query) = query {
+        if builtin || inspect || trust || only || review.is_some() {
+            return Err(
+                "Project search reads source only. Use --root DIRECTORY and optionally --json."
+                    .into(),
+            );
+        }
+        return search(root.as_deref().unwrap_or(&project), &query, json);
+    }
     if builtin && (!inspect || !trust || only || root.is_some() || review.is_some()) {
         return Err("Use hug library MODULE.FUNCTION --builtin --inspect --trust-library [--json] only after trusting the interpreter and module. This imports code. Omit --only, --root and --library-review.".into());
     }
@@ -315,6 +329,45 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     for warning in selection.catalog.warnings {
         eprintln!("{warning}");
     }
+    write_output(
+        &mut std::io::stdout().lock(),
+        format_args!("{}", output.trim_end()),
+    )
+}
+
+fn search(root: &Path, query: &str, json: bool) -> Result<u8, String> {
+    use std::fmt::Write;
+    let results = hug_source::adaptive::search(root, query)?;
+    let output = if json {
+        let mut value = serde_json::to_value(&results).map_err(|e| e.to_string())?;
+        value["version"] = json!(1);
+        value.to_string()
+    } else {
+        let mut text = String::new();
+        for item in &results.matches {
+            writeln!(
+                text,
+                "{}.{}{}",
+                item.module,
+                item.name,
+                item.signature.escape_debug()
+            )
+            .unwrap();
+            if !item.doc.is_empty() {
+                writeln!(text, "    {}", item.doc.escape_debug()).unwrap();
+            }
+        }
+        if results.matches.is_empty() {
+            text.push_str("No matching public functions. Try another name or --root DIRECTORY.\n");
+        }
+        if results.truncated {
+            text.push_str("Partial results. Narrow the search or choose a smaller root.\n");
+        }
+        if results.skipped != 0 {
+            writeln!(text, "Skipped {} source files.", results.skipped).unwrap();
+        }
+        text
+    };
     write_output(
         &mut std::io::stdout().lock(),
         format_args!("{}", output.trim_end()),

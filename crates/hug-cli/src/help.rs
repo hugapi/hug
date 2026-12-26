@@ -2,6 +2,8 @@
 pub fn command(name: &str) -> &'static str {
     match name {
         "library" => "Usage: hug library MODULE[.FUNCTION] [--only] [--json] [--root DIRECTORY]
+       hug library --search TEXT [--root DIRECTORY] [--json]
+Search a local project by name, path, public signature or summary without importing it.
 Inspect one public library module without importing it. Select an explicit
 search root or use the working directory and selected Python environment.
 Try hug library calendar or hug library colorsys.rgb_to_hsv --json.

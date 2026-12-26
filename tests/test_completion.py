@@ -30,7 +30,10 @@ class LaunchCompletion(unittest.TestCase):
         return self.cli("completion", "--", *words).stdout.splitlines()
 
     def test_interpreter_inventory_never_suggests_library_import(self):
-        self.assertEqual(self.complete("library", "--"), ["--builtins"])
+        self.assertEqual(self.complete("library", "--"), ["--builtins", "--search"])
+        self.assertEqual(
+            self.complete("library", "--search", "fees", "--"), ["--json", "--root"]
+        )
         args = ("library", "--builtins")
         self.assertEqual(self.complete(*args, "--"), ["--json", "--trust-interpreter"])
         self.assertEqual(self.complete(*args, "--json", "--"), ["--trust-interpreter"])

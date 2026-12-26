@@ -329,3 +329,150 @@ fn reserved_directory_names_keep_package_settings_distinct_from_root_and_modules
         assert!(scope_preferences(&text, invalid).is_err(), "{invalid}");
     }
 }
+
+use hug_source::adaptive::settings::{organization, plan_organization, Organization};
+
+#[test]
+fn visibility_and_groups_roundtrip_without_reordering_or_regranting_tools() {
+    let source = nested();
+    let order = [format!("{FILE}:c")];
+    let arranged = plan_scope(&source, "# keep\r\n", FILE, Some("auto"), &order).unwrap();
+    let org = Organization {
+        hidden: vec![format!("{FILE}:b")],
+        groups: [
+            (format!("{FILE}:b"), "Postage".into()),
+            (format!("{FILE}:a"), "Postal \"rates\" #1".into()),
+        ]
+        .into(),
+    };
+    let text = plan_organization(&source, &arranged, FILE, &org).unwrap();
+    assert!(
+        text.contains("\r\nhidden = [\"pkg/sub/ops.py:b\"]\r\ngroups = { \"pkg/sub/ops.py:a\" = ")
+    );
+    assert_eq!(organization(&text, FILE).unwrap(), org);
+    assert_eq!(explain(&source, &text, FILE).unwrap().organization, org);
+    assert_eq!(
+        explain(&source, &text, "project").unwrap().organization,
+        Organization::default()
+    );
+    assert_eq!(plan_organization(&source, &text, FILE, &org).unwrap(), text);
+    assert_eq!(
+        plan_scope(&source, &text, FILE, Some("auto"), &order).unwrap(),
+        text
+    );
+    let model = module_with_settings(&source, &text, FILE).unwrap();
+    assert_eq!(model.layout, "grid");
+    assert!(model.entries.iter().all(|e| e.eligible));
+    assert_eq!(
+        model
+            .entries
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect::<Vec<_>>(),
+        ["c", "a", "b", "d", "added"]
+    );
+    let changed = plan_scope(&source, &text, FILE, Some("stack"), &[]).unwrap();
+    assert_eq!(organization(&changed, FILE).unwrap(), org);
+    assert_eq!(
+        module_with_settings(&source, &changed, FILE)
+            .unwrap()
+            .layout,
+        "stack"
+    );
+    let reset = plan_organization(&source, &text, FILE, &Organization::default()).unwrap();
+    assert_eq!(organization(&reset, FILE).unwrap(), Organization::default());
+    assert_eq!(scope_preferences(&reset, FILE).unwrap().1, order);
+    assert_eq!(
+        module_with_settings(&source, &reset, FILE).unwrap().layout,
+        "sidebar"
+    );
+}
+
+#[test]
+fn hidden_keeps_comments_and_all_tools_can_be_restored_or_reset_after_rename() {
+    let source = tools();
+    let file = "nested/tools.py";
+    let text = "[modules.'nested/tools.py'] # owner\nhidden = ['nested/tools.py:gone'] # old\ngroups = { 'nested/tools.py:gone' = 'Old' } # keep\n[other]\nx = 9\n";
+    assert!(module_with_settings(&source, text, file).is_err());
+    let reset = plan_organization(&source, text, file, &Organization::default()).unwrap();
+    assert_eq!(reset,"[modules.'nested/tools.py'] # owner\nhidden = [] # old\ngroups = {} # keep\n[other]\nx = 9\n");
+    let mut org = Organization::default();
+    org.hidden.push(format!("{file}:total"));
+    let one = plan_organization(&source, &reset, file, &org).unwrap();
+    assert_eq!(
+        module_with_settings(&source, &one, file).unwrap().layout,
+        "single"
+    );
+    org.hidden.push(format!("{file}:later"));
+    let all = plan_organization(&source, &one, file, &org).unwrap();
+    assert_eq!(
+        module_with_settings(&source, &all, file)
+            .unwrap()
+            .entries
+            .len(),
+        2
+    );
+    assert_eq!(
+        plan_organization(&source, &all, file, &Organization::default()).unwrap(),
+        reset
+    );
+}
+
+#[test]
+fn guard_module_scope_eligibility_labels_and_manual_comments() {
+    let source = tools();
+    for bad in [
+        "tools.py:unknown",
+        "tools.py:_private",
+        "tools.py:stale",
+        "other.py:total",
+        "total",
+        "./tools.py:total",
+    ] {
+        for key in [
+            format!("hidden=['{bad}']"),
+            format!("groups={{'{bad}'='Rates'}}"),
+        ] {
+            let text = format!("[modules.'tools.py']\n{key}");
+            let error = module_with_settings(&source, &text, "tools.py").unwrap_err();
+            assert!(!error.contains(bad));
+        }
+    }
+    for scope in ["project", "nested"] {
+        assert!(organization("", scope).is_err());
+        assert!(plan_organization(&source, "", scope, &Organization::default()).is_err());
+    }
+    for text in [
+        "[project]\nhidden=[]",
+        "[packages.nested]\ngroups={}",
+        "[modules.'tools.py']\nhidden=['tools.py:total','tools.py:total']",
+    ] {
+        assert!(organization(text, "tools.py").is_err());
+    }
+    for label in [
+        "",
+        " ",
+        " Leading",
+        "Trailing ",
+        "a\nb",
+        "a\u{202e}",
+        "a".repeat(81).as_str(),
+    ] {
+        let org = Organization {
+            groups: [("tools.py:total".into(), label.into())].into(),
+            ..Organization::default()
+        };
+        assert!(plan_organization(&source, "", "tools.py", &org).is_err());
+    }
+    for text in [
+        "[modules.'tools.py']\nhidden=[\n 'tools.py:total', # keep\n]\n",
+        "[modules.'tools.py'.groups]\n 'tools.py:total'='Group' # keep\n",
+    ] {
+        assert!(plan_organization(&source, text, "tools.py", &Organization::default()).is_err());
+    }
+    assert!(serde_json::from_str::<Organization>(r#"{"expose":true}"#).is_err());
+    assert_eq!(
+        serde_json::from_str::<Organization>("{}").unwrap(),
+        Organization::default()
+    );
+}

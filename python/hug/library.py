@@ -9,7 +9,7 @@ from typing import Any
 
 from .docs import _executable
 
-__all__ = ["bind", "browse"]
+__all__ = ["bind", "browse", "search"]
 
 
 def bind(function, /, **types):
@@ -51,6 +51,44 @@ def browse(
         command.append("--only")
     if root is not None:
         command.extend(("--root", str(Path(root).absolute())))
+    catalog = _read(command)
+    if catalog.get("target") != target or not isinstance(
+        catalog.get("callables"), list
+    ):
+        raise RuntimeError("Incompatible library catalog. Reinstall the Hug wheel.")
+    return catalog
+
+
+def search(query: str, *, root: str | Path = ".") -> dict[str, Any]:
+    """Find public definitions without imports. Browse a result before using it."""
+    if (
+        not isinstance(query, str)
+        or not query.strip()
+        or not query.isprintable()
+        or len(query) > 128
+    ):
+        raise ValueError("Use 1 to 128 printable characters for project search.")
+    report = _read(
+        [
+            str(_executable()),
+            "library",
+            "--search",
+            query,
+            "--root",
+            str(Path(root).absolute()),
+            "--json",
+        ]
+    )
+    if (
+        not isinstance(report.get("matches"), list)
+        or type(report.get("truncated")) is not bool
+        or type(report.get("skipped")) is not int
+    ):
+        raise RuntimeError("Incompatible project search. Reinstall the Hug wheel.")
+    return report
+
+
+def _read(command: list[str]) -> dict[str, Any]:
     # Select the environment of this caller, independent of shell activation
     # and any private settings inherited from a worker or editor.
     env = {"HUG_PYTHON": sys.executable}
@@ -69,6 +107,8 @@ def browse(
         raise TimeoutError(
             "Library inspection timed out. Choose a smaller root."
         ) from None
+    if result.returncode and command[2] == "--search":
+        raise ValueError("Cannot search this project. Check the query and directory.")
     if result.returncode:
         if b"Ambiguous library origin" in result.stderr:
             raise ValueError(
@@ -83,8 +123,6 @@ def browse(
         not isinstance(catalog, dict)
         or type(catalog.get("version")) is not int
         or catalog["version"] != 1
-        or catalog.get("target") != target
-        or not isinstance(catalog.get("callables"), list)
     ):
         raise RuntimeError("Incompatible library catalog. Reinstall the Hug wheel.")
     return catalog

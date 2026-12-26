@@ -23,6 +23,26 @@ Use `only=True` when you already know the qualified name. This returns
 one entry and skips unrelated re-exports. It omits launch review identifiers.
 Use a fresh full catalog for a launch review.
 
+## Search a source tree
+
+When you remember a parameter or a phrase from the documentation, try
+`hug library --search weight --root src`. From Python, call
+`hug.library.search("weight", root="src")`. Each entry in
+`report["matches"]` contains a dotted module path, function name, public
+signature and summary. Browse the selected module again before opening it.
+
+Search checks public Python definitions in the chosen directory, including
+package initializers. It skips re-export aliases, type stubs and compiled
+extensions. Browse a package directly to see its exports. Queries match
+case-insensitively against qualified names, relative file paths, public
+signatures and the first line of documentation. Use 1 to 128 printable
+characters.
+
+Check `report["truncated"]` before treating the list as complete. Search
+returns up to 100 matches. `report["skipped"]` counts problems encountered
+along the way, such as ambiguous module names and unreadable sources.
+The default root is the current directory. No project Python runs.
+
 ## Choose the search directory
 
 `browse("calendar")` looks in the current directory and the ordinary library

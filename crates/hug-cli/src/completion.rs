@@ -36,6 +36,11 @@ const BASH: &str = r#"_hug_complete() {
                         *) context+=(target) ;;
                     esac
                 done ;;
+            library)
+                context+=("${COMP_WORDS[2]}")
+                if [[ ${COMP_WORDS[2]} == --search ]] && (( COMP_CWORD > 3 )); then
+                    context+=(query)
+                fi ;;
             *) context+=("${COMP_WORDS[2]}") ;;
         esac
     fi
@@ -155,7 +160,12 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         }
         ("inspect", Some("--runtime")) => {}
         ("inspect", Some(_)) => add("--json --presentation --against --examples"),
-        ("library", None) => add("--builtins"),
+        ("library", None) => add("--builtins --search"),
+        ("library", Some("--search")) => {
+            if context.len() > 2 {
+                add("--json --root");
+            }
+        }
         ("library", Some("--builtins")) => match &context[2..] {
             [] => add("--trust-interpreter --json"),
             [flag] if flag == "--trust-interpreter" => add("--json"),

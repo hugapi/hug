@@ -110,6 +110,34 @@ class WebCommand(unittest.TestCase):
         self.assertIn("changed", self.command(*args))
         self.assertFalse(marker.exists())
 
+    def test_package_named_project_overrides_only_its_own_inherited_settings(self):
+        for name in ("project", "projector"):
+            package = self.root / name
+            package.mkdir()
+            (package / "__init__.py").touch()
+            (package / "tools.py").write_text(
+                "def length(x: int): return x\ndef weight(x: int): return x\n",
+                encoding="utf-8",
+            )
+        (self.root / "hug.layout.toml").write_text(
+            '[project]\nlayout="grid"\n'
+            'order=["project/tools.py:weight", "projector/tools.py:weight"]\n'
+            '[packages.project]\nlayout="stack"\norder=["project/tools.py:length"]\n',
+            encoding="utf-8",
+        )
+        for package, layout, order in (
+            ("project", "stack", ["length", "weight"]),
+            ("projector", "grid", ["weight", "length"]),
+        ):
+            with (
+                self.subTest(package=package),
+                self.launch("web", "--no-open", f"{package}/tools.py") as host,
+            ):
+                status, _, html = request(host)
+                self.assertEqual(status, 200)
+                self.assertIn(f'data-layout="{layout}"', html)
+                self.assertEqual(re.findall(r'data-hug-form="([^"]+)"', html), order)
+
     def test_application_target_keeps_registered_page_and_asset_boundaries(self):
         (self.root / "app.py").write_text(APP, encoding="utf-8")
         assets = self.root / "public"

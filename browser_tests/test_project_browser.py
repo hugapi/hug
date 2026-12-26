@@ -76,7 +76,53 @@ def double(value: int):
         ) as event:
             response = self.trust(action)
         self.assertEqual(event.value.status, status)
+        self.assertEqual(event.value.headers["cache-control"], "no-store")
+        self.assertIn(
+            "default-src 'none'", event.value.headers["content-security-policy"]
+        )
+        heading = {403: "Review unavailable", 409: "Review required"}[status]
+        expect(response).to_have_title(heading)
+        expect(response.get_by_role("heading", name=heading)).to_be_visible()
+        expect(response.locator("form")).to_have_count(0)
+        for token in self.page.locator('input[name="review"]').all():
+            self.assertNotIn(token.input_value(), response.content())
+        module = status == 409 and action == "Trust and open module"
+        name = "Review the module" if module else "Return to the project"
+        response.keyboard.press("Tab")
+        expect(response.get_by_role("link", name=name)).to_be_focused()
+        response.keyboard.press("Enter")
+        expect(response).to_have_url(self.page.url if module else self.url)
         response.close()
+        self.inert()
+
+    def test_machine_and_foreign_denials_stay_plain(self):
+        self.follow("parcel")
+        self.follow("parcel.pricing")
+        token = self.page.locator(
+            'form[method="post"] input[name="review"]'
+        ).first.input_value()
+        for headers, value in (
+            ({"Origin": "https://example.org", "Accept": "text/html"}, token),
+            (
+                {"Origin": self.url.rstrip("/"), "Accept": "application/json"},
+                "unused-review",
+            ),
+        ):
+            reply = self.context.request.post(
+                self.url + "open", headers=headers, form={"review": value}
+            )
+            self.assertEqual(reply.status, 403)
+            self.assertTrue(reply.headers["content-type"].startswith("text/plain"))
+            self.assertNotIn(value, reply.text())
+        # The foreign request didn't consume this review.
+        self.source.write_text(self.source.read_text() + "\n# changed\n")
+        reply = self.context.request.post(
+            self.url + "open",
+            headers={"Origin": self.url.rstrip("/")},
+            form={"review": token},
+        )
+        self.assertEqual(reply.status, 409)
+        self.assertTrue(reply.headers["content-type"].startswith("text/plain"))
         self.inert()
 
     def test_breadcrumbs_search_and_alias_review(self):
@@ -128,6 +174,61 @@ def double(value: int):
         expect(ready.locator("#hug-result")).to_have_text("12.5")
         self.assertEqual(self.calls.read_text(), "x")
         self.assertFalse(self.other.exists())
+
+    def test_project_search_reviews_colliding_definitions_without_import(self):
+        page = self.page
+        actions = []
+        self.context.on("request", lambda r: actions.append(r.method))
+        self.follow("parcel")
+        query = page.get_by_role("searchbox", name="Search this level")
+        query.fill("weight")
+        page.get_by_role("button", name="Search project").press("Enter")
+        expect(page.get_by_role("heading", name="Project search")).to_be_visible()
+        expect(page.locator("article")).to_have_count(3)
+        expect(page.get_by_role("link", name="fees.restricted")).to_be_visible()
+        self.assertNotIn("_actor", page.content())
+        expect(page.get_by_role("link", name="fees.cost")).to_be_visible()
+        expect(page.get_by_role("link", name="parcel.pricing.cost")).to_be_visible()
+        expect(page.locator('form[method="post"], input[name="review"]')).to_have_count(
+            0
+        )
+        expect(page.locator("article parcel")).to_have_count(0)
+        expect(page.get_by_text("Estimate a <parcel> fee.")).to_be_visible()
+        query = page.get_by_role("searchbox", name="Find a function")
+        query.fill("parcel/pricing.py")
+        query.press("Enter")
+        expect(page.get_by_role("link", name="parcel.pricing.double")).to_be_visible()
+        query.fill("<parcel>")
+        query.press("Enter")
+        expect(page.locator("article")).to_have_count(1)
+        page.get_by_role("link", name="parcel.pricing.cost").press("Enter")
+        expect(page).to_have_url(self.url + "module/parcel.pricing")
+        expect(page.get_by_role("button", name="Trust and open module")).to_be_visible()
+        self.assertNotIn("POST", actions)
+        self.inert()
+
+    def test_project_search_reports_limits_and_does_not_search_on_blank(self):
+        (self.root / "many.py").write_text(
+            "".join(
+                f"def select_{index}(argument: int): return argument\n"
+                for index in range(101)
+            )
+        )
+        (self.root / "broken.py").write_text("def broken(:\n")
+        self.page.get_by_role("button", name="Search project").press("Enter")
+        expect(self.page.locator("article")).to_have_count(0)
+        query = self.page.get_by_role("searchbox", name="Find a function")
+        query.fill("argument")
+        query.press("Enter")
+        expect(self.page.locator("article")).to_have_count(100)
+        expect(
+            self.page.get_by_text("Showing the first 100 matches.", exact=False)
+        ).to_be_visible()
+        expect(self.page.get_by_text("Files skipped: 1.")).to_be_visible()
+        self.assertTrue(
+            self.page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        )
+        self.inert()
 
     def test_ambiguous_files_and_ignored_directories(self):
         for name in ("build", "dist", "node_modules", "env"):

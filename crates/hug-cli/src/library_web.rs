@@ -11,6 +11,7 @@ use hug_source::library;
 use std::{fmt::Write, sync::Arc};
 
 mod process;
+mod search;
 use axum::{extract::DefaultBodyLimit, response::IntoResponse, routing::post, Form};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
@@ -21,6 +22,7 @@ struct Browser {
     host: String,
     selected: Selection,
     reviews: Mutex<VecDeque<(String, Review)>>,
+    searches: Arc<tokio::sync::Semaphore>,
     modules: tokio::sync::Mutex<BTreeMap<String, (String, process::Running)>>,
     running: tokio::sync::Mutex<Option<process::Running>>,
 }
@@ -45,6 +47,10 @@ fn trusted(headers: &HeaderMap, host: &str, post: bool) -> bool {
         }
 }
 impl Browser {
+    fn project(&self) -> bool {
+        self.selected.kind() == "project" && self.selected.catalog.module.is_empty()
+    }
+
     fn issue(&self, review: Review) -> Result<String, StatusCode> {
         let mut bytes = [0; 16];
         getrandom::fill(&mut bytes).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -78,43 +84,79 @@ async fn open_form(
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(',').next())
         .is_some_and(|first| first.trim().eq_ignore_ascii_case("text/html"));
-    match submit(&data, &headers, uri.path(), fields).await {
-        Ok(response) => response,
-        Err((status @ StatusCode::UNPROCESSABLE_ENTITY, message)) if html => {
-            let heading = if uri.path() == "/inspect" {
-                "Inspection unavailable"
-            } else {
-                "Form unavailable"
-            };
-            // The prior review is spent. A GET issues new reviews without
-            // repeating the import or displaying submitted values.
-            let body = format!(
-                r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{heading}</title><style>{STYLE}</style><main><h1>{heading}</h1><p>{message}</p><p>The import may have run. Review the selection again before retrying.</p><a href="/">Return to the library</a></main></html>"#
-            );
-            (status, REVIEW_HEADERS, Html(body)).into_response()
-        }
-        Err(problem) => problem.into_response(),
+    // Never turn an origin or host refusal into an interactive page.
+    if !trusted(&headers, &data.host, true) {
+        return DENIED.into_response();
     }
+    let mut module = None;
+    let (status, message) = match take_review(&data, fields) {
+        Err(problem) => problem,
+        Ok((review, types)) => {
+            if matches!(review.step, Step::Module) {
+                module = Some(review.target.clone());
+            }
+            match submit(&data, uri.path(), review, types).await {
+                Ok(response) => return response,
+                Err(problem) => problem,
+            }
+        }
+    };
+    if !html {
+        return (status, message).into_response();
+    }
+    let project = data.project();
+    let (heading, explanation) = match status {
+        StatusCode::FORBIDDEN if project => (
+            "Review unavailable",
+            "Return to the project to review the selection again.",
+        ),
+        StatusCode::CONFLICT if project => ("Review required", message),
+        StatusCode::UNPROCESSABLE_ENTITY if module.is_some() => {
+            ("Application unavailable", message)
+        }
+        StatusCode::UNPROCESSABLE_ENTITY if uri.path() == "/inspect" => {
+            ("Inspection unavailable", message)
+        }
+        StatusCode::UNPROCESSABLE_ENTITY => ("Form unavailable", message),
+        _ => return (status, message).into_response(),
+    };
+    // Only offer GETs. Never replay a trust action or echo submitted fields.
+    let mut body = format!(
+        r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{heading}</title><style>{STYLE}</style><main><h1>{heading}</h1><p>{explanation}</p>"#
+    );
+    if status == StatusCode::UNPROCESSABLE_ENTITY {
+        body.push_str(
+            "<p>The import may have run. Review the selection again before retrying.</p>",
+        );
+    }
+    if let Some(name) = module.filter(|_| status != StatusCode::FORBIDDEN) {
+        write!(
+            body,
+            r#"<p><a href="/module/{}">Review the module</a></p>"#,
+            escape(&name)
+        )
+        .unwrap();
+    }
+    let root = if project { "project" } else { "library" };
+    write!(
+        body,
+        r#"<p><a href="/">Return to the {root}</a></p></main></html>"#
+    )
+    .unwrap();
+    (status, REVIEW_HEADERS, Html(body)).into_response()
 }
 
-async fn submit(
+type Problem = (StatusCode, &'static str);
+const INVALID: Problem = (StatusCode::BAD_REQUEST, "Choose one scalar type per input.");
+const DENIED: Problem = (
+    StatusCode::FORBIDDEN,
+    "Review this function again in the library.",
+);
+
+fn take_review(
     data: &Browser,
-    headers: &HeaderMap,
-    path: &str,
     fields: Vec<(String, String)>,
-) -> Result<axum::response::Response, (StatusCode, &'static str)> {
-    let denied = (
-        StatusCode::FORBIDDEN,
-        "Review this function again in the library.",
-    );
-    let stale = (
-        StatusCode::CONFLICT,
-        "The library changed. Restart the browser and review the new source.",
-    );
-    let invalid = (StatusCode::BAD_REQUEST, "Choose one scalar type per input.");
-    if !trusted(headers, &data.host, true) {
-        return Err(denied);
-    }
+) -> Result<(Review, BTreeMap<String, String>), Problem> {
     let mut token = None;
     let mut types = BTreeMap::new();
     let mut insert = |key: &str, ty: &str| {
@@ -122,7 +164,7 @@ async fn submit(
             || !matches!(ty, "int" | "float" | "str" | "bool")
             || types.insert(key.to_owned(), ty.to_owned()).is_some()
         {
-            return Err(invalid);
+            return Err(INVALID);
         }
         Ok(())
     };
@@ -135,22 +177,40 @@ async fn submit(
             }
         } else if name == "types" {
             for pair in value.split_whitespace() {
-                let (k, t) = pair.split_once('=').ok_or(invalid)?;
+                let (k, t) = pair.split_once('=').ok_or(INVALID)?;
                 insert(k, t)?;
             }
         } else {
-            return Err(denied);
+            return Err(DENIED);
         }
     }
     let review = {
-        let mut list = data.reviews.lock().map_err(|_| denied)?;
-        let id = token.ok_or(denied)?;
-        let index = list.iter().position(|(key, _)| key == &id).ok_or(denied)?;
-        list.remove(index).ok_or(denied)?.1
+        let mut list = data.reviews.lock().map_err(|_| DENIED)?;
+        let id = token.ok_or(DENIED)?;
+        let index = list.iter().position(|(key, _)| key == &id).ok_or(DENIED)?;
+        list.remove(index).ok_or(DENIED)?.1
     };
+    Ok((review, types))
+}
+
+async fn submit(
+    data: &Browser,
+    path: &str,
+    review: Review,
+    types: BTreeMap<String, String>,
+) -> Result<axum::response::Response, Problem> {
+    let stale = (
+        StatusCode::CONFLICT,
+        if data.project() {
+            "The source changed. Review the selection again in the project."
+        } else {
+            "The library changed. Restart the browser and review the new source."
+        },
+    );
+
     if matches!(review.step, Step::Module) {
         if path != "/open" || !types.is_empty() {
-            return Err(denied);
+            return Err(DENIED);
         }
         return open_module(data, review).await;
     }
@@ -216,13 +276,13 @@ async fn submit(
         }
         (Step::Inspected(names), "/open") => {
             if names.len() != types.len() || !names.iter().all(|name| types.contains_key(name)) {
-                return Err(invalid);
+                return Err(INVALID);
             }
         }
         (Step::Open, "/open") => {}
-        _ => return Err(denied),
+        _ => return Err(DENIED),
     }
-    let command = crate::library::worker(&chosen, false, true, true, &types).map_err(|_| denied)?;
+    let command = crate::library::worker(&chosen, false, true, true, &types).map_err(|_| DENIED)?;
     let failed=(StatusCode::UNPROCESSABLE_ENTITY,"Could not open a form. Review the live signature and scalar types, then reload the library.");
     let session = process::start(command).await.map_err(|_| failed)?;
     let url = format!("http://127.0.0.1:{}/", session.port);
@@ -236,12 +296,14 @@ pub fn show(selected: Selection, open: bool) -> Result<u8, String> {
         Router::new()
             .route("/open", post(open_form))
             .route("/inspect", post(open_form))
+            .route("/search", get(search::page))
             .layer(DefaultBodyLimit::max(8192))
             .fallback(get(page))
             .with_state(Arc::new(Browser {
                 host,
                 selected,
                 reviews: Mutex::default(),
+                searches: Arc::new(tokio::sync::Semaphore::new(1)),
                 modules: Default::default(),
                 running: Default::default(),
             }))
@@ -344,7 +406,7 @@ async fn page(
     if !trusted(&headers, &data.host, false) {
         return Err(StatusCode::FORBIDDEN);
     }
-    let project = selected.kind() == "project" && selected.catalog.module.is_empty();
+    let project = data.project();
     let mut current = &selected.catalog;
     let child;
     if uri.path() != "/" {
@@ -418,7 +480,11 @@ async fn page(
     } else {
         "Filter this module"
     };
-    write!(html,r#"<form method="get"><label>{search}<input type="search" name="q" maxlength="100" value="{}"></label><button>Search</button></form>"#,escape(&q)).unwrap();
+    write!(html,r#"<form method="get"><label>{search}<input type="search" name="q" maxlength="128" value="{}"></label><button>Search</button>"#,escape(&q)).unwrap();
+    if project {
+        html.push_str(r#"<button formaction="/search">Search project</button>"#);
+    }
+    html.push_str("</form>");
     write!(
         html,
         "<small>Search root · {}</small>",

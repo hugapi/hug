@@ -140,3 +140,45 @@ class LibraryAPI(unittest.TestCase):
         ):
             library.browse("calendar")
         self.assertNotIn("private-canary", str(error.exception))
+
+    def test_search_is_import_free_and_keeps_module_identity(self):
+        for region in ("west", "east"):
+            folder = self.root / "parcel" / region
+            folder.mkdir(parents=True)
+            (folder / "rates.py").write_text(
+                'from pathlib import Path\nPath("imported").touch()\n'
+                'def quote(weight: float):\n    """Estimate postage."""\n    return weight\n'
+                "def _private(): pass\n",
+                encoding="utf-8",
+            )
+        report = library.search("POSTAGE")
+        self.assertEqual(report["version"], 1)
+        self.assertFalse(report["truncated"])
+        self.assertEqual(
+            [m["module"] for m in report["matches"]],
+            ["parcel.east.rates", "parcel.west.rates"],
+        )
+        self.assertEqual(library.search("_private")["matches"], [])
+        self.assertEqual(
+            report,
+            json.loads(
+                subprocess.check_output(
+                    [self.exe, "library", "--search", "quote", "--json"]
+                )
+            ),
+        )
+        for unsafe in ("--inspect", "--trust-library", "--builtin", "--only"):
+            result = subprocess.run(
+                [self.exe, "library", "--search", "quote", unsafe],
+                check=False,
+                capture_output=True,
+            )
+            self.assertEqual(result.returncode, 2)
+        self.assertFalse((self.root / "imported").exists())
+
+    def test_search_rejects_malformed_queries_before_launch(self):
+        with patch("hug.library.subprocess.run") as run:
+            for query in ("", "   ", "x" * 129, "one\ntwo"):
+                with self.assertRaises(ValueError):
+                    library.search(query)
+            run.assert_not_called()
