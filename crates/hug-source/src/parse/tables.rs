@@ -207,33 +207,46 @@ impl Tables<'_, '_> {
                 Some(name @ ("refresh_on" | "invalidate_on"))
                     if !matches!(value, Expr::NoneLiteral(_)) =>
                 {
-                    if self.form_event(call, value) {
-                        if let Some(first) = event {
-                            self.checks.report(
-                                "HUG-TABLE-004",
-                                "error",
-                                value.range(),
-                                Some(first),
-                                "Two success events are set for one table.",
-                                "Choose either refresh_on or invalidate_on.",
-                            );
-                        }
-                        event = Some(value.range());
-                    } else if literal(value) {
+                    let sources = match (name, value) {
+                        ("refresh_on", Expr::Tuple(group)) => group.elts.as_slice(),
+                        _ => std::slice::from_ref(value),
+                    };
+                    // A tuple may contain valid events passed to a helper.
+                    // Only reject mistakes visible without resolving names.
+                    let mut seen = BTreeSet::new();
+                    if sources.is_empty()
+                        || sources.iter().any(|source| {
+                            literal(source)
+                                || event_name(source).is_some_and(|owner| !seen.insert(owner))
+                        })
+                    {
                         self.checks.report(
                             "HUG-TABLE-004",
                             "error",
                             value.range(),
                             None,
                             format!("{name} needs a form success event."),
-                            "Use a form's .success on the same page or omit this option.",
+                            "Use a form's .success on this page. For multiple refresh_on events, list each once in a tuple.",
+                        );
+                    } else if let Some(source) = sources.iter().find(|s| !self.form_event(call, s))
+                    {
+                        self.unresolved(
+                            source,
+                            name,
+                            "Place each named form in the same row or column tree and use its .success event.",
                         );
                     } else {
-                        self.unresolved(
-                            value,
-                            name,
-                            "Place one named form in the same row or column tree and use its .success event.",
-                        );
+                        if let Some(first) = event {
+                            self.checks.report(
+                                "HUG-TABLE-004",
+                                "error",
+                                value.range(),
+                                Some(first),
+                                "This table sets both refresh_on and invalidate_on.",
+                                "Choose either refresh_on or invalidate_on.",
+                            );
+                        }
+                        event = Some(value.range());
                     }
                 }
                 None => self.unresolved(

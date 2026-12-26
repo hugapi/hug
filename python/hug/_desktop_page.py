@@ -372,8 +372,7 @@ def render_page(root, *, session=None, navigate=None, images=None):
             return navigate(*node[1:])
         if kind == "table":
             table = _Table(node)
-            event = node[6] or node[7]
-            if event is not None:
+            for event in (node[6] or node[7] or "").split():
                 listeners.setdefault(event, []).append(table)
             return table
         if kind == "form":

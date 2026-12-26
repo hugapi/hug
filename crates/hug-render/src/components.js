@@ -88,6 +88,17 @@
     }
     wait(seconds * 1000 * 2 ** Math.min(5, failures));
   }
+  // Preserve native headers and the unscripted scrolling table. At phone
+  // widths the stylesheet stacks wide rows with a label next to each value.
+  function labelRows(section) {
+    const headers = section.querySelectorAll("th");
+    if (headers.length < 3) return;
+    for (const row of section.querySelectorAll("tbody tr")) {
+      for (const cell of row.cells) {
+        cell.dataset.label = headers[cell.cellIndex].textContent;
+      }
+    }
+  }
   function install(table, next, failures) {
     clearTimeout(timers.get(table));
     const focused = table.contains(document.activeElement) && document.activeElement;
@@ -102,6 +113,7 @@
         field.value = old.value;
       }
     }
+    labelRows(next);
     table.replaceWith(next);
     syncLinks();
     if (scroll && next.querySelector(".scroll")) next.querySelector(".scroll").scrollLeft = scroll;
@@ -169,7 +181,10 @@
     event.preventDefault();
     read(link.closest("[data-hug-table]"), link.href);
   });
-  for (const table of tables()) schedule(table);
+  for (const table of tables()) {
+    labelRows(table);
+    schedule(table);
+  }
 
   function afterSave(doc, key, submittedTables) {
     for (const table of tables()) {
@@ -179,7 +194,7 @@
         reads.delete(table);
         table.removeAttribute("aria-busy");
         report(table, "New data available. Refresh to update.");
-      } else if (table.dataset.refreshOn === key) {
+      } else if (table.dataset.refreshOn?.split(" ").includes(key)) {
         const name = table.dataset.hugTable;
         // A refresh or poll may have replaced the original table, even
         // at the same URL. Re-read instead of rolling back newer rows.

@@ -45,4 +45,17 @@
 @media (max-width: 32rem) {
   .composed button { width: 100%; }
   .composed :is(th, td) { padding: .75rem .65rem; min-width: 6rem; }
+  .composed table:has(td[data-label]) thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .composed tbody:has(td[data-label]), .composed tr:has(td[data-label]) { display: block; }
+  .composed tr:has(td[data-label]) { padding: .6rem .85rem; }
+  .composed tr + tr:has(td[data-label]) { border-top: 1px solid #d2e1ef; }
+  .composed tbody tr td[data-label] {
+    display: grid; grid-template-columns: 35% 1fr; gap: .65rem;
+    padding: .17rem 0; min-width: 0; border: 0; overflow-wrap: anywhere;
+  }
+  .composed td[data-label]::before {
+    content: attr(data-label) / ""; color: var(--hug-muted); font-weight: 600; font-size: .9rem;
+  }
 }
