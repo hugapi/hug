@@ -96,11 +96,14 @@ pub(super) fn module_capability(
     use hug_source::adaptive;
     let unavailable = "Choose an eligible module or an authored page.";
     let review = adaptive::review(root, module).map_err(|_| unavailable)?;
-    let (mut symbols, page) = adaptive::module(&review.path).map_err(|_| unavailable)?;
-    if page {
-        return Ok(("page", review));
+    let (mut symbols, registration) =
+        adaptive::declarations(&review.path).map_err(|_| unavailable)?;
+    match registration {
+        adaptive::Registration::Page => return Ok(("page", review)),
+        adaptive::Registration::Other => return Err(unavailable.into()),
+        adaptive::Registration::Undeclared => {}
     }
-    if symbols.is_empty() || symbols.iter().any(|s| !s.authored_surfaces.is_empty()) {
+    if symbols.is_empty() {
         return Err(unavailable.into());
     }
     let (_, sections) =

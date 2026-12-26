@@ -96,7 +96,7 @@ class Project(QWidget):
         child.setStandardErrorFile(QProcess.nullDevice())
         return child
 
-    def fetch(self, module, *, verify=False, query=None):
+    def fetch(self, module, *, verify=False, query=None, function=None):
         if module and not all(_public(part) for part in module.split(".")):
             return
         self.trust.setChecked(False)
@@ -107,6 +107,7 @@ class Project(QWidget):
             self.search.setFocus()
             return
         self.module = module
+        self.function = function
         self.verifying = verify
         self.searching = query is not None
         self.setEnabled(False)
@@ -209,6 +210,7 @@ class Project(QWidget):
                 "Open this module to use its authored page and access checks.",
                 None,
             )
+        selected = None
         for item in data["callables"]:
             name = f"{self.module}.{item['name']}"
             text = name + (item["signature"] or "")
@@ -216,10 +218,18 @@ class Project(QWidget):
                 text += f" · {item['evidence']} ({item['origin']})"
             unresolved = [f["name"] for f in item["fields"] if not f["control"]]
             hint = "Unresolved controls: " + ", ".join(unresolved) if unresolved else ""
-            self.add(text, "\n".join(filter(None, (text, hint, item["doc"]))), None)
+            row = self.add(
+                text, "\n".join(filter(None, (text, hint, item["doc"]))), None
+            )
+            if item["name"] == self.function and item["evidence"] == "source":
+                selected = row
         self.filter("")
         note = "\n".join(data["warnings"])
-        if self.verifying:
+        if self.function:
+            self.items.setCurrentItem(selected)
+            if selected is None:
+                note = "This search result changed. Review the module again."
+        elif self.verifying:
             note = "Source changed. Review it again."
         elif (
             not note
@@ -235,7 +245,7 @@ class Project(QWidget):
             or "Browsing reads source only. Opening runs the module and its imports."
         )
         self.buttons()
-        self.search.setFocus()
+        (self.items if selected else self.search).setFocus()
 
     def show_results(self, data):
         self.catalog = None
@@ -244,7 +254,7 @@ class Project(QWidget):
         for match in data["matches"]:
             module = match["module"]
             title = f"{module}.{match['name']}{match['signature']}"
-            self.add(title, title + "\n" + match["doc"], module)
+            self.add(title, title + "\n" + match["doc"], module, match["name"])
         self.filter("")
         summary = (
             "Press Enter to browse a match. Typing filters these results."
@@ -258,11 +268,13 @@ class Project(QWidget):
         self.status.setText(summary)
         (self.items if self.items.count() else self.search).setFocus()
 
-    def add(self, title, details, module):
+    def add(self, title, details, module, function=None):
         item = QListWidgetItem(title)
         item.details = details
         item.module = module
+        item.function = function
         self.items.addItem(item)
+        return item
 
     def filter(self, text):
         self.trust.setChecked(False)
@@ -287,7 +299,7 @@ class Project(QWidget):
     def enter(self):
         item = self.items.currentItem()
         if item and not item.isHidden() and item.module:
-            self.fetch(item.module)
+            self.fetch(item.module, function=item.function)
         elif item:
             self.review.setFocus()
 

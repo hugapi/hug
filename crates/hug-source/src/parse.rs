@@ -66,7 +66,13 @@ pub fn has_page_declaration(path: &Path) -> Result<bool, String> {
 /// Inspect a supplied revision without reopening the source or invoking Python.
 pub fn has_page_declaration_from_text(path: &Path, text: &str) -> Result<bool, String> {
     let (parsed, _) = parse_source(path, text)?;
-    Ok(surfaces::has_page(&parsed.syntax().body))
+    Ok(surfaces::registration(&parsed.syntax().body) == Registration::Page)
+}
+
+/// Include registrations on private functions without exposing their names.
+pub fn has_registration(path: &Path) -> Result<bool, String> {
+    let (parsed, _) = parse_source(path, &source::read(path)?)?;
+    Ok(surfaces::registration(&parsed.syntax().body) != Registration::Undeclared)
 }
 
 pub(super) fn module(path: &Path, local: bool) -> Result<Vec<Symbol>, String> {
@@ -90,10 +96,28 @@ pub fn symbols_from_text(path: &Path, text: &str) -> Result<Vec<Symbol>, String>
 /// Return public functions and the presence of an authored page, including
 /// unexported pages, from the same source revision and parser pass.
 pub fn module_from_text(path: &Path, text: &str) -> Result<(Vec<Symbol>, bool), String> {
+    let (symbols, registration) = declarations_from_text(path, text)?;
+    Ok((symbols, registration == Registration::Page))
+}
+
+/// Direct declarations only. Undeclared modules still require live checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Registration {
+    Undeclared,
+    Page,
+    Other,
+}
+
+/// Include registrations on private functions without publishing their names.
+pub fn declarations(path: &Path) -> Result<(Vec<Symbol>, Registration), String> {
+    declarations_from_text(path, &source::read(path)?)
+}
+
+fn declarations_from_text(path: &Path, text: &str) -> Result<(Vec<Symbol>, Registration), String> {
     let (parsed, script) = parse_source(path, text)?;
     let body = &parsed.syntax().body;
     let symbols = select_body(path, text, body, script, false, |_| true, None)?;
-    Ok((symbols, surfaces::has_page(body)))
+    Ok((symbols, surfaces::registration(body)))
 }
 
 pub(super) fn index(

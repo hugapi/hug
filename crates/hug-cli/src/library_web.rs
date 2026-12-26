@@ -27,7 +27,7 @@ struct Browser {
     running: tokio::sync::Mutex<Option<process::Running>>,
 }
 enum Step {
-    Module,
+    Module { catalog: Arc<String> },
     Inspect,
     Open,
     Inspected(Vec<String>),
@@ -92,7 +92,7 @@ async fn open_form(
     let (status, message) = match take_review(&data, fields) {
         Err(problem) => problem,
         Ok((review, types)) => {
-            if matches!(review.step, Step::Module) {
+            if matches!(review.step, Step::Module { .. }) {
                 module = Some(review.target.clone());
             }
             match submit(&data, uri.path(), review, types).await {
@@ -208,9 +208,16 @@ async fn submit(
         },
     );
 
-    if matches!(review.step, Step::Module) {
+    if let Step::Module { catalog } = &review.step {
         if path != "/open" || !types.is_empty() {
             return Err(DENIED);
+        }
+        // The displayed exports can include siblings outside the module
+        // launch receipt. Also check the catalog the user actually saw.
+        let current =
+            library::browse(&data.selected.root.path, &review.target).map_err(|_| stale)?;
+        if serde_json::to_string(&current.revisions).map_err(|_| stale)? != **catalog {
+            return Err(stale);
         }
         return open_module(data, review).await;
     }
@@ -323,6 +330,7 @@ fn project_module(
     data: &Browser,
     html: &mut String,
     current: &library::Catalog,
+    catalog: Arc<String>,
     pages: &mut BTreeMap<std::path::PathBuf, bool>,
 ) -> Result<(), StatusCode> {
     if !current
@@ -344,7 +352,7 @@ fn project_module(
     pages.insert(module.path, kind == "page");
     let file = current.module.replace('.', "/");
     let token = data.issue(Review {
-        step: Step::Module,
+        step: Step::Module { catalog },
         target: module.module,
         origin: String::new(),
         revision: Arc::new(module.revision),
@@ -450,17 +458,31 @@ async fn page(
     );
     // A private page or one omitted from __all__ still owns its actions.
     // Inspect each source once, including a re-export's defining module.
+    let revision = Arc::new(
+        serde_json::to_string(&current.revisions).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
+    );
     let mut pages = BTreeMap::new();
+    let mut focused = None;
     if project {
         breadcrumbs(&mut html, &current.module);
-        project_module(&data, &mut html, current, &mut pages)?;
+        if let Some(name) = uri.query().and_then(|q| q.strip_prefix("function=")) {
+            focused = current
+                .callables
+                .iter()
+                .find(|c| c.name == name && c.evidence == "source");
+            if focused.is_none() {
+                write!(html, r#"<p>This search result changed. <a href="/module/{}">Review the module again</a>.</p></main></html>"#, escape(&current.module)).unwrap();
+                return Ok((REVIEW_HEADERS, Html(html)));
+            }
+        }
+        project_module(&data, &mut html, current, revision.clone(), &mut pages)?;
     } else if current.module != selected.catalog.module {
         html.push_str(r#"<a href="/">Back to the first module</a>"#);
     }
-    let mut owns_page = |path: &std::path::Path| {
+    let mut owns_interface = |path: &std::path::Path| {
         *pages
             .entry(path.to_owned())
-            .or_insert_with(|| hug_source::has_page_declaration(path).unwrap_or(true))
+            .or_insert_with(|| hug_source::adaptive::has_registration(path).unwrap_or(true))
     };
     let authored = project
         && current
@@ -470,8 +492,8 @@ async fn page(
         && current.selected.as_ref().is_some_and(|module| {
             let path = selected.root.path.join(current.module.replace('.', "/"));
             match module.kind {
-                "source" => owns_page(&path.with_extension("py")),
-                "package" => owns_page(&path.join("__init__.py")),
+                "source" => owns_interface(&path.with_extension("py")),
+                "package" => owns_interface(&path.join("__init__.py")),
                 _ => false,
             }
         });
@@ -491,9 +513,6 @@ async fn page(
         escape(&selected.root.path.display().to_string())
     )
     .unwrap();
-    let revision = Arc::new(
-        serde_json::to_string(&current.revisions).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
-    );
     let mut count = 0;
     for module in &current.modules {
         if project
@@ -524,7 +543,13 @@ async fn page(
         }
     }
     let mut shown = 0;
-    for call in &current.callables {
+    // Show the exact search hit before the display limit. A substring
+    // filter can still hide it behind a hundred similarly named functions.
+    let others = current
+        .callables
+        .iter()
+        .filter(|call| focused.is_none_or(|hit| hit.name != call.name));
+    for call in focused.into_iter().chain(others) {
         let target = format!("{}.{}", current.module, call.name);
         if ![&target, &call.origin, &call.doc]
             .iter()
@@ -545,16 +570,23 @@ async fn page(
             continue;
         }
         shown += 1;
-        let open = if selected.function.as_ref() == Some(&call.name)
-            && current.module == selected.catalog.module
+        let open = if focused.is_some_and(|hit| hit.name == call.name)
+            || (selected.function.as_ref() == Some(&call.name)
+                && current.module == selected.catalog.module)
         {
             " open"
         } else {
             ""
         };
         write!(html,r#"<article><details{open}><summary><code>{}{}</code></summary><p>{}</p><small>Origin · {} · {}</small>"#,escape(&call.name),escape(call.signature.as_deref().unwrap_or("(unknown)")),escape(&call.doc),escape(&call.origin),call.evidence).unwrap();
-        if authored || (project && call.symbol.as_ref().is_some_and(|s| owns_page(&s.path))) {
-            html.push_str("<p>Use the authored page to keep its access checks and form behavior.</p></details></article>");
+        if authored
+            || (project
+                && call
+                    .symbol
+                    .as_ref()
+                    .is_some_and(|s| owns_interface(&s.path)))
+        {
+            html.push_str("<p>Use the authored page or registered interface to keep its access checks and behavior.</p></details></article>");
             continue;
         }
         if call.symbol.as_ref().is_some_and(|s| {
@@ -627,7 +659,7 @@ async fn page(
         write!(html, "<p>{}</p>", escape(warning)).unwrap();
     }
     html.push_str("</main></html>");
-    Ok(([("cache-control","no-store"),("content-security-policy","default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")],Html(html)))
+    Ok((REVIEW_HEADERS, Html(html)))
 }
 
 async fn open_module(

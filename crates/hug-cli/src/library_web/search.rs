@@ -59,8 +59,9 @@ pub(super) async fn page(
                 }
                 for hit in results.matches {
                     let module = escape(&hit.module);
-                    write!(html, r#"<article><a href="/module/{module}"><code>{module}.{}{}</code></a><p>{}</p></article>"#,
-                        escape(&hit.name), escape(&hit.signature), escape(&hit.doc)).unwrap();
+                    let name = escape(&hit.name);
+                    write!(html, r#"<article><a href="/module/{module}?function={name}"><code>{module}.{name}{}</code></a><p>{}</p></article>"#,
+                        escape(&hit.signature), escape(&hit.doc)).unwrap();
                 }
                 if results.truncated {
                     html.push_str("<p>Showing the first 100 matches. Try a narrower search or browse by module.</p>");

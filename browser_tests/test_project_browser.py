@@ -202,9 +202,38 @@ def double(value: int):
         query.press("Enter")
         expect(page.locator("article")).to_have_count(1)
         page.get_by_role("link", name="parcel.pricing.cost").press("Enter")
-        expect(page).to_have_url(self.url + "module/parcel.pricing")
+        expect(page).to_have_url(self.url + "module/parcel.pricing?function=cost")
         expect(page.get_by_role("button", name="Trust and open module")).to_be_visible()
         self.assertNotIn("POST", actions)
+        self.inert()
+
+    def test_project_search_opens_exact_late_hit_and_rechecks_source(self):
+        page = self.page
+        earlier = "".join(
+            f"def a_report_{index}(value: int): return value\n" for index in range(100)
+        )
+        self.source.write_text(
+            earlier
+            + 'def report(value: int):\n    """Daily summary."""\n    return value\n'
+        )
+        page.get_by_role("searchbox", name="Search this level").fill("Daily summary")
+        page.get_by_role("button", name="Search project").press("Enter")
+        page.get_by_role("link", name="parcel.pricing.report").press("Enter")
+        expect(page.locator("article details[open] summary")).to_have_text(
+            "report(value: int)"
+        )
+        expect(page.get_by_text("Daily summary.")).to_be_visible()
+        expect(page.locator("article")).to_have_count(100)
+        self.source.write_text(earlier)
+        page.reload()
+        expect(
+            page.get_by_text("This search result changed.", exact=False)
+        ).to_be_visible()
+        expect(page.locator('form[method="post"], input[name="review"]')).to_have_count(
+            0
+        )
+        self.follow("Review the module again")
+        expect(page.locator("article details[open]")).to_have_count(0)
         self.inert()
 
     def test_project_search_reports_limits_and_does_not_search_on_blank(self):
@@ -365,3 +394,31 @@ def home(*, _actor):
                     stream.write(change)
                 self.refused("Trust and open module", 409)
                 self.page.reload()
+
+    def test_module_review_includes_visible_reexports(self):
+        (self.root / "front.py").write_text(
+            "from fees import cost as shipping\ndef double(value: int): return value * 2\n",
+            encoding="utf-8",
+        )
+        self.page.reload()
+        self.follow("front")
+        expect(
+            self.page.locator("summary").filter(has_text="shipping(")
+        ).to_be_visible()
+        with (self.root / "fees.py").open("a", encoding="utf-8") as source:
+            source.write("\n# changed after review\n")
+        self.refused("Trust and open module", 409)
+
+    def test_registered_private_action_does_not_offer_an_implicit_helper(self):
+        (self.root / "staff.py").write_text(
+            'import hug\nfrom pathlib import Path\nPath("unrelated").touch()\n'
+            '@hug.get("/staff")\ndef _read(): return "private"\n'
+            "def cost(weight: float): return weight\n",
+            encoding="utf-8",
+        )
+        self.page.reload()
+        self.follow("staff")
+        expect(self.page.locator('form[method="post"]')).to_have_count(0)
+        expect(self.page.locator("summary").filter(has_text="cost(")).to_be_visible()
+        self.assertNotIn("_read", self.page.content())
+        self.inert()

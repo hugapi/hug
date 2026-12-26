@@ -200,6 +200,38 @@ class ProjectDesktop(unittest.TestCase):
         self.assertFalse(project.apps)
         self.assertFalse(list(self.root.rglob("*.imported")))
 
+    def test_exact_late_project_hit_selected_and_removed_match_not_substituted(self):
+        project = self.project
+        earlier = "".join(
+            f"def a_report_{index}(value: int): return value\n" for index in range(100)
+        )
+        for remove in (False, True):
+            self.other.write_text(
+                earlier
+                + 'def report(value: int):\n    """Daily summary."""\n    return value\n',
+                encoding="utf-8",
+            )
+            project.search.setText("Daily summary")
+            project.search_project.click()
+            self.wait(project.isEnabled)
+            self.assertEqual(project.items.count(), 1)
+            if remove:
+                self.other.write_text(earlier, encoding="utf-8")
+            self.test.keyClick(project.items, self.key.Key_Return)
+            self.wait(project.isEnabled)
+            self.assertEqual(project.module, "other")
+            if remove:
+                self.assertIsNone(project.items.currentItem())
+                self.assertIn("search result changed", project.status.text())
+                self.assertFalse(project.trust.isVisible())
+            else:
+                self.assertEqual(project.items.currentRow(), 100)
+                self.assertIn("other.report(value: int)", project.review.toPlainText())
+                self.assertTrue(project.items.hasFocus())
+            self.assertFalse(project.open_button.isEnabled())
+            self.assertFalse(project.apps)
+            self.assertFalse(list(self.root.rglob("*.imported")))
+
     def test_project_search_limits_are_visible(self):
         project = self.project
         project.search.setText("X" * 129)

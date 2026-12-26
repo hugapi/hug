@@ -40,10 +40,16 @@ pub(super) fn collect<'a>(body: &'a [Stmt], bindings: &mut Option<Names<'a>>) ->
 
 /// A lifespan may use globals() while the module still declares pages.
 /// This selects a launch mode only. Leave validation to the worker.
-pub(super) fn has_page(body: &[Stmt]) -> bool {
-    registrations(body, &mut None, true)
-        .values()
-        .any(|kinds| kinds.contains(&"page"))
+pub(super) fn registration(body: &[Stmt]) -> super::Registration {
+    use super::Registration;
+    let surfaces = registrations(body, &mut None, true);
+    if surfaces.values().any(|kinds| kinds.contains(&"page")) {
+        Registration::Page
+    } else if surfaces.values().any(|kinds| !kinds.is_empty()) {
+        Registration::Other
+    } else {
+        Registration::Undeclared
+    }
 }
 
 fn registrations<'a>(

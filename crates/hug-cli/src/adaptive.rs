@@ -109,7 +109,11 @@ fn application(
     }
     if let [section] = sections.as_slice() {
         if let [name] = section.names.as_slice() {
-            return super::command(
+            let selected = symbols
+                .iter_mut()
+                .find(|s| s.name == *name)
+                .ok_or("Choose an eligible public function.")?;
+            let mut cmd = super::command(
                 &super::interpreter()?,
                 if desktop {
                     "implicit-desktop"
@@ -118,9 +122,14 @@ fn application(
                 },
                 path,
                 name,
-                symbols[0].script.as_ref(),
-            )
-            .map(Some);
+                selected.script.as_ref(),
+            )?;
+            // Project browser review does not cover companion example files.
+            if !reviewed {
+                selected.path = path.to_owned();
+                super::form_examples(&mut cmd, selected)?;
+            }
+            return Ok(Some(cmd));
         }
     }
     let mut cmd = super::command(
