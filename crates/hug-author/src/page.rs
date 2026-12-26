@@ -9,7 +9,9 @@ use std::{
 };
 
 mod library;
-pub use library::{insert_library, plan_library, LibraryForm};
+pub use library::{
+    insert_inspected_library, insert_library, plan_inspected_library, plan_library, LibraryForm,
+};
 pub type Workspace = BTreeMap<String, String>;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

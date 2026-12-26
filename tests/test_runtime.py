@@ -63,7 +63,9 @@ def _stop_server(child, timeout):
 
 
 @contextmanager
-def server_process(command, *, cwd, output, errors, env=None, timeout=5):
+def server_process(
+    command, *, cwd, output, errors, env=None, timeout=5, creationflags=0
+):
     """Own one isolated test server from launch through startup and test failures."""
     with output.open("wb") as out, errors.open("wb") as err:
         child = subprocess.Popen(
@@ -74,6 +76,7 @@ def server_process(command, *, cwd, output, errors, env=None, timeout=5):
             stdin=subprocess.DEVNULL,
             env=env,
             start_new_session=os.name != "nt",
+            creationflags=creationflags,
         )
     try:
         yield child

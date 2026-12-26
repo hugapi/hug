@@ -65,6 +65,25 @@ class LibraryAPI(unittest.TestCase):
         )
         self.assertFalse(marker.exists())
 
+    def test_only_returns_one_public_alias_without_sibling_evidence(self):
+        Path("prices.py").write_text(
+            "from localrates import estimate as quote\n"
+            "from unused import estimate as second\n"
+        )
+        Path("localrates.py").write_text(
+            "raise RuntimeError()\ndef estimate(weight): return weight / 2\n"
+        )
+        Path("unused.py").write_text("def estimate(x): return x\n")
+        result = library.browse("prices.quote", root=".", only=True)
+        self.assertEqual(result["function"], "quote")
+        (item,) = result["callables"]
+        self.assertEqual(item["origin"], "localrates.estimate")
+        self.assertNotIn("review", item)
+        self.assertNotIn("unused", json.dumps(result))
+        for target in ("prices", "prices.invalid", "prices._private"):
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                library.browse(target, root=".", only=True)
+
     def test_interpreter_roots_and_ambiguity_never_fall_back(self):
         standard = library.browse("calendar.isleap")
         self.assertEqual(standard["kind"], "stdlib")

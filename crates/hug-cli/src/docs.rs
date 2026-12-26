@@ -86,14 +86,14 @@ fn navigation(pages: &[Page], active: &str, prefix: &str) -> String {
     nav
 }
 
-pub fn explain(root: &Path) -> Result<String, String> {
+pub fn explain(root: &Path, examples: bool) -> Result<String, String> {
     let config = project::config(root)?;
-    let modules = match config.modules {
+    let modules = match &config.modules {
         Some(names) => format!("{} (pyproject.toml)", names.join(", ")),
         None => "public functions from discovery (default)".into(),
     };
     let origin = |set| if set { "pyproject.toml" } else { "default" };
-    Ok(format!(
+    let mut report = format!(
         "Root: {} (command)\nTitle: {} ({})\nGuides: {} ({})\nModules: {modules}\n\
          Excluded: symlinks, hidden entries, build output, private functions, source bodies \
          and unreferenced files. No application code runs.",
@@ -102,7 +102,11 @@ pub fn explain(root: &Path) -> Result<String, String> {
         origin(config.title.is_some()),
         config.guides.as_deref().unwrap_or("docs"),
         origin(config.guides.is_some())
-    ))
+    );
+    if examples {
+        examples::explain(root, &config, &mut report)?;
+    }
+    Ok(report)
 }
 
 pub fn build(root: &Path, examples: bool) -> Result<Files, String> {

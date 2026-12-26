@@ -7,7 +7,7 @@ search root or use the working directory and selected Python environment.
 Try hug library calendar or hug library colorsys.rgb_to_hsv --json.
 Use --only on a qualified name for a focused lookup without sibling or review data.
 For a trusted module use hug library MODULE.FUNCTION --inspect --trust-library
-[--root DIRECTORY | --builtin] [--json]. This imports Python without calling
+[--root DIRECTORY [--library-review ID] | --builtin] [--json]. This imports Python without calling
 the function. --builtin currently selects math.sqrt on interpreters that embed math.",
         "run" => {
             "Usage: hug run TARGET [ARG ...]
@@ -94,6 +94,8 @@ Review with hug inspect TARGET --examples. No request is sent."
        hug docs DIRECTORY [--examples] [--no-open | --explain | --build OUTPUT]
 Print Markdown for one function or preview a project without importing it.
 Use --examples only to include reviewed public examples in your project site.
+Run hug docs . --examples --explain to list affected functions without printing values.
+Guides and docstrings, including doctests, appear even without --examples.
 Read the offline Hug guides with hug docs --manual. No project needed.
 Try hug docs . --build site to export into a new directory."
         }

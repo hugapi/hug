@@ -107,3 +107,62 @@ fn rejects_missing_hidden_unsupported_and_conflicting_selections() {
     let files = Workspace::from([("dates.py".into(), GOOD.into())]);
     assert!(plan_library(&files, &intent(), &form(&c), None).is_err());
 }
+
+#[test]
+fn compiled_binding_requires_a_matching_reviewed_signature_and_clear_import() {
+    use hug_author::{insert_inspected_library, plan_inspected_library};
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("math.so"), b"never loaded").unwrap();
+    let catalog = hug_source::library::browse_for(tmp.path(), "math.sqrt").unwrap();
+    let selected = LibraryForm {
+        catalog: &catalog,
+        kind: "stdlib",
+        function: "sqrt",
+        action: "leap",
+        types: &BTreeMap::from([("x".into(), "float".into())]),
+    };
+    let receipt = r#"{"version":1,"status":"inspected","target":"math.sqrt","origin":"math.sqrt","kind":"stdlib","fields":[{"name":"x","binding":"positional_only","required":true,"annotation":null}]}"#;
+    let files = Workspace::new();
+    let propose = |bytes: &[u8]| plan_inspected_library(&files, &intent(), &selected, bytes, None);
+    let plan = propose(receipt.as_bytes()).unwrap();
+    assert!(plan.files["app.py"].contains("leap = hug.library.bind(sqrt, x=float)"));
+    assert!(plan
+        .review
+        .join(" ")
+        .contains("x (positional only, required)"));
+    assert_eq!(
+        plan.pages[0].root.library_target.as_deref(),
+        Some("math.sqrt")
+    );
+    assert!(plan_library(&files, &intent(), &selected, None).is_err());
+    for bad in [
+        "".to_owned(),
+        receipt.replacen("sqrt", "sin", 1),
+        receipt.replace("stdlib", "installed"),
+        receipt.replace("null", "\"str\""),
+        receipt.replace("\"x\"", "\"private\""),
+        receipt.replace("positional_only", "var_positional"),
+    ] {
+        assert!(propose(bad.as_bytes()).is_err());
+    }
+    let mut app = Workspace::from([(
+        "app.py".into(),
+        "import hug\n@hug.page('/')\ndef home():\n    return hug.column(hug.text('Calc'))\n".into(),
+    )]);
+    let insert = |files: &Workspace| {
+        insert_inspected_library(
+            files,
+            "app.py",
+            "home",
+            &[],
+            1,
+            &component(),
+            &selected,
+            receipt.as_bytes(),
+            None,
+        )
+    };
+    assert!(insert(&app).unwrap().files["app.py"].contains("from math import sqrt"));
+    app.insert("math.py".into(), String::new());
+    assert!(insert(&app).is_err());
+}

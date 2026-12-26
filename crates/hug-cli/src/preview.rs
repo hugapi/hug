@@ -36,8 +36,8 @@ pub fn run(root: Option<&Path>, args: impl Iterator<Item = String>) -> Result<u8
         [] => preview(build()?, root, true, examples)?,
         [flag] if flag == "--no-open" => preview(build()?, root, false, examples)?,
         _ => match root {
-            Some(path) if !examples && args == ["--explain"] => {
-                println!("{}", docs::explain(&path)?)
+            Some(path) if args == ["--explain"] => {
+                println!("{}", docs::explain(&path, examples)?)
             }
             Some(_) => {
                 return Err(
@@ -146,15 +146,37 @@ fn preview(
     })
 }
 
+// Subscribe before publishing the preview URL or spawning its form worker.
+// Windows can target a single process group with Ctrl+Break.
+pub(super) fn shutdown() -> io::Result<impl std::future::Future<Output = ()>> {
+    #[cfg(unix)]
+    let (mut interrupt, mut terminate) = {
+        use tokio::signal::unix::{signal, SignalKind};
+        (
+            signal(SignalKind::interrupt())?,
+            signal(SignalKind::terminate())?,
+        )
+    };
+    #[cfg(windows)]
+    let (mut interrupt, mut terminate) = {
+        use tokio::signal::windows::{ctrl_break, ctrl_c};
+        (ctrl_c()?, ctrl_break()?)
+    };
+    Ok(async move {
+        tokio::select! {
+            _ = interrupt.recv() => {},
+            _ = terminate.recv() => {},
+        }
+    })
+}
+
 pub(super) fn serve(open: bool, build: impl FnOnce(String) -> Router) -> Result<(), String> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?
         .block_on(async move {
-            #[cfg(unix)]
-            let mut terminate =
-                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+            let stop = shutdown()?;
             let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
             let host = listener.local_addr()?.to_string();
             let url = format!("http://{host}/");
@@ -165,15 +187,7 @@ pub(super) fn serve(open: bool, build: impl FnOnce(String) -> Router) -> Result<
                 hug_launch::open_local(listener.local_addr()?.port());
             }
             axum::serve(listener, router)
-                .with_graceful_shutdown(async move {
-                    #[cfg(unix)]
-                    tokio::select! {
-                        _ = terminate.recv() => {},
-                        _ = tokio::signal::ctrl_c() => {},
-                    }
-                    #[cfg(not(unix))]
-                    let _ = tokio::signal::ctrl_c().await;
-                })
+                .with_graceful_shutdown(stop)
                 .await
         })
         .map_err(|e| e.to_string())

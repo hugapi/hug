@@ -15,6 +15,16 @@ import hug
 from hug import _pages, _worker
 from test_runtime import request, server
 
+SQRT_APP = """from math import sqrt
+import hug
+
+root = hug.library.bind(sqrt, x=float)
+
+@hug.page("/")
+def home():
+    return hug.form(root)
+"""
+
 
 def desktop(action):
     layout = _pages.describe(
@@ -160,3 +170,24 @@ def home(*, _actor):
         (root / "revoked").touch()
         self.assertEqual(request(host, data, **headers)[0], 403)
         self.assertEqual(calls.read_text().splitlines(), ["10.0"])
+
+    def test_compiled_sqrt_retains_the_input_for_correction(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "app.py").write_text(SQRT_APP)
+        host = self.enterContext(server(root, "app.py", dev=True))
+        status, cookie, html = request(host)
+        self.assertEqual(status, 200)
+        self.assertNotIn("<pre>", html)
+        self.assertIn('inputmode="decimal"', html)
+        headers = {"Cookie": cookie.split(";")[0]}
+        data = dict(
+            re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', html)
+        )
+        status, _, html = request(host, data | {"x": "-1"}, **headers)
+        self.assertEqual(status, 500)
+        self.assertIn("Check the outcome before submitting again.", html)
+        self.assertIn('value="-1"', html)
+        self.assertNotIn("math domain error", html)
+        self.assertNotIn("<pre>", html)
+        self.assertEqual(request(host, data | {"x": "81"}, **headers)[0], 303)
+        self.assertIn("<pre>9.0</pre>", request(host, **headers)[2])

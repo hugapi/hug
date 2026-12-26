@@ -1,10 +1,10 @@
 //! Propose the files used by tests/test_generated_app.py. The caller owns saving.
 use hug_author::stubs::{generate_typed, Field, Kind};
 use hug_author::{
-    attach_page, change_route, plan, plan_library, Component, Intent, LibraryForm, Target,
-    Workspace,
+    attach_page, change_route, plan, plan_inspected_library, plan_library, Component, Intent,
+    LibraryForm, Target, Workspace,
 };
-use hug_source::library::browse;
+use hug_source::library::{browse, browse_for};
 use std::io;
 
 fn board() -> Result<(Workspace, Component), String> {
@@ -76,6 +76,24 @@ fn shipping() -> Result<(Workspace, Component), String> {
     ))
 }
 
+fn library_page(action: &str, binding: &str, button: &str) -> Intent {
+    Intent::CreatePage {
+        path: "app.py".into(),
+        name: "home".into(),
+        route: "/".into(),
+        root: Component::Form {
+            target: Target {
+                path: "app.py".into(),
+                name: action.into(),
+            },
+            binding: binding.into(),
+            button: Some(button.into()),
+            clear_on_success: vec![],
+            focus_on_success: None,
+        },
+    }
+}
+
 fn library() -> Result<Workspace, String> {
     let root = std::env::current_dir().map_err(|e| e.to_string())?;
     let files: Workspace = serde_json::from_reader(io::stdin()).map_err(|e| e.to_string())?;
@@ -87,21 +105,7 @@ fn library() -> Result<Workspace, String> {
         action: "quote",
         types: &[("weight".into(), "int".into())].into(),
     };
-    let page = Intent::CreatePage {
-        path: "app.py".into(),
-        name: "home".into(),
-        route: "/".into(),
-        root: Component::Form {
-            target: Target {
-                path: "app.py".into(),
-                name: "quote".into(),
-            },
-            binding: "parcel".into(),
-            button: Some("Estimate postage".into()),
-            clear_on_success: vec![],
-            focus_on_success: None,
-        },
-    };
+    let page = library_page("quote", "parcel", "Estimate postage");
     let proposal = plan_library(&files, &page, &selection, None).map_err(|e| e.join("\n"))?;
     if !proposal
         .review
@@ -109,6 +113,34 @@ fn library() -> Result<Workspace, String> {
         .any(|line| line.contains("parcel_rates.cost.postage"))
     {
         return Err("Missing the defining function in the review.".into());
+    }
+    Ok(proposal.files)
+}
+
+fn inspected() -> Result<Workspace, String> {
+    let root = std::env::args_os()
+        .nth(2)
+        .ok_or("Supply the math extension directory.")?;
+    let catalog = browse_for(std::path::Path::new(&root), "math.sqrt")?;
+    let receipt = io::read_to_string(io::stdin()).map_err(|e| e.to_string())?;
+    let form = LibraryForm {
+        catalog: &catalog,
+        kind: "stdlib",
+        function: "sqrt",
+        action: "square_root",
+        types: &[("x".into(), "float".into())].into(),
+    };
+    let page = library_page("square_root", "calculator", "Square root");
+    let proposal =
+        plan_inspected_library(&Workspace::new(), &page, &form, receipt.as_bytes(), None)
+            .map_err(|e| e.join("\n"))?;
+    if proposal.pages[0].root.library_target.as_deref() != Some("math.sqrt")
+        || !proposal
+            .review
+            .join(" ")
+            .contains("x (positional only, required)")
+    {
+        return Err("Missing the inspected target or input binding in the review.".into());
     }
     Ok(proposal.files)
 }
@@ -150,10 +182,11 @@ fn propose() -> Result<Workspace, String> {
             return plan(&files,&intent).map(|p|p.files).map_err(|e|e.join("\n"));
         }
         Some("library") => return library(),
+        Some("inspected") => return inspected(),
         Some("board") => board()?,
         Some("shipping") => shipping()?,
         _ => return Err(
-            "Select existing (file.py on stdin), board (board.py on stdin), shipping, library, attach or move (workspace JSON on stdin)."
+            "Select existing (file.py on stdin), board (board.py on stdin), shipping, library, inspected (math directory and receipt on stdin), attach or move (workspace JSON on stdin)."
                 .into(),
         ),
     };

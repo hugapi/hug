@@ -140,18 +140,18 @@ fn guides(
     Ok(())
 }
 
-fn symbols(root: &Path, config: &Config) -> Result<Vec<Symbol>, String> {
+pub(super) fn symbols(root: &Path, config: &Config) -> Result<Vec<Symbol>, String> {
     let Some(modules) = &config.modules else {
         return discover(root);
     };
     let mut result = vec![];
     for module in modules {
         if module.contains('/') {
-            return Err(format!("Use a dotted module name instead of {module:?}"));
+            return Err("Use dotted module names in pyproject.toml.".into());
         }
         let base = module.replace('.', "/");
         if !safe_path(&base) {
-            return Err(format!("Invalid local module {module:?}"));
+            return Err("Invalid local module. Check the module names in pyproject.toml.".into());
         }
         let mut found = false;
         for file in [format!("{base}.py"), format!("{base}/__init__.py")] {
@@ -187,7 +187,7 @@ fn docstring(raw: &str) -> String {
     text
 }
 
-pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
+pub(super) fn relative(root: &Path, s: &Symbol) -> Result<String, String> {
     let path = s
         .path
         .strip_prefix(root)
@@ -196,8 +196,25 @@ pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
         .ok_or("Reference paths must be UTF-8")?
         .replace(std::path::MAIN_SEPARATOR, "/");
     if !safe_path(&path) {
-        return Err(format!("Unsupported module path {path:?}"));
+        return Err(
+            "Unsupported module path. Use letters, numbers, spaces, dots, dashes or underscores."
+                .into(),
+        );
     }
+    Ok(path)
+}
+
+pub(super) fn target(path: &str, name: &str) -> String {
+    let target = format!("{path}:{name}");
+    if target.contains(' ') {
+        format!("\"{target}\"")
+    } else {
+        target
+    }
+}
+
+pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
+    let path = relative(root, &s)?;
     let module = path
         .strip_suffix("/__init__.py")
         .or_else(|| path.strip_suffix(".py"))
@@ -211,18 +228,17 @@ pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
         escape(&keywords)
     )
     .unwrap();
-    let mut target = format!("{path}:{}", s.name);
+
     // Both names identify the same public reference in CLI help and search.
     write!(
         keywords,
-        " {}.{} {target}",
+        " {}.{} {path}:{}",
         module.replace('/', "."),
+        s.name,
         s.name
     )
     .unwrap();
-    if target.contains(' ') {
-        target = format!("\"{target}\"");
-    }
+    let target = target(&path, &s.name);
     html.push_str(
         "<h2>Inferred usage</h2><p>Based on source only. Runtime bindings are unverified.</p>",
     );
@@ -340,7 +356,7 @@ pub(super) fn pages(root: &Path, config: &Config, examples: bool) -> Result<Vec<
     }
     for symbol in symbols(root, config)? {
         let cases = examples
-            .then(|| super::examples::render(&symbol))
+            .then(|| super::examples::render(root, &symbol))
             .transpose()?;
         let mut page = reference(root, symbol)?;
         if let Some(cases) = cases {

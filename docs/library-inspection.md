@@ -76,3 +76,41 @@ The CLI stops waiting after ten seconds and accepts at most 64 KiB of
 inspection output. If inspection times out, check module initialization
 and interpreter shutdown before trying again. Stopping the worker cannot
 undo effects of an import.
+
+## Save a compiled function on a page
+
+For the inspected signature above, the Python application can be this small.
+
+```python
+from math import sqrt
+
+import hug
+
+square_root = hug.library.bind(sqrt, x=float)
+
+
+@hug.page("/")
+def home():
+    return hug.form(square_root)
+```
+
+Save as `app.py` and use `hug ui app.py` or `hug web app.py`. Try 81.
+Hug supplies the number positionally when calling `sqrt`. A negative
+number triggers a generic error. The form retains the input so you can
+correct it. To explain domain rules, use a Python function with an explicit
+input error. Hug keeps arbitrary exception text out of the interface.
+
+An editor can propose this binding for a file-backed extension without
+stubs after explicit inspection. Keep the receipt with the interpreter,
+library root and catalog revision that produced it. Check those again
+before saving or running. If anything changed, request a fresh review.
+The receipt alone cannot distinguish two installations with the same name.
+The editor must never repeat an import just because a file was opened.
+
+To check the origin before inspection, use `hug library MODULE.FUNCTION
+--root DIRECTORY --json` and keep the selected entry's `review` value.
+Pass the same target and directory with `--inspect --trust-library
+--library-review ID`. Hug compares that value with a fresh catalog before
+starting the worker. This catches changed origins and stale selections.
+The identifier grants no permission and cannot prevent concurrent writes
+during import.

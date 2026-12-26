@@ -1,6 +1,7 @@
 """Run Rust proposals verbatim in a disposable project with the installed worker."""
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -76,7 +77,7 @@ class GeneratedAppTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
-    def propose(self, mode, source):
+    def propose(self, mode, source, *args, reject=False):
         def snapshot():
             return {
                 path: path.read_bytes() if path.is_file() else None
@@ -85,7 +86,7 @@ class GeneratedAppTests(unittest.TestCase):
 
         before = snapshot()
         result = subprocess.run(
-            [Path(GENERATOR).resolve(), mode],
+            [Path(GENERATOR).resolve(), mode, *args],
             cwd=self.root,
             input=source,
             encoding="utf-8",
@@ -93,15 +94,20 @@ class GeneratedAppTests(unittest.TestCase):
             check=False,
             timeout=10,
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(snapshot(), before, "Generating changed the project")
+        if reject:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("Cannot inspect", result.stderr)
+            return
+        self.assertEqual(result.returncode, 0, result.stderr)
         files = json.loads(result.stdout)
         expected = {"app.py", "shipping.py"} if mode == "shipping" else {"app.py"}
         self.assertEqual(set(files), expected)
         return files
 
-    def generate(self, mode, source=""):
-        files = self.propose(mode, source)
+    def generate(self, mode, source="", *args):
+        files = self.propose(mode, source, *args)
         for name, text in files.items():
             with (self.root / name).open("x", encoding="utf-8") as output:
                 output.write(text)
@@ -129,6 +135,50 @@ class GeneratedAppTests(unittest.TestCase):
         self.assertIn("_hug_csrf", fields)
         self.assertIn("_hug_form", fields)
         return cookie.split(";")[0], fields, page
+
+    @unittest.skipUnless(
+        getattr(math, "__file__", None), "Requires a file-backed math extension"
+    )
+    def test_generated_compiled_form_uses_a_real_trusted_signature(self):
+        extension = Path(math.__file__).parent
+
+        def receipt(target):
+            return subprocess.run(
+                [
+                    HUG,
+                    "library",
+                    target,
+                    "--root",
+                    extension,
+                    "--inspect",
+                    "--trust-library",
+                    "--json",
+                ],
+                env=dict(os.environ, HUG_PYTHON=sys.executable),
+                cwd=self.root,
+                text=True,
+                capture_output=True,
+                check=True,
+                timeout=15,
+            ).stdout
+
+        # A different function with exactly the same parameter shape must fail.
+        self.propose("inspected", receipt("math.sin"), extension, reject=True)
+        host = self.generate("inspected", receipt("math.sqrt"), extension)
+        app = (self.root / "app.py").read_text(encoding="utf-8")
+        self.assertIn("from math import sqrt", app)
+        self.assertIn("square_root = hug.library.bind(sqrt, x=float)", app)
+        self.assertNotIn(str(extension), app)
+        for action in ("/sqrt", "/square_root"):
+            self.assertEqual(request(host, path=action)[0], 404)
+        cookie, fields, page = self.form(host)
+        self.assertIn("Square root", page)
+        status, _, page = request(host, fields | {"x": "-1"}, Cookie=cookie)
+        self.assertEqual(status, 500)
+        self.assertNotIn("math domain error", page)
+        cookie, fields, _ = self.form(host)
+        self.assertEqual(request(host, fields | {"x": "81"}, Cookie=cookie)[0], 303)
+        self.assertIn("<pre>9.0</pre>", request(host, Cookie=cookie)[2])
 
     def test_generated_library_form(self):
         library_app(self)

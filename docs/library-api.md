@@ -6,7 +6,7 @@ This example shows the signature and suggested inputs for a leap year check.
 ```python
 from hug.library import browse
 
-catalog = browse("calendar.isleap")
+catalog = browse("calendar.isleap", only=True)
 for function in catalog["callables"]:
     if function["name"] == catalog["function"]:
         print(function["origin"], function["signature"])
@@ -17,6 +17,10 @@ for function in catalog["callables"]:
 The remainder calculation suggests an integer for `year`. The declared field
 stays untyped. A suggestion can conflict with an annotation, default, stub or
 other evidence. Show the reason and let the developer decide.
+
+Use `only=True` when you already know the qualified name. This returns
+one entry and skips unrelated re-exports. It omits launch review identifiers.
+Use a fresh full catalog for a launch review.
 
 ## Choose the search directory
 
