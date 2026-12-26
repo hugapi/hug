@@ -1,5 +1,7 @@
 # Implementation status
 
+The current priority is [private beta 1](PRIVATE_BETA.md). Production gates remain open.
+
 Source of truth for the specifications is [HOPE at aca0939](https://github.com/hugapi/HOPE/tree/aca0939db4749d6d6b4dcbba3293431a2f2a147f/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.

@@ -10,11 +10,13 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | Release evidence | Track the [frozen Linux trial](research/release-evidence.md), platform jobs and next build separately |
-| Access | Existing libraries | Provide keyboard recovery after a declined browser inspection or launch |
-| Parity | Fixture review | Check adapter and reset planning with no project imports |
-| Numbers | Overload | Match admitted writes, disconnects and refusal counts with and without profile export |
-| hug studio team | Native workspace and browser editor | Share inert widgets, review, save, rollback, run and verify both interfaces |
+| Lead | [Private beta 1](PRIVATE_BETA.md) | Maintain one verified local pair and integrate acceptance results |
+| Access | Installed apps | Replay native and browser shipping and board changes |
+| Parity | Update checks | Preserve projects and active sessions |
+| Numbers | Libraries | Verify four standard library examples and unsupported cases |
+| hug studio team | Both editors | Verify blank-to-app, review, recovery and example capture |
+
+After private beta, resume soak tests, comparative benchmarks, platform certification and final release automation.
 
 Next native gates include desktop accessibility on each platform,
 platform packaging, and replaying the [editor round trip](research/authoring/roundtrip.md) with candidate builds. Require
