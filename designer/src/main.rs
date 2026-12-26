@@ -67,6 +67,17 @@ impl Workspace {
             (Self::Library(lib), Action::LibraryRun { approval, trust }) => {
                 control()?.run_library(lib, &approval, trust)
             }
+            (
+                Self::Library(lib),
+                Action::LibraryInspectReview {
+                    module,
+                    name,
+                    revision,
+                },
+            ) => control()?.review_inspection(lib, module, name, revision),
+            (Self::Library(lib), Action::LibraryInspect { approval, trust }) => {
+                control()?.inspect_library(lib, &approval, trust)
+            }
             (Self::Library(lib), Action::LibraryPages {}) => lib.pages(),
             (Self::Library(lib), action @ (Action::LibraryForm(_) | Action::LibraryUndo(_))) => {
                 let mut runner = control()?;
@@ -74,7 +85,7 @@ impl Workspace {
                     return Err("Stop the running application before editing a page.".into());
                 }
                 match action {
-                    Action::LibraryForm(request) => lib.form(*request),
+                    Action::LibraryForm(request) => lib.form(*request, &runner),
                     Action::LibraryUndo(request) => lib.undo(request),
                     _ => unreachable!(),
                 }

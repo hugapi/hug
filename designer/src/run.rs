@@ -1,6 +1,7 @@
 //! Explicitly trusted local runs. Neither a draft nor an opened project
 //! authorizes an import. The browser never supplies a path or an argument.
 mod examples;
+mod inspection;
 mod libraries;
 mod native;
 
@@ -352,6 +353,8 @@ pub struct Runner {
     example: Option<(Review, String)>,
     running: Option<Running>,
     library: Option<Box<libraries::Approval>>,
+    inspection: Option<inspection::Approval>,
+    inspected: Option<inspection::Receipt>,
 }
 
 impl Runner {
@@ -363,9 +366,22 @@ impl Runner {
             example: None,
             running: None,
             library: None,
+            inspection: None,
+            inspected: None,
         }
     }
 
+    pub(crate) fn inspection_receipt(
+        &self,
+        token: &str,
+        plan: &crate::library::Plan,
+    ) -> Result<&[u8], String> {
+        installation(&self.hug)?;
+        self.inspected
+            .as_ref()
+            .ok_or("Inspect this signature first.")?
+            .verified(token, plan)
+    }
     pub fn native(hug: &Path) -> Self {
         Self {
             default_surface: Surface::Native,

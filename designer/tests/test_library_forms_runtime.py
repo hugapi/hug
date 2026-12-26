@@ -1,16 +1,18 @@
 """Review, save and reverse library forms through the installed studio service."""
 
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
+from urllib.parse import urlencode, urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "research/acceptance")]
 from library_explorer_fixture import build, snapshot
 from test_actor_runtime import AUTH
 from test_insert_runtime import APP
-from test_runtime import HUG, Project, api, server
+from test_runtime import HUG, Project, api, request, server
 
 NEW = {
     "kind": "new",
@@ -206,6 +208,35 @@ class LibraryForms(Project):
             proposal = api(url, "runreview", surface=surface, **choice)
             self.assertEqual(proposal["libraries"], ["calendar.isleap (stdlib)"])
 
+    def test_saved_calendar_form_runs_only_after_review_and_explicit_submission(self):
+        _, consent = self.review(self.start("calendar.isleap", {"year": "int"}))
+        api(self.url, "libraryform", **consent)
+        saved = self.app.read_bytes()
+        url, choice, _ = self.reopen()
+        review = api(url, "runreview", surface="web", **choice)
+        run = api(url, "run", approval=review["approval"], trust=True, **choice)
+        try:
+            app = urlsplit(run["url"])
+            for path in ("/isleap", "/estimate"):
+                request(app, path, status=404)
+            html, cookie = request(app)
+            self.assertNotIn("<pre>", html)
+            fields = dict(
+                re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', html)
+            )
+            self.assertIn("_hug_form", fields)
+            self.assertIn("_hug_csrf", fields)
+            headers = {
+                "Cookie": cookie.split(";")[0],
+                "Content-Type": "application/x-www-form-urlencoded",
+            }
+            request(app, "/", urlencode(fields | {"year": "2024"}), headers, status=303)
+            result, _ = request(app, headers={"Cookie": headers["Cookie"]})
+            self.assertIn("<pre>true</pre>", result)
+        finally:
+            api(url, "stop", id=run["id"])
+        self.assertEqual(self.app.read_bytes(), saved)
+
     def test_guarded_insert_preserves_the_provider_comments_and_public_sibling(self):
         draft = self.guarded()
         before = snapshot(self.root)
@@ -365,6 +396,7 @@ class LibraryForms(Project):
     def test_direct_legacy_module_is_read_only(self):
         source = self.root / "legacy.py"
         source.write_bytes(b"""from pathlib import Path
+from urllib.parse import urlencode, urlsplit
 Path("imported").touch()
 def normalize(raw):
     Path("called").touch()

@@ -148,17 +148,21 @@ pub(super) fn imports(
             return Err(CHANGED.into());
         }
         let call = catalog.callables.first().ok_or(CHANGED)?;
-        if !call
-            .symbol
-            .as_ref()
-            .is_some_and(|symbol| symbol.library_bindable)
+        let kind = root.kind();
+        let compiled = call.evidence == "unverified"
+            && kind != "project"
+            && catalog
+                .selected
+                .as_ref()
+                .is_some_and(|m| m.kind == "compiled" && !m.stub);
+        if !compiled
+            && !call
+                .symbol
+                .as_ref()
+                .is_some_and(|symbol| symbol.library_bindable)
         {
             return Err(CHANGED.into());
         }
-        let kind = match root.kind {
-            "standard" | "compiled" => "stdlib",
-            other => other,
-        };
         let definition = call.origin.rsplit_once('.').ok_or(CHANGED)?.0;
         for module in BTreeSet::from([definition, catalog.module.as_str()]) {
             crate::library_workspace::check(project, &root.path, &files, file, module, kind)?;
@@ -168,6 +172,11 @@ pub(super) fn imports(
             format!("{target} ({})", kind)
         } else {
             format!("{target} → {} ({})", call.origin, kind)
+        };
+        let label = if compiled {
+            format!("{label} · compiled, signature checked at launch")
+        } else {
+            label
         };
         imports.push(Import { label, receipt });
     }

@@ -84,12 +84,13 @@ class Session:
 
         launch = op in ("run", "libraryrun")
         testing = op == "exampletest" and payload.get("trust") is True
+        inspecting = op == "libraryinspect" and payload.get("trust") is True
         with self._requests:
             with self._state:
                 child = self._child
                 if child is None:
                     raise StudioError("This hug studio session is closed.")
-                self._phase = "sending"
+                self._phase = "sending_inspection" if inspecting else "sending"
                 if launch:
                     # A trusted launch can be under way before its first reply.
                     self._may_run = True
@@ -102,6 +103,8 @@ class Session:
                     self._phase = "starting" if launch else "reading"
                     if testing:
                         self._phase = "testing"
+                    elif inspecting:
+                        self._phase = "inspecting"
                 line = child.stdout.readline()
                 with self._state:
                     if self._child is None:
@@ -126,7 +129,7 @@ class Session:
                     interrupted = self._child is None
                 if interrupted:
                     # Close handles held by this thread only once its I/O returns.
-                    if phase == "sending":
+                    if phase in ("sending", "sending_inspection"):
                         _close(child.stdin)
                     _close(child.stdout)
             # A partial reply can no longer be paired with a later request.
@@ -153,7 +156,10 @@ class Session:
             if child is None:
                 return self._clean_exit
             phase = self._phase
-            if phase == "testing":
+            if phase in ("inspecting", "sending_inspection"):
+                # Allow the 15s inspection deadline and process group cleanup.
+                grace = 19
+            elif phase == "testing":
                 # A selected assertion has a 10s deadline and 3s for cleanup.
                 grace = 14
             elif self._may_run:
@@ -163,7 +169,7 @@ class Session:
 
         # Buffered pipe close waits on concurrent I/O. The sender will close
         # stdin after flushing, or unwind when the timeout kills the child.
-        if phase != "sending":
+        if phase not in ("sending", "sending_inspection"):
             _close(child.stdin)
         if phase is None:
             _close(child.stdout)

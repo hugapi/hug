@@ -81,28 +81,21 @@ impl Library {
         if self.root.canonicalize().map_err(|_| ROOT)? != self.root {
             return Err(ROOT.into());
         }
-        let mut catalog = library::browse(&self.root, module)?;
+        let mut catalog = match selected {
+            None => library::browse(&self.root, module)?,
+            Some(s) => library::browse_for(&self.root, &format!("{module}.{}", s.name))?,
+        };
         let selected_module = catalog.selected.as_ref().ok_or(SCOPE)?;
         if let Some(selection) = selected {
             let target = format!("{module}.{}", selection.name);
             if catalog.modules.iter().any(|m| m.name == target) {
                 return Err(CHANGED.into());
             }
-            let call = match catalog
+            let call = catalog
                 .callables
                 .iter()
-                .position(|c| c.name == selection.name)
-            {
-                Some(index) => &catalog.callables[index],
-                None => {
-                    // Includes explicit extension members and declarations
-                    // outside the shared catalog's bounded display list.
-                    catalog
-                        .callables
-                        .push(library::resolve(&self.root, &target)?);
-                    catalog.callables.last().unwrap()
-                }
-            };
+                .find(|c| c.name == selection.name)
+                .ok_or(CHANGED)?;
             if call.origin != selection.origin || call.evidence != selection.evidence {
                 return Err(CHANGED.into());
             }
@@ -156,7 +149,7 @@ impl Library {
             .map(|(plan, _)| plan)
     }
 
-    fn selection(
+    pub(crate) fn selection(
         &self,
         module: &str,
         name: &str,

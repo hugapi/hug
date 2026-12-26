@@ -227,7 +227,7 @@ class Transport(unittest.TestCase):
             child.stdout.close.assert_called_once()
 
     def test_trusted_run_in_progress_gets_a_chance_to_stop_before_kill(self):
-        for operation in ("run", "libraryrun", "exampletest"):
+        for operation in ("run", "libraryrun", "exampletest", "libraryinspect"):
             with self.subTest(operation=operation):
                 self.check_interrupt(operation)
 
@@ -255,7 +255,7 @@ class Transport(unittest.TestCase):
             child.wait.assert_called_once()
             self.assertGreater(
                 child.wait.call_args.kwargs["timeout"],
-                13 if operation == "exampletest" else 11,
+                {"exampletest": 13, "libraryinspect": 18}.get(operation, 11),
             )
             child.kill.assert_not_called()
             self.assertTrue(session.interrupt())

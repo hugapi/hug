@@ -50,6 +50,7 @@ pub(crate) struct Form {
     action: String,
     binding: String,
     button: Option<String>,
+    inspection: Option<String>,
     destination: Destination,
     mode: Mode,
     digest: Option<String>,
@@ -90,6 +91,7 @@ impl Form {
                 tx.digest(),
                 &plan.receipt,
                 &self.revision,
+                &self.inspection,
                 self.location(),
                 review,
             ),
@@ -211,7 +213,7 @@ impl Library {
         Ok(json!({"pages":pages}))
     }
 
-    pub(crate) fn form(&self, request: Form) -> Result<Value, String> {
+    pub(crate) fn form(&self, request: Form, runner: &crate::run::Runner) -> Result<Value, String> {
         let root = self.directory()?;
         let (plan, catalog) = self.selection(
             &request.module,
@@ -219,6 +221,11 @@ impl Library {
             &request.revision,
             &request.types,
         )?;
+        let receipt = request
+            .inspection
+            .as_deref()
+            .map(|token| runner.inspection_receipt(token, &plan))
+            .transpose()?;
         let (files, mut deps) = editor::workspace_inputs(root)?;
         let (path, page) = request.location();
         let workspace = self.imports(&files, &request, &plan)?;
@@ -255,23 +262,41 @@ impl Library {
                         ],
                     },
                 };
-                hug_author::plan_library(&workspace, &intent, &library, None)
+                match receipt {
+                    Some(bytes) => hug_author::plan_inspected_library(
+                        &workspace, &intent, &library, bytes, None,
+                    ),
+                    None => hug_author::plan_library(&workspace, &intent, &library, None),
+                }
             }
             Destination::Insert { parent, index, .. } => {
                 if !files.contains_key(path) {
                     return Err(PLACE.into());
                 }
                 let actor = editor::provider(&workspace, path, page)?;
-                hug_author::insert_library(
-                    &workspace,
-                    path,
-                    page,
-                    parent,
-                    *index,
-                    &component,
-                    &library,
-                    actor.as_ref(),
-                )
+                match receipt {
+                    Some(bytes) => hug_author::insert_inspected_library(
+                        &workspace,
+                        path,
+                        page,
+                        parent,
+                        *index,
+                        &component,
+                        &library,
+                        bytes,
+                        actor.as_ref(),
+                    ),
+                    None => hug_author::insert_library(
+                        &workspace,
+                        path,
+                        page,
+                        parent,
+                        *index,
+                        &component,
+                        &library,
+                        actor.as_ref(),
+                    ),
+                }
             }
         }
         .map_err(|errors| errors.join(" "))?;

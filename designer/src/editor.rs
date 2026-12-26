@@ -32,6 +32,15 @@ pub enum Action {
     Library {
         module: Option<String>,
     },
+    LibraryInspectReview {
+        module: String,
+        name: String,
+        revision: String,
+    },
+    LibraryInspect {
+        approval: String,
+        trust: bool,
+    },
     LibraryPages {},
     LibraryForm(Box<crate::library::Form>),
     LibraryUndo(crate::library::Undo),
@@ -520,6 +529,8 @@ impl Project {
                 return self.history(target, digest);
             }
             Action::LibraryPages {}
+            | Action::LibraryInspectReview { .. }
+            | Action::LibraryInspect { .. }
             | Action::LibraryForm(_)
             | Action::LibraryUndo(_)
             | Action::Library { .. }
