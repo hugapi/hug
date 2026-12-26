@@ -718,7 +718,8 @@ The [library view](docs/libraries.md) searches modules without executing
 Python. Both hosts show source and stub evidence, launch selected scalar
 forms after approval, and support keyboard and drag placement of source
 functions. Installed checks cover new and guarded pages, review, stale
-save, undo, redo, and reopening a nested package binding. The frozen
-pair predates the separate [trusted inspection](docs/libraries.md#inspect-a-compiled-function)
-flow, now covered in development builds on Linux. Hosted
-platform verification and the owner walkthrough remain open.
+save, undo, redo, and reopening a nested package binding. The latest
+[Linux archive](INTEGRATION.md#observed-results-and-relocated-bindings-protocol-28)
+also covers [trusted inspection](docs/libraries.md#inspect-a-compiled-function),
+relocated bindings and opt-in observed results. Hosted verification of
+this pair and the owner walkthrough remain open.

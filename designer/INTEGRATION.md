@@ -488,3 +488,33 @@ new defining module. An added optional input, renamed input, changed
 annotation or incompatible inferred default blocks Run review on both
 surfaces before importing the dependency. These tests are separate from
 the frozen archive results above.
+
+### Observed results and relocated bindings, protocol 28
+
+The Linux x86-64 archive pair used studio `10f314f9` and hug `3b507cb2`.
+The wheel SHA-256 digests were
+`ae77aa8a7e8bfde9d73a0928d788a02e9c64510e92f837eb124491f70a6f9d64`
+for studio and
+`f2bbaf69fb5efbf3d2ce3a6f04ef41363f64231b9376d194251156fed206be1e`
+for hug. CPython 3.12 ran 222 checks with eight skips and passed both
+installed library trials. CPython 3.15 passed 258 offscreen Qt checks
+and 29 launch and rescan checks. Chromium, Firefox and WebKit each
+passed five launch, 18 library and 13 example checks.
+
+[Example checks](tests/test_examples_runtime.py) verify that changing
+the rate leaves the saved expectation intact. A trusted test reports
+only the verdict unless the user explicitly requests the observed
+result. Unreviewed text stays withheld. Both editor transports reject
+integer edits outside the supported range before review.
+
+In the archived `examples/quotes` directory, the installed CLI passed
+all ten declared checks with `hug test file.py:quote_shipping --interfaces`.
+Selecting Domestic, International, Empty and Negative individually with
+`--example NAME --show-result --json` returned 12.5, 45, 0 and the
+exception class ValueError. This fixture declares Python, CLI and HTTP
+checks. It does not exercise a native or browser adapter through that
+command.
+
+The framework installation suite separately reported a missing inferred
+numeric control for a parameter named `key` with an integer default in
+this core revision. The paired checks above did not cover that case.
