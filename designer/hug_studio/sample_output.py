@@ -190,6 +190,9 @@ class Examples(QWidget):
         self.test.clicked.connect(self.review_test)
         box.addWidget(self.test)
         commands = QHBoxLayout()
+        self.repair = QPushButton("Repair example inputs")
+        self.repair.clicked.connect(self.change)
+        box.addWidget(self.repair)
         self.new = QPushButton("New example")
         self.edit = QPushButton("Edit")
         self.remove = QPushButton("Delete")
@@ -217,7 +220,9 @@ class Examples(QWidget):
 
     def change(self):
         self.pending = None
-        if self.sender() is self.new:
+        if self.sender() is self.repair:
+            ExampleEdit(self, "repair", self.studio.draft.opened["example_repair"])
+        elif self.sender() is self.new:
             ExampleEdit(self, "create", {})
         elif self.sender() is self.reverse:
             ExampleEdit(self, "undo", {})
@@ -234,13 +239,16 @@ class Examples(QWidget):
         self.setVisible(
             bool(self.cases or self.issues or self.editable) and not doc.get("page")
         )
+        self.repair.setVisible(bool(doc.get("example_repair")))
         self.new.setVisible(self.editable)
         self.reverse.setText(
             "Redo example change" if self.redo else "Undo example change"
         )
         self.reverse.setVisible(
             bool(
-                self.editable and self.token and self.token_target == self.studio.target
+                (self.editable or doc.get("example_repair"))
+                and self.token
+                and self.token_target == self.studio.target
             )
         )
         self.details.setVisible(bool(self.cases or self.issues))

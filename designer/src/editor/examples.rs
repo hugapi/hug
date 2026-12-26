@@ -102,6 +102,14 @@ pub(super) fn describe(result: &mut Value, symbol: &Symbol, snapshot: &Snapshot)
     }
     if !catalog.issues.is_empty() {
         result["example_issues"] = json!(catalog.issues);
+        // Only the shared planner may disclose old field names. Never return
+        // stale inputs, expectations or a loadable case before repair.
+        if let Some(repair) = text.as_deref().and_then(|old| repairable(symbol, old)) {
+            result["example_repair"] = json!({
+                "case_id":repair.id, "previous":repair.previous,"missing":repair.missing,
+                "id":selection(snapshot,text.as_deref(),&symbol.name,&repair.id)
+            });
+        }
     }
 }
 
@@ -148,16 +156,28 @@ pub(super) fn selected(
 }
 
 use crate::transaction::Transaction;
-use hug_source::example_edits::{plan, Draft, Edit as PlannedEdit};
+use hug_source::example_edits::{plan, rename_inputs, repairable, Draft, Edit as PlannedEdit};
 use serde::Deserialize;
 use std::path::Path;
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Edit {
-    Create { id: String, case: Draft },
-    Replace { selection: String, case: Draft },
-    Remove { selection: String },
+    Create {
+        id: String,
+        case: Draft,
+    },
+    Replace {
+        selection: String,
+        case: Draft,
+    },
+    Remove {
+        selection: String,
+    },
+    Repair {
+        selection: String,
+        names: std::collections::BTreeMap<String, String>,
+    },
 }
 
 const REVIEW: &str =
@@ -179,7 +199,7 @@ fn candidate(
 ) -> Result<Option<String>, String> {
     let catalog = example_catalog(symbol, old);
     if !symbol.example_eligible
-        || !catalog.issues.is_empty()
+        || (!catalog.issues.is_empty() && !matches!(&edit, Edit::Repair { .. }))
         || catalog.cases.iter().any(|c| !exact(&c.example))
     {
         return Err(INVALID.into());
@@ -198,6 +218,17 @@ fn candidate(
             .ok_or(CHANGED)
     };
     let request = match edit {
+        Edit::Repair {
+            selection: key,
+            names,
+        } => {
+            let existing = old.ok_or(CHANGED)?;
+            let repair = repairable(symbol, existing).ok_or(CHANGED)?;
+            if key != selection(snapshot, old, &symbol.name, &repair.id) {
+                return Err(CHANGED.into());
+            }
+            return checked_candidate(symbol, rename_inputs(symbol, existing, &repair.id, &names)?);
+        }
         Edit::Create { id, case } => PlannedEdit::Create { id, draft: case },
         Edit::Replace { selection, case } => PlannedEdit::Replace {
             id: resolve(&selection)?,
@@ -210,6 +241,10 @@ fn candidate(
     let Some(text) = plan(symbol, old, request)? else {
         return Ok(None);
     };
+    checked_candidate(symbol, text)
+}
+
+fn checked_candidate(symbol: &Symbol, text: String) -> Result<Option<String>, String> {
     let checked = example_catalog(symbol, Some(&text));
     if !checked.issues.is_empty() || checked.cases.iter().any(|c| !exact(&c.example)) {
         return Err(INVALID.into());
@@ -299,6 +334,7 @@ impl super::Project {
             .filter(|u| u.target == target && u.token == token)
             .ok_or(CHANGED)?;
         if digest.is_none() && !acknowledged {
+            undo.inverse.verify_current()?;
             undo.reviewed = true;
             return review(&undo.inverse);
         }

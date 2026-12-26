@@ -298,6 +298,53 @@ class Examples(Project):
         self.assertEqual(self.source.read_bytes(), SHIPPING)
         self.assertEqual(list(self.project.iterdir()), [self.source])
 
+    def test_repair_one_case_keeps_literals_and_rejects_unrelated_fields(self):
+        original = (
+            b"def calculate_shipping(weight:float, boxes:int): return weight * boxes\n"
+        )
+        self.source.write_bytes(original)
+        stale = ZERO | {
+            "inputs": {"mass": 98765.125, "count": 2},
+            "expectation": {"kind": "returns", "value": 3},
+        }
+        self.write(stale)
+        before = self.companion.read_bytes()
+        opened = self.catalog()
+        repair = opened["example_repair"]
+        self.assertEqual(repair["previous"], ["count", "mass"])
+        self.assertEqual(repair["missing"], ["weight", "boxes"])
+        self.assertNotIn("98765.125", json.dumps(opened))
+        edit = {"kind": "repair", "selection": repair["id"]}
+        for names in (
+            {},
+            {"count": "boxes"},
+            {"count": "weight", "mass": "weight"},
+            {"count": "weight", "mass": "boxes"},
+        ):
+            self.edit(edit | {"names": names}, 409)
+        edit["names"] = {"count": "boxes", "mass": "weight"}
+        request = self.edit(edit)
+        self.assertEqual(self.companion.read_bytes(), before)
+        self.write(stale | {"inputs": {"mass": 4.5, "count": 2}})
+        api(self.url, "examplechange", **request, status=409)
+        self.edit(edit, 409)
+        self.companion.write_bytes(before)
+        result = api(self.url, "examplechange", **self.edit(edit))
+        self.assertEqual(
+            self.load(self.catalog(), 0),
+            {
+                "inputs": {"weight": 98765.125, "boxes": 2},
+                "expectation": stale["expectation"],
+            },
+        )
+        self.assertEqual(self.source.read_bytes(), original)
+        self.source.write_bytes(original.replace(b"weight:", b"_weight:"))
+        response = api(
+            self.url, "exampleundo", target=0, token=result["reverse"], status=409
+        )
+        self.assertNotIn("98765.125", response)
+        self.assertNotIn("example_repair", self.catalog())
+
     def test_companion_conflicts_with_python_inputs_or_display_name(self):
         case = ZERO.copy()
         case.pop("id")

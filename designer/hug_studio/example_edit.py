@@ -158,6 +158,7 @@ class ExampleEdit(QDialog):
             "create": "New example",
             "replace": "Edit example",
             "remove": "Delete example",
+            "repair": "Repair example inputs",
             "undo": panel.reverse.text(),
         }[action]
         self.setWindowTitle(f"{title} · {self.doc['name']}")
@@ -204,7 +205,19 @@ class ExampleEdit(QDialog):
         self.approve.toggled.connect(self.save.setEnabled)
         self.setTabOrder(self.approve, self.save)
         self.open()
-        if action == "create":
+        if action == "repair":
+            panel = QWidget()
+            fields = QFormLayout(panel)
+            self.moves = {}
+            for name in case["previous"]:
+                combo = QComboBox()
+                combo.addItem("Choose a field", "")
+                for new in case["missing"]:
+                    combo.addItem(new, new)
+                self.moves[name] = _row(fields, f"Move {name} to", combo)
+            self.scroll.setWidget(panel)
+            self.form()
+        elif action == "create":
             self.fields({})
         elif action == "replace":
             self.send(
@@ -270,7 +283,13 @@ class ExampleEdit(QDialog):
         self.save.hide()
         self.scroll.show()
         self.review.show()
-        (self.name if self.identifier.isReadOnly() else self.identifier).setFocus()
+        if self.action == "repair":
+            self.notice.setText(
+                f"Match every old input in {self.case['case_id']} to a different required field. Review saved values and expectation in the diff."
+            )
+            next(iter(self.moves.values())).setFocus()
+        else:
+            (self.name if self.identifier.isReadOnly() else self.identifier).setFocus()
 
     def draft(self):
         values = {
@@ -308,6 +327,18 @@ class ExampleEdit(QDialog):
                 edit["id"] = identifier
             else:
                 edit["selection"] = self.case["id"]
+            if self.action == "repair":
+                names = {}
+                for old, combo in self.moves.items():
+                    new = combo.currentData()
+                    if not new or new in names.values():
+                        combo.setFocus()
+                        self.problem.setText(
+                            "Choose a different required field for each input."
+                        )
+                        return
+                    names[old] = new
+                edit["names"] = names
             if self.editable:
                 try:
                     edit["case"] = self.draft()
@@ -331,7 +362,7 @@ class ExampleEdit(QDialog):
         self.diff.show()
         self.approve.setChecked(False)
         self.approve.show()
-        self.back.setVisible(self.editable)
+        self.back.setVisible(self.editable or self.action == "repair")
         self.save.setText("Delete file" if data["delete"] else "Save changes")
         self.save.setEnabled(False)
         self.save.show()
@@ -372,7 +403,10 @@ class ExampleEdit(QDialog):
         w.render_canvas()
         w.message("Companion examples updated. No application code ran.")
         self.accept()
-        (self.panel.choice if self.panel.cases else self.panel.new).setFocus()
+        if data.get("example_repair"):
+            self.panel.repair.setFocus()
+        else:
+            (self.panel.choice if self.panel.cases else self.panel.new).setFocus()
 
     def send(self, op, args, callback):
         self.busy = True
@@ -398,7 +432,10 @@ class ExampleEdit(QDialog):
                 self.save.hide()
                 self.panel.reset()
                 if self.scroll.isVisible():
-                    self.name.setFocus()
+                    if self.action == "repair":
+                        next(iter(self.moves.values())).setFocus()
+                    else:
+                        self.name.setFocus()
                 else:
                     (self.back if self.back.isVisible() else self.cancel).setFocus()
 

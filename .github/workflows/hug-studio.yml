@@ -127,6 +127,7 @@ jobs:
           python -IB designer/tests/qt_options.py -v
           python -IB designer/tests/qt_library.py -v
           python -IB designer/tests/qt_examples.py -v
+          python -IB designer/tests/qt_example_repair.py -v
           python -IB designer/tests/qt_layer_settings.py -v
           python -IB designer/tests/qt_site.py -v
           python -IB designer/tests/qt_sections.py -v

@@ -223,6 +223,16 @@ impl Transaction {
         &self.digest
     }
 
+    // Check the original inputs before revealing their contents in a new
+    // undo review. The commit still repeats verification under the lock.
+    pub(crate) fn verify_current(&self) -> Result<(), String> {
+        let dir = Directory::open(&self.root).map_err(|_| UNSAFE)?;
+        if self.seal(&dir)? != self.digest {
+            return Err(STALE.into());
+        }
+        Ok(())
+    }
+
     // Include both the bytes and identity of every dependency. Boundaries
     // distinguish absent, empty and adjacent byte strings.
     fn seal(&self, dir: &Directory) -> Result<String, String> {

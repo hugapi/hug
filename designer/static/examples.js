@@ -422,6 +422,38 @@ function expectationEditor(panel, initial) {
   };
 }
 
+export function repairExample(repair) {
+  const panel = el("div");
+  panel.append(
+    el("h3", "", "Repair " + repair.case_id),
+    el(
+      "p",
+      "note",
+      "Match every old input to a different required field. Review the saved values and expectation in the diff.",
+    ),
+  );
+  const rows = repair.previous.map((old) => [
+    old,
+    select(panel, "Move " + old + " to", [
+      ["", "Choose a field"],
+      ...repair.missing.map((key) => [key, key]),
+    ]),
+  ]);
+  return {
+    panel,
+    focus: rows[0][1],
+    edit() {
+      const names = Object.create(null);
+      for (const [old, control] of rows) {
+        if (!control.value || Object.values(names).includes(control.value))
+          invalid(control, "Choose a different required field for each input.");
+        names[old] = control.value;
+      }
+      return { kind: "repair", selection: repair.id, names };
+    },
+  };
+}
+
 export function exampleEditor(fields, entry, initial, capture) {
   const panel = el("div", "manage preview-options");
   panel.append(
@@ -514,10 +546,20 @@ function sourcePicker(panel, source, applied) {
     for (const issue of issues) box.append(el("p", "warning", issue));
   }
   const actions = el("div", "manage");
+  if (source.repair)
+    actions.append(
+      button(
+        "Repair example inputs",
+        () => source.change("repair"),
+        "secondary",
+      ),
+    );
   if (source.editable) {
     actions.append(
       button("New example", () => source.change("create"), "secondary", "plus"),
     );
+  }
+  if (source.editable || source.repair) {
     if (source.reverse)
       actions.append(
         button(

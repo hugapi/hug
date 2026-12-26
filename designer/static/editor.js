@@ -11,6 +11,7 @@ import {
 import {
   clearExample,
   exampleEditor,
+  repairExample,
   fillExample,
   illustrate,
 } from "./examples.js";
@@ -1278,7 +1279,16 @@ async function testExample(entry) {
 }
 
 async function authorExample(kind, selected) {
-  if (saving || !model?.example_editable || exampleConflict()) return;
+  const repair = model?.example_repair;
+  if (
+    saving ||
+    !(
+      model?.example_editable ||
+      (repair && ["repair", "undo"].includes(kind))
+    ) ||
+    exampleConflict()
+  )
+    return;
   const current = model;
   const base = { target, revision: current.revision };
   const entry =
@@ -1299,7 +1309,11 @@ async function authorExample(kind, selected) {
   let form;
   function edit() {
     dialog(
-      entry ? "Edit example" : "New example",
+      kind === "repair"
+        ? "Repair example inputs"
+        : entry
+          ? "Edit example"
+          : "New example",
       row("Function", current.name),
       form.panel,
     );
@@ -1458,6 +1472,10 @@ async function authorExample(kind, selected) {
   }
 
   if (reverse) return check();
+  if (kind === "repair") {
+    form = repairExample(repair);
+    return edit();
+  }
   if (kind === "remove") return check({ kind, selection: entry.id });
   try {
     const data = entry
@@ -1490,6 +1508,7 @@ function sourceExamples() {
           f.control,
         ),
       ),
+    repair: current.example_repair,
     change: authorExample,
     test: testExample,
     reverse:

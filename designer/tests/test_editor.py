@@ -801,6 +801,43 @@ def annotate(note: str, accepted: bool, count: int | None = None):
         commit.click()
         expect(dialog).to_be_hidden()
 
+    def test_repair_example_moves_a_saved_input_only_after_review(self):
+        import json
+
+        from test_examples_runtime import ZERO
+
+        path = self.source.with_suffix(".calculate_shipping.examples.json")
+        stale = ZERO | {"inputs": {"mass": 0, "international": False}}
+        original = json.dumps({"version": 1, "cases": [stale]})
+        path.write_text(original)
+        self.start()
+        page = self.page
+        page.locator("#try").click()
+        panel = page.locator("#properties")
+        dialog = page.get_by_role("dialog")
+        expect(panel.get_by_role("button", name="Load example")).to_have_count(0)
+        panel.get_by_role("button", name="Repair example inputs").click()
+        choose = dialog.get_by_label("Move mass to")
+        expect(choose).to_have_value("")
+        review = dialog.get_by_role("button", name="Review example")
+        review.click()
+        expect(dialog.get_by_role("alert")).to_contain_text("required field")
+        choose.select_option("weight")
+        review.click()
+        diff = dialog.get_by_role("region", name="Proposed changes")
+        expect(diff).to_contain_text('"mass": 0')
+        expect(diff).to_contain_text('"weight": 0')
+        self.assertEqual(path.read_text(), original)
+        self.approve_example()
+        self.assertEqual(json.loads(path.read_text())["cases"], [ZERO])
+        panel.get_by_role("button", name="Undo example change").click()
+        self.approve_example("Undo example change")
+        self.assertEqual(path.read_text(), original)
+        panel.get_by_role("button", name="Redo example change").click()
+        self.approve_example("Redo example change")
+        self.assertEqual(json.loads(path.read_text())["cases"], [ZERO])
+        self.assertEqual(self.source.read_bytes(), self.original)
+
     def test_review_capture_edit_delete_and_reverse_companion_example(self):
         import json
 
