@@ -199,6 +199,11 @@ fn select_body(
         result.push(Symbol {
             path: path.to_owned(),
             line,
+            placeholder_line: if exports.includes(name) && function.decorator_list.is_empty() {
+                placeholder(&function.body).map(|at| line + newlines(&text[start..at]))
+            } else {
+                None
+            },
             name: name.to_owned(),
             examples,
             library_bindable: function.decorator_list.is_empty()
@@ -240,6 +245,23 @@ fn select_body(
         });
     }
     Ok(result)
+}
+
+fn placeholder(body: &[Stmt]) -> Option<usize> {
+    let statement = match body {
+        [Stmt::Raise(raise)] => raise,
+        [Stmt::Expr(doc), Stmt::Raise(raise)] if doc.value.is_string_literal_expr() => raise,
+        _ => return None,
+    };
+    if statement.cause.is_some() {
+        return None;
+    }
+    let name = match statement.exc.as_deref()? {
+        Expr::Name(name) => name,
+        Expr::Call(call) if call.arguments.is_empty() => call.func.as_name_expr()?,
+        _ => return None,
+    };
+    (name.id == "NotImplementedError").then(|| statement.start().to_usize())
 }
 
 fn requires_private_input(function: &StmtFunctionDef) -> bool {
