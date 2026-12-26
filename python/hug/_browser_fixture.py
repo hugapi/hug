@@ -35,9 +35,10 @@ def _label(name):
     return " ".join(part[:1].upper() + part[1:] for part in name.split("_") if part)
 
 
-def _enter(page, case, expect, settings):
+def _enter(page, case, expect, settings, booleans):
     def label(key):
-        return settings.get("fields", {}).get(key, {}).get("label", _label(key))
+        leaf = key.rsplit(".", 1)[-1]
+        return settings.get("fields", {}).get(key, {}).get("label", _label(leaf))
 
     values = case["browser"]
     seen = set()
@@ -61,9 +62,17 @@ def _enter(page, case, expect, settings):
             if field.is_checked() != value:
                 page.keyboard.press("Space")
         elif kind == "select-one":
-            field.select_option(
-                value=str(value).lower() if type(value) is bool else value
+            if type(value) is bool:
+                if name not in booleans:
+                    return False
+                value = str(value).lower()
+            # A real empty choice can share its value with the disabled prompt.
+            index = field.locator("option").evaluate_all(
+                "(options, value) => options.findIndex(o => !o.disabled && o.value === value)",
+                value,
             )
+            if index < 0 or field.select_option(index=index) != [value]:
+                return False
         elif isinstance(value, str) and kind != "checkbox":
             if kind == "number" and case.get("error", {}).get("field") == name:
                 # Native number inputs can discard non-numeric keystrokes.
@@ -90,7 +99,8 @@ def _verify(page, status, case, expect, settings):
             return False
         error = case["error"]
         name = error["field"]
-        field = page.locator(f"#hug-field-{name}")
+        # Dots in record paths are literal parts of the ID, not CSS classes.
+        field = page.locator(f'[id="hug-field-{name}"]')
         summary = page.get_by_role("region", name="Check your submission")
         expect(summary).to_be_focused()
         expect(result).to_have_count(0)
@@ -100,9 +110,9 @@ def _verify(page, status, case, expect, settings):
         hint = settings.get("fields", {}).get(name, {}).get("hint")
         if hint:
             description += f" hug-field-{name}-hint"
-            expect(page.locator(f"#hug-field-{name}-hint")).to_have_text(hint)
+            expect(page.locator(f'[id="hug-field-{name}-hint"]')).to_have_text(hint)
         expect(field).to_have_attribute("aria-describedby", description)
-        issue = page.locator(f"#hug-field-{name}-error")
+        issue = page.locator(f'[id="hug-field-{name}-error"]')
         expect(issue).to_be_visible()
         summary.locator(f'a[href="#hug-field-{name}"]').press("Enter")
         expect(field).to_be_focused()
@@ -121,7 +131,7 @@ def run(function, case: dict, source=None) -> bool:
     """Use Playwright only when the sidecar requests this optional adapter."""
     from playwright.sync_api import Error, expect, sync_playwright
 
-    def exercise(request, settings):
+    def exercise(request, settings, booleans):
         methods = []
 
         def route_form(route):
@@ -154,7 +164,9 @@ def run(function, case: dict, source=None) -> bool:
                 page = context.new_page()
                 page.set_default_timeout(3000)
                 first = page.goto(_ORIGIN)
-                if first.status != 200 or not _enter(page, case, expect, settings):
+                if first.status != 200 or not _enter(
+                    page, case, expect, settings, booleans
+                ):
                     return False
                 page.keyboard.press("Tab")
                 submit = page.get_by_role(

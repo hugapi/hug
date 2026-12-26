@@ -1001,7 +1001,10 @@ def fixture_ui(function, exercise, source=None):
 
     def check(plan):
         settings = _fixture_settings(source, plan)
-        return exercise(_native.fixture_ui(plan, settings), json.loads(settings))
+        booleans = {key for key, kind, *_ in plan[3] if kind == "bool"}
+        return exercise(
+            _native.fixture_ui(plan, settings), json.loads(settings), booleans
+        )
 
     return _fixture_plan(function, "fixture", check)
 
