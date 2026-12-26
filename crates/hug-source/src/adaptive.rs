@@ -8,7 +8,7 @@ pub use roots::{roots, Roots};
 mod search;
 pub use search::{search, SearchMatch, SearchResults};
 pub mod settings;
-pub use crate::parse::module_from_text;
+pub use crate::parse::{declarations, has_registration, module_from_text, Registration};
 
 /// Sorted absolute source paths, with the same exclusions as project discovery.
 pub fn files(root: &std::path::Path) -> Result<Vec<PathBuf>, String> {
