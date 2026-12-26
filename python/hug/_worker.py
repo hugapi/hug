@@ -716,7 +716,7 @@ def _application(
         return _native.execute(
             "run" if action == "command" else action,
             plan,
-            args,
+            [drafts] if action == "serve" and drafts else args,
             bool(binding and binding.cli_output == "json"),
             settings,
             [field[0] for field in plan[3] if not _hide_default(field[0])]
@@ -1036,8 +1036,8 @@ def _adapter(
 
     name = binding.name if binding and binding.kind == "cli" else function.__name__
     doc = inspect.getdoc(function) or ""
-    if action == "ui":
-        # Keep the example transcript out of a live form's description.
+    if action in ("ui", "serve"):
+        # Keep the example transcript out of forms and OpenAPI descriptions.
         doc = doc.partition(">>>")[0].rstrip()
     return invoke, name, doc, fields
 

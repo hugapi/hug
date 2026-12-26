@@ -932,6 +932,7 @@ fn build_router(
                 &site.app.plan,
                 &path,
                 site.app.response_schema.clone(),
+                site.app.request_example.as_ref(),
             ));
             eprintln!("GET /openapi.json");
             router = router.route(

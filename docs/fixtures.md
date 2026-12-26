@@ -132,6 +132,29 @@ Subclasses match. A successful assertion reports `PASS` and exits with 0.
 A mismatch reports `FAIL` and exits with 1. A refused selection or worker
 setup error exits with 2.
 
+## Share one request in OpenAPI
+
+Using `file.py` from the quote example, review the inputs before starting
+the local API.
+
+```sh
+hug inspect quote --examples
+hug serve quote --example International
+```
+
+At the printed origin, open `/openapi.json`. Under `POST /quote`, the
+request body's `application/json` example contains `weight` of 10 and
+`international` set to true. Anyone who can read that schema can see
+these inputs. Use synthetic public data. The schema omits the label,
+expected price and all other examples. Loading the schema sends no POST
+and never calls the function. Starting the server imports the project.
+
+Choose a public unregistered function and one exact example name or ID.
+The encoded request must fit in 8 KiB and pass the live JSON input checks.
+An input-only case is sufficient. A case expecting an exception is
+ineligible. Omitted arguments stay omitted. Stop with Ctrl+C and run
+`hug serve quote` to serve the same API without a published example.
+
 ## What runs
 
 `hug test TARGET` runs the selected function's doctests and example

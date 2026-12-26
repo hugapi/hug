@@ -77,9 +77,11 @@ See the interface fixture guide in hug docs --manual.
 Exit 0 on success, 1 on failure and 2 for missing examples or usage errors."
         }
         "serve" => {
-            "Usage: hug serve TARGET
+            "Usage: hug serve TARGET [--example NAME_OR_ID]
 Serve a trusted function locally. POST a JSON object to the printed path.
-Read GET /openapi.json for its input schema. Stop with Ctrl+C."
+Read GET /openapi.json for its input schema. Stop with Ctrl+C.
+--example publishes one reviewed set of public request inputs in that schema.
+Review with hug inspect TARGET --examples. No request is sent."
         }
         "docs" => {
             "Usage: hug docs TARGET

@@ -461,6 +461,9 @@ fn dispatch() -> Result<u8, String> {
     if action == "test" && !interfaces && args.next_if(|a| a == "--example").is_some() {
         return test_example::run(&target, args);
     }
+    if action == "serve" && args.next_if(|a| a == "--example").is_some() {
+        return test_example::serve(&target, args);
+    }
     if action != "run" && args.peek().is_some() {
         return Err("Unexpected argument. Try hug --help.".into());
     }
