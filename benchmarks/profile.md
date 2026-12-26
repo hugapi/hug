@@ -104,3 +104,58 @@ in 13 of 24 blocks. The negative tails give no basis for a speedup
 claim. Export sorts and writes snapshots at powers of two, so most
 requests incur no export work. The test does not measure a slow disk
 or isolate reporting requests. Repeat with release artifacts.
+
+## Component form and table on protocol 26
+
+**This trial could not resolve a consistent latency cost.** Local profiling
+was slower than development at p50 in six of twelve blocks. Export was
+slower than local profiling in six. The paired p50 differences ranged
+from −70.64 to +40.95 µs and −48.98 to +49.00 µs respectively. Negative
+differences here do not establish a speedup.
+
+One timed sample starts before submitting a shipping form, includes
+checking the 303 redirect, and ends after reading the last byte of its
+receipt. The receipt GET renders a fresh one-row rates table. The client
+alternates weights and requires the matching 45.0 or 90.0 and the 4.5
+international rate. The first GET obtains a cookie and form token
+outside the timer. Each worker uses one HTTP/1.1 connection throughout.
+
+| Percentile | Dev µs | Local µs | Export µs | Local − dev µs | Export − local µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| p50 | 230.09 | 219.19 | 219.18 | −0.73 | −0.73 |
+| p95 | 342.71 | 341.82 | 354.54 | −9.37 | −10.62 |
+| p99 | 455.63 | 430.74 | 454.06 | −18.01 | −0.37 |
+
+The first three columns give medians of per-run nearest-rank percentiles.
+The last two give medians of differences calculated **within each block**.
+All six run orders occurred twice. The 36 workers completed 72,000 timed
+submissions, 9,216 warm-ups and 36 initial GETs, totaling 162,468 HTTP
+requests. Each profiled worker counted 2,256 POSTs with one
+`form_binding` and `form_success` each and 2,257 GETs with one
+`table_read`, `render` and `document` each. The driver checked all
+power-of-two and final reports, matching exported stage counts to stderr
+before deleting the temporary JSONL files.
+
+The same isolated Linux x86-64 release-mode wheel served every mode
+(Hug 3.0.0a2, SHA-256
+`25847c6ff4292d8b300383a90578376ae96833bdadc20735697cd0e0a07de54e`).
+The shared Ryzen AI Max+ 395 ran CPython 3.12.16. The client and server
+each had both SMT siblings of one physical core. Block-start one-minute
+load averages ranged from 4.46 to 5.90. This serial test includes the
+development supervisor difference described above, local transport and
+the Python client. It cannot isolate the new counters' incremental cost,
+rule out overhead under saturation or predict slow export storage.
+Only six timed submissions per profiled run cross a reporting threshold
+(GET and POST counts 512, 1,024 and 2,048). With 2,000 samples, even
+p99 can miss all six pauses.
+
+```sh
+taskset -c 4,20 python -IB benchmarks/profile.py --component --worker-cpus 5,21 \
+    --export --pairs 12 --warmup 256 --samples 2000 > component.json
+python -IB benchmarks/profile_check.py
+```
+
+The second command checks the [archived observations](results/linux-profile-component-25847c6f.json.gz)
+offline with the standard library. It verifies run order and stage
+counts and recomputes the latency differences from individual samples.
+Verifying receipt contents and JSONL output requires a live run.

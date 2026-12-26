@@ -18,7 +18,7 @@ from itertools import permutations
 from pathlib import Path
 from statistics import median
 from time import perf_counter_ns
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 # Avoid benchmarks/http.py shadowing the standard library.
 if __name__ == "__main__" and not sys.flags.safe_path:
@@ -29,12 +29,23 @@ from http.client import HTTPConnection
 from hug import _native
 
 HUG = Path(sysconfig.get_path("scripts")) / "hug"
-APP = """import hug
-
-@hug.post("/quote")
-def quote(weight: float, international: bool = False) -> float:
+QUOTE = """def quote(weight: float, international: bool = False) -> float:
     return weight * (4.50 if international else 1.25)
 """
+APP = 'import hug\n\n@hug.post("/quote")\n' + QUOTE
+COMPONENT = (
+    "import hug\n\n"
+    + QUOTE
+    + """
+
+def rates():
+    return [{"region": "International", "per_kg": 4.5}]
+
+@hug.page("/quote")
+def shipping():
+    return hug.column(hug.form(quote), hug.table(rates, columns=["region", "per_kg"]))
+"""
+)
 CASES = (
     (b'{"weight":10,"international":true}', b"45.0"),
     (b'{"weight":20,"international":true}', b"90.0"),
@@ -46,7 +57,7 @@ def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def fingerprints():
+def fingerprints(app=APP):
     extension = Path(_native.__file__).resolve()
     package = extension.parent
     files = {
@@ -64,7 +75,7 @@ def fingerprints():
         "package_manifest": hashlib.sha256(
             json.dumps(files, sort_keys=True).encode()
         ).hexdigest(),
-        "fixture": hashlib.sha256(APP.encode()).hexdigest(),
+        "fixture": hashlib.sha256(app.encode()).hexdigest(),
         "driver": digest(__file__),
     }
 
@@ -130,32 +141,100 @@ def measure(host, warmup, samples):
         conn.close()
 
 
-def verify_log(mode, log, count):
+def measure_component(host, warmup, samples):
+    """One form submission through its receipt, including a fresh table read."""
+    conn = HTTPConnection(host, timeout=5)
+    try:
+        conn.request("GET", "/quote")
+        sock = conn.sock
+        with conn.getresponse() as response:
+            page = response.read()
+            if (
+                response.status != 200
+                or not sock
+                or b'data-hug-form="quote"' not in page
+            ):
+                raise RuntimeError("Missing initial form")
+            cookie = response.getheader("Set-Cookie").split(";")[0]
+            token = re.search(rb'name="_hug_csrf" value="([^"]+)"', page)[1]
+        headers = {"Cookie": cookie}
+        form_headers = {**headers, "Content-Type": "application/x-www-form-urlencoded"}
+        cases = [
+            (
+                urlencode(
+                    {
+                        "_hug_csrf": token,
+                        "_hug_form": "quote",
+                        "weight": weight,
+                        "international": "true",
+                    }
+                ),
+                expected,
+            )
+            for weight, expected in ((10, b"<pre>45.0</pre>"), (20, b"<pre>90.0</pre>"))
+        ]
+        latencies = []
+        for i in range(warmup + samples):
+            payload, expected = cases[i % 2]
+            start = perf_counter_ns()
+            conn.request("POST", "/quote", payload, form_headers)
+            with conn.getresponse() as redirect:
+                redirect.read()
+                if redirect.status != 303 or redirect.getheader("Location") != "/quote":
+                    raise RuntimeError("Missing quote redirect")
+            conn.request("GET", "/quote", headers=headers)
+            with conn.getresponse() as receipt:
+                body = receipt.read()
+                elapsed = perf_counter_ns() - start
+                if (
+                    receipt.status != 200
+                    or receipt.headers.get_content_type() != "text/html"
+                    or expected not in body
+                    or b"<td>International</td><td>4.5</td>" not in body
+                    or conn.sock is not sock
+                ):
+                    raise RuntimeError(
+                        f"Invalid receipt or lost socket at submission {i + 1}"
+                    )
+            if i >= warmup:
+                latencies.append(elapsed)
+        return latencies
+    finally:
+        conn.close()
+
+
+def verify_log(mode, log, count, component=False):
     if mode == "dev":
         if "hug profile" in log:
             raise RuntimeError("Profiling unexpectedly enabled in dev")
         return []
+    common = ("total", "routing", "admission")
+    stages = (
+        {
+            "GET": ("page", "render", "document", "table_read"),
+            "POST": ("page", "form_binding", "form_success"),
+        }
+        if component
+        else {"POST": ("binding", "callback", "serialization")}
+    )
     reports = [
-        line for line in log.splitlines() if line.startswith("hug profile POST /quote ")
+        line
+        for line in log.splitlines()
+        if re.match(r"hug profile (GET|POST) /quote requests=", line)
     ]
-    expected = [1 << i for i in range(count.bit_length())]
-    if expected[-1] != count:
-        expected.append(count)
-    if len(reports) != len(expected):
-        raise RuntimeError("Missing or duplicate profile reports")
-    for line, n in zip(reports, expected, strict=True):
-        if f" requests={n} refused=0 " not in line or any(
-            f" {stage}[n={n} " not in line
-            for stage in (
-                "total",
-                "routing",
-                "binding",
-                "callback",
-                "admission",
-                "serialization",
-            )
-        ):
-            raise RuntimeError(f"Unexpected counters at request {n}")
+    for method, names in stages.items():
+        rows = [line for line in reports if line.startswith(f"hug profile {method} ")]
+        total = count + int(method == "GET")  # initial form
+        expected = [1 << i for i in range(total.bit_length())]
+        if expected[-1] != total:
+            expected.append(total)
+        if len(rows) != len(expected):
+            raise RuntimeError("Missing or duplicate profile reports")
+        for line, n in zip(rows, expected, strict=True):
+            if f" requests={n} refused=0 " not in line or any(
+                f" {stage}[n={n} " not in line for stage in (*common, *names)
+            ):
+                raise RuntimeError(f"Unexpected {method} counters at request {n}")
     return reports
 
 
@@ -184,7 +263,8 @@ def trial(root, mode, args):
             url = proc.stdout.readline().decode().strip()
             if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]+/", url):
                 raise RuntimeError(f"{mode} did not announce a loopback address")
-            latencies = measure(urlsplit(url).netloc, args.warmup, args.samples)
+            run = measure_component if args.component else measure
+            latencies = run(urlsplit(url).netloc, args.warmup, args.samples)
         finally:
             proc.send_signal(signal.SIGINT)
             try:
@@ -197,7 +277,7 @@ def trial(root, mode, args):
             raise RuntimeError(f"{mode} exited abnormally or reloaded")
         diagnostics.seek(0)
         log = diagnostics.read()
-    reports = verify_log(mode, log.decode(), args.warmup + args.samples)
+    reports = verify_log(mode, log.decode(), args.warmup + args.samples, args.component)
     if mode == "export":
         rows = [json.loads(line) for line in target.read_text().splitlines()]
         target.unlink()
@@ -206,10 +286,11 @@ def trial(root, mode, args):
         for row, line in zip(rows, reports, strict=True):
             if (
                 row["route"] != "/quote"
-                or row["method"] != "POST"
+                or not line.startswith(f"hug profile {row['method']} /quote ")
                 or f" requests={row['requests']} " not in line
                 or row["refused"]
-                or row["stages"]["callback"]["n"] != row["requests"]
+                or {k: v["n"] for k, v in row["stages"].items()}
+                != {key: int(n) for key, n in re.findall(r" (\w+)\[n=(\d+) ", line)}
             ):
                 raise RuntimeError("Invalid export snapshot")
     ordered = sorted(latencies)
@@ -263,13 +344,19 @@ def main():
     parser.add_argument(
         "--worker-cpus", help="Linux taskset CPU list for each server process"
     )
+    parser.add_argument(
+        "--component",
+        action="store_true",
+        help="Submit a form and follow its receipt with a rates table",
+    )
     parser.add_argument("--pairs", type=int, default=12)
     parser.add_argument("--samples", type=int, default=5000)
     parser.add_argument("--warmup", type=int, default=1024)
     args = parser.parse_args()
     if os.name != "posix" or args.pairs < 1 or args.samples < 2 or args.warmup < 1:
         parser.error("Use POSIX, at least one pair, one warmup and two samples")
-    before = fingerprints()
+    app = COMPONENT if args.component else APP
+    before = fingerprints(app)
     env = environment()
     if args.export:
         if args.pairs % 6:
@@ -283,9 +370,9 @@ def main():
         ]
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        (root / "app.py").write_bytes(APP.encode())
+        (root / "app.py").write_bytes(app.encode())
         pairs = [pair(root, i + 1, args) for i in range(args.pairs)]
-    if before != fingerprints():
+    if before != fingerprints(app):
         raise RuntimeError("Build or driver changed during benchmark")
     summary = {
         metric: {p: median(row[metric][p] for row in pairs) for p in pairs[0][metric]}
