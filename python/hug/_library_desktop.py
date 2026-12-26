@@ -24,6 +24,11 @@ from ._desktop import Choice, _show, label
 from ._library import _TYPES, _public
 from ._signatures import _hide_default
 
+_PAIRS = (
+    "Use each public name once, for example x=float, y=int. "
+    "Choose str, int, float or bool."
+)
+
 
 def reserve_launch():
     """Reserve the catalog's pipes before the trusted import can read or print."""
@@ -151,6 +156,8 @@ class Browser(QWidget):
 
     def invalidate(self):
         self.catalog = None
+        self.address.setAccessibleDescription("")
+        self.items.setAccessibleDescription("")
         self.items.clear()
         self.search.clear()
         self.select()
@@ -162,7 +169,7 @@ class Browser(QWidget):
             self.invalidate()
         target = self.address.text().strip()
         if target and not all(_public(part) for part in target.split(".")):
-            self.status.setText("Choose a dotted module or function name.")
+            self.message("Choose a dotted module or function name.", self.address)
             return
         args = ["library", target, "--root", self.root, "--json"]
         self.status.setText("Checking the catalog…" if verify else "Reading source…")
@@ -211,6 +218,12 @@ class Browser(QWidget):
         if error == QProcess.ProcessError.FailedToStart:
             self.finished(1, QProcess.ExitStatus.CrashExit)
 
+    def message(self, text, control):
+        self.status.setText(text)
+        hint = "" if control is self.address else control.accessibleDescription()
+        control.setAccessibleDescription(f"{text} {hint}".strip())
+        control.setFocus()
+
     def finished(self, code, status):
         mode, self.mode = self.mode, None
         if mode is None:
@@ -221,20 +234,22 @@ class Browser(QWidget):
         self.trust.setChecked(False)
         failed = code != 0 or status != QProcess.ExitStatus.NormalExit
         if mode in ("cancelled", "timeout"):
-            self.status.setText(
+            self.message(
                 "Opening cancelled."
                 if mode == "cancelled"
-                else "Opening timed out. Check the library's startup code."
+                else "Opening timed out. Check the library's startup code.",
+                self.trust,
             )
-            self.trust.setFocus()
             return
         if mode in ("opening", "form"):
             self.cancel.hide()
-            self.status.setText(
-                "Cannot open the form. Review its live signature and environment."
-                if failed or mode == "opening"
-                else "Form closed."
-            )
+            if failed or mode == "opening":
+                self.message(
+                    "Cannot open the form. Review its live signature and environment.",
+                    next(iter(self.inputs.values()), self.trust),
+                )
+            else:
+                self.message("Form closed.", self.trust)
             return
         try:
             if failed:
@@ -247,13 +262,15 @@ class Browser(QWidget):
                 return
             self.populate(data)
             if mode == "verify":
-                self.status.setText(
-                    "Library changed. Review the new selection before opening."
+                self.message(
+                    "Library changed. Review the new selection before opening.",
+                    self.items,
                 )
         except (ValueError, TypeError, KeyError):
             self.invalidate()
-            self.status.setText(
-                "Cannot read this selection. Check the library directory and public name."
+            self.message(
+                "Cannot read this selection. Check the library directory and public name.",
+                self.address,
             )
 
     def populate(self, data):
@@ -311,6 +328,7 @@ class Browser(QWidget):
         while self.fields.rowCount():
             self.fields.removeRow(0)
         self.trust.setEnabled(False)
+        self.trust.setAccessibleDescription("")
         self.trust.setChecked(False)
         self.open_form.setEnabled(False)
         if not self.catalog:
@@ -372,6 +390,11 @@ class Browser(QWidget):
     def changed(self):
         self.trust.setChecked(False)
         self.buttons()
+        self.status.setText(
+            _PAIRS
+            if None in self.inputs and self.types() is None
+            else "Review the selected types before opening the form."
+        )
 
     def types(self):
         if None in self.inputs:
@@ -394,6 +417,15 @@ class Browser(QWidget):
 
     def buttons(self):
         ready = bool(self.function) and self.types() is not None
+        if self.function:
+            self.trust.setAccessibleDescription(
+                f"Opening {self.function} runs the module's top-level code."
+            )
+            # Qt exposes a selected combo's value as its accessible name.
+            for name, field in self.inputs.items():
+                field.setAccessibleDescription(
+                    _PAIRS if name is None else f"Type for {name}."
+                )
         self.trust.setEnabled(ready)
         self.open_form.setEnabled(ready and self.trust.isChecked())
 
