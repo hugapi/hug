@@ -17,6 +17,19 @@ pub(super) struct Approval {
     module: adaptive::ReviewedModule,
     kind: &'static str,
     functions: Vec<String>,
+    directory: bool,
+}
+
+// A directory overview yields to authored pages, including private ones.
+// Module revisions only cover the selected module and its dependencies.
+// Explicit file launches keep their narrower discovery scope.
+fn check_directory(root: &Path) -> Result<(), String> {
+    for path in adaptive::files(root).map_err(|_| STALE)? {
+        if hug_source::has_page_declaration(&path).map_err(|_| STALE)? {
+            return Err("An authored page was found. Refresh the project and review its application instead.".into());
+        }
+    }
+    Ok(())
 }
 
 impl Approval {
@@ -32,6 +45,7 @@ impl Runner {
         file: &str,
         surface: Surface,
         expected: &[String],
+        directory: bool,
     ) -> Result<Value, String> {
         self.reap()?;
         self.module = None;
@@ -71,6 +85,9 @@ impl Runner {
             .into_iter()
             .flat_map(|s| s.names)
             .collect();
+        if directory {
+            check_directory(root)?;
+        }
         if functions.is_empty()
             || functions != expected
             || adaptive::review(root, &module.module)?.revision != module.revision
@@ -85,6 +102,7 @@ impl Runner {
             module,
             kind,
             functions,
+            directory,
         };
         let mut result = approval.describe();
         result["approval"] = json!(approval.token);
@@ -107,6 +125,9 @@ impl Runner {
             || self.running.is_some()
         {
             return Err(STALE.into());
+        }
+        if a.directory {
+            check_directory(&a.root)?;
         }
         let verified = adaptive::review(&a.root, &a.module.module)?;
         if verified.revision != a.module.revision || verified.path != a.module.path {

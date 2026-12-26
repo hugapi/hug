@@ -167,6 +167,25 @@ class ProjectBrowse(unittest.TestCase):
                 page.unlink()
         self.assertEqual((self.root / "parcel/rates.py").read_bytes(), TOOLS)
 
+    def test_authored_page_after_full_scan_blocks_review_and_consumes_approval(self):
+        scope = "parcel/rates.py"
+        with self.launch() as url:
+            self.assertIn("adaptive", api(url, "project"))
+            for surface in ("web", "native"):
+                with self.subTest(surface=surface):
+                    review = api(
+                        url, "adaptive_run_review", scope=scope, surface=surface
+                    )
+                    launch = dict(scope=scope, approval=review["approval"], trust=True)
+                    page = self.write("more/desk.py", PROTECTED)
+                    api(url, "adaptive_run", **launch, status=409)
+                    page.unlink()
+                    api(url, "adaptive_run", **launch, status=409)
+                    self.write("more/desk.py", PROTECTED)
+                    self.assert_no_adaptive_run(url)
+                    page.unlink()
+                    self.assertFalse(api(url, "runstatus")["running"])
+
     def test_refresh_retires_module_approval_when_authored_page_appears(self):
         with self.launch() as url:
             self.assertTrue(tree(url)["deferred"])

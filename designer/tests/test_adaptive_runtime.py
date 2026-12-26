@@ -470,6 +470,16 @@ class Adaptive(unittest.TestCase):
             api(url, "adaptive_run_review", scope="file.py", surface="web", status=409)
         self.assertFalse((self.root / "imported").exists())
 
+    def test_explicit_file_review_does_not_scan_unrelated_pages(self):
+        (self.root / "pages.py").write_bytes(
+            SENTINEL
+            + b'import hug\n@hug.page("/")\ndef home(): return hug.heading("Hi")\n'
+        )
+        with self.launch("file.py") as url:
+            review = api(url, "adaptive_run_review", scope="file.py", surface="web")
+            self.assertEqual(review["functions"], ["calculate_shipping", "sum"])
+        self.assertFalse((self.root / "imported").exists())
+
     def test_unlisted_authored_page_precedes_plain_sibling_on_open_and_refresh(self):
         other = self.root / "pages.py"
         private = (

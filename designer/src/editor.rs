@@ -611,7 +611,13 @@ impl Project {
                 require_clear()?;
                 let mut runner = control()?;
                 let functions = self.module_functions(&scope)?;
-                return runner.module_review(&self.root, &scope, surface, &functions);
+                return runner.module_review(
+                    &self.root,
+                    &scope,
+                    surface,
+                    &functions,
+                    self.scope.recursive(),
+                );
             }
             Action::AdaptiveRun {
                 scope,
