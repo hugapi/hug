@@ -169,18 +169,19 @@ class LibraryForms(Project):
         self.reverse(undo)
         self.assertEqual(snapshot(self.root), before | {"app.py": reviewed})
 
-    def reopen(self):
-        url = self.enterContext(
-            server(
-                self.root,
-                HUG,
-                "design",
-                "--web",
-                "app.py:home",
-                "--no-open",
-                python=sys.executable,
-            )
+    def app_session(self):
+        return server(
+            self.root,
+            HUG,
+            "design",
+            "--web",
+            "app.py:home",
+            "--no-open",
+            python=sys.executable,
         )
+
+    def reopen(self):
+        url = self.enterContext(self.app_session())
         model = api(url, "open", target=0)
         return (
             url,
@@ -198,6 +199,65 @@ class LibraryForms(Project):
         definition = self.root / "parcel_ledger" / "rates" / "parcel.py"
         definition.write_bytes(definition.read_bytes() + b"\n# changed after review\n")
         api(url, "run", approval=proposal["approval"], trust=True, status=409, **choice)
+
+    def check_moved_definition(self, draft):
+        _, consent = self.review(draft)
+        api(self.url, "libraryform", **consent)
+        package = self.fixture.package
+        definition = (package / "rates/parcel.py").rename(package / "rates/express.py")
+        export = package / "__init__.py"
+        export.write_bytes(
+            export.read_bytes().replace(b".rates.parcel", b".rates.express")
+        )
+        original = definition.read_bytes()
+        signature = b"weight, international=False"
+        self.assertIn(signature, original)
+
+        # A fresh review can accept an unchanged contract at a new origin.
+        # An integer default fits the explicit float binding. It cannot
+        # supply an explicit bool, even though bool subclasses int in Python.
+        for parameters, compatible in (
+            (signature, True),
+            (b"weight=1, international=True", True),
+            (b"weight, international=False, *, surcharge=0", False),
+            (b"weight: int, international=False", False),
+            (b"weight, worldwide=False", False),
+            (b"weight, international=1", False),
+        ):
+            with self.subTest(parameters=parameters):
+                changed = original.replace(signature, parameters)
+                if b"worldwide" in parameters:
+                    changed = changed.replace(b"international", b"worldwide")
+                definition.write_bytes(changed)
+                before = snapshot(self.root)
+                # Use a new process and its current revision. A stale edit
+                # token alone must not account for a refused Run review.
+                with self.app_session() as url:
+                    model = api(url, "open", target=0)
+                    for surface in ("native", "web"):
+                        review = api(
+                            url,
+                            "runreview",
+                            target=0,
+                            revision=model["revision"],
+                            surface=surface,
+                            status=200 if compatible else 409,
+                        )
+                        if compatible:
+                            [label] = review["libraries"]
+                            self.assertIn(SHIPPING, label)
+                            self.assertIn("parcel_ledger.rates.express.quote", label)
+                        else:
+                            self.assertIn(SHIPPING, json.loads(review)["error"])
+                    self.assertEqual(api(url, "runstatus"), {"running": False})
+                self.assertEqual(snapshot(self.root), before)
+                self.assertEqual(self.fixture.imports() + self.fixture.calls(), [])
+
+    def test_reopened_public_form_rechecks_a_relocated_library_signature(self):
+        self.check_moved_definition(self.start())
+
+    def test_reopened_guarded_form_rechecks_a_relocated_library_signature(self):
+        self.check_moved_definition(self.guarded())
 
     def test_reopened_standard_library_run_identifies_the_same_source(self):
         _, consent = self.review(self.start("calendar.isleap", {"year": "int"}))

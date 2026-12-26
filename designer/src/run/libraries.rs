@@ -110,8 +110,8 @@ pub(super) fn imports(
     hug: &std::path::Path,
 ) -> Result<Vec<Import>, String> {
     use hug_source::library::{self, Root};
-    use std::collections::BTreeSet;
-    const CHANGED:&str="Cannot verify a library import. Check the selected interpreter, local names and function signature before running.";
+    const CHANGED: &str =
+        "Cannot verify the library. Check the interpreter, imports and signature.";
     let snapshot = super::Snapshot::read(source)?;
     let bytes = snapshot.source_bytes()?;
     if !bytes.windows(b"library".len()).any(|w| w == b"library") {
@@ -137,17 +137,22 @@ pub(super) fn imports(
     );
     let mut imports = vec![];
 
-    for target in names {
+    for (target, nodes) in names {
+        let (_, member) = target.rsplit_once('.').ok_or(CHANGED)?;
         let mut matches = roots.iter().filter_map(|root| {
-            library::focused(&root.path, &target)
+            library::browse_for(&root.path, &target)
                 .ok()
-                .map(|c| (root, c))
+                .map(|catalog| (root, catalog))
         });
         let (root, catalog) = matches.next().ok_or(CHANGED)?;
         if matches.next().is_some() {
             return Err(CHANGED.into());
         }
-        let call = catalog.callables.first().ok_or(CHANGED)?;
+        let call = catalog
+            .callables
+            .iter()
+            .find(|call| call.name == member)
+            .ok_or(CHANGED)?;
         let kind = root.kind();
         let compiled = call.evidence == "unverified"
             && kind != "project"
@@ -155,17 +160,26 @@ pub(super) fn imports(
                 .selected
                 .as_ref()
                 .is_some_and(|m| m.kind == "compiled" && !m.stub);
-        if !compiled
-            && !call
-                .symbol
-                .as_ref()
-                .is_some_and(|symbol| symbol.library_bindable)
-        {
-            return Err(CHANGED.into());
-        }
         let definition = call.origin.rsplit_once('.').ok_or(CHANGED)?.0;
-        for module in BTreeSet::from([definition, catalog.module.as_str()]) {
-            crate::library_workspace::check(project, &root.path, &files, file, module, kind)?;
+        let mut inventory = crate::library_workspace::check(
+            project,
+            &root.path,
+            &files,
+            file,
+            &catalog.module,
+            kind,
+        )?;
+        if definition != catalog.module {
+            inventory = crate::library_workspace::check(
+                project, &root.path, &inventory, file, definition, kind,
+            )?;
+        }
+        // A reopened app never carries a live inspection receipt. Compiled
+        // imports are verified by the worker only after explicit launch.
+        if !compiled {
+            for node in nodes {
+                hug_author::check_library_binding(&inventory, file, &node, &catalog, kind, None)?;
+            }
         }
         let receipt = library::review(&root.path, kind, &target, call, &catalog)?;
         let label = if call.origin == target {

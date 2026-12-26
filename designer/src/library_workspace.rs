@@ -1,8 +1,9 @@
 //! Check the public import that a generated page will use. The catalog owns
-//! origin checks. This inventory reads project directory entries, never file
-//! contents, the selected environment or a client-supplied path.
+//! origin checks. The collision inventory reads directory entries. Reopened
+//! package bindings also require current, statically resolved source evidence.
 use hug_author::{check_library_import, Workspace};
-use std::path::Path;
+use hug_source::LayoutNode;
+use std::{collections::BTreeMap, path::Path};
 
 const UNSAFE: &str =
     "Choose a standalone project with ordinary, unlinked Python modules and packages.";
@@ -12,23 +13,23 @@ pub(crate) fn targets(
     file: &str,
     text: &str,
     files: &Workspace,
-) -> Result<std::collections::BTreeSet<String>, String> {
-    use std::collections::BTreeSet;
-    fn collect(node: &hug_source::LayoutNode, names: &mut BTreeSet<String>) {
+) -> Result<BTreeMap<String, Vec<LayoutNode>>, String> {
+    fn collect(node: LayoutNode, names: &mut BTreeMap<String, Vec<LayoutNode>>) {
         if let Some(name) = &node.library_target {
-            names.insert(name.clone());
+            names.entry(name.clone()).or_default().push(node);
+            return;
         }
-        for child in &node.children {
+        for child in node.children {
             collect(child, names);
         }
     }
     let catalog = hug_source::control_section_catalog(Path::new(file), text, files)?;
-    let mut names = BTreeSet::new();
-    for page in &catalog.pages {
-        collect(&page.root, &mut names);
+    let mut names = BTreeMap::new();
+    for page in catalog.pages {
+        collect(page.root, &mut names);
     }
-    for guarded in &catalog.guarded {
-        collect(&guarded.layout.root, &mut names);
+    for guarded in catalog.guarded {
+        collect(guarded.layout.root, &mut names);
     }
     Ok(names)
 }
@@ -46,7 +47,7 @@ pub(crate) fn packages(
     use hug_source::library;
     let mut revisions = vec![];
     let requested = missing.clone();
-    for target in targets(file, text, files)? {
+    for target in targets(file, text, files)?.into_keys() {
         let top = target.split('.').next().ok_or(UNSAFE)?;
         if !requested.contains(top) {
             continue;

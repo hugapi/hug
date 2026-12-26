@@ -461,3 +461,30 @@ This build predates signature inspection in studio. Two packaging
 test fixtures were corrected in `96e1f37f` after the earlier hosted jobs
 rejected an incomplete list of Python modules. All six installer and
 ten source-package checks passed locally after the correction.
+
+### Trusted signature inspection, protocol 28
+
+The next Linux x86-64 source archive built from studio `79974018`
+produced wheel SHA-256
+`24cb7dd733659535d28ddfd6eb4f6358bedf46ea77999c878549f0b3657051fe`.
+It used the same hug `2ab62503` wheel as the previous pair.
+CPython 3.12 ran 218 checks with eight skips and passed both installed
+library trials. CPython 3.15 passed 255 offscreen Qt checks and 29
+native launch, application launch and rescan checks. Chromium, Firefox
+and WebKit each passed 17 library, 11 example and five launch checks.
+
+The [inspection tests](tests/test_library_inspection_runtime.py)
+cover cancellation, a different function, a missing member and replacing
+an inspection between review and save. The page proposal uses the
+signature observed during a trusted import. Its Python contains no
+receipt. Both editors exercised a file-backed `math.sqrt`. This is
+Linux evidence only. It does not cover an interpreter with built-in
+math or a physical screen reader.
+
+The later [relocation cases](tests/test_library_forms_runtime.py) need
+hug `48ba53e7` or newer. They move a re-exported function, then start
+a fresh studio session for each signature. A compatible move shows the
+new defining module. An added optional input, renamed input, changed
+annotation or incompatible inferred default blocks Run review on both
+surfaces before importing the dependency. These tests are separate from
+the frozen archive results above.
