@@ -71,6 +71,68 @@ class LaunchCompletion(unittest.TestCase):
             self.complete("ui", "--native", "--sign-in", ""), ["--page", "desk.py"]
         )
 
+    def test_private_context_is_not_a_temporary_command_or_live_form(self):
+        (self.root / "books.py").write_text(
+            """import hug
+from typing import Literal
+from pathlib import Path
+Path("imported").touch()
+
+@hug.page("/", provide={"_actor": identify})
+def library(*, _actor): pass
+
+def rename(title: str, *, mode: Literal["public", "local"]="local", _actor): pass
+def resize(size: int, *, _trace=None): pass
+""",
+            encoding="utf-8",
+        )
+        for command in ("run", "serve", "ui"):
+            self.assertEqual(self.complete(command, "ren"), [])
+            self.assertEqual(self.complete(command, "res"), ["resize"])
+        for flag in ("--native", "--web", "--no-open"):
+            self.assertEqual(self.complete("ui", flag, "ren"), [])
+        for prefix in ("--", "--mode="):
+            self.assertEqual(self.complete("run", "rename", prefix), [])
+        for command in ("inspect", "docs", "test", "design"):
+            self.assertEqual(self.complete(command, "ren"), ["rename"])
+        self.assertEqual(self.complete("ui", "--preview", "ren"), ["rename"])
+        self.assertEqual(self.complete("ui", "--sign-in", "bo"), ["books.py"])
+        self.assertEqual(self.complete("ui", "--web", "bo"), ["books.py"])
+        self.assertEqual(self.complete("dev", "bo"), ["books.py"])
+        self.assertIn("rename", self.cli("list").stdout)
+        self.assertFalse((self.root / "imported").exists())
+
+    def test_registered_interfaces_and_file_inputs_use_their_own_launchers(self):
+        (self.root / "tools.py").write_text(
+            """import hug
+from typing import Annotated
+
+@hug.ui("/timer")
+@hug.cli("ticks")
+def seconds(minutes: int): pass
+
+def upload(data: Annotated[bytes, hug.File(max_bytes=64)]): pass
+""",
+            encoding="utf-8",
+        )
+        for command in ("run", "serve", "ui"):
+            self.assertEqual(self.complete(command, "sec"), [])
+        self.assertEqual(self.complete("run", "to"), ["tools.py"])
+        self.assertEqual(self.complete("dev", "to"), ["tools.py"])
+        self.assertEqual(self.complete("ui", "to"), [])
+        self.assertEqual(self.complete("run", "up"), [])
+        self.assertEqual(self.complete("serve", "up"), [])
+        self.assertEqual(self.complete("ui", "up"), ["upload"])
+        self.assertEqual(self.complete("inspect", "sec"), ["seconds"])
+
+    def test_ineligible_namesakes_still_make_a_bare_name_ambiguous(self):
+        (self.root / "other.py").write_text(
+            "def calculate_shipping(weight: float, *, _actor): pass\n",
+            encoding="utf-8",
+        )
+        for command in ("run", "serve", "ui", "inspect"):
+            self.assertEqual(self.complete(command, "calc"), [])
+
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash")
     def test_route_prefix_and_value_stay_in_shell(self):
         bash = shutil.which("bash")

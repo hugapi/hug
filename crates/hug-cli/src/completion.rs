@@ -127,6 +127,9 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         ("run", Some(name)) if !name.ends_with(".py") && prefix.starts_with('-') => {
             add("--help");
             if let Ok(symbol) = hug_source::resolve(root, name) {
+                if !temporary(&symbol, false) {
+                    return BTreeSet::new();
+                }
                 for field in symbol.fields {
                     if field.control.is_none() || !field.named() {
                         continue;
@@ -217,7 +220,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                 targets(root, &mut out, mode);
             }
         }
-        ("inspect" | "run" | "docs" | "serve" | "test", None) => {
+        ("inspect" | "run" | "docs" | "serve" | "test" | "dev", None) => {
             if command == "inspect" {
                 add("--runtime");
             }
@@ -225,7 +228,13 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                 add(". --manual");
             }
             if !prefix.starts_with('-') {
-                targets(root, &mut out, Targets::Functions);
+                let mode = match command.as_str() {
+                    "run" => Targets::Commands,
+                    "serve" => Targets::Endpoints,
+                    "dev" => Targets::WebApps,
+                    _ => Targets::Functions,
+                };
+                targets(root, &mut out, mode);
             }
         }
         ("check", None) => add("--json --stdin --strict --runtime"),
@@ -238,9 +247,20 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
 
 enum Targets {
     Functions,
+    Commands,
+    Endpoints,
+    WebApps,
     Forms,
     FormsAndPages,
     Pages,
+}
+
+// Authored registrations use an application file. A temporary interface
+// cannot supply private context, and only a form can receive a file.
+fn temporary(s: &hug_source::Symbol, form: bool) -> bool {
+    !s.requires_private_input
+        && s.authored_surfaces.is_empty()
+        && (form || !s.fields.iter().any(|field| field.has_file_hint()))
 }
 
 fn targets(root: &Path, out: &mut BTreeSet<String>, mode: Targets) {
@@ -249,28 +269,32 @@ fn targets(root: &Path, out: &mut BTreeSet<String>, mode: Targets) {
     };
     let mut seen = BTreeSet::new();
     for s in symbols {
-        if matches!(mode, Targets::Pages | Targets::FormsAndPages)
-            && s.authored_surfaces.contains(&"page")
-        {
+        let module = match mode {
+            Targets::Pages | Targets::FormsAndPages => s.authored_surfaces.contains(&"page"),
+            Targets::Commands => s.authored_surfaces.contains(&"cli"),
+            Targets::WebApps => s.authored_surfaces.iter().any(|kind| *kind != "cli"),
+            _ => false,
+        };
+        if module {
             if let Some(file) = s.path.strip_prefix(root).ok().and_then(|p| p.to_str()) {
                 if inert(file) && !file.starts_with(['_', '-']) {
                     out.insert(file.to_owned());
                 }
             }
         }
-        if !matches!(mode, Targets::Pages) {
-            // Avoid choosing a namesake, even when both modules parse.
-            if seen.insert(s.name.clone()) {
-                if !matches!(mode, Targets::Functions)
-                    && !s.authored_surfaces.is_empty()
-                    && !s.authored_surfaces.contains(&"ui")
-                {
-                    continue;
-                }
-                out.insert(s.name);
-            } else {
-                out.remove(&s.name);
-            }
+        // Count even ineligible namesakes. Bare-name lookup is ambiguous.
+        if !seen.insert(s.name.clone()) {
+            out.remove(&s.name);
+            continue;
+        }
+        let function = match mode {
+            Targets::Functions => true,
+            Targets::Commands | Targets::Endpoints => temporary(&s, false),
+            Targets::Forms | Targets::FormsAndPages => temporary(&s, true),
+            Targets::Pages | Targets::WebApps => false,
+        };
+        if function {
+            out.insert(s.name);
         }
     }
 }
