@@ -131,6 +131,41 @@ def trial(browser, root, editor, app):
     )
 
 
+def greeting(browser, root, launcher):
+    """Only an explicitly chosen, ordinary parameter receives raw text."""
+    source = root / "file.py"
+    original = b"""from pathlib import Path
+Path(__file__).with_name("imported").touch()
+
+def greeting(name):
+    return f"Hello {name}!"
+"""
+    source.write_bytes(original)
+    with visit(
+        browser,
+        root,
+        [launcher, "hug", "design", "--web", "--flutter", "--no-open", "greeting"],
+    ) as page:
+        expect(page.get_by_role("textbox", name="Name (required)")).to_be_disabled()
+        expect(page.get_by_text("raw text", exact=False)).to_be_visible()
+        enter(page, "Label for name", "Who")
+        button(page, "Review changes").click()
+        button(page, "Save changes").click()
+        expect(button(page, "Undo")).to_be_enabled()
+    assert source.read_bytes() == original and not (root / "imported").exists()
+    assert (
+        source.with_suffix(".hug.toml").read_text()
+        == '[greeting.fields.name]\nlabel = "Who"\n'
+    )
+    with visit(
+        browser, root, [launcher, "hug", "web", "--flutter", "--no-open", "greeting"]
+    ) as page:
+        enter(page, "Who (required)", "007")
+        button(page, "Greeting").click()
+        expect(page.get_by_text("Hello 007!", exact=False)).to_be_visible()
+    print("Verified named raw text, reviewed label, and leading zeroes.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
@@ -142,6 +177,8 @@ def main():
         browser = driver.chromium.launch()
         try:
             trial(browser, Path(tmp), editor, app)
+            with tempfile.TemporaryDirectory() as empty:
+                greeting(browser, Path(empty), start)
         finally:
             browser.close()
 

@@ -963,7 +963,7 @@ function inspector() {
     binding.append(
       el("h3", "", "Python binding"),
       row("Parameter", k),
-      row("Type", f.type ?? "Inferred"),
+      row("Type", f.type ?? "Unknown"),
       row("Required", f.required ? "Yes" : "No"),
     );
     if (f.default !== null) binding.append(row("Default", f.default));
@@ -983,11 +983,13 @@ function inspector() {
       el(
         "span",
         "",
-        text && draft.fields?.[k]?.rows
-          ? "hug inferred a text input from " +
+        f.type == null
+          ? f.reason
+          : text && draft.fields?.[k]?.rows
+            ? "hug inferred a text input from " +
               f.reason +
               ". Visible rows makes it multiline."
-          : "hug chose this control from " + f.reason + ".",
+            : "hug chose this control from " + f.reason + ".",
       ),
     );
     binding.append(reason);

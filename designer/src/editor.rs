@@ -976,10 +976,17 @@ fn form_model(symbol: &Symbol, names: &[String], overrides: Value) -> Value {
 }
 
 impl Target {
+    // An individual form may take raw text for an unannotated input.
+    // Keep that choice out of project discovery, examples and page planning.
+    fn selected_form(&self) -> Result<Symbol, String> {
+        let symbol = find(&self.source, &self.name)?;
+        Ok(hug_source::selected_text(&symbol))
+    }
+
     fn open(&self) -> Result<Value, String> {
         let mut baseline = self.baseline.lock().map_err(|_| STALE)?;
         let before = Snapshot::read(&self.source)?;
-        let symbol = find(&self.source, &self.name)?;
+        let symbol = self.selected_form()?;
         if let Some(page) = pages::describe(&self.source, &self.name, &before)? {
             *baseline = None;
             return Ok(page);
@@ -1049,7 +1056,7 @@ impl Target {
         if baseline.issued_revision(&snapshot) != Some(revision) {
             return Err(STALE.into());
         }
-        let symbol = find(&self.source, &self.name)?;
+        let symbol = self.selected_form()?;
         if pages::describe(&self.source, &self.name, &snapshot)?.is_some() {
             return Err(STALE.into());
         }
@@ -1085,7 +1092,7 @@ impl Target {
         if snapshot.revision() != revision {
             return Err(STALE.into());
         }
-        let symbol = find(&self.source, &self.name)?;
+        let symbol = self.selected_form()?;
         if pages::describe(&self.source, &self.name, &snapshot)?.is_some() {
             return Err("Use the page layout inspector for this function.".into());
         }

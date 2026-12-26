@@ -357,6 +357,10 @@ class _EditorState extends State<Editor> {
 
   Widget settings() {
     final names = orderOf(doc!, draft);
+    final explanations = {
+      for (final field in (doc!['fields'] as List).cast<Data>())
+        if (field['type'] == null) field['name']: field['reason'],
+    };
     return panel(
       Column(
         mainAxisSize: MainAxisSize.min,
@@ -393,6 +397,8 @@ class _EditorState extends State<Editor> {
                 ),
               ],
             ),
+            if (explanations[name] case final String reason)
+              Text(reason, style: const TextStyle(color: muted)),
             property('Label for $name', 'label', field: name),
             property('Hint for $name', 'hint', field: name),
           ],

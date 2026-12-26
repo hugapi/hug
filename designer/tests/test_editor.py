@@ -2043,6 +2043,44 @@ def calculate_shipping(weight: int, *, _actor):
         self.assertFalse((self.project / "identity").exists())
         self.assertFalse((self.project / "leaked").exists())
 
+    def test_explicit_untyped_greeting_round_trip(self):
+        code = b"""from pathlib import Path
+Path(__file__).with_name("imported").touch()
+
+def greeting(name):
+    return f"Hello {name}!"
+"""
+        self.source.write_bytes(code)
+        self.start("greeting")
+        p = self.page
+        expect(p.locator("#properties")).to_contain_text("Unknown")
+        expect(p.locator("#properties")).to_contain_text("raw text")
+        expect(self.preview.locator('[name="name"]')).to_be_disabled()
+        p.locator("#prop-label").fill("Who")
+        self.review()
+        self.assertFalse(self.settings.exists())
+        self.save()
+        self.assertEqual(self.source.read_bytes(), code)
+        self.assertFalse((self.project / "imported").exists())
+        p.locator("#run").click()
+        approve = p.get_by_role("button", name="Trust and run")
+        expect(approve).to_be_visible()
+        self.assertFalse((self.project / "imported").exists())
+        approve.click()
+        with p.context.expect_page() as opened:
+            p.get_by_role("link", name="Open running app").click()
+        app = opened.value
+        app.set_default_timeout(5000)
+        for value in ("007", " Ada ", ""):
+            app.get_by_role("textbox", name="Who").fill(value)
+            app.get_by_role("button", name="Greeting").click()
+            expect(app.locator("#hug-result")).to_have_js_property(
+                "textContent", f"Hello {value}!"
+            )
+        app.close()
+        p.get_by_role("button", name="Stop app").click()
+        expect(p.locator("#status")).to_have_text("Stopped")
+
     def test_trusted_run_and_stop_from_the_editor(self):
         self.start()
         p = self.page

@@ -11,7 +11,13 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialogButtonBox, QLineEdit, QPlainTextEdit
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialogButtonBox,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+)
 
 from hug_studio.desktop import Studio
 from hug_studio.session import Session
@@ -56,7 +62,11 @@ class Desktop(unittest.TestCase):
 
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.path = root / "file.py"
-        data = (ROOT / "examples" / example).read_bytes()
+        data = (
+            example
+            if isinstance(example, bytes)
+            else (ROOT / "examples" / example).read_bytes()
+        )
         imports = b"from hug import store"
         self.original = (
             data.replace(imports, imports + b"\n" + MARKER)
@@ -1104,6 +1114,21 @@ class Desktop(unittest.TestCase):
             signal.raise_signal(signal.SIGINT)
             self.wait(lambda: not w.isVisible())
         self.assertIs(signal.getsignal(signal.SIGINT), previous)
+
+    def test_named_untyped_input_is_raw_text_without_changing_python(self):
+        w = self.open(b'def greeting(name): return f"Hello {name}!"\n', "greeting")
+        self.assertEqual(w.selection, "name")
+        labels = [item.text() for item in w.inspector.widget().findChildren(QLabel)]
+        self.assertIn("Unknown", labels)
+        self.assertTrue(any("raw text" in text.lower() for text in labels))
+        self.type_text("label", "Who")
+        self.review("Who")
+        self.assertEqual(self.path.read_bytes(), self.original)
+        self.assertFalse((self.path.parent / "imported").exists())
+        self.assertEqual(
+            self.path.with_suffix(".hug.toml").read_text(),
+            '[greeting.fields.name]\nlabel = "Who"\n',
+        )
 
     def test_shipping(self):
         w = self.open("shipping/file.py", "calculate_shipping")

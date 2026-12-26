@@ -2000,7 +2000,7 @@ class Studio(QMainWindow):
             defaults = doc["defaults"]["fields"][key]
             overrides = data.get("fields", {}).get(key, {})
             form.addRow("Parameter", label(key))
-            form.addRow("Type", label(field.get("type") or "Unspecified"))
+            form.addRow("Type", label(field.get("type") or "Unknown"))
             form.addRow("Required", label("Yes" if field["required"] else "No"))
             for prop in ("label", "hint"):
                 entry(

@@ -125,6 +125,37 @@ Future<void> _review(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('selected text displays its source reason and remains inert', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 920);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    const reason = 'Explicit selection passes raw text. Python type unknown.';
+    final session = _Session();
+    await tester.pumpWidget(
+      Studio(
+        request: (request) async {
+          final response = await session.request(request);
+          if (request['op'] == 'open') {
+            final field = response['result']['fields'][0] as Data;
+            field['type'] = null;
+            field['control'] = 'text';
+            field['reason'] = reason;
+          }
+          return response;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(reason), findsOneWidget);
+    expect(
+      tester.widget<TextField>(_input('Weight (required)')).enabled,
+      isFalse,
+    );
+    expect(session.operations, ['project', 'open']);
+  });
   testWidgets(
     'nullable text stays distinct from empty text in the inert form',
     (tester) async {

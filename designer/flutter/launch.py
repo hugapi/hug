@@ -165,7 +165,14 @@ class Forms:
             result["fields"] = [
                 {
                     key: field[key]
-                    for key in ("control", "name", "required", "type", "choices")
+                    for key in (
+                        "control",
+                        "name",
+                        "required",
+                        "type",
+                        "choices",
+                        "reason",
+                    )
                 }
                 for field in result["fields"]
             ]

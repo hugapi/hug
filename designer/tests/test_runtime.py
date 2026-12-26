@@ -255,6 +255,48 @@ class HugOnly(Project):
     "Install hug studio or set GUIBUILDER_BIN to an absolute development binary",
 )
 class Designer(Project):
+    def test_untyped_text_is_local_to_the_selected_form(self):
+        self.source.write_text("""from pathlib import Path
+Path(__file__).with_name("imported").touch()
+def greeting(name, *, times: int = 1):
+    return name * times
+def unresolved(name: unknown()): pass
+def computed(name=unknown()): pass
+def secret(password): pass
+def variable(*names): pass
+""")
+        with server(
+            self.project, HUG, "design", "--no-open", ".", python=sys.executable
+        ) as url:
+            targets = {
+                t["name"]: i for i, t in enumerate(api(url, "project")["targets"])
+            }
+            target = targets["greeting"]
+            opened = api(url, "open", target=target)
+            name, times = opened["fields"]
+            self.assertIsNone(name["type"])
+            self.assertEqual(name["control"], "text")
+            self.assertTrue(name["required"])
+            self.assertEqual(times["control"], "number")
+            for key in ("unresolved", "computed", "secret", "variable"):
+                with self.subTest(key=key):
+                    api(url, "open", target=targets[key], status=409)
+            draft = {
+                "target": target,
+                "revision": opened["revision"],
+                "overrides": {"fields": {"name": {"label": "Who", "rows": 3}}},
+            }
+            plan = api(url, "review", **draft)
+            self.assertIn('label = "Who"', plan["diff"])
+            self.source.write_text(
+                self.source.read_text().replace("greeting(name,", "greeting(name: int,")
+            )
+            api(url, "save", **draft, digest=plan["digest"], status=409)
+            self.assertEqual(
+                api(url, "open", target=target)["fields"][0]["control"], "number"
+            )
+            self.assertEqual(list(self.project.iterdir()), [self.source])
+
     def test_generic_key_keeps_its_control_but_never_its_default(self):
         self.source.write_bytes(
             b"from pathlib import Path\nPath('imported').touch()\ndef ship(key=937183): return key\n"

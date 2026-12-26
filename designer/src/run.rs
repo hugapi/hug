@@ -528,7 +528,8 @@ impl Runner {
             {
                 return Err("Cannot verify a standalone function. Review the application’s imports and route registrations in Python.".into());
             }
-            hug_render::preview::candidate(&symbol, snapshot.toml()).map_err(|_| STALE)?;
+            let selected = hug_source::selected_text(&symbol);
+            hug_render::preview::candidate(&selected, snapshot.toml()).map_err(|_| STALE)?;
             if native {
                 "native"
             } else {
