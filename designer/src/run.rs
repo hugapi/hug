@@ -1,5 +1,6 @@
 //! Explicitly trusted local runs. Neither a draft nor an opened project
 //! authorizes an import. The browser never supplies a path or an argument.
+mod adaptive;
 mod examples;
 mod inspection;
 mod interfaces;
@@ -411,6 +412,7 @@ pub struct Runner {
     default_surface: Surface,
     hug: PathBuf,
     review: Option<Review>,
+    module: Option<adaptive::Approval>,
     example: Option<(Review, String)>,
     interfaces: Option<interfaces::Approval>,
     running: Option<Running>,
@@ -425,6 +427,7 @@ impl Runner {
             default_surface: Surface::Web,
             hug: hug.to_owned(),
             review: None,
+            module: None,
             example: None,
             interfaces: None,
             running: None,
@@ -477,6 +480,7 @@ impl Runner {
         if self.running.is_some() {
             return Err("Stop the current application before starting another.".into());
         }
+        self.module = None;
         self.review = None;
         self.example = None;
         self.interfaces = None;
@@ -597,6 +601,7 @@ impl Runner {
     // only while its exact target is continuously available. A running
     // process has its own id and remains stoppable after scope changes.
     pub fn retain_review(&mut self, visible: impl Fn(usize) -> bool) {
+        self.module = None;
         if self
             .interfaces
             .as_ref()

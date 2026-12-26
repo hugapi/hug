@@ -80,9 +80,31 @@
             </p>
           </div>
           <div class="overview-actions">
-            <span
-              ><i data-icon="shield"></i>Sample values · No Python runs</span
+            <span><i data-icon="shield"></i>Sample values · Preview only</span>
+            <button
+              id="module-native"
+              class="secondary"
+              aria-haspopup="dialog"
+              hidden
             >
+              <i data-icon="desktop"></i>Run desktop
+            </button>
+            <button
+              id="module-web"
+              class="secondary"
+              aria-haspopup="dialog"
+              hidden
+            >
+              <i data-icon="play"></i>Run browser
+            </button>
+            <button
+              id="module-running"
+              class="secondary"
+              aria-haspopup="dialog"
+              hidden
+            >
+              <i data-icon="stop"></i>Running · Stop
+            </button>
             <button
               id="layout-history"
               class="secondary"

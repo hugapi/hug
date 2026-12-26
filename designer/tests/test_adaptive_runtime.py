@@ -4,9 +4,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_runtime import EXAMPLES, HUG, api, server
+from test_runtime import EXAMPLES, HUG, api, request, server
 
 SHIPPING = (
     (EXAMPLES / "shipping" / "file.py").read_bytes()
@@ -253,6 +254,26 @@ class Adaptive(unittest.TestCase):
         self.assertFalse((self.root / "imported").exists())
         self.assertFalse((package / "imported").exists())
 
+    def test_package_named_project_or_ending_in_py_is_not_a_module(self):
+        folder = self.root / "project" / "rates.py"
+        folder.mkdir(parents=True)
+        (folder / "tools.py").write_bytes(SENTINEL + SHIPPING)
+        with self.launch(".") as url:
+            for path in ("project", "project/rates.py"):
+                scope = path + ":"
+                group = api(url, "adaptive_scope", scope=scope)["adaptive"]
+                self.assertEqual(group["scope"], scope)
+                self.assertEqual(len(group["entries"]), 2)
+                review = api(
+                    url, "adaptive_layout", scope=scope, layout="stack", order=[]
+                )
+                self.assertIn(f'[packages."{path}"]', review["diff"])
+                self.assertNotIn(f'"{scope}"', review["diff"])
+            self.assertEqual(
+                len(api(url, "adaptive_scope", scope="project")["adaptive"]["entries"]),
+                4,
+            )
+
     def test_approval_cannot_move_to_a_sibling_scope(self):
         folder = self.root / "tools"
         folder.mkdir()
@@ -308,6 +329,121 @@ class Adaptive(unittest.TestCase):
             self.assertFalse(model["editable"])
             self.assertIsNone(model["warning"])
             self.assertNotIn("unrelated", str(model))
+
+    def test_run_approval_is_for_one_module_and_one_exact_revision(self):
+        package = self.root / "sales"
+        package.mkdir()
+        module = package / "quote.py"
+        module.write_bytes(SENTINEL + SHIPPING)
+        name = "sales/quote.py"
+        with self.launch(".") as url:
+            self.assertIsNone(api(url, "project")["adaptive"]["run_scope"])
+            self.assertEqual(
+                api(url, "adaptive_scope", scope=name)["adaptive"]["run_scope"], name
+            )
+            for invalid in (
+                "sales",
+                "project",
+                "../file.py",
+                "__init__.py",
+                "sales/../file.py",
+            ):
+                api(
+                    url, "adaptive_run_review", scope=invalid, surface="web", status=409
+                )
+            api(url, "adaptive_run_review", scope=name, surface="dev", status=409)
+
+            def review(surface="web"):
+                info = api(url, "adaptive_run_review", scope=name, surface=surface)
+                self.assertEqual(info["kind"], surface)
+                self.assertEqual(info["file"], name)
+                self.assertEqual(info["name"], "sales.quote")
+                self.assertEqual(info["functions"], ["calculate_shipping", "sum"])
+                self.assertNotIn(str(self.root), str(info))
+                return {"scope": name, "approval": info["approval"], "trust": True}
+
+            for invalid in (
+                {"trust": False},
+                {"scope": "file.py"},
+                {"approval": "wrong"},
+            ):
+                approved = review()
+                api(url, "adaptive_run", **(approved | invalid), status=409)
+                api(url, "adaptive_run", **approved, status=409)
+            for path in (
+                module,
+                package / "__init__.py",
+                module.with_suffix(".hug.toml"),
+                self.root / "hug.layout.toml",
+            ):
+                original = path.read_bytes() if path.exists() else None
+                for surface in ("native", "web"):
+                    approved = review(surface)
+                    path.write_bytes((original or b"") + b"\n# changed\n")
+                    api(url, "adaptive_run", **approved, status=409)
+                    if original is None:
+                        path.unlink()
+                    else:
+                        path.write_bytes(original)
+                    api(url, "adaptive_run", **approved, status=409)
+            approved = review()
+            api(url, "rescan")
+            api(url, "adaptive_run", **approved, status=409)
+            self.assertFalse(api(url, "runstatus")["running"])
+            self.assertFalse(list(self.root.rglob("imported")))
+
+    def test_approved_web_module_uses_saved_order_without_importing_siblings(self):
+        package = self.root / "sales"
+        package.mkdir()
+        module = package / "quote.py"
+        module.write_bytes(
+            b'from pathlib import Path\nPath(__file__).with_name("selected").touch()\n'
+            + SHIPPING
+        )
+        (self.root / "hug.layout.toml").write_text(
+            '[packages."sales"]\norder=["sales/quote.py:sum"]\nlayout="stack"\n',
+            encoding="utf-8",
+        )
+        name = "sales/quote.py"
+        with self.launch(".") as url:
+            review = api(url, "adaptive_run_review", scope=name, surface="web")
+            self.assertEqual(review["functions"], ["sum", "calculate_shipping"])
+            self.assertFalse((package / "selected").exists())
+            approved = {"scope": name, "approval": review["approval"], "trust": True}
+            result = api(url, "adaptive_run", **approved)
+            self.assertEqual(api(url, "runstatus"), result)
+            self.assertNotIn("approval", result)
+            self.assertTrue((package / "selected").exists())
+            self.assertFalse((self.root / "imported").exists())
+            html, _ = request(urlsplit(result["url"]))
+            self.assertIn('data-layout="stack"', html)
+            self.assertLess(html.index('name="number1"'), html.index('name="weight"'))
+            api(url, "adaptive_layout", layout="grid", order=[], status=409)
+            api(url, "stop", id=result["id"])
+            api(url, "adaptive_run", **approved, status=409)
+            self.assertFalse(api(url, "runstatus")["running"])
+        with self.launch("file.py:sum") as url:
+            api(url, "adaptive_run_review", scope="file.py", surface="web", status=409)
+        self.assertFalse((self.root / "imported").exists())
+
+    def test_unlisted_authored_page_precedes_plain_sibling_on_open_and_refresh(self):
+        other = self.root / "pages.py"
+        private = (
+            SENTINEL
+            + b'import hug\n@hug.page("/")\ndef _home(): return hug.heading("Home")\n'
+        )
+        with self.launch(".") as url:
+            self.assertEqual(api(url, "project")["adaptive"]["layout"], "grid")
+            other.write_bytes(private)
+            self.assertNotIn("adaptive", api(url, "rescan"))
+            api(url, "adaptive_run_review", scope="file.py", surface="web", status=409)
+        with self.launch(".") as url:
+            project = api(url, "project")
+            self.assertNotIn("adaptive", project)
+            self.assertNotIn("_home", str(project))
+            other.unlink()
+            self.assertEqual(api(url, "rescan")["adaptive"]["layout"], "grid")
+        self.assertFalse((self.root / "imported").exists())
 
     def test_page_precedence_and_hidden_details(self):
         other = self.root / "actions.py"

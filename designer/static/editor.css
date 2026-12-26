@@ -1775,9 +1775,11 @@ fieldset input[type="checkbox"],
   flex: 1 1 19rem;
   max-width: 32rem;
   font-weight: 600;
+  white-space: nowrap;
   min-width: 0;
 }
 .overview-scopes select {
+  flex: 1;
   font-weight: 500;
 }
 #scope-origin {
@@ -1788,4 +1790,16 @@ fieldset input[type="checkbox"],
 .overview-forms.single {
   max-width: 46rem;
   margin: auto;
+}
+
+.module-tools {
+  margin: 0;
+  max-height: 30dvh;
+  overflow: auto;
+  padding: 10px 12px 10px 32px;
+  font:
+    13px/1.6 ui-monospace,
+    monospace;
+  border-radius: 8px;
+  background: var(--light);
 }

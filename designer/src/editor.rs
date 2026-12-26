@@ -30,6 +30,17 @@ const MISSING: &str =
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Action {
+    #[serde(rename = "adaptive_run_review")]
+    AdaptiveRunReview {
+        scope: String,
+        surface: crate::run::Surface,
+    },
+    #[serde(rename = "adaptive_run")]
+    AdaptiveRun {
+        scope: String,
+        approval: String,
+        trust: bool,
+    },
     #[serde(rename = "adaptive_scope")]
     AdaptiveScope {
         scope: String,
@@ -311,9 +322,9 @@ impl Project {
         let root = path
             .canonicalize()
             .map_err(|_| "Select a readable project directory.")?;
-        let mut symbols = hug_source::discover(&root)?;
+        let (mut symbols, page) = adaptive::scan(&root)?;
         symbols.retain(|s| s.public && s.path.starts_with(&root));
-        let overview = adaptive::Overview::build(&root, &mut symbols, true);
+        let overview = adaptive::Overview::build(&root, &mut symbols, true, page);
         let targets = symbols
             .into_iter()
             .map(|s| Arc::new(Target::from(s)))
@@ -342,9 +353,12 @@ impl Project {
         if path.canonicalize().as_deref().ok() != Some(path) {
             return Err(MISSING.into());
         }
-        let mut symbols = hug_source::discover_file(&root, path)?;
+        if !path.is_file() || !path.extension().is_some_and(|ext| ext == "py") {
+            return Err(MISSING.into());
+        }
+        let (mut symbols, page) = hug_source::adaptive::module(path)?;
         symbols.retain(|s| s.public && s.path == path);
-        let overview = adaptive::Overview::build(&root, &mut symbols, false);
+        let overview = adaptive::Overview::build(&root, &mut symbols, false, page);
         let targets = symbols
             .into_iter()
             .map(|s| Arc::new(Target::from(s)))
@@ -582,6 +596,20 @@ impl Project {
             | Action::LibraryReview { .. }
             | Action::LibraryRun { .. } => {
                 return Err("Start hug design with a library name.".into())
+            }
+            Action::AdaptiveRunReview { scope, surface } => {
+                require_clear()?;
+                let mut runner = control()?;
+                let functions = self.module_functions(&scope)?;
+                return runner.module_review(&self.root, &scope, surface, &functions);
+            }
+            Action::AdaptiveRun {
+                scope,
+                approval,
+                trust,
+            } => {
+                require_clear()?;
+                return control()?.module_start(&scope, &approval, trust);
             }
             Action::AdaptiveScope { scope } => {
                 require_clear()?;

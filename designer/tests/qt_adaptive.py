@@ -468,6 +468,154 @@ class Adaptive(unittest.TestCase):
         self.assertEqual(w.overview.scope, "app.py")
         self.assertEqual(len(w.targets), 2)
 
+    def module_review(self, surface):
+        from PySide6.QtWidgets import QDialogButtonBox, QPlainTextEdit
+
+        w = self.window
+        item = w.overview.web_run if surface == "web" else w.overview.desktop_run
+        self.assertFalse(w.runner.action.isEnabled())
+        self.assertFalse(w.runner.web_action.isEnabled())
+        item.setFocus()
+        QTest.keyClick(item, KEY.Key_Space)
+        self.wait(lambda: self.app.activeModalWidget() is not None or not w.runner.busy)
+        d = self.app.activeModalWidget()
+        self.assertIsNotNone(d, w.statusBar().currentMessage())
+        labels = "\n".join(label.text() for label in d.findChildren(QLabel))
+        self.assertIn(w.overview.run_scope, labels)
+        self.assertIn("Package initializers", labels)
+        self.assertIn("Discovery does not verify access", labels)
+        self.assertIn("contact services", labels)
+        if surface == "web":
+            self.assertIn("127.0.0.1", labels)
+            self.assertIn("All listed functions", labels)
+        functions = d.findChild(QPlainTextEdit)
+        self.assertTrue(functions.isReadOnly())
+        self.assertEqual(
+            functions.toPlainText().splitlines(),
+            ["calculate_shipping", "estimate_delivery"],
+        )
+        start = d.buttons.button(QDialogButtonBox.StandardButton.Save)
+        self.assertFalse(start.isEnabled())
+        self.assertFalse(d.approve.isChecked())
+        self.wait(d.approve.hasFocus)
+        QTest.keyClick(d.approve, KEY.Key_Space)
+        self.assertTrue(start.isEnabled())
+        return d, start
+
+    def test_module_review_cancel_and_stale_approval_do_not_execute(self):
+        w = self.launch()
+        self.assertEqual(w.overview.run_scope, "app.py")
+        dialog, _ = self.module_review("native")
+        QTest.keyClick(dialog, KEY.Key_Escape)
+        self.wait(lambda: not w.runner.busy)
+        self.assertIsNone(w.runner.process)
+        _, start = self.module_review("web")
+        self.source.write_bytes(self.source.read_bytes() + b"# new revision\n")
+        start.click()
+        self.wait(lambda: not w.pending and not w.runner.busy)
+        self.assertIsNone(w.runner.process)
+        self.assertTrue(w.runner.failure)
+        self.assertTrue(w.runner.link.isHidden())
+
+    def test_reject_changed_review_identity_or_function_list(self):
+        w = self.launch()
+        data = {
+            "name": "app",
+            "kind": "web",
+            "file": "app.py",
+            "functions": ["calculate_shipping", "estimate_delivery"],
+        }
+        for replacement in (
+            {"kind": "native"},
+            {"file": "other.py"},
+            {"functions": ["calculate_shipping"]},
+            {"functions": ["calculate_shipping", "other"]},
+        ):
+            with (
+                self.subTest(replacement=replacement),
+                patch.object(w, "request") as api,
+            ):
+                w.overview.web_run.click()
+                op, payload, review = api.call_args.args
+                self.assertEqual(
+                    (op, payload),
+                    ("adaptive_run_review", {"scope": "app.py", "surface": "web"}),
+                )
+                review(data | replacement, None)
+                self.assertFalse(w.runner.busy)
+                self.assertIsNone(self.app.activeModalWidget())
+                self.assertEqual(api.call_count, 1)
+
+    def test_trusted_nested_module_runs_both_surfaces_and_stops(self):
+        from urllib.request import urlopen
+
+        from PySide6.QtWidgets import QMessageBox
+
+        service = self.root / "service"
+        service.mkdir()
+        (service / "__init__.py").write_bytes(
+            qt_desktop.MARKER.replace(b"imported", b"initialized")
+        )
+        (service / "quotes.py").write_bytes(SHIPPING + DELIVERY)
+        w = self.launch()
+        self.assertIsNone(w.overview.run_scope)
+        with patch("hug_studio.desktop.QDesktopServices") as browser:
+            view = self.navigate("service/quotes.py")
+            self.assertEqual(view.run_scope, "service/quotes.py")
+            for surface in ("native", "web"):
+                with self.subTest(surface=surface):
+                    dialog, start = self.module_review(surface)
+                    labels = " ".join(
+                        label.text() for label in dialog.findChildren(QLabel)
+                    )
+                    self.assertIn("service.quotes", labels)
+                    self.assertFalse((service / "initialized").exists())
+                    self.assertFalse((service / "imported").exists())
+                    QTest.keyClick(start, KEY.Key_Space)
+                    self.wait(lambda: not w.runner.busy and not w.pending)
+                    self.assertTrue(w.runner.process, w.statusBar().currentMessage())
+                    self.wait(lambda: (service / "imported").exists())
+                    self.assertTrue((service / "initialized").exists())
+                    self.assertTrue(view.stop.isVisible())
+                    self.assertFalse(view.web_run.isEnabled())
+                    self.assertFalse(view.desktop_run.isEnabled())
+                    if surface == "web":
+                        self.assertTrue(
+                            w.runner.link.isVisible(), w.statusBar().currentMessage()
+                        )
+                        with urlopen(w.runner.url, timeout=3) as response:
+                            html = response.read().decode()
+                        self.assertIn("Calculate Shipping", html)
+                        self.assertIn("Estimate Delivery", html)
+                    else:
+                        self.assertTrue(w.runner.link.isHidden())
+                    browser.openUrl.assert_not_called()
+                    self.assertFalse((service / "called").exists())
+                    with patch.object(
+                        QMessageBox,
+                        "question",
+                        return_value=QMessageBox.StandardButton.Yes,
+                    ):
+                        view.stop.click()
+                    self.wait(lambda: not w.runner.busy and not w.runner.process)
+                    self.assertTrue(w.runner.link.isHidden())
+                    self.assertTrue(view.desktop_run.isEnabled())
+                    self.assertTrue(view.web_run.isEnabled())
+                    (service / "imported").unlink()
+                    (service / "initialized").unlink()
+
+    def test_reorder_only_pins_functions_through_the_move(self):
+        with self.source.open("ab") as f:
+            f.write(b"\ndef days(count: int): return count\n")
+        w = self.launch()
+        dialog = self.change_layout("Stack")
+        self.assertIn("app.py · days", dialog.summary.toPlainText())
+        self.assertNotIn("app.py:days", dialog.diff.toPlainText())
+        self.approve(dialog)
+        self.assertEqual(w.overview.plan["order"], [1, 0])
+        self.assertEqual([card.target for card in w.overview.cards], [1, 0, 2])
+        self.assertNotIn("app.py:days", (self.root / "hug.layout.toml").read_text())
+
 
 if __name__ == "__main__":
     unittest.main()

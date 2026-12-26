@@ -313,8 +313,16 @@ class NativeRun(QObject):
         self.web_action.setEnabled(not self.busy and not running and ready)
         self.link.setEnabled(not self.busy and self.url is not None)
 
-    def choose(self, surface):
+    def choose(self, surface, overview=None):
         w = self.window
+        if self.busy:
+            return
+        if overview and (
+            w.stack.currentWidget() is not overview
+            or not overview.run_scope
+            or self.process
+        ):
+            return
         if self.process:
             active = self.process
             if self.confirm_stop() and self.process == active:
@@ -326,7 +334,10 @@ class NativeRun(QObject):
         self.failure = None
         w.controls()
         token = w.generation
-        selection = {"target": w.target, "revision": w.draft.opened["revision"]}
+        if overview:
+            selection = {"scope": overview.run_scope}
+        else:
+            selection = {"target": w.target, "revision": w.draft.opened["revision"]}
 
         def review(data, error):
             allowed = ("native",) if surface == "native" else ("web", "dev")
@@ -335,6 +346,7 @@ class NativeRun(QObject):
                 or token != w.generation
                 or w.conflict
                 or data.get("kind") not in allowed
+                or (overview and not overview.matches(data, surface))
             ):
                 self.busy = False
                 w.controls()
@@ -347,7 +359,22 @@ class NativeRun(QObject):
             dialog.setMinimumWidth(420)
             box = QVBoxLayout(dialog)
             box.addWidget(label(f"{data['file']} · {data['name']}", True))
-            if route:
+            if overview:
+                box.addWidget(label("Functions available in this application"))
+                functions = QPlainTextEdit()
+                functions.setAccessibleName("Functions to expose")
+                functions.setReadOnly(True)
+                functions.setTabChangesFocus(True)
+                functions.setPlainText("\n".join(data["functions"]))
+                functions.setMaximumHeight(140)
+                box.addWidget(functions)
+                box.addWidget(
+                    label(
+                        "Package initializers and imports can execute before a form opens. "
+                        "Discovery does not verify access or the effects of these functions."
+                    )
+                )
+            elif route:
                 box.addWidget(label(f"Page address  {route}"))
             for name in data.get("libraries", ()):
                 box.addWidget(label(f"Library import  {name}"))
@@ -365,7 +392,9 @@ class NativeRun(QObject):
                 )
             )
             if web:
-                if data["kind"] == "dev":
+                if overview:
+                    scope = "All listed functions will be available on the local server. Restart to load saved changes."
+                elif data["kind"] == "dev":
                     scope = "The development server exposes all registered routes in this module. It automatically reloads saved changes and can run new code without another prompt."
                 elif route:
                     scope = "This opens the module’s pages and mounted assets to local requests. Restart to load saved changes."
@@ -402,10 +431,11 @@ class NativeRun(QObject):
                     and consent.isChecked()
                     and token == w.generation
                     and not w.conflict
+                    and (not overview or w.stack.currentWidget() is overview)
                 ):
                     self.reviewed_web = (data["kind"], route) if web else None
                     w.request(
-                        "run",
+                        "adaptive_run" if overview else "run",
                         selection | {"approval": data["approval"], "trust": True},
                         self.status,
                     )
@@ -416,7 +446,11 @@ class NativeRun(QObject):
             dialog.finished.connect(decide)
             dialog.open()
 
-        w.request("runreview", selection | {"surface": surface}, review)
+        w.request(
+            "adaptive_run_review" if overview else "runreview",
+            selection | {"surface": surface},
+            review,
+        )
 
     def confirm_stop(self):
         return (
@@ -747,7 +781,8 @@ class Studio(QMainWindow):
         clean = clean and not self.runner.process and not self.runner.busy
         self.overview_action.setEnabled(clean and self.overview_action.isVisible())
         if self.overview:
-            self.overview.setEnabled(idle)
+            self.overview.setEnabled(idle and not self.runner.busy)
+            self.overview.update_tools()
         self.new_action.setEnabled(clean)
         self.function_action.setEnabled(clean)
         self.source_action.setEnabled(

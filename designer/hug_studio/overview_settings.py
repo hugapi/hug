@@ -162,7 +162,7 @@ class Settings(QDialog):
         self.ids.insert(j, self.ids.pop(i))
         self.listing.insertItem(j, self.listing.takeItem(i))
         self.listing.setCurrentRow(j)
-        self.order = self.ids.copy()
+        self.order = self.ids[: max(len(self.order), i + 1, j + 1)]
         self.listing.setFocus()
 
     def discovery(self):

@@ -28,20 +28,27 @@ fn slash(path: &Path) -> Option<String> {
     Some(path.to_str()?.replace(std::path::MAIN_SEPARATOR, "/"))
 }
 
+// A private or unexported page can be the only declaration in a file.
+// Collect its presence in the same parse as the public function list.
+pub(super) fn scan(root: &Path) -> Result<(Vec<Symbol>, bool), String> {
+    let mut symbols = Vec::new();
+    let mut page = false;
+    for path in adaptive::files(root)? {
+        let (items, declared) = adaptive::module(&path)?;
+        symbols.extend(items);
+        page |= declared;
+    }
+    Ok((symbols, page))
+}
+
 impl Overview {
-    pub(super) fn build(root: &Path, symbols: &mut [Symbol], directory: bool) -> Option<Self> {
-        if symbols.len() < 2
-            || symbols
-                .iter()
-                .any(|s| s.authored_surfaces.contains(&"page"))
-        {
-            return None;
-        }
-        let modules: BTreeSet<_> = symbols.iter().map(|s| &s.path).collect();
-        if modules
-            .iter()
-            .any(|path| hug_source::has_page_declaration(path).unwrap_or(true))
-        {
+    pub(super) fn build(
+        root: &Path,
+        symbols: &mut [Symbol],
+        directory: bool,
+        page: bool,
+    ) -> Option<Self> {
+        if symbols.len() < 2 || page {
             return None;
         }
         let paths = symbols
@@ -88,9 +95,7 @@ impl Overview {
                     *scopes.entry(PROJECT.into()).or_default() += count;
                     for (i, _) in file.match_indices('/') {
                         let package = &file[..i];
-                        if package != PROJECT && !package.ends_with(".py") {
-                            *scopes.entry(package.into()).or_default() += count;
-                        }
+                        *scopes.entry(settings::package_scope(package)).or_default() += count;
                     }
                 }
                 *scopes.entry(file).or_default() += count;
@@ -229,10 +234,30 @@ impl Overview {
                 json!({"scope":path,"kind":kind,"count":count})
             })
             .collect::<Vec<_>>();
-        Ok(
-            json!({"layout":model.layout,"entries":entries,"preference":preference.as_deref().unwrap_or(if scope==PROJECT {"auto"}else{"inherit"}),
-            "warning":warning,"scope":scope,"scopes":scopes,"origins":origins,"order":order,"editable":self.module.is_none() && count>=2}),
-        )
+        let run_scope = model.entries.first().and_then(|first| {
+            if count == 0
+                || warning.is_some()
+                || model.entries.iter().any(|item| item.path != first.path)
+                || targets.iter().any(|t| {
+                    !t.removed.load(Ordering::Relaxed)
+                        && !t.surfaces.is_empty()
+                        && t.source.strip_prefix(root).ok() == Some(first.path.as_path())
+                })
+            {
+                return None;
+            }
+            let file = slash(&first.path)?;
+            let stem = file.strip_suffix(".py")?;
+            (!stem.contains('.') && !stem.split('/').any(|part| part.starts_with('_')))
+                .then_some(file)
+        });
+        let default = if scope == PROJECT { "auto" } else { "inherit" };
+        Ok(json!({
+            "layout": model.layout, "entries":entries,
+            "preference": preference.as_deref().unwrap_or(default),
+            "warning":warning, "scope":scope, "scopes":scopes, "origins":origins,
+            "order":order, "editable":self.module.is_none() && count>=2, "run_scope":run_scope
+        }))
     }
 }
 // Keep the exact transaction server-side. Approval is single-use.
@@ -262,6 +287,37 @@ impl State {
 }
 
 impl Project {
+    pub(super) fn module_functions(&self, scope: &str) -> Result<Vec<String>, String> {
+        let targets = self.targets.lock().map_err(|_| STALE)?;
+        let overview = self.overview.lock().map_err(|_| STALE)?;
+        let selected = overview.as_ref().ok_or(MISSING)?;
+        if !scope.ends_with(".py") || !selected.scopes.contains_key(scope) {
+            return Err(MISSING.into());
+        }
+        let (model, _) = settings::resolve_model(
+            selected.model.clone(),
+            selected.settings.as_deref().map_err(Clone::clone)?,
+            scope,
+            selected.module.is_some(),
+        )?;
+        let current: BTreeSet<_> = targets
+            .iter()
+            .filter(|t| !t.removed.load(Ordering::Relaxed))
+            .map(|t| (t.source.as_path(), t.name.as_str()))
+            .collect();
+        let mut names = Vec::new();
+        for item in model.entries.into_iter().filter(|item| item.eligible) {
+            if !current.contains(&(self.root.join(&item.path).as_path(), item.name.as_str())) {
+                return Err(STALE.into());
+            }
+            names.push(item.name);
+        }
+        if names.is_empty() {
+            return Err(MISSING.into());
+        }
+        Ok(names)
+    }
+
     pub(super) fn adaptive_scope(&self, scope: &str) -> Result<Value, String> {
         if !self.scope.recursive() {
             return Err(MISSING.into());
@@ -316,17 +372,12 @@ impl Project {
             if path.extension().is_some_and(|ext| ext == "py") {
                 let text =
                     std::str::from_utf8(bytes.as_deref().ok_or(STALE)?).map_err(|_| STALE)?;
-                if hug_source::has_page_declaration_from_text(path, text).map_err(|_| STALE)? {
+                let (items, page) = adaptive::module_from_text(path, text).map_err(|_| STALE)?;
+                if page {
                     return Err("Use the authored page layout.".into());
                 }
-                symbols.extend(hug_source::symbols_from_text(path, text).map_err(|_| STALE)?);
+                symbols.extend(items);
             }
-        }
-        if symbols
-            .iter()
-            .any(|s| s.authored_surfaces.contains(&"page"))
-        {
-            return Err("Use the authored page layout.".into());
         }
         let keys = order
             .iter()

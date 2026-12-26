@@ -89,6 +89,8 @@ def verify_editor(wheel):
             for part in (
                 "desktop",
                 "canvas",
+                "overview",
+                "overview_settings",
                 "new_page",
                 "success_choices",
                 "sample_output",

@@ -520,6 +520,131 @@ class Adaptive(Project):
         self.assertFalse(list(self.project.rglob("imported")))
         self.assertEqual(list(self.project.rglob("*.toml")), [settings])
 
+    def test_module_run_reviews_both_surfaces_and_refuses_changed_package(self):
+        folder = self.scoped_project()
+        p = self.start(width=360)
+        scope = p.locator("#overview-scope")
+        expect(scope).to_have_value("project")
+        expect(p.locator("#module-native")).to_be_hidden()
+        expect(p.locator("#module-web")).to_be_hidden()
+        scope.select_option("dispatch/rates.py")
+        expect(scope).to_have_value("dispatch/rates.py")
+        trust = self.modal.get_by_role("checkbox")
+        start = self.modal.get_by_role("button", name="Trust and run")
+        for surface, title in (("desktop", "Desktop"), ("browser", "Browser")):
+            p.get_by_role("button", name=f"Run {surface}", exact=True).press("Enter")
+            expect(self.modal).to_contain_text(title)
+            expect(self.modal).to_contain_text("dispatch/rates.py")
+            expect(self.modal).to_contain_text("dispatch.rates")
+            expect(self.modal.get_by_role("listitem")).to_have_text(
+                [NAME, "calculate_express"]
+            )
+            expect(self.modal).to_contain_text("package initializers")
+            expect(self.modal).to_contain_text("permissions")
+            expect(self.modal).to_contain_text("cannot predict")
+            expect(self.modal.get_by_role("button", name="Cancel")).to_be_focused()
+            expect(trust).not_to_be_checked()
+            expect(start).to_be_disabled()
+            trust.press("Space")
+            expect(start).to_be_enabled()
+            self.assertFalse(list(self.project.rglob("imported")))
+            if surface == "desktop":
+                p.keyboard.press("Escape")
+                expect(self.modal).to_be_hidden()
+                self.assertNotIn("adaptive_run", [r["op"] for r in self.requests])
+        (folder / "__init__.py").write_bytes(MARKER)
+        start.press("Enter")
+        expect(self.modal.get_by_role("alert")).to_be_visible()
+        expect(start).to_be_disabled()
+        self.assertFalse(list(self.project.rglob("imported")))
+        runs = [r for r in self.requests if r["op"].startswith("adaptive_run")]
+        self.assertEqual(
+            [r["op"] for r in runs],
+            ["adaptive_run_review", "adaptive_run_review", "adaptive_run"],
+        )
+        self.assertEqual([r["surface"] for r in runs[:2]], ["native", "web"])
+        self.assertTrue(all(r["scope"] == "dispatch/rates.py" for r in runs))
+        self.assertEqual(set(runs[-1]), {"op", "scope", "approval", "trust"})
+        self.assertTrue(runs[-1]["trust"])
+
+    def test_module_review_rejects_a_different_module_or_function_list(self):
+        p = self.start("file.py")
+        reviews = iter(
+            [
+                {"name": "other.file"},
+                {"functions": [NAME, "unexpected"]},
+                {"functions": [NAME, NAME]},
+            ]
+        )
+
+        def mismatch(route):
+            if route.request.post_data_json["op"] == "adaptive_run_review":
+                route.fulfill(
+                    json={
+                        "kind": "web",
+                        "file": "file.py",
+                        "name": "file",
+                        "functions": [NAME, "calculate_express"],
+                        "approval": "unused",
+                        **next(reviews),
+                    }
+                )
+            else:
+                route.continue_()
+
+        p.route("**/api", mismatch)
+        for _ in range(3):
+            p.get_by_role("button", name="Run browser").click()
+            expect(self.modal.get_by_role("alert")).to_contain_text(
+                "could not be verified"
+            )
+            expect(self.modal.get_by_role("checkbox")).to_have_count(0)
+            expect(
+                self.modal.get_by_role("button", name="Trust and run")
+            ).to_have_count(0)
+            self.modal.get_by_role("button", name="Cancel").press("Enter")
+        self.assertNotIn("adaptive_run", [r["op"] for r in self.requests])
+        self.assertFalse((self.project / "imported").exists())
+
+    def test_trusted_module_browser_uses_all_reviewed_tools_and_stops(self):
+        p = self.start("file.py")
+        p.get_by_role("button", name="Run browser").click()
+        dialog = self.modal
+        expect(dialog.get_by_role("listitem")).to_have_text([NAME, "calculate_express"])
+        self.assertFalse((self.project / "imported").exists())
+        dialog.get_by_role("checkbox").check()
+        dialog.get_by_role("button", name="Trust and run").click()
+        link = dialog.get_by_role("link", name="Open running app")
+        expect(link).to_be_visible(timeout=12000)
+        self.assertTrue(link.get_attribute("href").startswith("http://127.0.0.1:"))
+        self.assertTrue((self.project / "imported").exists())
+        self.assertFalse((self.project / "called").exists())
+        with p.context.expect_page() as opened:
+            link.click()
+        app = opened.value
+        app.set_default_timeout(5000)
+        try:
+            forms = app.locator("form")
+            expect(forms).to_have_count(2)
+            expect(app.locator("body")).not_to_contain_text("hug studio")
+            second = app.get_by_role("form", name="Calculate Express")
+            second.locator("input[name=weight]").fill("12")
+            second.get_by_role("button", name="Calculate Express").click()
+            expect(second.locator("[data-success]")).to_contain_text("36")
+            self.assertTrue((self.project / "called").exists())
+        finally:
+            app.close()
+        dialog.get_by_role("button", name="Back to design").click()
+        expect(p.locator("#module-native")).to_be_hidden()
+        expect(p.locator("#module-web")).to_be_hidden()
+        p.get_by_role("button", name="Running · Stop").press("Enter")
+        dialog.get_by_role("button", name="Stop app").press("Enter")
+        expect(dialog).to_be_hidden()
+        expect(p.locator("#module-web")).to_be_visible()
+        self.assertEqual([r["op"] for r in self.requests].count("adaptive_run"), 1)
+        self.assertEqual([r["op"] for r in self.requests].count("stop"), 1)
+        self.assertEqual(self.source.read_bytes(), self.shipping)
+
 
 if __name__ == "__main__":
     unittest.main()

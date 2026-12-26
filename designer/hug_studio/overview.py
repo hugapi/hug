@@ -264,27 +264,50 @@ class Overview(QScrollArea):
                 "origin",
             )
             outer.addWidget(self.origin)
+        self.tools = QHBoxLayout()
+        self.edit_buttons = []
         if plan.get("editable") and len(self.forms) >= 2:
-            controls = QHBoxLayout()
             self.settings = QPushButton(
                 "Project layout" if self.scope == "project" else "Edit layout"
             )
             self.settings.setAutoDefault(True)
             self.settings.clicked.connect(lambda: self.configure(False))
-            controls.addWidget(self.settings)
+            self.edit_buttons.append(self.settings)
             if history := plan.get("history"):
                 self.history = QPushButton(history.capitalize() + " layout")
                 self.history.setAutoDefault(True)
                 self.history.clicked.connect(lambda: self.configure(True))
-                controls.addWidget(self.history)
-            controls.addStretch()
-            if len(options) > 1:
-                self.groups.currentIndexChanged.connect(
-                    lambda: self.settings.setEnabled(
-                        self.groups.currentData() == self.scope
+                self.edit_buttons.append(self.history)
+            layout_tools = QHBoxLayout()
+            for button in self.edit_buttons:
+                layout_tools.addWidget(button)
+            self.tools.addLayout(layout_tools)
+            self.tools.addStretch()
+        self.run_scope = plan.get("run_scope")
+        if self.run_scope:
+            run_tools = QHBoxLayout()
+            self.desktop_run = QPushButton("Run desktop")
+            self.web_run = QPushButton("Run browser")
+            self.stop = QPushButton("Stop app")
+            self.stop.clicked.connect(window.runner.action.trigger)
+            for button, surface in (
+                (self.desktop_run, "native"),
+                (self.web_run, "web"),
+            ):
+                button.setAutoDefault(True)
+                button.setAccessibleName(f"{button.text()} · {self.run_scope}")
+                button.clicked.connect(
+                    lambda checked=False, surface=surface: window.runner.choose(
+                        surface, self
                     )
                 )
-            outer.addLayout(controls)
+                run_tools.addWidget(button)
+            run_tools.addWidget(self.stop)
+            self.tools.addLayout(run_tools)
+        if self.run_scope or self.edit_buttons:
+            outer.addLayout(self.tools)
+        if len(options) > 1:
+            self.groups.currentIndexChanged.connect(self.update_tools)
         self.columns = 0
         self.cards = []
         self.serial = 0
@@ -330,6 +353,36 @@ class Overview(QScrollArea):
             outer.addStretch()
         self.setWidget(body)
 
+    def update_tools(self):
+        runner = self.studio.runner
+        current = not hasattr(self, "groups") or self.groups.currentData() == self.scope
+        enabled = current and not runner.process and not runner.busy
+        for button in self.edit_buttons:
+            button.setEnabled(enabled)
+        if self.run_scope:
+            self.desktop_run.setEnabled(enabled)
+            self.web_run.setEnabled(enabled)
+            self.stop.setVisible(bool(runner.process))
+            self.stop.setEnabled(not runner.busy)
+        if hasattr(self, "browse"):
+            self.browse.setEnabled(
+                not current and not runner.process and not runner.busy
+            )
+        if hasattr(self, "home"):
+            self.home.setEnabled(self.studio.overview_action.isEnabled())
+
+    def matches(self, data, surface):
+        names = data.get("functions")
+        return (
+            self.studio.stack.currentWidget() is self
+            and data.get("file") == self.run_scope
+            and data.get("kind") == surface
+            and data.get("route") in (None, "/")
+            and isinstance(names, list)
+            and all(isinstance(name, str) for name in names)
+            and sorted(names) == sorted(entry["name"] for entry in self.forms)
+        )
+
     def add_groups(self, outer, options):
         row = QHBoxLayout()
         self.groups = QComboBox()
@@ -346,9 +399,6 @@ class Overview(QScrollArea):
         self.browse.setAccessibleName("View selected group")
         self.browse.setAutoDefault(True)
         self.browse.setEnabled(False)
-        self.groups.currentIndexChanged.connect(
-            lambda: self.browse.setEnabled(self.groups.currentData() != self.scope)
-        )
         self.browse.clicked.connect(
             lambda: self.studio.refresh_overview(self.groups.currentData())
         )
@@ -462,6 +512,9 @@ class Overview(QScrollArea):
         width = self.viewport().width()
         self.header.setDirection(
             QBoxLayout.LeftToRight if width >= 570 else QBoxLayout.TopToBottom
+        )
+        self.tools.setDirection(
+            QBoxLayout.LeftToRight if width >= 600 else QBoxLayout.TopToBottom
         )
         self.panes.setDirection(
             QBoxLayout.LeftToRight if width >= 780 else QBoxLayout.TopToBottom

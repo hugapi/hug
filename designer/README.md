@@ -50,6 +50,15 @@ through a real submission in an installation with hug alone. To create
 both a function and its own page, try [a print studio quote](research/acceptance/paired.md).
 That option adds an unguarded route. Review both files before saving.
 
+## Open several tools together
+
+From the folder containing your Python files, try `hug design .` or
+`hug design --web .`. A short pair of ordinary functions opens together
+when both qualify for forms. Select a field or result to edit it.
+With a larger set, search by Python name, relative path, signature or
+summary. Use the folder or module name to distinguish repeated names.
+See [layout preferences and running the selected module](docs/adaptive.md).
+
 ## Try the shipping calculator
 
 ### Desktop

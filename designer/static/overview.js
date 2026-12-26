@@ -158,6 +158,10 @@ function preview(article, entry, model, visit, sizes) {
   article.lastElementChild.replaceWith(frame);
 }
 
+// Leave room for interactive requests while a manual grid is opening.
+// Queued previews can be discarded if a different scope has been chosen.
+const previewLanes = [Promise.resolve(), Promise.resolve()];
+
 // The overview is a read-only snapshot. Opening a layer always goes back to
 // the server, never promotes this projection to an editable draft.
 function renderEntry(list, entry, current, visit, deferred) {
@@ -193,10 +197,11 @@ function renderEntry(list, entry, current, visit, deferred) {
   };
   function load() {
     if (request || !article.isConnected) return;
-    const pending = api("open", { target });
-    request = pending;
-    pending
-      .then((opened) => {
+    const pending = previewLanes
+      .shift()
+      .then(async () => {
+        if (pending !== request || !article.isConnected) return;
+        const opened = await api("open", { target });
         if (pending !== request || !article.isConnected) return;
         if (opened.repair || opened.source_only || opened.page || !opened.html)
           return separate(
@@ -207,6 +212,8 @@ function renderEntry(list, entry, current, visit, deferred) {
       .catch((e) => {
         if (pending === request) separate(e.message);
       });
+    request = pending;
+    previewLanes.push(pending);
   }
   if (!deferred) load();
   else {

@@ -83,7 +83,7 @@ class Session:
         if len(message) > _REQUEST_LIMIT:
             raise StudioError("The request exceeds 256 KiB. Reduce the draft size.")
 
-        launch = op in ("run", "libraryrun")
+        launch = op in ("run", "libraryrun", "adaptive_run")
         # Allow Rust to stop the whole process group, including when the
         # request was flushed but the writer has not yet released the pipe.
         worker_grace = None

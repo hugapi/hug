@@ -235,6 +235,7 @@ class Transport(unittest.TestCase):
         for operation in (
             "run",
             "libraryrun",
+            "adaptive_run",
             "exampletest",
             "interfacetest",
             "libraryinspect",

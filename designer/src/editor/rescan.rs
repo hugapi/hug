@@ -26,13 +26,17 @@ impl Scope {
         matches!(self, Self::Directory)
     }
 
-    fn scan(&self, root: &Path, prior: &[(Arc<Target>, bool)]) -> Result<Vec<Symbol>, String> {
+    fn scan(
+        &self,
+        root: &Path,
+        prior: &[(Arc<Target>, bool)],
+    ) -> Result<(Vec<Symbol>, bool), String> {
         if !root.is_dir() || root.canonicalize().as_deref().ok() != Some(root) {
             return Err(MOVED.into());
         }
-        let mut symbols =
+        let (mut symbols, page) =
             match self {
-                Self::Directory => hug_source::discover(root).map_err(|_| CHECK)?,
+                Self::Directory => super::adaptive::scan(root).map_err(|_| CHECK)?,
                 Self::File(primary) | Self::Function(primary, _) => {
                     // Explicitly authored pages and functions can live beside a
                     // restricted launch. Keep those names without listing others.
@@ -52,6 +56,7 @@ impl Scope {
                         }
                     }
                     let mut symbols = Vec::new();
+                    let mut page = false;
                     for (path, names) in allowed {
                         match path.symlink_metadata() {
                             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
@@ -61,16 +66,18 @@ impl Scope {
                             _ => return Err(MOVED.into()),
                         }
                         let whole = matches!(self, Self::File(file) if path == file);
-                        let current = hug_source::discover_file(root, path).map_err(|_| CHECK)?;
+                        let (current, declared) =
+                            hug_source::adaptive::module(path).map_err(|_| CHECK)?;
+                        page |= declared;
                         symbols.extend(current.into_iter().filter(|s| {
                             s.path == path && (whole || names.contains(s.name.as_str()))
                         }));
                     }
-                    symbols
+                    (symbols, page)
                 }
             };
         symbols.retain(|s| s.public && s.path.starts_with(root));
-        Ok(symbols)
+        Ok((symbols, page))
     }
 }
 
@@ -88,11 +95,16 @@ impl Project {
                 .iter()
                 .map(|t| (Arc::clone(t), t.removed.load(Ordering::Relaxed)))
                 .collect();
-            let mut symbols = self.scope.scan(&self.root, &previous)?;
+            let (mut symbols, page) = self.scope.scan(&self.root, &previous)?;
             let overview = if matches!(self.scope, Scope::Function(..)) {
                 None
             } else {
-                super::adaptive::Overview::build(&self.root, &mut symbols, self.scope.recursive())
+                super::adaptive::Overview::build(
+                    &self.root,
+                    &mut symbols,
+                    self.scope.recursive(),
+                    page,
+                )
             };
             let fresh: BTreeMap<_, _> = symbols
                 .iter()

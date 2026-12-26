@@ -2306,6 +2306,10 @@ $("source").onclick = () => {
 };
 let running = null;
 function runLabel() {
+  const runnable = overviewPlan?.run_scope && !running;
+  $("module-native").hidden = $("module-web").hidden = !runnable;
+  $("module-running").hidden = !running;
+
   $("overview-button").disabled = Boolean(saving || arranging || running);
   $("overview-button").title = running
     ? "Stop the app before returning to the overview"
@@ -2447,9 +2451,136 @@ function trackRun(state, show) {
       const back = button("Back to design", close, "primary");
       buttons.append(back);
       back.focus();
-    } else if (error) notice(error);
+    } else if (error) runNotice(error);
   }
   setTimeout(check, 1000);
+}
+
+function runNotice(message) {
+  if ($("overview").hidden) return notice(message);
+  $("overview-status").hidden = false;
+  $("overview-status").textContent = message;
+}
+
+async function launchApproved(op, request, start, cancel) {
+  start.disabled = true;
+  cancel.textContent = "Back to design";
+  const label = el("p", "note", "Starting the saved application…");
+  body.append(label);
+  try {
+    const result = await api(op, { ...request, trust: true });
+    trackRun(result, modal.open && label.isConnected);
+  } catch (e) {
+    if (modal.open && label.isConnected) {
+      label.remove();
+      failure(e.message);
+    } else runNotice(e.message);
+  }
+}
+
+async function reviewModule(plan, surface) {
+  const scope = plan.run_scope;
+  const checking = el("p", "", "Checking the saved module…");
+  checking.setAttribute("role", "status");
+  dialog("Run trusted module?", checking);
+  const cancel = button("Cancel", close, "secondary");
+  buttons.append(cancel);
+  cancel.focus();
+  const active = () =>
+    modal.open &&
+    checking.isConnected &&
+    plan === overviewPlan &&
+    !$("overview").hidden;
+  try {
+    const info = await api("adaptive_run_review", { scope, surface });
+    if (!active()) return;
+    const expected = new Set(
+      plan.entries.filter((entry) => entry.eligible).map((entry) => entry.name),
+    );
+    if (
+      info.kind !== surface ||
+      info.file !== scope ||
+      info.name !== scope.slice(0, -3).replaceAll("/", ".") ||
+      (info.route != null && info.route !== "/") ||
+      !info.approval ||
+      !Array.isArray(info.functions) ||
+      !expected.size ||
+      info.functions.length !== expected.size ||
+      !info.functions.every((name) => expected.delete(name))
+    )
+      throw Error(
+        "The selected module or run option could not be verified. Refresh the project.",
+      );
+    const native = surface === "native";
+    const tools = el("ul", "module-tools");
+    tools.setAttribute("aria-label", "Included functions");
+    tools.tabIndex = 0;
+    for (const name of info.functions) tools.append(el("li", "", name));
+    const consent = el("label", "ack");
+    const trust = el("input");
+    trust.type = "checkbox";
+    consent.append(
+      trust,
+      "I trust this module and its dependencies and authorize this run with all listed functions.",
+    );
+    checking.replaceWith(
+      row("Run on", native ? "Desktop" : "Browser"),
+      row("File", info.file),
+      row("Module", info.name),
+      el("h3", "", "Included functions (" + info.functions.length + ")"),
+      tools,
+      el(
+        "p",
+        "",
+        native
+          ? "hug opens a desktop app on this computer. Restart it to pick up changes."
+          : "hug serves the app on loopback. Restart it to pick up changes.",
+      ),
+      el(
+        "p",
+        "warning",
+        "Starting Python can execute package initializers, module code and imported dependencies with your permissions. They can read files, change data or contact other services.",
+      ),
+      el(
+        "p",
+        "note",
+        "Discovery gives no permission to run this code. The preview cannot predict all effects of starting the app or submitting a form.",
+      ),
+      consent,
+    );
+    const start = button(
+      "Trust and run",
+      async () => {
+        if (
+          !trust.checked ||
+          trust.disabled ||
+          !modal.open ||
+          !consent.isConnected ||
+          plan !== overviewPlan
+        )
+          return;
+        trust.disabled = true;
+        await launchApproved(
+          "adaptive_run",
+          { scope, approval: info.approval },
+          start,
+          cancel,
+        );
+      },
+      "primary",
+      "play",
+    );
+    start.disabled = true;
+    trust.onchange = () => {
+      start.disabled = !trust.checked;
+    };
+    buttons.append(start);
+  } catch (e) {
+    if (!active()) return;
+    checking.remove();
+    failure(e.message);
+  }
+  cancel.focus();
 }
 
 function reviewRun(previous) {
@@ -2515,23 +2646,13 @@ function reviewRun(previous) {
       const start = button(
         "Trust and run",
         async () => {
-          start.disabled = choice.disabled = true;
-          cancel.textContent = "Back to design";
-          const label = el("p", "note", "Starting the saved application…");
-          body.append(label);
-          try {
-            const result = await api("run", {
-              ...request,
-              approval: info.approval,
-              trust: true,
-            });
-            trackRun(result, modal.open && label.isConnected);
-          } catch (e) {
-            if (modal.open && label.isConnected) {
-              label.remove();
-              failure(e.message);
-            } else notice(e.message);
-          }
+          choice.disabled = true;
+          await launchApproved(
+            "run",
+            { ...request, approval: info.approval },
+            start,
+            cancel,
+          );
         },
         "primary",
         "play",
@@ -2549,7 +2670,10 @@ function reviewRun(previous) {
   review();
 }
 
-$("run").onclick = async () => {
+async function checkRun(surface) {
+  const plan = overviewPlan;
+  if (surface && (!plan?.run_scope || $("overview").hidden || saving)) return;
+  if (!$("overview").hidden) epoch++;
   const previous = model;
   const checking = el("p", "", "Checking the selected files…");
   dialog("Run locally", checking);
@@ -2559,7 +2683,9 @@ $("run").onclick = async () => {
     if (state.running) return trackRun(state, true);
     running = null;
     runLabel();
-    if ($("run").disabled) return close();
+    if (surface && plan === overviewPlan && !$("overview").hidden)
+      return reviewModule(plan, surface);
+    if (!previous || $("run").disabled) return close();
     reviewRun(previous);
   } catch (e) {
     if (modal.open && checking.isConnected) {
@@ -2569,7 +2695,11 @@ $("run").onclick = async () => {
       failure(e.message);
     }
   }
-};
+}
+$("run").onclick = () => checkRun();
+$("module-running").onclick = () => checkRun();
+$("module-native").onclick = () => checkRun("native");
+$("module-web").onclick = () => checkRun("web");
 
 $("guide").onclick = () => {
   const topics = [
