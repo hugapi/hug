@@ -37,9 +37,14 @@ fn imported_module(
     Some(format!("{}.{name}", parts.join(".")))
 }
 
-pub(super) fn read(path: &Path, module: &str, package: bool, stub: bool) -> Result<Names, String> {
+pub(super) fn read(
+    path: &Path,
+    module: &str,
+    package: bool,
+    stub: bool,
+    mut text: String,
+) -> Result<Names, String> {
     let error = "Some declarations could not be resolved statically.";
-    let mut text = crate::source::read(path).map_err(|_| error)?;
     let parsed = ruff_python_parser::parse_module(&text).map_err(|_| error)?;
     let body = &parsed.syntax().body;
     if body.len() > 8192 {

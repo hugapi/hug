@@ -59,11 +59,12 @@ __all__ = [
 
 if TYPE_CHECKING:
     from . import docs as docs
+    from . import library as library
     from . import store as store
 else:
 
     def __getattr__(name: str):
-        if name in ("docs", "store"):
+        if name in ("docs", "library", "store"):
             from importlib import import_module
 
             return import_module("." + name, __name__)
@@ -71,4 +72,4 @@ else:
 
 
 def __dir__() -> list[str]:
-    return sorted(set(globals()) | {"docs", "store"})
+    return sorted(set(globals()) | {"docs", "library", "store"})

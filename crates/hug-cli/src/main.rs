@@ -205,6 +205,7 @@ fn dispatch() -> Result<u8, String> {
     let mut native = (action == "web").then_some(false);
     let mut library_root = None;
     let mut trust_library = false;
+    let mut review = None;
     let mut types = std::collections::BTreeMap::new();
     let mut sign_in = false;
     let mut page = None;
@@ -216,6 +217,9 @@ fn dispatch() -> Result<u8, String> {
                         rest.next()
                             .ok_or("Choose a directory for --library-root.")?,
                     ))
+                }
+                "--library-review" if review.is_none() => {
+                    review = Some(rest.next().ok_or("Supply a library review id.")?);
                 }
                 "--trust-library" if !trust_library => trust_library = true,
                 "--type" => {
@@ -259,6 +263,7 @@ fn dispatch() -> Result<u8, String> {
                     | "--sign-in"
                     | "--page"
                     | "--library-root"
+                    | "--library-review"
                     | "--trust-library"
                     | "--type"
             )
@@ -299,12 +304,23 @@ fn dispatch() -> Result<u8, String> {
         if sign_in && !(desktop && target.ends_with(".py")) {
             return Err("Use --sign-in with hug ui --native FILE.py only.".into());
         }
-        if library_root.is_some() || trust_library || !types.is_empty() {
+        let qualified = !preview_only
+            && target.contains('.')
+            && !target.ends_with(".py")
+            && !target.contains(':')
+            && target != ".";
+        if review.is_some() && (!trust_library || library_root.is_none()) {
+            return Err("Use --library-review with --library-root and --trust-library.".into());
+        }
+        if qualified || library_root.is_some() || trust_library || !types.is_empty() {
             if preview_only || sign_in || page.is_some() || !types.is_empty() && !trust_library {
                 return Err("Use --type only with --trust-library and one selected callable. Library browsing does not support page, sign-in or preview flags.".into());
             }
             let project = env::current_dir().map_err(|e| e.to_string())?;
             let selected = library::select(&project, &target, library_root.as_deref())?;
+            if let Some(expected) = review {
+                selected.verify(&expected)?;
+            }
             return library::launch(selected, desktop, no_open, trust_library, &types);
         }
         // Keep ordinary scripts usable as function choosers. An explicit
@@ -460,6 +476,9 @@ fn dispatch() -> Result<u8, String> {
     let interfaces = action == "test" && args.next_if(|a| a == "--interfaces").is_some();
     if action == "test" && !interfaces && args.next_if(|a| a == "--example").is_some() {
         return test_example::run(&target, args);
+    }
+    if action == "serve" && args.next_if(|a| a == "--example").is_some() {
+        return test_example::serve(&target, args);
     }
     if action != "run" && args.peek().is_some() {
         return Err("Unexpected argument. Try hug --help.".into());

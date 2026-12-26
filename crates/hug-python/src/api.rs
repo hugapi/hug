@@ -237,7 +237,7 @@ pub fn operation(
     op
 }
 
-pub fn schema(plan: &Plan, path: &str, result: Option<Value>) -> Value {
+pub fn schema(plan: &Plan, path: &str, result: Option<Value>, example: Option<&Inputs>) -> Value {
     let mut post = operation(
         plan,
         "post",
@@ -246,6 +246,9 @@ pub fn schema(plan: &Plan, path: &str, result: Option<Value>) -> Value {
         None,
     );
     post["operationId"] = json!(plan.name);
+    if let Some(inputs) = example {
+        post["requestBody"]["content"]["application/json"]["example"] = json!(inputs);
+    }
     json!({
         "openapi":"3.1.0",
         "info":{"title":plan.name,"version":env!("CARGO_PKG_VERSION")},

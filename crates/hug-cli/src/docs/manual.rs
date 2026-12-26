@@ -45,6 +45,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/input-errors.md",
     "docs/insert.md",
     "docs/installation.md",
+    "docs/library-api.md",
     "docs/lifespan.md",
     "docs/movement.md",
     "docs/nullable.md",

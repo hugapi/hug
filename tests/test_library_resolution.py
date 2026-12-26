@@ -151,6 +151,41 @@ def quote(weight, /, *, international: bool = False) -> float:
             resolve(self.root, "exampleroot.calc.quote", types={})
         self.assertFalse(self.marker.exists())
 
+    def test_links_inside_the_root_are_not_regular_modules(self):
+        ordinary = self.selected / "ordinary.py"
+        ordinary.write_text("def quote(n: int): return n\n")
+        folder = self.selected / "package"
+        folder.mkdir()
+        (folder / "__init__.py").write_text("def quote(n: int): return n\n")
+        try:
+            (self.selected / "calc.py").symlink_to(ordinary)
+            (self.selected / "redirect").symlink_to(folder, target_is_directory=True)
+        except OSError:
+            self.skipTest("Symlink creation is not available")
+        for module in ("calc", "redirect"):
+            with self.subTest(module=module), self.assertRaises(ValueError):
+                resolve(self.root, f"exampleroot.{module}.quote", types={})
+        self.assertFalse(self.marker.exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows verbatim paths and junctions")
+    def test_verbatim_root_allows_an_ordinary_child_but_rejects_a_junction(self):
+        self.source("def quote(n: int): return n\n")
+        folder = self.selected / "ordinary"
+        folder.mkdir()
+        (folder / "__init__.py").write_text("def quote(n: int): return n\n")
+        subprocess.run(
+            [os.environ["COMSPEC"], "/d", "/c", "mklink", "/J", "redirect", "ordinary"],
+            cwd=self.selected,
+            capture_output=True,
+            check=True,
+            timeout=10,
+        )
+        root = Path("\\\\?\\" + str(self.root))
+        with self.assertRaises(ValueError):
+            resolve(root, "exampleroot.redirect.quote", types={})
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(resolve(root, "exampleroot.calc.quote", types={})(3), 3)
+
     def test_registered_origin_is_not_available_through_an_alias(self):
         self.source('import hug\n@hug.get("/quotes")\ndef quote(n: int): return n\n')
         (self.selected / "__init__.py").write_text("from .calc import quote as price\n")

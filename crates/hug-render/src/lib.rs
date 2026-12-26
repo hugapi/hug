@@ -411,15 +411,6 @@ fn standalone(
     if !description.is_empty() {
         write!(html, "<p>{}</p>", Escape(&description)).unwrap();
     }
-    if action.is_some() && !presentation.examples.is_empty() {
-        html.push_str("<details><summary>Examples</summary><p>Open a filled form in a new tab. Nothing runs until you submit.</p><ul>");
-        for (index, example) in presentation.examples.iter().enumerate() {
-            let number = index + 1;
-            let fallback = format!("Example {number}");
-            write!(html,r#"<li><a href="?example={number}" target="_blank" rel="noopener noreferrer">{}</a></li>"#, Escape(example.name.as_deref().unwrap_or(&fallback))).unwrap();
-        }
-        html.push_str("</ul></details>");
-    }
     html.push_str("</header>");
     if let Some(value) = result {
         // Keep the answer above long forms without changing keyboard focus.
@@ -458,6 +449,16 @@ fn standalone(
         .unwrap();
         fields(&mut html, plan, state, "hug", None, presentation);
         write!(html, r#"<button type="submit">{title}</button></form>"#).unwrap();
+        // Preserve first Tab for the primary field or a scrollable result.
+        if !presentation.examples.is_empty() {
+            html.push_str("<details><summary>Examples</summary><p>Open a filled form in a new tab. Nothing runs until you submit.</p><ul>");
+            for (index, example) in presentation.examples.iter().enumerate() {
+                let number = index + 1;
+                let fallback = format!("Example {number}");
+                write!(html,r#"<li><a href="?example={number}" target="_blank" rel="noopener noreferrer">{}</a></li>"#, Escape(example.name.as_deref().unwrap_or(&fallback))).unwrap();
+            }
+            html.push_str("</ul></details>");
+        }
     } else {
         html.push_str(r#"<div class="preview-fields">"#);
         render_fields(&mut html, plan, state, "hug", None, presentation, true);

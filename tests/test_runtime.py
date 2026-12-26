@@ -88,11 +88,15 @@ def server_process(command, *, cwd, output, errors, env=None, timeout=5):
 
 
 @contextmanager
-def server(root, target, *, api=False, dev=False, stderr_path=None):
+def server(root, target, *, api=False, dev=False, stderr_path=None, api_options=()):
     command = (
         [HUG, "dev", target]
         if dev
-        else ([HUG, "serve", target] if api else [HUG, "ui", "--no-open", target])
+        else (
+            [HUG, "serve", target, *api_options]
+            if api
+            else [HUG, "ui", "--no-open", target]
+        )
     )
     # Keep both streams writable for the server lifetime. Tracebacks alone
     # can fill a Windows pipe before the next request returns. Keep logs

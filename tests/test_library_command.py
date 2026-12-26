@@ -138,3 +138,41 @@ def cost(weight):
             with self.subTest(args=args):
                 self.command("web", "--no-open", *args)
                 self.assertFalse((self.root / "imported").exists())
+
+    def test_browser_trust_binds_one_review_without_submitting(self):
+        self.parcel()
+        with self.launch("web", "--no-open", "parcel.quote") as host:
+
+            def review():
+                page = request(host)[2]
+                return re.search(r'name="review" value="([a-f0-9]+)"', page)[1]
+
+            origin = f"http://{host}"
+            fields = {"review": review(), "type.weight": "float"}
+            for headers in (
+                {},
+                {"Origin": "null"},
+                {"Origin": "https://example.com"},
+                {"Origin": origin, "Host": "example.com"},
+            ):
+                self.assertEqual(request(host, fields, path="/open", **headers)[0], 403)
+            denied = fields | {"target": "parcel.pricing.cost"}
+            self.assertEqual(request(host, denied, path="/open", Origin=origin)[0], 403)
+            self.assertFalse((self.root / "imported").exists())
+            status, _, page = request(host, fields, path="/open", Origin=origin)
+            self.assertEqual(status, 200, page)
+            self.assertEqual(request(host, fields, path="/open", Origin=origin)[0], 403)
+            form_host = re.search(r'href="http://(127.0.0.1:\d+)/"', page)[1]
+            self.assertIn('name="weight"', request(form_host)[2])
+            self.assertTrue((self.root / "imported").exists())
+            self.assertFalse((self.root / "calls").exists())
+            fresh = review()
+            (self.root / "parcel" / "pricing.py").write_text(
+                "def cost(weight): return 0\n"
+            )
+            status, _, _ = request(
+                host, fields | {"review": fresh}, path="/open", Origin=origin
+            )
+            self.assertEqual(status, 409)
+        with self.assertRaises(OSError):
+            request(form_host)

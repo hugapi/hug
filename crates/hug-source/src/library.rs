@@ -6,6 +6,8 @@ pub use environment::{roots, Root};
 mod files;
 mod inference;
 pub use inference::Suggestion;
+mod review;
+pub use review::review;
 
 use crate::Symbol;
 use declarations::{Binding, Names};
@@ -91,12 +93,14 @@ impl Callable {
 }
 
 /// Freshness hints only. Never authorize execution from these fields.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Eq, PartialEq)]
 pub struct Revision {
     pub module: String,
     pub kind: &'static str,
     pub bytes: u64,
     pub modified_ns: Option<u128>,
+    /// A change hint for decoded Python text, never a security guarantee.
+    pub fingerprint: Option<String>,
 }
 
 struct Search<'a> {
@@ -116,9 +120,84 @@ impl Search<'_> {
         }
     }
 
+    fn record(
+        &mut self,
+        module: &str,
+        kind: &'static str,
+        path: &Path,
+    ) -> Result<Option<String>, String> {
+        if self.revisions.len() >= 128 {
+            return Err("Too many source files. Inspect a smaller package.".into());
+        }
+        let meta = path
+            .symlink_metadata()
+            .map_err(|_| "A library file disappeared. Refresh the catalog.")?;
+        if !meta.is_file() {
+            return Err("Select ordinary library files without links.".into());
+        }
+        let source = if kind == "compiled" {
+            None
+        } else if meta.len() > 2 * 1024 * 1024 {
+            self.warnings.push(format!(
+                "{module} {kind} exceeds the 2 MiB inspection limit."
+            ));
+            None
+        } else {
+            crate::source::read(path)
+                .map_err(|_| {
+                    self.warnings
+                        .push(format!("Could not read {module} {kind}."))
+                })
+                .ok()
+        };
+        let revision = Revision {
+            module: module.to_owned(),
+            kind,
+            bytes: meta.len(),
+            modified_ns: meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos()),
+            fingerprint: source.as_ref().map(|text| {
+                review::fingerprint(&[
+                    path.file_name().unwrap_or_default().as_encoded_bytes(),
+                    text.as_bytes(),
+                ])
+            }),
+        };
+        if let Some(previous) = self
+            .revisions
+            .iter()
+            .find(|r| r.module == module && r.kind == kind)
+        {
+            if previous != &revision {
+                return Err("The package changed while reading it. Refresh the catalog.".into());
+            }
+        } else {
+            self.revisions.push(revision);
+        }
+        Ok(source)
+    }
+
     fn declarations(&mut self, module: &str, files: &Files) -> Result<(), String> {
         if self.cache.len() >= 32 {
             return Err("Too many linked modules. Inspect a more specific module.".into());
+        }
+        // Importing a nested member runs each package initializer, including
+        // those on a re-export's defining path. Record them without parsing.
+        for (parent, path) in &files.parents {
+            let reviewed = match self
+                .revisions
+                .iter()
+                .find(|r| r.module == *parent && r.kind == "source")
+            {
+                Some(previous) => previous.fingerprint.is_some(),
+                None => self.record(parent, "source", path)?.is_some(),
+            };
+            if !reviewed {
+                return Err("Cannot review a parent package initializer.".into());
+            }
         }
         let mut names = Names::new();
         for (kind, path) in [
@@ -129,39 +208,18 @@ impl Search<'_> {
             let Some(path) = path else {
                 continue;
             };
-            let meta = path
-                .symlink_metadata()
-                .map_err(|_| "A library file disappeared. Refresh the catalog.")?;
-            if !meta.is_file() {
-                return Err("Select ordinary library files without links.".into());
-            }
-            self.revisions.push(Revision {
-                module: module.to_owned(),
-                kind,
-                bytes: meta.len(),
-                modified_ns: meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| d.as_nanos()),
-            });
-            if kind == "compiled" {
+            let Some(text) = self.record(module, kind, path)? else {
                 continue;
-            }
-            if meta.len() > 2 * 1024 * 1024 {
-                self.warnings.push(format!(
-                    "{module} {kind} exceeds the 2 MiB inspection limit."
-                ));
-                continue;
-            }
-            let stub = kind == "stub";
-            let entries = match declarations::read(path, module, files.directory.is_some(), stub) {
-                Ok(entries) => entries,
-                Err(error) => {
-                    self.warnings.push(format!("{module} {kind}: {error}"));
-                    continue;
-                }
             };
+            let stub = kind == "stub";
+            let entries =
+                match declarations::read(path, module, files.directory.is_some(), stub, text) {
+                    Ok(entries) => entries,
+                    Err(error) => {
+                        self.warnings.push(format!("{module} {kind}: {error}"));
+                        continue;
+                    }
+                };
             if !stub || files.source.is_none() {
                 names = entries;
                 continue;
@@ -189,9 +247,10 @@ impl Search<'_> {
             if self.cache.len() >= 32 {
                 return None;
             }
-            if let Ok(files) = Files::select(self.root, module) {
-                self.declarations(module, &files).ok()?;
-            } else {
+            if Files::select(self.root, module)
+                .and_then(|files| self.declarations(module, &files))
+                .is_err()
+            {
                 self.cache.insert(module.to_owned(), Names::new());
             }
         }

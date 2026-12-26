@@ -74,6 +74,17 @@ class DesignerLaunchTests(unittest.TestCase):
         )
         (self.root / "hug_studio.py").write_text(trap)
 
+    def test_explicit_library_overrides_the_project_function_picker(self):
+        args = json.loads(
+            self.launch(
+                "--library", "quote.quote", "--library-root", str(self.root)
+            ).stdout
+        )
+        self.assertEqual(args[2:5], ["--library", "quote.quote", "--library-root"])
+        self.assert_path(args[5], self.root)
+        self.assertEqual(args[6:8], ["--library-kind", "project"])
+        self.launch("--library", code=2)
+
     def test_library_identity_is_explicit_without_importing(self):
         (self.root / "parcel").mkdir()
         (self.root / "parcel" / "__init__.py").write_text("from .rates import quote")

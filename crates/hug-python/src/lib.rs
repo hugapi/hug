@@ -102,6 +102,7 @@ fn projected(value: &Bound<'_, PyAny>) -> PyResult<Value> {
 struct App {
     timeout: Option<std::time::Duration>,
     presentation: hug_render::Presentation,
+    request_example: Option<Inputs>,
     response_schema: Option<Value>,
     plan: Plan,
     function: Py<PyAny>,
@@ -265,6 +266,7 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
     Ok(App {
         timeout: None,
         presentation: Default::default(),
+        request_example: None,
         response_schema: None,
         plan: Plan { name, doc, fields },
         function,
@@ -608,6 +610,17 @@ fn execute(
             py.detach(move || web::serve(app, false, args.is_empty()))?
         }
         "serve" => {
+            if let [request] = args.as_slice() {
+                // Validate with the actual request binder. Keep omitted defaults omitted.
+                let Some(inputs) = api::parse(request.as_bytes())
+                    .ok()
+                    .filter(|inputs| app.plan.bind(inputs, hug_core::Source::Json).is_ok())
+                else {
+                    eprintln!("The selected example does not match the live JSON request.");
+                    return Ok(2);
+                };
+                app.request_example = Some(inputs);
+            }
             app.response_schema = settings
                 .map(serde_json::from_str)
                 .transpose()
