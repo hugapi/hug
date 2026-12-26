@@ -1,6 +1,6 @@
 # Hug 3 delivery plan
 
-[Accepted HOPEs at ba9b69a](https://github.com/hugapi/HOPE/tree/ba9b69a26ed6e31479e8eb91d9bd5351785d0ce7/all)
+[Accepted HOPEs at aca0939](https://github.com/hugapi/HOPE/tree/aca0939db4749d6d6b4dcbba3293431a2f2a147f/all)
 define the scope. [Implementation status](IMPLEMENTATION_STATUS.md) tracks evidence.
 The [engineering queue](BACKLOG.md) records parallel ownership and next work.
 The roadmap is an ordered set of gates. Advance independent work in parallel.
@@ -67,7 +67,7 @@ Keep provider setup, explicit publication and verification separately timed.
 
 ## Native and web interfaces
 
-[HOPE 326](https://github.com/hugapi/HOPE/blob/ba9b69a26ed6e31479e8eb91d9bd5351785d0ce7/all/HOPE-326--Native-and-Web-Interfaces.md)
+[HOPE 326](https://github.com/hugapi/HOPE/blob/aca0939db4749d6d6b4dcbba3293431a2f2a147f/all/HOPE-326--Native-and-Web-Interfaces.md)
 requires two independent renderers for both applications and hug studio.
 Use `hug ui` and `hug design` for native windows. Use `hug web` and
 `hug design --web` for browser applications and the browser editor.
@@ -104,8 +104,15 @@ presentation in TOML. A draft is an intermediate result.
 
 ## First-class examples
 
-[HOPE 327](https://github.com/hugapi/HOPE/blob/ba9b69a26ed6e31479e8eb91d9bd5351785d0ce7/all/HOPE-327--First-Class-Examples.md)
+[HOPE 327](https://github.com/hugapi/HOPE/blob/aca0939db4749d6d6b4dcbba3293431a2f2a147f/all/HOPE-327--First-Class-Examples.md)
 uses one reviewed example across inspection, documentation, forms and
 explicit tests. Keep private inputs, authority and real results out of
 inert previews. Require independent failure, stale signature repair and
 disposable adapter runs before closing this gate.
+
+## Existing libraries
+
+[HOPE 328](https://github.com/hugapi/HOPE/blob/aca0939db4749d6d6b4dcbba3293431a2f2a147f/all/HOPE-328--Using-Existing-Python-Libraries.md)
+extends M1 and M3 discovery to existing libraries. Separate source browsing,
+trusted inspection and invocation. Test module navigation, corrections and
+reviewed reuse across both renderers and both studio hosts.

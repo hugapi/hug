@@ -253,3 +253,28 @@ own walkthrough remain separate checks.
 The [owner walkthrough](usability/owner.md), human review, screen-reader
 observations and authorized deployment remain separate release gates.
 No hosted service or public distribution is implied by these local checks.
+
+## Local protocol 27 browser command rehearsal
+
+The Linux x86-64 source archive at `d59518ad` built and installed offline
+on CPython 3.12. The earlier base-only assertion expected the previous
+browser flag. The corrected check verifies the complete suggested
+`hug web FILE.py:FUNCTION` command. A mixed pre-bump build had imported
+the selected module before detecting an incompatible page handoff.
+The new pair rejected the prior worker before import and completed
+26 → 27 → 26 with the SQLite quote intact.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Source archive | `c99edccb660c8c58573d5e50c4c9e7e7aa133ee7c44678a138acec28b89c825e` |
+| Core wheel | `8e70776e76a696a6edf0fc8a1286a9bcb5a422e8d5a29c4bab4b3db34b6069bf` |
+| Studio wheel at 6c1ff656 | `6c7922b95706a0bc203ef23a66e1d8578843f4facf93ded18c08f8edeaac798c` |
+| Paired candidate report | `5cff9ab59d936d6f4b8f2fd800a8ec7432eb1a81f6b24368576b001d6bed2660` |
+
+The installed suite passed 1,027 of 1,095 tests with 68 skips including
+platform-dependent checks. Each browser ran 115 cases. Chromium skipped
+10, Firefox 13 and WebKit 12. The separate WebKit fragment probe remained
+an expected failure. Both studio previews started with the matched wheels.
+The extracted owner kit passed its integrity checks before and after
+testing shipping, including a native fixture on a separate edited copy.
+This pair predates the first-class example and library work.

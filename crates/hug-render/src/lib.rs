@@ -46,6 +46,14 @@ pub struct Presentation {
     order: Option<Vec<String>>,
     wrap_result: Option<bool>,
     fields: BTreeMap<String, Caption>,
+    examples: Vec<ExampleDraft>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExampleDraft {
+    name: Option<String>,
+    inputs: hug_core::Inputs,
 }
 
 #[derive(Default, serde::Deserialize)]
@@ -57,6 +65,25 @@ struct Caption {
 }
 
 impl Presentation {
+    /// Keep example data out of URLs. GET only fills fields on the new page.
+    pub fn example_inputs(&self, number: usize) -> Option<hug_core::Inputs> {
+        let example = self.examples.get(number.checked_sub(1)?)?;
+        let mut values = hug_core::Inputs::new();
+        for (key, value) in &example.inputs {
+            let text = match value {
+                Value::Null => {
+                    values.insert(format!("_hug_null.{key}"), Value::String("true".into()));
+                    String::new()
+                }
+                Value::String(s) => s.clone(),
+                Value::Bool(_) | Value::Number(_) => value.to_string(),
+                _ => return None,
+            };
+            values.insert(key.clone(), Value::String(text));
+        }
+        Some(values)
+    }
+
     pub fn title(&self) -> Option<&str> {
         self.title.as_deref()
     }
@@ -377,12 +404,21 @@ fn standalone(
         .doc
         .trim()
         .lines()
-        .take_while(|line| !line.trim().is_empty())
+        .take_while(|line| !line.trim().is_empty() && !line.trim_start().starts_with(">>>"))
         .map(str::trim)
         .collect::<Vec<_>>()
         .join(" ");
     if !description.is_empty() {
         write!(html, "<p>{}</p>", Escape(&description)).unwrap();
+    }
+    if action.is_some() && !presentation.examples.is_empty() {
+        html.push_str("<details><summary>Examples</summary><p>Open a filled form in a new tab. Nothing runs until you submit.</p><ul>");
+        for (index, example) in presentation.examples.iter().enumerate() {
+            let number = index + 1;
+            let fallback = format!("Example {number}");
+            write!(html,r#"<li><a href="?example={number}" target="_blank" rel="noopener noreferrer">{}</a></li>"#, Escape(example.name.as_deref().unwrap_or(&fallback))).unwrap();
+        }
+        html.push_str("</ul></details>");
     }
     html.push_str("</header>");
     if let Some(value) = result {
