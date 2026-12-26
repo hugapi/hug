@@ -5,10 +5,10 @@ import sys
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType, ModuleType
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 _F = TypeVar("_F", bound=Callable)
-_Output = str | Callable[[Any], str | Awaitable[str]] | None
+_Output = Literal["json"] | Callable[[Any], str | Awaitable[str]] | None
 _Defaults = Mapping[str, str | int | float | bool | None]
 _Include = list[str] | tuple[str, ...]
 _METHODS = {
