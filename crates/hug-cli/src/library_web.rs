@@ -21,7 +21,14 @@ struct Browser {
     reviews: Mutex<VecDeque<(String, Review)>>,
     running: tokio::sync::Mutex<Option<process::Running>>,
 }
+enum Step {
+    Inspect,
+    Open,
+    Inspected(Vec<String>),
+}
+
 struct Review {
+    step: Step,
     target: String,
     origin: String,
     revision: Arc<String>,
@@ -33,11 +40,29 @@ fn trusted(headers: &HeaderMap, host: &str, post: bool) -> bool {
             None => !post,
         }
 }
+impl Browser {
+    fn issue(&self, review: Review) -> Result<String, StatusCode> {
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let token = format!("{:032x}", u128::from_le_bytes(bytes));
+        let mut list = self
+            .reviews
+            .lock()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        if list.len() >= 1024 {
+            list.pop_front();
+        }
+        list.push_back((token.clone(), review));
+        Ok(token)
+    }
+}
+
 async fn open_form(
     State(data): State<Arc<Browser>>,
     headers: HeaderMap,
+    uri: Uri,
     Form(fields): Form<Vec<(String, String)>>,
-) -> Result<impl IntoResponse, (StatusCode, &'static str)> {
+) -> Result<axum::response::Response, (StatusCode, &'static str)> {
     let denied = (
         StatusCode::FORBIDDEN,
         "Review this function again in the library.",
@@ -98,19 +123,70 @@ async fn open_form(
     {
         return Err(stale);
     }
+    match (&review.step, uri.path()) {
+        (Step::Inspect, "/inspect") if types.is_empty() => {
+            let failed = (StatusCode::UNPROCESSABLE_ENTITY, "Cannot inspect the signature. Check the selected environment or provide a typed Python function.");
+            let fields = crate::library::inspect::signature(
+                &chosen.root.path,
+                &chosen.target,
+                &chosen.target,
+                chosen.kind(),
+            )
+            .await
+            .map_err(|_| failed)?
+            .fields;
+            let mut html = format!(
+                r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Inspected signature</title><style>{STYLE}</style><main><h1>Inspected {}</h1><p>The library was imported. Nothing has been submitted.</p><form method="post" action="/open" target="_blank" rel="noopener">"#,
+                escape(&review.target)
+            );
+            let mut names = Vec::new();
+            for field in fields {
+                let key = escape(&field.name);
+                let binding = field.binding.replace('_', " ");
+                let presence = if field.required {
+                    "required"
+                } else {
+                    "optional"
+                };
+                write!(html, "<p>{key} · {binding} · {presence}</p>").unwrap();
+                if let Some(ty) = field.annotation.as_str() {
+                    write!(html, "<p>Declared type · {ty}</p>").unwrap();
+                } else {
+                    write!(html, r#"<label>Type for {key}<select name="type.{key}" required><option value="">Choose a type</option><option>int</option><option>float</option><option>str</option><option>bool</option></select></label>"#).unwrap();
+                    names.push(field.name);
+                }
+            }
+            let token = data
+                .issue(Review {
+                    step: Step::Inspected(names),
+                    ..review
+                })
+                .map_err(|_| failed)?;
+            write!(html,r#"<input type="hidden" name="review" value="{token}"><p>Opening the form imports the library again and replaces any previous form from this browser.</p><button>Trust and open form in a new tab</button></form></main></html>"#).unwrap();
+            return Ok(([("cache-control","no-store"),("referrer-policy","same-origin"),("content-security-policy","default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")], Html(html)).into_response());
+        }
+        (Step::Inspected(names), "/open") => {
+            if names.len() != types.len() || !names.iter().all(|name| types.contains_key(name)) {
+                return Err(invalid);
+            }
+        }
+        (Step::Open, "/open") => {}
+        _ => return Err(denied),
+    }
     let command = crate::library::worker(&chosen, false, true, true, &types).map_err(|_| denied)?;
     let failed=(StatusCode::UNPROCESSABLE_ENTITY,"Could not open a form. Review the live signature and scalar types, then reload the library.");
     let session = process::start(command).await.map_err(|_| failed)?;
     let url = format!("http://127.0.0.1:{}/", session.port);
     *slot = Some(session);
     Ok(([("cache-control","no-store"),("referrer-policy","same-origin"),("content-security-policy","default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")],
-    Html(format!(r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Form ready</title><style>{STYLE}</style><main><h1>Form ready</h1><p>Imported {}. Nothing has been submitted.</p><a href="{url}">Open the form</a></main></html>"#,escape(&chosen.target)))))
+    Html(format!(r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Form ready</title><style>{STYLE}</style><main><h1>Form ready</h1><p>Imported {}. Nothing has been submitted.</p><a href="{url}">Open the form</a></main></html>"#,escape(&chosen.target)))).into_response())
 }
 
 pub fn show(selected: Selection, open: bool) -> Result<u8, String> {
     preview::serve(open, |host| {
         Router::new()
             .route("/open", post(open_form))
+            .route("/inspect", post(open_form))
             .layer(DefaultBodyLimit::max(8192))
             .fallback(get(page))
             .with_state(Arc::new(Browser {
@@ -217,26 +293,21 @@ async fn page(
             html.push_str("<p>Use the application's own interface for protected or sensitive inputs.</p></details></article>");
             continue;
         }
-        let mut bytes = [0; 16];
-        getrandom::fill(&mut bytes).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let token = format!("{:032x}", u128::from_le_bytes(bytes));
         let target = format!("{}.{}", current.module, call.name);
-        {
-            let mut list = data
-                .reviews
-                .lock()
-                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-            if list.len() >= 1024 {
-                list.pop_front();
-            }
-            list.push_back((
-                token.clone(),
-                Review {
-                    target: target.clone(),
-                    origin: call.origin.clone(),
-                    revision: revision.clone(),
-                },
-            ));
+        let unverified = call.evidence == "unverified";
+        let token = data.issue(Review {
+            step: if unverified {
+                Step::Inspect
+            } else {
+                Step::Open
+            },
+            target: target.clone(),
+            origin: call.origin.clone(),
+            revision: revision.clone(),
+        })?;
+        if unverified {
+            write!(html, r#"<form method="post" action="/inspect" target="_blank" rel="noopener"><input type="hidden" name="review" value="{token}"><p>Inspecting {} imports this library and can run code on this computer. It reads the signature without calling the function.</p><button>Trust and inspect signature</button></form></details></article>"#,escape(&target)).unwrap();
+            continue;
         }
         write!(html,r#"<form method="post" action="/open" target="_blank" rel="noopener"><input type="hidden" name="review" value="{token}"><h2>{}</h2>"#,escape(&target)).unwrap();
         if let Some(symbol) = call.symbol.as_deref() {

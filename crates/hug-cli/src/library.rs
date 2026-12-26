@@ -1,5 +1,5 @@
 //! Import-free selection. Only a reviewed function may enter a trusted worker.
-mod inspect;
+pub(super) mod inspect;
 pub(crate) mod worker;
 use crate::{help, interpreter};
 use hug_source::library::{self, Catalog, Root};
@@ -414,10 +414,5 @@ fn inspect_live(
             call.origin.as_str(),
         )
     };
-    let mut command = crate::command(&interpreter()?, "library-inspect", path, target, None)?;
-    command.env(
-        "HUG_INTERNAL_LIBRARY",
-        json!({"kind":kind,"origin":origin}).to_string(),
-    );
-    inspect::run(command, target, origin, kind, json)
+    inspect::run(path, target, origin, kind, json)
 }

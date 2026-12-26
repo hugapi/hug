@@ -5,9 +5,8 @@ use serde_json::Value;
 use std::{
     io::Read,
     process::{Child, Command, Stdio},
-    sync::mpsc,
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 const LIMIT: usize = 64 * 1024;
@@ -16,15 +15,39 @@ const STALLED: &str = "Library inspection timed out after 10 seconds. Check for 
 const UNAVAILABLE: &str = "Cannot inspect this function. Check the selected interpreter, origin, registrations and live signature.";
 const OVERSIZE: &str = "Library inspection exceeded 64 KiB. Check interpreter startup output or choose a smaller function.";
 
+pub(crate) async fn signature(
+    path: &std::path::Path,
+    target: &str,
+    origin: &str,
+    kind: &str,
+) -> Result<hug_source::library::inspection::Receipt, String> {
+    let mut command = crate::command(
+        &crate::interpreter()?,
+        "library-inspect",
+        path,
+        target,
+        None,
+    )?;
+    command.env(
+        "HUG_INTERNAL_LIBRARY",
+        serde_json::json!({"kind":kind,"origin":origin}).to_string(),
+    );
+    let bytes = collect(command, TIMEOUT).await?;
+    Ok(validate(&bytes, target, origin, kind)?)
+}
+
 pub(super) fn run(
-    command: Command,
+    path: &std::path::Path,
     target: &str,
     origin: &str,
     kind: &str,
     json: bool,
 ) -> Result<u8, String> {
-    let bytes = collect(command, TIMEOUT)?;
-    let data = validate(&bytes, target, origin, kind)?;
+    let data = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| UNAVAILABLE)?
+        .block_on(signature(path, target, origin, kind))?;
     let mut out = std::io::stdout().lock();
     if json {
         let text = serde_json::to_string(&data).map_err(|_| UNAVAILABLE)?;
@@ -39,29 +62,33 @@ pub(super) fn run(
     super::write_output(&mut out, format_args!("{}", lines.join("\n")))
 }
 
-fn collect(mut command: Command, timeout: Duration) -> Result<Vec<u8>, &'static str> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
+struct Worker(Child);
+impl Drop for Worker {
+    fn drop(&mut self) {
+        super::worker::stop(&mut self.0);
     }
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| "Cannot start the trusted interpreter. Check HUG_PYTHON.")?;
-    let result = read(&mut child, timeout);
-    if result.is_err() {
-        super::worker::stop(&mut child);
-    }
-    result
 }
 
-fn read(child: &mut Child, timeout: Duration) -> Result<Vec<u8>, &'static str> {
-    let start = Instant::now();
+async fn collect(mut command: Command, timeout: Duration) -> Result<Vec<u8>, &'static str> {
+    super::worker::isolate(&mut command);
+    let stopping = crate::preview::shutdown().map_err(|_| UNAVAILABLE)?;
+    let mut child = Worker(
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| "Cannot start the trusted interpreter. Check HUG_PYTHON.")?,
+    );
+    tokio::select! {
+        _ = stopping => Err(UNAVAILABLE),
+        result = tokio::time::timeout(timeout, read(&mut child.0)) => result.unwrap_or(Err(STALLED)),
+    }
+}
+
+async fn read(child: &mut Child) -> Result<Vec<u8>, &'static str> {
     let stdout = child.stdout.take().ok_or(UNAVAILABLE)?;
-    let (send, receive) = mpsc::channel();
+    let (send, receive) = tokio::sync::oneshot::channel();
     thread::Builder::new()
         .spawn(move || {
             let mut bytes = vec![];
@@ -72,10 +99,9 @@ fn read(child: &mut Child, timeout: Duration) -> Result<Vec<u8>, &'static str> {
             let _ = send.send(result);
         })
         .map_err(|_| UNAVAILABLE)?;
-    let bytes = match receive.recv_timeout(timeout) {
+    let bytes = match receive.await {
         Ok(Ok(bytes)) if bytes.len() <= LIMIT => bytes,
         Ok(Ok(_)) => return Err(OVERSIZE),
-        Err(mpsc::RecvTimeoutError::Timeout) => return Err(STALLED),
         _ => return Err(UNAVAILABLE),
     };
     // Closing the receipt descriptor can precede atexit or a non-daemon
@@ -83,8 +109,7 @@ fn read(child: &mut Child, timeout: Duration) -> Result<Vec<u8>, &'static str> {
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(bytes),
-            Ok(None) if start.elapsed() < timeout => thread::sleep(Duration::from_millis(2)),
-            Ok(None) => return Err(STALLED),
+            Ok(None) => tokio::time::sleep(Duration::from_millis(2)).await,
             _ => return Err(UNAVAILABLE),
         }
     }
@@ -94,6 +119,15 @@ fn read(child: &mut Child, timeout: Duration) -> Result<Vec<u8>, &'static str> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[cfg(unix)]
+    fn collect(command: Command, timeout: Duration) -> Result<Vec<u8>, &'static str> {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(super::collect(command, timeout))
+    }
 
     #[test]
     fn receipt_requires_exact_public_fields_and_the_selected_origin() {

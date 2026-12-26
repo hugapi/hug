@@ -69,19 +69,7 @@ async fn launch(
     marker: String,
     timeout: Duration,
 ) -> Result<Running, String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    #[cfg(windows)]
-    {
-        // Keep the venv redirector alive until the supervisor can stop its
-        // whole tree, even when the console interrupts the browser.
-        use std::os::windows::process::CommandExt;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
-        command.creation_flags(CREATE_NEW_PROCESS_GROUP);
-    }
+    crate::library::worker::isolate(&mut command);
     let child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
