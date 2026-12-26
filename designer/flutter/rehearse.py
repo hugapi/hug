@@ -64,6 +64,18 @@ def trial(browser, root, editor, app):
     source = root / "actions.py"
     settings = root / "actions.hug.toml"
     with visit(browser, root, editor) as page:
+        expect(page.locator('link[rel="icon"]')).to_have_attribute(
+            "href", "assets/icon.png"
+        )
+        for name in ("icon.png", "logo.png"):
+            response = page.request.get(page.url.split("#")[0] + "assets/" + name)
+            assert response.headers["content-type"] == "image/png"
+            assert (
+                response.body()
+                == (
+                    Path(__file__).resolve().parents[1] / "hug_studio" / name
+                ).read_bytes()
+            )
         button(page, "New function").click()
         enter(page, "Function name", "shout")
         enter(page, "Input 1 name", "words")

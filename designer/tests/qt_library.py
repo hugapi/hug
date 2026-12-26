@@ -406,6 +406,10 @@ class NativeLibrary(Project):
         self.assertEqual(f.calls(), [])
         self.assertEqual(snapshot(f.source), before)
 
+    def test_library_window_icon(self):
+        w = self.open(build(self.project))
+        self.assertFalse(w.windowIcon().pixmap(32, 32).isNull())
+
     def test_declared_types_are_fixed_and_variadic_functions_are_refused(self):
         f = build(self.project)
         (f.package / "pricing.py").write_text(

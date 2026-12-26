@@ -2,9 +2,31 @@
 
 [hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/13d2c97bbaf8aa5552a8af559daecbe52b7ae777/all) · [Evidence](IMPLEMENTATION_STATUS.md)
 
+## hug 3 artwork in studio
+
+The 26 December 2026 Linux beta pairs core `9ab7782c` with studio wheel
+`c04b15d5` and Flutter bundle `351a5bc98dc4d7b6`. Studio packages the
+original transparent koala and blue icon in `hug_studio/` so a wheel can
+render from any working directory. Both browser hosts serve their own
+local PNGs. The editor wordmark carries “embrace simplicity.” on hover.
+Keep the icons and wordmark outside app previews and generated projects.
+
+In isolated KWin/XWayland sessions the actual window icon property
+reported 512 × 512 for Qt. The initial full-size GTK icon left the property
+absent. Loading it at 128 × 128 at runtime produced the expected window
+property for Flutter. The packaged source remains 512 × 512. Desktop
+shell integration on other platforms was not tested.
+
+The installed editor and library checks passed in Chromium, Firefox
+and WebKit, plus 27 Qt editor tests, 18 Qt library tests and 15 session
+tests. The 12 Flutter widget tests passed. The installed Chromium
+Flutter rehearsal fetched both PNGs, edited a label and ran the app
+separately. Run `flutter/rehearse.py` in the foreground so the child
+server receives the interrupt used to close the session.
+
 ## Shared Flutter preview
 
-Linux x86-64, protocol 28. The private launcher keeps the installed pair
+Linux x86-64, protocol 28. The first private launcher paired
 `2ee3b782` and `ec223895`. The optional Flutter bundle uses studio
 `03b24ffb`, hug controls and pipe `3a354103`, and the framework's separate
 trusted app host. The studio build generated Linux and web runners outside

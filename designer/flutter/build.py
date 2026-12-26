@@ -119,7 +119,12 @@ def build(project, output, controls, platform):
                 + """
   g_autofree gchar* icon_path = g_build_filename(
       fl_dart_project_get_assets_path(project), "icon.png", nullptr);
-  gtk_window_set_icon_from_file(window, icon_path, nullptr);""",
+  // Keep the window property small enough for X11, including XWayland.
+  g_autoptr(GdkPixbuf) icon = gdk_pixbuf_new_from_file_at_scale(
+      icon_path, 128, 128, TRUE, nullptr);
+  if (icon != nullptr) {
+    gtk_window_set_icon(window, icon);
+  }""",
             ),
             encoding="utf-8",
         )

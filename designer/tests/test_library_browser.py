@@ -107,6 +107,8 @@ class BrowserLibrary(Project):
         search = page.get_by_role("searchbox")
         search.fill("scale")
         search.press("Enter")
+        expect(page.locator(".brand img")).to_have_js_property("naturalWidth", 512)
+        expect(page.locator('link[rel="icon"]')).to_have_attribute("href", "/icon.png")
         details = page.get_by_role("region", name="Function details")
         self.visible_focus(details)
         self.check_accessibility(page)

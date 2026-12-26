@@ -374,6 +374,13 @@ class Desktop(unittest.TestCase):
             self.wait(lambda: not w.runner.busy)
             self.assertFalse((root / "imported").exists())
 
+    def test_studio_artwork(self):
+        w = self.open("shipping/file.py", "calculate_shipping")
+        self.assertFalse(w.windowIcon().pixmap(32, 32).isNull())
+        logo = w.toolbar.brand.findChild(QLabel)
+        self.assertFalse(logo.pixmap().isNull())
+        self.assertEqual(w.toolbar.brand.toolTip(), "embrace simplicity.")
+
     def test_native_run(self):
         from unittest.mock import patch
 

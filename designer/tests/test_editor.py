@@ -65,6 +65,23 @@ class Editor(Project):
         expect(self.page.get_by_role("dialog")).not_to_be_visible()
         expect(self.page.locator("#status")).to_have_text("Saved")
 
+    def test_studio_artwork(self):
+        for name in ("icon.png", "logo.png"):
+            (self.project / name).write_bytes(b"untrusted project artwork")
+        self.start()
+        page = self.page
+        expect(page.locator(".brand")).to_have_text("hug studio")
+        expect(page.locator(".brand img")).to_have_js_property("naturalWidth", 512)
+        expect(page.locator('link[rel="icon"]')).to_have_attribute("href", "/icon.png")
+        for name in ("icon.png", "logo.png"):
+            response = page.request.get(f"http://{self.url.netloc}/{name}")
+            self.assertEqual(response.headers["content-type"], "image/png")
+            self.assertEqual(
+                response.body(),
+                (EXAMPLES.parent / "designer" / "hug_studio" / name).read_bytes(),
+            )
+        expect(self.preview.locator('link[rel="icon"], .brand')).to_have_count(0)
+
     def test_boolean_samples_do_not_preselect_required_live_choices(self):
         from test_runtime import CHOICE_SOURCE
 
