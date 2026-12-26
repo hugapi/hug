@@ -121,6 +121,8 @@ pub struct StaticField {
     #[serde(rename = "type")]
     pub annotation: Option<String>,
     #[serde(skip)]
+    pub inferred_from_default: bool,
+    #[serde(skip)]
     pub rows: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<FileMetadata>,

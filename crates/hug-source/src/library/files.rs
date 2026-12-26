@@ -20,6 +20,7 @@ pub(super) fn validate(module: &str) -> Result<(), String> {
 #[derive(Clone, Default)]
 pub(super) struct Files {
     pub directory: Option<PathBuf>,
+    pub parents: Vec<(String, PathBuf)>,
     pub source: Option<PathBuf>,
     pub stub: Option<PathBuf>,
     pub compiled: Option<PathBuf>,
@@ -57,7 +58,16 @@ impl Files {
         };
         if !module.is_empty() {
             validate(module)?;
+            let mut parents = vec![];
+            let mut prefix = String::new();
             for name in module.split('.') {
+                if let Some(source) = files.source.take() {
+                    parents.push((prefix.clone(), source));
+                }
+                if !prefix.is_empty() {
+                    prefix.push('.');
+                }
+                prefix.push_str(name);
                 files = files
                     .list(Some(name))?
                     .remove(name)
@@ -66,6 +76,7 @@ impl Files {
                     return Err("Several files could provide this module. Select a single unambiguous root.".into());
                 }
             }
+            files.parents = parents;
         }
         Ok(files)
     }
@@ -120,6 +131,10 @@ impl Files {
             if let Some(dir) = &files.directory {
                 let source = dir.join("__init__.py");
                 let stub = dir.join("__init__.pyi");
+                // A linked initializer must not look like an empty namespace.
+                if source.symlink_metadata().is_ok() && !ordinary(&source, false) {
+                    files.ambiguous = true;
+                }
                 let source = ordinary(&source, false).then_some(source);
                 let stub = ordinary(&stub, false).then_some(stub);
                 if source.is_some() || stub.is_some() {

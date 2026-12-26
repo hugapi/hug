@@ -45,8 +45,10 @@ The returned dictionary is the version 1 output of `hug library TARGET --json`.
   the public `name` and the defining `origin`.
 - `warnings` explains incomplete results. An `unverified` member of a compiled
   module may be missing. The spelling alone proves nothing.
-- `revisions` records file sizes and modification times. Refresh after edits.
-  Matching metadata cannot establish identical content or grant access.
+- `revisions` tracks sizes and modification times, including parent package
+  initializers and re-exported definitions. For readable Python and stub files
+  it also includes a change fingerprint of the decoded text. Refresh after
+  edits. Matching hints cannot establish identical content or grant access.
 
 A missing, ambiguous or invalid selection raises `ValueError`. A missing
 executable raises `FileNotFoundError`, an incompatible response raises

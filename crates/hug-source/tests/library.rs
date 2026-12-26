@@ -41,7 +41,9 @@ fn browsing_is_lazy_and_never_executes_sources_or_extension_files() {
     assert_eq!(tools.modules[0].name, "tools.nested");
     assert_eq!(tools.modules[0].kind, "namespace");
     let nested = browse(root, "tools.nested").unwrap();
-    assert!(nested.warnings.is_empty() && nested.revisions.is_empty());
+    assert!(nested.warnings.is_empty());
+    assert_eq!(nested.revisions.len(), 1);
+    assert_eq!(nested.revisions[0].module, "tools");
     assert_eq!(nested.modules.len(), 2);
     let quotes = browse(root, "tools.nested.quotes").unwrap();
     assert_eq!(quotes.callables[0].doc, "A quote.");

@@ -542,6 +542,7 @@ fn parameter(
     };
     fields.push(StaticField {
         name: name.into(),
+        inferred_from_default: inferred && kind.is_some(),
         annotation: kind,
         binding,
         choices,
