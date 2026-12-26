@@ -422,7 +422,7 @@ fn openapi_operation(
 #[pyfunction]
 fn fixture_http(py: Python<'_>, handler: Handler, body: String) -> PyResult<(u16, String, String)> {
     let app = compile(py, handler)?;
-    Ok(py.detach(move || web::Client::new(app, true)?.send(Some(body)))?)
+    Ok(py.detach(move || web::Client::new(app, "post")?.send(Some(body)))?)
 }
 
 fn apply_presentation(app: &mut App, settings: Option<&str>) -> Result<(), String> {
@@ -446,15 +446,26 @@ fn compile_for(py: Python<'_>, kind: &str, handler: Handler) -> PyResult<App> {
 fn fixture_ui(py: Python<'_>, handler: Handler, settings: Option<&str>) -> PyResult<web::Client> {
     let mut app = compile_for(py, "ui", handler)?;
     apply_presentation(&mut app, settings).map_err(PyValueError::new_err)?;
-    Ok(web::Client::new(app, false)?)
+    Ok(web::Client::new(app, "ui")?)
+}
+
+#[pyfunction]
+fn fixture_page(py: Python<'_>, handler: Handler) -> PyResult<web::Client> {
+    Ok(web::Client::new(compile_for(py, "page", handler)?, "page")?)
 }
 
 #[pyclass(frozen)]
 struct PreparedForm(std::sync::Arc<App>);
 
 #[pyfunction]
-fn prepare_form(py: Python<'_>, handler: Handler) -> PyResult<PreparedForm> {
-    let app = compile_for(py, "ui", handler)?;
+#[pyo3(signature = (handler, settings=None))]
+fn prepare_form(
+    py: Python<'_>,
+    handler: Handler,
+    settings: Option<&str>,
+) -> PyResult<PreparedForm> {
+    let mut app = compile_for(py, "ui", handler)?;
+    apply_presentation(&mut app, settings).map_err(PyValueError::new_err)?;
     Ok(PreparedForm(std::sync::Arc::new(app)))
 }
 
@@ -669,6 +680,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(desktop::desktop_submit, module)?)?;
     module.add_function(wrap_pyfunction!(openapi_operation, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_http, module)?)?;
+    module.add_function(wrap_pyfunction!(fixture_page, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_ui, module)?)?;
     module.add_function(wrap_pyfunction!(presentation_source, module)?)?;
     module.add_function(wrap_pyfunction!(presentation, module)?)?;

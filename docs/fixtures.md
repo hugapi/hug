@@ -561,3 +561,50 @@ remain withheld. Numeric data can still be sensitive. Review what the
 function can return before opting in. Hug does not update the example,
 store the observation or include exception messages. A refused test exits
 with status 2 without a JSON observation.
+
+## Check what happens after a post
+
+From `examples/board`, review the `board.py` and
+its state fixture `board.home.hug.json`. The first
+command only describes the checks. The second imports the trusted project
+and actually submits a post in each disposable copy.
+
+```sh
+hug test board.py:home --interfaces --plan --json
+hug test board.py:home --interfaces
+```
+
+The native adapter needs Qt and the browser adapter needs Playwright with
+a browser installed. To run only the native check, use the revision from
+the plan.
+
+```sh
+hug test board.py:home --interfaces --case 1 --adapter native --review REVISION --json
+```
+
+The version 2 file describes one interaction per case. Give `submit` the
+form's placement key, then supply every control in `draft`. Use synthetic
+printable strings, including for numeric input, and booleans for checkboxes.
+Use an example address such as `ada@example.org`. Keep real contact details,
+credentials and paths out of fixtures. The file limit is 64 KiB.
+
+`expect` describes the screen after success. The board keeps the email,
+clears and focuses the message, and shows one row with the submitted text.
+List every field, the focused field, the table key, all public columns in
+order and the exact rows in order. Each expected row needs at least one
+cell. Omit the generated timestamp from the row to leave its value free
+while still requiring the column.
+
+Hug checks one public, parameterless `@hug.page("/")` with one ordinary
+form and one unfiltered table refreshed by that form's success. Surrounding
+headings, text, rows and columns are fine. Layout and control checks need
+the running app. The plan validates the fixture shape without claiming that
+the page matches it. Qt exercises the linked refresh with polling stopped.
+The script-free browser exercises the form submit, redirect and fresh page
+through the local router. This does not exercise JavaScript updates or a
+second browser. Use separate application tests for those interactions,
+protected pages and destructive actions.
+
+A version 1 scalar UI fixture cannot operate a file picker. Hug refuses
+statically recognized file inputs before importing the project. Test file
+selection separately with disposable files. Non-UI fixtures remain available.

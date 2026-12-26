@@ -117,3 +117,143 @@ fn refuse_lossy_changes_and_keep_untouched_multiline_arrays() {
         assert!(plan(&source, unusual, Some("grid"), &["tools.py:total".into()]).is_err());
     }
 }
+
+#[test]
+fn unicode_and_quoted_paths_round_trip_without_extra_toml_keys() {
+    let source = symbols_from_text(Path::new("café.py"), "def जोड़(a: int, b: int): ...").unwrap();
+    let order = ["café.py:जोड़".to_owned()];
+    let text = plan(&source, "", None, &order).unwrap();
+    assert_eq!(preferences(&text).unwrap(), (None, order.to_vec()));
+    assert!(plan(&source, "", None, &["bad.py:secret\"\n[other]".into()]).is_err());
+    assert!(plan(&source, &"#".repeat(65_536), Some("stack"), &[]).is_err());
+}
+
+use hug_source::adaptive::settings::{
+    explain, module_with_settings, plan_scope, scope_preferences, scoped_with_settings,
+};
+
+const FILE: &str = "pkg/sub/ops.py";
+const SETUP: &str = r#"[project]
+layout = "grid"
+order = ["tools.py:total", "pkg/sub/ops.py:d"]
+[packages."pkg"]
+layout = "sidebar"
+order = ["pkg/sub/ops.py:c"]
+[packages."pkg/sub"]
+order = ["pkg/sub/ops.py:b"]
+[modules."pkg/sub/ops.py"]
+layout = "auto" # keep
+order = ["pkg/sub/ops.py:a"]
+"#;
+
+fn nested() -> Vec<Symbol> {
+    symbols_from_text(
+        Path::new(FILE),
+        "def a(): ...\ndef b(): ...\ndef c(): ...\ndef d(): ...\ndef added(): ...",
+    )
+    .unwrap()
+}
+
+#[test]
+fn child_orders_pin_prefix_and_auto_can_be_reset_to_inherited_layout() {
+    let mut source = tools();
+    source.extend(nested());
+    let model = scoped_with_settings(&source, SETUP, FILE).unwrap();
+    assert_eq!(model.layout, "sidebar");
+    assert_eq!(
+        model
+            .entries
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect::<Vec<_>>(),
+        ["a", "b", "c", "d", "added"]
+    );
+    let origins = explain(&source, SETUP, FILE).unwrap();
+    assert_eq!(origins.layout.as_deref(), Some(FILE));
+    assert_eq!(origins.order, ["project", "pkg", "pkg/sub", FILE]);
+    assert_eq!(
+        scope_preferences(SETUP, FILE).unwrap().0.as_deref(),
+        Some("auto")
+    );
+    let reset = plan_scope(&source, SETUP, FILE, None, &[]).unwrap();
+    assert!(reset.contains("# keep"));
+    assert_eq!(scope_preferences(&reset, FILE).unwrap(), (None, vec![]));
+    assert_eq!(
+        explain(&source, &reset, FILE).unwrap().layout.as_deref(),
+        Some("pkg")
+    );
+    let model = scoped_with_settings(&source, &reset, FILE).unwrap();
+    assert_eq!(
+        model
+            .entries
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect::<Vec<_>>(),
+        ["b", "c", "d", "a", "added"]
+    );
+}
+
+#[test]
+fn explicit_file_skips_stale_siblings_but_never_stale_selected_names() {
+    let source = nested();
+    assert!(scoped_with_settings(&source, SETUP, FILE).is_err());
+    assert!(module_with_settings(&source, SETUP, FILE).is_ok());
+    assert!(
+        module_with_settings(&source, &SETUP.replace("ops.py:d", "ops.py:gone"), FILE).is_err()
+    );
+    assert!(module_with_settings(&source, SETUP, "pkg").is_err());
+}
+
+#[test]
+fn new_package_and_module_settings_remain_separate_and_reject_out_of_scope_entries() {
+    let source = tools();
+    let package = plan_scope(&source, "", "nested", Some("stack"), &[]).unwrap();
+    let module = plan_scope(
+        &source,
+        &package,
+        "nested/tools.py",
+        Some("auto"),
+        &["nested/tools.py:later".into()],
+    )
+    .unwrap();
+    assert!(module
+        .starts_with("[packages.\"nested\"]\nlayout = \"stack\"\n[modules.\"nested/tools.py\"]"));
+    assert_eq!(
+        scoped_with_settings(&source, &module, "nested/tools.py")
+            .unwrap()
+            .layout,
+        "grid"
+    );
+    assert_eq!(
+        scoped_with_settings(&source, &module, "nested")
+            .unwrap()
+            .layout,
+        "stack"
+    );
+    assert_eq!(
+        scoped_with_settings(&source, &module, "tools.py")
+            .unwrap()
+            .layout,
+        "single"
+    );
+    for bad in [
+        "nested/",
+        "nested/..",
+        "/root",
+        "nest",
+        "./nested",
+        "nested\\tools.py",
+        "nested/no.py",
+    ] {
+        assert!(plan_scope(&source, &module, bad, Some("stack"), &[]).is_err());
+    }
+    assert!(plan_scope(&source, &module, "nested", None, &["tools.py:total".into()]).is_err());
+    assert!(plan_scope(
+        &source,
+        &module,
+        "nested/tools.py",
+        None,
+        &["tools.py:total".into()]
+    )
+    .is_err());
+}

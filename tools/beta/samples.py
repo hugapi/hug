@@ -5,7 +5,7 @@ from pathlib import Path
 
 SAMPLES = {
     "shipping": ("file.py", "file.calculate_shipping.hug.json"),
-    "board": ("board.py",),
+    "board": ("board.py", "board.home.hug.json"),
     "quotes": ("README.md", "file.py", "file.quote_shipping.hug.json"),
     "library": ("books.py", "README.md"),
     "blank": (),

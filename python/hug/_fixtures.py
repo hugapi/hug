@@ -36,10 +36,21 @@ def _scalar(value):
 
 def _read(raw):
     fixture = _json(raw.decode("utf-8"))
+    if isinstance(fixture, dict) and fixture.get("version") == 2:
+        from . import _page_case
+
+        if len(raw) > 65536:
+            raise ValueError("Use at most 64 KiB for page fixtures.")
+        fixture = _page_case.validate(fixture)
+        fixture["cases"] = [
+            {"_page": case, **dict.fromkeys(case["adapters"], True)}
+            for case in fixture["cases"]
+        ]
+        return fixture
     if not isinstance(fixture, dict) or set(fixture) - {"version", "cases", "docs"}:
         raise ValueError("Use only version, cases and optional docs.")
     if type(fixture.get("version")) is not int or fixture["version"] != 1:
-        raise ValueError("Use fixture version 1.")
+        raise ValueError("Use fixture version 1 or 2.")
     if "docs" in fixture and (
         not isinstance(fixture["docs"], str) or not fixture["docs"].strip()
     ):
@@ -305,6 +316,12 @@ def _exercise(adapter, name, case):
 
         app = _native_fixture.offscreen_app()
     module = _worker._load(Path("case.py").resolve())
+    if "_page" in case:
+        from . import _page_case
+
+        return _page_case.run(
+            module, name, adapter, case["_page"], app if adapter == "native" else None
+        )
     function, _ = _worker._select(module, "serve", name)[0]
     if adapter == "browser":
         from ._browser_fixture import run
@@ -481,18 +498,26 @@ def prepared(path, name, cli):
     raw = sidecar.read_bytes()
     fixture = _read(raw)
     source = path.read_bytes()
-    named, companion = _prepare(fixture["cases"], cli, path, source, name)
+    page = fixture["version"] == 2
+    if page:
+        named, companion = set(), None
+    else:
+        from ._fixture_files import check_files
+
+        named, companion = _prepare(fixture["cases"], cli, path, source, name)
+        check_files(cli, path, name, fixture, source=source)
     selected = {key for case in fixture["cases"] for key in _ADAPTERS if key in case}
     presentation = None
     if selected.intersection(("native", "browser")):
         from . import _native
 
-        if not hasattr(_native, "presentation_source"):
+        if not hasattr(_native, "fixture_page" if page else "presentation_source"):
             raise ValueError(
                 "UI fixture support is missing from the installed extension. "
                 "Reinstall the matching Hug wheel."
             )
-        presentation = _native.presentation_source(path)
+        if not page:
+            presentation = _native.presentation_source(path)
     revision = _revision(
         os.fsencode(path.absolute()),
         name.encode("utf-8"),
@@ -520,7 +545,9 @@ def run(path: Path, name: str, cli: Path) -> int:
         return 2
 
     checks = []
-    if named:
+    if fixture["version"] == 2:
+        print("doctest: SKIP (page state fixture)")
+    elif named:
         print("doctest: SKIP (explicit example selection)")
     else:
         checks.append(("doctest", "test", {}))

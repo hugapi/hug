@@ -813,7 +813,8 @@ def _run_window(app, window, build):
         150 if body.findChild(QPlainTextEdit, "result") else 40
     )
     window.resize(
-        min(580, int(screen.width() * 0.9)), min(height, int(screen.height() * 0.9))
+        min(getattr(body, "preferred_width", 580), int(screen.width() * 0.9)),
+        min(height, int(screen.height() * 0.9)),
     )
     window.show()
     try:
@@ -824,19 +825,26 @@ def _run_window(app, window, build):
             body.end_session()
 
 
-def launch(plan, settings, *, examples=(), activate=None):
+def _planned_form(plan, settings, *, examples=()):
     from . import _native
 
     prepared = _native.desktop_form(plan)
     description = _describe(*plan[1:], json.loads(settings))
 
+    body = form_widget(
+        description,
+        submit=prepared.submit,
+        examples=examples,
+        validate=partial(prepared.submit, validate_only=True),
+    )
+    body.setObjectName(plan[1])
+    body.setAccessibleName(description["title"])
+    return body
+
+
+def launch(plan, settings, *, examples=(), activate=None):
     def build():
-        body = form_widget(
-            description,
-            submit=prepared.submit,
-            examples=examples,
-            validate=partial(prepared.submit, validate_only=True),
-        )
+        body = _planned_form(plan, settings, examples=examples)
         if activate is not None:
             activate()
         return body

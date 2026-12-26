@@ -80,6 +80,7 @@ impl Target {
 }
 
 struct Form {
+    adaptive: bool,
     target: Target,
     key: String,
     app: std::sync::Arc<App>,
@@ -174,14 +175,14 @@ impl Node {
                 })?)
             }
             "html" => Node::Static(value.extract()?),
-            "row" | "column" => Node::Group(
+            "row" | "column" | "grid" | "stack" | "sidebar" => Node::Group(
                 kind,
                 value
                     .try_iter()?
                     .map(|item| Self::load(&item?, site))
                     .collect::<PyResult<Vec<_>>>()?,
             ),
-            "form" => {
+            "form" | "adaptive_form" => {
                 let button: Option<String> = node.get_item(3)?.extract()?;
                 let destructive = node.get_item(7)?.extract::<bool>()?;
                 let destructive_label = if destructive {
@@ -194,6 +195,7 @@ impl Node {
                     None
                 };
                 Node::Form(Form {
+                    adaptive: kind == "adaptive_form",
                     target: Target {
                         callback: node.get_item(6)?.unbind(),
                         identifiers: node
@@ -357,7 +359,8 @@ impl Node {
                 } else {
                     &empty
                 };
-                ui::form(
+                ui::form_with_settings(
+                    form.adaptive.then_some(&form.app.presentation),
                     ui::FormOptions {
                         plan: &form.app.plan,
                         key: &form.key,

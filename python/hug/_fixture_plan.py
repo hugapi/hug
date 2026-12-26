@@ -4,8 +4,23 @@ import json
 import sys
 from pathlib import Path
 
+from ._fixture_files import FileFixtureError
 from ._fixtures import _ADAPTERS, prepared
 from ._worker import _handshake
+
+
+def _summary(index, case, named):
+    if "_page" in case:
+        source, expectation = "page", "state"
+    else:
+        source = "example" if index in named else "explicit"
+        expectation = "error" if "error" in case else "returns"
+    return {
+        "index": index,
+        "source": source,
+        "adapters": [key for key in _ADAPTERS if key in case],
+        "expectation": expectation,
+    }
 
 
 def plan(path: Path, name: str, cli: Path) -> int:
@@ -17,6 +32,9 @@ def plan(path: Path, name: str, cli: Path) -> int:
             file=sys.stderr,
         )
         return 2
+    except FileFixtureError as error:
+        print(error, file=sys.stderr)
+        return 2
     except (OSError, ValueError, RecursionError):
         # JSON and filesystem diagnostics may contain private fixture data.
         print(
@@ -24,24 +42,20 @@ def plan(path: Path, name: str, cli: Path) -> int:
             file=sys.stderr,
         )
         return 2
+    page = fixture["version"] == 2
     report = {
-        "version": 1,
+        "version": fixture["version"],
         "revision": revision,
         "executed": False,
         "requires_trust": True,
         "external_effects": "unknown",
         "reset": "fresh_process_and_directory_per_check",
         "runtime_checked": False,
-        "doctest": not named,
+        "doctest": not page and not named,
         "docs": "docs" in fixture,
         "presentation": presentation is not None,
         "cases": [
-            {
-                "index": index,
-                "source": "example" if index in named else "explicit",
-                "adapters": [key for key in _ADAPTERS if key in case],
-                "expectation": "error" if "error" in case else "returns",
-            }
+            _summary(index, case, named)
             for index, case in enumerate(fixture["cases"], 1)
         ],
     }
