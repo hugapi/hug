@@ -74,6 +74,7 @@ __all__ = ["annotated", "sensitive", "hidden", "_private"]
 """,
         )
         for function, types in (
+            (lib.annotated, {}),
             (lib.annotated, {"n": float}),
             (lib.annotated, {"missing": int}),
             (lib.sensitive, {}),
@@ -107,7 +108,7 @@ def quote(n: int):
         for register_adapter in (False, True):
             with self.subTest(register_adapter=register_adapter):
                 lib = self.module("prices_for_forms", source)
-                quote = hug.library.bind(lib.quote)
+                quote = hug.library.bind(lib.quote, n=int)
                 plan = desktop(quote)
                 self.module(
                     "shop_routes",
@@ -118,7 +119,7 @@ hug.post("/charge")(chosen)
                     chosen=quote if register_adapter else lib.quote,
                 )
                 with self.assertRaisesRegex(ValueError, "registered"):
-                    hug.library.bind(lib.quote)
+                    hug.library.bind(lib.quote, n=int)
                 self.assertEqual(plan.submit({"n": "4"})["status"], "denied")
                 self.assertEqual(lib.calls, [])
 
@@ -137,7 +138,7 @@ from pathlib import Path
 from local_tools import estimate as price
 import hug
 
-quote = hug.library.bind(price, weight=float)
+quote = hug.library.bind(price, weight=float, rate=int)
 
 def identify(request):
     if request.authorization != "Demo Ada" or Path("revoked").exists():

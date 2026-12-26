@@ -260,3 +260,43 @@ pub fn insert_inspected_library(
     )
     .map_err(|e| vec![e])
 }
+
+/// Recheck one freshly projected form against the selected library.
+/// The host still verifies the interpreter, catalog revision and any
+/// inspection receipt before use. No import takes place here.
+pub fn check_library_binding(
+    files: &Workspace,
+    path: &str,
+    node: &hug_source::LayoutNode,
+    catalog: &Catalog,
+    kind: &str,
+    receipt: Option<&[u8]>,
+) -> Result<(), String> {
+    let (module, function) = node
+        .library_target
+        .as_deref()
+        .and_then(|target| target.rsplit_once('.'))
+        .filter(|(module, _)| *module == catalog.module)
+        .ok_or("Select the reviewed library for this bound form.")?;
+    let action = node
+        .target
+        .as_deref()
+        .ok_or("Choose an explicit form action.")?;
+    let mut types = BTreeMap::new();
+    for field in node.form_fields() {
+        let ty = field.annotation.clone().ok_or("Review each input type.")?;
+        if types.insert(field.name.clone(), ty).is_some() {
+            return Err("Each input must have one explicit type.".into());
+        }
+    }
+    LibraryForm {
+        catalog,
+        kind,
+        function,
+        action,
+        types: &types,
+    }
+    .checked(files, path, receipt)
+    .map(|_| ())
+    .map_err(|reason| format!("Review {module}.{function}. {reason}"))
+}

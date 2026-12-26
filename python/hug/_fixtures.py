@@ -53,11 +53,19 @@ def _prepare(cases, cli, path, source, name):
     description = None
     for index, case in enumerate(cases, 1):
         try:
-            if isinstance(case, dict) and "example" in case:
+            selected = isinstance(case, dict) and "example" in case
+            if selected:
                 if description is None:
                     description = _examples(cli, path, source, name)
                 case = cases[index - 1] = _expand(case, description)
             _validate(case)
+            # This private shape is never accepted from a fixture. Explicit
+            # python cases retain their original keyword-only call semantics.
+            if selected and "python" in case:
+                case["_parameters"] = [
+                    [f["name"], f["binding"], f["required"]]
+                    for f in description["fields"]
+                ]
         except ValueError as error:
             raise ValueError(f"case {index}: {error}") from None
     return description is not None
@@ -166,7 +174,8 @@ def _expand(case, description):
     if any(
         not field.get("control")
         or field["control"] == "file"
-        or field["binding"] not in ("positional_or_keyword", "keyword_only")
+        or field["binding"]
+        not in ("positional_only", "positional_or_keyword", "keyword_only")
         for field in fields
     ):
         raise ValueError(
@@ -265,6 +274,25 @@ def _equal(actual, expected):
     )
 
 
+def _assertion_args(signature, fields, inputs):
+    """Check the same reviewed call shape for direct and fixture replay."""
+    current = [
+        [p.name, p.kind.name.lower(), p.default is p.empty]
+        for p in signature.parameters.values()
+    ]
+    if current != fields:
+        raise ValueError("The selected signature changed.")
+    # A literal doctest can supply parameters before /. Restore only
+    # the supplied prefix, in signature order. Leave defaults to Python.
+    positional = []
+    for param in signature.parameters.values():
+        if param.kind != param.POSITIONAL_ONLY or param.name not in inputs:
+            break
+        positional.append(inputs.pop(param.name))
+    signature.bind(*positional, **inputs)
+    return positional
+
+
 def _exercise(adapter, name, case):
     """Run one declared check inside its own disposable child."""
     from . import _worker
@@ -282,7 +310,13 @@ def _exercise(adapter, name, case):
     if adapter == "native":
         return _native_fixture.run(app, function, case, Path("case.py"))
     if adapter == "python":
-        value = function(**case["python"])
+        inputs = case["python"]
+        positional = ()
+        if "_parameters" in case:
+            from ._signatures import shape
+
+            positional = _assertion_args(shape(function), case["_parameters"], inputs)
+        value = function(*positional, **inputs)
         if inspect.isawaitable(value):
             import asyncio
 

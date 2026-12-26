@@ -1,9 +1,12 @@
 """Read the selected library catalog in a CLI child. Import only in a trusted form."""
 
 import json
+import os
+import signal
+import subprocess
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, Qt, QTimer
+from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QFormLayout,
@@ -22,6 +25,48 @@ from ._library import _TYPES, _public
 from ._signatures import _hide_default
 
 
+def reserve_launch():
+    """Reserve the catalog's pipes before the trusted import can read or print."""
+    ready = os.fdopen(os.dup(1), "wb", buffering=0)
+    grant = os.fdopen(os.dup(0), "rb", buffering=0)
+    with open(os.devnull, "r+b", buffering=0) as sink:
+        os.dup2(sink.fileno(), 0)
+        os.dup2(sink.fileno(), 1)
+
+    def activate():
+        # No window can become interactive until the catalog stops accepting
+        # cancellation. The catalog may have exited while the module loaded.
+        with ready, grant:
+            ready.write(b"R")
+            if grant.read(1) != b"G":
+                raise ValueError("Library form opening cancelled.")
+
+    return activate
+
+
+def _stop(child):
+    pid = child.processId()
+    if pid:
+        try:
+            if os.name == "nt":
+                root = Path(os.environ.get("SystemRoot", ""))
+                if root.is_absolute():
+                    subprocess.run(
+                        [root / "System32/taskkill.exe", "/T", "/F", "/PID", str(pid)],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=2,
+                        check=False,
+                        creationflags=subprocess.CREATE_NO_WINDOW,
+                    )
+            elif pid > 1 and os.getpgid(pid) == pid:
+                os.killpg(pid, signal.SIGKILL)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    child.kill()
+
+
 class Browser(QWidget):
     def __init__(self, cli: Path, root: Path, target: str, kind: str):
         super().__init__()
@@ -29,7 +74,11 @@ class Browser(QWidget):
             raise ValueError("Use a resolved Hug executable and library directory.")
         self.root = str(root)
         self.setWindowTitle("Library")
-        layout = QVBoxLayout(self)
+        panel = QVBoxLayout(self)
+        self.controls = QWidget()
+        panel.addWidget(self.controls)
+        layout = QVBoxLayout(self.controls)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(label("Library", level=1))
         source = {
             "stdlib": "Python standard library",
@@ -67,16 +116,26 @@ class Browser(QWidget):
         self.open_form = QPushButton("Open form")
         layout.addWidget(self.open_form)
         self.status = label("")
-        layout.addWidget(self.status)
+        panel.addWidget(self.status)
+        self.cancel = QPushButton("Cancel opening")
+        self.cancel.setShortcut("Esc")
+        self.cancel.hide()
+        self.cancel.clicked.connect(self.cancel_open)
+        panel.addWidget(self.cancel)
 
         self.child = QProcess(self)
+        if os.name == "posix":
+            self.child.setUnixProcessParameters(
+                QProcess.UnixProcessFlag.CreateNewSession
+            )
         self.child.setProgram(str(cli))
         self.child.setStandardErrorFile(QProcess.nullDevice())
+        self.child.readyReadStandardOutput.connect(self.ready)
         self.child.finished.connect(self.finished)
         self.child.errorOccurred.connect(self.failed)
         self.timeout = QTimer(self)
         self.timeout.setSingleShot(True)
-        self.timeout.timeout.connect(self.child.kill)
+        self.timeout.timeout.connect(self.expired)
         self.up.clicked.connect(self.parent_module)
         self.browse.clicked.connect(self.fetch)
         self.address.returnPressed.connect(self.fetch)
@@ -111,14 +170,42 @@ class Browser(QWidget):
 
     def start(self, mode, args):
         self.mode = mode
-        self.setEnabled(False)
-        form = mode == "form"
-        self.setProperty("hugPending", form)
-        self.child.setStandardOutputFile(QProcess.nullDevice() if form else "")
+        self.controls.setEnabled(False)
+        env = QProcessEnvironment.systemEnvironment()
+        if mode == "opening":
+            env.insert("HUG_INTERNAL_NATIVE_OPEN", "1")
+            self.status.setText("Opening form…")
+            self.cancel.show()
+            self.cancel.setFocus()
+        self.child.setProcessEnvironment(env)
         self.child.setArguments(args)
-        if not form:
-            self.timeout.start(15000)
+        self.timeout.start(15000)
         self.child.start()
+
+    def ready(self):
+        if self.mode != "opening":
+            return
+        if bytes(self.child.read(1)) != b"R" or self.child.write(b"G") != 1:
+            self.cancel_open()
+            return
+        self.mode = "form"
+        self.timeout.stop()
+        self.cancel.hide()
+        self.setProperty("hugPending", True)
+        self.status.setText("Close the form before closing this window.")
+
+    def cancel_open(self, *, timeout=False):
+        if self.mode == "opening":
+            self.mode = "timeout" if timeout else "cancelled"
+            self.cancel.hide()
+            self.timeout.stop()
+            _stop(self.child)
+
+    def expired(self):
+        if self.mode == "opening":
+            self.cancel_open(timeout=True)
+        elif self.mode in ("browse", "verify"):
+            self.child.kill()
 
     def failed(self, error):
         if error == QProcess.ProcessError.FailedToStart:
@@ -129,14 +216,23 @@ class Browser(QWidget):
         if mode is None:
             return
         self.timeout.stop()
-        self.setEnabled(True)
+        self.controls.setEnabled(True)
         self.setProperty("hugPending", False)
         self.trust.setChecked(False)
         failed = code != 0 or status != QProcess.ExitStatus.NormalExit
-        if mode == "form":
+        if mode in ("cancelled", "timeout"):
+            self.status.setText(
+                "Opening cancelled."
+                if mode == "cancelled"
+                else "Opening timed out. Check the library's startup code."
+            )
+            self.trust.setFocus()
+            return
+        if mode in ("opening", "form"):
+            self.cancel.hide()
             self.status.setText(
                 "Cannot open the form. Review its live signature and environment."
-                if failed
+                if failed or mode == "opening"
                 else "Form closed."
             )
             return
@@ -147,8 +243,7 @@ class Browser(QWidget):
             if data["version"] != 1 or data["target"] != self.address.text().strip():
                 raise ValueError
             if mode == "verify" and data == self.catalog:
-                self.status.setText("Close the form before closing this window.")
-                self.start("form", self.command)
+                self.start("opening", self.command)
                 return
             self.populate(data)
             if mode == "verify":
@@ -323,7 +418,7 @@ class Browser(QWidget):
         if self.mode:
             if self.mode != "form":
                 self.mode = None
-                self.child.kill()
+                _stop(self.child)
             self.child.waitForFinished(-1)
 
 

@@ -83,6 +83,37 @@ class ExampleFixtures(unittest.TestCase):
         for row in self.events.read_text().splitlines():
             self.assertIn(row, ("10 True", "10.0 True"))
 
+    def test_positional_doctest_replay_preserves_order_and_omitted_defaults(self):
+        source = '''def quote(weight: int, base: int = 2, /, *, rush: bool = False):
+    """Calculate postage.
+    >>> quote(10)
+    20
+    >>> quote(10, 3, rush=True)
+    31
+    """
+    with events.open("a") as log:
+        print(weight, base, rush, file=log)
+    return weight * base + rush
+'''
+        self.source(source)
+        first = SELECTED | {"example": "doctest:6"}
+        second = SELECTED | {"example": "doctest:8"}
+        report = self.invoke(first, second)
+        self.assertIn("doctest: SKIP", report)
+        self.assertEqual(
+            self.events.read_text().splitlines(), ["10 2 False"] * 3 + ["10 3 True"] * 3
+        )
+        self.events.unlink()
+        self.source(source + "quote.__defaults__ = None\n")
+        report = self.invoke(second | {"adapters": ["python"]}, status=1)
+        self.assertIn("case 1 python: FAIL", report)
+        self.assertFalse(self.events.exists())
+        self.imported.unlink()
+        self.invoke(
+            {"python": {"weight": 10}, "_parameters": [], "expect": 20}, status=2
+        )
+        self.assertFalse(self.imported.exists())
+
     def test_independent_expectation_and_no_observed_values_in_report(self):
         self.source(QUOTE.replace("returns(45)", 'returns("private-canary")'))
         report = self.invoke(SELECTED, status=1)

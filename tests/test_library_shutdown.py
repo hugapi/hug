@@ -117,16 +117,20 @@ class LibraryShutdown(unittest.TestCase):
                         with self.assertRaises(ProcessLookupError):
                             os.kill(pid, 0)
                 self.assertEqual(pending.getresponse().status, 422)
-                # A killed helper may still be releasing its resources. Check
-                # its socket independently of PID reuse or zombie reaping.
-                deadline = time.monotonic() + 2
-                for port in (worker, helper):
-                    with socket.socket() as probe:
-                        while True:
-                            try:
-                                probe.bind(("127.0.0.1", port))
-                                break
-                            except OSError:
-                                if time.monotonic() >= deadline:
-                                    self.fail("Worker or helper still holds its socket")
-                                time.sleep(0.01)
+                check_released(worker, helper)
+
+
+def check_released(worker, helper):
+    # A killed helper may still be releasing its resources. Check
+    # its socket independently of PID reuse or zombie reaping.
+    deadline = time.monotonic() + 2
+    for port in (worker, helper):
+        with socket.socket() as probe:
+            while True:
+                try:
+                    probe.bind(("127.0.0.1", port))
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise AssertionError("Worker or helper still holds its socket")
+                    time.sleep(0.01)

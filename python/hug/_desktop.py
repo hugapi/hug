@@ -824,19 +824,24 @@ def _run_window(app, window, build):
             body.end_session()
 
 
-def launch(plan, settings, *, examples=()):
+def launch(plan, settings, *, examples=(), activate=None):
     from . import _native
 
     prepared = _native.desktop_form(plan)
     description = _describe(*plan[1:], json.loads(settings))
-    return _show(
-        lambda: form_widget(
+
+    def build():
+        body = form_widget(
             description,
             submit=prepared.submit,
             examples=examples,
             validate=partial(prepared.submit, validate_only=True),
         )
-    )
+        if activate is not None:
+            activate()
+        return body
+
+    return _show(build)
 
 
 def launch_protected(root, bindings, site, await_result, *, images=None):

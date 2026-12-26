@@ -7,7 +7,7 @@ import os
 import sys
 
 from ._async import AsyncBridge
-from ._fixtures import _equal, _scalar
+from ._fixtures import _assertion_args, _equal, _scalar
 from ._signatures import shape
 
 
@@ -23,21 +23,7 @@ def run(path, name, load, select):
         function, _ = select(module, "serve", name)[0]
         if not inspect.isfunction(function) or function.__qualname__ != name:
             return 2
-        signature = shape(function)
-        current = [
-            [p.name, p.kind.name.lower(), p.default is p.empty]
-            for p in signature.parameters.values()
-        ]
-        if current != fields:
-            return 2
-        # A literal doctest can supply parameters before /. Restore only
-        # the supplied prefix, in signature order. Leave defaults to Python.
-        positional = []
-        for param in signature.parameters.values():
-            if param.kind != param.POSITIONAL_ONLY or param.name not in inputs:
-                break
-            positional.append(inputs.pop(param.name))
-        signature.bind(*positional, **inputs)
+        positional = _assertion_args(shape(function), fields, inputs)
 
         kind = expected["kind"]
         value = expected["value"]

@@ -165,6 +165,24 @@ def calculate_shipping(parcel: Parcel):
         for adapter in ("browser", "native"):
             self.assertIn(f"case 2 {adapter}: PASS", result.stdout)
 
+    def test_replay_positional_only_doctest_on_the_generated_controls(self):
+        source = '''def calculate_shipping(weight: int, base: int = 2, /, *, rush: bool = False):
+    """Calculate postage.
+    >>> calculate_shipping(10, 3, rush=True)
+    31
+    """
+    return weight * base + rush
+'''
+        adapters = ["browser"]
+        if importlib.util.find_spec("PySide6"):
+            adapters.append("native")
+        result = self.interfaces(
+            source, [{"example": "doctest:3", "adapters": adapters}]
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for adapter in adapters:
+            self.assertIn(f"case 1 {adapter}: PASS", result.stdout)
+
     def test_presentation_and_stale_field_match_the_real_form(self):
         cases = [
             {"browser": {"weight": "10", "international": True}, "expect": 45},

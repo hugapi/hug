@@ -125,6 +125,18 @@ fn compiled_binding_requires_a_matching_reviewed_signature_and_clear_import() {
     let files = Workspace::new();
     let propose = |bytes: &[u8]| plan_inspected_library(&files, &intent(), &selected, bytes, None);
     let plan = propose(receipt.as_bytes()).unwrap();
+    let check = |bytes: Option<&[u8]>| {
+        hug_author::check_library_binding(
+            &plan.files,
+            "app.py",
+            &plan.pages[0].root,
+            &catalog,
+            "stdlib",
+            bytes,
+        )
+    };
+    check(Some(receipt.as_bytes())).unwrap();
+    assert!(check(None).is_err());
     assert!(plan.files["app.py"].contains("leap = hug.library.bind(sqrt, x=float)"));
     assert!(plan
         .review
@@ -165,4 +177,24 @@ fn compiled_binding_requires_a_matching_reviewed_signature_and_clear_import() {
     assert!(insert(&app).unwrap().files["app.py"].contains("from math import sqrt"));
     app.insert("math.py".into(), String::new());
     assert!(insert(&app).is_err());
+}
+
+#[test]
+fn reopening_rechecks_input_exposure_including_added_defaults() {
+    let original = catalog(GOOD);
+    let saved = plan_library(&Workspace::new(), &intent(), &form(&original), None).unwrap();
+    let node = &saved.pages[0].root;
+    let check = |current: &Catalog| {
+        hug_author::check_library_binding(&saved.files, "app.py", node, current, "installed", None)
+    };
+    check(&original).unwrap();
+    for change in [
+        "def check(year, *, multiplier=2): return year * multiplier",
+        "def check(year: str): return year",
+        "def check(*, _actor, year): return year",
+        "def check(date): return date",
+        "@guarded\ndef check(year): return year",
+    ] {
+        assert!(check(&catalog(change)).is_err(), "{change}");
+    }
 }

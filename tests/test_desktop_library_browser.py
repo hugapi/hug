@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from test_library_shutdown import BLOCKED, check_released
 from test_runtime import HUG
 
 
@@ -134,6 +135,53 @@ def estimate(weight):
         self.assertFalse(browser.trust.isChecked())
         self.assertTrue(self.marker.exists())
 
+    def test_cancel_timeout_and_close_while_importing(self):
+        # A print from module initialization must not activate the form.
+        self.source.write_text(
+            self.script
+            + """
+import os
+os.chdir(base)
+print("R", flush=True)
+assert os.read(0, 1) == b""
+"""
+            + BLOCKED
+        )
+        browser = self.browse()
+        self.authorize(browser)
+        for action in ("cancel", "timeout", "close"):
+            with self.subTest(action=action):
+                blocked = self.root / "blocked"
+                blocked.unlink(missing_ok=True)
+                if action != "cancel":
+                    self.timer.keyClick(browser.trust, self.key.Key_Space)
+                browser.open_form.click()
+                self.wait(blocked.exists)
+                _, worker, helper = map(int, blocked.read_text().split())
+                self.assertEqual(browser.mode, "opening")
+                self.assertTrue(browser.timeout.isActive())
+                self.assertFalse(browser.property("hugPending"))
+                self.assertTrue(browser.cancel.hasFocus())
+                if action == "cancel":
+                    self.timer.keyClick(browser.cancel, self.key.Key_Escape)
+                elif action == "timeout":
+                    browser.timeout.start(1)
+                else:
+                    self.assertTrue(self.window.close())
+                    browser.end_session()
+                self.wait(lambda: browser.mode is None)
+                check_released(worker, helper)
+                self.assertFalse((self.root / "called").exists())
+                if action != "close":
+                    self.assertFalse(browser.cancel.isVisible())
+                    self.assertTrue(browser.trust.hasFocus())
+                    self.assertFalse(browser.trust.isChecked())
+                    self.assertFalse(browser.open_form.isEnabled())
+                    self.assertIn(
+                        "cancelled" if action == "cancel" else "timed out",
+                        browser.status.text(),
+                    )
+
     def test_keeps_form_alive_until_user_closes_it(self):
         self.source.write_text(
             self.script
@@ -169,6 +217,11 @@ QTimer.singleShot(6000, QApplication.quit)
         self.assertEqual(args[args.index("--library-root") + 1], str(self.root))
         self.assertIn("--trust-library", args)
         self.assertTrue(browser.property("hugPending"))
+        self.assertFalse(browser.timeout.isActive())
+        self.assertFalse(browser.cancel.isVisible())
+        browser.cancel_open()
+        browser.expired()
+        self.assertEqual(browser.mode, "form")
         self.assertFalse(self.window.close())
         self.assertTrue(self.window.isVisible())
         (self.root / "close").touch()
