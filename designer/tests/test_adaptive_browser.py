@@ -225,6 +225,10 @@ class Adaptive(Project):
         tree = self.overview.locator(".overview-tree")
         search = self.overview.get_by_role("searchbox")
         expect(self.overview.locator("iframe")).to_have_count(1)
+        jump = self.overview.get_by_role("button", name="Go to selected form")
+        expect(jump).to_have_css("clip-path", "inset(50%)")
+        jump.focus()
+        expect(jump).to_have_css("clip-path", "none")
         expect(self.overview.get_by_role("status")).to_have_text("123 functions")
         self.assertEqual([r["op"] for r in self.requests].count("open"), 1)
         for text, count in (
@@ -370,6 +374,151 @@ class Adaptive(Project):
         self.assertEqual(self.source.read_bytes(), self.shipping)
         self.assertEqual(settings.read_bytes(), original)
         self.assertCountEqual(self.project.iterdir(), [self.source, settings])
+
+    def test_manual_grid_keeps_far_forms_keyboard_reachable_without_opening_all(self):
+        source = MARKER + b"".join(
+            f"def estimate_{n:03}(cost: int): return cost * {n}\n".encode()
+            for n in range(60)
+        )
+        self.source.write_bytes(source)
+        settings = self.project / "hug.layout.toml"
+        original = b'[project]\nlayout = "grid"\n'
+        settings.write_bytes(original)
+        p = self.start()
+        expect(self.cards).to_have_count(60)
+        expect(self.preview(0).locator("h1")).to_be_visible()
+        self.assertLess([r["op"] for r in self.requests].count("open"), 15)
+        self.cards.last.get_by_role("button", name="Edit form estimate_059").focus()
+        expect(self.preview(59).locator("h1")).to_be_visible()
+        expect(self.cards.first.locator("iframe")).to_have_count(0)
+        self.assertLess(self.overview.locator("iframe").count(), 15)
+        self.preview(59).get_by_role("button", name="Edit Cost").press("Space")
+        expect(p.locator("#function")).to_have_text("estimate_059")
+        expect(p.locator("#prop-label")).to_be_focused()
+        self.assertEqual(settings.read_bytes(), original)
+        self.assertEqual(self.source.read_bytes(), source)
+        self.assertCountEqual(self.project.iterdir(), [self.source, settings])
+
+    def scoped_project(self):
+        package = self.project / "dispatch"
+        package.mkdir()
+        rates = package / "rates.py"
+        rates.write_bytes(self.shipping)
+        single = package / "eta.py"
+        single.write_bytes(MARKER + b"def arrival(days: int): return days+2\n")
+        return package
+
+    def test_package_module_and_single_function_navigation_by_keyboard(self):
+        self.scoped_project()
+        p = self.start(width=320)
+        picker = p.get_by_role("combobox", name="Show project, package or module")
+        expect(picker).to_have_value("project")
+        expect(picker.locator("option").first).to_have_text("Whole project (5)")
+        expect(self.overview.locator("iframe")).to_have_count(1)
+        picker.select_option("dispatch")
+        expect(picker).to_have_value("dispatch")
+        expect(self.cards).to_have_count(3)
+        expect(p.locator("#project-layout")).to_have_text("Package layout")
+        picker.select_option("dispatch/eta.py")
+        expect(picker).to_have_value("dispatch/eta.py")
+        expect(self.cards).to_have_count(1)
+        expect(self.preview(0).locator("h1")).to_have_text("Arrival")
+        expect(p.locator("#project-layout")).to_be_hidden()
+        self.preview(0).get_by_role("button", name="Edit Days").press("Enter")
+        expect(p.locator("#function")).to_have_text("arrival")
+        self.back.press("Enter")
+        expect(picker).to_have_value("dispatch/eta.py")
+        expect(p.locator("#project-layout")).to_be_hidden()
+        self.assertTrue(
+            p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        )
+        p.get_by_role("button", name="Back to project").press("Enter")
+        expect(picker).to_be_focused()
+        expect(picker).to_have_value("project")
+        expect(self.overview.get_by_role("status")).to_have_text("5 functions")
+        self.assertFalse(list(self.project.rglob("imported")))
+        self.assertFalse(list(self.project.rglob("*.toml")))
+
+    def test_layout_inherits_and_resets_only_selected_scope(self):
+        folder = self.scoped_project()
+        settings = self.project / "hug.layout.toml"
+        baseline = b'# Keep this note\n[project]\nlayout = "grid"\norder = ["dispatch/rates.py:calculate_express"]\n'
+        settings.write_bytes(baseline)
+        p = self.start()
+        select = p.locator("#overview-scope")
+        source = p.locator("#scope-origin")
+        choose = p.locator("#project-layout")
+        layout = self.modal.get_by_label("Layout", exact=True)
+        review = self.modal.get_by_role("button", name="Review layout")
+        save = self.modal.get_by_role("button", name="Save layout")
+        changes = self.modal.get_by_role("region", name="Proposed changes")
+        select.select_option("dispatch")
+        expect(source).to_contain_text("Grid from project")
+        expect(source).to_contain_text("Order from project")
+        choose.click()
+        expect(layout).to_have_value("inherit")
+        layout.select_option("stack")
+        review.press("Enter")
+        expect(changes).to_contain_text('[packages."dispatch"]')
+        self.assertEqual(settings.read_bytes(), baseline)
+        save.click()
+        expect(self.modal).to_be_hidden()
+        expect(select).to_have_value("dispatch")
+        expect(p.locator("#overview-list.stack")).to_be_visible()
+        select.select_option("dispatch/rates.py")
+        expect(select).to_have_value("dispatch/rates.py")
+        expect(source).to_contain_text("Stack from dispatch")
+        expect(self.cards.first.locator("h3")).to_contain_text("calculate_express")
+        choose.click()
+        expect(self.modal).to_contain_text("dispatch/rates.py")
+        expect(layout).to_have_value("inherit")
+        layout.select_option("auto")
+        self.modal.get_by_role("button", name="Move down").click()
+        review.click()
+        expect(changes).to_contain_text('[modules."dispatch/rates.py"]')
+        expect(self.modal.locator(".layout-sample li").first).to_contain_text(NAME)
+        before = settings.read_bytes()
+        p.keyboard.press("Escape")
+        expect(self.modal).to_be_hidden()
+        self.assertEqual(before, settings.read_bytes())
+        choose.click()
+        layout.select_option("auto")
+        self.modal.get_by_role("button", name="Move down").click()
+        review.click()
+        save.click()
+        expect(self.modal).to_be_hidden()
+        expect(select).to_have_value("dispatch/rates.py")
+        expect(self.cards.first.locator("h3")).to_contain_text(NAME)
+        expect(source).to_contain_text("Grid set here")
+        local = tomllib.loads(settings.read_text())["modules"]["dispatch/rates.py"]
+        self.assertEqual(
+            local,
+            {
+                "layout": "auto",
+                "order": [
+                    "dispatch/rates.py:calculate_shipping",
+                    "dispatch/rates.py:calculate_express",
+                ],
+            },
+        )
+        choose.click()
+        self.modal.get_by_role("button", name="Reset layout and order").click()
+        expect(self.modal).to_contain_text("Stack from dispatch")
+        expect(self.modal.locator(".layout-sample li").first).to_contain_text(
+            "calculate_express"
+        )
+        save.click()
+        expect(self.modal).to_be_hidden()
+        expect(select).to_have_value("dispatch/rates.py")
+        expect(source).to_contain_text("Stack from dispatch")
+        expect(self.cards.first.locator("h3")).to_contain_text("calculate_express")
+        self.assertTrue(settings.read_bytes().startswith(baseline))
+        parsed = tomllib.loads(settings.read_text())
+        self.assertEqual(parsed["packages"], {"dispatch": {"layout": "stack"}})
+        self.assertEqual(parsed["modules"], {"dispatch/rates.py": {"order": []}})
+        self.assertEqual((folder / "rates.py").read_bytes(), self.shipping)
+        self.assertFalse(list(self.project.rglob("imported")))
+        self.assertEqual(list(self.project.rglob("*.toml")), [settings])
 
 
 if __name__ == "__main__":

@@ -576,7 +576,7 @@ class Studio(QMainWindow):
             file,
             "Overview",
             "Alt+Home",
-            lambda: self.refresh_choices("rescan", self.show_overview),
+            self.refresh_overview,
         )
         self.overview_action.setVisible(False)
         self.new_action = action(file, "New page", keys.New, self.new_page)
@@ -839,12 +839,45 @@ class Studio(QMainWindow):
         self.sample.clear()
         self.examples.install({})
 
+    def refresh_overview(self, scope=None):
+        if not self.overview_action.isEnabled():
+            return
+        # From a form, return to its containing group. From a group, go home.
+        if (
+            scope is None
+            and self.overview
+            and self.draft
+            and any(e["target"] == self.target for e in self.overview.forms)
+        ):
+            scope = self.overview.scope
+
+        def rescanned(project):
+            plan = project.get("adaptive") or {}
+            if (
+                scope
+                and scope != plan.get("scope", "project")
+                and any(
+                    item["scope"] == scope and item["count"]
+                    for item in plan.get("scopes", ())
+                )
+            ):
+                self.refresh_choices(
+                    "adaptive_scope", self.show_overview, {"scope": scope}
+                )
+            else:
+                self.show_overview(project)
+
+        self.refresh_choices("rescan", rescanned)
+
     def update_overview(self, data):
         plan = data.get("adaptive") or {}
-        available = (
-            plan.get("layout") in ("grid", "stack", "sidebar")
-            and sum(e["eligible"] for e in plan.get("entries", ())) >= 2
-        )
+        child = plan.get("scope", "project") != "project"
+        available = plan.get("layout") in (
+            "single",
+            "grid",
+            "stack",
+            "sidebar",
+        ) and sum(e["eligible"] for e in plan.get("entries", ())) >= (1 if child else 2)
         if available and not self.overview_action.isVisible():
             self.toolbar.bind(self.overview_action, first=True)
         elif not available and self.overview_action.isVisible():
@@ -1039,7 +1072,7 @@ class Studio(QMainWindow):
         dialog.finished.connect(dialog.deleteLater)
         dialog.open()
 
-    def refresh_choices(self, operation, ready):
+    def refresh_choices(self, operation, ready, payload=None):
         self.loading = True
         self.controls()
         generation = self.generation
@@ -1057,13 +1090,14 @@ class Studio(QMainWindow):
             ):
                 self.message("The selection changed. Check it before continuing.")
                 return
-            self.targets = data["targets"]
+            if operation != "adaptive_scope":
+                self.targets = data["targets"]
             if data.get("recovery"):
                 self.show_recovery(data["recovery"])
                 return
             ready(data)
 
-        self.request(operation, {}, choices)
+        self.request(operation, payload or {}, choices)
 
     def new_page(self, *, attach=False):
         from .new_page import NewPage

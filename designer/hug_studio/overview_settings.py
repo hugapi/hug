@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .overview import _label
+from .overview import _label, origins
 
 
 def _identities(plan):
@@ -31,9 +31,15 @@ class Settings(QDialog):
         super().__init__(studio)
         self.resize(660, 530)
         self.request = studio.request
+        self.scope = plan.get("scope", "project")
+        self.child = self.scope != "project"
         self.history = plan["history"] if history else None
         self.setWindowTitle(
-            self.history.capitalize() + " layout" if history else "Project layout"
+            self.history.capitalize() + " layout"
+            if history
+            else "Group layout"
+            if self.child
+            else "Project layout"
         )
         self.op = "adaptive_undo" if history else "adaptive_layout"
         self.payload = {}
@@ -86,11 +92,20 @@ class Settings(QDialog):
         draft = QWidget()
         self.steps.addWidget(draft)
         column = QVBoxLayout(draft)
+        column.addWidget(_label(f"{self.scope}    ·    {origins(plan)}", "origin"))
         column.addWidget(
-            _label("Choose how the project opens. This changes presentation only.")
+            _label(
+                "Use the parent layout to follow future changes. Automatic adapts to this group alone."
+                if self.child
+                else "Choose how the project opens. This changes presentation only."
+            )
         )
         self.layout_choice = QComboBox()
-        self.layout_choice.setAccessibleName("Project layout")
+        self.layout_choice.setAccessibleName(
+            "Group layout" if self.child else "Project layout"
+        )
+        if self.child:
+            self.layout_choice.addItem("Use parent layout", "inherit")
         for value, title in (
             ("auto", "Automatic"),
             ("grid", "Grid"),
@@ -117,13 +132,17 @@ class Settings(QDialog):
         self.down.clicked.connect(lambda: self.move(1))
         self.listing.currentRowChanged.connect(self.changed)
         self.listing.setCurrentRow(0)
-        discovery = QPushButton("Use discovery order")
+        discovery = QPushButton(
+            "Use inherited order" if self.child else "Use discovery order"
+        )
         discovery.clicked.connect(self.discovery)
         for b in (self.up, self.down, discovery):
             actions.addWidget(b)
         column.addLayout(actions)
         buttons = QHBoxLayout()
-        reset = QPushButton("Reset layout and order")
+        reset = QPushButton(
+            "Reset to parent settings" if self.child else "Reset layout and order"
+        )
         reset.clicked.connect(self.reset)
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(self.reject)
@@ -149,7 +168,7 @@ class Settings(QDialog):
     def discovery(self):
         self.order = []
         self.listing.clear()
-        self.status.setText("Review the layout to see the current discovery order.")
+        self.status.setText("Review the layout to see the resulting order.")
 
     def reset(self):
         self.layout_choice.setCurrentIndex(0)
@@ -167,6 +186,7 @@ class Settings(QDialog):
             return
         if not self.history:
             self.payload = {
+                "scope": self.scope,
                 "layout": self.layout_choice.currentData(),
                 "order": self.order,
             }
@@ -197,10 +217,13 @@ class Settings(QDialog):
                 return
             if not self.history:
                 plan = data["adaptive"]
+                if plan.get("scope", "project") != self.scope:
+                    self.status.setText(
+                        "The selected group changed. Refresh the project before editing."
+                    )
+                    return
                 self.summary.setPlainText(
-                    "Layout · "
-                    + plan["layout"]
-                    + "\n"
+                    f"{self.scope} · {plan['layout']}    ·    {origins(plan)}\n"
                     + "\n".join(_identities(plan).values())
                 )
                 self.steps.setCurrentIndex(1)

@@ -34,6 +34,7 @@ import {
   markForm,
   projectLayout,
   renderOverview,
+  showScopes,
 } from "./overview.js";
 const frame = $("preview");
 let targets = [],
@@ -3013,6 +3014,8 @@ async function open(id, overviewSelection) {
   try {
     const next = await api("open", { target: id });
     if (request !== epoch || (overviewSelection && modal.open)) return;
+    if (overviewPlan && !overviewPlan.entries.some((e) => e.target === id))
+      overviewPlan = overviewRoot;
     target = id;
     resetPreviewInputs();
     selection = null;
@@ -3822,10 +3825,55 @@ function newActions(panel, first = false) {
 }
 
 let overviewPlan, disposeOverview;
-const navigation = {};
+const navigation = new Map();
+let overviewRoot;
+const scopeSelect = $("overview-scope");
+async function readScope(scope) {
+  if (scope === "project") return overviewRoot;
+  if (
+    !overviewRoot?.scopes?.some(
+      (item) => item.scope === scope && item.count > 0,
+    )
+  )
+    throw Error("This selection is no longer available. Refresh the project.");
+  const { adaptive } = await api("adaptive_scope", { scope });
+  const next = formOverview({ adaptive, targets }, true);
+  if (!next || next.scope !== scope)
+    throw Error(
+      "The project changed. Refresh the list before choosing a package or module.",
+    );
+  return next;
+}
+async function switchScope(scope) {
+  if ($("overview").hidden || !overviewRoot || saving) return;
+  const request = ++epoch;
+  const previous = overviewPlan;
+  const active = () =>
+    request === epoch &&
+    previous === overviewPlan &&
+    !modal.open &&
+    !$("overview").hidden;
+  scopeSelect.value = previous.scope ?? "project";
+  try {
+    const next = await readScope(scope);
+    if (!active()) return;
+    overviewPlan = next;
+    showOverview();
+    scopeSelect.focus();
+  } catch (e) {
+    if (active()) {
+      $("overview-status").hidden = false;
+      $("overview-status").textContent = e.message;
+      scopeSelect.focus();
+    }
+  }
+}
+scopeSelect.onchange = () => switchScope(scopeSelect.value);
+$("back-project").onclick = () => switchScope("project");
+
 function rememberCatalog(result) {
   targets = result.targets;
-  overviewPlan = formOverview(result);
+  overviewRoot = overviewPlan = formOverview(result);
   $("overview-button").hidden = !overviewPlan;
 }
 function leaveOverview() {
@@ -3849,17 +3897,31 @@ function showOverview() {
   const { editable, history, warning } = overviewPlan;
   $("overview-warning").hidden = !warning;
   $("overview-warning").textContent = warning ?? "";
-  $("project-layout").hidden = !editable;
+  const title = showScopes(
+    overviewRoot,
+    overviewPlan,
+    scopeSelect,
+    $("back-project"),
+    $("scope-origin"),
+  );
+  $("project-layout").replaceChildren(
+    icon("column"),
+    document.createTextNode(title),
+  );
+  $("project-layout").hidden =
+    !editable || overviewPlan.entries.filter((e) => e.eligible).length < 2;
   $("layout-history").hidden = !editable || !history;
   $("layout-history").textContent =
     history === "redo" ? "Redo layout" : "Undo layout";
   document.title = "Forms overview — hug studio";
+  const scope = overviewPlan.scope ?? "project";
+  if (!navigation.has(scope)) navigation.set(scope, {});
   disposeOverview = renderOverview(
     $("overview-list"),
     overviewPlan,
     current,
     (id, key = "@form", revision) => open(id, { key, revision }),
-    navigation,
+    navigation.get(scope),
     () => epoch++,
   );
 }
@@ -3873,6 +3935,7 @@ function arrangeProject(history) {
     close,
     showDiff,
     failure,
+    heading: $("project-layout").textContent.trim(),
     lock(value) {
       saving = value;
       $("close").disabled = value;
@@ -3883,10 +3946,23 @@ function arrangeProject(history) {
         throw Error("Reopen hug studio with a matching version of hug.");
       rememberCatalog(result);
       recoveryNotice(result.recovery);
+      let warning;
+      if (overviewRoot && plan.scope && plan.scope !== "project") {
+        try {
+          overviewPlan = await readScope(plan.scope);
+        } catch (e) {
+          warning = e.message;
+        }
+      }
       close();
       if (overviewPlan) {
         showOverview();
-        $("project-layout").focus();
+        if (warning) {
+          $("overview-status").hidden = false;
+          $("overview-status").textContent = "Layout saved. " + warning;
+        }
+        if ($("project-layout").hidden) scopeSelect.focus();
+        else $("project-layout").focus();
       } else {
         clearSelection(
           "Project updated",

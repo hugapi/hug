@@ -6,6 +6,7 @@ from PySide6.QtCore import QEvent, QPoint, QRect, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QBoxLayout,
+    QComboBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -29,6 +30,18 @@ def _label(text, name=""):
     label.setWordWrap(True)
     label.setText(text)
     return label
+
+
+def origins(plan):
+    source = plan.get("origins") or {}
+    layout = source.get("layout")
+    order = " → ".join(source.get("order", []))
+    return "    ·    ".join(
+        (
+            f"Layout from {layout}" if layout else "Automatic layout",
+            f"Order from {order}" if order else "Discovery order",
+        )
+    )
 
 
 class _Card(QFrame):
@@ -212,6 +225,7 @@ class Overview(QScrollArea):
         super().__init__()
         self.studio = window
         self.plan = plan
+        self.scope = plan.get("scope", "project")
         self.forms = [e for e in plan["entries"] if e["eligible"]]
         self.setAccessibleName("Form overview")
         self.setFrameShape(QFrame.NoFrame)
@@ -240,16 +254,36 @@ class Overview(QScrollArea):
         )
         if plan.get("warning"):
             outer.addWidget(_label(plan["warning"], "origin"))
-        if plan.get("editable"):
+        options = [group for group in plan.get("scopes", ()) if group["count"]]
+        if len(options) > 1:
+            self.add_groups(outer, options)
+        if options:
+            group = "Project" if self.scope == "project" else self.scope
+            self.origin = _label(
+                f"{group} · {plan['layout'].capitalize()}    ·    {origins(plan)}",
+                "origin",
+            )
+            outer.addWidget(self.origin)
+        if plan.get("editable") and len(self.forms) >= 2:
             controls = QHBoxLayout()
-            self.settings = QPushButton("Project layout")
+            self.settings = QPushButton(
+                "Project layout" if self.scope == "project" else "Edit layout"
+            )
+            self.settings.setAutoDefault(True)
             self.settings.clicked.connect(lambda: self.configure(False))
             controls.addWidget(self.settings)
             if history := plan.get("history"):
                 self.history = QPushButton(history.capitalize() + " layout")
+                self.history.setAutoDefault(True)
                 self.history.clicked.connect(lambda: self.configure(True))
                 controls.addWidget(self.history)
             controls.addStretch()
+            if len(options) > 1:
+                self.groups.currentIndexChanged.connect(
+                    lambda: self.settings.setEnabled(
+                        self.groups.currentData() == self.scope
+                    )
+                )
             outer.addLayout(controls)
         self.columns = 0
         self.cards = []
@@ -296,11 +330,41 @@ class Overview(QScrollArea):
             outer.addStretch()
         self.setWidget(body)
 
+    def add_groups(self, outer, options):
+        row = QHBoxLayout()
+        self.groups = QComboBox()
+        self.groups.setAccessibleName("Browse project, packages and modules")
+        self.groups.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.groups.setMinimumContentsLength(12)
+        for item in sorted(options, key=lambda o: o["kind"] != "project"):
+            name = item["scope"]
+            title = "Project" if name == "project" else f"{name} · {item['kind']}"
+            self.groups.addItem(f"{title} ({item['count']})", name)
+        self.groups.setCurrentIndex(self.groups.findData(self.scope))
+        row.addWidget(self.groups, 1)
+        self.browse = QPushButton("View")
+        self.browse.setAccessibleName("View selected group")
+        self.browse.setAutoDefault(True)
+        self.browse.setEnabled(False)
+        self.groups.currentIndexChanged.connect(
+            lambda: self.browse.setEnabled(self.groups.currentData() != self.scope)
+        )
+        self.browse.clicked.connect(
+            lambda: self.studio.refresh_overview(self.groups.currentData())
+        )
+        row.addWidget(self.browse)
+        if self.scope != "project":
+            self.home = QPushButton("Back to project")
+            self.home.setAutoDefault(True)
+            self.home.clicked.connect(self.studio.overview_action.trigger)
+            row.addWidget(self.home)
+        outer.addLayout(row)
+
     def configure(self, history):
         from .overview_settings import Settings
 
         d = Settings(self.studio, self.plan, history)
-        d.accepted.connect(self.studio.overview_action.trigger)
+        d.accepted.connect(partial(self.studio.refresh_overview, self.scope))
         d.finished.connect(d.deleteLater)
         d.open()
 
@@ -337,6 +401,9 @@ class Overview(QScrollArea):
         if edit:
             if self.cards and self.cards[0].target == entry["target"]:
                 self.cards[0].edit.click()
+            else:
+                # Keyboard activation may arrive before this row’s preview.
+                self.selected.emit(entry["target"], "@form", "")
             return
         self.notice.setText(
             " › ".join([*entry["file"].replace("\\", "/").split("/"), entry["name"]])
@@ -355,7 +422,7 @@ class Overview(QScrollArea):
         docs = {}
 
         def opened(target, doc, error):
-            if self.studio.overview is not self or serial != self.serial:
+            if self.studio.stack.currentWidget() is not self or serial != self.serial:
                 return
             docs[target] = (doc, error)
             if len(docs) != len(entries):

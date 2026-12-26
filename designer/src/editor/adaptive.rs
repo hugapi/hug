@@ -1,28 +1,35 @@
-//! Link hug's import-free application model to the editor's stable target IDs.
-//! A card is a preview. Its presence grants no permission to run a function.
+//! Bind hug's static layout model to the editor's stable target IDs.
+//! A scope is an identity from the scan, never a client-supplied file to open.
 use super::{creation::diff, reversal::nonce, Project, Target, STALE};
 use crate::transaction::{self, Transaction};
-use hug_source::adaptive::settings;
-use hug_source::{adaptive, Symbol};
+use hug_source::{
+    adaptive::{self, settings},
+    Symbol,
+};
 use serde_json::{json, Value};
 use std::{
-    collections::BTreeMap,
-    path::Path,
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
     sync::{atomic::Ordering, Arc},
 };
 
+const PROJECT: &str = "project";
+const MISSING: &str = "Choose a listed package or module. Refresh the project if it changed.";
+
 pub(super) struct Overview {
     model: adaptive::Model,
-    preference: String,
-    warning: Option<String>,
-    order: Vec<String>,
-    search: BTreeMap<(std::path::PathBuf, String), (String, String)>,
+    settings: Result<String, String>,
+    scopes: BTreeMap<String, usize>,
+    search: BTreeMap<(PathBuf, String), (String, String)>,
+    module: Option<String>,
+}
+
+fn slash(path: &Path) -> Option<String> {
+    Some(path.to_str()?.replace(std::path::MAIN_SEPARATOR, "/"))
 }
 
 impl Overview {
-    // Use the same scan as the project picker. Retain no implementation,
-    // example payloads, private inputs or absolute paths in the overview.
-    pub(super) fn build(root: &Path, symbols: &mut [Symbol]) -> Option<Self> {
+    pub(super) fn build(root: &Path, symbols: &mut [Symbol], directory: bool) -> Option<Self> {
         if symbols.len() < 2
             || symbols
                 .iter()
@@ -30,7 +37,7 @@ impl Overview {
         {
             return None;
         }
-        let modules: std::collections::BTreeSet<_> = symbols.iter().map(|s| &s.path).collect();
+        let modules: BTreeSet<_> = symbols.iter().map(|s| &s.path).collect();
         if modules
             .iter()
             .any(|path| hug_source::has_page_declaration(path).unwrap_or(true))
@@ -41,106 +48,193 @@ impl Overview {
             .iter()
             .map(|s| s.path.strip_prefix(root).ok().map(Path::to_owned))
             .collect::<Option<Vec<_>>>()?;
+        let module = if directory {
+            None
+        } else {
+            Some(slash(&paths[0])?)
+        };
         for (symbol, relative) in symbols.iter_mut().zip(paths) {
             symbol.path = relative;
         }
-        let bytes = transaction::read_layout(root);
-        let planned = bytes.and_then(|data| {
-            let text =
-                std::str::from_utf8(data.as_deref().unwrap_or_default()).map_err(|_| STALE)?;
-            Self::relative(symbols, text)
+        let text = transaction::read_layout(root).and_then(|data| {
+            String::from_utf8(data.unwrap_or_default())
+                .map_err(|_| "Check the encoding of hug.layout.toml.".to_string())
         });
-        let planned = planned.or_else(|problem| {
-            let mut fallback = Self::relative(symbols, "")?;
-            fallback.warning = Some(format!(
-                "Showing automatic layout. Check hug.layout.toml before running. {problem}"
-            ));
-            Ok::<Self, String>(fallback)
-        });
+        let overview = Self::relative(symbols, text, module);
         for symbol in symbols {
             symbol.path = root.join(&symbol.path);
         }
-        planned.ok()
+        Some(overview)
     }
 
-    fn relative(symbols: &[Symbol], text: &str) -> Result<Self, String> {
-        let model = settings::project_with_settings(symbols, text)?;
-        let (layout, order) = settings::preferences(text)?;
-        let preference = layout.unwrap_or_else(|| "auto".into());
+    // Retain the discovery order, not the sorted order of a previous view.
+    // Never retain raw signatures, defaults, example values or implementations.
+    fn relative(
+        symbols: &[Symbol],
+        settings: Result<String, String>,
+        module: Option<String>,
+    ) -> Self {
+        let model = adaptive::project(symbols);
+        let mut scopes = BTreeMap::new();
         let mut search = BTreeMap::new();
-        for symbol in symbols {
-            let relative = symbol.path.clone();
-            if symbol.public && !symbol.name.starts_with('_') {
+        for (symbol, entry) in symbols
+            .iter()
+            .filter(|s| s.public && !s.name.starts_with('_'))
+            .zip(&model.entries)
+        {
+            if let Some(file) = slash(&entry.path) {
+                let count = usize::from(entry.eligible);
+                if module.is_none() {
+                    *scopes.entry(PROJECT.into()).or_default() += count;
+                    for (i, _) in file.match_indices('/') {
+                        let package = &file[..i];
+                        if package != PROJECT && !package.ends_with(".py") {
+                            *scopes.entry(package.into()).or_default() += count;
+                        }
+                    }
+                }
+                *scopes.entry(file).or_default() += count;
+            }
+            if entry.eligible {
                 let fields = symbol
                     .fields
                     .iter()
                     .map(|f| match &f.annotation {
-                        Some(ty) => format!("{}: {ty}", f.name),
-                        None => f.name.clone(),
+                        Some(ty)
+                            if ty
+                                .chars()
+                                .all(|c| c.is_alphanumeric() || "_[] |,.".contains(c)) =>
+                        {
+                            format!("{}: {ty}", f.name)
+                        }
+                        _ => f.name.clone(),
                     })
                     .collect::<Vec<_>>()
                     .join(", ");
                 search.insert(
-                    (relative, symbol.name.clone()),
+                    (symbol.path.clone(), symbol.name.clone()),
                     (
                         format!("({fields})").chars().take(1024).collect(),
-                        symbol.doc.chars().take(512).collect(),
+                        symbol
+                            .doc
+                            .chars()
+                            .take(512)
+                            .filter(|c| !c.is_control())
+                            .collect(),
                     ),
                 );
             }
         }
-        Ok(Self {
+        Self {
             model,
+            settings,
+            scopes,
             search,
-            preference,
-            warning: None,
-            order,
-        })
+            module,
+        }
     }
 
     pub(super) fn describe(&self, root: &Path, targets: &[Arc<Target>]) -> Option<Value> {
+        self.view(
+            root,
+            targets,
+            self.module.as_deref().unwrap_or(PROJECT),
+            true,
+        )
+        .ok()
+    }
+
+    fn view(
+        &self,
+        root: &Path,
+        targets: &[Arc<Target>],
+        scope: &str,
+        fallback: bool,
+    ) -> Result<Value, String> {
+        let count = *self.scopes.get(scope).ok_or(MISSING)?;
         let mut ids = BTreeMap::new();
         for (id, target) in targets.iter().enumerate() {
             if target.removed.load(Ordering::Relaxed) {
                 continue;
             }
-            let path = target.source.strip_prefix(root).ok()?;
+            let path = target.source.strip_prefix(root).map_err(|_| STALE)?;
             if ids.insert((path, target.name.as_str()), id).is_some() {
-                return None;
+                return Err(STALE.into());
             }
         }
-        // After a creation or removal, use the ordinary picker until a
-        // fresh scan can establish the new membership and precedence.
-        if ids.len() != self.model.entries.len() {
-            return None;
+        if ids.len() != self.model.entries.len()
+            || self
+                .model
+                .entries
+                .iter()
+                .any(|e| !ids.contains_key(&(e.path.as_path(), e.name.as_str())))
+        {
+            return Err(STALE.into());
         }
+        let resolve = |text: &str| {
+            let (model, origins) =
+                settings::resolve_model(self.model.clone(), text, scope, self.module.is_some())?;
+            let (layout, order) = settings::scope_preferences(text, scope)?;
+            Ok::<_, String>((model, origins, layout, order))
+        };
+        let mut warning = None;
+        let (model, origins, preference, order) = match self
+            .settings
+            .as_deref()
+            .map_err(Clone::clone)
+            .and_then(resolve)
+        {
+            Ok(data) => data,
+            Err(error) if fallback => {
+                warning = Some(format!(
+                    "Showing automatic layout. Check hug.layout.toml before running. {error}"
+                ));
+                resolve("")?
+            }
+            Err(error) => return Err(error),
+        };
         let mut entries = Vec::new();
-        for item in &self.model.entries {
-            let id = ids.remove(&(item.path.as_path(), item.name.as_str()))?;
+        for item in &model.entries {
+            let id = ids
+                .remove(&(item.path.as_path(), item.name.as_str()))
+                .ok_or(STALE)?;
             let (signature, doc) = if item.eligible {
-                let value = self.search.get(&(item.path.clone(), item.name.clone()))?;
+                let value = self
+                    .search
+                    .get(&(item.path.clone(), item.name.clone()))
+                    .ok_or(STALE)?;
                 (value.0.as_str(), value.1.as_str())
             } else {
                 ("", "")
             };
-            entries.push(json!({
-                "target":id, "file":item.path.to_str()?, "name":item.name,
-                "eligible":item.eligible, "reason":item.reason, "cost":item.cost,
-                "signature":signature, "doc":doc
-            }));
+            entries.push(json!({"target":id,"file":item.path.to_str().ok_or(STALE)?,"name":item.name,
+                "eligible":item.eligible,"reason":item.reason,"cost":item.cost,"signature":signature,"doc":doc}));
         }
         let order = entries
             .iter()
-            .take(self.order.len())
+            .take(order.len())
             .map(|e| &e["target"])
             .collect::<Vec<_>>();
-        Some(
-            json!({"layout":self.model.layout,"entries":entries,"preference":self.preference,
-            "warning": self.warning,"order":order,"editable":self.model.entries.iter().filter(|e| e.eligible).count() >= 2}),
+        let scopes = self
+            .scopes
+            .iter()
+            .map(|(path, count)| {
+                let kind = if path == PROJECT {
+                    "project"
+                } else if path.ends_with(".py") {
+                    "module"
+                } else {
+                    "package"
+                };
+                json!({"scope":path,"kind":kind,"count":count})
+            })
+            .collect::<Vec<_>>();
+        Ok(
+            json!({"layout":model.layout,"entries":entries,"preference":preference.as_deref().unwrap_or(if scope==PROJECT {"auto"}else{"inherit"}),
+            "warning":warning,"scope":scope,"scopes":scopes,"origins":origins,"order":order,"editable":self.module.is_none() && count>=2}),
         )
     }
 }
-
 // Keep the exact transaction server-side. Approval is single-use.
 // Commit verifies every input again under lock.
 #[derive(Default)]
@@ -152,6 +246,7 @@ pub(super) struct State {
 }
 
 struct Review {
+    scope: String,
     token: String,
     layout: String,
     order: Vec<usize>,
@@ -167,8 +262,23 @@ impl State {
 }
 
 impl Project {
+    pub(super) fn adaptive_scope(&self, scope: &str) -> Result<Value, String> {
+        if !self.scope.recursive() {
+            return Err(MISSING.into());
+        }
+        let targets = self.targets.lock().map_err(|_| STALE)?;
+        let overview = self.overview.lock().map_err(|_| STALE)?;
+        let mut view = overview
+            .as_ref()
+            .ok_or(MISSING)?
+            .view(&self.root, &targets, scope, true)?;
+        view["history"] = json!(self.arrangement.lock().map_err(|_| STALE)?.history());
+        Ok(json!({"adaptive":view}))
+    }
+
     pub(super) fn arrange(
         &self,
+        scope: &str,
         layout: &str,
         order: &[usize],
         digest: Option<String>,
@@ -187,7 +297,7 @@ impl Project {
                 return Err(STALE.into());
             }
             let review = state.pending.take().ok_or(STALE)?;
-            if review.layout != layout || review.order != order {
+            if review.scope != scope || review.layout != layout || review.order != order {
                 return Err(STALE.into());
             }
             state.inverse = Some(review.tx.commit()?);
@@ -195,15 +305,20 @@ impl Project {
             state.redo = false;
             return Ok(json!({"saved":true}));
         }
+        let known = self.overview.lock().map_err(|_| STALE)?;
+        if !known.as_ref().is_some_and(|o| o.scopes.contains_key(scope)) {
+            return Err(MISSING.into());
+        }
+        drop(known);
         let files = transaction::layout_sources(&self.root)?;
         let mut symbols = Vec::new();
         for (path, bytes) in &files {
             if path.extension().is_some_and(|ext| ext == "py") {
-                if hug_source::has_page_declaration(&self.root.join(path)).map_err(|_| STALE)? {
-                    return Err("Use the authored page layout.".into());
-                }
                 let text =
                     std::str::from_utf8(bytes.as_deref().ok_or(STALE)?).map_err(|_| STALE)?;
+                if hug_source::has_page_declaration_from_text(path, text).map_err(|_| STALE)? {
+                    return Err("Use the authored page layout.".into());
+                }
                 symbols.extend(hug_source::symbols_from_text(path, text).map_err(|_| STALE)?);
             }
         }
@@ -235,14 +350,18 @@ impl Project {
             .collect::<Result<Vec<_>, _>>()?;
         let before = transaction::read_layout(&self.root)?;
         let text = std::str::from_utf8(before.as_deref().unwrap_or_default()).map_err(|_| STALE)?;
-        let candidate =
-            settings::plan(&symbols, text, (layout != "auto").then_some(layout), &keys)?;
+        let preference = match layout {
+            "inherit" if scope != PROJECT => None,
+            "auto" if scope == PROJECT => None,
+            "auto" | "stack" | "grid" | "sidebar" => Some(layout),
+            _ => return Err("Select a layout or reset to the inherited setting.".into()),
+        };
+        let candidate = settings::plan_scope(&symbols, text, scope, preference, &keys)?;
         if candidate == text {
             return Err("There are no project layout changes to save.".into());
         }
-        let adaptive = Overview::relative(&symbols, &candidate)?
-            .describe(&self.root, &targets)
-            .ok_or(STALE)?;
+        let adaptive = Overview::relative(&symbols, Ok(candidate.clone()), None)
+            .view(&self.root, &targets, scope, false)?;
         if adaptive["editable"] != true {
             return Err("Choose a project with at least two eligible forms.".into());
         }
@@ -250,6 +369,7 @@ impl Project {
         let token = nonce()?;
         let response = json!({"adaptive":adaptive,"diff":diff(&tx)?,"digest":token});
         state.pending = Some(Review {
+            scope: scope.into(),
             token,
             layout: layout.into(),
             order: order.to_vec(),

@@ -106,8 +106,15 @@ class Adaptive(unittest.TestCase):
         for scope in ("file.py", "."):
             with self.launch(scope) as url:
                 view = api(url, "project")["adaptive"]
-                self.assertEqual(view["order"], [1, 0])
-                self.assertEqual(view["preference"], "stack")
+                self.assertEqual(view["layout"], "stack")
+                self.assertEqual([item["target"] for item in view["entries"]], [1, 0])
+                self.assertEqual(
+                    view["origins"], {"layout": "project", "order": ["project"]}
+                )
+                self.assertEqual(view["order"], [1, 0] if scope == "." else [])
+                self.assertEqual(
+                    view["preference"], "stack" if scope == "." else "inherit"
+                )
                 self.assertEqual(view["editable"], scope == ".")
                 if scope != ".":
                     api(url, "adaptive_layout", layout="auto", order=[], status=409)
@@ -174,6 +181,133 @@ class Adaptive(unittest.TestCase):
         with self.launch(".") as url:
             self.assertNotIn("adaptive", api(url, "project"))
             api(url, "adaptive_layout", layout="stack", order=[], status=409)
+
+    def test_inheritance_is_independent_of_discovery_order_and_reopens(self):
+        package = self.root / "east" / "tools"
+        package.mkdir(parents=True)
+        source = package / "fees.py"
+        source.write_bytes(SENTINEL + SHIPPING)
+        path = "east/tools/fees.py"
+        settings = self.root / "hug.layout.toml"
+        original = (
+            b"# unrelated\r\n[project]\r\nlayout = 'stack'\r\n"
+            b"order = ['file.py:sum', 'east/tools/fees.py:sum']\r\n"
+        )
+        settings.write_bytes(original)
+        with self.launch(".") as url:
+
+            def view(scope):
+                return api(url, "adaptive_scope", scope=scope)["adaptive"]
+
+            def change(scope, layout, order):
+                payload = {"scope": scope, "layout": layout, "order": order}
+                review = api(url, "adaptive_layout", **payload)
+                self.assertIn("hug.layout.toml", review["diff"])
+                api(url, "adaptive_layout", **payload, digest=review["digest"])
+                api(url, "rescan")
+                self.assertTrue(settings.read_bytes().startswith(original))
+                current = view(scope)
+                self.assertEqual(review["adaptive"]["entries"], current["entries"])
+                self.assertEqual(current["history"], "undo")
+                return current
+
+            app = view("project")
+            self.assertEqual(
+                {s["scope"]: s["count"] for s in app["scopes"]},
+                {"project": 4, "file.py": 2, "east": 2, "east/tools": 2, path: 2},
+            )
+            module = view(path)
+            self.assertEqual(module["layout"], "stack")
+            self.assertEqual(module["preference"], "inherit")
+            self.assertEqual(module["order"], [])
+            self.assertEqual(
+                module["origins"], {"layout": "project", "order": ["project"]}
+            )
+            self.assertEqual(module["entries"][0]["name"], "sum")
+            first = module["entries"][1]["target"]
+            change("east", "sidebar", [first])
+            inherited = view(path)
+            self.assertEqual(
+                inherited["origins"], {"layout": "east", "order": ["project", "east"]}
+            )
+            self.assertEqual(inherited["entries"][0]["target"], first)
+            self.assertEqual(view("file.py")["layout"], "stack")
+            automatic = change(path, "auto", [])
+            self.assertEqual(automatic["layout"], "grid")
+            self.assertEqual(automatic["preference"], "auto")
+            self.assertEqual(automatic["origins"]["layout"], path)
+            restored = change(path, "inherit", [])
+            self.assertEqual(restored["origins"], inherited["origins"])
+            self.assertEqual(restored["layout"], "sidebar")
+            change("east/tools", "grid", [])
+            self.assertEqual(view(path)["origins"]["layout"], "east/tools")
+        source.write_bytes(source.read_bytes() + b"\ndef extra(x: int): return x\n")
+        with self.launch(".") as url:
+            reopened = api(url, "adaptive_scope", scope=path)["adaptive"]
+            self.assertEqual(reopened["layout"], "grid")
+            self.assertEqual(
+                [entry["name"] for entry in reopened["entries"]],
+                ["calculate_shipping", "sum", "extra"],
+            )
+            self.assertEqual(reopened["origins"]["layout"], "east/tools")
+        self.assertFalse((self.root / "imported").exists())
+        self.assertFalse((package / "imported").exists())
+
+    def test_approval_cannot_move_to_a_sibling_scope(self):
+        folder = self.root / "tools"
+        folder.mkdir()
+        (folder / "app.py").write_bytes(SENTINEL + SHIPPING)
+        change = {"layout": "stack", "order": []}
+        with self.launch(".") as url:
+            for scope in (
+                "missing",
+                "../tools",
+                "tools/../file.py",
+                str(self.file),
+                "tools\\app.py",
+            ):
+                api(url, "adaptive_scope", scope=scope, status=409)
+                api(url, "adaptive_layout", scope=scope, status=409, **change)
+            entry = api(url, "adaptive_scope", scope="file.py")["adaptive"]["entries"][
+                0
+            ]
+            api(
+                url,
+                "adaptive_layout",
+                scope="tools",
+                layout="grid",
+                order=[entry["target"]],
+                status=409,
+            )
+            token = api(url, "adaptive_layout", scope="tools", **change)["digest"]
+            for scope in ("file.py", "tools"):
+                api(
+                    url,
+                    "adaptive_layout",
+                    scope=scope,
+                    digest=token,
+                    status=409,
+                    **change,
+                )
+            self.assertFalse((self.root / "hug.layout.toml").exists())
+        for scope in ("file.py", "file.py:sum"):
+            with self.launch(scope) as url:
+                api(url, "adaptive_scope", scope="tools", status=409)
+                api(url, "adaptive_layout", scope="tools", status=409, **change)
+
+    def test_explicit_file_ignores_sibling_order_and_reads_local_layout(self):
+        (self.root / "hug.layout.toml").write_text(
+            '[project]\nlayout="stack"\norder=["unrelated.py:other","file.py:sum"]\n'
+            '[modules."file.py"]\nlayout="sidebar"\n',
+            encoding="utf-8",
+        )
+        with self.launch("file.py") as url:
+            model = api(url, "project")["adaptive"]
+            self.assertEqual(model["layout"], "sidebar")
+            self.assertEqual(model["entries"][0]["name"], "sum")
+            self.assertFalse(model["editable"])
+            self.assertIsNone(model["warning"])
+            self.assertNotIn("unrelated", str(model))
 
     def test_page_precedence_and_hidden_details(self):
         other = self.root / "actions.py"

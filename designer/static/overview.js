@@ -1,16 +1,68 @@
 import { api } from "./api.js";
 import { button, el, icon } from "./controls.js";
 
+const layouts = {
+  auto: "Automatic",
+  grid: "Grid",
+  stack: "Stack",
+  sidebar: "Sidebar",
+  single: "Single form",
+};
+const scopeNames = { project: "Project", package: "Package", module: "Module" };
+
+function origins(plan) {
+  if (!plan.origins) return "";
+  const { layout, order } = plan.origins;
+  const source = layout
+    ? layout === plan.scope
+      ? " set here"
+      : " from " + layout
+    : " chosen automatically";
+  return (
+    (layouts[plan.layout] ?? plan.layout) +
+    source +
+    " · " +
+    (order?.length ? "Order from " + order.join(" → ") : "Discovery order")
+  );
+}
+
+// Only the server's published scopes can be visited. In particular a local
+// preview for one function doesn't expand a named launch to its siblings.
+export function showScopes(root, plan, select, back, description) {
+  const scopes = (root.scopes?.filter((s) => s.count > 0) ?? []).sort(
+    (a, b) => Number(b.kind === "project") - Number(a.kind === "project"),
+  );
+  select.replaceChildren();
+  const current = plan.scope ?? "project";
+  const level = scopes.find((s) => s.scope === current)?.kind ?? "project";
+  for (const item of scopes) {
+    const label =
+      item.kind === "project"
+        ? "Whole project"
+        : scopeNames[item.kind] + " · " + item.scope;
+    select.add(new Option(label + " (" + item.count + ")", item.scope));
+  }
+  select.value = current;
+  back.hidden = level === "project";
+  description.textContent = origins(plan);
+  select.closest(".overview-scopes").hidden = scopes.length < 2;
+  return scopeNames[level] + " layout";
+}
+
 // Never infer a grouping from filenames or the number of Python symbols. Only
 // the server can decide which public forms belong in a simultaneous preview.
-export function formOverview({ adaptive, targets, recovery }) {
+export function formOverview({ adaptive, targets, recovery }, scoped = false) {
   if (
     recovery?.length ||
-    !["grid", "stack", "sidebar"].includes(adaptive?.layout)
+    (!["grid", "stack", "sidebar"].includes(adaptive?.layout) &&
+      !(scoped && adaptive?.layout === "single"))
   )
     return;
   const entries = adaptive.entries;
-  if (!Array.isArray(entries) || entries.filter((e) => e.eligible).length < 2)
+  if (
+    !Array.isArray(entries) ||
+    entries.filter((e) => e.eligible).length < (scoped ? 1 : 2)
+  )
     return;
   if (
     !entries.every(({ target, file, name }) => {
@@ -46,7 +98,7 @@ function preview(article, entry, model, visit, sizes) {
   frame.onload = () => {
     const doc = frame.contentDocument;
     const fields = doc?.querySelector(".preview-fields");
-    if (!article.isConnected || !fields) return;
+    if (!frame.isConnected || !fields) return;
     const css = doc.createElement("style");
     css.textContent = `
       body.hug { padding:0; min-height:0; background:none; --hug-space:clamp(1rem,5vw,1.75rem) }
@@ -108,7 +160,7 @@ function preview(article, entry, model, visit, sizes) {
 
 // The overview is a read-only snapshot. Opening a layer always goes back to
 // the server, never promotes this projection to an editable draft.
-function renderEntry(list, entry, current, visit) {
+function renderEntry(list, entry, current, visit, deferred) {
   const sizes = [];
   const { target, file, name, eligible, reason } = entry;
   const article = el("article");
@@ -132,20 +184,48 @@ function renderEntry(list, entry, current, visit) {
     separate(reason);
     return () => {};
   }
-  api("open", { target })
-    .then((opened) => {
-      if (!article.isConnected) return;
-      if (opened.repair || opened.source_only || opened.page || !opened.html)
-        return separate(
-          opened.repair ? "Review the saved settings for this form." : null,
-        );
-      preview(article, entry, opened, visit, sizes);
-    })
-    .catch((e) => separate(e.message));
-
-  return () => {
+  // A manual grid or stack can span hundreds of tools. Keep all edit
+  // buttons reachable but retain only nearby frames and the focused frame.
+  let request;
+  const release = () => {
     for (const size of sizes) size.disconnect();
+    sizes.length = 0;
   };
+  function load() {
+    if (request || !article.isConnected) return;
+    const pending = api("open", { target });
+    request = pending;
+    pending
+      .then((opened) => {
+        if (pending !== request || !article.isConnected) return;
+        if (opened.repair || opened.source_only || opened.page || !opened.html)
+          return separate(
+            opened.repair ? "Review the saved settings for this form." : null,
+          );
+        preview(article, entry, opened, visit, sizes);
+      })
+      .catch((e) => {
+        if (pending === request) separate(e.message);
+      });
+  }
+  if (!deferred) load();
+  else {
+    state.style.height = "18rem";
+    article.addEventListener("focusin", load);
+    deferred.set(article, (visible) => {
+      if (visible) return load();
+      if (article.matches(":focus-within")) return;
+      // Discard a pending open as well as an already mounted frame.
+      request = null;
+      const frame = article.querySelector("iframe");
+      if (!frame) return;
+      release();
+      // Keep the exact scroll position, even with a mix of form sizes.
+      state.style.height = frame.offsetHeight + "px";
+      frame.replaceWith(state);
+    });
+  }
+  return release;
 }
 
 // Build the tree from public projected paths, never from local filesystem
@@ -358,10 +438,26 @@ export function renderOverview(
       cancelOpening,
     );
   else {
+    const deferred =
+      plan.entries.filter((e) => e.eligible).length > 4 ? new Map() : null;
     const cards = plan.entries.map((entry) =>
-      renderEntry(list, entry, current, visit),
+      renderEntry(list, entry, current, visit, deferred),
     );
-    dispose = () => cards.forEach((remove) => remove());
+    let observer;
+    if (deferred) {
+      observer = new IntersectionObserver(
+        (records) => {
+          for (const { target, isIntersecting } of records)
+            deferred.get(target)(isIntersecting);
+        },
+        { rootMargin: "200px" },
+      );
+      for (const card of deferred.keys()) observer.observe(card);
+    }
+    dispose = () => {
+      observer?.disconnect();
+      cards.forEach((remove) => remove());
+    };
   }
   return () => {
     dispose();
@@ -373,18 +469,15 @@ export function renderOverview(
 // a select nor moving a row can write settings or start a form.
 export function projectLayout(plan, history, ui) {
   const { dialog, buttons, failure, close, showDiff } = ui;
-  const layouts = {
-    auto: "Automatic",
-    grid: "Grid",
-    stack: "Stack",
-    sidebar: "Sidebar",
-  };
+  const local = plan.scope && plan.scope !== "project";
+  const heading = ui.heading;
   const forms = plan.entries.filter((e) => e.eligible);
   let order = plan.order.slice();
   const layout = el("select");
   layout.setAttribute("aria-label", "Layout");
+  if (local) layout.add(new Option("Inherit parent layout", "inherit"));
   for (const [key, name] of Object.entries(layouts))
-    layout.add(new Option(name, key));
+    if (key !== "single") layout.add(new Option(name, key));
   layout.value = plan.preference;
   const list = el("select");
   list.setAttribute("aria-label", "Form order");
@@ -428,8 +521,26 @@ export function projectLayout(plan, history, ui) {
   function edit() {
     const moves = el("div", "layout-moves");
     moves.append(up, down);
+    if (plan.order.length)
+      moves.append(
+        button(
+          local ? "Use inherited order" : "Use discovery order",
+          () => review({ layout: layout.value, order: [] }),
+          "secondary",
+        ),
+      );
     dialog(
-      "Project layout",
+      heading,
+      ...(local
+        ? [
+            el("p", "", plan.scope + " · " + origins(plan)),
+            el(
+              "p",
+              "note",
+              "Inherit uses the parent layout. Automatic chooses a layout for only these forms.",
+            ),
+          ]
+        : []),
       el(
         "p",
         "",
@@ -444,7 +555,7 @@ export function projectLayout(plan, history, ui) {
     );
     const reset = button(
       "Reset layout and order",
-      () => review({ layout: "auto", order: [] }),
+      () => review({ layout: local ? "inherit" : "auto", order: [] }),
       "secondary",
       "reset",
     );
@@ -462,6 +573,7 @@ export function projectLayout(plan, history, ui) {
   }
   async function review(change) {
     const op = history ? "adaptive_undo" : "adaptive_layout";
+    if (local && !history) change = { ...change, scope: plan.scope };
     const label =
       history === "undo"
         ? "Undo layout"
@@ -477,7 +589,7 @@ export function projectLayout(plan, history, ui) {
     pending.setAttribute("role", "status");
     const title = history
       ? "Review " + label.toLowerCase()
-      : "Review project layout";
+      : "Review " + heading.toLowerCase();
     dialog(title, pending);
     buttons.append(back);
     back.focus();
@@ -487,6 +599,8 @@ export function projectLayout(plan, history, ui) {
       if (!diff || !digest) throw Error("No layout changes to save.");
       const parts = [];
       if (adaptive) {
+        if (local)
+          parts.push(el("p", "", plan.scope + " · " + origins(adaptive)));
         const view = el("ol", "layout-sample " + adaptive.layout);
         view.setAttribute("aria-label", "Proposed form order");
         for (const entry of adaptive.entries)

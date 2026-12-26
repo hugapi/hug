@@ -30,8 +30,13 @@ const MISSING: &str =
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Action {
+    #[serde(rename = "adaptive_scope")]
+    AdaptiveScope {
+        scope: String,
+    },
     #[serde(rename = "adaptive_layout")]
     AdaptiveLayout {
+        scope: Option<String>,
         layout: String,
         order: Vec<usize>,
         digest: Option<String>,
@@ -308,7 +313,7 @@ impl Project {
             .map_err(|_| "Select a readable project directory.")?;
         let mut symbols = hug_source::discover(&root)?;
         symbols.retain(|s| s.public && s.path.starts_with(&root));
-        let overview = adaptive::Overview::build(&root, &mut symbols);
+        let overview = adaptive::Overview::build(&root, &mut symbols, true);
         let targets = symbols
             .into_iter()
             .map(|s| Arc::new(Target::from(s)))
@@ -339,7 +344,7 @@ impl Project {
         }
         let mut symbols = hug_source::discover_file(&root, path)?;
         symbols.retain(|s| s.public && s.path == path);
-        let overview = adaptive::Overview::build(&root, &mut symbols);
+        let overview = adaptive::Overview::build(&root, &mut symbols, false);
         let targets = symbols
             .into_iter()
             .map(|s| Arc::new(Target::from(s)))
@@ -578,13 +583,23 @@ impl Project {
             | Action::LibraryRun { .. } => {
                 return Err("Start hug design with a library name.".into())
             }
+            Action::AdaptiveScope { scope } => {
+                require_clear()?;
+                return self.adaptive_scope(&scope);
+            }
             Action::AdaptiveLayout {
+                scope,
                 layout,
                 order,
                 digest,
             } => {
                 let _guard = grouped()?;
-                return self.arrange(&layout, &order, digest);
+                return self.arrange(
+                    scope.as_deref().unwrap_or("project"),
+                    &layout,
+                    &order,
+                    digest,
+                );
             }
             Action::AdaptiveUndo { digest } => {
                 let _guard = grouped()?;

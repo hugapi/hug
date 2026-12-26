@@ -99,6 +99,19 @@
             </button>
           </div>
         </div>
+        <div class="overview-scopes" hidden>
+          <label
+            >Show
+            <select
+              id="overview-scope"
+              aria-label="Show project, package or module"
+            ></select>
+          </label>
+          <button id="back-project" class="secondary" hidden>
+            Back to project
+          </button>
+          <p id="scope-origin" aria-live="polite"></p>
+        </div>
         <p id="overview-warning" class="warning" role="alert" hidden></p>
         <p id="overview-status" role="alert" hidden></p>
         <div id="overview-list"></div>

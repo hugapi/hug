@@ -92,7 +92,7 @@ impl Project {
             let overview = if matches!(self.scope, Scope::Function(..)) {
                 None
             } else {
-                super::adaptive::Overview::build(&self.root, &mut symbols)
+                super::adaptive::Overview::build(&self.root, &mut symbols, self.scope.recursive())
             };
             let fresh: BTreeMap<_, _> = symbols
                 .iter()

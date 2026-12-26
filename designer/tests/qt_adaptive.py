@@ -247,11 +247,12 @@ class Adaptive(unittest.TestCase):
         dialog = self.app.activeModalWidget()
         self.assertIsNotNone(dialog)
         dialog.layout_choice.setCurrentText(layout)
+        moved = dialog.listing.item(1).text()
         dialog.down.click()
         dialog.propose.click()
         self.wait(lambda: dialog.ack.isEnabled())
         self.assertIn("hug.layout.toml", dialog.diff.toPlainText())
-        self.assertIn("estimate_delivery", dialog.summary.toPlainText().splitlines()[1])
+        self.assertEqual(dialog.summary.toPlainText().splitlines()[1], moved)
         self.assertFalse(dialog.save.isEnabled())
         return dialog
 
@@ -328,6 +329,144 @@ class Adaptive(unittest.TestCase):
         self.assertEqual([c.target for c in overview.cards], [4, 5, 6])
         self.assertFalse(overview.next.isEnabled())
         self.assertTrue(overview.previous.isEnabled())
+
+    def test_enter_while_sidebar_preview_pending_opens_selected_form(self):
+        (self.root / "hug.layout.toml").write_text('[project]\nlayout = "sidebar"\n')
+        w = self.launch()
+        nav = w.overview.nav
+        waiting = []
+        with patch.object(
+            w, "request", side_effect=lambda op, payload, reply: waiting.append(reply)
+        ):
+            nav.search.setText("overnight")
+        self.assertEqual(len(waiting), 1)
+        QTest.keyClick(nav.search, KEY.Key_Return)
+        QTest.keyClick(nav.tree, KEY.Key_Return)
+        self.assertTrue(w.pending)
+        self.wait(lambda: w.draft and not w.pending)
+        self.assertEqual(w.draft.opened["name"], "estimate_delivery")
+        self.assertEqual(w.selection, "@form")
+        waiting[0](None, "The old preview failed.")
+        self.assertIs(w.stack.currentWidget(), w.workspace)
+        self.assertFalse(w.overview.cards)
+        self.assertFalse(w.draft.dirty)
+
+    def nested(self):
+        cost = self.root / "tools" / "cost"
+        cost.mkdir(parents=True)
+        (cost / "prices.py").write_bytes(self.source.read_bytes())
+        (cost / "days.py").write_bytes(
+            qt_desktop.MARKER + b"def days(count: int): return count\n"
+        )
+        settings = self.root / "hug.layout.toml"
+        settings.write_bytes(
+            b'# Keep this comment\n[project]\nlayout = "stack"\n'
+            b'order = ["tools/cost/prices.py:estimate_delivery"]\n'
+        )
+        return settings
+
+    def navigate(self, scope):
+        w = self.window
+        before = w.overview
+        w.activateWindow()
+        self.wait(w.isActiveWindow)
+        groups = before.groups
+        groups.setFocus()
+        index = groups.findData(scope)
+        self.assertGreaterEqual(index, 0)
+        QTest.keyClick(groups, KEY.Key_Home)
+        for _ in range(index):
+            QTest.keyClick(groups, KEY.Key_Down)
+        self.assertEqual(groups.currentData(), scope)
+        QTest.keyClick(groups, KEY.Key_Tab)
+        self.assertTrue(before.browse.hasFocus())
+        QTest.keyClick(before.browse, KEY.Key_Return)
+        self.wait(lambda: w.overview is not before and not w.pending)
+        self.assertEqual(w.overview.scope, scope)
+        self.assertEqual(w.overview.groups.currentData(), scope)
+        return w.overview
+
+    def test_package_module_override_and_reset_preserve_parent_and_ancestry(self):
+        settings = self.nested()
+        original = settings.read_bytes()
+        w = self.launch()
+        package = self.navigate("tools/cost")
+        self.assertEqual(len(package.cards), 3)
+        self.assertIn("Layout from project", package.origin.text())
+        self.assertIn("Order from project", package.origin.text())
+        self.assertEqual(package.plan["preference"], "inherit")
+        d = self.change_layout("Grid")
+        self.assertIn("tools/cost", d.diff.toPlainText())
+        self.assertEqual(settings.read_bytes(), original)
+        self.approve(d)
+        self.assertEqual(w.overview.scope, "tools/cost")
+        self.assertEqual(w.overview.columns, 2)
+        package_saved = settings.read_bytes()
+        self.assertTrue(package_saved.startswith(original))
+        module = self.navigate("tools/cost/prices.py")
+        self.assertIn("Layout from tools/cost", module.origin.text())
+        self.assertEqual(module.plan["origins"]["order"], ["project", "tools/cost"])
+        self.assertEqual(len(module.cards), 2)
+        inherited = [card.target for card in module.cards]
+        self.assertEqual(
+            [w.targets[t]["name"] for t in inherited],
+            ["estimate_delivery", "calculate_shipping"],
+        )
+        d = self.change_layout("Automatic")
+        self.assertIn("tools/cost/prices.py", d.diff.toPlainText())
+        self.approve(d)
+        self.assertEqual(w.overview.scope, "tools/cost/prices.py")
+        self.assertEqual(w.overview.plan["preference"], "auto")
+        self.assertEqual(w.overview.plan["origins"]["layout"], w.overview.scope)
+        self.assertEqual([c.target for c in w.overview.cards], inherited[::-1])
+        self.assertTrue(settings.read_bytes().startswith(package_saved))
+        w.overview.settings.click()
+        dialog = self.app.activeModalWidget()
+        dialog.reset()
+        self.assertEqual(dialog.layout_choice.currentData(), "inherit")
+        dialog.propose.click()
+        self.approve(dialog)
+        self.assertEqual(w.overview.scope, "tools/cost/prices.py")
+        self.assertEqual(w.overview.plan["preference"], "inherit")
+        self.assertEqual(w.overview.plan["origins"]["layout"], "tools/cost")
+        self.assertEqual([c.target for c in w.overview.cards], inherited)
+        self.assertTrue(settings.read_bytes().startswith(package_saved))
+        w.overview.history.click()
+        self.approve(self.app.activeModalWidget())
+        self.assertEqual(w.overview.plan["preference"], "auto")
+        self.assertEqual(w.overview.scope, "tools/cost/prices.py")
+        self.assertFalse(list(self.root.rglob("imported")))
+
+    def test_single_entry_group_opens_form_and_keyboard_returns_to_project(self):
+        settings = self.nested()
+        original = settings.read_bytes()
+        w = self.launch()
+        module = self.navigate("tools/cost/days.py")
+        self.assertFalse(hasattr(module, "settings"))
+        self.assertEqual(len(module.cards), 1)
+        QTest.keyClick(module.cards[0].edit, KEY.Key_Return)
+        self.wait(lambda: w.draft and not w.pending)
+        self.assertEqual(w.draft.opened["name"], "days")
+        for destination in ("tools/cost/days.py", "project"):
+            old = w.overview
+            QTest.keyClick(w, KEY.Key_Home, Qt.AltModifier)
+            self.wait(lambda old=old: w.overview is not old and not w.pending)
+            self.assertEqual(w.overview.scope, destination)
+        self.assertEqual(settings.read_bytes(), original)
+
+    def test_module_launch_is_scoped_and_returns_without_project_discovery(self):
+        self.nested()
+        w = self.launch("--source", source_argument(self.source))
+        self.assertEqual(w.overview.scope, "app.py")
+        self.assertFalse(hasattr(w.overview, "groups"))
+        self.assertFalse(hasattr(w.overview, "settings"))
+        self.assertEqual(len(w.targets), 2)
+        w.overview.cards[0].edit.click()
+        self.wait(lambda: w.draft and not w.pending)
+        w.overview_action.trigger()
+        self.wait(lambda: w.draft is None and not w.pending)
+        self.assertEqual(w.overview.scope, "app.py")
+        self.assertEqual(len(w.targets), 2)
 
 
 if __name__ == "__main__":
