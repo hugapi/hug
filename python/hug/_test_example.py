@@ -30,7 +30,14 @@ def run(path, name, load, select):
         ]
         if current != fields:
             return 2
-        signature.bind(**inputs)
+        # A literal doctest can supply parameters before /. Restore only
+        # the supplied prefix, in signature order. Leave defaults to Python.
+        positional = []
+        for param in signature.parameters.values():
+            if param.kind != param.POSITIONAL_ONLY or param.name not in inputs:
+                break
+            positional.append(inputs.pop(param.name))
+        signature.bind(*positional, **inputs)
 
         kind = expected["kind"]
         value = expected["value"]
@@ -45,7 +52,7 @@ def run(path, name, load, select):
 
         with AsyncBridge() as await_result:
             try:
-                result = await_result(function(**inputs))
+                result = await_result(function(*positional, **inputs))
             except Exception as exc:  # noqa: BLE001 - compare declared exception classes only
                 passed = kind == "raises" and isinstance(exc, error_type)
             else:

@@ -121,8 +121,9 @@ as `file.quote.examples.json`.
 
 Run `hug test quote --example zero` or `hug test quote --example "Empty parcel"`.
 Both select the same assertion. A recognized literal doctest can also be
-selected by its inspected ID. The command omits other examples and doctest
-setup. Use `--interfaces` separately to exercise specific adapters.
+selected by its inspected ID. If the signature has a `/`, Hug passes the
+supplied arguments before it by position and leaves omitted defaults to
+Python. The command omits other examples and doctest setup. Use `--interfaces` separately to exercise specific adapters.
 
 Choose an unregistered public function and an exact, unambiguous name or
 ID. Input-only examples need an independent expectation before testing.

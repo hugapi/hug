@@ -87,6 +87,34 @@ class SelectOneExample(unittest.TestCase):
                 self.invoke(label)
                 self.assertEqual(self.calls.read_text().splitlines(), [row])
 
+    def test_positional_doctest_replays_in_signature_order_and_keeps_defaults(self):
+        source = '''from pathlib import Path
+
+def quote(weight: int, base: int = 2, /, *, rush: bool = False):
+    """Price a shipment.
+
+    >>> quote(10)
+    20
+    >>> quote(10, 3, rush=True)
+    31
+    """
+    print("CANARY")
+    with Path("calls").open("a") as log:
+        print(weight, base, rush, file=log)
+    return weight * base + rush
+'''
+        self.file.write_text(source)
+        self.invoke("doctest:6")
+        self.invoke("doctest:8")
+        self.file.write_text(source.replace("+ rush", "+ rush + 1"))
+        self.invoke("doctest:8", status=1)
+        self.file.write_text(source + "quote.__defaults__ = None\n")
+        self.invoke("doctest:6", status=2)
+        self.assertEqual(
+            self.calls.read_text().splitlines(),
+            ["10 2 False", "10 3 True", "10 3 True"],
+        )
+
     def test_typed_mismatch_async_and_unexpected_exception_are_redacted(self):
         self.file.write_text(SOURCE.replace("def quote", "async def quote"))
         self.invoke("Overseas")
