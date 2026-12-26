@@ -1009,6 +1009,115 @@ def pair(note: str, active: bool, urgent: bool | None, count: int | None = None,
         self.assertEqual(self.source.read_bytes(), SHIPPING)
         self.assertCountEqual(self.project.iterdir(), [self.source, companion])
 
+    def test_trusted_example_checks_one_saved_case_once_and_forgets_the_verdict(self):
+        import json
+
+        from test_examples_runtime import SHIPPING
+
+        source = SHIPPING.replace(
+            b'Path("called").touch()',
+            b'print("WORKER-CANARY")\n    with Path("called").open("a") as log: print(weight, international, file=log)',
+        )
+        self.source.write_bytes(source)
+        self.start()
+        p = self.page
+        p.locator("#try").click()
+        picker = p.get_by_role("combobox", name="Source example")
+        test = p.get_by_role("button", name="Test example")
+        dialog = p.get_by_role("dialog")
+        confirm = dialog.get_by_role("button", name="Trust and test")
+        consent = dialog.get_by_role("checkbox", name="I trust this Python project")
+        picker.select_option(label="Try a small parcel")
+        expect(test).to_be_hidden()
+        picker.select_option(label="International")
+        trial = self.preview.locator('[name="weight"]')
+        trial.fill("9,99")
+        called = self.project / "called"
+        starts = []
+        p.on(
+            "request",
+            lambda req: (
+                starts.append(set(req.post_data_json))
+                if req.url.endswith("/api") and req.post_data_json.get("trust")
+                else None
+            ),
+        )
+
+        def check_review():
+            with p.expect_response(
+                lambda r: (
+                    r.url.endswith("/api")
+                    and r.request.post_data_json["op"] == "exampletest"
+                )
+            ) as response:
+                test.press("Enter")
+            report = response.value.json()
+            expect(dialog).to_contain_text(report["review"])
+            expect(dialog).to_contain_text("file.py")
+            expect(dialog).to_contain_text(NAME)
+            expect(dialog).to_contain_text("International")
+            expect(dialog).to_contain_text("Expected return")
+            expect(dialog).to_contain_text("45")
+            self.assertEqual(
+                json.loads(dialog.locator("pre").inner_text()),
+                {"weight": 10, "international": True},
+            )
+            expect(dialog).not_to_contain_text("9,99")
+            expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
+            expect(confirm).to_be_disabled()
+            expect(consent).not_to_be_checked()
+
+        check_review()
+        p.keyboard.press("Escape")
+        expect(p.locator("#body")).to_be_empty()
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+        check_review()
+        consent.check()
+        confirm.press("Enter")
+        expect(dialog.get_by_role("status")).to_have_text("Example passed.")
+        expect(dialog).not_to_contain_text("WORKER-CANARY")
+        expect(confirm).to_have_count(0)
+        self.assertEqual(len(called.read_text().splitlines()), 1)
+        self.assertTrue(called.read_text().strip().endswith("True"))
+        dialog.get_by_role("button", name="Back to preview").click()
+        expect(p.locator("#body")).to_be_empty()
+        expect(trial).to_have_value("9,99")
+        expect(p.locator("body")).not_to_contain_text("Example passed.")
+
+        check_review()
+        consent.check()
+        changed = source.replace(b"4.50", b"4.75") + b"# new price\n"
+        self.source.write_bytes(changed)
+        confirm.click()
+        expect(dialog.get_by_role("alert")).to_be_visible()
+        expect(confirm).to_have_count(0)
+        self.assertEqual(len(called.read_text().splitlines()), 1)
+        p.keyboard.press("Escape")
+        expect(p.locator("#status")).to_have_text("Reloaded from disk")
+
+        check_review()
+        consent.check()
+        confirm.click()
+        expect(dialog.get_by_role("status")).to_contain_text("Example failed.")
+        expect(dialog).not_to_contain_text("47.5")
+        expect(dialog).not_to_contain_text("WORKER-CANARY")
+        self.assertEqual(len(called.read_text().splitlines()), 2)
+        p.keyboard.press("Escape")
+        picker.select_option(label="Negative weight")
+        test.click()
+        expect(dialog).to_contain_text("Expected exception")
+        expect(dialog).to_contain_text("ValueError")
+        consent.check()
+        confirm.click()
+        expect(dialog.get_by_role("status")).to_have_text("Example passed.")
+        expect(dialog).not_to_contain_text("Weight cannot be negative")
+        self.assertEqual(len(called.read_text().splitlines()), 3)
+        self.assertEqual(
+            starts, [{"op", "target", "revision", "id", "approval", "trust"}] * 4
+        )
+        self.assertEqual(self.source.read_bytes(), changed)
+        self.assertFalse(self.settings.exists())
+
     def test_synthetic_examples_do_not_validate_submit_or_persist(self):
         self.source.write_bytes(TRIPWIRE)
         self.start()

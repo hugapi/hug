@@ -1,5 +1,5 @@
-// Temporary illustrations in hug's inert document. No app inputs, storage,
-// navigation, network requests, validation functions or simulated actions.
+// Sample values and synthetic illustrations remain in the inert preview.
+// A single-example test is a separate, explicitly trusted editor action.
 import { el, button } from "./controls.js";
 
 const captions = {
@@ -233,7 +233,7 @@ function showExpectation(doc, { entry, text, omitted }) {
   add("h2", expectations[entry.expectation] + " · " + entry.name);
   add("pre", text);
   if (omitted.length) add("p", "Omitted inputs · " + omitted.join(", "));
-  add("p", "Source example only. No Python ran.");
+  add("p", "Loading this preview does not call Python.");
   result.hidden = true;
   result.after(block);
   return {
@@ -545,6 +545,12 @@ function sourcePicker(panel, source, applied) {
   const status = el("p", "note");
   status.setAttribute("role", "status");
   const item = () => examples[picker.selectedIndex];
+  const test = button(
+    "Test example",
+    () => source.test(item()),
+    "secondary",
+    "play",
+  );
   let attempt = 0;
   const load = button(
     "Load example",
@@ -582,11 +588,12 @@ function sourcePicker(panel, source, applied) {
     const loaded = source.loaded();
     clear.hidden = !loaded;
     status.textContent = loaded
-      ? "Loaded “" + loaded.entry.name + "”. No code ran."
+      ? "Loaded “" + loaded.entry.name + "” as a preview."
       : "Load inputs without running Python.";
   }
   function describe() {
     const entry = item();
+    test.hidden = entry.expectation === "input";
     companion.replaceChildren();
     companion.hidden = !source.editable || !entry.case_id;
     if (!companion.hidden) {
@@ -619,7 +626,7 @@ function sourcePicker(panel, source, applied) {
     }
     describe();
   };
-  box.append(origin, load, clear, status, companion);
+  box.append(origin, load, clear, status, test, companion);
   describe();
   return update;
 }
@@ -637,7 +644,7 @@ export function illustrate(panel, frame, tree, selection, source) {
     el(
       "p",
       "note",
-      "These examples illustrate layout only. Nothing runs or saves. Check real behavior with Run locally.",
+      "These states use simulated content to illustrate the layout. Switching states never runs Python or saves files.",
     ),
   );
   const updatePicker =

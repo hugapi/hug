@@ -1137,20 +1137,148 @@ function previewValues() {
   return values;
 }
 
-async function authorExample(kind, selected) {
-  if (saving || !model?.example_editable) return;
-  if (conflict) {
-    dialog(
-      "Check files on disk",
+function exampleDialog(title, waiting) {
+  dialog(title, waiting);
+  // Remove the draft, review, approval handler and verdict when dismissed.
+  modal.addEventListener(
+    "close",
+    () => {
+      if (!modal.open) {
+        body.replaceChildren();
+        buttons.replaceChildren();
+      }
+    },
+    { once: true },
+  );
+}
+
+function exampleConflict() {
+  if (!conflict) return false;
+  dialog(
+    "Check files on disk",
+    el(
+      "p",
+      "",
+      "The source or examples changed. Resolve the file changes before using examples.",
+    ),
+  );
+  buttons.append(button("Back to design", close, "secondary"));
+  return true;
+}
+
+async function testExample(entry) {
+  if (saving || entry.expectation === "input" || exampleConflict()) return;
+  const current = model;
+  const selection = { target, revision: current.revision, id: entry.id };
+  const ready = (node) =>
+    modal.open &&
+    node.isConnected &&
+    current === model &&
+    target === selection.target;
+  const waiting = el("p", "", "Checking the saved example…");
+  exampleDialog("Review one example", waiting);
+  const cancel = button("Cancel", close, "secondary");
+  buttons.append(cancel);
+  cancel.focus();
+
+  function finish(message, error) {
+    const verdict = el("p", "", message);
+    verdict.setAttribute("role", "status");
+    dialog("Example test", row("Example", entry.name), verdict);
+    if (error) failure(error);
+    const back = button("Back to preview", close, "primary");
+    buttons.append(back);
+    back.focus();
+  }
+
+  try {
+    const review = await api("exampletest", selection);
+    if (!ready(waiting)) return;
+    if (
+      !review.approval ||
+      !review.file ||
+      review.name !== current.name ||
+      !review.review ||
+      !review.inputs ||
+      review.expectation?.kind !== entry.expectation
+    )
+      throw Error("Could not verify this example. Reopen the function.");
+    const label = el("label", "ack");
+    const trust = el("input");
+    trust.type = "checkbox";
+    label.append(
+      trust,
+      "I trust this Python project and authorize one test with the saved inputs.",
+    );
+    body.replaceChildren(
+      row("File", review.file),
+      row("Function", review.name),
+      row("Example", entry.name),
+      el("h3", "", "Saved inputs"),
+      el("pre", "", JSON.stringify(review.inputs, null, 2)),
+      row(
+        entry.expectation === "raises"
+          ? "Expected exception"
+          : "Expected return",
+        entry.expectation === "raises"
+          ? review.expectation.value
+          : JSON.stringify(review.expectation.value),
+      ),
+      el("p", "warning", review.review),
       el(
         "p",
-        "",
-        "The source or examples changed. Resolve the file changes before editing examples.",
+        "note",
+        "This checks the saved example. Any changes to preview inputs stay in this tab.",
       ),
+      label,
     );
-    buttons.append(button("Back to design", close, "secondary"));
-    return;
+    const run = button(
+      "Trust and test",
+      async () => {
+        if (!ready(run) || !trust.checked || run.disabled || saving) return;
+        const progress = el("p", "", "Running the selected example once…");
+        progress.setAttribute("role", "status");
+        saving = $("close").disabled = true;
+        dialog("Example test", progress);
+        try {
+          const result = await api("exampletest", {
+            ...selection,
+            approval: review.approval,
+            trust: true,
+          });
+          if (!ready(progress)) return;
+          if (typeof result.passed !== "boolean")
+            throw Error("No verified verdict was returned.");
+          finish(
+            result.passed
+              ? "Example passed."
+              : "Example failed. Check the saved expectation and the Python implementation.",
+          );
+        } catch (e) {
+          if (ready(progress))
+            finish("Check for effects before starting a new test.", e.message);
+        } finally {
+          saving = $("close").disabled = false;
+        }
+      },
+      "primary",
+      "play",
+    );
+    run.disabled = true;
+    trust.onchange = () => {
+      run.disabled = !trust.checked;
+    };
+    buttons.append(run);
+  } catch (e) {
+    if (ready(waiting)) {
+      waiting.remove();
+      failure(e.message);
+    }
   }
+}
+
+async function authorExample(kind, selected) {
+  if (saving || !model?.example_editable || exampleConflict()) return;
   const current = model;
   const base = { target, revision: current.revision };
   const entry =
@@ -1167,18 +1295,7 @@ async function authorExample(kind, selected) {
     current === model &&
     target === base.target;
   const waiting = el("p", "", "Checking example…");
-  dialog("Companion example", waiting);
-  // Don't retain example values in a hidden dialog after cancellation.
-  modal.addEventListener(
-    "close",
-    () => {
-      if (!modal.open) {
-        body.replaceChildren();
-        buttons.replaceChildren();
-      }
-    },
-    { once: true },
-  );
+  exampleDialog("Companion example", waiting);
   let form;
   function edit() {
     dialog(
@@ -1374,6 +1491,7 @@ function sourceExamples() {
         ),
       ),
     change: authorExample,
+    test: testExample,
     reverse:
       exampleUndo?.target === id &&
       exampleUndo.revision === current.revision &&
