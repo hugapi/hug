@@ -518,11 +518,21 @@ def form_widget(
         if not reply or reply["status"] != "ok":
             messages = (reply or {}).get("errors", {})
             first = None
+            hints = {f["name"]: f.get("hint") for f in description["fields"]}
             for key, message in messages.items():
                 if key in controls:
+                    spoken = message
+                    if reply.get("codes", {}).get(key) == "invalid_float":
+                        hint = hints[key]
+                        if hint:
+                            spoken = f"{message} {hint}"
+                        else:
+                            spoken = message = (
+                                f"{message} Use a decimal point, for example 1.25."
+                            )
                     errors[key].setText(message)
                     errors[key].show()
-                    focus_target(key).setAccessibleDescription(message)
+                    focus_target(key).setAccessibleDescription(spoken)
                     if first is None:
                         first = focus_target(key)
             _focus(first if first is not None else button)

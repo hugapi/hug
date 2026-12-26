@@ -25,7 +25,7 @@ BOARD = runpy.run_path(str(HERE / "board.py"))
 ORACLE = runpy.run_path(str(HERE / "html_oracle.py"))
 BINARY = Path(sysconfig.get_path("scripts")) / "hug"
 FRAGMENT = {"X-Hug-Table": "recent_posts"}
-ASSETS = ("form.css", "components.css", "components.js")
+ASSETS = ("form.css", "components.css", "error-focus.js", "components.js")
 NOTE = "<b>Parcel & dispatch</b>"
 EMAIL = "writer@example.org"
 

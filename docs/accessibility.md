@@ -68,8 +68,9 @@ If you already followed a link and cannot type, press Shift+Tab and
 then Tab to re-enter the field.
 Use the arrow keys to move the caret. To replace the entire value,
 press Control+A or Command+A in the field before typing.
-Enhanced component pages focus the field directly for unmodified clicks
-and Enter. They keep the native link for modified clicks.
+With scripts enabled, both standalone forms and composed pages focus the
+field directly for unmodified clicks and Enter. Modified clicks still
+follow the ordinary link.
 
 ## When access changes
 

@@ -97,3 +97,24 @@ path. The shipping suite above checks both Tab stops, the accessible
 description, a real correction and the international result `45.0`.
 The native link limitation remains. Enhanced component pages handle
 ordinary error link activation separately through explicit field focus.
+
+## Standalone correction with scripts enabled
+
+The standalone form now shares the composed page's focus helper. Only
+HTTP 400 responses with a link to a declared field get the helper.
+Its only job is to focus the linked control in the same form. If focus
+fails or scripting is unavailable, the link still works as a fragment.
+
+The installed shipping test `test_error_link_accepts_immediate_keyboard_edits`
+verified both empty and retained drafts on all three Linux engines above.
+After each summary, Tab and Enter allowed immediate editing. Typing
+`10x`, submitting, following the second link and pressing End, Backspace
+then `.5` gave `10.5` and a result of `13.125`. The test checked a fresh
+script nonce against the response policy and the exact static helper
+on each rejection. Initial and successful pages had no script and
+identical policies.
+
+Wheel SHA-256 was
+`e19bdc596e8a435fd53f8f85e0b458213d8f0e400cd0738e6fb0872af5c2196b`.
+The script-free Tab paths still passed. The WebKit-only minimal HTML
+probe still failed as expected, so keep the fallback instructions.

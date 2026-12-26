@@ -242,7 +242,7 @@ fn addition(name: &str, field: &Value) -> String {
     match field["control"].as_str() {
         Some("select") => message.push_str(", selector"),
         Some("checkbox") => message.push_str(", checkbox"),
-        Some("number") => message.push_str(", number input"),
+        Some("number") => message.push_str(", numeric field"),
         Some("text") => message.push_str(", text input"),
         _ => {}
     }

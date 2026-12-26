@@ -30,7 +30,10 @@ pub fn page_with_site(
     let nonce = Escape(nonce);
     let forms = include_str!("form.css");
     let layout = include_str!("components.css");
-    let enhance = include_str!("components.js");
+    let enhance = concat!(
+        include_str!("error-focus.js"),
+        include_str!("components.js")
+    );
     format!(
         r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8">

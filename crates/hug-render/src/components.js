@@ -164,17 +164,6 @@
   }
   document.addEventListener("click", event => {
     if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-    // WebKit can leave the editing caret inactive after native fragment
-    // navigation. Keep real links as the fallback and for modified clicks.
-    const error = event.target.closest('form[data-hug-form] .errors a[href^="#"]');
-    if (error) {
-      const field = document.getElementById(error.getAttribute("href").slice(1));
-      if (field && field.form === error.closest("form")) {
-        field.focus();
-        if (document.activeElement === field) event.preventDefault();
-      }
-      return;
-    }
     const link = event.target.closest("a[data-page]");
     if (!link) return;
     event.preventDefault();

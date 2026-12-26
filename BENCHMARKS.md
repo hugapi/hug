@@ -9,6 +9,9 @@ a microbenchmark. No comparative claims until equivalent workloads pass.
 
 ## Linux release-mode review
 
+[Irregular saves](benchmarks/reload_edits.md) show the time to a new answer
+and the 503 responses observed during worker replacement on two projects.
+
 The [invalid weight trial](benchmarks/invalid_weight.md) counts handler entries
 independently for rejected and accepted JSON bodies at a fixed arrival rate.
 

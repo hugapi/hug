@@ -69,7 +69,7 @@ def calculate_shipping(weight: float, international: bool = False):
     return weight * (4.50 if international else 1.25)
 ```
 
-Hug shows a required number input because of the `float` annotation.
+The `float` annotation makes weight a required numeric field. The browser uses a text box with a decimal keyboard hint so Hug can validate exactly what you type.
 Hover over `international` to see why it becomes an optional checkbox.
 Remove `= False` and the next full-text update infers a required select.
 After saving as `file.py`, compare with `hug inspect file.py:calculate_shipping --json`.
