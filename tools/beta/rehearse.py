@@ -28,6 +28,38 @@ for _ in sys.stdin:
 """
 
 
+def check_shell(start, env, version, slot):
+    # Keep Bash and Readline on the terminal but separate the banner and
+    # command results from prompts, keystrokes and completion echoes.
+    terminal, slave = os.openpty()
+    try:
+        with subprocess.Popen(
+            [start],
+            cwd=start.parent.parent,
+            env=dict(env, TERM="dumb"),
+            start_new_session=True,
+            stdin=slave,
+            stderr=slave,
+            stdout=subprocess.PIPE,
+            text=True,
+        ) as shell:
+            try:
+                os.write(
+                    terminal, b"pwd\ncommand -v hug\nhug run calc\t10 --inter\t\nexit\n"
+                )
+                output, _ = shell.communicate(timeout=15)
+            finally:
+                if shell.poll() is None:
+                    shell.kill()
+    finally:
+        os.close(terminal)
+        os.close(slave)
+    expected = [str(start.parent / "projects/shipping"), str(slot / "bin/hug"), "45.0"]
+    lines = output.splitlines()
+    if shell.returncode or version not in lines or lines[-3:] != expected:
+        raise RuntimeError(f"Unexpected interactive launch for {version}: {output}")
+
+
 def rehearse(folder, reports, reviewed, selection, qt):
     home = folder / "private beta"
     start = home / "start"
@@ -58,15 +90,25 @@ def rehearse(folder, reports, reviewed, selection, qt):
     def stage(name, wheels, *flags):
         report = reports / f"{name}.json"
         run(sys.executable, "-IB", STAGE, *flags, home, report, wheels, qt)
-        return json.loads(report.read_bytes())["declared_commits"]["studio"][:8]
+        ids = json.loads(report.read_bytes())["declared_commits"]
+        return ids["core"], ids["studio"]
 
-    def installed(revision):
-        if revision not in run(start, "status").splitlines()[0]:
-            raise RuntimeError("Status did not identify the active Studio revision.")
+    def installed(pair):
+        version = run(start, "status").splitlines()[0].removeprefix("Active ")
+        core, studio = pair
+        if (
+            f"({core[:8]}) + hug studio " not in version
+            or f"({studio[:8]})" not in version
+        ):
+            raise RuntimeError("Status did not identify both active revisions.")
         slot = home / "versions" / json.loads(active.read_bytes())["current"]
+        ids = json.loads((slot / "pair.json").read_bytes())["declared_commits"]
+        if (ids["core"], ids["studio"]) != pair:
+            raise RuntimeError("Unexpected core or Studio revision in the active slot.")
         actual = run(start, "python", "-c", "import sys; print(sys.prefix)").strip()
         if actual != str(slot):
             raise RuntimeError("New Python process did not use the active slot.")
+        check_shell(start, env, version, slot)
         return slot
 
     first = stage("candidate", reviewed, "--init")
@@ -138,8 +180,12 @@ def rehearse(folder, reports, reviewed, selection, qt):
         finally:
             if child.poll() is None:
                 child.kill()
+    sequence = " -> ".join(
+        f"{core[:8]}/{studio[:8]}" for core, studio in (first, second, first)
+    )
     print(
-        f"Passed {first} -> {second} -> {first}, no-op and protocol refusal with a live process and edited project."
+        f"Passed {sequence}, no-op and protocol refusal with "
+        "interactive shipping completion, a live process and an edited project."
     )
 
 
