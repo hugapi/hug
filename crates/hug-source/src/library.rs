@@ -122,6 +122,7 @@ fn include_revision(revisions: &mut Vec<Revision>, revision: Revision) -> Result
 }
 
 struct Search<'a> {
+    project: bool,
     root: &'a Path,
     cache: BTreeMap<String, Names>,
     warnings: Vec<String>,
@@ -131,6 +132,7 @@ struct Search<'a> {
 impl Search<'_> {
     fn new(root: &Path) -> Search<'_> {
         Search {
+            project: false,
             root,
             cache: BTreeMap::new(),
             warnings: vec![],
@@ -271,7 +273,7 @@ impl Search<'_> {
             if self.cache.len() >= 32 {
                 return None;
             }
-            if Files::select(self.root, module)
+            if Files::select_in(self.root, module, self.project)
                 .and_then(|files| self.declarations(module, &files, focused.then_some(name)))
                 .is_err()
             {
@@ -311,14 +313,14 @@ pub(crate) fn source_callables(
     path: &Path,
     module: &str,
     package: bool,
-) -> Result<impl Iterator<Item = Rc<Callable>>, String> {
+) -> Result<impl Iterator<Item = (String, Rc<Callable>)>, String> {
     let meta = path.symlink_metadata().map_err(|e| e.to_string())?;
     if !meta.is_file() || crate::reparse_point(&meta) || meta.len() > 2 * 1024 * 1024 {
         return Err("Choose a regular source file up to 2 MiB.".into());
     }
     let names = declarations::read(path, module, package, false, crate::source::read(path)?)?;
-    Ok(names.into_values().filter_map(|entry| match entry {
-        Binding::Function(call) => Some(call),
+    Ok(names.into_iter().filter_map(|(name, entry)| match entry {
+        Binding::Function(call) => Some((name, call)),
         Binding::Import(..) => None,
     }))
 }
@@ -326,9 +328,13 @@ pub(crate) fn source_callables(
 /// The empty module lists only immediate children. Opening a package reads
 /// its own declarations and referenced exports, never the bodies of siblings.
 pub fn browse(root: &Path, module: &str) -> Result<Catalog, String> {
-    let files = Files::select(root, module)?;
+    browse_in(root, module, false)
+}
+
+pub(crate) fn browse_in(root: &Path, module: &str, project: bool) -> Result<Catalog, String> {
+    let files = Files::select_in(root, module, project)?;
     let modules = files
-        .list(None)?
+        .list(None, project)?
         .into_iter()
         .map(|(name, files)| {
             files.describe(if module.is_empty() {
@@ -339,6 +345,7 @@ pub fn browse(root: &Path, module: &str) -> Result<Catalog, String> {
         })
         .collect();
     let mut search = Search::new(root);
+    search.project = project;
     search.declarations(module, &files, None)?;
     let names = search.cache[module].keys().cloned().collect::<Vec<_>>();
     let mut callables = Vec::new();

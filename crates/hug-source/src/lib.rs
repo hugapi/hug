@@ -303,11 +303,10 @@ fn visit_files(
                 if !matches!(
                     name.to_str(),
                     Some("__pycache__" | "node_modules" | "build" | "dist")
-                ) && !path
-                    .join("pyvenv.cfg")
-                    .try_exists()
-                    .map_err(|e| format!("{}: {e}", path.display()))?
-                {
+                ) && matches!(
+                    path.join("pyvenv.cfg").symlink_metadata(),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound
+                ) {
                     pending.push(path);
                 }
             } else if kind.is_file()

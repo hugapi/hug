@@ -52,6 +52,10 @@ impl Files {
     }
 
     pub fn select(root: &Path, module: &str) -> Result<Self, String> {
+        Self::select_in(root, module, false)
+    }
+
+    pub(crate) fn select_in(root: &Path, module: &str, project: bool) -> Result<Self, String> {
         let mut files = Self {
             directory: Some(root.into()),
             ..Self::default()
@@ -69,7 +73,7 @@ impl Files {
                 }
                 prefix.push_str(name);
                 files = files
-                    .list(Some(name))?
+                    .list(Some(name), project)?
                     .remove(name)
                     .ok_or("No such public module under this library root.")?;
                 if files.ambiguous {
@@ -81,7 +85,12 @@ impl Files {
         Ok(files)
     }
 
-    pub fn list(&self, only: Option<&str>) -> Result<BTreeMap<String, Self>, String> {
+    pub fn list(
+        &self,
+        only: Option<&str>,
+        project: bool,
+    ) -> Result<BTreeMap<String, Self>, String> {
+        let mut excluded = std::collections::BTreeSet::new();
         let mut entries = BTreeMap::<String, Self>::new();
         let Some(directory) = &self.directory else {
             return Ok(entries);
@@ -104,6 +113,15 @@ impl Files {
             }
             let path = item.path();
             if public(&filename) && ordinary(&path, true) {
+                if project
+                    && (matches!(filename.as_str(), "build" | "dist" | "node_modules")
+                        || !matches!(path.join("pyvenv.cfg").symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound))
+                {
+                    // Do not fall back to an adjacent same-named module when
+                    // Python could choose the excluded package instead.
+                    excluded.insert(filename);
+                    continue;
+                }
                 entries.entry(filename).or_default().directory = Some(path);
             } else if let Some((name, suffix)) = filename.split_once('.') {
                 if !public(name) || !ordinary(&path, false) {
@@ -126,6 +144,9 @@ impl Files {
                     entries.get_mut(name).unwrap().ambiguous = true;
                 }
             }
+        }
+        for name in excluded {
+            entries.remove(&name);
         }
         for files in entries.values_mut() {
             if let Some(dir) = &files.directory {
