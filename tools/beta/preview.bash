@@ -67,10 +67,19 @@ try the preview. After edits, close the window or stop the server with
 Ctrl+C, run hug check --strict file.py and launch again.
 
 Read ../board/board.py for a UTC timestamp, SQLite and a table that
-refreshes after saving. hug.store adds and lists rows. For edits to
-saved entries, use sqlite3 with a stable ID. Reopen from the same folder.
+refreshes after saving. See ../workshop/journal/file.py for updates
+with an entry and revision. Reopen from the same folder.
 
 After writing your actions and reader, use hug design . and Ctrl+N for a
 new page. For local guides run hug docs --manual.
 GUIDE
 }
+
+
+hug-morning() {
+    cat "$HUG_BETA_HOME/projects/workshop/MORNING.md"
+}
+
+if [[ -f "$HUG_BETA_HOME/projects/workshop/MORNING.md" ]]; then
+    printf '\nType hug-morning for the workshop guide. Try cd ../workshop/journal && hug ui file.py\n'
+fi

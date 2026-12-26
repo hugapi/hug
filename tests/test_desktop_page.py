@@ -85,6 +85,89 @@ class DesktopPage(unittest.TestCase):
         )
         self.assertFalse(older.isEnabled())
 
+    def test_workshop_both_writers_refresh_and_stale_quantity_focuses_revision(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        source = (
+            Path(__file__).resolve().parents[1] / "examples/workshop/journal/file.py"
+        )
+        shutil.copy(source, self.root / "journal.py")
+        journal = self.load("journal")
+        window = self.show(journal.workshop)
+        window.activateWindow()
+        table = window.findChild(self.qt.QTableWidget, "recent")
+        task = window.findChild(self.qt.QComboBox, "task")
+        quantity = window.findChild(self.qt.QLineEdit, "quantity")
+        note = window.findChild(self.qt.QLineEdit, "note")
+        entry = window.findChild(self.qt.QLineEdit, "entry")
+        revision = window.findChild(self.qt.QLineEdit, "revision")
+        replacement = window.findChild(self.qt.QLineEdit, "new_quantity")
+        buttons = {
+            button.text(): button
+            for button in window.findChildren(self.qt.QPushButton, "submit")
+        }
+        record = buttons["Record activity"]
+        correct = buttons["Correct quantity"]
+
+        def press(button):
+            button.setFocus()
+            QTest.keyClick(button, Qt.Key.Key_Space)
+
+        def row():
+            return [table.item(0, i).text() for i in range(table.columnCount())]
+
+        self.until(lambda: window.isActiveWindow() and not table.parentWidget().loading)
+        self.assertEqual(table.rowCount(), 0)
+        task.setCurrentText("Sand")
+        quantity.setText("3")
+        note.setText("Birch")
+        ago = window.findChild(self.qt.QLineEdit, "minutes_ago")
+        ago.setText("30")
+        press(record)
+        self.until(lambda: table.rowCount() == 1)
+        before = row()
+        self.assertEqual(before[:2], ["1", "1"])
+        self.assertTrue(before[2])
+        self.assertEqual(before[3:], ["Sand", "3", "Birch"])
+        self.assertEqual(note.text(), "")
+        self.assertEqual(ago.text(), "0")
+        saved = journal.entries.get(1).record
+        self.assertEqual((saved.recorded - saved.occurred).total_seconds(), 1800)
+        self.assertEqual(
+            before[2], saved.occurred.astimezone().strftime("%b %d · %H:%M %Z")
+        )
+
+        note.setText("Draft")
+        entry.setText("1")
+        revision.setText("1")
+        replacement.setText("4")
+        press(correct)
+        self.until(lambda: table.item(0, 1) and table.item(0, 1).text() == "2")
+        expected = before[:]
+        expected[1], expected[4] = "2", "4"
+        self.assertEqual(row(), expected)
+        self.assertEqual(note.text(), "Draft")
+
+        replacement.setText("5")
+        press(correct)
+        self.until(lambda: correct.isEnabled() and revision.hasFocus())
+        self.assertIn("Refresh Recent", revision.accessibleDescription())
+        self.assertEqual(replacement.text(), "5")
+        self.assertEqual(note.text(), "Draft")
+        self.assertEqual(row(), expected)
+        self.assertEqual(journal.entries.get(1).revision, 2)
+        revision.setText("2")
+        press(correct)
+        self.until(lambda: table.item(0, 1) and table.item(0, 1).text() == "3")
+        expected[1], expected[4] = "3", "5"
+        self.assertEqual(row(), expected)
+        self.assertEqual(table.rowCount(), 1)
+        revised = journal.entries.get(1).record
+        self.assertEqual(
+            (revised.occurred, revised.recorded), (saved.occurred, saved.recorded)
+        )
+
     def exercise_board(self, *, generated):
         shutil.copy(BOARD, self.root)
         board = self.load("board")

@@ -89,3 +89,7 @@ __pycache__/
 /research/**/*.csv
 !/research/usability/scores.csv
 moderator.json
+
+# Local workshop data and disposable membership files.
+/examples/workshop/**/*.sqlite3*
+/examples/workshop/**/sessions.json
