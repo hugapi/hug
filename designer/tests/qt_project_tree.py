@@ -35,6 +35,40 @@ def estimate(weight: float):
 )
 
 
+REGISTRATIONS = (
+    qt_desktop.MARKER
+    + b"""
+import hug
+
+@hug.ui("/estimate-ui")
+@hug.cli()
+@hug.get("/estimate-get")
+def estimate(weight: float):
+    return weight * 3
+
+alias = estimate
+
+def _account_provider(request):
+    return "local"
+
+@hug.post("/submit-private", provide={"_actor": _account_provider})
+def submit(amount: int, *, _actor):
+    return amount
+
+@hug.page("/authoring-view")
+def home():
+    return hug.text("Shipping")
+
+@hug.stream("/shipment-changes")
+def changes(reference: int):
+    yield str(reference)
+
+def plain(total: int):
+    return total
+"""
+)
+
+
 class ProjectTree(unittest.TestCase):
     wait = qt_desktop.Desktop.wait
 
@@ -83,6 +117,78 @@ class ProjectTree(unittest.TestCase):
 
     def idle(self):
         self.wait(lambda: not self.window.pending)
+
+    def keys(self, *keys):
+        for key in keys:
+            widget = self.app.focusWidget()
+            self.assertIsNotNone(widget)
+            if isinstance(key, str):
+                QTest.keyClicks(widget, key)
+            elif isinstance(key, tuple):
+                QTest.keyClick(widget, *key)
+            else:
+                QTest.keyClick(widget, key)
+            self.idle()
+
+    def nested(self):
+        root = self.root / "domestic" / "dispatch"
+        root.mkdir(parents=True)
+        for name in ("estimation", "estimator"):
+            (root / f"{name}.py").write_bytes(RATES.replace(b"amount", b"price"))
+        b = self.launch()
+        self.window.resize(360, 640)
+        enter = KEY.Key_Return
+        self.keys("domestic", enter, enter, enter, enter, enter, KEY.Key_End, enter)
+        self.assertEqual(b.path.currentData(), "domestic.dispatch.estimator")
+        self.assertTrue(b.filter.hasFocus())
+        return b
+
+    def test_keyboard_back_restores_module_filter_and_up_finds_the_child(self):
+        b = self.nested()
+        back = (KEY.Key_Left, Qt.AltModifier)
+        self.keys("price", KEY.Key_Return, KEY.Key_End, (KEY.Key_F, Qt.ControlModifier))
+        self.assertEqual(b.results.currentRow(), 1)
+        self.keys(KEY.Key_Tab, KEY.Key_Return, KEY.Key_End)
+        self.assertTrue(b.results.hasFocus())
+        self.assertEqual(b.current()["module"], "domestic.dispatch.estimator")
+        before = self.api.call_count
+        self.keys(back)
+        self.assertEqual(self.api.call_count, before)
+        self.assertEqual(b.filter.text(), "price")
+        self.assertEqual(b.current()["name"], "estimate")
+        self.assertTrue(b.filter.hasFocus())
+        (self.root / "domestic" / "dispatch" / "billing.py").touch()
+        self.keys(back)
+        self.assertEqual(b.path.currentData(), "domestic.dispatch")
+        self.assertEqual(b.results.currentRow(), 2)
+        self.assertEqual(b.current()["name"], "domestic.dispatch.estimator")
+        self.assertTrue(b.results.hasFocus())
+        self.assertFalse(any(c.args[0] == "project" for c in self.api.call_args_list))
+
+    def test_long_scan_diagnostic_preserves_identity_and_keyboard_retry(self):
+        from PySide6.QtGui import QAccessible
+
+        broken = self.archive / ("pending_" + "file" * 32 + ".py")
+        broken.write_text("bad syntax !")
+        b = self.nested()
+        enter = KEY.Key_Return
+        self.keys(enter, KEY.Key_End, enter, enter)
+        self.assertEqual(self.api.call_args, call("project"))
+        self.assertTrue(b.filter.hasFocus())
+        self.assertEqual(b.current()["name"], "estimate")
+        for width in (360, 800):
+            self.window.resize(width, 640)
+            self.app.processEvents()
+            self.assertLessEqual(self.window.width(), width)
+            node = QAccessible.queryAccessibleInterface(b.status)
+            self.assertIn(broken.name, node.text(QAccessible.Text.Name))
+            self.assertIn(broken.name, b.details.toPlainText())
+        broken.write_text("# repaired\n")
+        self.keys(enter, KEY.Key_Home, KEY.Key_End, enter, enter)
+        self.assertEqual(self.window.draft.opened["name"], "estimate")
+        target = self.window.targets[self.window.target]
+        self.assertEqual(Path(target["file"]), Path("domestic/dispatch/estimator.py"))
+        self.chooser.assert_not_called()
 
     def browse(self, text):
         b = self.window.browser
@@ -264,6 +370,83 @@ class ProjectTree(unittest.TestCase):
         self.assertEqual(b.current()["origin"], "cargo.days")
         self.assertFalse(b.open.isEnabled())
         self.assertFalse(self.window.ready)
+
+    def test_direct_registration_filters_and_read_only_search_hit(self):
+        self.source.write_bytes(REGISTRATIONS)
+        b = self.launch()
+        self.window.resize(360, 640)
+        self.browse("cargo")
+        self.assertFalse(b.registration.isVisible())
+        self.browse("rates")
+        self.assertLessEqual(self.window.width(), 360)
+        self.assertNotIn("submit-private", str(b.data))
+        self.assertNotIn("_account_provider", str(b.data))
+        self.assertEqual(b.current()["evidence"], "alias")
+        self.assertEqual(b.current()["authored_surfaces"], [])
+        self.assertNotIn("Direct registrations", b.details.toPlainText())
+        self.assertFalse(b.open.isEnabled())
+        self.assertEqual(b.registration.currentText(), "All entries")
+        before = self.api.call_count
+        self.keys(KEY.Key_Tab, KEY.Key_Down)
+        self.assertTrue(b.registration.hasFocus())
+        self.assertEqual(b.registration.currentText(), "Direct registrations")
+        self.assertEqual(
+            [c["name"] for c in b.rows], ["changes", "estimate", "home", "submit"]
+        )
+        for surface, name in (
+            ("CLI", "estimate"),
+            ("GET", "estimate"),
+            ("PAGE", "home"),
+            ("POST", "submit"),
+            ("STREAM", "changes"),
+            ("UI", "estimate"),
+        ):
+            self.keys(KEY.Key_Down)
+            self.assertEqual(b.registration.currentText(), surface)
+            self.assertEqual([c["name"] for c in b.rows], [name])
+            self.assertIn(surface, b.results.item(0).text())
+            self.assertIn("Read-only", b.details.toPlainText())
+            self.assertIn(surface, b.details.toPlainText())
+            self.assertFalse(b.open.isEnabled())
+            b.activate()
+        self.assertEqual(self.api.call_count, before)
+        self.keys(
+            (KEY.Key_F, Qt.ControlModifier), "weight", KEY.Key_Tab, KEY.Key_Return
+        )
+        self.assertFalse(b.registration.isVisible())
+        self.keys((KEY.Key_Left, Qt.AltModifier))
+        self.assertEqual(b.registration.currentText(), "UI")
+        self.assertEqual(b.current()["name"], "estimate")
+        self.search("cargo.rates.estimate")
+        self.keys(KEY.Key_Return)
+        self.assertEqual(b.current()["name"], "estimate")
+        self.assertEqual(b.registration.currentText(), "All entries")
+        self.assertIn("UI, CLI, GET", b.details.toPlainText())
+        self.assertFalse(b.open.isEnabled())
+        self.keys(KEY.Key_Return)
+        self.assertFalse(any(c.args[0] == "project" for c in self.api.call_args_list))
+        self.assertTrue(b.project.isEnabled())
+        self.assertFalse(self.window.ready)
+
+    def test_missing_registration_metadata_and_indirect_origins(self):
+        b = self.launch()
+        self.browse("cargo")
+        # A prior catalog may omit this field. An indirect registration, even
+        # if reported, does not register a function on this module.
+        rows = [dict(item) for item in b.data["callables"]]
+        for row in rows:
+            if row["evidence"] == "source":
+                row.pop("authored_surfaces", None)
+            else:
+                row["authored_surfaces"] = ["cli"]
+        b.show_module(dict(b.data, callables=rows))
+        self.assertFalse(b.registration.isVisible())
+        b.filter.setText("quick")
+        self.assertIn("reexport", b.details.toPlainText())
+        self.assertNotIn("CLI", b.details.toPlainText())
+        self.assertFalse(b.open.isEnabled())
+        b.filter.setText("days")
+        self.assertTrue(b.open.isEnabled())
 
     def test_ambiguous_module_cannot_trigger_discovery(self):
         (self.root / "conflict.py").touch()

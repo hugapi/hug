@@ -12,6 +12,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
 
 from hug_studio.desktop import Studio
+from hug_studio.overview import origins
 from hug_studio.session import Session
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -129,6 +130,7 @@ class Adaptive(unittest.TestCase):
         w = self.launch("--source", source_argument(self.source))
         first, second = w.overview.cards
         self.wait(lambda: second.isVisible())
+        self.assertIn("Grid. These tools have short forms.", w.overview.origin.text())
         second.edit.setFocus()
         for width in (510, 1180, 510):
             w.resize(width, 650)
@@ -147,6 +149,23 @@ class Adaptive(unittest.TestCase):
         self.assertTrue(self.app.focusWidget().isVisible())
         self.assertEqual(self.app.focusWidget().objectName(), "prop-title")
         self.assertEqual(list(self.root.iterdir()), [self.source])
+
+    def test_layout_explanation_requires_project_evidence(self):
+        legacy = {"layout": "grid", "origins": {"layout": None, "order": []}}
+        self.assertEqual(
+            origins(legacy).split("    ·    "), ["Automatic layout", "Discovery order"]
+        )
+        self.source.write_bytes(
+            SHIPPING
+            + DELIVERY.replace(
+                b"Estimate delivery time in days.", b"Detailed guidance. " * 30
+            )
+        )
+        w = self.launch()
+        reason = "Stack. A longer form or description needs more room."
+        self.assertEqual(w.overview.plan["layout"], "stack")
+        self.assertIn(reason, w.overview.origin.accessibleName())
+        self.assertNotIn("Detailed guidance", w.overview.origin.text())
 
     def test_long_form_stack_and_excluded_placeholder(self):
         self.source.write_bytes(
@@ -271,6 +290,10 @@ class Adaptive(unittest.TestCase):
         w = self.launch()
         settings = self.root / "hug.layout.toml"
         dialog = self.change_layout("Sidebar")
+        self.assertIn(
+            "Set by hug.layout.toml to sidebar.", dialog.summary.toPlainText()
+        )
+        self.assertIn("Grid. These tools have short forms.", w.overview.origin.text())
         self.assertFalse(settings.exists())
         dialog.reject()
         self.assertFalse(settings.exists())
@@ -392,6 +415,7 @@ class Adaptive(unittest.TestCase):
         w = self.launch()
         package = self.navigate("tools/cost")
         self.assertEqual(len(package.cards), 3)
+        self.assertIn("Set by hug.layout.toml to stack.", package.origin.text())
         self.assertIn("Layout from project", package.origin.text())
         self.assertIn("Order from project", package.origin.text())
         self.assertEqual(package.plan["preference"], "inherit")
@@ -404,6 +428,7 @@ class Adaptive(unittest.TestCase):
         package_saved = settings.read_bytes()
         self.assertTrue(package_saved.startswith(original))
         module = self.navigate("tools/cost/prices.py")
+        self.assertIn("Set by hug.layout.toml to grid.", module.origin.text())
         self.assertIn("Layout from tools/cost", module.origin.text())
         self.assertEqual(module.plan["origins"]["order"], ["project", "tools/cost"])
         self.assertEqual(len(module.cards), 2)
@@ -754,6 +779,7 @@ class Adaptive(unittest.TestCase):
         w = self.launch()
         view = self.navigate("app.py")
         self.assertFalse(view.cards)
+        self.assertIn("No visible tools.", view.origin.text())
         self.assertIsNone(view.run_scope)
         d = self.layout_editor()
         self.assertEqual(d.listing.count(), 2)
@@ -763,6 +789,7 @@ class Adaptive(unittest.TestCase):
         d.propose.click()
         self.approve(d)
         self.assertEqual([c.target for c in w.overview.cards], [0])
+        self.assertIn("One tool opens as a single form.", w.overview.origin.text())
         d = self.layout_editor()
         d.reset()
         d.propose.click()

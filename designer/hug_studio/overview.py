@@ -60,16 +60,22 @@ def _label(text, name=""):
     return label
 
 
+def _layout_reason(plan):
+    reason = (plan.get("origins") or {}).get("layout_reason")
+    return reason.strip() if isinstance(reason, str) else ""
+
+
 def origins(plan):
     source = plan.get("origins") or {}
     layout = source.get("layout")
     order = " → ".join(source.get("order", []))
-    return "    ·    ".join(
-        (
-            f"Layout from {layout}" if layout else "Automatic layout",
-            f"Order from {order}" if order else "Discovery order",
-        )
-    )
+    details = []
+    if reason := _layout_reason(plan):
+        details.append(reason)
+    if layout or not reason:
+        details.append(f"Layout from {layout}" if layout else "Automatic layout")
+    details.append(f"Order from {order}" if order else "Discovery order")
+    return "    ·    ".join(details)
 
 
 def form_key(entry):
@@ -331,12 +337,11 @@ class Overview(QScrollArea):
         options = [group for group in plan.get("scopes", ()) if group["count"]]
         if len(options) > 1:
             self.add_groups(outer, options)
-        if options:
+        if options or _layout_reason(plan):
             group = "Project" if self.scope == "project" else self.scope
-            self.origin = _label(
-                f"{group} · {plan['layout'].capitalize()}    ·    {origins(plan)}",
-                "origin",
-            )
+            if not _layout_reason(plan):
+                group += " · " + plan["layout"].capitalize()
+            self.origin = _label(f"{group}    ·    {origins(plan)}", "origin")
             outer.addWidget(self.origin)
         self.tools = QHBoxLayout()
         self.edit_buttons = []

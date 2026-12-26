@@ -173,3 +173,30 @@ after. The driver matched each installed executable to its wheel.
 | --- | --- |
 | hug | `e26eaf51f6d8792a60552edde3448b45a2924a6561250a568b431ff0773679f0` |
 | hug studio | `58f84808f49f178d1e15d7de3e613a7384761a2a632bc0a461ec852d85025ba1` |
+
+## Recheck authored pages at Run review
+
+Studio `77e17d9e` checks the project directory for newly authored
+pages before offering a module Run approval. The extra scan added
+**2.88 ms** at 1k and **41.84 ms** at 10k in this warm tmpfs trial.
+Each successful reply remained 208 bytes.
+
+| Python leaves | `ec223895` median | `77e17d9e` median | `77e17d9e` range |
+| --- | ---: | ---: | ---: |
+| 1,000 | 0.72 ms | 3.60 ms | 3.48–3.62 ms |
+| 10,000 | 10.39 ms | 52.22 ms | 48.95–54.56 ms |
+
+For each fixture, two private installations used the same hug wheel
+as above. The driver’s `pipe` helper opened one child per build on CPU 2.
+After a full `project` in each child, time only `adaptive_run_review`
+with scope `tools/g000/m00.py` and surface `web`, from request write
+through JSON decoding. Warm up once, then take five samples per build,
+alternating which build goes first in each pair. The shared host’s
+one-minute load average went from 4.65 to 4.75. The new studio wheel
+SHA-256 was `05f07ef96acc2e56b85d14897ef82c241f55a3b3a8e1914cac0cc808b136c5e4`.
+
+After timing, adding a protected page to the last leaf without refreshing
+left the earlier build offering approval. The new build refused review
+at both sizes. Neither child received a launch request. No import marker
+appeared, and restoring the leaf reproduced the original fixture digest.
+The separate check at launch remains outside these timings.

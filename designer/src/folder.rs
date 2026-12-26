@@ -98,6 +98,7 @@ impl Folder {
             .map(|call| {
                 json!({
                     "name":call.name,"origin":call.origin,"evidence":call.evidence,
+                    "authored_surfaces":adaptive::surfaces(call),
                     "signature":call.signature.as_deref().and_then(display),
                     "doc":display(&call.doc).unwrap_or_default()
                 })

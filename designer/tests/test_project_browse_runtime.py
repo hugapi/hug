@@ -176,7 +176,11 @@ class ProjectBrowse(unittest.TestCase):
                     review = api(
                         url, "adaptive_run_review", scope=scope, surface=surface
                     )
-                    launch = dict(scope=scope, approval=review["approval"], trust=True)
+                    launch = {
+                        "scope": scope,
+                        "approval": review["approval"],
+                        "trust": True,
+                    }
                     page = self.write("more/desk.py", PROTECTED)
                     api(url, "adaptive_run", **launch, status=409)
                     page.unlink()

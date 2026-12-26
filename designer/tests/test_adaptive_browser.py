@@ -132,6 +132,11 @@ class Adaptive(Project):
     def test_file_narrow_stack_and_keyboard_selection(self):
         p = self.start("file.py", 320)
         expect(p.locator("#project-layout")).to_be_hidden()
+        expect(p.locator("#overview-scope")).to_be_hidden()
+        expect(p.locator("#scope-origin")).to_be_visible()
+        expect(p.locator("#scope-origin")).to_have_text(
+            "Grid. These tools have short forms."
+        )
         expect(self.overview.locator("iframe")).to_have_count(2)
         second = self.preview(1).get_by_role("button", name="Edit Weight")
         expect(second).to_be_visible()
@@ -156,6 +161,34 @@ class Adaptive(Project):
         expect(p.locator('#tree [aria-current="true"]')).to_have_attribute(
             "data-key", "@button"
         )
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
+    def test_layout_explanation_uses_only_saved_projection(self):
+        self.source.write_bytes(
+            self.shipping.replace(
+                b"Calculate the cost of express delivery.", b"Detailed guidance. " * 30
+            )
+        )
+        p = self.start("file.py")
+        reason = p.locator("#scope-origin")
+        expect(p.locator("#overview-list.stack")).to_be_visible()
+        expect(reason).to_have_text(
+            "Stack. A longer form or description needs more room."
+        )
+
+        def legacy(route):
+            if route.request.post_data_json["op"] != "project":
+                return route.continue_()
+            response = route.fetch()
+            payload = response.json()
+            payload["adaptive"]["origins"].pop("layout_reason")
+            route.fulfill(response=response, json=payload)
+
+        p.route("**/api", legacy)
+        p.reload()
+        expect(self.cards).to_have_count(2)
+        expect(reason).to_be_hidden()
+        expect(reason).to_be_empty()
         self.assertEqual(list(self.project.iterdir()), [self.source])
 
     def test_named_start_uses_only_the_named_function(self):
@@ -305,6 +338,10 @@ class Adaptive(Project):
         review.press("Enter")
         changes = self.modal.get_by_role("region", name="Proposed changes")
         expect(changes).to_contain_text("hug.layout.toml")
+        expect(self.modal).to_contain_text("Set by hug.layout.toml to stack.")
+        expect(p.locator("#scope-origin")).to_contain_text(
+            "Grid. These tools have short forms."
+        )
         expect(self.modal.locator(".layout-sample li").first).to_contain_text(
             "calculate_express"
         )
@@ -425,13 +462,17 @@ class Adaptive(Project):
         picker = p.get_by_role("combobox", name="Show project, package or module")
         expect(picker).to_have_value("project")
         expect(picker.locator("option").first).to_have_text("Whole project (5)")
+        reason = p.locator("#scope-origin")
+        expect(reason).to_contain_text("Sidebar. Search across 5 tools.")
         expect(self.overview.locator("iframe")).to_have_count(1)
         picker.select_option("dispatch")
         expect(picker).to_have_value("dispatch")
+        expect(reason).to_contain_text("Grid. These tools have short forms.")
         expect(self.cards).to_have_count(3)
         expect(p.locator("#project-layout")).to_have_text("Package layout")
         picker.select_option("dispatch/eta.py")
         expect(picker).to_have_value("dispatch/eta.py")
+        expect(reason).to_contain_text("One tool opens as a single form.")
         expect(self.cards).to_have_count(1)
         expect(self.preview(0).locator("h1")).to_have_text("Arrival")
         expect(p.locator("#project-layout")).to_be_hidden()
@@ -464,6 +505,7 @@ class Adaptive(Project):
         save = self.modal.get_by_role("button", name="Save layout")
         changes = self.modal.get_by_role("region", name="Proposed changes")
         select.select_option("dispatch")
+        expect(source).to_contain_text("Set by hug.layout.toml to grid.")
         expect(source).to_contain_text("Grid from project")
         expect(source).to_contain_text("Order from project")
         choose.click()
@@ -811,6 +853,80 @@ def protected(distance: int, _owner: str = "PRIVATE_VALUE"): return distance
     def assert_inert_folder(self):
         for name in ("called", "imported", "*.toml"):
             self.assertFalse(list(self.project.rglob(name)))
+
+    def test_deferred_registration_filter_and_return_to_selected_definition(self):
+        self.large_folder()
+        (self.project / "routes.py").write_bytes(
+            MARKER
+            + b"""
+import hug
+@hug.get("/never-shown")
+def price_new(item: str): return item
+
+@hug.post("/also-private")
+def price_update(item: str): return item
+
+def price_local(item: str): return item
+other_price = price_new
+"""
+        )
+        p = self.start(width=360)
+        browser = p.locator("#project-browser")
+        rows = browser.locator(".browser-results")
+        search = browser.get_by_role("searchbox")
+        combo = browser.get_by_role("combobox", name="Registration")
+        expect(combo).to_be_hidden()
+        rows.get_by_role("button", name="routes").press("Enter")
+        combo.select_option(label="Direct registrations")
+        expect(rows.locator("button")).to_have_count(2)
+        expect(rows).not_to_contain_text("other_price")
+        combo.select_option(label="GET")
+        expect(rows.locator("button")).to_have_count(1)
+        expect(rows).to_contain_text("price_new")
+        combo.select_option(label="Direct registrations")
+        search.fill("price")
+        selected = rows.get_by_role("button", name="price_update")
+        selected.press("Enter")
+        info = browser.get_by_role("region", name="Definition details")
+        expect(info).to_be_focused()
+        expect(info).to_contain_text("Direct registrations · POST")
+        expect(info.get_by_role("button", name="Edit function")).to_have_count(0)
+        expect(browser).not_to_contain_text("/also-private")
+        expect(browser).not_to_contain_text("/never-shown")
+        search.press("Enter")
+        back = browser.get_by_role("button", name="Back to module")
+        expect(back).to_be_visible()
+        expect(combo).to_be_hidden()
+        expect(rows).to_contain_text("price_local")
+        back.press("Enter")
+        expect(search).to_have_value("price")
+        expect(combo).to_have_value("*")
+        expect(selected).to_be_focused()
+        expect(rows.locator("button")).to_have_count(2)
+        self.assertTrue(
+            p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        )
+        self.assertEqual(
+            [r["op"] for r in self.requests],
+            ["project_tree", "project_tree", "project_search"],
+        )
+
+    def test_deferred_breadcrumb_refinds_child_after_directory_change(self):
+        self.large_folder()
+        p = self.start()
+        browser = p.locator("#project-browser")
+        rows = browser.locator(".browser-results")
+        rows.get_by_role("button", name="services").press("Enter")
+        browser.get_by_role("button", name="Next", exact=True).press("Enter")
+        child = rows.get_by_role("button", name="item145")
+        child.press("Enter")
+        expect(rows).to_contain_text("estimate_145")
+        (self.project / "services" / "aaa.py").write_bytes(MARKER)
+        browser.get_by_role("navigation").get_by_role("button", name="services").press(
+            "Enter"
+        )
+        expect(child).to_be_focused()
+        expect(browser.get_by_role("status")).to_contain_text("101–200 of 256")
 
     def test_deferred_browse_filter_alias_and_edit_exact_function(self):
         self.large_folder()

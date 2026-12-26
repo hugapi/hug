@@ -13,10 +13,15 @@ const kinds = {
   ambiguous: "Ambiguous",
 };
 
+function registrations(call) {
+  return call.evidence === "source" ? (call.authored_surfaces ?? []) : [];
+}
+
 function direct(view, call) {
   return (
     ["source", "package"].includes(view.module_kind) &&
     call.evidence === "source" &&
+    !registrations(call).length &&
     call.origin === view.module + "." + call.name &&
     !view.modules.some((item) => item.name === call.origin)
   );
@@ -86,7 +91,9 @@ export function browseProject(initial, edit) {
     "Type to filter this list. Press Enter to search names, paths, signatures and documentation across the project.",
   );
   help.id = "browser-help";
-  bar.append(filter, search);
+  const registration = el("select");
+  registration.setAttribute("aria-label", "Registration");
+  bar.append(filter, search, registration);
   const results = el("div", "browser-results");
   const paging = el("div", "browser-paging");
   const detail = el("section", "browser-card browser-detail");
@@ -167,7 +174,22 @@ export function browseProject(initial, edit) {
     if (call.signature != null)
       detail.append(el("pre", "", call.name + call.signature));
     if (call.doc) detail.append(el("p", "", call.doc));
-    if (direct(view, call)) {
+    const surfaces = registrations(call);
+    if (surfaces.length) {
+      detail.append(
+        el(
+          "p",
+          "",
+          "Direct registrations · " + surfaces.join(", ").toUpperCase(),
+        ),
+        el(
+          "p",
+          "note",
+          "Use Edit project to inspect the authored application. Registration alone does not establish access.",
+        ),
+      );
+      detail.focus();
+    } else if (direct(view, call)) {
       const file =
         view.module.replaceAll(".", "/") +
         (view.module_kind === "package" ? "/__init__.py" : ".py");
@@ -214,22 +236,46 @@ export function browseProject(initial, edit) {
         );
       }
     path.lastElementChild.setAttribute("aria-current", "page");
-    if (found)
-      path.append(button("Back to module", () => show(view), "secondary"));
+    if (found) path.append(button("Back to module", backToModule, "secondary"));
   }
-  function render() {
+  function backToModule() {
+    if (busy || !found) return;
+    // The local list still uses the same snapshot, filter and registration.
+    const { start, selected } = found.previous;
+    found = undefined;
+    offset = start;
+    crumbs();
+    render();
+    message(view.warnings.join(" "));
+    (results.children[selected] ?? filter).focus();
+  }
+  function render(child) {
+    registration.hidden = !!found || !registration.options.length;
     search.disabled = !filter.value.trim();
     const query = filter.value.trim().toLowerCase();
     const rows = found
       ? found.matches
-      : [...view.modules, ...view.callables].filter(
-          (item) =>
+      : [...view.modules, ...view.callables].filter((item) => {
+          const group = registration.value;
+          const surfaces = registrations(item);
+          if (
+            group &&
+            !(group === "*" ? surfaces.length : surfaces.includes(group))
+          )
+            return false;
+          return (
             !query ||
             [item.name, item.origin, item.signature, item.doc]
               .join(" ")
               .toLowerCase()
-              .includes(query),
-        );
+              .includes(query)
+          );
+        });
+    const index = child
+      ? rows.findIndex((item) => item.kind && item.name === child)
+      : -1;
+    if (index >= 0) offset = Math.floor(index / step) * step;
+    active = undefined;
     results.replaceChildren();
     paging.replaceChildren();
     for (const item of rows.slice(offset, offset + step)) {
@@ -257,7 +303,9 @@ export function browseProject(initial, edit) {
           el(
             "span",
             "tag",
-            kinds[item.kind] ?? (direct(view, item) ? "Function" : "Reference"),
+            kinds[item.kind] ??
+              (registrations(item).join(", ").toUpperCase() ||
+                (direct(view, item) ? "Function" : "Reference")),
           ),
         );
       action.append(box, icon("right", 14));
@@ -295,8 +343,22 @@ export function browseProject(initial, edit) {
         : "");
     results.scrollTop = 0;
     information();
+    if (index >= 0) return results.children[index - offset];
   }
   function show(next, wanted) {
+    const prefix = next.module ? next.module + "." : "";
+    const child =
+      !wanted && view.module !== next.module && view.module.startsWith(prefix)
+        ? prefix + view.module.slice(prefix.length).split(".")[0]
+        : undefined;
+    const surfaces = new Set(next.callables.flatMap(registrations));
+    registration.replaceChildren();
+    if (surfaces.size) {
+      registration.add(new Option("All entries", ""));
+      registration.add(new Option("Direct registrations", "*"));
+      for (const surface of Array.from(surfaces).sort())
+        registration.add(new Option(surface.toUpperCase(), surface));
+    }
     view = next;
     found = undefined;
     offset = 0;
@@ -305,7 +367,7 @@ export function browseProject(initial, edit) {
       ? "Filter this module"
       : "Filter this folder";
     crumbs();
-    render();
+    const returning = render(child);
     message(view.warnings.join(" "));
     if (wanted) {
       const call = view.callables.find((item) => item.name === wanted);
@@ -321,7 +383,7 @@ export function browseProject(initial, edit) {
         "This search result changed or is no longer defined here. Choose another definition.",
       );
     }
-    filter.focus();
+    (returning ?? filter).focus();
   }
   function browse(module, wanted) {
     return check("Reading the selected module…", async () => {
@@ -339,14 +401,20 @@ export function browseProject(initial, edit) {
     return check("Searching project sources…", async () => {
       const next = await api("project_search", { query });
       if (filter.value.trim() !== query) return;
-      found = next;
+      found = {
+        ...next,
+        previous: found?.previous ?? {
+          start: offset,
+          selected: Array.from(results.children).indexOf(active),
+        },
+      };
       offset = 0;
       crumbs();
       render();
       (results.firstElementChild ?? filter).focus();
     });
   }
-  filter.oninput = () => {
+  registration.onchange = filter.oninput = () => {
     found = undefined;
     offset = 0;
     crumbs();

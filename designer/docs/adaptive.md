@@ -15,6 +15,11 @@ to add guidance. Review and save the changes to `file.hug.toml`. Return to
 the overview to arrange the two forms. A named launch like
 `hug design file.py:sum` stays on the one function.
 
+The overview explains the layout choice. Short forms can share a grid.
+A longer form or description may lead to a stack. A grid can also appear
+as a single column in a narrow window. Compare the proposed layout and
+its explanation with the saved choice in the overview before saving.
+
 ## Follow the layout through a package
 
 Imagine two files named `delivery/north/tools.py` and
@@ -107,10 +112,17 @@ the Python project. Smaller folders open directly in the editor.
 
 * Select a module to see its definitions. Type in the filter to narrow
   the current list. Inspect the full module path when names repeat.
+* If a module contains direct registrations, choose **Registration** to
+  see registered definitions or one kind such as GET or CLI. Aliases and
+  re-exports do not inherit these labels. A registration alone cannot
+  tell you who may use an interface. Choose **Edit project** to inspect
+  the authored application.
 * Choose **Search project** to search public names, paths, signatures
   and doc summaries across modules. A search returns at most 100 hits.
   Check the skipped count and narrow a broad query. Select a hit to
-  check the current module before editing.
+  check the current module before editing. Search spans all registrations.
+  To return to the filtered list without opening a match, use **Back**
+  on desktop or **Back to module** on the web.
 * Use **Edit function** for an unambiguous definition or **Edit project**
   for the full inventory. Editing first scans the project and checks the
   selection again. An alias can point to another module. Follow the
@@ -122,7 +134,11 @@ the Python project. Smaller folders open directly in the editor.
 
 After a successful full scan, the editor uses the regular inventory
 until you close the session. Refreshing that inventory checks the
-entire tree. Pending saves take priority over the browser. The
+entire tree. When launched on a directory, studio checks for newly
+authored pages both before offering a module Run review and before
+starting the reviewed application. If a page appears, refresh the
+project and inspect that application. A file-only launch stays scoped
+to the selected file. Pending saves take priority over the browser. The
 [nested trial](../research/acceptance/adaptive-roundtrip.md) and
 [discovery measurements](../benchmarks/adaptive_discovery.md) describe
 the checks and remaining limits.

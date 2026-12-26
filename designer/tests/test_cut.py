@@ -37,7 +37,11 @@ class CutDraft(Project):
         self.addCleanup(self.assertEqual, errors, [])
         page.goto(local.geturl())
         expect(page.locator("#overview")).to_be_visible()
-        page.get_by_role("button", name="Choose a function or page").press("Enter")
+        chooser = page.get_by_role("button", name="Browse project")
+        expect(chooser).to_have_accessible_name(
+            "Browse project Choose a function or page"
+        )
+        chooser.press("Enter")
         self.dialog = page.get_by_role("dialog")
         self.dialog.get_by_role("button", name="New page").press("Enter")
         expect(self.button("Create draft")).to_be_enabled()

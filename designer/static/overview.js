@@ -10,20 +10,28 @@ const layouts = {
 };
 const scopeNames = { project: "Project", package: "Package", module: "Module" };
 
+function layoutReason(plan) {
+  const reason = plan.origins?.layout_reason;
+  return typeof reason === "string" ? reason.trim() : "";
+}
+
 function origins(plan) {
   if (!plan.origins) return "";
   const { layout, order } = plan.origins;
-  const source = layout
-    ? layout === plan.scope
-      ? " set here"
-      : " from " + layout
-    : " chosen automatically";
-  return (
-    (layouts[plan.layout] ?? plan.layout) +
-    source +
-    " · " +
-    (order?.length ? "Order from " + order.join(" → ") : "Discovery order")
+  const reason = layoutReason(plan);
+  const details = reason ? [reason] : [];
+  if (layout || !reason) {
+    const source = layout
+      ? layout === plan.scope
+        ? " set here"
+        : " from " + layout
+      : " chosen automatically";
+    details.push((layouts[plan.layout] ?? plan.layout) + source);
+  }
+  details.push(
+    order?.length ? "Order from " + order.join(" → ") : "Discovery order",
   );
+  return details.join(" · ");
 }
 
 // Only the server's published scopes can be visited. In particular a local
@@ -43,9 +51,12 @@ export function showScopes(root, plan, select, back, description) {
     select.add(new Option(label + " (" + item.count + ")", item.scope));
   }
   select.value = current;
-  back.hidden = level === "project";
-  description.textContent = origins(plan);
-  select.closest(".overview-scopes").hidden = scopes.length < 2;
+  const selectable = scopes.length > 1;
+  select.closest("label").hidden = !selectable;
+  back.hidden = !selectable || level === "project";
+  description.textContent = selectable ? origins(plan) : layoutReason(plan);
+  select.closest(".overview-scopes").hidden =
+    !selectable && !description.textContent;
   return scopeNames[level] + " layout";
 }
 
@@ -723,6 +734,8 @@ export function projectLayout(plan, history, ui) {
         ),
       );
     const introduction = [];
+    if (!local && layoutReason(plan))
+      introduction.push(el("p", "", layoutReason(plan)));
     if (local)
       introduction.push(
         el("p", "", plan.scope + " · " + origins(plan)),
@@ -806,6 +819,8 @@ export function projectLayout(plan, history, ui) {
       if (adaptive) {
         if (local)
           parts.push(el("p", "", plan.scope + " · " + origins(adaptive)));
+        else if (layoutReason(adaptive))
+          parts.push(el("p", "", layoutReason(adaptive)));
         const view = el("ol", "layout-sample " + adaptive.layout);
         view.setAttribute("aria-label", "Proposed form order");
         const { entries, hidden } = presented(adaptive);
