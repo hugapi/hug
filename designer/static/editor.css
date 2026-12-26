@@ -438,7 +438,7 @@ iframe {
 }
 #empty {
   display: grid;
-  place-content: center;
+  place-content: safe center center;
   position: absolute;
   inset: 0;
   text-align: center;
@@ -457,6 +457,19 @@ iframe {
 #empty button {
   justify-self: center;
   margin-top: 18px;
+}
+.first-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+#empty .first-actions button {
+  margin-top: 0;
+}
+main:has(#empty:not([hidden]) .first-actions) #new {
+  display: none;
 }
 footer {
   min-height: 37px;
@@ -1127,8 +1140,11 @@ fieldset input[type="checkbox"],
   border-radius: 10px;
   background: var(--light);
 }
-.sig-pair .sig-allow {
+.signature .sig-pair .sig-allow {
   font-weight: 600;
+  flex-wrap: nowrap;
+  gap: 8px;
+  cursor: pointer;
 }
 .sig-pair .note {
   margin: 0;
@@ -1155,6 +1171,12 @@ fieldset input[type="checkbox"],
 }
 .signature input[type="checkbox"] {
   min-height: 0;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--primary);
 }
 .sig-actions,
 .signature .sig-allow {

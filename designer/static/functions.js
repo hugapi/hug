@@ -209,15 +209,16 @@ export function startFunction({
     }
   }
   show();
-  inputs.closest("dialog").addEventListener(
-    "close",
-    () => {
-      clearTimeout(timer);
-      ++sequence;
-      sketch.removeAttribute("srcdoc");
-      use.hidden = true;
-      resetSample();
-    },
-    { once: true },
-  );
+  const modal = inputs.closest("dialog");
+  function dismiss() {
+    // The shared dialog can reopen before its previous close event arrives.
+    if (modal.open && inputs.isConnected) return;
+    modal.removeEventListener("close", dismiss);
+    clearTimeout(timer);
+    ++sequence;
+    sketch.removeAttribute("srcdoc");
+    use.hidden = true;
+    resetSample();
+  }
+  modal.addEventListener("close", dismiss);
 }

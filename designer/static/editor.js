@@ -2560,6 +2560,10 @@ $("guide").onclick = () => {
       "Select a field in Layers. Change its label or hint, then select the button to change its caption. Review changes shows the .hug.toml settings alongside your Python file. Save changes writes those settings.",
     ],
     [
+      "Start in an empty project",
+      "Choose New function to design a form. To add a page, select Create a page for this function. Anyone who can reach that page can submit the form. Review both files before saving and replace the placeholder in your Python editor before running.",
+    ],
+    [
       "Build a page",
       "Choose New page, enter a heading and check the module and route. Search for a function, then press Tab and Enter to add it. Before saving the Python diff, check imports, who can open the page, every submitted field and each visible column.",
     ],
@@ -3750,10 +3754,7 @@ function newFunction() {
     },
   });
 }
-function newFunctionButton() {
-  return button("New function", newFunction, "secondary", "code");
-}
-function newActions(panel) {
+function newActions(panel, first = false) {
   if (catalog().length && !dirty() && !saving) {
     panel.append(
       button(
@@ -3772,10 +3773,17 @@ function newActions(panel) {
       ),
     );
   }
-  panel.append(
-    newFunctionButton(),
-    button("New page", newPage, "primary", "plus"),
+  const create = button(
+    "New function",
+    newFunction,
+    first ? "primary" : "secondary",
+    "code",
   );
+  panel.append(
+    create,
+    button("New page", newPage, first ? "secondary" : "primary", "plus"),
+  );
+  return create;
 }
 
 function project({ reviewRecovery = false } = {}) {
@@ -4407,12 +4415,23 @@ try {
     );
     $("empty").append(button("Browse project", project, "primary"));
     project();
-  } else
+  } else {
     empty(
       "Start with a function or page",
-      "No public functions or pages were found. Create a typed Python function or begin a page with a heading.",
+      "Choose New function to design a form. You can add its page in the same step. New page starts with a heading.",
     );
-  if (!visible.length) newActions($("empty"));
+    const actions = el("div", "first-actions");
+    $("empty").append(actions);
+    const create = newActions(actions, true);
+    $("empty").querySelector("p").id = "first-help";
+    create.setAttribute("aria-describedby", "first-help");
+    if (
+      !pendingSaves.length &&
+      !receipt.error &&
+      document.activeElement === document.body
+    )
+      create.focus();
+  }
 } catch (e) {
   empty("Couldn’t open the project", e.message);
 }
