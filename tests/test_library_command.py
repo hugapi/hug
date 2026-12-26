@@ -180,6 +180,19 @@ class LibraryCommand(unittest.TestCase):
         self.assertEqual(result, 9.0)
         self.assertIs(type(result), float)
 
+    def test_compiled_positional_pair(self):
+        flags = ("--builtin",) if "math" in sys.builtin_module_names else ()
+        result = self.form(
+            "math.pow",
+            {"x": "2", "y": "5"},
+            "--type",
+            "x=float",
+            "--type",
+            "y=float",
+            *flags,
+        )
+        self.assertEqual(result, 32.0)
+
     def compiled_package(self):
         if not getattr(math, "__file__", None):
             self.skipTest("No file-backed math extension")

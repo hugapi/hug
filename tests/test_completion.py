@@ -29,6 +29,16 @@ class LaunchCompletion(unittest.TestCase):
     def complete(self, *words):
         return self.cli("completion", "--", *words).stdout.splitlines()
 
+    def test_interpreter_inventory_never_suggests_library_import(self):
+        self.assertEqual(self.complete("library", "--"), ["--builtins"])
+        args = ("library", "--builtins")
+        self.assertEqual(self.complete(*args, "--"), ["--json", "--trust-interpreter"])
+        self.assertEqual(self.complete(*args, "--json", "--"), ["--trust-interpreter"])
+        self.assertEqual(self.complete(*args, "--trust-interpreter", "--"), ["--json"])
+        self.assertEqual(
+            self.complete(*args, "--trust-interpreter", "--json", "--"), []
+        )
+
     def test_fixture_review_completion(self):
         args = ("test", "desk.py:review", "--interfaces")
         self.assertEqual(self.complete(*args, "--"), ["--case", "--plan"])

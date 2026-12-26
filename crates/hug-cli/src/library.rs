@@ -1,4 +1,5 @@
 //! Import-free selection. Only a reviewed function may enter a trusted worker.
+mod builtins;
 pub(super) mod inspect;
 pub(crate) mod worker;
 use crate::{help, interpreter};
@@ -155,7 +156,7 @@ fn select_using(
     }
     let mut matches = roots.into_iter().filter_map(|r| lookup(r, target).ok());
     let first = matches.next().ok_or(
-        "No matching public module or callable on disk. Check the interpreter or use hug library MODULE --root DIRECTORY. For built-in modules, see --builtin in hug library --help.",
+        "No matching public module or callable on disk. Check the interpreter or use hug library MODULE --root DIRECTORY. For built-in modules, see --builtins in hug library --help.",
     )?;
     if let Some(other) = matches.next() {
         return Err(format!(
@@ -172,6 +173,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     let target = args.next().ok_or(usage)?;
     if matches!(target.as_str(), "--help" | "-h") {
         return write_output(&mut std::io::stdout().lock(), format_args!("{usage}"));
+    }
+    if target == "--builtins" {
+        return builtins::run(args);
     }
     let mut root = None;
     let mut json = false;
@@ -349,8 +353,12 @@ pub(super) fn worker(
     Ok(command)
 }
 fn builtin_name(target: &str) -> Result<(), String> {
-    if target != "math.sqrt" {
-        return Err("Built-in selection currently supports only math.sqrt. Use file-backed discovery for other modules.".into());
+    if target.len() > 1024
+        || !target
+            .strip_prefix("math.")
+            .is_some_and(library::public_identifier)
+    {
+        return Err("Choose a public function in embedded math, such as math.sqrt. Use file-backed discovery for other modules.".into());
     }
     Ok(())
 }

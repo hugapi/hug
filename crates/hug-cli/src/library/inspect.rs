@@ -32,7 +32,7 @@ pub(crate) async fn signature(
         "HUG_INTERNAL_LIBRARY",
         serde_json::json!({"kind":kind,"origin":origin}).to_string(),
     );
-    let bytes = collect(command, TIMEOUT).await?;
+    let bytes = collect(command, TIMEOUT, STALLED).await?;
     Ok(validate(&bytes, target, origin, kind)?)
 }
 
@@ -69,7 +69,11 @@ impl Drop for Worker {
     }
 }
 
-async fn collect(mut command: Command, timeout: Duration) -> Result<Vec<u8>, &'static str> {
+pub(super) async fn collect(
+    mut command: Command,
+    timeout: Duration,
+    stalled: &'static str,
+) -> Result<Vec<u8>, &'static str> {
     super::worker::isolate(&mut command);
     let stopping = crate::preview::shutdown().map_err(|_| UNAVAILABLE)?;
     let mut child = Worker(
@@ -82,7 +86,7 @@ async fn collect(mut command: Command, timeout: Duration) -> Result<Vec<u8>, &'s
     );
     tokio::select! {
         _ = stopping => Err(UNAVAILABLE),
-        result = tokio::time::timeout(timeout, read(&mut child.0)) => result.unwrap_or(Err(STALLED)),
+        result = tokio::time::timeout(timeout, read(&mut child.0)) => result.unwrap_or(Err(stalled)),
     }
 }
 
@@ -126,7 +130,7 @@ mod tests {
             .enable_all()
             .build()
             .unwrap()
-            .block_on(super::collect(command, timeout))
+            .block_on(super::collect(command, timeout, STALLED))
     }
 
     #[test]

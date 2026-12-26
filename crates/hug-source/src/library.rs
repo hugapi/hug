@@ -4,6 +4,7 @@ mod declarations;
 mod environment;
 pub use environment::{roots, Root};
 mod files;
+pub use files::public as public_identifier;
 mod inference;
 pub mod inspection;
 pub use inference::Suggestion;

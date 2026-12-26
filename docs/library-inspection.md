@@ -11,10 +11,22 @@ Opening a form starts another worker and requires separate approval.
 
 ## Check from a terminal
 
-These checks work without a display. In the interpreter you trust, run
-`python -I -S -c "import sys; print('math' in sys.builtin_module_names)"`.
-If you set `HUG_PYTHON`, use that executable instead of `python`.
-If it prints `True`, skip to the built-in commands below. Otherwise try
+These checks work without a display. To see which modules your CPython
+build embeds, check the selected interpreter before running it. You can
+set `HUG_PYTHON` to its absolute path (`python.exe` on Windows).
+
+```sh
+hug library --builtins --trust-interpreter
+```
+
+This starts Python in an empty directory with `-I -S -B` and reads
+`sys.builtin_module_names`. It skips site configuration and project code.
+The output includes the selected executable path, version and public
+ASCII module names. Add `--json` for a machine-readable list in `modules`.
+The probe allows three seconds and 64 KiB of output. It grants no
+permission to inspect, open or call a function.
+
+If `math` appears, skip to the built-in commands below. Otherwise check
 the file-backed extension.
 
 ```sh
@@ -59,7 +71,8 @@ Enter `81` and submit for `9.0`. Stop a web session with Ctrl+C.
 
 ## When math is built into the interpreter
 
-Request the built-in origin explicitly. Only `math.sqrt` is supported.
+Request the built-in origin explicitly. A module name alone cannot
+establish which functions have a usable signature.
 Static browsing only sees files, so it may find no match or show a
 project's `math.py`. Never rely on a matching name to choose between them.
 Use `--builtin` without a directory or review ID.
@@ -72,6 +85,14 @@ hug web --no-open math.sqrt --builtin --trust-library --type x=float
 Hug verifies the built-in loader and module identity, refuses file-backed
 substitutes and reports `kind` as `builtin`. Replace `hug web --no-open`
 with `hug ui` for the native form.
+For a function with two positional inputs, inspect `math.pow` first. On
+an interpreter with built-in math, use the commands below. Submit 2 and
+5 to get 32. Each option names a public input in the live signature.
+
+```sh
+hug library math.pow --builtin --inspect --trust-library --json
+hug ui math.pow --builtin --trust-library --type x=float --type y=float
+```
 
 ## Read the result
 

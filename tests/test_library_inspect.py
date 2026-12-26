@@ -226,11 +226,21 @@ raise SystemExit(run(Path.cwd(), 'rates.price', {'kind':'project','origin':'rate
         if not BUILTIN:
             self.library("math.sqrt", *TRUST, "--builtin", expected=2)
         self.library("math.sqrt", "--inspect", "--builtin", expected=2)
-        self.library("math.sin", *TRUST, "--builtin", expected=2)
+        for name in (
+            "math.pi",
+            "math._private",
+            "math.a.b",
+            "math.missing",
+            "sys.exit",
+        ):
+            self.library(name, *TRUST, "--builtin", expected=2)
+        if BUILTIN:
+            receipt = json.loads(self.library("math.pow", *TRUST, "--builtin"))
+            self.assertEqual([f["name"] for f in receipt["fields"]], ["x", "y"])
 
     def test_no_builtin_fallback_or_substitution(self):
         resolve = _library_inspect.resolve_builtin
-        for target, origin in [("math.sin", "math.sin"), ("math.sqrt", "math.sin")]:
+        for target, origin in [("math.pi", "math.pi"), ("math.sqrt", "math.sin")]:
             with self.assertRaises(ValueError):
                 resolve(target, types={"x": "float"}, origin=origin)
         if not BUILTIN:
