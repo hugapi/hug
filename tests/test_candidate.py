@@ -44,7 +44,7 @@ class Candidate(unittest.TestCase):
         manual.mkdir()
         (manual / "index.html").write_text("shipping")
         self.receipt = wheel["distribution"](dist) | {
-            "protocol": "3.0.0-alpha.2+protocol.26",
+            "protocol": "3.0.0-alpha.2+protocol.27",
             "manual": wheel["manual_identity"](manual),
         }
         receipt = self.root / "receipt.json"
@@ -154,7 +154,7 @@ class Candidate(unittest.TestCase):
         for mismatch in (
             {"native": "not requested"},
             {"web": "failed"},
-            {"protocol": "other"},
+            {"protocol": "3.0.0-alpha.2+protocol.26"},
             {"wheels": {}},
         ):
             with (

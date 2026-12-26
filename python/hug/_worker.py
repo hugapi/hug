@@ -27,7 +27,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "26"
+_PROTOCOL = "27"
 
 
 def _handshake(tag):
@@ -233,7 +233,7 @@ def _fields(signature, overrides, converters=None, records=None):
             annotation = str
         if annotation is bytes:
             raise ValueError(
-                f"{name}: bytes need an explicit hug.File(max_bytes=...) in a standalone hug ui form"
+                f"{name}: bytes need an explicit hug.File(max_bytes=...) in a standalone hug ui or hug web form"
             )
         if annotation not in (str, int, float, bool):
             raise ValueError(
@@ -414,15 +414,12 @@ def _desktop_help(name, args):
             "The browser does not provide this sign-in prompt."
         )
     if name.startswith("/"):
-        return (
-            "To serve all registered routes locally, run hug dev FILE.py "
-            "and open the path you passed to --page at the printed address."
-        )
+        return f"For the same page in a browser, use hug web --page {name} FILE.py."
     if name:
-        return "For a browser form, use hug ui --web FILE.py:FUNCTION."
+        return "For a browser form, use hug web FILE.py:FUNCTION."
     return (
-        'For a root @hug.page("/"), use hug ui --web FILE.py. '
-        "For a single function, use hug ui --web FUNCTION."
+        'For a root @hug.page("/"), use hug web FILE.py. '
+        "For a single function, use hug web FUNCTION."
     )
 
 
@@ -539,11 +536,14 @@ def _application(filename, name, action, args, profile, proxy, source=None):
                 for entry in bindings(target)
                 if entry.kind == "page"
             ]
-            if not any(entry.name == "/" for _, entry in selected):
-                flags = "--web --no-open" if "--no-open" in args else "--web"
+            if not any(entry.name == (name or "/") for _, entry in selected):
+                flags = " --no-open" if "--no-open" in args else ""
+                if name:
+                    raise ValueError(f"No fixed @hug.page registered at {name!r}.")
+                hint = f"Choose a fixed page with hug web{flags} --page /PATH FILE.py. "
                 raise ValueError(
-                    'Add a root @hug.page("/") or choose a single function with '
-                    f"hug ui {flags} FILE.py:FUNCTION."
+                    hint + 'Add a root @hug.page("/") or choose a single function with '
+                    f"hug web{flags} FILE.py:FUNCTION."
                 )
         else:
             selected = _select(target, action, name)
@@ -607,7 +607,11 @@ def _application(filename, name, action, args, profile, proxy, source=None):
             label = name if source else function.__name__
             print(f"{label}: {exc}", file=sys.stderr)
             if action == "ui":
-                print("Try hug ui --help for a typed wrapper example.", file=sys.stderr)
+                command = "ui" if desktop else "web"
+                print(
+                    f"Try hug {command} --help for a typed wrapper example.",
+                    file=sys.stderr,
+                )
             return 2
         if action == "dev":
             if profile:
@@ -640,7 +644,10 @@ def _application(filename, name, action, args, profile, proxy, source=None):
                     profile,
                     proxy,
                     site,
-                    pages_only and "--no-open" not in args,
+                    (
+                        pages_only and "--no-open" not in args,
+                        name if pages_only and name else "/",
+                    ),
                 )
             return 0
         binding, plan = plans[0]
@@ -886,7 +893,7 @@ def _adapter(
     if uploads:
         if action != "ui" or binding is not None:
             raise ValueError(
-                "Use hug.File only on an unregistered function with hug ui."
+                "Use hug.File only on an unregistered function with hug ui or hug web."
             )
         if uploads != 1 or records or any(field[1] == "strings" for field in fields):
             raise ValueError(

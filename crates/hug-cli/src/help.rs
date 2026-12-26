@@ -50,7 +50,7 @@ proxy must terminate HTTPS, preserve Host and enforce the intended access policy
         "design" => {
             "Usage: hug design [TARGET | FILE.py | .] [--no-open] [--native | --web]
 Open hug studio for a public function, a Python file or the current project.
-Native is the default with hug[native,studio]. Use --web for a browser.
+Native is the default with hug[native,studio]. Use hug design --web TARGET for a browser.
 --no-open selects web and prints the URL without opening it.
 The editor runs in the selected Python environment without importing the app."
         }
@@ -81,12 +81,29 @@ Print Markdown for one function or preview a project without importing it.
 Read the offline Hug guides with hug docs --manual. No project needed.
 Try hug docs . --build site to export into a new directory."
         }
+        "web" => {
+            "Usage: hug web [--no-open] [--preview | --page /PATH] TARGET
+Open a trusted function or page application in a local browser.
+Try hug web calculate_shipping or hug web board.py.
+Use hug web --page /review FILE.py to start at a registered fixed page.
+This changes the initial URL only. Other pages retain their access rules.
+FILE.py serves registered pages and mounted assets on loopback. The default start is /.
+Use FILE.py:FUNCTION for one form. Stop the server with Ctrl+C.
+--no-open prints the URL without launching a browser.
+--preview selects a function even for a file and shows it with sample data, without importing or submitting.
+Options can go before or after TARGET. For desktop apps use hug ui.
+Use hug serve for a JSON endpoint. This command does not publish your app.
+For an untyped helper, write a typed wrapper such as:
+
+  def clean(text: str):
+      return helper(text)"
+        }
         "ui" => {
             "Usage: hug ui [--preview] [--no-open] TARGET [--web | --native]
-Open a native desktop window by default with hug[native]. Use --web for a browser.
+Open a native desktop window by default with hug[native]. Use hug web TARGET for a browser.
 A bare FILE.py opens a declared page app or selects a public function.
-For a trusted page app, use hug ui --web FILE.py or hug ui --native FILE.py.
---web FILE.py serves registered pages and mounted assets only on loopback.
+For a trusted page app, use hug web FILE.py or hug ui --native FILE.py.
+hug web FILE.py serves registered pages and mounted assets only on loopback.
 Use FILE.py:FUNCTION to select a single function.
 For a protected root page use hug ui --native --sign-in FILE.py.
 Choose a fixed desktop route with --page /review. It defaults to /.

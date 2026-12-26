@@ -104,14 +104,14 @@ class TrialKit(unittest.TestCase):
             start = archive.read("README.md")
             self.assertIn(b"unset HUG_PYTHON", start)
             self.assertIn(b"hug ui board.py", start)
-            self.assertIn(b"hug ui --web board.py", start)
+            self.assertIn(b"hug web board.py", start)
             guide = archive.read("quickstart.md")
             for step in (
                 b"hug[native]",
                 b"hug ui minutes",
-                b"hug ui --web minutes",
+                b"hug web minutes",
                 b"hug ui app.py",
-                b"hug ui --web app.py",
+                b"hug web app.py",
             ):
                 self.assertIn(step, guide)
             change = archive.read("B.md").decode()

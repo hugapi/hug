@@ -229,7 +229,7 @@ class DesignerLaunchTests(unittest.TestCase):
         self.assertIn("hug studio", result.stderr)
         self.assertIn("hug_studio", result.stderr)
         self.assertIn("HUG_PYTHON", result.stderr)
-        self.assertIn("hug ui --preview", result.stderr)
+        self.assertIn("hug web --preview", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
     def test_resolution_and_usage_errors_precede_interpreter_selection(self):

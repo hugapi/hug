@@ -37,7 +37,8 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   docs       Read --manual, print Markdown for a function or preview a project
   test       Run doctests or explicit disposable cases (TARGET --interfaces)
   run        Run a command with positional arguments and named options
-  ui         Open a native form (--web for browser, --preview for sample data, --no-open for URL only)
+  ui         Open a native desktop form or page app
+  web        Open a local browser form or page app (--preview for sample data, --no-open for URL only)
 
 Try this in file.py:
 
@@ -47,6 +48,7 @@ Try this in file.py:
   hug inspect double
   hug run double 21
   hug ui double
+  hug web double
   hug serve double
 
 Only run or open trusted files. Importing them can execute Python code.
@@ -114,7 +116,7 @@ fn pick(root: &Path, target: &str, preview_only: bool) -> Result<Symbol, String>
             "FILE.py"
         };
         message.push_str(&format!(
-            "\nIf you trust this file and it registers @hug.page(\"/\"), open the application with:\n  hug ui --web {file}"
+            "\nIf you trust this file and it registers @hug.page(\"/\"), open the application with:\n  hug web {file}"
         ));
     }
     if options.len() < 2 || !io::stdin().is_terminal() {
@@ -187,13 +189,15 @@ fn dispatch() -> Result<u8, String> {
         "design" => return designer::run(args),
         "diff" => return diff::run(args),
         "check" | "list" => return static_tools::run(&action, args),
-        "inspect" | "docs" | "run" | "ui" | "serve" | "test" | "dev" | "profile" | "start" => {}
+        "inspect" | "docs" | "run" | "ui" | "web" | "serve" | "test" | "dev" | "profile"
+        | "start" => {}
         _ => return Err(format!("Unknown command {action:?}. Try hug --help.")),
     }
     let runtime = action == "inspect" && args.next_if(|a| a == "--runtime").is_some();
     let mut no_open = false;
     let mut preview_only = false;
-    let mut native = None;
+    let ui = matches!(action.as_str(), "ui" | "web");
+    let mut native = (action == "web").then_some(false);
     let mut sign_in = false;
     let mut page = None;
     let mut ui_option =
@@ -212,11 +216,12 @@ fn dispatch() -> Result<u8, String> {
                 "--web" | "--native" if native.is_none() => native = Some(flag == "--native"),
                 "--preview" if !preview_only => preview_only = true,
                 "--no-open" if !no_open => no_open = true,
+                _ if action == "web" => return Err(help::command("web").into()),
                 _ => return Err("Unexpected argument. Choose one UI. Try hug ui --help.".into()),
             }
             Ok(())
         };
-    if action == "ui" {
+    if ui {
         while let Some(flag) = args.next_if(|a| {
             matches!(
                 a.as_str(),
@@ -239,7 +244,7 @@ fn dispatch() -> Result<u8, String> {
     if action == "docs" && Path::new(&target).is_dir() {
         return preview::run(Some(Path::new(&target)), args);
     }
-    if action == "ui" {
+    if ui {
         while let Some(flag) = args.next() {
             ui_option(&flag, &mut args)?;
         }
@@ -247,7 +252,13 @@ fn dispatch() -> Result<u8, String> {
             return Err("Use --web for --preview or --no-open.".into());
         }
         let desktop = native.unwrap_or(!no_open && !preview_only);
-        if page.is_some() && !(desktop && target.ends_with(".py")) {
+        if action == "web" && page.is_some() {
+            if preview_only || !target.ends_with(".py") {
+                return Err(
+                    "Use hug web --page /review FILE.py for a live page application.".into(),
+                );
+            }
+        } else if page.is_some() && !(desktop && target.ends_with(".py")) {
             return Err("Use --page with hug ui --native FILE.py only.".into());
         }
         if sign_in && !(desktop && target.ends_with(".py")) {
@@ -412,7 +423,7 @@ fn dispatch() -> Result<u8, String> {
         return static_tools::list(&root, &target, json);
     }
     let s = match action.as_str() {
-        "ui" => pick(&root, &target, preview_only)?,
+        "ui" | "web" => pick(&root, &target, preview_only)?,
         "docs" | "serve" | "test" => source::resolve(&root, &target)?,
         _ => source::resolve_local(&root, &target)?,
     };
@@ -449,7 +460,7 @@ fn dispatch() -> Result<u8, String> {
         } else if s.fields.iter().any(|field| field.control == Some("file"))
             && s.fields.iter().all(|field| field.control.is_some())
         {
-            println!("\n{}\nUse hug ui --preview without importing. Run the live form only with trusted code.\n", docs::FILE_GUIDANCE);
+            println!("\n{}\nUse hug web --preview without importing. Run the live form only with trusted code.\n", docs::FILE_GUIDANCE);
         }
         if presentation {
             design::print_settings(&s)?;
@@ -475,13 +486,15 @@ fn dispatch() -> Result<u8, String> {
         }
         return Ok(0);
     }
-    if action == "ui" {
+    if ui {
         eprintln!("{label} (line {})", s.line)
     }
     let mode = if interfaces {
         "interfaces"
     } else if native == Some(true) {
         "desktop"
+    } else if ui {
+        "ui"
     } else {
         &action
     };

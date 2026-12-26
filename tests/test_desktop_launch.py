@@ -60,14 +60,14 @@ class DesktopLaunch(unittest.TestCase):
             with self.subTest(target=target):
                 explanation = self.refuse(target)
                 self.assertIn("hug[native]", explanation)
-                self.assertIn("hug ui --web FILE.py:FUNCTION", explanation)
+                self.assertIn("hug web FILE.py:FUNCTION", explanation)
         self.source.write_text(
             'import hug\nopen("called", "w").close()\n'
             '@hug.page("/")\ndef home(): return hug.text("Hello")\n'
         )
         explanation = self.refuse("app.py")
         self.assertIn("hug[native]", explanation)
-        self.assertIn("hug ui --web FILE.py", explanation)
+        self.assertIn("hug web FILE.py", explanation)
         self.assertNotIn("FILE.py:FUNCTION", explanation)
 
     @unittest.skipUnless(QT, "requires hug[native]")
@@ -143,27 +143,25 @@ assert seen[-2:] == ["after startup", "after reuse"]
     def test_missing_display_precedes_import(self):
         error = self.refuse("quote", platform=None)
         self.assertIn("No desktop display", error)
-        self.assertIn("hug ui --web FILE.py:FUNCTION", error)
+        self.assertIn("hug web FILE.py:FUNCTION", error)
 
     @unittest.skipUnless(not QT or sys.platform.startswith("linux"), "base or Linux")
     def test_recovery_respects_the_selected_desktop_mode(self):
         explicit = self.refuse("--native", "app.py", platform=None)
         self.assertIn('root @hug.page("/")', explicit)
-        self.assertIn("hug ui --web FUNCTION", explicit)
+        self.assertIn("hug web FUNCTION", explicit)
         self.source.write_text(
             'import hug\nopen("called", "w").close()\n'
             '@hug.page("/review")\ndef review(): return hug.text("Hello")\n'
         )
         page = self.refuse("--page", "/review", "app.py", platform=None)
-        self.assertIn("hug dev FILE.py", page)
-        self.assertIn("all registered routes", page)
-        self.assertIn("--page", page)
-        self.assertNotIn("hug ui --web", page)
+        self.assertIn("hug web --page /review FILE.py", page)
+        self.assertNotIn("hug dev", page)
         for selection in ((), ("--page", "/review")):
             signed = self.refuse("--sign-in", *selection, "app.py", platform=None)
             self.assertIn("--sign-in", signed)
             self.assertIn("desktop session", signed)
-            self.assertNotIn("hug ui --web", signed)
+            self.assertNotIn("hug web", signed)
             self.assertNotIn("hug dev", signed)
 
     @unittest.skipUnless(QT, "requires hug[native]")

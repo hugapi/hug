@@ -27,7 +27,7 @@ The command prints `45.0`. The form opens in a native window. Enter 10,
 submit, then check International and submit again. Expect 12.5 and 45.0.
 Close the window to exit.
 
-For a browser, use `hug ui --web calculate_shipping`. The base wheel
+For a browser, use `hug web calculate_shipping`. The base wheel
 supports this without Qt. Use `--no-open` to print a local URL without
 opening a tab. Stop the web server with Ctrl+C.
 
@@ -38,11 +38,11 @@ browser editor with `hug[studio]`.
 
 For a complete application try the
 [message board](https://github.com/hugapi/hug/tree/codex/hug-3/examples/board).
-In its directory run `hug ui --web board.py` or `hug ui board.py`.
+In its directory run `hug web board.py` or `hug ui board.py`.
 Both use the same SQLite file. The [library](https://github.com/hugapi/hug/tree/codex/hug-3/examples/library)
 shows how to bind an edit to one record and check permission again on save.
 
-Try `hug ui --preview calculate_shipping` to explore the form with sample
+Try `hug web --preview calculate_shipping` to explore the form with sample
 values and submission disabled. Preview, static inspection and `hug docs
 calculate_shipping` read source without importing it. Live forms, run and
 serve load real project code. Use trusted files
@@ -235,8 +235,8 @@ Use these directories in a development checkout with the wheel installed.
 
 | Example | Command from the example directory | Extra packages |
 | --- | --- | --- |
-| [Spreadsheet paste](https://github.com/hugapi/hug/tree/codex/hug-3/examples/csv_tool) | `hug ui spreadsheet_to_csv` | None |
-| [PNG thumbnails](https://github.com/hugapi/hug/tree/codex/hug-3/examples/image_tool) | `hug ui upload_thumbnail` | packaging and Pillow |
+| [Spreadsheet paste](https://github.com/hugapi/hug/tree/codex/hug-3/examples/csv_tool) | `hug web spreadsheet_to_csv` | None |
+| [PNG thumbnails](https://github.com/hugapi/hug/tree/codex/hug-3/examples/image_tool) | `hug web upload_thumbnail` | packaging and Pillow |
 | [Low Tide journal](https://github.com/hugapi/hug/tree/codex/hug-3/examples/blog) | `hug dev blog.py` | Jinja2 |
 
 For all three, install from the repository root with

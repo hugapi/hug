@@ -99,7 +99,7 @@ class WebApplication(unittest.TestCase):
     def test_board_command_from_the_guide_saves_a_public_message(self):
         project = Path(__file__).resolve().parents[1]
         guide = (project / "docs/commands.md").read_text(encoding="utf-8")
-        self.assertIn("`hug ui --web board.py`", guide)
+        self.assertIn("`hug web board.py`", guide)
         shutil.copy(project / "examples/board/board.py", self.root)
         host = self.launch("board.py")
         status, cookie, page = request(host)
@@ -124,7 +124,7 @@ class WebApplication(unittest.TestCase):
         clock, app = re.findall(r"```python\n(.*?)```", text, re.DOTALL)
         (self.root / "clock.py").write_text(clock, encoding="utf-8")
         (self.root / "app.py").write_text(app, encoding="utf-8")
-        self.assertIn("`hug ui --web app.py`", text)
+        self.assertIn("`hug web app.py`", text)
         command = re.search(r"`hug run (minutes [0-9]+ --extra [0-9]+)`", text)[1]
         value = subprocess.check_output(
             [HUG, "run", *command.split()],
@@ -216,7 +216,7 @@ class WebApplication(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result)
         self.assertIn('@hug.page("/")', result.stderr)
         self.assertIn(str(self.file), result.stderr)
-        self.assertIn("hug ui --web --no-open FILE.py:FUNCTION", result.stderr)
+        self.assertIn("hug web --no-open FILE.py:FUNCTION", result.stderr)
         self.assertNotIn("http://", result.stdout)
         self.assertNotIn("Choose a function", result.stderr)
         # Following the suggested file:function selection opens just that form.

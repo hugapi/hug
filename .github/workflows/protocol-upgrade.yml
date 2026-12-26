@@ -1,4 +1,4 @@
-name: Upgrade worker protocol 25 to 26 and roll back
+name: Upgrade worker protocol 26 to 27 and roll back
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   protocol-upgrade:
-    name: Protocol 25 round trip on ${{ matrix.os }} with Python ${{ matrix.python }}
+    name: Protocol 26 round trip on ${{ matrix.os }} with Python ${{ matrix.python }}
     strategy:
       fail-fast: false
       matrix:
@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: fbe5a2c1d5c71d2324b181d34f3d4422fab54cee
+          ref: 70157f9e8bf908bcd3c269dd57e47e44a82a3684
           path: previous
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -70,7 +70,7 @@ jobs:
         working-directory: candidate
         run: python -IB tools/check_upgrade.py --protocol-upgrade ../previous/dist/*.whl dist/*.whl
 
-      - name: Exercise the same candidate in native forms after rollback
+      - name: Exercise the same candidate in fixed browser pages and native forms after rollback
         working-directory: candidate
         env:
           QT_QPA_PLATFORM: offscreen
@@ -84,6 +84,7 @@ jobs:
           python -m pip install --only-binary=:all: "${wheels[0]}[native]"
           python -m pip check
           python -IB tools/check_wheel.py --installed "${wheels[0]}"
+          python -IB -m unittest discover -s tests -p test_web_command.py -k test_start_page -v
           python -IB -c "from PySide6 import QtTest, QtWidgets"
           python -IB -m unittest discover -s tests -p test_desktop_decimal.py -v
           python -IB -m unittest discover -s tests -p test_native_fixtures.py -v
@@ -97,7 +98,7 @@ jobs:
           from pathlib import Path
 
           verify = runpy.run_path("candidate/tools/check_wheel.py")["verify_unchanged"]
-          for source, tag in (("previous", "25"), ("candidate", "26")):
+          for source, tag in (("previous", "26"), ("candidate", "27")):
               receipt = json.loads(os.environ[source.upper()])
               if not receipt["protocol"].endswith("+protocol." + tag):
                   raise SystemExit(f"Unexpected protocol for {source}")

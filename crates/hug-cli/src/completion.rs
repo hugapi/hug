@@ -13,7 +13,7 @@ const BASH: &str = r#"_hug_complete() {
     if (( COMP_CWORD > 1 )); then context+=("${COMP_WORDS[1]}"); fi
     if (( COMP_CWORD > 2 )); then
         case ${COMP_WORDS[1]} in
-            ui|design)
+            ui|web|design)
                 # Only flags and the target kind are needed. Keep page paths local.
                 local i
                 for (( i=2; i<COMP_CWORD; i++ )); do
@@ -160,20 +160,28 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         ("test", Some(_)) => add("--interfaces"),
         ("docs", Some("--manual")) => add("--build --no-open"),
         ("docs", Some(".")) => add("--build --explain --no-open"),
-        ("ui" | "design", _) => {
-            let ui = command == "ui";
+        ("ui" | "web" | "design", _) => {
+            let ui = command != "design";
+            let browser = command == "web";
             let args = &context[1..];
             let mut words = args.iter();
             let mut is_file = None;
             let mut flags = BTreeSet::new();
+            // Browser-only launch, with optional navigation to a fixed page.
+            if browser {
+                flags.insert("--web");
+            }
             while let Some(arg) = words.next() {
                 match arg.as_str() {
                     "--page" if ui => {
-                        if !words.next().is_some_and(|path| path.starts_with('/')) {
+                        if !words.next().is_some_and(|path| {
+                            hug_core::route::parameters(path).is_ok_and(|args| args.is_empty())
+                        }) {
                             return out;
                         }
                     }
-                    "--sign-in" | "--preview" if ui => {}
+                    "--sign-in" if command == "ui" => {}
+                    "--preview" if ui => {}
                     "--native" | "--web" | "--no-open" => {}
                     name if !name.starts_with('-') && is_file.is_none() => {
                         is_file = Some(name.ends_with(".py"));
@@ -187,18 +195,20 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
             }
             let has = |flag: &str| flags.contains(flag);
             let page = has("--page") || has("--sign-in");
-            let native = has("--native") || page;
+            let native = has("--native") || (page && !browser);
             let web = has("--web") || has("--no-open") || has("--preview");
-            if (native && web) || (page && is_file == Some(false)) {
+            if (native && web) || (page && (is_file == Some(false) || has("--preview"))) {
                 return out;
             }
+            let native_page = ui && !web && is_file != Some(false);
+            let browser_page = browser && !has("--preview") && is_file != Some(false);
             for (flag, allowed) in [
                 ("--native", !web),
                 ("--web", !native),
                 ("--no-open", !native),
-                ("--preview", ui && !native),
-                ("--page", ui && !web && is_file != Some(false)),
-                ("--sign-in", ui && !web && is_file != Some(false)),
+                ("--preview", ui && !native && !page),
+                ("--page", native_page || browser_page),
+                ("--sign-in", native_page),
             ] {
                 if allowed && !has(flag) {
                     out.insert(flag.to_owned());

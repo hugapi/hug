@@ -58,14 +58,14 @@ Continue at `cd project`.
 
 For the default desktop form, use the native install step in
 `quickstart.md`. It needs two separately supplied Qt wheels and a display.
-With the included wheel alone, use `hug ui --web` for each form or page.
+With the included wheel alone, use `hug web` for each form or page.
 Try the clock example in a separate folder so `project` stays blank.
 
 - Start with `A.md` in `project`. Try B when you have a quote. For C, use
   the command line as your second interface.
 - For `D.md`, close the window or stop the server. From `project` run `cd ..`,
   `mkdir board` and `cd board`. For a file named `board.py`, use
-  `hug ui board.py` or `hug ui --web board.py`. Keep it for `F.md`.
+  `hug ui board.py` or `hug web board.py`. Keep it for `F.md`.
 
 The manual works offline. Run `hug docs --manual` or export it with
 `hug docs --manual --build ../guide` and open `../guide/index.html`.

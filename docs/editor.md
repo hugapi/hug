@@ -117,7 +117,7 @@ def lend(tool: Tool, slip: int):
 ```
 
 Hover over `tool` to see a select control. After saving, run
-`hug inspect lend --json` to check the choices or `hug ui --preview lend`
+`hug inspect lend --json` to check the choices or `hug web --preview lend`
 to view the disabled dropdown. Neither command imports the file.
 The qualified spelling `import typing` with `Tool = typing.Literal[...]`
 also works. Keep the assignment unconditional and unique. If you set

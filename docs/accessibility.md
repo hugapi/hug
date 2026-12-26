@@ -17,7 +17,7 @@ Run `hug ui board.py` with `hug[native]` installed.
 
 ## Browser
 
-Run `hug ui --web board.py` with the base package or `hug[native]`.
+Run `hug web board.py` with the base package or `hug[native]`.
 Leave **Email** and **Text** blank, Tab to **Create Post** and press Enter.
 
 1. Focus moves to **Check your submission**. Tab to an error link and
@@ -58,7 +58,7 @@ you whether the server saved the change.
 ## Without JavaScript
 
 Error links use ordinary fragment destinations. This also applies to the
-standalone form from `hug ui --web`. In Playwright's Linux WebKit 27.2, activating
+standalone form from `hug web`. In Playwright's Linux WebKit 27.2, activating
 such a link can focus an input without placing a working text caret.
 You can also Tab past the links to the fields. For the
 [shipping calculator](1.-first-steps.md), press Tab twice from

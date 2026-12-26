@@ -18,12 +18,12 @@ small public function that calls it.
   reliable search. Run `hug check` on the reported filename. To continue
   in the meantime, use `hug inspect file.py:calculate_shipping`.
 - **Choose a function** in a noninteractive UI launch means Hug needs
-  a specific target. Supply `hug ui --no-open file.py:calculate_shipping`.
+  a specific target. Supply `hug web --no-open file.py:calculate_shipping`.
 
 ## I wanted a form but got the application
 
 Use `hug ui file.py:calculate_shipping` for the function alone. For the
-same form in a browser use `hug ui --web file.py:calculate_shipping`.
+same form in a browser use `hug web file.py:calculate_shipping`.
 A bare filename can open the whole registered application even when
 `__all__` lists just one helper. That list controls function discovery.
 The page decorator registers a route independently.
@@ -35,8 +35,8 @@ source, request the application explicitly with `hug ui --native app.py`.
 
 ## I have no desktop display
 
-Use `hug ui --web --no-open file.py:calculate_shipping` for a form or
-`hug ui --web --no-open app.py` for a page application with a root route.
+Use `hug web --no-open file.py:calculate_shipping` for a form or
+`hug web --no-open app.py` for a page application with a root route.
 Open the printed URL on the same machine. To edit the project without
 Qt, use `hug design --web --no-open .` with the matching [hug studio](designer.md)
 wheel. Keep the editor URL private.
@@ -177,7 +177,7 @@ to leave Python. To stop the server, press Ctrl+C in the first terminal.
 
 A source preview cannot select or submit files. Stop it with Ctrl+C.
 For the [line counter](file-input.md), run `hug check --strict file.py`
-and then `hug ui --web count_lines` on trusted code. A file input needs a
+and then `hug web count_lines` on trusted code. A file input needs a
 standalone form. For `HUG-FILE-001` or `HUG-FILE-002`, follow the
 [file declaration checks](file-input.md#check-the-declaration-before-opening-the-form).
 Choose the file again after correcting any input.

@@ -49,6 +49,50 @@ class LaunchCompletion(unittest.TestCase):
         self.assertEqual(self.complete("ui", "--native", "--native", "--s"), [])
         self.assertEqual(self.complete("ui", "--page", "--web", "--n"), [])
 
+    def test_web_has_only_browser_flags(self):
+        self.assertEqual(self.complete("we"), ["web"])
+        self.assertEqual(
+            self.complete("web", "--"), ["--no-open", "--page", "--preview"]
+        )
+        self.assertEqual(
+            self.complete("web", "desk.py", "--"), ["--no-open", "--page", "--preview"]
+        )
+        self.assertEqual(self.complete("web", "--preview", "--"), ["--no-open"])
+        self.assertEqual(
+            self.complete("web", "--no-open", "file.py:calculate_shipping", "--"),
+            ["--preview"],
+        )
+        self.assertEqual(self.complete("web", "--preview", "--no-open", "--"), [])
+        self.assertEqual(self.complete("web", "--preview", "--preview", ""), [])
+        for args in (["--native"], ["--web"], ["--sign-in"]):
+            self.assertEqual(self.complete("web", *args, ""), [])
+
+    def test_web_page_needs_a_file_and_keeps_the_route_private(self):
+        self.assertEqual(
+            self.complete("web", "--page", "/review", ""), ["--no-open", "desk.py"]
+        )
+        self.assertEqual(
+            self.complete("web", "--no-open", "--page", "/review", ""), ["desk.py"]
+        )
+        self.assertEqual(
+            self.complete("web", "desk.py", "--no-open", "--"), ["--page", "--preview"]
+        )
+        for path in ("", "review", "/../review", "/books/{book_id}", "//host"):
+            self.assertEqual(self.complete("web", "--page", path, ""), [])
+        for extra in ("--preview", "--sign-in", "--native", "calculate_shipping"):
+            self.assertEqual(self.complete("web", "--page", "/review", extra, ""), [])
+        self.assertEqual(self.complete("ui", "--web", "--page", "/review", ""), [])
+        self.assertFalse((self.root / "imported").exists())
+
+    def test_web_targets_follow_ui_web_without_imports(self):
+        self.assertEqual(self.complete("web", "de"), ["desk.py"])
+        self.assertEqual(
+            self.complete("web", "--no-open", "calc"), ["calculate_shipping"]
+        )
+        self.assertEqual(self.complete("web", "rev"), [])
+        self.assertEqual(self.complete("web", "--preview", "rev"), ["review"])
+        self.assertFalse((self.root / "imported").exists())
+
     def test_targets_respect_launch_mode_and_export_rules(self):
         for command in ("ui", "design"):
             for flags in (["--web"], ["--native"], ["--web", "--no-open"]):
@@ -86,7 +130,7 @@ def resize(size: int, *, _trace=None): pass
 """,
             encoding="utf-8",
         )
-        for command in ("run", "serve", "ui"):
+        for command in ("run", "serve", "ui", "web"):
             self.assertEqual(self.complete(command, "ren"), [])
             self.assertEqual(self.complete(command, "res"), ["resize"])
         for flag in ("--native", "--web", "--no-open"):
@@ -115,7 +159,7 @@ def upload(data: Annotated[bytes, hug.File(max_bytes=64)]): pass
 """,
             encoding="utf-8",
         )
-        for command in ("run", "serve", "ui"):
+        for command in ("run", "serve", "ui", "web"):
             self.assertEqual(self.complete(command, "sec"), [])
         self.assertEqual(self.complete("run", "to"), ["tools.py"])
         self.assertEqual(self.complete("dev", "to"), ["tools.py"])
@@ -130,7 +174,7 @@ def upload(data: Annotated[bytes, hug.File(max_bytes=64)]): pass
             "def calculate_shipping(weight: float, *, _actor): pass\n",
             encoding="utf-8",
         )
-        for command in ("run", "serve", "ui", "inspect"):
+        for command in ("run", "serve", "ui", "web", "inspect"):
             self.assertEqual(self.complete(command, "calc"), [])
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash")
@@ -150,6 +194,12 @@ def upload(data: Annotated[bytes, hug.File(max_bytes=64)]): pass
                 "-c",
                 script
                 + """
+COMP_WORDS=(hug web --page /private)
+COMP_CWORD=3
+_hug_complete
+COMP_WORDS=(hug web --page /private --no-open de)
+COMP_CWORD=5
+_hug_complete
 COMP_WORDS=(hug ui --page /private)
 COMP_CWORD=3
 _hug_complete
@@ -168,7 +218,22 @@ _hug_complete
         )
         self.assertEqual(
             (self.root / "arguments").read_text().splitlines(),
-            ["completion", "--", "ui", "--page", "/", "--sign-in", "de"],
+            [
+                "completion",
+                "--",
+                "web",
+                "--page",
+                "/",
+                "--no-open",
+                "de",
+                "completion",
+                "--",
+                "ui",
+                "--page",
+                "/",
+                "--sign-in",
+                "de",
+            ],
         )
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash")
@@ -182,6 +247,14 @@ _hug_complete
                 "-c",
                 script
                 + """
+COMP_WORDS=(hug web --no-open de)
+COMP_CWORD=3
+_hug_complete
+printf '%s\\n' "${COMPREPLY[@]}"
+COMP_WORDS=(hug web file.py : calculate_shipping --no-open --)
+COMP_CWORD=6
+_hug_complete
+printf '%s\\n' "${COMPREPLY[@]}"
 COMP_WORDS=(hug ui --native --page /review --sign-in de)
 COMP_CWORD=6
 _hug_complete
@@ -213,6 +286,14 @@ printf '%s\\n' "${COMPREPLY[@]}"
         )
         self.assertEqual(
             result.stdout.splitlines(),
-            ["desk.py", "calculate_shipping", "--sign-in", "--native", "--web"],
+            [
+                "desk.py",
+                "--preview",
+                "desk.py",
+                "calculate_shipping",
+                "--sign-in",
+                "--native",
+                "--web",
+            ],
         )
         self.assertFalse((self.root / "imported").exists())

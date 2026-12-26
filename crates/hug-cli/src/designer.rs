@@ -152,7 +152,7 @@ def fail(message):
     sys.exit(2)
 
 if find_spec("hug_studio") is None:
-    fail("hug studio is optional. Install hug[native,studio] for desktop or hug[studio] for --web with the matching hug-studio wheel for the hug_studio module. For a read-only preview, try hug ui --preview TARGET.")
+    fail("hug studio is optional. Install hug[native,studio] for desktop or hug[studio] for --web with the matching hug-studio wheel for the hug_studio module. For a read-only preview, try hug web --preview TARGET.")
 try:
     from hug import _worker
 except ImportError:

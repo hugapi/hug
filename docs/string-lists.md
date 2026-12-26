@@ -23,7 +23,7 @@ string. To collect the literal tag `--help`, use `--tag=--help`. Writing
 
 ## Edit the list in a browser
 
-Run `hug ui --web collect`. Enter a tag in the first row and use Add to make a
+Run `hug web collect`. Enter a tag in the first row and use Add to make a
 second row. Add and Remove work without JavaScript. They update the form
 and keep the other inputs in that form. Only submitting Collect calls the
 function.

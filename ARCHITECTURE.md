@@ -32,11 +32,11 @@ Use [disposable examples](docs/fixtures.md).
 
 ## One application, two interfaces
 
-A trusted `hug ui --web board.py` launch selects the module's registered
+A trusted `hug web board.py` launch selects the module's registered
 pages and asset mounts. It leaves unrelated HTTP handlers and standalone
 forms out of the application. A bare file name opens the native
 application when static discovery sees a page. Otherwise it selects a
-function. Use `--web file.py:name` for a specific browser form.
+function. Use `hug web file.py:name` for a specific browser form.
 Both `--no-open` and `--preview` retain browser function selection
 when no renderer is specified. A named ordinary function needs
 neither registration nor a choice of renderer.

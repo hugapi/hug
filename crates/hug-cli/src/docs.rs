@@ -14,9 +14,9 @@ use std::{
 
 type Files = BTreeMap<String, Vec<u8>>;
 
-pub(super) const FILE_GUIDANCE: &str = "File selection requires a standalone hug ui form. \
+pub(super) const FILE_GUIDANCE: &str = "File selection requires a standalone hug ui or hug web form. \
     The desktop picker reads a size-limited local copy when you choose a file. \
-    With hug ui --web, the browser uploads the file and its filename only on submit. \
+    With hug web, the browser uploads the file and its filename only on submit. \
     Hug ignores the filename. In both modes, submitting passes the file bytes, including embedded metadata, \
     to your function. Check the contents in Python even when the picker suggests a file type.";
 

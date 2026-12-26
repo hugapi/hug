@@ -44,10 +44,10 @@ class FileDiscovery(unittest.TestCase):
             shutil.copy(ROOT / "examples/image_tool" / name, self.root)
         self.cli("check", "--strict", "app.py")
         page = self.reference("app", "upload_thumbnail")
-        self.assertIn("hug ui --preview app.py:upload_thumbnail</code>", page)
+        self.assertIn("hug web --preview app.py:upload_thumbnail</code>", page)
         self.assertIn("hug ui app.py:upload_thumbnail</code>", page)
         self.assertIn("hug[native]", page)
-        self.assertIn("hug ui --web app.py:upload_thumbnail</code>", page)
+        self.assertIn("hug web app.py:upload_thumbnail</code>", page)
         self.assertIn("local copy when you choose a file", page)
         self.assertIn("browser uploads the file and its filename only on submit", page)
         self.assertIn("Hug ignores the filename", page)
@@ -58,8 +58,8 @@ class FileDiscovery(unittest.TestCase):
             self.assertNotIn(fragment, page)
         site = self.root / "site"
         guide = (site / "index.html").read_text(encoding="utf-8")
-        self.assertIn("hug ui --web upload_thumbnail", guide)
-        self.assertIn("hug ui --web thumbnail", guide)
+        self.assertIn("hug web upload_thumbnail", guide)
+        self.assertIn("hug web thumbnail", guide)
         self.assertIn("hug ui upload_thumbnail", guide)
         self.assertFalse(list(site.rglob("*.py")))
         self.assertFalse(list(site.rglob("*.toml")))
@@ -84,9 +84,9 @@ class FileDiscovery(unittest.TestCase):
             text = self.cli(command, "count_lines")
             for detail in (
                 "standalone hug ui",
-                "hug ui --preview",
+                "hug web --preview",
                 "local copy when you choose a file",
-                "hug ui --web",
+                "hug web",
                 "browser uploads the file and its filename only on submit",
                 "metadata",
                 "Hug ignores the filename",

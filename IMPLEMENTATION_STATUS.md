@@ -1,11 +1,21 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at 4ec962c](https://github.com/hugapi/HOPE/tree/4ec962c3ed97535c6e80e93c844438410d5291f5/all).
+Source of truth for the specifications is [HOPE at db8104d](https://github.com/hugapi/HOPE/tree/db8104d2033975ca3282dee62dd2e35d85932adf/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 The [owner walkthrough](research/usability/owner.md) supersedes earlier
 plans for external participants across every milestone. No human outcomes
 have been recorded. Code review and automated verification continue.
+
+**Local launches, protocol 27.** Use `hug ui` and `hug web` for an
+application and `hug design` and `hug design --web` for the editor.
+[Command tests](tests/test_web_command.py) exercise both argument orders,
+an inert preview, a protected fixed start without a home page and an API
+that remains unavailable. The browser worker receives a start path as
+well as a launch preference. Older workers must stop before import.
+[Session measurements](benchmarks/page_sessions.md) and the
+[capacity rehearsal](research/session-limit.md) distinguish read-only
+visits from forms.
 
 **Desktop default, protocol 26.** Both `hug ui` and `hug design` choose
 native unless the caller requests the browser. The studio handoff now

@@ -20,7 +20,7 @@ Run `hug run quote --speed next-day` to get `950`. Omit the option to get
 `350`. The Python function receives a `Speed` member, just as it does when
 you call `quote(Speed.EXPRESS)` directly.
 
-- `hug ui --web quote` opens a browser form with `ground` selected.
+- `hug web quote` opens a browser form with `ground` selected.
   For the same choice on the desktop, install `hug[native]` and run `hug ui quote`.
 - `hug serve quote` accepts `POST /quote` with `{"speed":"next-day"}`.
   The OpenAPI request schema lists the values in declaration order.

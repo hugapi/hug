@@ -579,13 +579,19 @@ pub fn serve(app: App, api: bool, open: bool) -> io::Result<()> {
     } else {
         ("ui", "/".into())
     };
-    listen(vec![(kind.into(), path, app)], api, open, vec![], None)
+    listen(
+        vec![(kind.into(), path, app)],
+        api,
+        (open, "/".into()),
+        vec![],
+        None,
+    )
 }
 
 pub fn listen(
     routes: Vec<(String, String, App)>,
     api: bool,
-    open: bool,
+    (open, path): (bool, String),
     mounts: Vec<(String, std::path::PathBuf)>,
     profile: Option<profile::Output>,
 ) -> io::Result<()> {
@@ -606,7 +612,13 @@ pub fn listen(
             #[cfg(windows)]
             let (listener, channel) = control::take(port).await?;
             let host = listener.local_addr()?.to_string();
-            let url = format!("http://{host}/");
+            if !hug_core::route::parameters(&path).is_ok_and(|args| args.is_empty()) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "Expected a fixed local page path.",
+                ));
+            }
+            let url = format!("http://{host}{path}");
             let start = profile.is_some().then(Instant::now);
             let shutdown = cancel::Flag::default();
             let router = build_router(
@@ -629,7 +641,7 @@ pub fn listen(
             println!("{url}");
             io::stdout().flush()?;
             if open {
-                hug_launch::open_local(listener.local_addr()?.port());
+                hug_launch::open_local_page(listener.local_addr()?.port(), &path);
             }
             let stop = async move {
                 if let Some(channel) = channel {

@@ -84,5 +84,5 @@ def dev(
     profile: object | None,
     proxy: object | None,
     site: object | None,
-    open: bool,
+    browser: tuple[bool, str],
 ) -> None: ...

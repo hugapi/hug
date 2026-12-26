@@ -214,7 +214,7 @@ def report(
     def test_page_chooser_explains_web_launch_without_importing(self):
         help_text = self.cli("ui", "--help").stdout
         self.assertIn("bare FILE.py opens a declared page app", help_text)
-        self.assertIn("hug ui --web FILE.py", help_text)
+        self.assertIn("hug web FILE.py", help_text)
         source = SHIPPING + '\nimport hug\n@hug.page("/")\ndef home(): pass\n'
         for exports, expected in (
             ("", "Choose a function"),
@@ -225,22 +225,22 @@ def report(
                 error = self.cli("ui", "--no-open", "file.py", status=2).stderr
                 self.assertIn(expected, error)
                 self.assertIn('trust this file and it registers @hug.page("/")', error)
-                self.assertIn("  hug ui --web file.py\n", error)
+                self.assertIn("  hug web file.py\n", error)
                 if exports:
                     self.assertNotIn("home", error)
                 for args in (("ui", "--preview", "file.py"), ("ui", ".")):
                     error = self.cli(*args, status=2).stderr
-                    self.assertNotIn("hug ui --web", error)
+                    self.assertNotIn("hug web", error)
 
     def test_plain_chooser_and_paths_with_shell_punctuation(self):
         self.file.write_text(SHIPPING + "\ndef second(): pass\n", encoding="utf-8")
         error = self.cli("ui", "file.py", status=2).stderr
         self.assertIn("Choose a function", error)
-        self.assertNotIn("hug ui --web", error)
+        self.assertNotIn("hug web", error)
         other = self.root / "demo & more.py"
         other.write_text(SHIPPING + "\n__all__ = []\n", encoding="utf-8")
         error = self.cli("ui", other.name, status=2).stderr
-        self.assertIn("hug ui --web FILE.py", error)
+        self.assertIn("hug web FILE.py", error)
         self.assertNotIn(other.name, error)
 
     def test_invalid_desktop_start_page_is_rejected_before_import(self):
@@ -277,7 +277,7 @@ def report(
         )
         error = self.cli("ui", "file.py", "--no-open", status=2).stderr
         self.assertIn("only public function declares a page", error)
-        self.assertIn("hug ui --web file.py", error)
+        self.assertIn("hug web file.py", error)
         self.assertNotIn("Choose a function", error)
         self.assertNotIn("missing-python", error)
 
