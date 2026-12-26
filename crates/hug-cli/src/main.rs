@@ -194,13 +194,22 @@ fn dispatch() -> Result<u8, String> {
     }
     // Select a destination before resolving any local project. A remote-only
     // client may have no application installed. Never fall back after failure.
-    let destination = env::args().skip(2).take_while(|s| s != "--").any(|arg| {
-        matches!(
-            arg.as_str(),
-            "--on" | "--aws" | "--remote-only" | "--socket"
-        ) || arg.starts_with("--on=")
-            || arg.starts_with("--socket=")
-    });
+    let local = action == "run" && args.next_if(|s| s == "--local").is_some();
+    let mut baseline = false;
+    let destination = !local
+        && env::args().skip(2).take_while(|s| s != "--").any(|arg| {
+            if baseline {
+                baseline = false;
+                return false;
+            }
+            baseline = action == "inspect" && arg == "--against";
+            if action == "serve" {
+                arg == "--socket" || arg.starts_with("--socket=")
+            } else {
+                matches!(arg.as_str(), "--on" | "--aws" | "--remote-only")
+                    || arg.starts_with("--on=")
+            }
+        });
     if matches!(
         action.as_str(),
         "deploy" | "status" | "rollback" | "undeploy"

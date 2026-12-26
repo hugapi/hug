@@ -3,6 +3,7 @@
 import argparse
 import json
 import socket
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -144,3 +145,36 @@ def ticket(name:Annotated[str,hug.Length(min=1)],count:int=1,*, extra: int|None=
             self.assertEqual(plan[0](None, name="P"), {"labels": [{"x": "public"}]})
             with self.assertRaisesRegex(RuntimeError, "withheld"):
                 plan[0](None, name="P")
+
+
+class ExecutionArguments(unittest.TestCase):
+    def test_local_flags(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "file.py").write_text(
+            "def toggle(on:str='no', aws:bool=False, socket:str='off'):\n    return on + socket + str(aws)\n"
+        )
+        for args, expected in (
+            (["toggle", "--socket", "ok"], "nookFalse"),
+            (["--local", "toggle", "--on", "yes", "--aws"], "yesoffTrue"),
+        ):
+            result = subprocess.run(
+                ["hug", "run", *args],
+                check=False,
+                cwd=root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(expected, result.stdout)
+
+    def test_remote_flags(self):
+        reply = {"contract": {"fields": [{"name": "remote_only"}]}}
+        with (
+            patch.object(client, "connect", return_value=(None, None, reply)),
+            patch.object(client._native, "execute") as execute,
+        ):
+            with self.assertRaises(SystemExit):
+                client.run(["run", "toggle", "--on", "sock", "--remote-only"])
+            execute.assert_not_called()
+            client.run(["run", "--on", "sock", "toggle", "--", "--remote-only"])
+            self.assertEqual(execute.call_args.args[2], ["--remote-only"])

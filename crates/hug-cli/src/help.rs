@@ -8,13 +8,15 @@ Choose interaction and execution independently (experimental).
   hug ui greeting --on ./worker.sock
   hug web greeting --on ./worker.sock
   hug inspect greeting --on ./worker.sock --remote-only
-  hug test greeting --example Welcome --on ./worker.sock
+  hug test quote_shipping --example International --on ./quote.sock
   hug deploy greeting --aws --build greeting.zip
 For private Lambda replace --on PATH with:
   --aws --profile PROFILE --account ID --region REGION [--function NAME]
 The socket accepts this OS user. Only connect to trusted destinations.
 --remote-only uses a destination without checking local source.
 Testing sends one selected example and may have real effects.
+Use hug run --local NAME for local fields named --on, --aws or --remote-only.
+Put destination options before NAME and conflicting function flags after --.
 Omit destination flags to run locally. No automatic retry or fallback.",
         "deploy" => "Usage: hug deploy NAME --aws [--build FILE.zip] [--module FILE.py] [--wheel DEP.whl]
 An offline plan is the default. To read a live plan add --account ID --profile PROFILE

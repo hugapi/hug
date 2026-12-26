@@ -279,12 +279,36 @@ def run(argv):
         parser.add_argument("--no-open", action="store_true")
     if action == "inspect":
         parser.add_argument("--json", action="store_true")
+    inputs = []
+    if action == "run" and "--" in arguments:
+        split = arguments.index("--")
+        arguments, inputs = arguments[:split], arguments[split + 1 :]
     args, rest = parser.parse_known_args(arguments)
+    rest.extend(inputs)
     if action != "run" and rest:
         parser.error("Unsupported options for destination.")
     if action == "test" and args.remote_only:
         parser.error("Use a named local example and matching source.")
     plan, settings, reply = connect(args, args.name)
+    if action == "run":
+        fields = {
+            "--" + field["name"].replace("_", "-")
+            for field in reply["contract"]["fields"]
+        }
+        controls = {
+            "--remote-only",
+            "--on",
+            "--aws",
+            "--profile",
+            "--region",
+            "--function",
+            "--account",
+        }
+        for token in arguments[arguments.index(args.name) + 1 :]:
+            if token.partition("=")[0] in fields & controls:
+                parser.error(
+                    "Ambiguous option. Put destination options before NAME and function values after --."
+                )
     if action == "inspect":
         print(json.dumps(reply, indent=2))
         return 0
