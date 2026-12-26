@@ -400,7 +400,7 @@ fn dev(
             ));
         }
     }
-    Ok(py.detach(move || web::listen(routes, false, browser, assets, profile))?)
+    Ok(py.detach(move || web::listen(routes, false, browser, assets, profile, None))?)
 }
 
 #[pyfunction]
@@ -607,7 +607,20 @@ fn execute(
                 eprintln!("{error}");
                 return Ok(2);
             }
-            py.detach(move || web::serve(app, false, args.is_empty()))?
+            py.detach(move || {
+                let marker = match args.as_slice() {
+                    [flag, ready, value]
+                        if flag == "--no-open"
+                            && ready == "--library-ready"
+                            && value.len() == 32
+                            && value.bytes().all(|b| b.is_ascii_hexdigit()) =>
+                    {
+                        Some(value.as_str())
+                    }
+                    _ => None,
+                };
+                web::serve(app, false, args.is_empty(), marker)
+            })?
         }
         "serve" => {
             if let [request] = args.as_slice() {
@@ -625,7 +638,7 @@ fn execute(
                 .map(serde_json::from_str)
                 .transpose()
                 .map_err(|_| PyValueError::new_err("Invalid response schema"))?;
-            py.detach(move || web::serve(app, true, false))?
+            py.detach(move || web::serve(app, true, false, None))?
         }
         _ => return Err(PyValueError::new_err("Unknown action")),
     }

@@ -111,3 +111,5 @@ environment. It imports the application. If `HUG-LIBRARY-001` appears,
 compare the function’s current parameters and defaults with the names
 and types in `hug.library.bind`. Update the binding and any reset or focus
 settings that refer to a renamed input, then run the check again.
+
+If static information is missing, you can [inspect a trusted signature](library-inspection.md) before choosing the form inputs.

@@ -20,56 +20,45 @@ pub(super) struct Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        if matches!(self.child.try_wait(), Ok(Some(_))) {
-            return;
+        crate::library::worker::stop(&mut self.child);
+    }
+}
+
+fn port(input: &mut impl BufRead, marker: &str) -> Option<u16> {
+    // An import can print banners, URLs, binary data or a partial line.
+    // Only the post-router announcement includes this launch's marker.
+    let mut line = Vec::with_capacity(64);
+    loop {
+        line.clear();
+        if input.take(64).read_until(b'\n', &mut line).ok()? == 0 {
+            return None;
         }
-        stop_tree(&self.child);
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if line.starts_with(marker.as_bytes()) {
+            break;
+        }
+        if !line.ends_with(b"\n") {
+            input.skip_until(b'\n').ok()?;
+        }
     }
-}
-
-#[cfg(unix)]
-fn stop_tree(child: &Child) {
-    use rustix::process::{getpgid, kill_process_group, Pid, Signal};
-    let pid = Pid::from_child(child);
-    // Never signal another group or a reaped PID.
-    if pid != Pid::INIT && getpgid(Some(pid)) == Ok(pid) {
-        let _ = kill_process_group(pid, Signal::KILL);
-    }
-}
-
-#[cfg(windows)]
-fn stop_tree(child: &Child) {
-    // A venv redirector may have started Python as a grandchild.
-    if let Some(root) = std::env::var_os("SystemRoot")
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_absolute())
-    {
-        let _ = Command::new(root.join("System32/taskkill.exe"))
-            .args(["/T", "/F", "/PID", &child.id().to_string()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-}
-
-fn port(input: &mut impl BufRead) -> Option<u16> {
-    let mut line = Vec::new();
-    input.take(32).read_until(b'\n', &mut line).ok()?;
     let line = std::str::from_utf8(&line).ok()?.strip_suffix('\n')?;
+    let line = line.strip_prefix(marker)?;
     let line = line.strip_suffix('\r').unwrap_or(line);
     let digits = line.strip_prefix("http://127.0.0.1:")?.strip_suffix('/')?;
     let port = digits.parse::<u16>().ok()?;
     (port != 0 && digits == port.to_string()).then_some(port)
 }
 
-pub(super) fn start(command: Command) -> Result<Running, String> {
-    launch(command, Duration::from_secs(10))
+pub(super) fn start(mut command: Command) -> Result<Running, String> {
+    let mut random = [0; 16];
+    getrandom::fill(&mut random).map_err(|_| FAILED)?;
+    let marker = format!("{:032x}", u128::from_le_bytes(random));
+    command
+        .arg("--library-ready")
+        .env("HUG_INTERNAL_LIBRARY_READY", &marker);
+    launch(command, marker, Duration::from_secs(10))
 }
 
-fn launch(mut command: Command, timeout: Duration) -> Result<Running, String> {
+fn launch(mut command: Command, marker: String, timeout: Duration) -> Result<Running, String> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -88,7 +77,7 @@ fn launch(mut command: Command, timeout: Duration) -> Result<Running, String> {
     thread::Builder::new()
         .spawn(move || {
             let mut output = BufReader::new(stdout);
-            let ready = port(&mut output);
+            let ready = port(&mut output, &marker);
             if send.send(ready).is_ok() && ready.is_some() {
                 // Application prints must not block later form submissions.
                 let _ = io::copy(&mut output, &mut io::sink());
@@ -108,7 +97,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_an_exact_loopback_url_on_the_first_line() {
+    fn only_an_exact_marked_loopback_url() {
         for (input, expected) in [
             ("http://127.0.0.1:1/\nignored", Some(1)),
             ("http://127.0.0.1:65535/\r\n", Some(65535)),
@@ -124,11 +113,12 @@ mod tests {
             ("http://127.0.0.1:80/ \n", None),
             ("debug\nhttp://127.0.0.1:80/\n", None),
         ] {
-            assert_eq!(port(&mut input.as_bytes()), expected, "{input:?}");
+            let marked = format!("mark{input}");
+            assert_eq!(port(&mut marked.as_bytes(), "mark"), expected, "{input:?}");
         }
-        let mut data = &[0xff; 1024][..];
-        assert_eq!(port(&mut data), None);
-        assert_eq!(data.len(), 1024 - 32);
+        let mut data = vec![0xff; 100_000];
+        data.extend_from_slice(b"\nhttp://127.0.0.1:80/\nmarkhttp://127.0.0.1:321/\n");
+        assert_eq!(port(&mut data.as_slice(), "mark"), Some(321));
     }
 
     #[cfg(unix)]
@@ -142,7 +132,10 @@ mod tests {
     #[cfg(unix)]
     fn drop_reaps_the_worker() {
         use rustix::process::{waitpid, Pid, WaitOptions};
-        let running = start(fixture("echo http://127.0.0.1:12345/; exec /bin/sleep 30")).unwrap();
+        let running = start(fixture(
+            "echo ${HUG_INTERNAL_LIBRARY_READY}http://127.0.0.1:12345/; exec /bin/sleep 30",
+        ))
+        .unwrap();
         assert_eq!(running.port, 12345);
         let pid = Pid::from_child(&running.child);
         drop(running);
@@ -157,14 +150,16 @@ mod tests {
     fn startup_failures_are_bounded_and_private() {
         for program in [
             "echo private-canary >&2; exit 1",
-            "echo private-canary; exec /bin/sleep 30",
-            "printf '%100s' x; exec /bin/sleep 30",
+            "echo private-canary",
+            "printf '%100s' x",
         ] {
             assert_eq!(start(fixture(program)).err().as_deref(), Some(FAILED));
         }
         let partial = fixture("printf http://127.0.0.1:80/; exec /bin/sleep 30");
         assert_eq!(
-            launch(partial, Duration::from_millis(100)).err().as_deref(),
+            launch(partial, "mark".into(), Duration::from_millis(100))
+                .err()
+                .as_deref(),
             Some(TIMEOUT)
         );
     }

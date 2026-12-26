@@ -602,7 +602,7 @@ async fn invoke(
     result.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
 }
 
-pub fn serve(app: App, api: bool, open: bool) -> io::Result<()> {
+pub fn serve(app: App, api: bool, open: bool, marker: Option<&str>) -> io::Result<()> {
     let (kind, path) = if api {
         ("post", format!("/{}", app.plan.name.replace('_', "-")))
     } else {
@@ -614,6 +614,7 @@ pub fn serve(app: App, api: bool, open: bool) -> io::Result<()> {
         (open, "/".into()),
         vec![],
         None,
+        marker,
     )
 }
 
@@ -623,6 +624,7 @@ pub fn listen(
     (open, path): (bool, String),
     mounts: Vec<(String, std::path::PathBuf)>,
     profile: Option<profile::Output>,
+    marker: Option<&str>,
 ) -> io::Result<()> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -667,7 +669,12 @@ pub fn listen(
             }
             #[cfg(unix)]
             let channel = channel.map(control::ready).transpose()?;
-            println!("{url}");
+            if let Some(marker) = marker {
+                // Separate even an unterminated import banner from readiness.
+                println!("\n{marker}{url}");
+            } else {
+                println!("{url}");
+            }
             io::stdout().flush()?;
             if open {
                 hug_launch::open_local_page(listener.local_addr()?.port(), &path);

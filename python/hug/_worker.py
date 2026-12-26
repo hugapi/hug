@@ -459,6 +459,9 @@ def _application(
         import json
 
         selection = json.loads(os.environ.pop("HUG_INTERNAL_LIBRARY"))
+        if action == "library-web" and args == ["--no-open", "--library-ready"]:
+            # Keep launch framing separate from ordinary module output.
+            args.append(os.environ.pop("HUG_INTERNAL_LIBRARY_READY"))
         action = "ui"
     if desktop:
         try:

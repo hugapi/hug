@@ -100,3 +100,32 @@ fn returning_through_a_reexport_keeps_the_defining_modules_stub() {
     assert_eq!(one.callables[0].origin, "tools.price");
     assert_eq!(one.callables[0].stub_signature.as_deref(), Some("(x: int)"));
 }
+
+#[test]
+fn reviewing_a_target_beyond_the_listing_limit_tracks_its_actual_source() {
+    use hug_source::library::browse_for;
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("many")).unwrap();
+    let mut init = String::new();
+    for i in 0..40 {
+        init.push_str(&format!("from .mod{i:02} import fee as quote{i:02}\n"));
+        fs::write(
+            root.join(format!("many/mod{i:02}.py")),
+            "def fee(x): return x",
+        )
+        .unwrap();
+    }
+    fs::write(root.join("many/__init__.py"), init).unwrap();
+    let listing = browse(root, "many").unwrap();
+    assert!(!listing.callables.iter().any(|item| item.name == "quote39"));
+    let first = browse_for(root, "many.quote00").unwrap();
+    assert_eq!(first.revisions, listing.revisions);
+    assert_eq!(first.callables.len(), listing.callables.len());
+    let last = browse_for(root, "many.quote39").unwrap();
+    assert!(last.revisions.iter().any(|r| r.module == "many.mod39"));
+    assert_eq!(last.callables.last().unwrap().origin, "many.mod39.fee");
+    for name in ["many._private", "many.typo", "many", "many..quote00"] {
+        assert!(browse_for(root, name).is_err());
+    }
+}

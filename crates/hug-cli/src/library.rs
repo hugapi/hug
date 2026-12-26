@@ -1,4 +1,6 @@
 //! Import-free selection. Only a reviewed function may enter a trusted worker.
+mod inspect;
+pub(crate) mod worker;
 use crate::{help, interpreter};
 use hug_source::library::{self, Catalog, Root};
 use serde_json::{json, Value};
@@ -91,14 +93,10 @@ pub(super) fn locate(root: Root, target: &str) -> Result<Selection, String> {
     let (catalog, function) = match library::browse(&root.path, target) {
         Ok(catalog) => (catalog, None),
         Err(reason) => {
-            let Some((module, name)) = target.rsplit_once('.') else {
+            let Some((_, name)) = target.rsplit_once('.') else {
                 return Err(reason);
             };
-            let call = library::resolve(&root.path, target)?;
-            let mut catalog = library::browse(&root.path, module)?;
-            if !catalog.callables.iter().any(|entry| entry.name == name) {
-                catalog.callables.push(call);
-            }
+            let catalog = library::browse_for(&root.path, target)?;
             (catalog, Some(name.to_owned()))
         }
     };
@@ -373,7 +371,6 @@ fn inspect_live(
     builtin: bool,
     json: bool,
 ) -> Result<u8, String> {
-    use std::process::Stdio;
     let selection;
     let (path, kind, origin) = if builtin {
         builtin_name(target)?;
@@ -396,43 +393,10 @@ fn inspect_live(
             call.origin.as_str(),
         )
     };
-    let result = crate::command(&interpreter()?, "library-inspect", path, target, None)?
-        .env(
-            "HUG_INTERNAL_LIBRARY",
-            json!({"kind":kind,"origin":origin}).to_string(),
-        )
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|_| "Cannot start the trusted interpreter. Check HUG_PYTHON.")?;
-    let unavailable="Cannot inspect this function. Check the selected interpreter, origin, registrations and live signature.";
-    let data = serde_json::from_slice::<Value>(&result.stdout)
-        .ok()
-        .filter(|v| {
-            result.status.success()
-                && v["version"] == 1
-                && v["status"] == "inspected"
-                && v["target"] == target
-                && v["origin"] == origin
-                && v["kind"] == kind
-        })
-        .ok_or(unavailable)?;
-    let fields = data["fields"].as_array().ok_or(unavailable)?;
-    let mut out = std::io::stdout().lock();
-    if json {
-        return write_output(&mut out, format_args!("{data}"));
-    }
-    let mut lines = vec![format!("{target}  ({kind}, {origin})")];
-    for f in fields {
-        let name = f["name"].as_str().ok_or(unavailable)?;
-        let ty = f["annotation"].as_str().unwrap_or("unknown");
-        let binding = f["binding"].as_str().ok_or(unavailable)?;
-        let required = if f["required"] == true {
-            "required"
-        } else {
-            "optional"
-        };
-        lines.push(format!("  {name} · {ty} · {binding} · {required}"));
-    }
-    write_output(&mut out, format_args!("{}", lines.join("\n")))
+    let mut command = crate::command(&interpreter()?, "library-inspect", path, target, None)?;
+    command.env(
+        "HUG_INTERNAL_LIBRARY",
+        json!({"kind":kind,"origin":origin}).to_string(),
+    );
+    inspect::run(command, target, origin, kind, json)
 }

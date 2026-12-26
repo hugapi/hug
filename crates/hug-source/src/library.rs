@@ -103,6 +103,22 @@ pub struct Revision {
     pub fingerprint: Option<String>,
 }
 
+fn include_revision(revisions: &mut Vec<Revision>, revision: Revision) -> Result<(), String> {
+    if let Some(previous) = revisions
+        .iter()
+        .find(|r| r.module == revision.module && r.kind == revision.kind)
+    {
+        if previous != &revision {
+            return Err("The package changed while reading it. Refresh the catalog.".into());
+        }
+    } else if revisions.len() >= 128 {
+        return Err("Too many source files. Inspect a smaller package.".into());
+    } else {
+        revisions.push(revision);
+    }
+    Ok(())
+}
+
 struct Search<'a> {
     root: &'a Path,
     cache: BTreeMap<String, Names>,
@@ -166,17 +182,7 @@ impl Search<'_> {
                 ])
             }),
         };
-        if let Some(previous) = self
-            .revisions
-            .iter()
-            .find(|r| r.module == module && r.kind == kind)
-        {
-            if previous != &revision {
-                return Err("The package changed while reading it. Refresh the catalog.".into());
-            }
-        } else {
-            self.revisions.push(revision);
-        }
+        include_revision(&mut self.revisions, revision)?;
         Ok(source)
     }
 
@@ -345,6 +351,26 @@ pub fn browse(root: &Path, module: &str) -> Result<Catalog, String> {
         warnings: search.warnings,
         revisions: search.revisions,
     })
+}
+
+/// Browse the enclosing module and include a specific public callable.
+/// Normal selections already have their evidence in the listing. A binary
+/// without stubs or a truncated listing needs a separate targeted read.
+pub fn browse_for(root: &Path, target: &str) -> Result<Catalog, String> {
+    files::validate(target)?;
+    let (module, name) = target
+        .rsplit_once('.')
+        .ok_or("Choose a dotted module and callable.")?;
+    let mut catalog = browse(root, module)?;
+    if catalog.callables.iter().any(|entry| entry.name == name) {
+        return Ok(catalog);
+    }
+    let selection = focused(root, target)?;
+    for revision in selection.revisions {
+        include_revision(&mut catalog.revisions, revision)?;
+    }
+    catalog.callables.extend(selection.callables);
+    Ok(catalog)
 }
 
 /// A requested member of an opaque extension is an explicit *unverified*
