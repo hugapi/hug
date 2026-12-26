@@ -820,6 +820,37 @@ class Adaptive(unittest.TestCase):
         self.assertNotIn("calculate_shipping", settings.read_text())
         self.assertEqual(self.source.read_bytes(), renamed)
 
+    def test_narrow_group_caption_and_review_keep_full_accessible_name(self):
+        from PySide6.QtGui import QAccessible
+
+        group = "International" + "x" * 62 + "rates"
+        (self.root / "hug.layout.toml").write_text(
+            '[modules."app.py"]\nlayout = "sidebar"\n'
+            'hidden = ["app.py:calculate_shipping"]\n'
+            'groups = { "app.py:estimate_delivery" = "' + group + '" }\n'
+        )
+        w = self.launch()
+        w.resize(360, 640)
+        view = self.navigate("app.py")
+        self.wait(
+            lambda: view.width() <= 360 and not view.horizontalScrollBar().maximum()
+        )
+        self.assertLess(view.groups.y(), view.home.y())
+        caption = QAccessible.queryAccessibleInterface(view.notice)
+        self.assertIn(group, caption.text(QAccessible.Text.Name))
+        self.assertIn("estimate_delivery", caption.text(QAccessible.Text.Name))
+        self.assertNotIn(group, view.notice.text())
+        d = self.layout_editor()
+        self.assertLessEqual(d.width(), 360)
+        d.listing.setCurrentRow(1)
+        self.assertEqual(d.group.text(), group)
+        d.reset()
+        d.propose.click()
+        self.wait(d.ack.isEnabled)
+        self.assertLessEqual(d.width(), 360)
+        self.assertIn(group, d.diff.toPlainText())
+        d.reject()
+
     def test_narrow_keyboard_run_review_and_return_focus(self):
         from PySide6.QtGui import QAccessible
         from PySide6.QtWidgets import QDialogButtonBox, QPlainTextEdit

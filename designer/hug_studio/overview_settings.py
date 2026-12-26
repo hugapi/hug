@@ -50,7 +50,7 @@ def _summary(plan):
 class Settings(QDialog):
     def __init__(self, studio, plan, history):
         super().__init__(studio)
-        self.resize(660, 530)
+        self.resize(min(studio.width(), 660), 530)
         self.request = studio.request
         self.scope = plan.get("scope", "project")
         self.child = self.scope != "project"
@@ -119,6 +119,7 @@ class Settings(QDialog):
         draft = QWidget()
         self.steps.addWidget(draft)
         column = QVBoxLayout(draft)
+        column.setContentsMargins(2, 8, 2, 8)
         column.addWidget(_label(f"{self.scope}    ·    {origins(plan)}", "origin"))
         column.addWidget(
             _label(
@@ -170,7 +171,7 @@ class Settings(QDialog):
         column.addLayout(actions)
         buttons = QHBoxLayout()
         reset = QPushButton(
-            "Reset module and show all"
+            "Reset module"
             if self.module
             else "Reset to parent settings"
             if self.child
@@ -210,7 +211,7 @@ class Settings(QDialog):
             _label(
                 "Matching group names keep forms together in order of first appearance. "
                 "Keep at least one form visible. Hiding affects this module’s overview and Run. "
-                "It does not restrict access."
+                "It does not restrict access. Reset module also restores all hidden forms."
             )
         )
         for index in range(len(self.ids)):

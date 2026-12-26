@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
@@ -24,10 +25,37 @@ from PySide6.QtWidgets import (
 from .canvas import _form
 
 
+class _Caption(QLabel):
+    """Keep long identifiers within the pane, with full text for assistive tools."""
+
+    def setText(self, text):
+        self.setAccessibleName(text)
+        metrics = self.fontMetrics()
+        width = self.contentsRect().width()
+        super().setText(
+            " ".join(
+                metrics.elidedText(word, Qt.ElideMiddle, width)
+                for word in text.split(" ")
+            )
+        )
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.setText(self.accessibleName())
+
+
 def _label(text, name=""):
-    label = QLabel(objectName=name)
+    label = (
+        _Caption(objectName=name)
+        if name in {"group", "origin"}
+        else QLabel(objectName=name)
+    )
     label.setTextFormat(Qt.PlainText)
     label.setWordWrap(True)
+    if isinstance(label, _Caption):
+        policy = label.sizePolicy()
+        policy.setHorizontalPolicy(QSizePolicy.Ignored)
+        label.setSizePolicy(policy)
     label.setText(text)
     return label
 
@@ -490,12 +518,14 @@ class Overview(QScrollArea):
             lambda: self.studio.refresh_overview(self.groups.currentData())
         )
         row.addWidget(self.browse)
+        self.scope_row = QHBoxLayout()
+        self.scope_row.addLayout(row, 1)
         if self.scope != "project":
             self.home = QPushButton("Back to project")
             self.home.setAutoDefault(True)
             self.home.clicked.connect(self.studio.overview_action.trigger)
-            row.addWidget(self.home)
-        outer.addLayout(row)
+            self.scope_row.addWidget(self.home)
+        outer.addLayout(self.scope_row)
 
     def configure(self, history):
         from .overview_settings import Settings
@@ -607,6 +637,12 @@ class Overview(QScrollArea):
 
     def _arrange(self):
         width = self.viewport().width()
+        margin = 20 if width >= 420 else 8
+        self.widget().layout().setContentsMargins(margin, 16, margin, 20)
+        if hasattr(self, "scope_row"):
+            self.scope_row.setDirection(
+                QBoxLayout.LeftToRight if width >= 430 else QBoxLayout.TopToBottom
+            )
         self.header.setDirection(
             QBoxLayout.LeftToRight if width >= 570 else QBoxLayout.TopToBottom
         )
