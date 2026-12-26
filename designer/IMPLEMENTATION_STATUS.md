@@ -10,6 +10,7 @@ automation run is evidence for its specific inputs and environment.
 
 | Scope | Implementation | Available evidence | Still needed |
 | --- | --- | --- | --- |
+| Adaptive application layout | Paired form previews and stable targets. Project layout and order via reviewed TOML. | [Shipping and sum](research/acceptance/private-beta.md#shipping-and-sum) on Linux, including stale sources, reset and undo. | Full scope editing, nested applications, accessibility, other platforms and owner feedback. |
 | M0 · HOPE 300, 313 | [launcher](hug_studio/__main__.py), [service](src/main.rs), [packaging](tools/README.md) | [Offline install and removal](docs/runtime.md), static discovery and failure checks | Independent release and platform verification |
 | M1 · HOPE 313 | [form projection](src/editor.rs), [inspector](static/editor.js), [storage](src/storage.rs) | [Shipping](tests/test_runtime.py) checks companion, denial, CLI, Python, HTTP, deletion, reopen and live submission. [Browser](tests/test_editor.py) checks keyboard, conflicts, drag, narrow screens, sample inputs and branding. | Additional manual accessibility, usability, crash and compatibility checks |
 | M2 · HOPE 313 | [layout editing](src/layout.rs), [inspector](static/layout.js), [page protocol](src/pages.rs) | [Board](tests/test_layout_runtime.py) verifies exact Python bytes, guards, reopen, trusted behavior and conflict. Browser checks cover opt-in, selection, nesting, movement, undo, redo and review. | Keyboard placement across deep groups and shared content in more layouts |

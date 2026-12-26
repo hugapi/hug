@@ -130,6 +130,7 @@ class Adaptive(Project):
 
     def test_file_narrow_stack_and_keyboard_selection(self):
         p = self.start("file.py", 320)
+        expect(p.locator("#project-layout")).to_be_hidden()
         expect(self.overview.locator("iframe")).to_have_count(2)
         second = self.preview(1).get_by_role("button", name="Edit Weight")
         expect(second).to_be_visible()
@@ -287,6 +288,88 @@ class Adaptive(Project):
         expect(self.overview.locator("iframe")).to_have_count(2)
         self.assertEqual([r["op"] for r in self.requests].count("open"), 2)
         self.assertEqual(list(self.project.iterdir()), [self.source])
+
+    def test_layout_order_review_undo_redo_and_reset(self):
+        p = self.start()
+        settings = self.project / "hug.layout.toml"
+        arrange = p.get_by_role("button", name="Project layout")
+        arrange.press("Enter")
+        self.modal.get_by_label("Layout", exact=True).select_option("stack")
+        self.modal.get_by_role("button", name="Move down").press("Enter")
+        review = self.modal.get_by_role("button", name="Review layout")
+        review.press("Enter")
+        changes = self.modal.get_by_role("region", name="Proposed changes")
+        expect(changes).to_contain_text("hug.layout.toml")
+        expect(self.modal.locator(".layout-sample li").first).to_contain_text(
+            "calculate_express"
+        )
+        self.assertFalse(settings.exists())
+        self.modal.get_by_role("button", name="Back to layout").press("Enter")
+        expect(self.modal.get_by_label("Layout", exact=True)).to_have_value("stack")
+        review.press("Enter")
+        save = self.modal.get_by_role("button", name="Save layout")
+        save.press("Enter")
+        expect(self.modal).to_be_hidden()
+        expect(p.locator("#overview-list.stack")).to_be_visible()
+        expect(self.cards.first.locator("h3")).to_contain_text("calculate_express")
+        saved = settings.read_bytes()
+        self.assertEqual(
+            tomllib.loads(saved.decode())["project"],
+            {
+                "layout": "stack",
+                "order": ["file.py:calculate_express", "file.py:calculate_shipping"],
+            },
+        )
+        for label in ("Undo layout", "Redo layout"):
+            p.locator("#layout-history").press("Enter")
+            expect(changes).to_contain_text("hug.layout.toml")
+            self.assertEqual(settings.exists(), label == "Undo layout")
+            self.modal.get_by_role("button", name=label, exact=True).press("Enter")
+            expect(self.modal).to_be_hidden()
+            self.assertEqual(settings.exists(), label == "Redo layout")
+        self.assertEqual(settings.read_bytes(), saved)
+        p.reload()
+        expect(self.cards.first.locator("h3")).to_contain_text("calculate_express")
+        arrange.click()
+        self.modal.get_by_role("button", name="Reset layout and order").click()
+        expect(changes).to_contain_text("auto")
+        self.assertEqual(settings.read_bytes(), saved)
+        save.click()
+        expect(p.locator("#overview-list.grid")).to_be_visible()
+        expect(self.cards.first.locator("h3")).to_contain_text(NAME)
+        self.assertEqual(self.source.read_bytes(), self.shipping)
+        self.assertCountEqual(self.project.iterdir(), [self.source, settings])
+
+    def test_stale_layout_review_refuses_external_changes(self):
+        p = self.start()
+        settings = self.project / "hug.layout.toml"
+        p.locator("#project-layout").click()
+        self.modal.get_by_label("Layout", exact=True).select_option("sidebar")
+        self.modal.get_by_role("button", name="Review layout").click()
+        save = self.modal.get_by_role("button", name="Save layout")
+        expect(save).to_be_visible()
+        settings.write_bytes(b"# external note\n")
+        save.click()
+        expect(self.modal.get_by_role("alert")).to_be_visible()
+        expect(save).to_be_disabled()
+        self.assertEqual(settings.read_bytes(), b"# external note\n")
+        self.assertEqual(self.source.read_bytes(), self.shipping)
+
+    def test_invalid_order_warns_without_disclosing_or_rewriting_it(self):
+        settings = self.project / "hug.layout.toml"
+        original = (
+            b'[project]\nlayout="stack"\norder=["unavailable.py:PRIVATE_CANARY"]\n'
+        )
+        settings.write_bytes(original)
+        p = self.start()
+        warning = p.locator("#overview-warning")
+        expect(warning).to_be_visible()
+        expect(warning).to_contain_text("hug.layout.toml")
+        expect(warning).not_to_contain_text("PRIVATE_CANARY")
+        expect(self.overview.locator("iframe")).to_have_count(2)
+        self.assertEqual(self.source.read_bytes(), self.shipping)
+        self.assertEqual(settings.read_bytes(), original)
+        self.assertCountEqual(self.project.iterdir(), [self.source, settings])
 
 
 if __name__ == "__main__":

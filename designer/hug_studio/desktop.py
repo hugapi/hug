@@ -745,7 +745,7 @@ class Studio(QMainWindow):
         clean = idle and not self.conflict and not (self.draft and self.draft.dirty)
         self.runner.update(clean)
         clean = clean and not self.runner.process and not self.runner.busy
-        self.overview_action.setEnabled(clean and self.overview is not None)
+        self.overview_action.setEnabled(clean and self.overview_action.isVisible())
         if self.overview:
             self.overview.setEnabled(idle)
         self.new_action.setEnabled(clean)
@@ -839,49 +839,45 @@ class Studio(QMainWindow):
         self.sample.clear()
         self.examples.install({})
 
+    def update_overview(self, data):
+        plan = data.get("adaptive") or {}
+        available = (
+            plan.get("layout") in ("grid", "stack", "sidebar")
+            and sum(e["eligible"] for e in plan.get("entries", ())) >= 2
+        )
+        if available and not self.overview_action.isVisible():
+            self.toolbar.bind(self.overview_action, first=True)
+        elif not available and self.overview_action.isVisible():
+            self.toolbar.unbind(self.overview_action)
+        self.overview_action.setVisible(available)
+        if self.overview:
+            if self.stack.currentWidget() == self.overview:
+                self.stack.setCurrentWidget(self.welcome)
+                self.welcome.ready(any(not t.get("removed") for t in self.targets))
+            self.stack.removeWidget(self.overview)
+            self.overview.deleteLater()
+            self.overview = None
+        self.controls()
+        return available
+
     def show_overview(self, data):
         from .overview import Overview
 
-        plan = data.get("adaptive") or {}
-        targets = [e["target"] for e in plan.get("entries", ()) if e["eligible"]]
-        if plan.get("layout") not in ("grid", "stack") or len(targets) < 2:
+        if not self.update_overview(data):
             self.choose()
             return
-        self.loading = True
-        self.generation += 1
-        token = self.generation
+        target, key = self.target, self.selection
+        if self.draft:
+            self.clear_target()
+        self.overview = Overview(self, data["adaptive"])
+        self.overview.selected.connect(self.load)
+        self.stack.addWidget(self.overview)
+        self.stack.setCurrentWidget(self.overview)
+        self.toolbar.hide()
+        self.setWindowTitle("Form overview — hug studio")
         self.controls()
-        self.message("Reading form previews…")
-        documents = {}
-
-        def opened(target, doc, error):
-            documents[target] = (doc, error)
-            if len(documents) != len(targets) or token != self.generation:
-                return
-            self.loading = False
-            if not self.isVisible():
-                return
-            if self.overview:
-                self.stack.removeWidget(self.overview)
-                self.overview.deleteLater()
-            else:
-                self.overview_action.setVisible(True)
-                self.toolbar.bind(self.overview_action, first=True)
-            target, key = self.target, self.selection
-            if self.draft:
-                self.clear_target()
-            self.overview = Overview(self, plan, documents)
-            self.overview.selected.connect(self.load)
-            self.stack.addWidget(self.overview)
-            self.stack.setCurrentWidget(self.overview)
-            self.toolbar.hide()
-            self.setWindowTitle("Form overview — hug studio")
-            self.controls()
-            self.overview.focus_target(target, key)
-            self.message("Tab between fields. Press Enter to edit.")
-
-        for target in targets:
-            self.request("open", {"target": target}, partial(opened, target))
+        self.overview.focus_target(target, key)
+        self.message("Tab between fields. Press Enter to edit.")
 
     def discard_ok(self):
         return (
@@ -1484,7 +1480,10 @@ class Studio(QMainWindow):
         result = dialog.exec()
         self.targets = dialog.targets
         selected = dialog.selected
+        rescanned = dialog.rescanned
         dialog.deleteLater()
+        if rescanned and self.stack.currentWidget() != self.overview:
+            self.update_overview(rescanned)
         if result == Chooser.NEW_FUNCTION:
             self.new_function()
         elif result == Chooser.NEW_PAGE:
@@ -1497,7 +1496,14 @@ class Studio(QMainWindow):
             and not (dirty and selected == self.target)
             and self.discard_ok()
         ):
+            if rescanned and self.overview:
+                self.update_overview(rescanned)
             self.load(selected)
+        elif rescanned and self.overview:
+            if rescanned.get("adaptive"):
+                self.show_overview(rescanned)
+            else:
+                self.update_overview(rescanned)
 
     def compare(self):
         from .comparison import Comparison
@@ -1560,13 +1566,14 @@ class Studio(QMainWindow):
         if self.discard_ok():
             self.load(self.target)
 
-    def load(self, target, field=None):
+    def load(self, target, field=None, revision=None):
         self.loading = True
         self.controls()
         self.generation += 1
         token = self.generation
 
         def opened(data, error):
+            nonlocal field
             if token != self.generation:
                 return
             self.loading = False
@@ -1581,6 +1588,11 @@ class Studio(QMainWindow):
                 self.message(error)
                 return
             self.install(data, target=target)
+            if revision and data["revision"] != revision:
+                self.message(
+                    "The form changed. Check the current inputs before editing."
+                )
+                field = "@form"
             if field in self.rows and self.editable():
                 self.select(field)
                 editor = self.inspector.widget().findChild(QLineEdit)

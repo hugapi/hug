@@ -11,6 +11,15 @@ These gates belong to hug studio. hug tracks its own gates. Work can
 overlap. A gate needs evidence for the whole outcome, including failure
 cases. [Status](IMPLEMENTATION_STATUS.md) lists verified slices.
 
+## Adaptive applications for private beta 1
+
+[HOPE 329](https://github.com/hugapi/HOPE/blob/1e551e70225db485a96bb98aab32edb1ededf8b3/all/HOPE-329--Adaptive-Application-Discovery-and-Layout.md)
+starts with shipping and sum in one application. Test the two independent
+forms first. Follow with nested projects, duplicate names, keyboard search,
+inherited preferences and reviewed edits that survive a change of host.
+An authored page keeps priority. Discovery must never run the application.
+See the [walkthrough](research/acceptance/private-beta.md).
+
 | Gate | Prerequisite | Exit demonstration |
 | --- | --- | --- |
 | M0 Foundation | Agreed contracts | Isolated reproducible wheel pair, CI and static inspection, research, measured baseline and safety review |

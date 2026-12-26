@@ -2,15 +2,20 @@
 
 from functools import partial
 
-from PySide6.QtCore import QEvent, QPoint, QRect, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QRect, QSignalBlocker, Qt, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QScrollArea,
     QToolButton,
+    QTreeWidget,
+    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -104,11 +109,110 @@ class _Card(QFrame):
             handle.setGeometry(QRect(corner, widget.size()).adjusted(-3, -3, 3, 3))
 
 
-class Overview(QScrollArea):
-    selected = Signal(int, str)
+class _Navigation(QWidget):
+    """Filter the static catalog. Opening a branch never opens a function."""
 
-    def __init__(self, window, plan, documents):
+    def __init__(self, entries, preview):
         super().__init__()
+        self.preview = preview
+        self.search = QLineEdit()
+        self.search.setClearButtonEnabled(True)
+        self.search.setPlaceholderText("Search functions and files")
+        self.search.setAccessibleName("Search project functions")
+        self.search.setAccessibleDescription(
+            "Search names, paths, signatures and documentation."
+        )
+        self.tree = QTreeWidget()
+        self.tree.setAccessibleName("Folders, modules and functions")
+        self.tree.setUniformRowHeights(True)
+        self.tree.setHeaderHidden(True)
+        self.tree.setMinimumHeight(170)
+        self.tree.setExpandsOnDoubleClick(False)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.addWidget(self.search)
+        column.addWidget(self.tree)
+        self.items = {}
+        self.branches = {}
+        self.entries = {e["target"]: e for e in entries}
+        self.terms = {}
+        for target, entry in self.entries.items():
+            path = entry["file"].replace("\\", "/")
+            parent = self.tree
+            parts = path.split("/")
+            for i, part in enumerate(parts):
+                branch = "/".join(parts[: i + 1])
+                if branch not in self.branches:
+                    self.branches[branch] = QTreeWidgetItem(parent, [part])
+                parent = self.branches[branch]
+            item = QTreeWidgetItem(parent, [entry["name"]])
+            item.setData(0, Qt.UserRole, target)
+            self.items[target] = item
+            self.terms[target] = " ".join(
+                (path, entry["name"], entry["signature"], entry["doc"])
+            ).casefold()
+        self.tree.expandAll()
+        for leaf in self.items.values():
+            leaf.setExpanded(False)  # Left should reach the parent immediately.
+        self.tree.currentItemChanged.connect(self.selected)
+        self.search.textChanged.connect(self.filter)
+        self.search.returnPressed.connect(self.tree.setFocus)
+        self.tree.installEventFilter(self)
+        self.tree.itemDoubleClicked.connect(self.activate)
+
+    def filter(self, text):
+        query = text.casefold().split()
+        matches = []
+        with QSignalBlocker(self.tree):
+            for target, item in self.items.items():
+                match = all(word in self.terms[target] for word in query)
+                item.setHidden(not match)
+                if match:
+                    matches.append(item)
+            for branch in reversed(self.branches.values()):
+                branch.setHidden(
+                    all(branch.child(i).isHidden() for i in range(branch.childCount()))
+                )
+                if query and not branch.isHidden():
+                    branch.setExpanded(True)
+        current = self.tree.currentItem()
+        if not matches:
+            self.tree.setCurrentItem(None)
+            self.preview(None)
+        elif current not in matches:
+            self.tree.setCurrentItem(matches[0])
+
+    def selected(self, item, _old):
+        self.preview(self.entries.get(item.data(0, Qt.UserRole)) if item else None)
+
+    def activate(self, item):
+        if item.childCount():
+            item.setExpanded(not item.isExpanded())
+        else:
+            self.preview(self.entries[item.data(0, Qt.UserRole)], edit=True)
+
+    def eventFilter(self, watched, event):
+        if (
+            event.type() == QEvent.KeyPress
+            and event.key() in (Qt.Key_Return, Qt.Key_Enter)
+            and (item := self.tree.currentItem())
+        ):
+            self.activate(item)
+            return True
+        return super().eventFilter(watched, event)
+
+
+_BATCH = 4
+
+
+class Overview(QScrollArea):
+    selected = Signal(int, str, str)
+
+    def __init__(self, window, plan):
+        super().__init__()
+        self.studio = window
+        self.plan = plan
+        self.forms = [e for e in plan["entries"] if e["eligible"]]
         self.setAccessibleName("Form overview")
         self.setFrameShape(QFrame.NoFrame)
         self.setFocusPolicy(Qt.NoFocus)
@@ -118,44 +222,187 @@ class Overview(QScrollArea):
         outer = QVBoxLayout(body)
         outer.setContentsMargins(20, 16, 20, 20)
         outer.setSpacing(12)
-        header = QHBoxLayout()
-        header.addWidget(_label("Form overview", "title"), 1)
+        self.header = QHBoxLayout()
+        self.header.addWidget(_label("Form overview", "title"), 1)
+        actions = QHBoxLayout()
         for action in (window.choose_action, window.function_action, window.new_action):
             button = QToolButton()
             button.setDefaultAction(action)
             button.setToolButtonStyle(Qt.ToolButtonTextOnly)
-            header.addWidget(button)
-        outer.addLayout(header)
+            actions.addWidget(button)
+        self.header.addLayout(actions)
+        outer.addLayout(self.header)
         outer.addWidget(
             _label(
                 "Select a form or field to edit. Previews use sample data without running your code.",
                 "intro",
             )
         )
+        if plan.get("warning"):
+            outer.addWidget(_label(plan["warning"], "origin"))
+        if plan.get("editable"):
+            controls = QHBoxLayout()
+            self.settings = QPushButton("Project layout")
+            self.settings.clicked.connect(lambda: self.configure(False))
+            controls.addWidget(self.settings)
+            if history := plan.get("history"):
+                self.history = QPushButton(history.capitalize() + " layout")
+                self.history.clicked.connect(lambda: self.configure(True))
+                controls.addWidget(self.history)
+            controls.addStretch()
+            outer.addLayout(controls)
+        self.columns = 0
+        self.cards = []
+        self.serial = 0
         self.grid = QGridLayout()
         self.grid.setSpacing(16)
-        outer.addLayout(self.grid)
-        self.cards = []
-        for entry in plan["entries"]:
-            if entry["eligible"]:
-                doc, error = documents[entry["target"]]
-                card = _Card(entry, doc, error, self.selected.emit)
-                self.cards.append(card)
-        self.compact = plan["layout"] == "grid"
-        self.columns = 0
-        self._arrange(1)
-        excluded = len(plan["entries"]) - len(self.cards)
-        if excluded:
-            outer.addWidget(
-                _label(
-                    f"Other project items ({excluded}) are available through Open.",
-                    "intro",
-                )
+        self.notice = _label("", "origin")
+        self.nav = None
+        self.panes = QHBoxLayout()
+        if plan["layout"] == "sidebar":
+            self.nav = _Navigation(plan["entries"], self.preview)
+            self.panes.addWidget(self.nav, 1)
+            QShortcut(
+                QKeySequence.StandardKey.Find,
+                self,
+                self.nav.search.setFocus,
+                context=Qt.WidgetWithChildrenShortcut,
             )
-        outer.addStretch()
+        elif len(self.forms) > _BATCH:
+            pages = QHBoxLayout()
+            self.previous = QPushButton("Previous forms")
+            self.next = QPushButton("Next forms")
+            self.previous.clicked.connect(lambda: self.batch(self.start - _BATCH))
+            self.next.clicked.connect(lambda: self.batch(self.start + _BATCH))
+            pages.addWidget(self.previous)
+            pages.addWidget(self.next)
+            pages.addStretch()
+            outer.addLayout(pages)
+        content = QVBoxLayout()
+        content.addWidget(self.notice)
+        content.addLayout(self.grid)
+        content.addStretch()
+        self.panes.addLayout(content, 2)
+        outer.addLayout(self.panes)
+        if not self.nav:
+            excluded = len(plan["entries"]) - len(self.forms)
+            if excluded:
+                outer.addWidget(
+                    _label(
+                        f"Other project items ({excluded}) are available through Open.",
+                        "intro",
+                    )
+                )
+            outer.addStretch()
         self.setWidget(body)
 
-    def _arrange(self, columns):
+    def configure(self, history):
+        from .overview_settings import Settings
+
+        d = Settings(self.studio, self.plan, history)
+        d.accepted.connect(self.studio.overview_action.trigger)
+        d.finished.connect(d.deleteLater)
+        d.open()
+
+    def focus_target(self, target, key):
+        index = next((i for i, e in enumerate(self.forms) if e["target"] == target), 0)
+        if self.nav:
+            self.nav.tree.setCurrentItem(self.nav.items[self.forms[index]["target"]])
+            self.nav.search.setFocus()
+        else:
+            self.batch(index // _BATCH * _BATCH, target, key)
+
+    def batch(self, start, target=None, key=None):
+        self.start = start
+        entries = self.forms[start : start + _BATCH]
+        if len(self.forms) > _BATCH:
+            self.previous.setEnabled(start > 0)
+            self.next.setEnabled(start + _BATCH < len(self.forms))
+            self.notice.setText(
+                f"Forms {start + 1}–{start + len(entries)} of {len(self.forms)}"
+            )
+        else:
+            self.notice.hide()
+        self.render(entries, (target, key))
+
+    def preview(self, entry, *, edit=False):
+        if not entry:
+            self.notice.setText(
+                "Choose a function."
+                if self.nav.tree.currentItem()
+                else "No matches. Try a different name or path."
+            )
+            self.render([])
+            return
+        if edit:
+            if self.cards and self.cards[0].target == entry["target"]:
+                self.cards[0].edit.click()
+            return
+        self.notice.setText(
+            " › ".join([*entry["file"].replace("\\", "/").split("/"), entry["name"]])
+        )
+        self.render([entry])
+
+    def render(self, entries, focus=None):
+        self.serial += 1
+        serial = self.serial
+        for card in self.cards:
+            self.grid.removeWidget(card)
+            card.hide()
+            card.deleteLater()
+        self.cards.clear()
+        self.columns = 0
+        docs = {}
+
+        def opened(target, doc, error):
+            if self.studio.overview is not self or serial != self.serial:
+                return
+            docs[target] = (doc, error)
+            if len(docs) != len(entries):
+                return
+            for entry in entries:
+                doc, error = docs[entry["target"]]
+                revision = doc["revision"] if doc else ""
+
+                def select(target, key, *, revision=revision):
+                    self.selected.emit(target, key, revision)
+
+                self.cards.append(_Card(entry, doc, error, select))
+            self.columns = 0
+            self._arrange()
+            for card in self.cards:
+                card.show()
+            self.widget().layout().activate()
+            if focus:
+                target, key = focus
+                card = next(
+                    (c for c in self.cards if c.target == target), self.cards[0]
+                )
+                button = (
+                    card.handles.get(key, card.edit) if key != "@form" else card.edit
+                )
+                button.setFocus()
+                self.ensureWidgetVisible(button)
+
+        for entry in entries:
+            target = entry["target"]
+            if entry["eligible"]:
+                self.studio.request("open", {"target": target}, partial(opened, target))
+            else:
+                opened(target, None, entry["reason"] or "Open individually to review.")
+
+    def _arrange(self):
+        width = self.viewport().width()
+        self.header.setDirection(
+            QBoxLayout.LeftToRight if width >= 570 else QBoxLayout.TopToBottom
+        )
+        self.panes.setDirection(
+            QBoxLayout.LeftToRight if width >= 780 else QBoxLayout.TopToBottom
+        )
+        minimum = max([380, *(c.minimumSizeHint().width() for c in self.cards)])
+        columns = (
+            2 if self.plan["layout"] == "grid" and width >= minimum * 2 + 56 else 1
+        )
         if columns != self.columns:
             self.columns = columns
             for i, card in enumerate(self.cards):
@@ -165,16 +412,7 @@ class Overview(QScrollArea):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        minimum = max(380, *(c.minimumSizeHint().width() for c in self.cards))
-        self._arrange(
-            2 if self.compact and self.viewport().width() >= minimum * 2 + 56 else 1
-        )
-
-    def focus_target(self, target, key):
-        card = next((c for c in self.cards if c.target == target), self.cards[0])
-        button = card.handles.get(key, card.edit) if key != "@form" else card.edit
-        button.setFocus()
-        self.ensureWidgetVisible(button)
+        self._arrange()
 
 
 _STYLE = """

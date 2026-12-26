@@ -92,7 +92,7 @@ class Adaptive(unittest.TestCase):
             self.assertTrue(card.view.findChild(QLineEdit, "weight").isVisible())
         self.assertTrue(first.edit.hasFocus())
         QTest.keyClick(first.edit, KEY.Key_Tab)
-        self.assertTrue(first.handles["weight"].hasFocus())
+        self.wait(lambda: first.handles["weight"].hasFocus())
         QTest.keyClick(self.app.focusWidget(), KEY.Key_Return)
         self.wait(lambda: w.draft and not w.pending)
         self.assertEqual((w.target, w.selection), (first.target, "weight"))
@@ -113,7 +113,8 @@ class Adaptive(unittest.TestCase):
         QTest.keyClick(w, KEY.Key_Home, Qt.AltModifier)
         self.wait(lambda: not w.pending and w.overview is not overview)
         first, second = w.overview.cards
-        self.assertTrue(first.handles["weight"].hasFocus())
+        self.wait(lambda: second.isVisible())
+        self.wait(lambda: first.handles["weight"].hasFocus())
         self.assertIn("Parcel mass", first.handles["weight"].accessibleName())
         self.assertIn("Weight", second.handles["weight"].accessibleName())
         handle = second.handles["overnight"]
@@ -127,6 +128,7 @@ class Adaptive(unittest.TestCase):
     def test_file_grid_reflows_and_opens_the_second_form_at_narrow_width(self):
         w = self.launch("--source", source_argument(self.source))
         first, second = w.overview.cards
+        self.wait(lambda: second.isVisible())
         second.edit.setFocus()
         for width in (510, 1180, 510):
             w.resize(width, 650)
@@ -156,6 +158,7 @@ class Adaptive(unittest.TestCase):
         )
         w = self.launch()
         first, second = w.overview.cards
+        self.wait(lambda: second.isVisible())
         self.assertGreater(second.y(), first.y())
         self.assertEqual(len(w.targets), 3)
         self.assertTrue(w.choose_action.isEnabled())
@@ -181,6 +184,150 @@ class Adaptive(unittest.TestCase):
             )
         w = self.launch(picker=True)
         self.assertIsNone(w.overview)
+
+    def test_changed_source_does_not_reuse_the_field_pointer(self):
+        w = self.launch()
+        self.source.write_bytes((SHIPPING + DELIVERY).replace(b"weight", b"mass"))
+        w.overview.cards[0].handles["weight"].click()
+        self.wait(lambda: w.draft and not w.pending)
+        self.assertIn("form changed", w.statusBar().currentMessage())
+        self.assertEqual(w.selection, "@form")
+        self.assertIn("mass", w.rows)
+
+    def test_nested_search_and_lazy_selection_resolve_duplicate_names(self):
+        for folder in ("orders", "catalog", "tools"):
+            parent = self.root / folder / "tax"
+            parent.mkdir(parents=True)
+            (parent / "prices.py").write_bytes(
+                qt_desktop.MARKER
+                + b'def sum(x: int, y: int):\n    """Local rates."""\n    return x+y\n'
+            )
+        with patch.object(
+            Session, "request", autospec=True, side_effect=Session.request
+        ) as api:
+            w = self.launch()
+            overview = w.overview
+            nav = overview.nav
+            self.assertEqual(len(overview.cards), 1)
+            self.assertEqual(
+                sum(call.args[1] == "open" for call in api.call_args_list), 1
+            )
+            self.assertTrue(nav.search.hasFocus())
+            nav.search.setText("unknown")
+            self.assertIn("No matches", overview.notice.text())
+            self.assertFalse(overview.cards)
+            nav.search.setText("orders/tax sum rates x:")
+            self.wait(lambda: overview.cards and not w.pending)
+            item = nav.tree.currentItem()
+            self.assertEqual(item.text(0), "sum")
+            self.assertEqual(item.parent().text(0), "prices.py")
+            self.assertEqual(overview.notice.text(), "orders › tax › prices.py › sum")
+            target = overview.cards[0].target
+            self.assertEqual(
+                Path(w.targets[target]["file"]), Path("orders/tax/prices.py")
+            )
+            QTest.keyClick(nav.search, KEY.Key_Return)
+            self.assertTrue(nav.tree.hasFocus())
+            QTest.keyClick(nav.tree, KEY.Key_Left)
+            self.assertIs(nav.tree.currentItem(), item.parent())
+            QTest.keyClick(nav.tree, KEY.Key_Return)
+            self.assertFalse(item.parent().isExpanded())
+            QTest.keyClick(nav.tree, KEY.Key_Right)
+            QTest.keyClick(nav.tree, KEY.Key_Right)
+            self.wait(lambda: overview.cards and not w.pending)
+            QTest.keyClick(nav.tree, KEY.Key_Return)
+            self.wait(lambda: w.draft and not w.pending)
+            self.assertEqual(w.target, target)
+            self.assertEqual(w.selection, "@form")
+        self.assertFalse(list(self.root.rglob("imported")))
+
+    def change_layout(self, layout):
+        w = self.window
+        w.overview.settings.click()
+        dialog = self.app.activeModalWidget()
+        self.assertIsNotNone(dialog)
+        dialog.layout_choice.setCurrentText(layout)
+        dialog.down.click()
+        dialog.propose.click()
+        self.wait(lambda: dialog.ack.isEnabled())
+        self.assertIn("hug.layout.toml", dialog.diff.toPlainText())
+        self.assertIn("estimate_delivery", dialog.summary.toPlainText().splitlines()[1])
+        self.assertFalse(dialog.save.isEnabled())
+        return dialog
+
+    def approve(self, d):
+        w = self.window
+        old = w.overview
+        self.wait(lambda: d.ack.isEnabled())
+        self.assertFalse(d.ack.isChecked())
+        d.ack.click()
+        self.assertTrue(d.save.isEnabled())
+        d.save.click()
+        self.wait(lambda: w.overview is not old and not w.pending)
+        self.assertIsNone(self.app.activeModalWidget())
+
+    def test_project_layout_review_history_and_reset(self):
+        w = self.launch()
+        settings = self.root / "hug.layout.toml"
+        dialog = self.change_layout("Sidebar")
+        self.assertFalse(settings.exists())
+        dialog.reject()
+        self.assertFalse(settings.exists())
+        self.approve(self.change_layout("Sidebar"))
+        self.assertIsNotNone(w.overview.nav)
+        self.assertEqual(w.overview.cards[0].target, 1)
+        saved = settings.read_bytes()
+        self.assertIn(b'layout = "sidebar"', saved)
+        self.assertIn(
+            b'order = ["app.py:estimate_delivery","app.py:calculate_shipping"]', saved
+        )
+        for verb in ("Undo", "Redo"):
+            self.assertEqual(w.overview.history.text(), verb + " layout")
+            w.overview.history.click()
+            d = self.app.activeModalWidget()
+            self.wait(lambda d=d: d.ack.isEnabled())
+            self.assertIn("hug.layout.toml", d.diff.toPlainText())
+            self.approve(d)
+            self.assertEqual(settings.exists(), verb == "Redo")
+        self.assertEqual(settings.read_bytes(), saved)
+        w.overview.settings.click()
+        d = self.app.activeModalWidget()
+        d.reset()
+        d.propose.click()
+        self.approve(d)
+        self.assertEqual(w.overview.columns, 2)
+        self.assertEqual([c.target for c in w.overview.cards], [0, 1])
+        self.assertEqual(self.source.read_bytes(), SHIPPING + DELIVERY)
+
+    def test_stale_layout_does_not_replace_external_settings(self):
+        self.launch()
+        d = self.change_layout("Stack")
+        external = self.root / "hug.layout.toml"
+        external.write_bytes(b"# My edits\n")
+        d.ack.click()
+        d.save.click()
+        self.wait(lambda: not d.busy)
+        self.assertFalse(d.save.isEnabled())
+        self.assertTrue(d.status.text())
+        self.assertIs(self.app.activeModalWidget(), d)
+        self.assertEqual(external.read_bytes(), b"# My edits\n")
+        d.reject()
+
+    def test_explicit_grid_pages_and_read_only_file_scope(self):
+        for i in range(5):
+            with self.source.open("ab") as f:
+                f.write(f"\ndef item_{i}(x:int): return x\n".encode())
+        settings = self.root / "hug.layout.toml"
+        settings.write_bytes(b'[project]\nlayout = "grid"\n')
+        w = self.launch("--source", source_argument(self.source))
+        overview = w.overview
+        self.assertFalse(hasattr(overview, "settings"))
+        self.assertEqual(len(overview.cards), 4)
+        overview.next.click()
+        self.wait(lambda: not w.pending)
+        self.assertEqual([c.target for c in overview.cards], [4, 5, 6])
+        self.assertFalse(overview.next.isEnabled())
+        self.assertTrue(overview.previous.isEnabled())
 
 
 if __name__ == "__main__":

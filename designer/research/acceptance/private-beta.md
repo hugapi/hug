@@ -124,3 +124,46 @@ Further checks found two distinct browser problems after this archive.
 Loading a saved sample could render `-0.0` as `0`, and capturing after
 editing another input could replace an omitted choice with the empty
 string. Keep these separate from the rename checks above.
+
+The follow-up at 7325a0e5 paired with the same hug revision preserved
+omitted inputs, empty strings and signed zero. Its Linux studio wheel was
+`a22d25b10cce474088377c29542dfdbd756eefb12cb159d14e913f7ad634ffcd`.
+The focused checks covered 93 Qt and 33 example and stub checks, plus
+12 scenarios per browser engine.
+
+## Shipping and sum
+
+Use the [two functions from HOPE 329](https://github.com/hugapi/HOPE/blob/1e551e70225db485a96bb98aab32edb1ededf8b3/all/HOPE-329--Adaptive-Application-Discovery-and-Layout.md)
+in one trusted file. Try the commands separately.
+
+```sh
+hug ui .
+hug web .
+hug design .
+hug design --web .
+```
+
+Enter 10 for shipping, then add 12 and 8. Narrow the window, widen it,
+turn on International and submit shipping again. Look for 12.5, then
+20, then 45 with 20 still present. In studio, select Weight and change
+its label. Review the form diff in `file.hug.toml`. In the browser editor,
+try a stack with Sum first. Review the independent `hug.layout.toml`
+diff before saving. Reopen the folder, then run the app without studio.
+Use a named target to open just one function.
+
+The initial Linux pair used hug 99cdd247 and studio 90429e25, protocol 28.
+The wheels had SHA-256 digests
+`d5a82a1b50dcdf055d51934c66c8f5b25aa005b9c303ce9bb67ab29c9d14c654`
+and `27f21851b7cf737e57f3b79a710391c98546873794a01f269e020492a6f1b358`.
+The installed pair passed eight studio runtime checks, five offscreen Qt
+studio checks, four native application checks and ten studio checks per
+engine in Chromium, Firefox and WebKit. A separate live browser exercise
+preserved the values above through 1366 → 360 → 1366 pixel widths.
+
+The initial pair previews both forms on both hosts. The browser editor
+also supports project order, layout review and reversal. Settings writes
+require a folder launch, at most 64 KiB of layout text and at most 16 MiB
+of source and reviewed settings. Refresh the project list after external
+changes. The project scan indexes Python source up front. A large sidebar
+opens previews on demand. This trial does not establish complete nested
+runtime support or certify assistive technology.

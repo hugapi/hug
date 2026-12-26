@@ -46,6 +46,16 @@ class Commands(QToolBar):
             wrapper = self.insertWidget(before, button)
             self.buttons.insert(index, (button, wrapper))
 
+    def unbind(self, action):
+        for item in self.buttons:
+            button, wrapper = item
+            if button.defaultAction() is action:
+                self.buttons.remove(item)
+                self.removeAction(wrapper)
+                wrapper.deleteLater()
+                self.arrange()
+                break
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.arrange()

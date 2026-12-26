@@ -1750,3 +1750,9 @@ fieldset input[type="checkbox"],
 #body:has(.layout-sample) {
   grid-template-columns: minmax(0, 1fr);
 }
+/* A sticky sidebar is itself a positioning context. Its skip button could
+   otherwise appear over the overview heading before it receives focus. */
+.overview-nav .skip:not(:focus) {
+  clip-path: inset(50%);
+  pointer-events: none;
+}

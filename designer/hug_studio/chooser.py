@@ -85,6 +85,7 @@ class Chooser(QDialog):
         self.active = self.preferred = active
         self.dirty = dirty
         self.recovery = []
+        self.rescanned = None
         self._request = request
         self._pending = None
         self._usable = True
@@ -290,6 +291,7 @@ class Chooser(QDialog):
                 self.refresh.setAccessibleDescription(self.status.text())
                 self.refresh.setFocus()
                 return
+            self.rescanned = data
             self.recovery = data["recovery"]
             previous, self.targets = self.targets, data["targets"]
             if self.recovery:

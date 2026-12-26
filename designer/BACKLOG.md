@@ -7,6 +7,15 @@ See [status](IMPLEMENTATION_STATUS.md) for tested scope. The editor team
 owns the local tool. Changes to runtime behavior or static semantics go
 through the [hug integration agreement](INTEGRATION.md).
 
+## Immediate beta walkthrough
+
+- Keep the two ordinary shipping functions visible together on both surfaces.
+  Check independent inputs, errors, results and keyboard focus through reflow.
+- Verify an import sentinel and name collisions in a deep project. Check the
+  same scope, field and result across both editors after a reviewed override,
+  insertion, conflict, undo and reset. Test both running apps independently.
+- Track limitations of eager source indexing separately from lazy form opening.
+
 ## Next integration
 
 | Owner | Deliverable | Evidence to collect |
