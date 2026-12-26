@@ -22,11 +22,17 @@ pub(super) struct Binding {
     member: String,
     origin: String,
     statement: String,
+    observation: Option<String>,
     pub used: bool,
 }
 
 impl LibraryForm<'_> {
-    fn checked(&self, files: &Workspace, path: &str) -> Result<Binding, String> {
+    fn checked(
+        &self,
+        files: &Workspace,
+        path: &str,
+        receipt: Option<&[u8]>,
+    ) -> Result<Binding, String> {
         let module = &self.catalog.module;
         let member = self.function;
         let action = self.action;
@@ -51,30 +57,19 @@ impl LibraryForm<'_> {
         if definition != module {
             crate::check_library_import(files, path, definition, self.kind)?;
         }
-        let symbol = call
-            .symbol
-            .as_ref()
-            .ok_or("Select a Python source function with explicit, reviewable inputs.")?;
-        if !symbol.library_bindable
-            || !symbol.public
-            || symbol.fields.len() != self.types.len()
-            || !(1..=32).contains(&self.types.len())
-        {
-            return Err("Choose an undecorated function with 1–32 public scalar parameters. Confirm a type for each input.".into());
+        if !(1..=32).contains(&self.types.len()) {
+            return Err("Confirm a type for each of 1–32 public inputs.".into());
         }
         let mut arguments = vec![member.to_owned()];
-        for field in &symbol.fields {
-            let name = &field.name;
+        let mut add = |name: &str, expected: Option<&str>, inferred: bool| -> Result<(), String> {
             let ty = self
                 .types
                 .get(name)
                 .ok_or("Confirm the type of every public input.")?;
             if !identifier(name)
                 || !matches!(ty.as_str(), "int" | "float" | "str" | "bool")
-                || field.has_file_hint()
-                || field.annotation.as_deref().is_some_and(|expected| {
-                    expected != ty
-                        && !(field.inferred_from_default && expected == "int" && ty == "float")
+                || expected.is_some_and(|expected| {
+                    expected != ty && !(inferred && expected == "int" && ty == "float")
                 })
             {
                 return Err(format!(
@@ -82,7 +77,64 @@ impl LibraryForm<'_> {
                 ));
             }
             arguments.push(format!("{name}={ty}"));
-        }
+            Ok(())
+        };
+        let observation = if let Some(bytes) = receipt {
+            if self.kind == "project"
+                || call.evidence != "unverified"
+                || self
+                    .catalog
+                    .selected
+                    .as_ref()
+                    .is_none_or(|m| m.kind != "compiled" || m.name != *module || m.stub)
+                || call.origin != format!("{module}.{member}")
+            {
+                return Err(
+                    "Choose a compiled function without a source declaration or stub.".into(),
+                );
+            }
+            let live = hug_source::library::inspection::validate(
+                bytes,
+                &call.origin,
+                &call.origin,
+                self.kind,
+            )?;
+            if live.fields.len() != self.types.len() {
+                return Err("Review all current signature inputs before saving.".into());
+            }
+            let mut observed = vec![];
+            for field in live.fields {
+                add(&field.name, field.annotation.as_str(), false)?;
+                let binding = field.binding.replace('_', " ");
+                let required = if field.required {
+                    "required"
+                } else {
+                    "optional"
+                };
+                observed.push(format!("{} ({binding}, {required})", field.name));
+            }
+            Some(format!("Trusted inspection observed {}. Check the installed signature again when changing environments.",observed.join(", ")))
+        } else {
+            let symbol = call
+                .symbol
+                .as_ref()
+                .ok_or("Select a Python source function with explicit, reviewable inputs.")?;
+            if !symbol.library_bindable || !symbol.public || symbol.fields.len() != self.types.len()
+            {
+                return Err("Choose an undecorated function with 1–32 public scalar parameters. Confirm a type for each input.".into());
+            }
+            for field in &symbol.fields {
+                if field.has_file_hint() {
+                    return Err("Choose public scalar inputs without file hints.".into());
+                }
+                add(
+                    &field.name,
+                    field.annotation.as_deref(),
+                    field.inferred_from_default,
+                )?;
+            }
+            None
+        };
         Ok(Binding {
             path: path.to_owned(),
             action: action.into(),
@@ -90,6 +142,7 @@ impl LibraryForm<'_> {
             member: member.into(),
             origin: call.origin.clone(),
             statement: format!("{action} = hug.library.bind({})", arguments.join(", ")),
+            observation,
             used: false,
         })
     }
@@ -114,6 +167,7 @@ impl Draft<'_> {
             Some(&binding.statement),
         )?;
         self.review.push(format!("Import {}.{} (definition {}). {}. Review import effects, input names and returned data. Submission runs this shared action without passing an account.",binding.module,binding.member,binding.origin,binding.statement));
+        self.review.extend(binding.observation);
         Ok(next)
     }
 }
@@ -130,7 +184,7 @@ pub fn plan_library(
         route,
         root,
     } = intent;
-    let binding = form.checked(files, path).map_err(|e| vec![e])?;
+    let binding = form.checked(files, path, None).map_err(|e| vec![e])?;
     create(files, path, name, route, root, false, actor, Some(binding)).map_err(|e| vec![e])
 }
 
@@ -145,7 +199,55 @@ pub fn insert_library(
     form: &LibraryForm<'_>,
     actor: Option<&Target>,
 ) -> Result<Proposal, Vec<String>> {
-    let binding = form.checked(files, path).map_err(|e| vec![e])?;
+    let binding = form.checked(files, path, None).map_err(|e| vec![e])?;
+    insert::insert(
+        files,
+        path,
+        page,
+        parent,
+        index,
+        component,
+        actor,
+        Some(binding),
+    )
+    .map_err(|e| vec![e])
+}
+
+/// Use an inspection receipt held by the host for the same reviewed interpreter, root and revision.
+pub fn plan_inspected_library(
+    files: &Workspace,
+    intent: &Intent,
+    form: &LibraryForm<'_>,
+    receipt: &[u8],
+    actor: Option<&Target>,
+) -> Result<Proposal, Vec<String>> {
+    let Intent::CreatePage {
+        path,
+        name,
+        route,
+        root,
+    } = intent;
+    let binding = form
+        .checked(files, path, Some(receipt))
+        .map_err(|e| vec![e])?;
+    create(files, path, name, route, root, false, actor, Some(binding)).map_err(|e| vec![e])
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn insert_inspected_library(
+    files: &Workspace,
+    path: &str,
+    page: &str,
+    parent: &[usize],
+    index: usize,
+    component: &Component,
+    form: &LibraryForm<'_>,
+    receipt: &[u8],
+    actor: Option<&Target>,
+) -> Result<Proposal, Vec<String>> {
+    let binding = form
+        .checked(files, path, Some(receipt))
+        .map_err(|e| vec![e])?;
     insert::insert(
         files,
         path,

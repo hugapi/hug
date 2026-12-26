@@ -398,6 +398,38 @@ class DesktopPage(unittest.TestCase):
     def test_generated_board(self):
         self.exercise_board(generated=True)
 
+    def test_compiled_sqrt_calls_only_on_submit_and_recovers_from_domain_error(self):
+        from test_library_bind import SQRT_APP
+
+        (self.root / "app.py").write_text(SQRT_APP)
+        app = self.load("app")
+        # Observe the adapter's dispatch without replacing the compiled function.
+        adapter = type(app.root)
+        calls = self.enterContext(
+            patch.object(
+                adapter, "__call__", autospec=True, side_effect=adapter.__call__
+            )
+        )
+        window = self.show(app.home)
+        x = window.findChild(self.qt.QLineEdit, "x")
+        submit = window.findChild(self.qt.QPushButton, "submit")
+        result = window.findChild(self.qt.QPlainTextEdit, "result")
+        status = window.findChild(self.qt.QLabel, "status")
+        x.setText("-1")
+        self.app.processEvents()
+        calls.assert_not_called()
+        submit.click()
+        self.until(lambda: submit.isEnabled() and status.text() != "")
+        self.assertEqual(status.text(), "Check the outcome before submitting again.")
+        self.assertEqual(x.text(), "-1")
+        self.assertFalse(result.isVisible())
+        self.assertEqual(calls.call_count, 1)
+        x.setText("81")
+        submit.click()
+        self.until(lambda: result.toPlainText() == "9.0")
+        self.assertEqual(status.text(), "Done.")
+        self.assertEqual(calls.call_count, 2)
+
     def test_destructive_keyboard_validation_cancellation_and_one_commit(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
