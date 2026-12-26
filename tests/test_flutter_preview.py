@@ -1,7 +1,9 @@
 """Exercise the private launcher with disposable clients and no Flutter SDK."""
 
+import hashlib
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -9,6 +11,7 @@ import sysconfig
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 from test_beta_launcher import BETA, receipt
 
@@ -135,6 +138,66 @@ class Preview(unittest.TestCase):
         program.rename(program.with_suffix(".old"))
         error = self.invoke(self.start, "hug", "web", "--flutter", "file.py", fail=True)
         self.assertIn("Flutter preview unavailable", error)
+
+    def test_approved_next_pair_and_rollback_keep_independent_previews(self):
+        original, _ = self.install().split()
+        old_selection = self.selection.read_bytes()
+        state = self.home / "active.json"
+        before = state.read_bytes()
+        wheels = self.root / "other"
+        report = receipt(wheels, "b")
+        for name, sha in report["previews"]["wheels"].items():
+            folder = self.home / "packages" / sha
+            folder.mkdir()
+            shutil.copy(
+                wheels / ("apps" if name.startswith("hug") else "qt") / name, folder
+            )
+        data = json.dumps(report, indent=2).encode()
+        (self.home / "next.json").write_bytes(data)
+        pin = hashlib.sha256(data).hexdigest()
+        (self.studio / "web/index.html").write_text("another studio")
+        self.assertIn("digest", self.install("--next-sha256", "0" * 64, fail=True))
+        new, manifest = self.install("--next-sha256", pin).split()
+        self.assertNotEqual(new, original)
+        self.install("--next-sha256", pin, "--verified-sha256", manifest)
+        self.assertEqual(self.selection.read_bytes(), old_selection)
+        self.assertEqual(state.read_bytes(), before)
+        self.assertIn(original, self.invoke(self.start, "status"))
+        switch = runpy.run_path(str(self.start))["switch"]
+        with patch.dict(switch.__globals__, test=Mock()), patch("builtins.print"):
+            page = self.home / new / "studio/web/index.html"
+            page.write_text("changed after testing")
+            with self.assertRaisesRegex(ValueError, "Changed paired"):
+                switch("update")
+            self.assertEqual(state.read_bytes(), before)
+            page.write_text("another studio")
+            switch("update")
+            self.assertIn(new, self.invoke(self.start, "status"))
+            switch("rollback")
+            self.assertIn(original, self.invoke(self.start, "status"))
+            switch("rollback")
+            self.assertIn(new, self.invoke(self.start, "status"))
+
+    def test_launcher_upgrade_needs_verified_bundle_and_preserves_backup(self):
+        _, manifest = self.install().split()
+        prior = b"previous launcher"
+        self.start.write_bytes(prior)
+        install = runpy.run_path(str(self.tools / "install_preview.py"))["stage"]
+        migrations = {hashlib.sha256(prior).hexdigest(): "start.before-paired-flutter"}
+        with (
+            patch.dict(install.__globals__, BACKUPS=migrations),
+            patch("builtins.print"),
+        ):
+            with self.assertRaisesRegex(ValueError, "verified-sha256"):
+                install(self.home, self.studio, None, None)
+            with self.assertRaisesRegex(ValueError, "differ"):
+                install(self.home, self.studio, "0" * 64, None)
+            self.assertEqual(self.start.read_bytes(), prior)
+            install(self.home, self.studio, manifest, None)
+        self.assertEqual(
+            (self.home / "start.before-paired-flutter").read_bytes(), prior
+        )
+        self.assertEqual(self.start.read_bytes(), (BETA / "launcher.py").read_bytes())
 
     def test_preview_completion_uses_the_installed_source_only_completer(self):
         default = Path(sysconfig.get_path("scripts")) / "hug"

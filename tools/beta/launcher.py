@@ -199,6 +199,7 @@ def switch(action):
             slot = HOME / "versions" / previous
             report = read(slot / "pair.json")
             validate(report)
+            check_preview(slot)
             test(slot, report["candidate"]["protocol"])
         else:
             report = read(HOME / "next.json")
@@ -218,6 +219,7 @@ def switch(action):
             try:
                 test(slot, report["candidate"]["protocol"], wheels)
                 replace(slot / "pair.json", report)
+                check_preview(slot)
             except BaseException:
                 shutil.rmtree(slot, ignore_errors=True)
                 raise
@@ -228,14 +230,38 @@ def switch(action):
         )
 
 
+def preview_selection(pair):
+    path = HOME / f"flutter-{pair}.json"
+    if path.exists() or path.is_symlink():
+        return path
+    return HOME / "flutter.json"  # First preview, pinned to one receipt.
+
+
+def check_preview(slot):
+    # Verify staged bundles before activation. Ordinary starts stay cheap.
+    pair = digest(slot / "pair.json")
+    selection = preview_selection(pair)
+    if selection.name == "flutter.json":
+        return
+    root = preview_for(slot)
+    if not root:
+        raise ValueError("Missing paired Flutter preview. Stage the preview again.")
+    manifest = root / "manifest.json"
+    if digest(manifest) != read(selection)["manifest"] or any(
+        digest(root / name) != expected for name, expected in read(manifest).items()
+    ):
+        raise ValueError("Changed paired Flutter preview. Stage the preview again.")
+
+
 def preview_for(slot):
     # A renderer is bound to its tested pair. Old shells keep their path.
-    selection = HOME / "flutter.json"
-    if not selection.exists():
-        return None
     try:
+        pair = digest(slot / "pair.json")
+        selection = preview_selection(pair)
+        if not selection.exists():
+            return None
         preview = read(selection)
-        if preview["pair"] != digest(slot / "pair.json"):
+        if preview["pair"] != pair:
             return None
         if not re.fullmatch("flutter-[a-zA-Z0-9_-]+", preview["bundle"]):
             return None

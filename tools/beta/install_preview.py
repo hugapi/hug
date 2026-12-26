@@ -2,6 +2,8 @@
 
 import argparse
 import fcntl
+import hashlib
+import json
 import os
 import runpy
 import shutil
@@ -12,6 +14,8 @@ HERE = Path(__file__).resolve().parent
 APP = HERE.parents[1] / "flutter"
 LAUNCHER = HERE / "launcher.py"
 OLD = "b6364eebb6a7bd117e6aa8182ebcc0ef34a1e15c081926f93cbcf9acfe748d4f"
+FIRST_PREVIEW = "e02740c2a71e5926efa4093ec707812651e5f1fb8356c77c19a4fc319d01b331"
+BACKUPS = {OLD: "start.before-flutter", FIRST_PREVIEW: "start.before-paired-flutter"}
 TOOLS = runpy.run_path(str(LAUNCHER))
 digest = TOOLS["digest"]
 read = TOOLS["read"]
@@ -27,7 +31,18 @@ def copy_tree(source, dest):
     shutil.copytree(source, dest)
 
 
-def stage(home, studio, expected):
+def selection(home, pending):
+    if pending is not None:
+        data = TOOLS["regular"](home / "next.json").read_bytes()
+        report = json.loads(data)
+        TOOLS["validate"](report)
+        if (
+            hashlib.sha256(data).hexdigest() != pending
+            or json.dumps(report, indent=2).encode() != data
+        ):
+            raise ValueError("Supply the tested digest of the staged next.json.")
+        return home / f"flutter-{pending}.json", pending
+
     active = read(home / "active.json")["current"]
     slot = home / "versions" / active
     if (
@@ -44,8 +59,18 @@ def stage(home, studio, expected):
         != "ec223895f3ab8b89040f9c8e017dcd8f91104fc3"
     ):
         raise ValueError("Preview requires the tested large-project beta pair.")
+    return home / "flutter.json", digest(slot / "pair.json")
+
+
+def stage(home, studio, expected, pending):
+    destination, pair = selection(home, pending)
     start = home / "start"
-    if digest(start) not in (OLD, digest(LAUNCHER)):
+    current = digest(start)
+    if current in BACKUPS and not expected:
+        raise ValueError(
+            "Rehearse on a disposable installation and provide --verified-sha256."
+        )
+    if current not in BACKUPS and current != digest(LAUNCHER):
         raise ValueError("The launcher changed. Keep the existing installation.")
     with tempfile.TemporaryDirectory(dir=home) as scratch:
         bundle = Path(scratch) / "client"
@@ -100,19 +125,17 @@ def stage(home, studio, expected):
                 )
         else:
             os.rename(bundle, final)
-        if digest(start) == OLD:
-            backup = home / "start.before-flutter"
+        if current in BACKUPS:
+            backup = home / BACKUPS[current]
             if not backup.exists():
                 os.link(start, backup)
-            if digest(backup) != OLD:
+            if digest(backup) != current:
                 raise ValueError("Cannot verify previous launcher.")
-            pending = Path(scratch) / "start"
-            shutil.copyfile(LAUNCHER, pending)
-            pending.chmod(0o700)
-            os.replace(pending, start)
-        replace(
-            home / "flutter.json", {"bundle": name, "pair": digest(slot / "pair.json")}
-        )
+            updated = Path(scratch) / "start"
+            shutil.copyfile(LAUNCHER, updated)
+            updated.chmod(0o700)
+            os.replace(updated, start)
+        replace(destination, {"bundle": name, "pair": pair, "manifest": sha})
         print(name, sha)
 
 
@@ -121,6 +144,10 @@ def main():
     parser.add_argument("home", type=Path)
     parser.add_argument("studio", type=Path)
     parser.add_argument("--verified-sha256")
+    parser.add_argument(
+        "--next-sha256",
+        help="Stage for this exact SHA-256 of next.json before running start update.",
+    )
     args = parser.parse_args()
     os.umask(0o077)
     if not (APP / "runtime.py").is_file() or not (APP / "build/web").is_dir():
@@ -129,13 +156,12 @@ def main():
         )
     home = args.home.absolute()
     TOOLS["check_home"](home)
-    if digest(home / "start") == OLD and not args.verified_sha256:
-        parser.error(
-            "Rehearse on a disposable installation and provide --verified-sha256."
-        )
-    with TOOLS["regular"](home / "switch.lock").open("a") as lock:
+    lock_path = home / "switch.lock"
+    if lock_path.is_symlink() or (lock_path.exists() and not lock_path.is_file()):
+        parser.error("Use an ordinary beta lock file.")
+    with lock_path.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        stage(home, args.studio, args.verified_sha256)
+        stage(home, args.studio, args.verified_sha256, args.next_sha256)
 
 
 if __name__ == "__main__":
