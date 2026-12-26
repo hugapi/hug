@@ -11,9 +11,9 @@ Keep isolated build directories and environments for parallel verification.
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
 | Lead | Release evidence | Track the [frozen Linux trial](research/release-evidence.md), platform jobs and next build separately |
-| Access | Existing libraries | Exercise keyboard-only trust, cancellation and focus recovery in Qt |
-| Parity | Example publication | Verify the same named prices in docs, OpenAPI and the running application |
-| Numbers | Library changes | Compare one review per callable with shared preparation for a single listing |
+| Access | Existing libraries | Provide keyboard recovery after a declined browser inspection or launch |
+| Parity | Fixture review | Check adapter and reset planning with no project imports |
+| Numbers | Overload | Match admitted writes, disconnects and refusal counts with and without profile export |
 | hug studio team | Native workspace and browser editor | Share inert widgets, review, save, rollback, run and verify both interfaces |
 
 Next native gates include desktop accessibility on each platform,
