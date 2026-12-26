@@ -70,6 +70,35 @@ class NewFunction(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), SOURCE.encode())
         return saved
 
+    def test_run_review_explains_the_placeholder_on_a_new_function_and_page(self):
+        page = {"path": "desk.py", "name": "home", "heading": "Shipping", "route": "/"}
+        plan = self.propose(page=page)
+        saved = self.propose(
+            "save", page=page, digest=plan["digest"], acknowledged=True
+        )
+
+        def review(target, surface):
+            doc = api(self.editor, "open", target=target)
+            return api(
+                self.editor,
+                "runreview",
+                target=target,
+                revision=doc["revision"],
+                surface=surface,
+            )
+
+        for target in [saved["target"], saved["function_target"]]:
+            for surface in ["native", "web"]:
+                self.assertIn(
+                    "NotImplementedError on line 6",
+                    review(target, surface)["unfinished"],
+                )
+        self.path.write_text(
+            SOURCE.replace("raise NotImplementedError", "return weight * 1.25")
+        )
+        for target in [saved["target"], saved["function_target"]]:
+            self.assertNotIn("unfinished", review(target, "native"))
+
     def test_implement_in_code_then_reopen_and_run_with_hug_alone(self):
         saved = self.create()
         page = api(self.editor, "open", target=saved["target"])

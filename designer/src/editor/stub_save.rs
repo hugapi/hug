@@ -331,6 +331,26 @@ impl Project {
             .then(|| signature::body_line(&stub))
     }
 
+    // A paired page can open while its action is still a placeholder.
+    // Limit the reminder to the last authored pair and exact stub bytes.
+    pub(super) fn unfinished_notice(&self, id: usize) -> Option<String> {
+        let (file, stub) = {
+            let slot = self.stub_reversal.lock().ok()?;
+            let entry = slot
+                .as_ref()
+                .filter(|e| !e.redo && (e.target == id || e.page_target == Some(id)))?;
+            (
+                entry.signature.path.clone(),
+                signature::generate(&entry.signature).ok()?,
+            )
+        };
+        let snapshot = Snapshot::read(&self.root.join(&file)).ok()?;
+        let line = signature::body_line(&stub);
+        (snapshot.source_bytes().ok()?==stub.source.as_bytes()).then(||format!(
+            "The function created in {file} is unfinished. Replace raise NotImplementedError on line {line} and save the file before trying the calculation."
+        ))
+    }
+
     pub fn stub(
         &self,
         signature: Signature,

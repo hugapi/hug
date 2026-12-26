@@ -140,7 +140,7 @@ class Desktop(unittest.TestCase):
         return w
 
     def test_typed_function_recovery_and_location(self):
-        from PySide6.QtWidgets import QCheckBox
+        from PySide6.QtWidgets import QCheckBox, QLabel
 
         from hug_studio.recovery import Recovery
 
@@ -176,6 +176,15 @@ class Desktop(unittest.TestCase):
         location = source.findChild(QLineEdit)
         self.assertEqual(location.text(), "actions.py:6")
         self.assertTrue(location.isReadOnly())
+        note = location.accessibleDescription()
+        self.assertIn("raise NotImplementedError", note)
+        self.assertIn("save the file", note)
+        self.assertTrue(
+            any(
+                item.isVisible() and item.text() == note
+                for item in source.findChildren(QLabel)
+            )
+        )
         source.reject()
         for removing in (True, False):
             w.reverse_function.trigger()
@@ -204,6 +213,13 @@ class Desktop(unittest.TestCase):
         self.wait(lambda: self.app.activeModalWidget() is not None)
         source = self.app.activeModalWidget()
         self.assertEqual(source.findChild(QLineEdit).text(), "actions.py:1")
+        self.assertFalse(source.findChild(QLineEdit).accessibleDescription())
+        self.assertFalse(
+            any(
+                "NotImplementedError" in item.text()
+                for item in source.findChildren(QLabel)
+            )
+        )
         source.reject()
 
         from hug_studio.new_page import NewPage
@@ -225,6 +241,11 @@ class Desktop(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         w = self.project(root)
         self.wait(w.function_action.isEnabled)
+        # A layout pass on the empty project can overflow every command
+        # into More before the toolbar appears after the first save.
+        w.toolbar.resize(120, 40)
+        w.toolbar.arrange()
+        self.assertIn(w.runner.action, w.toolbar.more.menu().actions())
         w.function_action.trigger()
         dialog = self.app.activeModalWidget()
         dialog.pair.click()
@@ -236,6 +257,9 @@ class Desktop(unittest.TestCase):
         dialog.primary.click()
         self.wait(lambda: w.draft and not w.pending)
         self.assertEqual(w.draft.opened["name"], "calculate_shipping")
+        self.assertTrue(w.runner.action.isEnabled())
+        self.assertNotIn(w.runner.action, w.toolbar.more.menu().actions())
+        self.assertIn("Implement calculate_shipping", w.statusBar().currentMessage())
         contents = {p.name: p.read_bytes() for p in root.iterdir()}
         self.assertEqual(set(contents), {"actions.py", "shipping.py"})
         self.assertEqual(w.draft.opened["body_line"], 6)
@@ -635,11 +659,15 @@ class Desktop(unittest.TestCase):
                     self.assertGreaterEqual(
                         item.height(), item.heightForWidth(item.width()), item.text()
                     )
-        for button, kind in zip(
-            w.welcome.buttons[:2], (NewFunction, NewPage), strict=True
+        new_function, new_page, _ = w.welcome.buttons
+        for button, kind, key in (
+            (new_function, NewFunction, Qt.Key.Key_Return),
+            (new_page, NewPage, Qt.Key.Key_Enter),
+            (new_function, NewFunction, Qt.Key.Key_Space),
+            (new_page, NewPage, Qt.Key.Key_Space),
         ):
             button.setFocus()
-            QTest.keyClick(button, Qt.Key.Key_Space)
+            QTest.keyClick(button, key)
             self.wait(lambda kind=kind: isinstance(self.app.activeModalWidget(), kind))
             QTest.keyClick(self.app.activeModalWidget(), Qt.Key.Key_Escape)
             self.wait(lambda: not w.pending and self.app.activeModalWidget() is None)

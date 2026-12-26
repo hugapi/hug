@@ -351,6 +351,131 @@ def normalize(raw):
         self.assertEqual(self.submit(app, {"year": "2023"}), "false")
         api(url, "stop", id=run)
 
+    def reusable_form(self, url, choice, values, sibling):
+        module, name = choice["module"], choice["name"]
+        target = self.project / "app.py"
+        draft = choice | {
+            "action": "calculate",
+            "binding": "calculator",
+            "button": "Calculate",
+            "destination": {
+                "kind": "new",
+                "path": target.name,
+                "page": "home",
+                "route": "/",
+                "title": "Try a function",
+            },
+        }
+        proposal = api(url, "libraryform", **draft, mode="review")
+        self.assertFalse(target.exists())
+        self.assertIn(f"from {module} import {name}", proposal["diff"])
+        self.assertNotIn(sibling, proposal["diff"])
+        self.assertFalse(proposal["guarded"])
+        api(
+            url,
+            "libraryform",
+            **draft,
+            mode="save",
+            digest=proposal["digest"],
+            acknowledged=True,
+        )
+        saved = target.read_bytes()
+        self.assertEqual(api(url, "runstatus"), {"running": False})
+        # Reopen from app.py alone and submit through the ordinary Hug runtime.
+        editor = self.start_library(self.project, "app.py:home")
+        opened = api(editor, "open", target=0)
+        form = opened["page"]["root"]["children"][-1]
+        self.assertEqual(form["library_target"], f"{module}.{name}")
+        with server(
+            self.project, HUG, "web", "--no-open", target.name, python=sys.executable
+        ) as app:
+            request(app, "/" + sibling, status=404)
+            html, cookie = request(app)
+            fields = dict(
+                re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', html)
+            )
+            cookies = {"Cookie": cookie.split(";")[0]}
+            request(
+                app,
+                "/",
+                urlencode(fields | values),
+                cookies | {"Content-Type": "application/x-www-form-urlencoded"},
+                status=303,
+            )
+            result, _ = request(app, headers=cookies)
+            output = re.search(r"<pre>(.*?)</pre>", result, re.DOTALL)
+            self.assertIsNotNone(output)
+        self.assertEqual(target.read_bytes(), saved)
+        return proposal["review"], unescape(output[1])
+
+    def test_statistics_requires_a_deliberate_input_shape(self):
+        url = self.start_library(self.project, "statistics")
+        view = api(url, "library")
+        self.assertIsNone(view["selected"])
+        calls = {c["name"]: c for c in view["callables"]}
+        warning = " ".join(calls["mean"]["warnings"])
+        self.assertIn("one value", warning)
+        self.assertIn("sequences in Python", warning)
+        self.assertIsNone(calls["mean"]["fields"][0]["type"])
+        base = {"module": "statistics", "revision": view["revision"]}
+        for types in ({}, {"data": "list[float]"}):
+            issue = api(
+                url,
+                "libraryreview",
+                **base,
+                name="mean",
+                surface="web",
+                types=types,
+                status=409,
+            )
+            self.assertIn("scalar", issue)
+        self.assertEqual(api(url, "runstatus"), {"running": False})
+
+        # A string is itself a sequence of characters. Deliberately use this
+        # to find the most common letter, without parsing comma-separated data.
+        choice = base | {"name": "mode", "types": {"data": "str"}}
+        values = {"data": "abaca"}
+        run, app, _ = self.open_form(url, choice | {"surface": "web"})
+        try:
+            self.assertEqual(self.submit(app, values), "a")
+        finally:
+            api(url, "stop", id=run)
+        review, result = self.reusable_form(url, choice, values, "mean")
+        self.assertIn("one value", " ".join(review))
+        self.assertEqual(result, "a")
+
+    def test_colorsys_uses_three_explicit_channels_in_a_reusable_app(self):
+        url = self.start_library(self.project, "colorsys")
+        view = api(url, "library")
+        self.assertIsNone(view["selected"])
+        member = next(c for c in view["callables"] if c["name"] == "rgb_to_hsv")
+        self.assertEqual([f["name"] for f in member["fields"]], list("rgb"))
+        self.assertNotIn("sequences in Python", " ".join(member["warnings"]))
+        base = {
+            "module": "colorsys",
+            "name": member["name"],
+            "revision": view["revision"],
+        }
+        issue = api(
+            url,
+            "libraryreview",
+            **base,
+            surface="web",
+            types={"r": "float", "g": "float"},
+            status=409,
+        )
+        self.assertIn("type for b", issue)
+        choice = base | {"types": dict.fromkeys("rgb", "float")}
+        values = {"r": "1", "g": "0.5", "b": "0"}
+        run, app, _ = self.open_form(url, choice | {"surface": "web"})
+        try:
+            converted = json.loads(self.submit(app, values))
+            self.assertEqual(converted, [1 / 12, 1.0, 1.0])
+        finally:
+            api(url, "stop", id=run)
+        _, result = self.reusable_form(url, choice, values, "hsv_to_rgb")
+        self.assertEqual(json.loads(result), converted)
+
     def test_module_and_function_from_standard_library(self):
         for name, leaf in [("calendar.isleap", "isleap"), ("colorsys", "rgb_to_hsv")]:
             with self.subTest(name=name):

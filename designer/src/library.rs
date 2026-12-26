@@ -253,8 +253,31 @@ fn display(text: &str) -> Option<&str> {
     (!path && !text.is_empty()).then_some(text)
 }
 
+// A missing declaration does not establish that a scalar will work.
+// Give the same advice in both hosts and on the reviewed page, without
+// changing type choices or treating a suggestion as a requirement.
+fn scalar_guidance(call: &Callable) -> Option<&'static str> {
+    let symbol = call.symbol.as_ref()?;
+    if !symbol.library_bindable || symbol.requires_private_input || symbol.fields.len() > 32 {
+        return None;
+    }
+    let unknown = symbol.fields.iter().enumerate().any(|(i, field)| {
+        field.annotation.is_none()
+            && !field.has_file_hint()
+            && !hug_source::hide_default(&field.name)
+            && !matches!(field.binding, "var_positional" | "var_keyword")
+            && !call.suggestions.iter().any(|hint| hint.name == field.name)
+            && !call
+                .stub
+                .as_ref()
+                .is_some_and(|stub| stub.fields.get(i).is_some_and(|f| f.annotation.is_some()))
+    });
+    unknown.then_some("Check unknown input types in the library docs. Each field sends one value. Comma-separated text stays a string. Prepare numeric sequences in Python.")
+}
+
 fn describe(module: &str, call: &Callable) -> Value {
     let mut warnings = Vec::new();
+    warnings.extend(scalar_guidance(call));
     let mut fields = Vec::new();
     if let Some(symbol) = &call.symbol {
         warnings.extend(symbol.warnings.iter().filter_map(|w| display(w)));

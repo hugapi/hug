@@ -303,6 +303,14 @@ impl Library {
         if proposal.files.len() != 1 {
             return Err(STALE.into());
         }
+        if let Some(advice) = catalog
+            .callables
+            .iter()
+            .find(|call| call.name == request.name)
+            .and_then(super::scalar_guidance)
+        {
+            proposal.review.push(advice.into());
+        }
         let next = proposal.files.remove(path).ok_or(STALE)?;
         let mut candidate = files.clone();
         let previous = candidate.insert(path.into(), next.clone());

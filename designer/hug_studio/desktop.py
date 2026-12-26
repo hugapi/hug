@@ -277,7 +277,10 @@ class NativeRun(QObject):
     def __init__(self, window, menu):
         super().__init__(window)
         self.window = window
-        self.action = menu.addAction("Run app")
+        # Like the other shared toolbar commands, Run must survive a
+        # rebuild of the More menu when a small window becomes wider.
+        self.action = QAction("Run app", window)
+        menu.addAction(self.action)
         self.action.setShortcut("Ctrl+Return")
         self.action.triggered.connect(lambda: self.choose("native"))
         self.web_action = menu.addAction("Run web app")
@@ -348,6 +351,8 @@ class NativeRun(QObject):
                 box.addWidget(label(f"Page address  {route}"))
             for name in data.get("libraries", ()):
                 box.addWidget(label(f"Library import  {name}"))
+            if data.get("unfinished"):
+                box.addWidget(label(data["unfinished"], True))
             if data.get("sign_in"):
                 box.addWidget(
                     label(
@@ -622,6 +627,8 @@ class Studio(QMainWindow):
         self.stack = QStackedWidget()
         self.setCentralWidget(self.stack)
         self.welcome = Welcome(self)
+        for button in self.welcome.buttons:
+            button.setAutoDefault(True)  # Return activates the focused choice.
         self.stack.addWidget(self.welcome)
         self.toolbar.hide()
         left, layout = panel()
@@ -883,6 +890,14 @@ class Studio(QMainWindow):
             location.setReadOnly(True)
             location.setAccessibleName("Project file and line")
             box.addWidget(location)
+            if data["line"] == self.draft.opened.get("body_line"):
+                next_step = (
+                    "In your editor, replace “raise NotImplementedError” with your Python "
+                    "code and save the file before running it. If you created a page "
+                    "too, use Open to select it."
+                )
+                location.setAccessibleDescription(next_step)
+                box.addWidget(label(next_step))
             help_text = label(
                 "Opening an editor can load project settings and extensions. Only open trusted code."
                 if data["editor"]

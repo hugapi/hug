@@ -425,7 +425,11 @@ impl Project {
             } => {
                 let mut runner = control()?;
                 let t = self.target(target)?;
-                return runner.review(target, &t.source, &t.name, &revision, surface);
+                let mut summary = runner.review(target, &t.source, &t.name, &revision, surface)?;
+                if let Some(note) = self.unfinished_notice(target) {
+                    summary["unfinished"] = json!(note);
+                }
+                return Ok(summary);
             }
             Action::Run {
                 target,

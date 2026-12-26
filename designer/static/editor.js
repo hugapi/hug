@@ -2461,6 +2461,7 @@ function reviewRun(previous) {
         );
       const details = [row("File", info.file), row("Function", info.name)];
       if (info.route) details.push(row("Route", info.route));
+      if (info.unfinished) details.push(el("p", "warning", info.unfinished));
       for (const name of info.libraries ?? [])
         details.push(row("Library import", name));
       if (info.sign_in)
