@@ -124,15 +124,23 @@ def _matches(form, reply, case, description):
         error = case["error"]
         key = error["field"]
         message = reply.get("errors", {}).get(key)
+        visible = expected = message
+        if message and error["code"] == "invalid_float":
+            field = next(f for f in description["fields"] if f["name"] == key)
+            hint = field.get("hint")
+            guidance = hint or "Use a decimal point, for example 1.25."
+            expected = f"{message} {guidance}"
+            if not hint:
+                visible = expected
         return bool(
             reply["status"] == "invalid"
             and reply.get("codes", {}).get(key) == error["code"]
             and message
             and focus
             and focus.objectName() == key
-            and focus.accessibleDescription() == message
+            and focus.accessibleDescription() == expected
             and any(
-                label.isVisible() and label.text() == message
+                label.isVisible() and label.text() == visible
                 for label in focus.parentWidget().findChildren(QLabel)
             )
             and not result.isVisible()
