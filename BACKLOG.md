@@ -6,15 +6,12 @@ and what to pick up next. Update assignments at handoff. Use one writer per
 area. The lead reviews diffs, runs integrated tests and pushes scoped commits.
 Keep isolated build directories and environments for parallel verification.
 
-## In flight
+## Owner trial
 
-| Owner | Area | Acceptance check |
-| --- | --- | --- |
-| Lead | [Flutter preview](PRIVATE_BETA.md#flutter-preview) | Pair both renderers and editors with the verified runtime, retain rollback and user edits |
-| Access | Flutter Linux | Verify keyboard and accessible actions on a private compositor |
-| Parity | Flutter web | Verify timestamped entries, corrections, reload and accessible reset |
-| Numbers | Flutter bridge | Check import and authority boundaries before running a target |
-| hug studio team | Flutter authoring | Use shared controls for inert previews, exact review and save |
+The [installed Flutter trial](research/flutter-preview.md) is ready for
+independent use. Keep the current launcher and project directories stable.
+Core, browser, Linux desktop and studio rehearsals are recorded there.
+No implementation assignments remain active for this timebox.
 
 Pause broader milestones for the owner's independent trial. Preserve
 [HOPE 330](IMPLEMENTATION_STATUS.md#330--flutter-application-rendering)

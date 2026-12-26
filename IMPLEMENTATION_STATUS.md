@@ -2,7 +2,7 @@
 
 The current priority is [private beta 1](PRIVATE_BETA.md). Production gates remain open.
 
-Source of truth for the specifications is [HOPE at aaab17c](https://github.com/hugapi/HOPE/tree/aaab17c7d6289e2754d118e1a3bd4f5a15c10d3a/all).
+Source of truth for the specifications is [HOPE at 13d2c97](https://github.com/hugapi/HOPE/tree/13d2c97bbaf8aa5552a8af559daecbe52b7ae777/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 The [owner walkthrough](research/usability/owner.md) supersedes earlier
@@ -103,8 +103,28 @@ for platform scope and the builds used.
 | 326 | M4–7 native and web | Prove shared descriptions, validation, authorization, editing, desktop accessibility, launch and packaging for applications and studio. |
 | 327 | M2–5 [examples](#327--first-class-examples) | Reuse reviewed cases in forms, documentation and tests. Verify recovery when signatures and results change. |
 | 328 | M1–5 [libraries](#328--using-existing-python-libraries) | Browse a project, dependency or standard library without importing it. Recheck the selected origin and inputs before use. |
+| 329 | M1–5 [adaptive layout](#329--adaptive-application-discovery-and-layout) | Preserve named selection and automatic eligibility separately. |
+| 330 | M4–7 [Flutter](#330--flutter-application-rendering) | Check each application and studio host independently. |
+| 331 | M1–7 progressive complexity | Verify the next useful change and the reverse path, starting with the untyped greeting. |
+| 332 | M2–7 first-class invariants | Trace actual enforcement from declaration through validation, result and commit. |
 
 ## Evidence log
+
+### 26 December 2026 · Foundations review
+
+In a disposable project the protocol 28 private beta found `greeting(name)`
+with `hug inspect greeting --json`. Type and control were null. Source
+checking passed, but `hug ui --preview greeting` refused an unresolved
+control. Adding `name: str` produced a text control and an inert HTTP 200
+preview. Studio independently found the same missing control. A label
+reset there left an empty settings file. These are open HOPE 331 gaps.
+
+Existing validation and example checks provide partial evidence only.
+The shared rule description, per-interface enforcement report, output
+and transaction guarantees and isolated counterexample workflow in
+HOPE 332 remain unverified as a whole. The design revision changes
+neither the installed beta nor the paused implementation schedule.
+
 
 ### 25 December 2026 · Desktop board and paired editing
 
