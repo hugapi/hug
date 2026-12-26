@@ -229,8 +229,8 @@ pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
     let file = s.fields.iter().any(|field| field.has_file_hint());
     let authored = !s.authored_surfaces.is_empty();
     let unresolved = s.fields.iter().find(|field| field.control.is_none());
-    let inspect = authored || unresolved.is_some();
-    if file {
+    let inspect = authored || unresolved.is_some() || s.requires_private_input;
+    if file && !s.requires_private_input {
         if let Some(field) = unresolved {
             write!(html, "<p>{}</p>", escape(&field.reason)).unwrap();
         } else if !authored {
@@ -261,6 +261,8 @@ pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
         .unwrap();
         if authored {
             html.push_str("<p>For trusted code, use <code>hug inspect --runtime</code> with the module file to list registered interfaces.</p>");
+        } else if s.requires_private_input {
+            html.push_str("<p>This function needs private inputs from the application. Inspect its public signature here and use the application to call it.</p>");
         } else {
             html.push_str("<p>Some inputs could not be resolved from source. Check their annotations before using a generated command.</p>");
         }

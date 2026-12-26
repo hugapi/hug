@@ -1,6 +1,6 @@
 # Edit two books with one form
 
-Run [books.py](books.py) from this directory with an installed Hug 3
+Run `books.py` from this directory with an installed Hug 3
 development wheel. The catalog lives in memory. Anyone can select either
 fictional account, so keep this on loopback and use sample data only.
 
@@ -51,7 +51,7 @@ A form for Book 7 cannot be reused to rename Book 8, even by Ada. Two
 valid edits to the **same** book are ordered by the lock. The last save
 wins. This example has no revision conflict check or persistent storage.
 
-From the repository root, run the [installed tests](../../tests/test_library.py)
+From the repository root, run the installed tests in `tests/test_library.py`
 to submit real forms with their cookies and check the resulting rows.
 
 ```sh

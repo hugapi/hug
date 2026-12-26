@@ -167,6 +167,10 @@ fn select_text(
             output_fields: output.map(|(_, fields)| fields.to_vec()),
             is_async: function.is_async,
             fields,
+            requires_private_input: function
+                .parameters
+                .iter()
+                .any(|arg| arg.name().starts_with('_') && arg.default().is_none()),
             authored_surfaces,
             warnings,
             script: script.clone(),

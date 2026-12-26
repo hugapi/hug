@@ -83,6 +83,9 @@ pub struct Symbol {
     pub output_fields: Option<Vec<OutputField>>,
     pub is_async: bool,
     pub fields: Vec<StaticField>,
+    /// A temporary command cannot supply these inputs. Keep their names private.
+    #[serde(skip)]
+    pub requires_private_input: bool,
     /// Direct source registrations in authored order. Absence is inconclusive.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub authored_surfaces: Vec<&'static str>,

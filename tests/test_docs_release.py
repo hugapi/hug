@@ -3,7 +3,9 @@
 import html
 import os
 import re
+import runpy
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -42,6 +44,39 @@ class ReleaseReferences(unittest.TestCase):
         usage = re.findall(r"<pre[^>]*><code>(hug [^<]+)</code></pre>", page)
         self.assertEqual(len(usage), 1, path)
         return page, shlex.split(html.unescape(usage[0]))
+
+    def test_each_example_builds_its_own_site_outside_the_checkout(self):
+        audit = runpy.run_path(str(ROOT / "tools/check_docs.py"))["audit"]
+        for source in sorted((ROOT / "examples").iterdir()):
+            if not source.is_dir() or not any(source.glob("*.py")):
+                continue
+            with self.subTest(example=source.name):
+                project = self.project / source.name
+                shutil.copytree(
+                    source,
+                    project,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.sqlite3*", "site"),
+                )
+                site = project / "site"
+                self.command("docs", project, "--build", site)
+                self.assertGreater(audit(site), 0)
+                readme = source / "README.md"
+                if readme.exists():
+                    page = (site / "index.html").read_text(encoding="utf-8")
+                    title = readme.read_text(encoding="utf-8").splitlines()[0]
+                    self.assertIn(title.removeprefix("# "), html.unescape(page))
+
+    def test_bound_action_offers_working_public_inspection_only(self):
+        books = ROOT / "examples/library/books.py"
+        shutil.copyfile(books, self.project / "books.py")
+        self.command("docs", ".", "--build", self.site)
+        page, args = self.reference("books", "rename")
+        self.assertEqual(args, ["hug", "inspect", "books.py:rename"])
+        self.assertIn("private inputs", page)
+        signature = self.command(*args[1:])
+        self.assertIn("rename(title: str)", signature)
+        for private in ("_book_id", "_actor"):
+            self.assertNotIn(private, page + signature)
 
     def test_bundled_references_use_source_inspection_for_bindings_and_unresolved_types(
         self,
