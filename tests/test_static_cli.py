@@ -228,6 +228,18 @@ def report(
                 )
         self.cli("inspect", "other.py:calculate_shipping")
 
+    def test_empty_directory_suggests_creation_without_opening_studio(self):
+        self.file.unlink()
+        for action in ("ui", "web"):
+            with self.subTest(action=action):
+                error = self.cli(action, ".", status=2).stderr
+                self.assertIn("No public functions found", error)
+                self.assertIn("hug studio", error)
+                self.assertEqual(
+                    error.splitlines()[-2:], ["  hug design .", "  hug design --web ."]
+                )
+                self.assertEqual(list(self.root.iterdir()), [])
+
     def test_module_exports_and_private_helpers(self):
         self.file.write_text(
             SHIPPING + "\n__all__ = []\ndef _helper(): pass\n", encoding="utf-8"

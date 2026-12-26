@@ -53,6 +53,20 @@ class LibraryCommand(unittest.TestCase):
         result = self.form("calendar.isleap", {"year": "2000"}, "--type", "year=int")
         self.assertIs(result, True)
 
+    def test_one_scalar_hint_only_for_forms_with_type_choices(self):
+        source = self.root / "series.py"
+        for signature, expected in (("data, weights", 1), ("data: str", 0)):
+            source.write_text(
+                'from pathlib import Path\nPath("imported").touch()\n'
+                f"def mean({signature}): pass\n"
+            )
+            with self.launch("web", "--no-open", "series.mean") as host:
+                status, _, page = request(host)
+                self.assertEqual(status, 200)
+                self.assertEqual(page.count("str passes one text value"), expected)
+                self.assertEqual(page.count("typed Python wrapper"), expected)
+                self.assertFalse((self.root / "imported").exists())
+
     def test_dotted_collision_requires_a_root_before_any_import(self):
         marker = self.root / "imported"
         (self.root / "calendar.py").write_text(
@@ -232,6 +246,7 @@ class LibraryCommand(unittest.TestCase):
             self.assertFalse(imports.exists())
             status, _, page = request(host, fields, path="/inspect", Origin=origin)
             self.assertEqual(status, 200, page)
+            self.assertIn("str passes one text value", page)
             self.assertEqual(imports.read_text(), "x")
             self.assertEqual(
                 request(host, fields, path="/inspect", Origin=origin)[0], 403

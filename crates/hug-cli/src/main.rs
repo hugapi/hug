@@ -93,6 +93,9 @@ fn pick(root: &Path, target: &str, preview_only: bool) -> Result<Symbol, String>
                 .iter()
                 .any(|s| s.authored_surfaces.contains(&"page")));
     let mut message = match options.len() {
+        0 if target == "." => String::from(
+            "No public functions found. To create a function or page with hug studio, try\n  hug design .\n  hug design --web .",
+        ),
         0 => String::from("No public functions found."),
         1 if page_hint => String::from("The only public function declares a page."),
         1 => return Ok(options.remove(0)),
@@ -210,50 +213,51 @@ fn dispatch() -> Result<u8, String> {
     let mut types = std::collections::BTreeMap::new();
     let mut sign_in = false;
     let mut page = None;
-    let mut ui_option =
-        |flag: &str, rest: &mut dyn Iterator<Item = String>| -> Result<(), String> {
-            match flag {
-                "--library-root" if library_root.is_none() => {
-                    library_root = Some(PathBuf::from(
-                        rest.next()
-                            .ok_or("Choose a directory for --library-root.")?,
-                    ))
-                }
-                "--library-review" if review.is_none() => {
-                    review = Some(rest.next().ok_or("Supply a library review id.")?);
-                }
-                "--builtin" if !builtin => builtin = true,
-                "--trust-library" if !trust_library => trust_library = true,
-                "--type" => {
-                    let pair = rest.next().ok_or("Use --type name=int.")?;
-                    let (name, ty) = pair.split_once('=').ok_or("Use --type name=int.")?;
-                    if !matches!(ty, "float" | "int" | "str" | "bool")
-                        || name.is_empty()
-                        || types.insert(name.to_owned(), ty.to_owned()).is_some()
-                    {
-                        return Err(
-                            "Choose one type per parameter from int, float, str or bool. For a sequence, write a local Python function that builds the sequence from typed inputs.".into(),
-                        );
-                    }
-                }
-                "--page" if page.is_none() => {
-                    page = Some(
-                        rest.next()
-                            .filter(|s| {
-                                hug_core::route::parameters(s).is_ok_and(|args| args.is_empty())
-                            })
-                            .ok_or("Use --page with a fixed local route such as /review.")?,
-                    );
-                }
-                "--sign-in" if !sign_in => sign_in = true,
-                "--web" | "--native" if native.is_none() => native = Some(flag == "--native"),
-                "--preview" if !preview_only => preview_only = true,
-                "--no-open" if !no_open => no_open = true,
-                _ if action == "web" => return Err(help::command("web").into()),
-                _ => return Err("Unexpected argument. Choose one UI. Try hug ui --help.".into()),
+    let mut ui_option = |flag: &str,
+                         rest: &mut dyn Iterator<Item = String>|
+     -> Result<(), String> {
+        match flag {
+            "--library-root" if library_root.is_none() => {
+                library_root = Some(PathBuf::from(
+                    rest.next()
+                        .ok_or("Choose a directory for --library-root.")?,
+                ))
             }
-            Ok(())
-        };
+            "--library-review" if review.is_none() => {
+                review = Some(rest.next().ok_or("Supply a library review id.")?);
+            }
+            "--builtin" if !builtin => builtin = true,
+            "--trust-library" if !trust_library => trust_library = true,
+            "--type" => {
+                let pair = rest.next().ok_or("Use --type name=int.")?;
+                let (name, ty) = pair.split_once('=').ok_or("Use --type name=int.")?;
+                if !matches!(ty, "float" | "int" | "str" | "bool")
+                    || name.is_empty()
+                    || types.insert(name.to_owned(), ty.to_owned()).is_some()
+                {
+                    return Err(
+                            "Choose one type per parameter from int, float, str or bool. For a sequence, use a local Python function.".into(),
+                        );
+                }
+            }
+            "--page" if page.is_none() => {
+                page = Some(
+                    rest.next()
+                        .filter(|s| {
+                            hug_core::route::parameters(s).is_ok_and(|args| args.is_empty())
+                        })
+                        .ok_or("Use --page with a fixed local route such as /review.")?,
+                );
+            }
+            "--sign-in" if !sign_in => sign_in = true,
+            "--web" | "--native" if native.is_none() => native = Some(flag == "--native"),
+            "--preview" if !preview_only => preview_only = true,
+            "--no-open" if !no_open => no_open = true,
+            _ if action == "web" => return Err(help::command("web").into()),
+            _ => return Err("Unexpected argument. Choose one UI. Try hug ui --help.".into()),
+        }
+        Ok(())
+    };
     if ui {
         while let Some(flag) = args.next_if(|a| {
             matches!(
