@@ -8,6 +8,8 @@ use std::{
     path::Path,
 };
 
+mod library;
+pub use library::{insert_library, plan_library, LibraryForm};
 pub type Workspace = BTreeMap<String, String>;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -114,7 +116,7 @@ fn build(
         route,
         root,
     } = intent;
-    create(files, path, name, route, root, attach, actor).map_err(|e| vec![e])
+    create(files, path, name, route, root, attach, actor, None).map_err(|e| vec![e])
 }
 
 fn module(path: &str) -> Result<&str, String> {
@@ -132,6 +134,7 @@ struct Module {
 
 struct Draft<'a> {
     files: &'a Workspace,
+    library: Option<library::Binding>,
     guarded: bool,
     modules: BTreeMap<String, Module>,
     imports: BTreeMap<String, BTreeSet<String>>,
@@ -146,6 +149,7 @@ struct Draft<'a> {
     source_budget: usize,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn create(
     files: &Workspace,
     path: &str,
@@ -154,6 +158,7 @@ fn create(
     root: &Component,
     attach: bool,
     actor: Option<&Target>,
+    library: Option<library::Binding>,
 ) -> Result<Proposal, String> {
     let entry = module(path)?;
     let current = if attach {
@@ -192,6 +197,7 @@ fn create(
         actor,
         format!("Entry point {path} registers {name} for GET and POST {route}."),
     )?;
+    draft.library = library;
     let body = draft.layout(root, 1)?;
     for event in &draft.events {
         if !draft.bindings.contains_key(event) {
@@ -205,6 +211,7 @@ fn create(
         Some(name),
         std::mem::take(&mut draft.imports),
     )?;
+    let text = draft.apply_library(text)?;
     let mut page = draft.definitions();
     page.push_str(&format!("    return {body}\n"));
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -307,6 +314,7 @@ impl<'a> Draft<'a> {
     ) -> Result<Self, String> {
         let mut draft = Draft {
             guarded: actor.is_some(),
+            library:None,
             files,
             modules: BTreeMap::new(),
             imports: BTreeMap::new(),
@@ -362,6 +370,17 @@ impl<'a> Draft<'a> {
             return Err(
                 "Choose distinct public names for functions, controls and the page.".into(),
             );
+        }
+        if let Some(binding) = self
+            .library
+            .as_mut()
+            .filter(|b| b.path == target.path && b.action == target.name)
+        {
+            if !matches!(role, Role::Form(_)) {
+                return Err("Only use this selected library function in a form.".into());
+            }
+            binding.used = true;
+            return Ok(());
         }
         let source = self
             .files

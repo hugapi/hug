@@ -80,11 +80,13 @@ fn quoted(value: &str) -> String {
 }
 
 mod entry;
+mod library_origin;
 mod origin;
 mod page;
+pub use library_origin::check_library_import;
 pub use page::{
-    attach_page, attach_with_actor, insert_component, plan, plan_with_actor, Component, Intent,
-    Proposal, Target, Workspace,
+    attach_page, attach_with_actor, insert_component, insert_library, plan, plan_library,
+    plan_with_actor, Component, Intent, LibraryForm, Proposal, Target, Workspace,
 };
 mod change_route;
 mod target;

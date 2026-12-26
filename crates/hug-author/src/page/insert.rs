@@ -24,7 +24,7 @@ pub fn insert_component(
     component: &Component,
     actor: Option<&Target>,
 ) -> Result<Proposal, Vec<String>> {
-    insert(files, path, page, parent, index, component, actor).map_err(|e| vec![e])
+    insert(files, path, page, parent, index, component, actor, None).map_err(|e| vec![e])
 }
 
 // Each keyed group owns a namespace. Unkeyed rows and columns are transparent.
@@ -52,7 +52,8 @@ pub(crate) fn destination<'a>(
     Ok((node, scope))
 }
 
-fn insert(
+#[allow(clippy::too_many_arguments)]
+pub(super) fn insert(
     files: &Workspace,
     path: &str,
     page: &str,
@@ -60,6 +61,7 @@ fn insert(
     index: usize,
     component: &Component,
     actor: Option<&Target>,
+    library: Option<super::library::Binding>,
 ) -> Result<Proposal, String> {
     let selected = select(files, path, page)?;
     let source = selected.source;
@@ -114,6 +116,7 @@ fn insert(
         let child = child_scope(node, scope);
         stack.extend(node.children.iter().map(|node| (node, child)));
     }
+    draft.library = library;
     let value = draft.layout(component, parent.len() + 2)?;
     for event in &draft.events {
         if !existing.contains(event.as_str()) && !draft.bindings.contains_key(event) {
@@ -126,6 +129,7 @@ fn insert(
     // Only the prefix above the factory can grow. Keep final newline and
     // comments exactly as authored, including when no imports are needed.
     let mut updated = entry::prepare(source, None, std::mem::take(&mut draft.imports))?;
+    updated = draft.apply_library(updated)?;
     let shift = updated.len() - source.len();
     if updated.get(shift + selected.span.start..) != source.get(selected.span.start..) {
         return Err("Keep the imports above the page declaration.".into());

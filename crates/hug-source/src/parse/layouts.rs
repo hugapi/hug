@@ -19,6 +19,7 @@ use std::{
 };
 
 mod actor;
+mod library;
 mod origin;
 mod sections;
 mod tables;
@@ -59,6 +60,10 @@ pub struct LayoutNode {
     pub reference: Option<ByteSpan>,
     pub binding: Option<String>,
     pub target: Option<String>,
+    /// Spelled public import, not a resolved library identity. For a bound
+    /// form, form_fields() lists only explicit types, never live defaults.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub library_target: Option<String>,
     pub fields: Vec<String>,
     #[serde(skip)]
     success_fields: BTreeSet<String>,
@@ -115,6 +120,7 @@ impl LayoutNode {
             binding: None,
             reference: None,
             target: None,
+            library_target: None,
             fields: vec![],
             success_fields: BTreeSet::new(),
             inputs: Arc::default(),
@@ -201,10 +207,21 @@ fn project(
             }
         }
     }
-    let imported = sibling_fields(path, body, files, catalog.as_deref_mut());
-    let import = direct_import(body)
-        .filter(|_| BindingChanges::stable(body, functions.keys().chain(imported.keys()).copied()));
+    let mut imported = sibling_fields(path, body, files, catalog.as_deref_mut());
     let names = Names::collect(body);
+    let import = direct_import(body);
+    if let Some(at) = import {
+        for (alias, fields) in library::collect(body, &names, at) {
+            if public.includes(alias.id.as_str()) {
+                if let Some(catalog) = &mut catalog {
+                    catalog.bound_form(&path.to_string_lossy(), alias.id.as_str(), span(alias));
+                }
+                imported.insert(alias.id.as_str(), fields);
+            }
+        }
+    }
+    let import = import
+        .filter(|_| BindingChanges::stable(body, functions.keys().chain(imported.keys()).copied()));
     if let Some(catalog) = &mut catalog {
         if names.dynamic {
             return Ok(Vec::new());
@@ -326,6 +343,7 @@ fn project(
 // Copy public field names. The optional actor catalog keeps provider
 // identifiers separately, qualified by their own source path.
 struct ControlFields {
+    library_target: Option<String>,
     standalone_only: bool,
     form: Arc<[StaticField]>,
     success: BTreeSet<String>,
@@ -351,6 +369,7 @@ fn control_fields(function: &StmtFunctionDef, hints: &aliases::Aliases<'_>) -> C
         fields.push(field);
     }
     ControlFields {
+        library_target: None,
         standalone_only,
         form: fields.into(),
         success: controls,
@@ -793,10 +812,11 @@ impl Scope<'_> {
                     } else {
                         self.imported.get(target.id.as_str())?
                     };
-                if fields.standalone_only {
+                if fields.standalone_only || kind == "table" && fields.library_target.is_some() {
                     return None;
                 }
                 if kind == "form" {
+                    node.library_target.clone_from(&fields.library_target);
                     node.inputs = Arc::clone(&fields.form);
                     node.fields = fields.form.iter().map(|f| f.name.clone()).collect();
                     node.success_fields.clone_from(&fields.success);
