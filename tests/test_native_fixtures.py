@@ -54,7 +54,8 @@ def calculate_shipping(weight: float):
         for case in (
             {"native": {"_actor": "private-input"}, "expect": 1},
             {"native": {"weight": 10}, "expect": 1},
-            {"native": {"a.b": "10"}, "expect": 1},
+            {"native": {"a._b": "10"}, "expect": 1},
+            {"native": {"a..b": "10"}, "expect": 1},
             {"native": {"weight": "10"}, "expect": [1]},
             {"native": {}, "error": {"field": "weight"}},
         ):

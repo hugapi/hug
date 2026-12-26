@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import _desktop, _worker
-from ._fixtures import _equal
+from ._fixtures import _equal, _public_path
 
 
 def _named(control, name):
@@ -90,7 +90,7 @@ def _fill(fields, values):
         return False
     for field in fields:
         key, name = field["name"], field["label"]
-        if not key.isidentifier() or key.startswith("_"):
+        if not _public_path(key):
             return False
         focus = QApplication.focusWidget()
         if not focus:

@@ -54,6 +54,12 @@ def _read(sidecar):
     return fixture
 
 
+def _public_path(name):
+    return all(
+        part.isidentifier() and not part.startswith("_") for part in name.split(".")
+    )
+
+
 def _validate(case):
     if (
         not isinstance(case, dict)
@@ -74,8 +80,7 @@ def _validate(case):
             continue
         values = case[adapter]
         if not isinstance(values, dict) or not all(
-            k.isidentifier() and not k.startswith("_") and type(v) in (str, bool)
-            for k, v in values.items()
+            _public_path(k) and type(v) in (str, bool) for k, v in values.items()
         ):
             raise ValueError(
                 f"Give {adapter} public input names and text or boolean values."
@@ -96,8 +101,7 @@ def _validate(case):
             or not isinstance(error["code"], str)
             or not error["code"].isidentifier()
             or not isinstance(error["field"], str)
-            or not all(part.isidentifier() for part in error["field"].split("."))
-            or ("." in error["field"] and not http_only)
+            or not _public_path(error["field"])
         ):
             raise ValueError("Use error with field and code for external inputs only.")
     elif "expect" not in case:
