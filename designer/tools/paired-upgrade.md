@@ -78,6 +78,17 @@ for this protocol pair.
 | 25 | `04df2dd4abf6f52b911f4b22c7c1095388c0092145f3e4e4e122e03d069b1f33` | `26c5dd03708652f62fadcef509cb9ba6e7b5d9aa8bd65f201cb99888c3929e37` |
 | 26 | `d6255f74b53e1d2331bfe5ff63a629a94848001b584e0264b9784ba0e0d4e91b` | `c3ba08150a364679aead5dbf449d2c0462abc9ef927cec535292817430ab839c` |
 
+A second Linux run on the same five Python versions used the archive
+wheel from [the staged source workflow](source.md#hosted-installation-path).
+Each passed the mismatch checks, same-version reinstall, rollback,
+restoration and removal. This pair includes the saved-page insertion
+refresh at `fe151837`. It precedes the browser draft refresh change.
+
+| Protocol | hug 3.0.0a2 SHA-256 | hug-studio 0.1.0a1 SHA-256 |
+| --- | --- | --- |
+| 25 | `04df2dd4abf6f52b911f4b22c7c1095388c0092145f3e4e4e122e03d069b1f33` | `2b05a0643bdbf0b0c7464fe8216cfac26b64a530529036e1789696fe99115658` |
+| 26 | `5236e85740cdcb0b8da481fe0c7b6412b3c29f1eb738e4d67d4fe0b536b9c727` | `add8dc6fed353994166de155c8abd41d02580ccb9a912f65235e243377bd5341` |
+
 These are same-version development replacements using common project
 features. Published-version migrations, other platforms, installed Qt
 behavior and migration of external application data or optional history

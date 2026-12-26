@@ -638,3 +638,31 @@ stale files and undo. All 130 studio Rust tests, Clippy, formatting,
 Ruff and JavaScript lint passed. The separate two-hour protocol 26
 [desktop](benchmarks/qt_retention.md) and [web](benchmarks/retention.md)
 runs used earlier wheels. The desktop idle control was interrupted.
+
+## Python handoff and refreshed choices
+
+Linux x86-64 with studio `b70e2a5e` and hug `af06f3cd` used wheels with
+SHA-256 prefixes `5e297b98` and `5236e857`. The installed CPython 3.12
+suite ran 339 tests, skipping seven Qt checks. CPython 3.15.2 with
+PySide6 6.11.2 offscreen passed 208 Qt tests in one process and all 12
+native run tests. Three isolated terminal interrupts exited cleanly on
+an unchanged form with a top-level import tripwire.
+
+[Form preview](docs/function-preview-native.md) projects typed controls
+before either new module exists. [Source navigation](docs/jump.md)
+points at the exact generated placeholder, then the definition after an
+implementation edit. Refreshing available functions before insertion
+keeps the [saved page](tests/qt_insert.py) and selected layer intact.
+Seven focused [browser checks](tests/test_editor.py) passed in each of
+Chromium, Firefox and WebKit. They covered keyboard filter creation,
+renamed filters and success fields, missing functions, new inputs,
+cancelling refresh and inserting an externally edited sibling.
+
+[Reproducibility](tools/source.md#protocol-26-double-build-on-linux-x86-64)
+and [upgrade checks](tools/paired-upgrade.md#recorded-installation)
+identify their separate artifacts. The earlier hosted studio run
+[on 8fe970cd](https://github.com/hugapi/hug/actions/runs/51881133093)
+passed Windows and Ubuntu after the checkout line-ending fix.
+Intel macOS previously failed keyboard access to Save in insertion
+review. The explicit tab order needs hosted verification, as does the
+new source archive build path. These results contain no owner trial.
