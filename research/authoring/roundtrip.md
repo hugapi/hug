@@ -68,3 +68,19 @@ test environment. The measured development wheels are identified by SHA-256.
 This checks one public board and the restored binding over HTTP. It does
 not measure user effort, exercise in-place merging of a draft
 or establish results for another wheel pair or platform.
+
+## Recheck with the reproduced editor
+
+The same driver at `b51e9790` passed twelve more cases with the
+`8e4623141648f5f2120ccf3fa3dd9425143a6da5` source export. For each core
+wheel, three browser engines and offscreen Qt ran both directions. Four
+fresh environments passed `pip check`.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| hug studio | `96f1199d16aff0ced6a5488fb1efbcf13e38ac34bd5cb98b8f8224ab31c8d1ea` |
+| Core from 36f9d8ac | `98c4716d069e692ed7a2d3db641a014134c0e8d5d37a75c2c1c19616fc49dd7f` |
+| Core from af06f3cd | `5236e85740cdcb0b8da481fe0c7b6412b3c29f1eb738e4d67d4fe0b536b9c727` |
+
+The editor and the first live request both showed **Saturday news**.
+After restart the checks cover message persistence and email privacy.
