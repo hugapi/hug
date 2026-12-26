@@ -189,6 +189,10 @@ and expectation. Change just the input key from `weight` to `mass` and run
 safe case needs a rename. Choose the correspondence explicitly. The order
 of the two lists has no meaning. `rename_input` and `rename_inputs` validate
 the complete mapping and return proposed file text for review without writing it.
+A rename changes only the selected JSON keys. The values, spacing and
+other cases stay byte-for-byte intact. Replacing a whole case can reformat
+that case. Adding or removing a case also changes the adjacent separator.
+The final document must still fit within 64 KiB, including whitespace.
 
 ## Include examples in offline documentation
 

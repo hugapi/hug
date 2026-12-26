@@ -15,7 +15,7 @@ ruff_python_ast = "=0.0.25"
 ruff_python_parser = "=0.0.25"
 ruff_text_size = "=0.0.25"
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 strsim = "0.11"
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 

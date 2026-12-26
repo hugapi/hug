@@ -113,31 +113,44 @@ pub fn plan(target: &Symbol, existing: Option<&str>, edit: Edit) -> Result<Optio
             .position(|c| c.id == id)
             .ok_or("Choose an existing companion id. Python examples remain in Python.")
     };
+    let index = selected.map(find).transpose()?.unwrap_or(data.cases.len());
     match edit {
         Edit::Create { id, draft } => data.cases.push(draft.entry(id)),
         Edit::Replace { id, draft } => {
-            let i = find(&id)?;
             let entry = draft.entry(id);
-            if data.cases[i] == entry {
+            if data.cases[index] == entry {
                 return Err("The selected example is unchanged.".into());
             }
-            data.cases[i] = entry;
+            data.cases[index] = entry;
         }
-        Edit::Remove { id } => {
-            let i = find(&id)?;
-            data.cases.remove(i);
+        Edit::Remove { .. } => {
+            data.cases.remove(index);
             if data.cases.is_empty() {
                 return Ok(None);
             }
         }
     }
-    candidate(target, &data).map(Some)
+    candidate(target, &data, existing, index).map(Some)
 }
 
-fn candidate(target: &Symbol, data: &Companion) -> Result<String, String> {
+fn candidate(
+    target: &Symbol,
+    data: &Companion,
+    existing: Option<&str>,
+    index: usize,
+) -> Result<String, String> {
     review(target, data, None)?;
-    let mut candidate = serde_json::to_string_pretty(data).map_err(|_| INVALID)?;
-    candidate.push('\n');
+    let candidate = match existing {
+        Some(text) => splice(text, data, index)?,
+        None => format!(
+            "{}\n",
+            serde_json::to_string_pretty(data).map_err(|_| INVALID)?
+        ),
+    };
+    checked(data, candidate)
+}
+
+fn checked(data: &Companion, candidate: String) -> Result<String, String> {
     // In particular, a typed nonfinite float would serialize as JSON null.
     if Companion::parse(&candidate).as_ref() != Some(data) {
         return Err("Use finite, representable scalar values in a companion up to 64 KiB.".into());
@@ -238,5 +251,135 @@ pub fn rename_inputs(
         let value = inputs.remove(old).ok_or(ERROR)?;
         inputs.insert(new.clone(), value);
     }
-    candidate(target, &data)
+    review(target, &data, None)?;
+    checked(&data, repair_keys(existing, index, names)?)
+}
+
+// Borrow exact JSON spans only after typed validation. A field value can
+// contain escaped delimiters, and the top-level key may itself be escaped.
+fn splice(text: &str, data: &Companion, index: usize) -> Result<String, String> {
+    use serde_json::value::RawValue;
+    #[derive(Deserialize)]
+    struct Envelope<'a> {
+        #[serde(borrow)]
+        cases: &'a RawValue,
+    }
+    let array = serde_json::from_str::<Envelope>(text)
+        .map_err(|_| INVALID)?
+        .cases
+        .get();
+    let entries: Vec<&RawValue> = serde_json::from_str(array).map_err(|_| INVALID)?;
+    // These slices borrow from the input string, including their delimiters.
+    let start = |s: &str| offset(text, s);
+    let span = |i: usize| {
+        let s = entries[i].get();
+        start(s)..start(s) + s.len()
+    };
+    let mut result = text.to_owned();
+    if entries.len() > data.cases.len() {
+        let removed = if index == 0 {
+            span(0).start..span(1).start
+        } else {
+            span(index - 1).end..span(index).end
+        };
+        result.replace_range(removed, "");
+        return Ok(result);
+    }
+
+    let append = index == entries.len();
+    let range = if append {
+        let end = if index == 0 {
+            start(array) + 1
+        } else {
+            span(index - 1).end
+        };
+        end..end
+    } else {
+        span(index)
+    };
+    let mut replacement = String::new();
+    let entry = &data.cases[index];
+    if append && index > 0 {
+        replacement.push(',');
+    }
+    let sample = entries
+        .get(index)
+        .or_else(|| entries.last())
+        .map(|v| v.get());
+    let line = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let indent = sample
+        .and_then(|s| text[..start(s)].rsplit_once('\n'))
+        .map(|(_, prefix)| prefix)
+        .filter(|s| s.trim().is_empty());
+    if let Some(spaces) = indent.filter(|_| append) {
+        replacement.push_str(line);
+        replacement.push_str(spaces);
+    }
+    if let Some(spaces) = indent.filter(|_| sample.is_some_and(|s| s.contains('\n'))) {
+        let pretty = serde_json::to_string_pretty(entry).map_err(|_| INVALID)?;
+        // Avoid expanding a long indentation prefix once for every input.
+        if spaces.len().saturating_mul(pretty.matches('\n').count()) > super::EXAMPLE_LIMIT {
+            return Err(INVALID.into());
+        }
+        replacement.push_str(&pretty.replace('\n', &format!("{line}{spaces}")));
+    } else {
+        replacement.push_str(&serde_json::to_string(entry).map_err(|_| INVALID)?);
+    }
+    result.replace_range(range, &replacement);
+    Ok(result)
+}
+
+fn offset(text: &str, slice: &str) -> usize {
+    slice.as_ptr() as usize - text.as_ptr() as usize
+}
+
+// Only a separator and the next key can occur between borrowed values.
+fn repair_keys(
+    text: &str,
+    index: usize,
+    names: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    use serde_json::value::RawValue;
+    #[derive(Deserialize)]
+    struct Cases<'a> {
+        #[serde(borrow)]
+        cases: Vec<&'a RawValue>,
+    }
+    #[derive(Deserialize)]
+    struct Case<'a> {
+        #[serde(borrow)]
+        inputs: &'a RawValue,
+    }
+    let cases = serde_json::from_str::<Cases>(text)
+        .map_err(|_| INVALID)?
+        .cases;
+    let inputs = serde_json::from_str::<Case>(cases[index].get())
+        .map_err(|_| INVALID)?
+        .inputs
+        .get();
+    let values: BTreeMap<String, &RawValue> = serde_json::from_str(inputs).map_err(|_| INVALID)?;
+    let mut fields: Vec<_> = values.into_iter().collect();
+    fields.sort_unstable_by_key(|(_, v)| v.get().as_ptr());
+    let mut previous = offset(text, inputs);
+    let mut result = String::with_capacity(text.len());
+    let mut copied = 0;
+    for (old, raw) in fields {
+        let value = offset(text, raw.get());
+        if let Some(new) = names.get(&old) {
+            let key = text[previous..value]
+                .trim()
+                .strip_prefix(['{', ','])
+                .ok_or(INVALID)?
+                .strip_suffix(':')
+                .ok_or(INVALID)?
+                .trim();
+            let start = offset(text, key);
+            result.push_str(&text[copied..start]);
+            result.push_str(&serde_json::to_string(new).map_err(|_| INVALID)?);
+            copied = start + key.len();
+        }
+        previous = value + raw.get().len();
+    }
+    result.push_str(&text[copied..]);
+    Ok(result)
 }
