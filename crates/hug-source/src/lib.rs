@@ -7,7 +7,10 @@ mod catalog;
 pub mod library;
 pub mod library_docs;
 pub use catalog::example_edits;
-pub use catalog::{example_catalog, read_examples, ExampleCase, ExampleCatalog, EXAMPLE_LIMIT};
+pub use catalog::{
+    example_catalog, example_integers_fit, read_examples, ExampleCase, ExampleCatalog,
+    EXAMPLE_LIMIT,
+};
 mod examples;
 pub use examples::{Example, ExampleExpectation, ExampleValue};
 mod parse;

@@ -64,9 +64,40 @@ fn unique<'de, D: Deserializer<'de>>(
     }
     decoder.deserialize_map(Inputs)
 }
+/// Check integer tokens before decoding bounded example JSON. serde_json
+/// otherwise turns some overflowing integers into f64, losing their kind
+/// and precision. The caller must still deserialize to validate the JSON.
+pub fn example_integers_fit(bytes: &[u8]) -> bool {
+    let mut quoted = false;
+    let mut i = 0;
+    while let Some(&byte) = bytes.get(i) {
+        i += 1;
+        match byte {
+            b'"' => quoted = !quoted,
+            b'\\' if quoted => i += 1,
+            b'-' | b'0'..=b'9' if !quoted => {
+                let start = i - 1;
+                let mut integer = true;
+                while let Some(b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-') = bytes.get(i) {
+                    integer &= !matches!(bytes[i], b'.' | b'e' | b'E');
+                    i += 1;
+                }
+                if integer
+                    && !std::str::from_utf8(&bytes[start..i])
+                        .is_ok_and(|token| token.parse::<i64>().is_ok())
+                {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
 impl Companion {
     fn parse(text: &str) -> Option<Self> {
-        (text.len() <= EXAMPLE_LIMIT)
+        (text.len() <= EXAMPLE_LIMIT && example_integers_fit(text.as_bytes()))
             .then(|| serde_json::from_str::<Self>(text).ok())
             .flatten()
             .filter(|data| data.version == 1)
