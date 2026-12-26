@@ -278,3 +278,21 @@ an expected failure. Both studio previews started with the matched wheels.
 The extracted owner kit passed its integrity checks before and after
 testing shipping, including a native fixture on a separate edited copy.
 This pair predates the first-class example and library work.
+
+## Protocol 28 development rehearsal on Linux
+
+At core `cf3948c1`, the offline source build produced the x86-64 wheel
+`6a68e3109d30a16e95df48187f05e4a86a418da2f1b14f0beb5747d9422c9729`.
+With CPython 3.12.16 and Qt 6.12.1, the installed suite ran 1,164 cases
+including 69 skips. Chromium, Firefox and WebKit ran 117 cases each,
+skipping 10, 13 and 12 respectively. The existing expected WebKit failure
+remained. All four suites reported OK. An earlier build placed the
+Examples disclosure before the first input. The CSV keyboard regression
+caught it on all three engines. The disclosure now follows the form.
+
+The candidate checker paired studio `97f2d17a` (wheel
+`3a16900d579a161ae4ad731775601b72269e4268755d7b49295dc0c9201c9941`)
+with that core, opened the native and browser previews, built the
+77-file manual and exercised upgrade and rollback with `d59518ad`.
+These results predate the change to require explicit selection for
+dotted local library launches. Recheck on the next pair.

@@ -1,10 +1,13 @@
 """Installed web library browser and a deliberately trusted single-function form."""
 
+import calendar
 import json
 import math
 import re
+import shutil
 import unittest
 from html import unescape
+from pathlib import Path
 
 import test_web_command
 from test_runtime import request
@@ -47,6 +50,127 @@ class LibraryCommand(unittest.TestCase):
             self.assertEqual(request(host, {"year": "2000"})[0], 405)
         result = self.form("calendar.isleap", {"year": "2000"}, "--type", "year=int")
         self.assertIs(result, True)
+
+    def test_dotted_collision_requires_a_root_before_any_import(self):
+        marker = self.root / "imported"
+        (self.root / "calendar.py").write_text(
+            'from pathlib import Path\nPath("imported").touch()\n'
+            "def isleap(year): return False\n"
+        )
+        target = "calendar.isleap"
+        for args in (
+            ("ui", target),
+            ("web", "--no-open", target),
+            ("web", "--no-open", target, "--trust-library"),
+        ):
+            with self.subTest(args=args):
+                error = self.command(*args)
+                self.assertIn("Ambiguous", error)
+                self.assertIn("--library-root", error)
+                self.assertFalse(marker.exists())
+        standard = Path(calendar.__file__).parent
+        for root, expected in ((standard, True), (self.root, False)):
+            with self.subTest(root=root):
+                result = self.form(
+                    target,
+                    {"year": "2000"},
+                    "--library-root",
+                    str(root),
+                    "--type",
+                    "year=int",
+                )
+                self.assertIs(result, expected)
+                self.assertEqual(marker.exists(), root == self.root)
+
+    def test_dotted_local_name_browses_but_explicit_file_runs_directly(self):
+        marker = self.root / "imported"
+        (self.root / "parcel_rates.py").write_text(
+            'from pathlib import Path\nPath("imported").touch()\n'
+            "def quote(weight: float): return weight * 1.25\n"
+        )
+        with self.launch("web", "--no-open", "parcel_rates.quote") as host:
+            html = request(host)[2]
+            self.assertIn("parcel_rates.quote", html)
+            self.assertNotIn("_hug_csrf", html)
+        with self.launch("web", "--no-open", "--preview", "parcel_rates.quote") as host:
+            self.assertIn("Preview only", request(host)[2])
+        self.assertFalse(marker.exists())
+        with self.launch("web", "--no-open", "parcel_rates.py:quote") as host:
+            self.assertIn("_hug_csrf", request(host)[2])
+        self.assertTrue(marker.exists())
+
+    def test_review_depends_on_root_and_freshness_and_never_grants_trust(self):
+        self.parcel()
+        target = "parcel.quote"
+        data = json.loads(self.command("library", target, "--json", expected=0))
+        review = data["callables"][0]["review"]
+        args = ("web", "--no-open", target, "--library-review", review)
+        error = self.command(*args, "--library-root", str(self.root))
+        self.assertIn("--trust-library", error)
+        error = self.command(*args, "--trust-library")
+        self.assertIn("--library-root", error)
+        other = self.root / "other"
+        shutil.copytree(self.root / "parcel", other / "parcel")
+
+        def rejected(root):
+            error = self.command(
+                *args,
+                "--trust-library",
+                "--library-root",
+                str(root),
+                "--type",
+                "weight=float",
+            )
+            self.assertIn("changed", error)
+            self.assertFalse((self.root / "imported").exists())
+
+        rejected(other)
+        pricing = self.root / "parcel" / "pricing.py"
+        pricing.write_text(
+            pricing.read_text().replace("weight * 1.25", "weight * 2.50 + 1")
+        )
+        rejected(self.root)
+        current = json.loads(self.command("library", target, "--json", expected=0))
+        result = self.form(
+            target,
+            {"weight": "10"},
+            "--library-root",
+            str(self.root),
+            "--library-review",
+            current["callables"][0]["review"],
+            "--type",
+            "weight=float",
+        )
+        self.assertEqual(result, 26.0)
+
+    def test_review_cannot_move_between_standard_and_project_classification(self):
+        # With no Python environment to identify this directory, the same
+        # explicit root is reviewed as project code. Neither scan imports it.
+        root = str(Path(calendar.__file__).parent)
+        target = "calendar.isleap"
+        args = ("library", target, "--root", root, "--json")
+        standard = json.loads(self.command(*args, expected=0))
+        self.assertEqual(standard["kind"], "stdlib")
+        missing = dict(self.env, HUG_PYTHON=str(self.root / "missing-python"))
+        project = json.loads(self.command(*args, env=missing, expected=0))
+        self.assertEqual(project["kind"], "project")
+        review = next(
+            c["review"] for c in standard["callables"] if c["name"] == "isleap"
+        )
+        error = self.command(
+            "web",
+            "--no-open",
+            target,
+            "--trust-library",
+            "--library-root",
+            root,
+            "--library-review",
+            review,
+            "--type",
+            "year=int",
+            env=missing,
+        )
+        self.assertIn("changed", error)
 
     @unittest.skipUnless(
         getattr(math, "__file__", None), "No file-backed math extension"

@@ -7,7 +7,7 @@ The [owner walkthrough](research/usability/owner.md) supersedes earlier
 plans for external participants across every milestone. No human outcomes
 have been recorded. Code review and automated verification continue.
 
-**Local launches, protocol 27.** Use `hug ui` and `hug web` for an
+**Local launches, protocol 28.** Use `hug ui` and `hug web` for an
 application and `hug design` and `hug design --web` for the editor.
 [Command tests](tests/test_web_command.py) exercise both argument orders,
 an inert preview, a protected fixed start without a home page and an API
@@ -1348,13 +1348,27 @@ The source [collector](crates/hug-source/src/examples.rs) and
 [catalog](crates/hug-source/src/catalog.rs) parse literal cases and validate
 version 1 companion inputs. [Source tests](crates/hug-source/tests/examples.rs)
 and [companion tests](crates/hug-source/tests/example_catalog.rs) cover
-stale, untrusted, conflicting and sensitive cases. Verify the application
-and editor surfaces independently, including deliberate execution, output
-redaction, reviewed repair, documentation and schema publication.
+stale, untrusted, conflicting and sensitive cases.
+[Runtime tests](tests/test_named_examples.py) exercise the Python decorator.
+[Installed examples](tests/test_example_inspect.py), [explicit checks](tests/test_selected_example.py),
+[adapter cases](tests/test_example_fixtures.py), [native](tests/test_desktop_examples.py)
+and [web drafts](browser_tests/test_example_loading.py) check reuse.
+[OpenAPI](tests/test_openapi_example.py) and [project references](tests/test_docs_examples.py)
+require opt-in for generated examples. See [the guide](docs/fixtures.md).
+The companion [edit planner](crates/hug-source/src/example_edits.rs) returns
+a proposal. Verify both studio hosts through editing, stale repair, preview,
+a deliberate mismatch and recovery. Composed state fixtures remain open.
 
 ### 328 · Using existing Python libraries
 
-Open. Verify the local, standard library, extension and installed package
-catalogs with alias and import sentinels. Distinguish suggestions from
-declared evidence, check origins again before use, and demonstrate both
-desktop and web browsing, execution and studio integration.
+[Source](crates/hug-source/src/library.rs) inspects one level at a time.
+[The SDK](docs/library-api.md) exposes the same data. [Native](tests/test_desktop_library_browser.py)
+and [web](browser_tests/test_library_browser.py) let a developer inspect a
+function and select types before trusting the import. The [command tests](tests/test_library_command.py)
+check origin changes and the [parcel ledger trial](research/library-acceptance.md)
+covers a real installed re-export. [Revision tests](crates/hug-source/tests/library_freshness.rs)
+cover changes to package initializers and same-size source edits. The revision
+hint cannot authorize execution. Compiled extensions without stubs have no
+verified static signature. Verify the reviewed selection and generated app in
+both studio hosts, keep suggested types optional and test moving the authored
+app to a different environment. Broader stub coverage remains open.

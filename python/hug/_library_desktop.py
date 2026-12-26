@@ -303,7 +303,7 @@ class Browser(QWidget):
         self.open_form.setEnabled(ready and self.trust.isChecked())
 
     def open(self):
-        if self.mode or not self.open_form.isEnabled():
+        if self.mode or not self.trust.isChecked() or not self.open_form.isEnabled():
             return
         self.command = [
             "ui",
@@ -312,6 +312,9 @@ class Browser(QWidget):
             self.root,
             "--trust-library",
         ]
+        review = self.items.currentItem().data(Qt.ItemDataRole.UserRole).get("review")
+        if isinstance(review, str):
+            self.command.extend(["--library-review", review])
         for name, value in self.types().items():
             self.command.extend(["--type", f"{name}={value}"])
         self.fetch(verify=True)

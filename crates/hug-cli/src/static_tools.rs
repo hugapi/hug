@@ -1,5 +1,5 @@
 //! Import-free command reports. Checks are also available to Rust callers.
-use hug_source as source;
+use hug_source::{self as source, ExampleExpectation, ExampleValue, Symbol};
 use serde_json::json;
 use std::{env, path::Path};
 
@@ -158,4 +158,138 @@ fn report(findings: Vec<source::Diagnostic>, strict: bool, json: bool) -> Result
         eprintln!("{scope} No application code ran.");
     }
     Ok(u8::from(failed))
+}
+
+pub(super) fn literal(value: &ExampleValue) -> String {
+    match value {
+        ExampleValue::Null => "None".into(),
+        ExampleValue::Bool(true) => "True".into(),
+        ExampleValue::Bool(false) => "False".into(),
+        ExampleValue::Int(n) => n.to_string(),
+        ExampleValue::Float(n) => format!("{n:?}"),
+        ExampleValue::Text(s) => serde_json::to_string(s).unwrap(),
+    }
+}
+
+pub(super) fn example_call(symbol: &Symbol, example: &source::Example) -> String {
+    // Use signature order and omit every argument left to a default.
+    let args = symbol
+        .fields
+        .iter()
+        .filter_map(|field| {
+            let value = literal(example.inputs.get(&field.name)?);
+            Some(if field.binding == "positional_only" {
+                value
+            } else {
+                format!("{}={value}", field.name)
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("{}({args})", symbol.name)
+}
+
+fn command_word(value: &str) -> Option<String> {
+    if !value
+        .bytes()
+        .all(|c| c.is_ascii_alphanumeric() || b"._-:/ ".contains(&c))
+    {
+        return None;
+    }
+    Some(if value.contains(' ') {
+        format!("\"{value}\"")
+    } else {
+        value.to_owned()
+    })
+}
+
+pub(super) fn companion_hint(symbol: &Symbol, target: &str) {
+    if symbol.example_eligible
+        && symbol
+            .path
+            .with_extension(format!("{}.examples.json", symbol.name))
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file())
+    {
+        let target = command_word(target).unwrap_or_else(|| "TARGET".into());
+        eprintln!("Companion cases are separate. Review with hug inspect {target} --examples, then run hug test {target} --example NAME_OR_ID.");
+    }
+}
+
+pub(super) fn examples(symbol: &Symbol, target: &str) -> Result<(), String> {
+    let catalog = source::read_examples(symbol)?;
+    println!("Examples from source. No application code ran. Live signatures may differ.");
+    for issue in &catalog.issues {
+        println!("  {issue}");
+    }
+    if !catalog.issues.is_empty() {
+        println!("  Repair these issues before selecting a case.");
+    }
+    if catalog.cases.is_empty() && catalog.issues.is_empty() {
+        if symbol.example_eligible {
+            println!("  No examples found. Add a literal doctest or @hug.example.");
+        } else {
+            println!("  Choose an unregistered public function with nonsensitive scalar inputs.");
+        }
+    }
+    // A companion id can match another label. Never suggest an ambiguous command.
+    let mut selectors = std::collections::HashMap::new();
+    for case in &catalog.cases {
+        for key in case
+            .example
+            .name
+            .iter()
+            .filter(|name| **name != case.id)
+            .chain([&case.id])
+        {
+            *selectors.entry(key).or_insert(0) += 1;
+        }
+    }
+    for case in &catalog.cases {
+        let e = &case.example;
+        let origin = match e.source {
+            "decorator" => "Python decorator",
+            "doctest" => "Python doctest",
+            _ => "Companion file",
+        };
+        if let Some(label) = &e.name {
+            println!("\n  {label} ({origin}, id {})", case.id);
+        } else {
+            println!("\n  {origin} (id {})", case.id);
+        }
+        println!("    {}", example_call(symbol, e));
+        match &e.expectation {
+            ExampleExpectation::Unspecified => {
+                println!("    Inputs only. Add an expectation to test this case.");
+                continue;
+            }
+            ExampleExpectation::Returns(value) => {
+                println!("    Expected result {}", literal(value))
+            }
+            ExampleExpectation::Raises(name) => println!("    Expected exception {name}"),
+        }
+        if !catalog.issues.is_empty() {
+            continue;
+        }
+        let mut keys = [e.name.as_ref(), Some(&case.id)];
+        if e.source == "companion" {
+            keys.reverse(); // Companion ids survive label edits.
+        }
+        let selector = keys
+            .into_iter()
+            .flatten()
+            .filter(|key| selectors[*key] == 1)
+            .find_map(|key| command_word(key));
+        match (command_word(target), selector) {
+            (Some(target), Some(selector)) => {
+                println!("    hug test {target} --example {selector}")
+            }
+            (_, None) => {
+                println!("    Resolve ambiguous names and ids before selecting this case.")
+            }
+            _ => println!("    Run hug test TARGET --example NAME_OR_ID with your quoted target."),
+        }
+    }
+    println!();
+    Ok(())
 }

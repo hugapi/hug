@@ -190,8 +190,11 @@ pub fn read_examples(target: &Symbol) -> Result<ExampleCatalog, String> {
         _ => return Err(error()),
     }
     let mut text = String::new();
-    fs::File::open(&path)
+    hug_core::companion::open(&path)
         .and_then(|file| {
+            if !file.metadata()?.is_file() {
+                return Err(std::io::Error::from(ErrorKind::InvalidInput));
+            }
             file.take(EXAMPLE_LIMIT as u64 + 1)
                 .read_to_string(&mut text)
         })

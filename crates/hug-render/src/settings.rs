@@ -3,31 +3,12 @@
 
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File};
+use std::fs;
 use std::io::{self, Read};
 use std::path::Path;
 use toml::{Table, Value as Setting};
 
 const LIMIT: u64 = 64 * 1024;
-
-#[cfg(unix)]
-fn open(path: &Path) -> io::Result<File> {
-    use rustix::fs::{open, Mode, OFlags};
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    Ok(open(path, flags, Mode::empty())?.into())
-}
-
-#[cfg(not(unix))]
-fn open(path: &Path) -> io::Result<File> {
-    let mut options = File::options();
-    options.read(true);
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
-    }
-    options.open(path)
-}
 
 fn read(path: &Path, file: &str) -> Result<Option<Vec<u8>>, String> {
     let unreadable = |_| format!("{file}: cannot read presentation settings.");
@@ -38,7 +19,7 @@ fn read(path: &Path, file: &str) -> Result<Option<Vec<u8>>, String> {
         Ok(info) if !info.is_file() => return Err(irregular()),
         Ok(_) => {}
     }
-    let handle = open(path).map_err(unreadable)?;
+    let handle = hug_core::companion::open(path).map_err(unreadable)?;
     if !handle.metadata().map_err(unreadable)?.is_file() {
         return Err(irregular());
     }

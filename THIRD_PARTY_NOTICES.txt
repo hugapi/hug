@@ -220,7 +220,7 @@ getrandom 0.3.4
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/getrandom/getrandom-0.3.4.crate
   SHA-256: 899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd
-  hug-cli: x86_64-pc-windows-msvc
+  hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 32
   LICENSE-MIT -> Text 33

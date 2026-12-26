@@ -11,9 +11,9 @@ Keep isolated build directories and environments for parallel verification.
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
 | Lead | Release evidence | Track the [frozen Linux trial](research/release-evidence.md), platform jobs and next build separately |
-| Access | Python examples | Preserve ordinary callables and test explicit expectations without leaking values |
-| Parity | Release artifacts | Upgrade and roll back protocol 26 to 27, including refusal before import |
-| Numbers | Source examples | Parse safe literal decorators and doctests without execution |
+| Access | Existing libraries | Test desktop and web trust, path aliases, re-exports and platform behavior |
+| Parity | Example publication | Opt in to one request in OpenAPI and reviewed static documentation |
+| Numbers | Library changes | Invalidate stale parent, sibling and selected module reviews before imports |
 | hug studio team | Native workspace and browser editor | Share inert widgets, review, save, rollback, run and verify both interfaces |
 
 Next native gates include desktop accessibility on each platform,
