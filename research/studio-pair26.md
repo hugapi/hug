@@ -5,7 +5,30 @@ for trial runs. It contains development wheels and three examples.
 No distribution was published. The matching CPython 3.12 installation
 uses separately provided Qt Essentials and shiboken6 6.12.1.
 
-Use a fresh extraction of `target/paired26d/hug-owner-linux-x86_64.zip`.
+## Numeric correction kit
+
+Use a fresh extraction of `target/paired26f/hug-owner-linux-x86_64.zip`.
+Run `hug ui calculate_shipping` for a desktop window. Add `--web` for the
+browser. Entering `1,25` should keep the input visible for correction.
+Replace it with `1.25` for a domestic quote of 1.5625.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Core at `70157f9e` | `910554c0791b786bc174dcb5aaf59ddfccee082511a89a6a8dceccc4ea10291d` |
+| hug studio at `cc72f1a9` | `33ca76caa5ba6680a39584da553c4ea8ff15bcbdf834b7bbc87a2a6c2ac32ac8` |
+| Archive | `d90951a33bb82643a112d50b36d05a4794ac7cd87d880ec31ffb3a0bce8df82c` |
+
+The [combined checks](../packaging/candidate.md) passed on Linux with the
+same Qt dependencies as that guide. The studio archive used the renderer
+at `f7e9e1ad`. Its inert previews opened in Qt and on the web. Both wheels
+installed offline from the extracted kit. For weight 10 the CLI returned
+12.5 and 45.0. The supplied interface fixtures passed and a temporary
+copy with a custom label passed an additional native case. All seven
+original checksums matched afterwards. These are automated checks only.
+
+## Previous kit before decimal correction
+
+The following results apply to `target/paired26d/hug-owner-linux-x86_64.zip`.
 This kit includes the shipping test file and the [reproduced core](../packaging/reproducibility.md#protocol-26-with-shared-empty-and-warm-cargo-targets)
 from `36f9d8ac`. Check the digest because earlier builds use the same
 version and protocol.

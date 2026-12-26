@@ -110,3 +110,17 @@ above checks actual database commits.
 This exercise covers two process interruptions on one host. Other proxies
 may report different errors. It does not establish exactly-once execution,
 automatic supervisor recovery, WAL behavior, disk failure or host loss.
+
+## Protocol 26 replay
+
+The [numeric correction kit](studio-pair26.md#numeric-correction-kit)
+installed the Linux x86-64 wheel at `70157f9e` in a new CPython 3.12
+environment. The two proxy scripts, three interruption tests and four
+shutdown tests above passed with Caddy 2.11.9 and OpenSSL 4.0.3. The
+native Rust server listened on a private Unix socket behind the loopback
+proxy. The trial included denial without the test credential, wrong
+origin and invalid form token, invalid email before storage, ordinary
+restart and snapshot restoration. Both interrupted posts again returned
+502. Only the post committed before interruption survived. Old forms
+were refused and a new post succeeded. This checks local recovery on
+one host with fictional data.

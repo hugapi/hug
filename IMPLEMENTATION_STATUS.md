@@ -17,6 +17,14 @@ passed both preview checks. See [upgrade and rollback](research/protocol26.md)
 for the development wheel. Platform checks and the owner walkthrough
 remain separate release gates.
 
+**Numeric input and review.** Browser forms now validate the original
+text for integers and floats. A keyboard test exposed a comma being
+discarded before submission. [Native and web checks](research/studio-pair26.md#numeric-correction-kit)
+cover the local development pair. [WebKit](research/webkit-fragments.md)
+still has a script-free fragment navigation limitation. The
+[rejection trial](benchmarks/invalid_weight.md) independently counts
+Python entries for JSON numbers and strings.
+
 **Platform and fixture follow-up.** [Hosted checks](research/release-evidence.md#desktop-platform-rerun)
 passed on Windows, Intel and Apple silicon Macs, and Linux for
 `59914a06`. Later Linux builds cover explicit [nested field corrections](docs/fixtures.md#test-a-field-inside-a-record)
@@ -170,7 +178,8 @@ covers the desktop filter fix. It predates these fixture and CLI changes.
   provider. A Qt offscreen event is insufficient evidence of spoken feedback.
 - M6/315. See [the fixed-rate trial](benchmarks/release-review.md) for
   shipping and [the reload review](research/reload-availability.md) for
-  availability gaps. These results predate the desktop work.
+  availability gaps. The subsequent [irregular save trial](benchmarks/reload_edits.md)
+  covers the shipping and board projects on a desktop-enabled build.
 
 - Foundation began from Hug 2 develop at f7a119f3 on a dedicated branch.
   Development history and release maintenance remain on develop.
