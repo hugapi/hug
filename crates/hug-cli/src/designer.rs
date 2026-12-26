@@ -8,6 +8,7 @@ use std::{
 
 enum Target {
     Project,
+    Library(Box<crate::library::Selection>),
     File(PathBuf),
     Function(PathBuf, String),
 }
@@ -100,8 +101,14 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
             if let Some((file, _)) = name.rsplit_once(':') {
                 project_file(&root, file)?;
             }
-            let symbol = source::resolve(&root, name)?;
-            Target::Function(symbol.path, symbol.name)
+            match source::resolve(&root, name) {
+                Ok(symbol) => Target::Function(symbol.path, symbol.name),
+                Err(error) if !name.contains(':') && source::candidates(&root, name).is_err() => {
+                    let selection = crate::library::select(&root, name, None).map_err(|_| error)?;
+                    Target::Library(Box::new(selection))
+                }
+                Err(error) => return Err(error),
+            }
         }
     };
     let hug = env::current_exe().map_err(|e| e.to_string())?;
@@ -113,6 +120,15 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
     let mut command = Command::new(&python);
     command.args(["-I", "-B", "-c", LAUNCH, crate::PROTOCOL_TAG]);
     match selection {
+        Target::Library(selection) => command
+            .arg("--project")
+            .arg(root)
+            .arg("--library")
+            .arg(&selection.target)
+            .arg("--library-root")
+            .arg(&selection.root.path)
+            .arg("--library-kind")
+            .arg(selection.kind()),
         Target::Project => command.arg("--project").arg(root),
         Target::File(file) => command.arg("--source").arg(file),
         Target::Function(path, name) => command

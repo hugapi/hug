@@ -1,0 +1,225 @@
+//! Import-free selection. Only a reviewed function may enter a trusted worker.
+use crate::{help, interpreter};
+use hug_source::library::{self, Catalog, Root};
+use serde_json::{json, Value};
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
+
+pub struct Selection {
+    pub root: Root,
+    pub target: String,
+    pub function: Option<String>,
+    pub catalog: Catalog,
+}
+
+impl Selection {
+    pub fn kind(&self) -> &'static str {
+        match self.root.kind {
+            "compiled" | "standard" => "stdlib",
+            other => other,
+        }
+    }
+
+    pub fn describe(&self) -> Result<Value, String> {
+        let mut value = serde_json::to_value(&self.catalog).map_err(|e| e.to_string())?;
+        value["version"] = json!(1);
+        value["target"] = json!(self.target);
+        value["kind"] = json!(self.kind());
+        value["function"] = json!(self.function);
+        for (entry, call) in value["callables"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .zip(&self.catalog.callables)
+        {
+            if let Some(symbol) = call.symbol.as_deref() {
+                entry["fields"] = json!(symbol.fields);
+                entry["suggestions"] = json!(call.suggestions);
+            } else {
+                entry["fields"] = json!([]);
+                entry["suggestions"] = json!([]);
+            }
+        }
+        Ok(value)
+    }
+}
+
+fn locate(root: Root, target: &str) -> Result<Selection, String> {
+    let (catalog, function) = match library::browse(&root.path, target) {
+        Ok(catalog) => (catalog, None),
+        Err(reason) => {
+            let Some((module, name)) = target.rsplit_once('.') else {
+                return Err(reason);
+            };
+            let call = library::resolve(&root.path, target)?;
+            let mut catalog = library::browse(&root.path, module)?;
+            if !catalog.callables.iter().any(|entry| entry.name == name) {
+                catalog.callables.push(call);
+            }
+            (catalog, Some(name.to_owned()))
+        }
+    };
+    Ok(Selection {
+        root,
+        target: target.to_owned(),
+        catalog,
+        function,
+    })
+}
+
+pub fn select(project: &Path, target: &str, explicit: Option<&Path>) -> Result<Selection, String> {
+    if let Some(path) = explicit {
+        let path = path
+            .canonicalize()
+            .map_err(|_| "Select an existing library directory.")?;
+        if !path.is_dir() {
+            return Err("Select a directory containing the module.".into());
+        }
+        let mut selected = Root {
+            path,
+            kind: "project",
+        };
+        if let Some(known) = interpreter()
+            .ok()
+            .and_then(|py| library::roots(&py).ok())
+            .and_then(|roots| roots.into_iter().find(|r| r.path == selected.path))
+        {
+            selected = known;
+        }
+        return locate(selected, target);
+    }
+    let mut roots = vec![Root {
+        path: project.to_owned(),
+        kind: "project",
+    }];
+    if let Ok(extra) = interpreter().and_then(|py| library::roots(&py)) {
+        roots.extend(extra.into_iter().filter(|r| r.path != project));
+    }
+    let mut matches = roots.into_iter().filter_map(|r| locate(r, target).ok());
+    let first=matches.next().ok_or("No matching public module or callable. Check the selected interpreter or use hug library MODULE --root DIRECTORY.")?;
+    if let Some(other) = matches.next() {
+        return Err(format!(
+            "Ambiguous library origin in {} and {}. Choose --root DIRECTORY.",
+            first.root.path.display(),
+            other.root.path.display()
+        ));
+    }
+    Ok(first)
+}
+
+pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
+    let usage = help::command("library");
+    let target = args.next().ok_or(usage)?;
+    if matches!(target.as_str(), "--help" | "-h") {
+        println!("{usage}");
+        return Ok(0);
+    }
+    let mut root = None;
+    let mut json = false;
+    while let Some(flag) = args.next() {
+        match flag.as_str() {
+            "--json" if !json => json = true,
+            "--root" if root.is_none() => root = Some(PathBuf::from(args.next().ok_or(usage)?)),
+            _ => return Err(usage.into()),
+        }
+    }
+    let project = env::current_dir().map_err(|e| e.to_string())?;
+    let selection = select(&project, &target, root.as_deref())?;
+    if json {
+        println!("{}", selection.describe()?);
+        return Ok(0);
+    }
+    println!(
+        "{}  ({}, {})",
+        selection.catalog.module,
+        selection.kind(),
+        selection.root.path.display()
+    );
+    for m in &selection.catalog.modules {
+        println!("  {}  {}", m.name, m.kind);
+    }
+    for f in &selection.catalog.callables {
+        if selection
+            .function
+            .as_ref()
+            .is_some_and(|name| name != &f.name)
+        {
+            continue;
+        }
+        println!(
+            "  {}{}  [{} · {}]",
+            f.name,
+            f.signature.as_deref().unwrap_or("(unknown)"),
+            f.evidence,
+            f.origin
+        );
+        if !f.doc.is_empty() {
+            println!("    {}", f.doc.escape_debug());
+        }
+    }
+    for warning in selection.catalog.warnings {
+        eprintln!("{warning}");
+    }
+    Ok(0)
+}
+
+pub fn launch(
+    selected: Selection,
+    desktop: bool,
+    no_open: bool,
+    trust: bool,
+    types: &std::collections::BTreeMap<String, String>,
+) -> Result<u8, String> {
+    if !trust && !desktop {
+        return crate::library_web::show(selected, !no_open);
+    }
+    let mode = if !trust {
+        "library-browser"
+    } else if desktop {
+        "library-desktop"
+    } else {
+        "library-web"
+    };
+    let mut command = crate::command(
+        &interpreter()?,
+        mode,
+        &selected.root.path,
+        &selected.target,
+        None,
+    )?;
+    if !trust {
+        command.env(
+            "HUG_INTERNAL_CLI",
+            env::current_exe().map_err(|e| e.to_string())?,
+        );
+        command.arg(selected.kind());
+    } else {
+        let member = selected
+            .function
+            .as_ref()
+            .ok_or("Choose one qualified function before using --trust-library.")?;
+        let call = selected
+            .catalog
+            .callables
+            .iter()
+            .find(|c| &c.name == member)
+            .ok_or("The selected function is no longer available.")?;
+        if call
+            .symbol
+            .as_ref()
+            .is_some_and(|s| s.requires_private_input || !s.authored_surfaces.is_empty())
+        {
+            return Err(
+                "Use the application's own registered interfaces for this function.".into(),
+            );
+        }
+        let config = json!({"types":types,"origin":call.origin,"kind":selected.kind()});
+        command.env("HUG_INTERNAL_LIBRARY", config.to_string());
+        if no_open {
+            command.arg("--no-open");
+        }
+    }
+    crate::launch(command, std::iter::empty())
+}

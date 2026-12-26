@@ -5,10 +5,13 @@ mod designer;
 mod diff;
 mod docs;
 mod help;
+mod library;
+mod library_web;
 mod lsp;
 mod preview;
 mod reload;
 mod static_tools;
+mod test_example;
 use hug_core::PROTOCOL_TAG;
 use hug_source::{self as source, Symbol};
 use std::{
@@ -32,6 +35,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   profile    Measure a trusted registered app locally (FILE.py)
   serve      Serve a local JSON POST endpoint and /openapi.json
   list       Find public functions and classes without importing the project
+  library    Browse a Python module or package without importing it
   check      Check a Python file for interface mistakes (--strict, --json)
   inspect    Read a signature without importing the project (--json)
   docs       Read --manual, print Markdown for a function or preview a project
@@ -187,6 +191,7 @@ fn dispatch() -> Result<u8, String> {
         "lsp" => return lsp::run(args),
         "completion" => return completion::run(args),
         "design" => return designer::run(args),
+        "library" => return library::run(args),
         "diff" => return diff::run(args),
         "check" | "list" => return static_tools::run(&action, args),
         "inspect" | "docs" | "run" | "ui" | "web" | "serve" | "test" | "dev" | "profile"
@@ -198,11 +203,33 @@ fn dispatch() -> Result<u8, String> {
     let mut preview_only = false;
     let ui = matches!(action.as_str(), "ui" | "web");
     let mut native = (action == "web").then_some(false);
+    let mut library_root = None;
+    let mut trust_library = false;
+    let mut types = std::collections::BTreeMap::new();
     let mut sign_in = false;
     let mut page = None;
     let mut ui_option =
         |flag: &str, rest: &mut dyn Iterator<Item = String>| -> Result<(), String> {
             match flag {
+                "--library-root" if library_root.is_none() => {
+                    library_root = Some(PathBuf::from(
+                        rest.next()
+                            .ok_or("Choose a directory for --library-root.")?,
+                    ))
+                }
+                "--trust-library" if !trust_library => trust_library = true,
+                "--type" => {
+                    let pair = rest.next().ok_or("Use --type name=int.")?;
+                    let (name, ty) = pair.split_once('=').ok_or("Use --type name=int.")?;
+                    if !matches!(ty, "float" | "int" | "str" | "bool")
+                        || name.is_empty()
+                        || types.insert(name.to_owned(), ty.to_owned()).is_some()
+                    {
+                        return Err(
+                            "Choose one type per parameter from int, float, str or bool.".into(),
+                        );
+                    }
+                }
                 "--page" if page.is_none() => {
                     page = Some(
                         rest.next()
@@ -225,7 +252,15 @@ fn dispatch() -> Result<u8, String> {
         while let Some(flag) = args.next_if(|a| {
             matches!(
                 a.as_str(),
-                "--web" | "--native" | "--preview" | "--no-open" | "--sign-in" | "--page"
+                "--web"
+                    | "--native"
+                    | "--preview"
+                    | "--no-open"
+                    | "--sign-in"
+                    | "--page"
+                    | "--library-root"
+                    | "--trust-library"
+                    | "--type"
             )
         }) {
             ui_option(&flag, &mut args)?;
@@ -263,6 +298,14 @@ fn dispatch() -> Result<u8, String> {
         }
         if sign_in && !(desktop && target.ends_with(".py")) {
             return Err("Use --sign-in with hug ui --native FILE.py only.".into());
+        }
+        if library_root.is_some() || trust_library || !types.is_empty() {
+            if preview_only || sign_in || page.is_some() || !types.is_empty() && !trust_library {
+                return Err("Use --type only with --trust-library and one selected callable. Library browsing does not support page, sign-in or preview flags.".into());
+            }
+            let project = env::current_dir().map_err(|e| e.to_string())?;
+            let selected = library::select(&project, &target, library_root.as_deref())?;
+            return library::launch(selected, desktop, no_open, trust_library, &types);
         }
         // Keep ordinary scripts usable as function choosers. An explicit
         // backend with a file always requests its registered application.
@@ -415,6 +458,9 @@ fn dispatch() -> Result<u8, String> {
         }
     }
     let interfaces = action == "test" && args.next_if(|a| a == "--interfaces").is_some();
+    if action == "test" && !interfaces && args.next_if(|a| a == "--example").is_some() {
+        return test_example::run(&target, args);
+    }
     if action != "run" && args.peek().is_some() {
         return Err("Unexpected argument. Try hug --help.".into());
     }
@@ -428,7 +474,22 @@ fn dispatch() -> Result<u8, String> {
         return static_tools::list(&root, &target, json);
     }
     let s = match action.as_str() {
-        "ui" | "web" => pick(&root, &target, preview_only)?,
+        "ui" | "web" => match pick(&root, &target, preview_only) {
+            Ok(s) => s,
+            Err(error)
+                if !preview_only
+                    && !target.contains(':')
+                    && !target.ends_with(".py")
+                    && target != "."
+                    && source::candidates(&root, &target).is_err() =>
+            {
+                let Ok(selected) = library::select(&root, &target, None) else {
+                    return Err(error);
+                };
+                return library::launch(selected, native == Some(true), no_open, false, &types);
+            }
+            Err(error) => return Err(error),
+        },
         "docs" | "serve" | "test" => source::resolve(&root, &target)?,
         _ => source::resolve_local(&root, &target)?,
     };
@@ -643,6 +704,7 @@ fn command(
     cmd.env_remove("HUG_INTERNAL_STARTED");
     cmd.env_remove("HUG_INTERNAL_SIGNATURE");
     cmd.env_remove("HUG_INTERNAL_EXAMPLES");
+    cmd.env_remove("HUG_INTERNAL_LIBRARY");
     if action == "profile" {
         if let Ok(timestamp) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
             cmd.env("HUG_INTERNAL_STARTED", timestamp.as_nanos().to_string());

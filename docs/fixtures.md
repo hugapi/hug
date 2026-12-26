@@ -86,6 +86,52 @@ It supplies no credentials or live data. Omitted arguments stay omitted.
 Forms use decimal text for numbers and keep booleans as booleans. Choose
 Python, CLI or HTTP for an explicit null input.
 
+## Run one assertion on the trusted module
+
+With the same `file.py`, you can run one example directly. No interface
+fixture file is required.
+
+```sh
+hug inspect quote --examples
+hug test quote --example International
+```
+
+The first command reads public cases without importing the module. The
+second imports your project and calls the selected function once with its
+Python arguments. Run it only on trusted code with disposable resources.
+Imports and calls can have side effects. Hug suppresses application output,
+but it does not isolate your filesystem, credentials or network.
+
+To check an additional case without editing Python, save this companion
+as `file.quote.examples.json`.
+
+```json
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "zero",
+      "name": "Empty parcel",
+      "inputs": {"weight": 0},
+      "expectation": {"kind": "returns", "value": 0}
+    }
+  ]
+}
+```
+
+Run `hug test quote --example zero` or `hug test quote --example "Empty parcel"`.
+Both select the same assertion. A recognized literal doctest can also be
+selected by its inspected ID. The command omits other examples and doctest
+setup. Use `--interfaces` separately to exercise specific adapters.
+
+Choose an unregistered public function and an exact, unambiguous name or
+ID. Input-only examples need an independent expectation before testing.
+An expected exception, such as `{"kind": "raises", "value": "ValueError"}`,
+must name an exception class available in the module or Python builtins.
+Subclasses match. A successful assertion reports `PASS` and exits with 0.
+A mismatch reports `FAIL` and exits with 1. A refused selection or worker
+setup error exits with 2.
+
 ## What runs
 
 `hug test TARGET` runs the selected function's doctests and example

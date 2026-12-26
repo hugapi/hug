@@ -1,0 +1,142 @@
+"""Select one reviewed scalar assertion on the actual trusted module."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_runtime import HUG
+
+SOURCE = '''
+import os
+from pathlib import Path
+import hug
+
+Path("imported").touch()
+print("CANARY import")
+class Unavailable(ValueError): pass
+
+@hug.example(weight=10, international=True).named("Overseas").returns(45)
+@hug.example(weight=-1).named("Negative").raises(Unavailable)
+@hug.example(weight=12).named("Preview")
+def quote(weight: float, international: bool = False):
+    """Calculate shipping.
+
+    >>> quote(2)
+    2.5
+    """
+    with Path("calls").open("a") as log:
+        print(weight, international, file=log)
+    os.write(2, b"CANARY diagnostic")
+    if weight < 0:
+        raise Unavailable("CANARY exception")
+    return weight * (4.5 if international else 1.25)
+'''
+
+
+class SelectOneExample(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.file = self.root / "parcel.py"
+        self.file.write_text(SOURCE, encoding="utf-8")
+        self.calls = self.root / "calls"
+        self.imported = self.root / "imported"
+
+    def companion(self, value=0, *, key="weight", label="Free", expected=0):
+        case = {
+            "id": "zero",
+            "name": label,
+            "inputs": {key: value},
+            "expectation": {"kind": "returns", "value": expected},
+        }
+        (self.root / "parcel.quote.examples.json").write_text(
+            json.dumps({"version": 1, "cases": [case]})
+        )
+
+    def invoke(self, *args, status=0):
+        result = subprocess.run(
+            [HUG, "test", "parcel.py:quote", "--example", *args],
+            cwd=self.root,
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+            timeout=10,
+        )
+        report = result.stdout + result.stderr
+        self.assertNotIn("CANARY", report)
+        self.assertEqual(result.returncode, status, result)
+        if status < 2:
+            self.assertIn("PASS" if not status else "FAIL", report)
+
+    def test_selects_only_one_by_exact_name_or_id(self):
+        self.companion()
+        line = next(i for i, s in enumerate(SOURCE.splitlines(), 1) if ">>> quote" in s)
+        for label, row in (
+            ("Overseas", "10 True"),
+            ("Negative", "-1 False"),
+            (f"doctest:{line}", "2 False"),
+            ("zero", "0 False"),
+            ("Free", "0 False"),
+        ):
+            with self.subTest(label=label):
+                self.calls.unlink(missing_ok=True)
+                self.invoke(label)
+                self.assertEqual(self.calls.read_text().splitlines(), [row])
+
+    def test_typed_mismatch_async_and_unexpected_exception_are_redacted(self):
+        self.file.write_text(SOURCE.replace("def quote", "async def quote"))
+        self.invoke("Overseas")
+        self.companion(expected=False)
+        self.invoke("zero", status=1)
+        self.companion(expected="CANARY assertion")
+        self.invoke("zero", status=1)
+        self.companion(-5)
+        self.invoke("zero", status=1)
+        self.assertEqual(len(self.calls.read_text().splitlines()), 4)
+
+    def test_input_only_unknown_mixed_and_ambiguous_selectors_never_import(self):
+        for args in [
+            (),
+            ("CANARY",),
+            ("overseas",),
+            ("Preview",),
+            ("Overseas", "--interfaces"),
+        ]:
+            self.invoke(*args, status=2)
+        self.companion(label="Overseas")
+        self.invoke("Overseas", status=2)
+        self.companion(key="mass")
+        self.invoke("zero", status=2)
+        self.assertFalse(self.imported.exists())
+
+    def test_registration_and_sensitive_inputs_are_refused(self):
+        for decl in (
+            SOURCE.replace("def quote", '@hug.get("/rates")\ndef quote'),
+            SOURCE.replace("weight: float", "weight: float, _actor"),
+            SOURCE.replace("weight: float", "weight: float, password: str"),
+        ):
+            self.file.write_text(decl)
+            self.invoke("Overseas", status=2)
+            self.assertFalse(self.imported.exists())
+
+    def test_rechecks_dynamic_registration_on_import_and_refuses_to_run(self):
+        self.file.write_text(SOURCE + '\ngetattr(hug, "get")("/rates")(quote)\n')
+        self.invoke("Overseas", status=2)
+        self.assertTrue(self.imported.exists())
+        self.assertFalse(self.calls.exists())
+
+    def test_import_failures_and_early_exit_cannot_pass(self):
+        for statement in [
+            'raise RuntimeError("CANARY")',
+            "raise SystemExit(0)",
+            "raise SystemExit(80)",
+            "os._exit(0)",
+            'os.write(1, b"PASS"); os._exit(0)',
+        ]:
+            self.file.write_text(SOURCE + "\n" + statement)
+            self.invoke("Overseas", status=2)
+            self.assertFalse(self.calls.exists())

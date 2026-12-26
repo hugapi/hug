@@ -1,6 +1,11 @@
 //! Local command help stays available outside a project and without Python.
 pub fn command(name: &str) -> &'static str {
     match name {
+        "library" => "Usage: hug library MODULE[.FUNCTION] [--json] [--root DIRECTORY]
+Inspect one public library module without importing it. Select an explicit
+search root or use the working directory and selected Python environment.
+Try hug library calendar or hug library colorsys.rgb_to_hsv --json.
+An unverified extension member requires separate trusted inspection.",
         "run" => {
             "Usage: hug run TARGET [ARG ...]
        hug run FILE.py COMMAND [ARG ...]
@@ -52,6 +57,7 @@ proxy must terminate HTTPS, preserve Host and enforce the intended access policy
             "Usage: hug design [TARGET | FILE.py | .] [--no-open] [--native | --web]
 Open hug studio for a public function, a Python file or the current project.
 Native is the default with hug[native,studio]. Use hug design --web TARGET for a browser.
+Pass a module such as calendar to browse a library in a compatible studio.
 --no-open selects web and prints the URL without opening it.
 The editor runs in the selected Python environment without importing the app."
         }
@@ -62,7 +68,8 @@ timings on stderr. --export saves aggregate route snapshots to a new local file.
 No reload. Stop with Ctrl+C for remaining samples."
         }
         "test" => {
-            "Usage: hug test TARGET [--interfaces]
+            "Usage: hug test TARGET [--interfaces | --example NAME_OR_ID]
+Use --example to verify one trusted example without printing its values.
 Run doctests and @hug.example assertions for the selected function. --interfaces runs only
 explicit adapter fixtures. Use trusted code and disposable data.
 Choose native for an offscreen Qt form or browser for Playwright.
@@ -84,6 +91,8 @@ Try hug docs . --build site to export into a new directory."
         }
         "web" => {
             "Usage: hug web [--no-open] [--preview | --page /PATH] TARGET
+Browse a library with hug web calendar. After reviewing it, try
+hug web calendar.isleap --trust-library --type year=int.
 Open a trusted function or page application in a local browser.
 Try hug web calculate_shipping or hug web board.py.
 Use hug web --page /review FILE.py to start at a registered fixed page.
@@ -102,6 +111,8 @@ For an untyped helper, write a typed wrapper such as:
         "ui" => {
             "Usage: hug ui [--preview] [--no-open] TARGET [--web | --native]
 Open a native desktop window by default with hug[native]. Use hug web TARGET for a browser.
+Browse modules with hug ui calendar. Review one function and confirm its input types
+before importing it. Use --library-root DIRECTORY to select a specific source tree.
 A bare FILE.py opens a declared page app or selects a public function.
 For a trusted page app, use hug web FILE.py or hug ui --native FILE.py.
 hug web FILE.py serves registered pages and mounted assets only on loopback.

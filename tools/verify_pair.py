@@ -208,8 +208,8 @@ def verify(core, studio, qt):
         run(*pip, "check")
         protocol = run(cli, "--protocol")
         tag = protocol.partition("+protocol.")[2]
-        if tag not in {"24", "25", "26", "27"}:
-            raise RuntimeError("Expected Hug protocol 24, 25, 26 or 27.")
+        if tag not in {"24", "25", "26", "27", "28"}:
+            raise RuntimeError("Expected Hug protocol 24, 25, 26, 27 or 28.")
         launch([cli, "design", "--web", "--no-open", NAME], project, env, native=False)
         if qt:
             env["PAIR_READY"] = str(root / "ready")
@@ -239,13 +239,18 @@ def owner_kit(output, core, studio, report):
     """Package the checked Linux pair and disposable examples, excluding Qt."""
     protocol = report["protocol"]
     if (
-        protocol not in {"3.0.0-alpha.2+protocol.26", "3.0.0-alpha.2+protocol.27"}
+        protocol
+        not in {
+            "3.0.0-alpha.2+protocol.26",
+            "3.0.0-alpha.2+protocol.27",
+            "3.0.0-alpha.2+protocol.28",
+        }
         or report["native"] != "ready"
         or report["web"] != "ready"
         or not all(p.name.endswith("-linux_x86_64.whl") for p in (core, studio))
     ):
         raise RuntimeError(
-            "The owner kit requires both Linux x86-64 previews on protocol 26 or 27."
+            "The owner kit requires both Linux x86-64 previews on protocol 26, 27 or 28."
         )
     if protocol.endswith(".26"):
         guide = (ROOT / "research/studio-pair26.md").read_bytes()

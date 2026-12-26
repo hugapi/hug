@@ -1,0 +1,140 @@
+"""Installed web library browser and a deliberately trusted single-function form."""
+
+import json
+import math
+import re
+import unittest
+from html import unescape
+
+import test_web_command
+from test_runtime import request
+
+
+class LibraryCommand(unittest.TestCase):
+    setUp = test_web_command.WebCommand.setUp
+    launch = test_web_command.WebCommand.launch
+    command = test_web_command.WebCommand.command
+
+    def form(self, target, values, *flags):
+        with self.launch("web", target, "--no-open", "--trust-library", *flags) as host:
+            status, cookie, html = request(host)
+            self.assertEqual(status, 200)
+            fields = dict(values)
+            for name in fields:
+                self.assertIn(f'name="{name}"', html)
+            headers = {"Cookie": cookie.split(";", 1)[0]}
+            self.assertEqual(request(host, fields, **headers)[0], 403)
+            fields["_hug_csrf"] = re.search(r'name="_hug_csrf" value="([^"]+)"', html)[
+                1
+            ]
+            for bad in (
+                {"Host": "foreign.example"},
+                {"Origin": "https://foreign.example"},
+            ):
+                self.assertEqual(request(host, fields, **headers, **bad)[0], 403)
+            status, _, html = request(host, fields, **headers)
+            self.assertEqual(status, 200)
+            result = re.search(r'id="hug-result">(.*?)</pre>', html, re.DOTALL)
+            self.assertIsNotNone(result)
+            return json.loads(unescape(result[1]))
+
+    def test_calendar_browsing_and_explicit_integer(self):
+        with self.launch("web", "--no-open", "calendar.isleap") as host:
+            status, _, page = request(host)
+            self.assertEqual(status, 200)
+            self.assertIn("isleap", page)
+            self.assertNotIn("_hug_csrf", page)
+            self.assertEqual(request(host, {"year": "2000"})[0], 405)
+        result = self.form("calendar.isleap", {"year": "2000"}, "--type", "year=int")
+        self.assertIs(result, True)
+
+    @unittest.skipUnless(
+        getattr(math, "__file__", None), "No file-backed math extension"
+    )
+    def test_explicit_unverified_extension(self):
+        result = self.form("math.sqrt", {"x": "81"}, "--type", "x=float")
+        self.assertEqual(result, 9.0)
+        self.assertIs(type(result), float)
+
+    def test_colorsys_channels_and_tuple_result(self):
+        result = self.form(
+            "colorsys.rgb_to_hsv",
+            {"r": "1", "g": "0", "b": "0"},
+            "--type",
+            "r=float",
+            "--type",
+            "g=float",
+            "--type",
+            "b=float",
+        )
+        self.assertEqual(result, [0.0, 1.0, 1.0])
+
+    def parcel(self):
+        package = self.root / "parcel"
+        package.mkdir()
+        (package / "__init__.py").write_text(
+            'from pathlib import Path\nPath("imported").touch()\n'
+            "from .pricing import cost as quote\n"
+        )
+        (package / "pricing.py").write_text('''
+from pathlib import Path
+
+def cost(weight):
+    """Estimate <parcel> cost."""
+    with Path("calls").open("a") as log:
+        log.write("x")
+    return weight * 1.25
+''')
+        (self.root / "sibling.py").write_text("def private_to_sibling(): pass\n")
+
+    def test_browsing_reexport_search_and_child_stays_in_selected_package(self):
+        self.parcel()
+        description = json.loads(
+            self.command("library", "parcel.quote", "--json", expected=0)
+        )
+        self.assertEqual(description["function"], "quote")
+        self.assertEqual(description["callables"][0]["origin"], "parcel.pricing.cost")
+        with self.launch(
+            "web", "--no-open", "parcel", "--library-root", str(self.root)
+        ) as host:
+            for headers in (
+                {"Host": "foreign.example"},
+                {"Origin": "https://foreign.example"},
+            ):
+                self.assertEqual(request(host, **headers)[0], 403)
+            page = request(host)[2]
+            self.assertIn("parcel.quote", page)
+            self.assertIn("parcel.pricing.cost", page)
+            self.assertIn("&lt;parcel&gt;", page)
+            self.assertIn("/module/parcel.pricing", page)
+            self.assertNotIn("_hug_csrf", page)
+            self.assertIn("parcel.quote", request(host, path="/?q=QuOtE")[2])
+            self.assertNotIn("parcel.quote", request(host, path="/?q=unknown")[2])
+            self.assertEqual(request(host, path="/module/parcel.pricing")[0], 200)
+            self.assertEqual(request(host, path="/module/sibling")[0], 404)
+            self.assertEqual(request(host, {"weight": 10})[0], 405)
+        self.assertFalse((self.root / "imported").exists())
+        result = self.form(
+            "parcel.quote",
+            {"weight": "10"},
+            "--library-root",
+            str(self.root),
+            "--type",
+            "weight=float",
+        )
+        self.assertEqual(result, 12.5)
+        self.assertTrue((self.root / "imported").exists())
+        self.assertEqual((self.root / "calls").read_text(), "x")
+
+    def test_typo_or_missing_trust_never_imports_the_package(self):
+        self.parcel()
+        for args in (
+            ("parcel.qupte",),
+            ("parcel.qupte", "--trust-library"),
+            ("parcel.quote", "--type", "weight=float"),
+            ("parcel.quote", "--trust-library", "--type", "weight=arbitrary()"),
+            ("parcel", "--trust-library"),
+        ):
+            with self.subTest(args=args):
+                self.command("web", "--no-open", *args)
+                self.assertFalse((self.root / "imported").exists())
