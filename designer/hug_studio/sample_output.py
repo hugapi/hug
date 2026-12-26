@@ -1,11 +1,13 @@
-"""Inert example inputs and sample output, independent of saved presentation."""
+"""Inert examples, sample output and an explicitly reviewed, one-use Python test."""
 
 import json
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, Slot
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
+    QDialog,
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
@@ -31,6 +33,121 @@ def _expectation(expected):
     if expected["kind"] == "raises":
         return f"Expected exception · {expected['value']}"
     return "Expected return · " + json.dumps(expected["value"], ensure_ascii=False)
+
+
+class ExampleTest(QDialog):
+    """Only an explicit decision in this modal can use the approval once."""
+
+    def __init__(self, panel, case):
+        super().__init__(panel.studio)
+        self.studio = panel.studio
+        self.generation = self.studio.generation
+        self.name = panel.choice.currentText()
+        self.selection = {
+            "target": self.studio.target,
+            "revision": self.studio.draft.opened["revision"],
+            "id": case["id"],
+        }
+        self.approval = None
+        self.running = self.closed = False
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setWindowTitle("Review Python test")
+        self.resize(580, 390)
+        box = QVBoxLayout(self)
+        self.summary = QPlainTextEdit("Checking the saved example…")
+        self.summary.setAccessibleName("Python test review")
+        self.summary.setReadOnly(True)
+        self.summary.setTabChangesFocus(True)
+        box.addWidget(self.summary)
+        self.trust = QCheckBox("I trust this project, its imports and this one test.")
+        self.trust.setEnabled(False)
+        box.addWidget(self.trust)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        self.cancel = QPushButton("Cancel")
+        self.cancel.setDefault(True)
+        self.cancel.clicked.connect(self.reject)
+        self.run = QPushButton("Run this test")
+        self.run.setEnabled(False)
+        self.run.setAutoDefault(False)
+        self.run.clicked.connect(self.execute)
+        self.trust.toggled.connect(self.run.setEnabled)
+        buttons.addWidget(self.cancel)
+        buttons.addWidget(self.run)
+        box.addLayout(buttons)
+        self.setTabOrder(self.trust, self.run)
+        self.open()
+        self.studio.request("exampletest", self.selection, self.reviewed)
+
+    def focusNextPrevChild(self, forward):
+        if self.run.isEnabled() and self.run.isVisible():
+            if forward and self.trust.hasFocus():
+                self.run.setFocus(Qt.TabFocusReason)
+                return True
+            if not forward and self.run.hasFocus():
+                self.trust.setFocus(Qt.BacktabFocusReason)
+                return True
+        return super().focusNextPrevChild(forward)
+
+    def reviewed(self, data, error):
+        if self.closed:
+            return
+        if error:
+            self.verdict(None, error)
+            return
+        self.approval = data["approval"]
+        values = json.dumps(data["inputs"], ensure_ascii=False, indent=2)
+        self.summary.setPlainText(
+            f"{data['file']} · {data['name']} · {self.name}\n\n{data['review']}\n\n"
+            f"{_expectation(data['expectation'])}\n\nInputs\n{values}"
+        )
+        self.trust.setEnabled(True)
+        self.summary.setFocus()
+
+    def execute(self):
+        if not self.approval or not self.trust.isChecked():
+            return
+        approval, self.approval = self.approval, None
+        if self.generation != self.studio.generation or self.studio.conflict:
+            self.verdict(None, "Reopen the saved function and review it again.")
+            return
+        self.running = True
+        self.trust.setEnabled(False)
+        self.run.setEnabled(False)
+        self.cancel.setEnabled(False)
+        self.summary.setPlainText("Running one Python test…")
+        self.studio.request(
+            "exampletest",
+            self.selection | {"approval": approval, "trust": True},
+            self.verdict,
+        )
+
+    def verdict(self, data, error):
+        self.running = False
+        self.approval = None
+        self.trust.hide()
+        self.run.hide()
+        self.cancel.setText("Close")
+        self.cancel.setEnabled(True)
+        self.setWindowTitle("Python test result")
+        self.summary.setAccessibleName("Python test result")
+        if error:
+            self.studio.examples.reset()
+            self.summary.setPlainText(
+                error + "\n\nReview the saved example before trying again."
+            )
+        else:
+            self.summary.setPlainText(
+                "Test passed." if data["passed"] else "Test failed."
+            )
+        self.cancel.setFocus()
+
+    def reject(self):
+        if not self.running:
+            self.closed = True
+            self.approval = None
+            self.summary.clear()
+            super().reject()
 
 
 class Examples(QWidget):
@@ -69,6 +186,9 @@ class Examples(QWidget):
         buttons.addWidget(self.load)
         buttons.addWidget(self.clear)
         box.addLayout(buttons)
+        self.test = QPushButton("Review test…")
+        self.test.clicked.connect(self.review_test)
+        box.addWidget(self.test)
         commands = QHBoxLayout()
         self.new = QPushButton("New example")
         self.edit = QPushButton("Edit")
@@ -86,6 +206,14 @@ class Examples(QWidget):
         self.load.clicked.connect(self.request)
         self.clear.clicked.connect(self.reset)
         self.install({})
+
+    def review_test(self):
+        if not self.cases:
+            return
+        case = self.cases[self.choice.currentIndex()]
+        if case["expectation"] in ("returns", "raises"):
+            self.pending = None
+            ExampleTest(self, case)
 
     def change(self):
         self.pending = None
@@ -116,7 +244,7 @@ class Examples(QWidget):
             )
         )
         self.details.setVisible(bool(self.cases or self.issues))
-        for button in self.choice, self.load, self.clear:
+        for button in self.choice, self.load, self.clear, self.test:
             button.setVisible(bool(self.cases))
         self.choice.blockSignals(True)
         self.choice.clear()
@@ -140,9 +268,11 @@ class Examples(QWidget):
         self.remove.setVisible(companion)
         self.new.setText("New" if companion else "New example")
         self.new.setAccessibleName("New example")
+        self.test.setEnabled(False)
         lines = []
         if self.cases:
             case = self.cases[self.choice.currentIndex()]
+            self.test.setEnabled(case["expectation"] in ("returns", "raises"))
             target = self.studio.targets[self.studio.target]
             location = Path(target["file"]).name
             if case["line"]:
@@ -154,6 +284,8 @@ class Examples(QWidget):
                 self.studio.sample.expected
                 or f"{_KIND[case['expectation']]} · Ready to preview."
             )
+            if case["expectation"] == "input":
+                lines.append("A test needs an expected return or exception.")
         lines.extend(self.issues)
         self.details.setPlainText("\n".join(lines))
         self.load.setAccessibleDescription(self.details.toPlainText())

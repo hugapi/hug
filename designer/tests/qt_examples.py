@@ -1,4 +1,4 @@
-"""Review real companion edits in an installed offscreen studio, with no app imports."""
+"""Exercise example authoring and explicitly trust one synthetic Python assertion."""
 
 import json
 import sys
@@ -10,6 +10,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLineEdit, QPlainTextEdit
 
 from hug_studio.example_edit import ExampleEdit
+from hug_studio.sample_output import ExampleTest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import qt_options
@@ -30,6 +31,22 @@ ZERO = {
     "inputs": {"weight": 0, "international": False},
     "expectation": {"kind": "returns", "value": 0},
 }
+ASSERTIONS = b"""from pathlib import Path
+import hug
+Path(__file__).with_name("imported").touch()
+
+@hug.example(weight=10).named("Standard").returns(12.5)
+@hug.example(weight=0).named("Price drift").returns(0)
+@hug.example(weight=-1).named("Negative").raises(ValueError)
+@hug.example(weight=2).named("Preview")
+def home(weight: float):
+    with Path(__file__).with_name("called").open("ab") as output:
+        output.write(b"x")
+    print("PRIVATE_LOG")
+    if weight < 0:
+        raise ValueError("PRIVATE_EXCEPTION")
+    return weight * 1.25 if weight else "PRIVATE_RESULT"
+"""
 
 
 class Examples(qt_options.StudioCase):
@@ -60,6 +77,71 @@ class Examples(qt_options.StudioCase):
         d.expected.kind.setCurrentText("Return number")
         d.expected.text.setText("0")
         return d
+
+    def review_case(self, name):
+        self.panel.choice.setCurrentText(name)
+        self.assertEqual(self.panel.choice.currentText(), name)
+        self.press(self.panel.test)
+        d = QApplication.activeModalWidget()
+        self.assertIsInstance(d, ExampleTest)
+        self.assertFalse(d.trust.isChecked() or d.run.isEnabled())
+        text = d.summary.toPlainText()
+        self.assertIn("app.py · home", text)
+        self.assertIn("disposable", text)
+        self.assertIn("account, files and network", text)
+        self.assertIn('"weight"', text)
+        return d
+
+    def test_assertions_require_fresh_trust_and_only_reveal_the_verdict(self):
+        self.open(ASSERTIONS)
+        self.panel.choice.setCurrentText("Preview")
+        self.assertFalse(self.panel.test.isEnabled())
+        self.press(self.panel.load)
+        d = self.review_case("Standard")
+        self.assertIn("Expected return · 12.5", d.summary.toPlainText())
+        self.press(d.trust)
+        QTest.keyClick(d, KEY.Key_Escape)
+        self.assertIsNone(QApplication.activeModalWidget())
+        self.unchanged()
+        for name, verdict in (
+            ("Standard", "Test passed."),
+            ("Price drift", "Test failed."),
+            ("Negative", "Test passed."),
+        ):
+            d = self.review_case(name)
+            if name == "Negative":
+                self.assertIn(
+                    "Expected exception · ValueError", d.summary.toPlainText()
+                )
+            self.unchanged()
+            self.press(d.trust)
+            QTest.keyClick(d.trust, KEY.Key_Tab)
+            self.assertTrue(d.run.hasFocus())
+            QTest.keyClick(d.run, KEY.Key_Space)
+            self.assertFalse(d.run.isEnabled())
+            self.wait(lambda: not self.window.pending)
+            self.assertEqual(d.summary.toPlainText(), verdict)
+            self.assertFalse(d.run.isVisible() or d.trust.isVisible())
+            self.assertIsNone(d.approval)
+            self.files["imported"] = b""
+            self.files["called"] = self.files.get("called", b"") + b"x"
+            self.press(d.cancel)
+            self.unchanged()
+            self.assertNotIn(verdict, self.panel.details.toPlainText())
+            self.assertIsNone(self.panel.inputs)
+
+    def test_external_edit_after_test_review_prevents_any_call(self):
+        self.open(ASSERTIONS)
+        d = self.review_case("Standard")
+        self.files["app.py"] += b"\n# changed outside studio\n"
+        (self.root / "app.py").write_bytes(self.files["app.py"])
+        self.press(d.trust)
+        self.press(d.run)
+        self.assertIsNone(d.approval)
+        self.assertFalse(d.run.isVisible())
+        self.assertIn("review", d.summary.toPlainText().lower())
+        self.press(d.cancel)
+        self.unchanged()
 
     def approve(self, d):
         self.assertTrue(d.diff.isReadOnly())
