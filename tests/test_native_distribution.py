@@ -113,7 +113,7 @@ def quote(weight: float):
                 result = self.launch(*args, "quote", code=2)
                 self.assertIn(f"hug[{extra}]", result.stderr)
                 if args == ("ui",):
-                    self.assertIn("--web", result.stderr)
+                    self.assertIn("hug web FILE.py:FUNCTION", result.stderr)
                 self.assertFalse(result.stdout)
                 self.assertFalse((self.root / "imported").exists())
 
