@@ -15,6 +15,9 @@ The desktop opens by default. Use `--native` to request it explicitly,
 `--web` to open a browser or `--no-open` to print the private web address.
 A missing Qt installation stops the native launch.
 
+Press **F1** for the [keyboard guide](native-keyboard.md). It works on
+the welcome screen and inside the editor.
+
 Work in a copy if you intend to save changes. Select Weight, change Label,
 then choose Review changes. The preview is inert. Review the exact TOML
 diff and save. Open the same file with `hug design --web file.py:calculate_shipping`.
@@ -240,3 +243,17 @@ For example, closing a function review returns to editing, so tests must
 also dismiss the underlying form. Run individual files separately when
 isolating a failure. The shared Linux run with wheel `3eb31770` passed
 185 tests and left no active modal dialog after any case.
+
+### Review the current preview
+
+Choose **Edit → Accessibility and behavior** to inspect heading order,
+form inputs, visible columns and connections. Select a finding and press
+Return to jump to its layer. While a preview is pending or invalid,
+correct or undo the edit first. Run the app separately to test focus,
+permissions and the actual submission. The static review cannot verify
+these properties.
+
+Only one recovery check can run at once. A late response leaves an open
+dialog alone. Dismiss the dialog and choose **File → Recovery** again
+to check for interrupted saves. Removing a page clears the selection,
+layer search, preview data and connection outlines.

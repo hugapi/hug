@@ -122,6 +122,8 @@ class Installer(unittest.TestCase):
                 "sample_output",
                 "layer_clipboard",
                 "home",
+                "native_checks",
+                "keyboard_help",
                 "workspace",
                 "comparison",
                 "presentation_repair",

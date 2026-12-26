@@ -807,6 +807,21 @@ class Desktop(unittest.TestCase):
         self.review("wrap_result = false")
         self.assertIn("rows = 6", self.path.with_suffix(".hug.toml").read_text())
 
+    def test_terminal_close_respects_an_existing_handler(self):
+        import signal
+        from unittest.mock import Mock
+
+        from hug_studio.desktop import terminal_close
+
+        handler = Mock()
+        saved = signal.signal(signal.SIGINT, handler)
+        try:
+            with terminal_close(self):
+                self.assertIs(signal.getsignal(signal.SIGINT), handler)
+            self.assertIs(signal.getsignal(signal.SIGINT), handler)
+        finally:
+            signal.signal(signal.SIGINT, saved)
+
     def test_interrupt_uses_close_checks_and_preserves_canceled_draft(self):
         import signal
         from unittest.mock import patch

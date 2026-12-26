@@ -98,6 +98,8 @@ jobs:
           python -IB designer/tests/qt_canvas.py -v
           python -IB designer/tests/qt_desktop.py -v
           python -IB designer/tests/qt_workspace.py -v
+          python -IB designer/tests/qt_native_checks.py -v
+          python -IB designer/tests/qt_keyboard_help.py -v
           python -IB designer/tests/qt_sample_output.py -v
           python -IB designer/tests/qt_compare.py -v
           python -IB designer/tests/qt_create.py -v
@@ -115,6 +117,7 @@ jobs:
           python -IB designer/tests/qt_repair.py -v
           python -IB designer/tests/qt_presentation_repair.py -v
           python -IB designer/tests/qt_page_lifecycle.py -v
+          python -IB designer/tests/qt_lifecycle_retention.py -v
           python -IB designer/tests/qt_page_conflict.py -v
           python -IB designer/tests/test_native_run_runtime.py -v
       - name: Check the installed editor in Chromium

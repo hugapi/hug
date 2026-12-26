@@ -320,15 +320,24 @@ class Canvas(QScrollArea):
         self.setStyleSheet(_STYLE)
         self._handles = {}
         self._form = None
+        self._group = None
         self._place = QTimer(self, singleShot=True)
         self._place.timeout.connect(self._position)
 
-    def clear_view(self):
+    def _reset_page(self):
         self.cancel_move()
-        self._place.stop()
+        self._groups.clear()
+        self.connections = {}
+        self._traced.clear()
+
+    def clear_view(self):
+        self._reset_page()
         self._handles = {}
         self._form = None
+        # Replacing the sheet destroys its button group.
+        self._group = None
         self.setWidget(QWidget())
+        self._place.stop()
 
     def _update_inputs(self, form, selection):
         """Keep unchanged disabled fields and their selection buttons in place."""
@@ -384,10 +393,7 @@ class Canvas(QScrollArea):
     ):
         from hug._desktop import form_widget, page_widget
 
-        self.cancel_move()
-        self._groups.clear()
-        self.connections = {}
-        self._traced.clear()
+        self._reset_page()
         labels = {}
         navigation = ()
         form = None
@@ -504,6 +510,8 @@ class Canvas(QScrollArea):
             self._group.checkedButton().setFocus()
 
     def _position(self):
+        if self._group is None:
+            return
         for widget, handle in self._handles.values():
             pos = widget.mapTo(self.widget(), QPoint())
             handle.setGeometry(QRect(pos, widget.size()).adjusted(-4, -4, 4, 4))

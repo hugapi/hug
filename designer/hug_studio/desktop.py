@@ -40,7 +40,9 @@ from PySide6.QtWidgets import (
 
 from .canvas import Canvas, PagePreviews
 from .home import Commands, Welcome
+from .keyboard_help import install_help
 from .layer_clipboard import LayerClipboard
+from .native_checks import show_checks
 from .sample_output import SampleOutput
 from .session import Draft, Session, StudioError
 from .workspace import Workspace
@@ -362,7 +364,8 @@ class Studio(QMainWindow):
         self.pool.setMaxThreadCount(1)
         self.pending = {}
         self.generation = 0
-        self.checking = False
+        self.preview_generation = -1
+        self.checking = True
         self.saving = False
         self.conflict = False
         self.draft = None
@@ -453,6 +456,12 @@ class Studio(QMainWindow):
             edit, "Reset", "Ctrl+Shift+Backspace", lambda: self.history("reset")
         )
         self.review_action = action(file, "Review changes", keys.Save, self.review)
+        self.checks_action = action(
+            edit,
+            "Accessibility and behavior",
+            "Ctrl+Shift+A",
+            lambda: show_checks(self),
+        )
         self.runner = NativeRun(self, file)
         file.addSeparator()
         file.addAction("Close", self.close, QKeySequence(keys.Close))
@@ -527,6 +536,7 @@ class Studio(QMainWindow):
         self.stack.addWidget(self.workspace)
         self.rows = {}
         self.clip = LayerClipboard(self)
+        self.help_action = install_help(self)
         self.controls()
         self.statusBar().showMessage("Reading project…")
         self.request("project", {}, self.catalog)
@@ -564,6 +574,16 @@ class Studio(QMainWindow):
             )
         )
         idle = self.ready and not self.saving and not self.loading
+        self.checks_action.setEnabled(
+            bool(
+                idle
+                and self.draft
+                and self.rows
+                and not self.conflict
+                and not self.draft.opened.get("repair")
+                and self.generation == self.preview_generation
+            )
+        )
         clean = idle and not self.conflict and not (self.draft and self.draft.dirty)
         self.runner.update(clean)
         clean = clean and not self.runner.process and not self.runner.busy
@@ -574,7 +594,9 @@ class Studio(QMainWindow):
         )
         self.reverse_page.setEnabled(clean and self.page_token is not None)
         self.reverse_function.setEnabled(clean and self.function_token is not None)
-        self.recovery_action.setEnabled(not self.saving and not self.loading)
+        self.recovery_action.setEnabled(
+            not self.checking and not self.saving and not self.loading
+        )
         self.reverse_action.setEnabled(clean and self.created is not None)
         self.compare_action.setEnabled(
             bool(idle and self.conflict and self.draft and self.draft.dirty)
@@ -611,6 +633,10 @@ class Studio(QMainWindow):
         )
 
     def catalog(self, data, error):
+        self.checking = False
+        self.controls()
+        if not self.isVisible():
+            return
         if error:
             self.welcome.title.setText("Could not open the project")
             self.welcome.detail.setText(error)
@@ -646,7 +672,21 @@ class Studio(QMainWindow):
         )
 
     def recovery(self):
+        if not self.recovery_action.isEnabled() or self.active_modal_child():
+            return
+        self.checking = True
+        self.controls()
+
         def ready(data, error):
+            self.checking = False
+            self.controls()
+            if (
+                not self.isVisible()
+                or self.active_modal_child()
+                or self.saving
+                or self.loading
+            ):
+                return
             if error:
                 self.message(error)
             elif data.get("recovery"):
@@ -669,6 +709,8 @@ class Studio(QMainWindow):
                 self.message("No interrupted saves remain. Check your saved files.")
                 self.poll()
             else:
+                self.checking = True
+                self.controls()
                 self.request("project", {}, self.catalog)
 
         dialog.accepted.connect(resolved)
@@ -1076,8 +1118,12 @@ class Studio(QMainWindow):
                     self.generation += 1
                     self.preview_timer.stop()
                     self.target = self.draft = self.previous = None
+                    self.selection = None
+                    self.projected = {}
+                    self.nodes.clear()
                     self.tree.clear()
                     self.rows.clear()
+                    self.search.clear()
                     self.inspector.setWidget(QWidget())
                     self.canvas.clear_view()
                     self.sample.clear()
@@ -1305,6 +1351,7 @@ class Studio(QMainWindow):
         self.toolbar.show()
         self.draft = Draft(doc)
         self.projected = doc
+        self.preview_generation = self.generation
         self.setWindowTitle(doc["name"] + " — hug studio")
         self.selection = None
         self.search.clear()
@@ -1655,6 +1702,7 @@ class Studio(QMainWindow):
                 self.message("Preview out of date. " + error)
                 return
             self.projected = data
+            self.preview_generation = token
             if self.rebuild:
                 self.refresh()
             else:
@@ -1694,6 +1742,8 @@ class Studio(QMainWindow):
                             )
                         else:
                             item.setText(0, overrides.get("result_label", "Result"))
+
+            self.controls()
 
         self.submit("preview", show)
 
@@ -1810,7 +1860,12 @@ class Studio(QMainWindow):
 
     def active_modal_child(self):
         dialog = QApplication.activeModalWidget()
-        return dialog is not None and self.isAncestorOf(dialog)
+        # QWidget.isAncestorOf stops at the boundary of a separate window.
+        while dialog is not None:
+            if dialog is self:
+                return True
+            dialog = dialog.parentWidget()
+        return False
 
     def closeEvent(self, event):
         if (
@@ -1844,6 +1899,10 @@ class Studio(QMainWindow):
 @contextmanager
 def terminal_close(window):
     """Route Ctrl+C through the same checks as closing the main window."""
+    if signal.getsignal(signal.SIGINT) != signal.default_int_handler:
+        # Respect explicit ignore or a handler installed by the host.
+        yield
+        return
     requested = False
 
     def interrupt(*_):

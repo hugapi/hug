@@ -20,6 +20,7 @@ run a trusted app on the desktop or `hug ui --web` in the browser.
 Missing Qt packages stop desktop startup. For older development builds,
 follow the [replacement instructions](tools/README.md#moving-from-the-earlier-editor-name).
 
+On desktop, press **F1** for [keyboard shortcuts and a first edit](docs/native-keyboard.md).
 For help while editing in the browser, open **Using hug studio** under Layers.
 The guide works offline. Open **Keyboard shortcuts** beside it to find
 commands for moving, copying and reviewing changes.
@@ -28,7 +29,8 @@ For a self-guided exercise, try the [owner walkthrough](research/trials/owner.md
 
 ## Start in an empty folder
 
-With the matching development pair installed, run `hug design --web`. Choose
+With the matching development pair installed, run `hug design` on desktop
+or `hug design --web` in the browser. Choose
 **New function** to define inputs and preview the resulting form. Review
 the generated Python before saving. Use your editor to replace the
 placeholder. Follow [the typed function tutorial](docs/functions.md)
@@ -37,6 +39,30 @@ both a function and its own page, try [a print studio quote](research/acceptance
 That option adds an unguarded route. Review both files before saving.
 
 ## Try the shipping calculator
+
+### Desktop
+
+With the desktop installation above, copy the plain calculator into
+an empty folder and open it by name.
+
+```sh
+WORK=$(mktemp -d)
+cp examples/shipping/file.py "$WORK/"
+cd "$WORK"
+hug design calculate_shipping
+```
+
+Select **Weight** and change **Label** to **Package weight (kg)**.
+Choose **Review changes**. Check that only `file.hug.toml` changes,
+then save. Close the editor and run `hug ui calculate_shipping`.
+A weight of 10 should give 12.5, or 45 with **International** selected.
+Close that window and try `hug ui --web calculate_shipping` to check
+the same label in the browser. Both versions run the saved Python.
+
+For a page, try [finding a function](docs/palette-native.md) and
+[extracting a reusable section](docs/native-section-extraction.md).
+
+### Browser
 
 Build the two wheels from the same complete checkout using the
 [installation rehearsal](tools/README.md). The following commands assume
