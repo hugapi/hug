@@ -2,7 +2,7 @@
 
 The current priority is [private beta 1](PRIVATE_BETA.md). Production gates remain open.
 
-[Accepted HOPEs at 1e551e7](https://github.com/hugapi/HOPE/tree/1e551e70225db485a96bb98aab32edb1ededf8b3/all)
+[Accepted HOPEs at aaab17c](https://github.com/hugapi/HOPE/tree/aaab17c7d6289e2754d118e1a3bd4f5a15c10d3a/all)
 define the scope. [Implementation status](IMPLEMENTATION_STATUS.md) tracks evidence.
 The [engineering queue](BACKLOG.md) records parallel ownership and next work.
 The roadmap is an ordered set of gates. Advance independent work in parallel.
@@ -69,13 +69,21 @@ Keep provider setup, explicit publication and verification separately timed.
 
 ## Native and web interfaces
 
-[HOPE 326](https://github.com/hugapi/HOPE/blob/1e551e70225db485a96bb98aab32edb1ededf8b3/all/HOPE-326--Native-and-Web-Interfaces.md)
-requires two independent renderers for both applications and hug studio.
+[HOPE 326](https://github.com/hugapi/HOPE/blob/aaab17c7d6289e2754d118e1a3bd4f5a15c10d3a/all/HOPE-326--Native-and-Web-Interfaces.md)
+requires independent desktop and browser hosts for applications and hug studio.
+[HOPE 330](https://github.com/hugapi/HOPE/blob/aaab17c7d6289e2754d118e1a3bd4f5a15c10d3a/all/HOPE-330--Flutter-Application-Rendering.md)
+selects Flutter for desktop, mobile and web applications, including studio.
+Retain semantic HTML for websites, progressive enhancement and documentation.
+The first gate is a [local Flutter trial](PRIVATE_BETA.md#flutter-preview)
+beside the established interfaces. Require native pipes and a separate
+origin-checked browser session to use the same validation and action plans.
+Gate phone support on an installed offline application with real lifecycle
+and data retention tests. Keep platform builds in the framework.
 Use `hug ui` and `hug design` for native windows. Use `hug web` and
 `hug design --web` for browser applications and the browser editor.
 Keep the base wheel independent of Qt and never silently switch renderers.
 Test one Python shipping function and an authored board on both. Require
-actual desktop widgets without a web engine. Keep shared binding and access
+independent desktop rendering without a web engine. Keep shared binding and access
 checks in the runtime. Measure native installation and interaction separately.
 
 ## hug studio
@@ -106,7 +114,7 @@ presentation in TOML. A draft is an intermediate result.
 
 ## First-class examples
 
-[HOPE 327](https://github.com/hugapi/HOPE/blob/1e551e70225db485a96bb98aab32edb1ededf8b3/all/HOPE-327--First-Class-Examples.md)
+[HOPE 327](https://github.com/hugapi/HOPE/blob/aaab17c7d6289e2754d118e1a3bd4f5a15c10d3a/all/HOPE-327--First-Class-Examples.md)
 uses one reviewed example across inspection, documentation, forms and
 explicit tests. Keep private inputs, authority and real results out of
 inert previews. Require independent failure, stale signature repair and
@@ -114,14 +122,14 @@ disposable adapter runs before closing this gate.
 
 ## Existing libraries
 
-[HOPE 328](https://github.com/hugapi/HOPE/blob/1e551e70225db485a96bb98aab32edb1ededf8b3/all/HOPE-328--Using-Existing-Python-Libraries.md)
+[HOPE 328](https://github.com/hugapi/HOPE/blob/aaab17c7d6289e2754d118e1a3bd4f5a15c10d3a/all/HOPE-328--Using-Existing-Python-Libraries.md)
 extends M1 and M3 discovery to existing libraries. Separate source browsing,
 trusted inspection and invocation. Test module navigation, corrections and
 reviewed reuse across both renderers and both studio hosts.
 
 ## Adaptive project milestone
 
-[HOPE 329](https://github.com/hugapi/HOPE/blob/1e551e70225db485a96bb98aab32edb1ededf8b3/all/HOPE-329--Adaptive-Application-Discovery-and-Layout.md)
+[HOPE 329](https://github.com/hugapi/HOPE/blob/aaab17c7d6289e2754d118e1a3bd4f5a15c10d3a/all/HOPE-329--Adaptive-Application-Discovery-and-Layout.md)
 is foundational to M1, M4 and M5. Private beta 1 starts with independent
 shipping and addition forms in one window. Next verify lazy project
 navigation, duplicate names, inherited overrides and paired editor saves.

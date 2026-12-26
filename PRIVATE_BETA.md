@@ -1,5 +1,6 @@
 # hug 3 private beta 1
 
+The [Flutter preview](#flutter-preview) is an optional part of the private launcher.
 The Linux owner preview opens in your own copy of shipping. Run
 `~/Projects/hug-beta/start` in a terminal, read file.py, then try each command separately.
 
@@ -112,6 +113,10 @@ preview builds where applicable. Automated checks are separate from Timothy's tr
 - [x] Confirm inert example loads and reviewed regression capture in both editors.
 - [x] Verify two simultaneous forms, scoped layout changes, grouping and
   independent module launches on the [grouped pair](research/beta-adaptive.md).
+- [x] In a disposable project, verify the same Flutter forms on Linux and
+  web, then review a studio edit and reopen the source in Flutter and HTML.
+- [x] Save a timestamped fictional entry, correct it, reopen, and add a
+  choice. Verify draft preservation, linked refresh and denied input.
 - [ ] Record the owner's follow-up after the initial two-function trial.
   No external recruitment.
 
@@ -142,3 +147,34 @@ from scratch directories for automation. Never test against owner edits.
 For [HOPE 329](research/beta-adaptive.md), repeat the two-tool exercise
 in both hosts. Verify conflict handling, nested search and switching with
 colliding names, an import sentinel and a protected page before sign-off.
+
+## Flutter preview
+
+In a **new** terminal run `~/Projects/hug-beta/start`. Check for the
+Flutter preview in the welcome text. The private launcher enables these
+commands for the paired Linux installation. Try them one at a time.
+
+```bash
+hug ui --flutter calculate_shipping
+hug web --flutter calculate_shipping
+hug design --flutter calculate_shipping
+hug design --web --flutter calculate_shipping
+```
+
+Try `hug ui --flutter .` in a flat project with a single Python file.
+For a public root page, pass the filename. Use `hug web --flutter --no-open file.py`
+to print a private session URL. Treat the URL as a credential. Stop the
+server with Ctrl+C. A desktop application uses a private child process
+and needs no browser. A browser application still needs the local Python
+process. Neither mode requires a cloud service.
+
+Type `hug-offline` for the [blank project exercise](docs/offline-trial.md).
+In a fresh folder try `hug design --flutter .` and **New function**.
+Review and save the proposed Python. Implement its body in your editor
+and refresh studio. For page composition after writing actions and a
+reader, use `hug design .` and Ctrl+N in the established desktop editor.
+Keep using the commands without `--flutter` for the full editor and
+unsupported apps. The Flutter preview supports simple scalar and choice
+controls, public forms, recent rows and linked refresh. It has no phone
+package, sign-in, file input or table paging. The existing HTML website
+and offline manual stay available. Current terminals retain their pair.
