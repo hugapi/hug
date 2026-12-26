@@ -20,9 +20,9 @@ Even at 12,000/s the full minute cleared the target by just 146
 tickets (7,054 late, 7,200 allowed). A client task can wait because
 all slots are awaiting replies or because the event loop is busy.
 The observations cannot isolate those causes or establish the server's
-limit. Before tuning the worker, repeat the same offered load with
-multiple independent client processes on reserved cores and check
-dispatch delay again.
+limit. A [follow-up with two independent clients](multi_client.md)
+measured the same offered load with the same total connection budget.
+It also identified a trial where one client missed its last 25 sends.
 
 ## Measurement
 

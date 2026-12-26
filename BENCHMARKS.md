@@ -35,8 +35,12 @@ Four quotes fell outside the overlap check after late client dispatch.
 The [fixed-rate shipping trials](benchmarks/capacity.md) checked
 2,820,000 replies. Scheduled p99 crossed 2 ms between 12,000 and
 13,000 requests per second. At 13,000/s the client dispatched 83% of
-late requests after the deadline. Repeat with independent load generators
-before attributing this limit to the server.
+late requests after the deadline. In [matched trials](benchmarks/multi_client.md)
+at 12,000/s, splitting the same 16 connections across two clients brought
+scheduled p99 below 0.28 ms in both orders. A single client varied from
+0.53 to 75.43 ms. At 13,000/s one split trial missed 25 sends. Count
+unsent requests and measure dispatch delay before drawing conclusions
+about the server.
 
 ## Initial shipping run
 
