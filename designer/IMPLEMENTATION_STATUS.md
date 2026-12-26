@@ -3,8 +3,15 @@
 [Private beta 1 trials](research/acceptance/private-beta.md) take priority before broader
 production checks. The framework tracks shared acceptance in `PRIVATE_BETA.md`.
 
+The [Flutter preview](flutter/README.md) covers typed function creation
+and presentation edits on Linux and the web. See the
+[paired trial](INTEGRATION.md#shared-flutter-preview) and the
+[offline exercise](research/acceptance/offline-log.md). The full page
+editor still uses Qt or HTML. No phone builds have been verified.
+
 25 December 2026 · Development builds on Linux x86-64, CPython 3.12.
-All [release gates](ROADMAP.md) remain open. No deferrals recorded.
+All [release gates](ROADMAP.md) remain open. Production qualification
+follows the private beta trial.
 See [hug revision ledger](INTEGRATION.md) for pairing. A successful
 automation run is evidence for its specific inputs and environment.
 

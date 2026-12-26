@@ -1,6 +1,40 @@
 # hug studio and hug
 
-[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/1e551e70225db485a96bb98aab32edb1ededf8b3/all) · [Evidence](IMPLEMENTATION_STATUS.md)
+[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/aaab17c7d6289e2754d118e1a3bd4f5a15c10d3a/all) · [Evidence](IMPLEMENTATION_STATUS.md)
+
+## Shared Flutter preview
+
+Linux x86-64, protocol 28. The private launcher keeps the installed pair
+`2ee3b782` and `ec223895`. The optional Flutter bundle uses studio
+`03b24ffb`, hug controls and pipe `3a354103`, and the framework's separate
+trusted app host. The studio build generated Linux and web runners outside
+the application. No stable wheel or user project is rewritten for the preview.
+
+| Frozen studio component | SHA-256 |
+| --- | --- |
+| Shared controls.dart | `ea74009b15fe058b1246fbb330d95bce550355328a7c0afe173f6f2a34edd5f1` |
+| Linux libapp.so | `4f2504c8d3d798483ac47571cc54b74d96719042a7ba7ac6dd7df1427cc6bba0` |
+| Web main.dart.js | `0f5cec47a5911caa1195b0032bb6b96eb36be988131956089a93048a56838a8a` |
+
+Flutter 3.50.1 and Dart 3.14.0. Analysis, 11 widget tests and nine Python
+transport tests passed. They include disabled controls, nullable text,
+review and cancellation, draft undo and redo, stale writes, rejected host
+and origin, and import markers. In Chromium the installed
+`flutter-549a75c2297307e8` passed [the empty project trial](flutter/rehearse.py)
+and [the framework round trip](../flutter/test_pair.py). The first created
+a Python placeholder, picked up a hand edit, refused a stale presentation
+save and returned HELLO only after a separate launch and submission.
+The second reused the saved label and button in Flutter and HTML.
+
+The same frozen Linux bundle ran in an isolated KWin compositor with
+Xwayland and software rendering. Shipping accepted a new label and hint, kept
+the Python byte-identical and returned 12.5 for weight 10 independently.
+The follow-up empty-project trial saved only the reviewed Python after
+acknowledgment, then showed the new docstring on refresh. Both Chromium checks passed again on
+the installed beta launcher in fresh temporary projects. The intermediate
+browser build created choices and optional blank text in Chromium, Firefox
+and WebKit. These are automated checks. Phone deployment, general desktop
+packaging, full studio tools, accessibility and release gates remain open.
 
 ## Native and web interfaces
 

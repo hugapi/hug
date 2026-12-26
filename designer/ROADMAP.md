@@ -11,6 +11,23 @@ These gates belong to hug studio. hug tracks its own gates. Work can
 overlap. A gate needs evidence for the whole outcome, including failure
 cases. [Status](IMPLEMENTATION_STATUS.md) lists verified slices.
 
+## Shared Flutter renderer for private beta 1
+
+[HOPE 330](https://github.com/hugapi/HOPE/blob/aaab17c7d6289e2754d118e1a3bd4f5a15c10d3a/all/HOPE-330--Flutter-Application-Rendering.md) supersedes the toolkit choice in HOPE 326. Keep one definition and
+one set of access rules across desktop, phone and web applications. Keep
+semantic HTML for websites, documentation and progressive enhancement.
+
+1. Ship a [private opt-in form editor](flutter/README.md) with both bridges,
+   inert shared controls, reviewed creation, save, refresh and conflict tests.
+   Check an app restart without studio. Retain the existing editors throughout.
+2. Verify the [offline exercise](research/acceptance/offline-log.md) from an
+   empty folder. Preserve history, correction and reactive connections across
+   hosts. Move page composition, connections, recovery and remaining tools
+   into Flutter before considering a default change.
+3. Require packaged desktop, web and real on-device phone tests including
+   offline restart, local data lifetime, permissions, large text, screen
+   readers, failure and denial. Prove upgrade and rollback before migration.
+
 ## Adaptive applications for private beta 1
 
 [HOPE 329](https://github.com/hugapi/HOPE/blob/1e551e70225db485a96bb98aab32edb1ededf8b3/all/HOPE-329--Adaptive-Application-Discovery-and-Layout.md)

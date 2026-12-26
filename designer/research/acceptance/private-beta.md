@@ -5,6 +5,26 @@ launcher. Use its `start status` to distinguish the active and available
 builds. After `start update`, open a fresh shell with `start`. Existing
 sessions retain their packages. Use `hug-guide` in that shell.
 
+## Flutter preview
+
+Open a fresh beta terminal on the verified pair. Check that
+`~/Projects/hug-beta/start status` lists **Flutter preview**. Type
+`hug-offline` to read the short guide. A preview is tied to one pair.
+Do not update to an unrelated build to enable it.
+
+- [x] In a blank directory create a typed function in Flutter studio,
+  review its complete Python, implement it outside studio and refresh.
+- [x] Save a presentation change explicitly. Refuse a stale save, preserve
+  the external edit, close studio and run independently.
+- [x] Reopen a shared form edit in both Flutter and semantic HTML.
+- [x] Use the established page editor to connect a fictional writer and
+  reader. Verify correction, restart and adding another choice.
+- [ ] Perform the full page exercise from a Flutter editor on all targets.
+- [ ] Install and run on a phone without a remote server or development SDK.
+
+[Commands and limits](../../flutter/README.md) ·
+[Offline evidence](offline-log.md) · [Framework checklist](../../../PRIVATE_BETA.md)
+
 ## Five minutes in shipping
 
 Run these one at a time in the launcher's shipping directory.
