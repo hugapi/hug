@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import sqlite3
 import subprocess
@@ -14,6 +15,7 @@ from contextlib import chdir, closing, redirect_stderr
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import patch
 
 from hug import store
@@ -261,6 +263,38 @@ if 'sqlite3' in sys.modules:
                         operation()
                     self.assertNotIn(EMAIL, str(caught.exception))
                     self.assertEqual(path.read_bytes(), before)
+
+    def test_one_decoder_per_nonempty_page_even_with_concurrent_reads(self):
+        posts = store.memory().collection("posts", Post)
+        with patch.object(json, "JSONDecoder", wraps=json.JSONDecoder) as decoders:
+            self.assertEqual(posts.recent().items, ())
+            decoders.assert_not_called()
+            for i in range(20):
+                posts.add(post(i))
+            ready = Barrier(2, timeout=5)
+
+            def read(limit):
+                ready.wait()
+                return posts.recent(limit=limit).items
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                short, full = pool.map(read, (5, 20))
+            self.assertEqual(decoders.call_count, 2)
+            self.assertEqual(short, full[:5])
+            self.assertEqual(full, tuple(post(i) for i in reversed(range(20))))
+
+    def test_stored_bytes_preserve_encoding_detection_and_duplicate_checks(self):
+        posts = store.sqlite(self.path).collection("posts", Post)
+        posts.add(post(1))
+        with closing(sqlite3.connect(self.path)) as db, db:
+            payload = db.execute("SELECT payload FROM hug_records").fetchone()[0]
+            db.execute("UPDATE hug_records SET payload=?", (payload.encode("utf-16"),))
+        self.assertEqual(posts.recent().items, (post(1),))
+        with closing(sqlite3.connect(self.path)) as db, db:
+            duplicate = '{"text":"other",' + payload[1:]
+            db.execute("UPDATE hug_records SET payload=?", (duplicate.encode(),))
+        with self.assertRaisesRegex(ValueError, "Invalid stored record"):
+            posts.recent()
 
     def test_duplicate_keys_are_not_a_valid_stored_snapshot(self):
         posts = store.sqlite(self.path).collection("posts", Post)

@@ -9,6 +9,9 @@ a microbenchmark. No comparative claims until equivalent workloads pass.
 
 ## Linux release-mode review
 
+The [page decoder comparison](benchmarks/store_decode.md) measures storage
+reads and public projection with one JSON decoder per page.
+
 [Irregular saves](benchmarks/reload_edits.md) show the time to a new answer
 and the 503 responses observed during worker replacement on two projects.
 
