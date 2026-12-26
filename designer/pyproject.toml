@@ -21,6 +21,9 @@ native = ["PySide6-Essentials>=6.8,<7"]
 [tool.setuptools]
 packages = ["hug_studio"]
 
+[tool.setuptools.package-data]
+hug_studio = ["icon.png", "logo.png"]
+
 [[tool.setuptools-rust.bins]]
 target = "hug-studio"
 path = "Cargo.toml"

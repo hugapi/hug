@@ -1,6 +1,9 @@
 """First actions and frequently used commands for the native editor."""
 
-from PySide6.QtCore import Qt
+from pathlib import Path
+
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -16,6 +19,27 @@ from PySide6.QtWidgets import (
 )
 
 
+def studio_icon():
+    return QIcon(str(Path(__file__).with_name("icon.png")))
+
+
+def wordmark(window):
+    window.setWindowIcon(studio_icon())
+    brand = QWidget()
+    brand.setToolTip("embrace simplicity.")
+    layout = QHBoxLayout(brand)
+    layout.setContentsMargins(8, 0, 0, 0)
+    layout.setSpacing(0)
+    logo = QLabel()
+    icon = QIcon(str(Path(__file__).with_name("logo.png")))
+    logo.setPixmap(icon.pixmap(QSize(32, 32), window.devicePixelRatioF()))
+    layout.addWidget(logo)
+    text = QLabel("<b>hug</b> studio")
+    text.setObjectName("wordmark")
+    layout.addWidget(text)
+    return brand
+
+
 class Commands(QToolBar):
     """Keep review and run in view. Preserve File and Edit shortcuts."""
 
@@ -23,8 +47,7 @@ class Commands(QToolBar):
         super().__init__("Design", window)
         self.setMovable(False)
         self.buttons = []
-        self.brand = QLabel("<b>hug</b> studio")
-        self.brand.setObjectName("wordmark")
+        self.brand = wordmark(window)
         self.addWidget(self.brand)
         self.more = QToolButton()
         self.more.setText("More")

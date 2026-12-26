@@ -510,7 +510,26 @@ class _EditorState extends State<Editor> {
         runSpacing: 8,
         spacing: 16,
         crossAxisAlignment: WrapCrossAlignment.center,
-        children: [logo, actions],
+        children: [
+          Tooltip(
+            message: 'embrace simplicity.',
+            excludeFromSemantics: true,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Image.asset(
+                  'logo.png',
+                  width: 36,
+                  height: 36,
+                  excludeFromSemantics: true,
+                ),
+                const SizedBox(width: 9),
+                logo,
+              ],
+            ),
+          ),
+          actions,
+        ],
       ),
     );
   }

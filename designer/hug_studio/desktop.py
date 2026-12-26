@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from .canvas import Canvas, PagePreviews
-from .home import Commands, Welcome
+from .home import Commands, Welcome, studio_icon
 from .keyboard_help import install_help
 from .layer_clipboard import LayerClipboard
 from .native_checks import show_checks
@@ -2336,6 +2336,7 @@ def terminal_close(window):
 def run(binary, args):
     app = QApplication(["hug studio"])
     app.setApplicationName("hug studio")
+    app.setWindowIcon(studio_icon())
     with Session(binary, args, native=True) as session:
         if args[2:3] == ["--library"]:
             from .library import LibraryWindow

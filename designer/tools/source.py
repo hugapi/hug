@@ -26,6 +26,8 @@ FILES = {
     "designer/LICENSE",
     "designer/THIRD_PARTY_NOTICES.txt",
     "designer/pyproject.toml",
+    "designer/hug_studio/icon.png",
+    "designer/hug_studio/logo.png",
     "designer/hug_studio/__init__.py",
     "designer/hug_studio/__main__.py",
     "designer/hug_studio/desktop.py",
@@ -210,6 +212,9 @@ def inputs(commit):
         "hug_studio/recovery.py",
     ):
         paths[name] = paths.pop("designer/" + name)
+    # Rust embeds the same PNGs that Qt loads from the installed package.
+    for image in ("icon.png", "logo.png"):
+        paths[f"hug_studio/{image}"] = paths[f"designer/hug_studio/{image}"]
     stage_workspace(paths)
     config = paths["pyproject.toml"]
     if config.count(b'path = "Cargo.toml"') != 1:

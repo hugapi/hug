@@ -82,6 +82,8 @@ def verify_editor(wheel):
     record = f"{info}/RECORD"
     script = f"hug_studio-{version}.data/scripts/hug-studio{SUFFIX}"
     sources = {
+        "hug_studio/icon.png": DESIGNER / "hug_studio/icon.png",
+        "hug_studio/logo.png": DESIGNER / "hug_studio/logo.png",
         "hug_studio/__init__.py": DESIGNER / "hug_studio/__init__.py",
         "hug_studio/__main__.py": DESIGNER / "hug_studio/__main__.py",
         **{

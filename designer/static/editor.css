@@ -791,8 +791,9 @@ kbd {
     font-size: 16px;
     padding-right: 9px;
   }
-  .brand svg {
+  .brand img {
     width: 27px;
+    height: 27px;
   }
   .path {
     flex: 1;

@@ -181,8 +181,8 @@ async fn api(State(session): State<Arc<Session>>, body: axum::body::Bytes) -> Re
     }
 }
 
-fn asset(kind: &'static str, data: &'static str) -> impl IntoResponse {
-    ([(header::CONTENT_TYPE, kind)], Body::from(data))
+fn asset(kind: &'static str, data: impl Into<Body>) -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, kind)], data.into())
 }
 
 fn router(session: Arc<Session>) -> Router {
@@ -192,6 +192,14 @@ fn router(session: Arc<Session>) -> Router {
     };
     Router::new()
         .route("/", get(move || async move { Html(index) }))
+        .route(
+            "/icon.png",
+            get(|| async { asset("image/png", &include_bytes!("../hug_studio/icon.png")[..]) }),
+        )
+        .route(
+            "/logo.png",
+            get(|| async { asset("image/png", &include_bytes!("../hug_studio/logo.png")[..]) }),
+        )
         .route(
             "/api.js",
             get(|| async { asset("text/javascript", include_str!("../static/api.js")) }),

@@ -25,6 +25,8 @@ flutter:
   uses-material-design: true
   assets:
     - fonts/Roboto_LICENSE.txt
+    - logo.png
+    - icon.png
   fonts:
     - family: Roboto
       fonts:
@@ -41,6 +43,8 @@ INDEX = """<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>hug studio</title>
+  <link rel="icon" type="image/png" sizes="512x512" href="assets/icon.png">
+  <link rel="apple-touch-icon" href="assets/icon.png">
 </head>
 <body><script src="flutter_bootstrap.js" async></script></body>
 </html>
@@ -82,6 +86,8 @@ def build(project, output, controls, platform):
     shutil.copytree(HERE / "lib", project / "lib", dirs_exist_ok=True)
     shutil.copyfile(controls, project / "lib/controls.dart")
     shutil.copyfile(controls.with_name("pipe.dart"), project / "lib/pipe.dart")
+    for image in ("logo.png", "icon.png"):
+        shutil.copyfile(HERE.parent / "hug_studio" / image, project / image)
     (project / "fonts").mkdir()
     for font in (
         "Roboto-Regular.ttf",
@@ -100,10 +106,20 @@ def build(project, output, controls, platform):
     if platform in ("linux", "both"):
         # Leave the GTK application ID and executable name unchanged.
         runner = project / "linux/runner/my_application.cc"
+        template = runner.read_text(encoding="utf-8")
+        title = f'gtk_window_set_title(window, "{APP}");'
+        dart = "g_autoptr(FlDartProject) project = fl_dart_project_new();"
+        if template.count(title) != 1 or template.count(dart) != 1:
+            raise SystemExit("Review the Flutter Linux runner title and icon setup.")
+        branded = template.replace(title, 'gtk_window_set_title(window, "hug studio");')
         runner.write_text(
-            runner.read_text(encoding="utf-8").replace(
-                f'gtk_window_set_title(window, "{APP}");',
-                'gtk_window_set_title(window, "hug studio");',
+            branded.replace(
+                dart,
+                dart
+                + """
+  g_autofree gchar* icon_path = g_build_filename(
+      fl_dart_project_get_assets_path(project), "icon.png", nullptr);
+  gtk_window_set_icon_from_file(window, icon_path, nullptr);""",
             ),
             encoding="utf-8",
         )

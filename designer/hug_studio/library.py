@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from .canvas import PagePreviews
 from .desktop import BUTTON, STYLE, NativeRun, Request, SourceReview, label
+from .home import wordmark
 from .new_page import PageFields, _row
 
 ORIGINS = {
@@ -201,9 +202,7 @@ class LibraryWindow(QMainWindow):
         self.setStyleSheet(STYLE)
         bar = QToolBar("Library")
         self.addToolBar(bar)
-        brand = QLabel("<b>hug</b> studio")
-        brand.setObjectName("wordmark")
-        bar.addWidget(brand)
+        bar.addWidget(wordmark(self))
         menu = self.menuBar().addMenu("&Library")
         self.parent_action = menu.addAction("Parent module")
         self.parent_action.setShortcut("Alt+Up")
