@@ -2,7 +2,16 @@
 
 The current priority is [private beta 1](PRIVATE_BETA.md). Production gates remain open.
 
-**26 December 2026 · Overnight workshop.** See [the guide](MORNING.md)
+**26 December 2026 · Independent execution.** Core ce4d314b, Studio
+c04b15d5 and protocol 28. Start with the [guide](MORNING.md) or
+[acceptance evidence](research/execution.md). Draft HOPE-9999 at
+3b10d5da remains unaccepted. CLI, Qt, HTML and Flutter select a trusted
+worker or private Lambda independently. A temporary live deployment was
+verified and removed. The final numbered invocation path is SDK-tested
+only. [Execution](EXECUTION.md) and [deployment](DEPLOYMENT.md) describe
+limits and permissions. No public deployment or production claim.
+
+**26 December 2026 · Overnight workshop.** See [the guide](examples/workshop/MORNING.md)
 and [acceptance results](research/overnight.md). Core 82936ec9, Studio
 c04b15d5 and Flutter source 32981305 retain protocol 28. The workshop
 exercises revision-checked SQLite edits, two-writer refresh, local dates,

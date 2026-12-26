@@ -8,16 +8,21 @@ Keep isolated build directories and environments for parallel verification.
 
 ## Independent execution
 
-Branch codex/execution builds on d97e8a18. The runtime lead owns
-the Rust binder, local destination, command integration and beta switch.
-The packaging, lifecycle and proposal owners cover the emulator,
-reviewed AWS plans, SDK checks and the interaction matrix. A separate
-mobile check exercises the existing renderer. The one authorized live
-trial is closed. Never reuse it as permission for another deployment.
+The [execution trial](research/execution.md) on codex/execution is ready
+for independent use. The integrated engineering assignments are closed.
+The one authorized AWS rehearsal is complete and cleaned up. Any new
+account work requires new authorization.
+
+Next, review draft HOPE-9999 and resolve compatibility beyond file digests,
+deployment races, least-privilege end-user access and per-call attribution.
+Keep the destination visible in each renderer. Design explicit durable
+state bindings, idempotent effects, separately reviewed HTTP and event
+publication, and Studio destination controls before expanding deployment.
+Test numbered Lambda invocation in a future authorized account trial.
 
 ## Owner trial
 
-The [overnight workshop](MORNING.md) is ready for independent trial.
+The [overnight workshop](examples/workshop/MORNING.md) is ready for independent trial.
 [Evidence](research/overnight.md) covers the paired update and rollback.
 Keep the existing launcher and project directories stable. The integration,
 storage, rules and mobile assignments are complete for this trial.

@@ -1,6 +1,6 @@
 # Overnight trial · 26 December 2026
 
-[Run the five-minute guide](../MORNING.md). This is an independent Linux
+[Run the five-minute guide](../examples/workshop/MORNING.md). This is an independent Linux
 development branch based on 9ab7782c. It uses the [accepted HOPE revision
 13d2c97](https://github.com/hugapi/HOPE/tree/13d2c97bbaf8aa5552a8af559daecbe52b7ae777/all).
 The results cover disposable fictional data under the conditions below.
@@ -69,7 +69,7 @@ No owner usability observations have been collected.
 
 ## Installed evidence
 
-The [guide](../MORNING.md) pins both commits and the renderer. These
+The [guide](../examples/workshop/MORNING.md) pins both commits and the renderer. These
 SHA-256 digests identify the development build used here.
 
 | Item | Digest |

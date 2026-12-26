@@ -1,6 +1,11 @@
 # hug 3 private beta 1
 
-For the [overnight workshop](MORNING.md), type `hug-morning` in a fresh
+For [independent execution](MORNING.md), open a fresh beta terminal and
+type `hug-execution`. The separate worker and Lambda ZIP builder work
+offline. See [private deployment](DEPLOYMENT.md) before using AWS.
+Use `start status` to check core ce4d314b and flutter-2d5062306556acc5.
+
+For the [overnight workshop](examples/workshop/MORNING.md), type `hug-morning` in a fresh
 shell. The [examples](examples/workshop/README.md) include a blank folder.
 The workshop uses experimental core features. Edit bounded forms in Python
 until Studio can resolve Range and Length.
