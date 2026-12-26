@@ -28,7 +28,22 @@ pages the page stage includes the entire blocking task, from interpreter
 attachment through rendering. On a generated form, `render` times HTML generation.
 On a component page it covers the requested tree or table, including
 table reads. The `document` stage wraps that content in the full page.
-Both stages sit inside `page`. Individual child times remain unmeasured.
+Both stages sit inside `page`. A table fragment skips `document`.
+
+Each attempted table read contributes one sample inside `render`. The
+sample includes the reader call and row projection, ending before HTML
+generation. Its stage tells you what happened.
+
+- `table_read` counts successful reads, including empty results.
+- `table_failed` counts reads that produce a failure message in place
+  of the table data. The surrounding page can still return HTTP 200.
+- `table_denied` counts reads that stop rendering with HTTP 403.
+  If the page itself denies access before a read, no table stage runs.
+
+Two placements of the same reader count twice when both run. A
+fragment refresh counts only the selected table. A denial can leave
+earlier reads in the counts even though the page was withheld. Stages
+group by route and method without recording table keys or row values.
 
 A protected standalone form checks its account before showing the form
 or accepting a submission. The `identity` stage measures that check,

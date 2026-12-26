@@ -70,6 +70,59 @@ class ProfileOutcomes(unittest.TestCase):
             time.sleep(0.01)
         self.fail(f"Missing {method} {route} snapshot at {count} requests")
 
+    def test_table_stages_count_reads_even_when_the_page_hides_the_error(self):
+        self.profile("""
+import hug
+
+def empty():
+    return []
+
+def unavailable():
+    raise RuntimeError("private-detail")
+
+def restricted():
+    raise PermissionError("private-access")
+
+@hug.page("/books/{section}")
+def books(section: str):
+    if section == "closed":
+        raise PermissionError
+    reader = restricted if section == "members" else unavailable
+    return hug.column(
+        hug.table(empty, key="first", columns=["title"]),
+        hug.table(reader, key="private_shelf", columns=["title"]),
+        hug.table(empty, key="last", columns=["title"]),
+    )
+""")
+        route = "/books/{section}"
+        for headers in ({}, {"X-Hug-Table": "private_shelf"}):
+            status, _, page = request(self.host, path="/books/private-title", **headers)
+            self.assertEqual(status, 200)
+            self.assertIn("Could not load this table", page)
+            self.assertNotIn("private-detail", page)
+        stages = self.snapshot("GET", route, 2)["stages"]
+        self.assertEqual(stages["table_read"]["n"], 2)
+        self.assertEqual(stages["table_failed"]["n"], 2)
+        self.assertNotIn("table_denied", stages)
+        self.assertEqual(stages["render"]["n"], 2)
+        self.assertEqual(stages["document"]["n"], 1)
+
+        # The page guard stops before any table. A reader denial stops
+        # after the first placement, before the last one can run.
+        for path in ("/books/closed", "/books/members"):
+            self.assertEqual(request(self.host, path=path)[0], 403)
+        stages = self.snapshot("GET", route, 4)["stages"]
+        self.assertEqual(stages["table_read"]["n"], 3)
+        self.assertEqual(stages["table_failed"]["n"], 2)
+        self.assertEqual(stages["table_denied"]["n"], 1)
+        self.assertEqual(stages["render"]["n"], 3)
+        self.assertEqual(stages["document"]["n"], 1)
+        for log in (self.output, self.root / "log"):
+            text = log.read_text()
+            self.assertNotIn("private-", text)
+            self.assertNotIn("private_shelf", text)
+            self.assertNotIn("Traceback", text)
+
     @unittest.skipUnless(importlib.util.find_spec("jinja2"), "requires hug[templates]")
     def test_template_binding_counts_invalid_input_before_admission(self):
         templates = self.root / "templates"
@@ -149,6 +202,11 @@ def quote(book: str, units: int):
         self.assertEqual(row["stages"]["page"]["n"], 2)
         self.assertNotIn("queue_wait", row["stages"])
         self.assertNotIn("recovery", row["stages"])
+        # Neither the busy response nor the redirect reads the table.
+        self.assertFalse(any(key.startswith("table_") for key in row["stages"]))
+        self.assertIn("Atlas", request(self.host, **headers)[2])
+        self.assertEqual(self.snapshot("GET", "/", 2)["stages"]["table_read"]["n"], 2)
+        self.assertNotIn("Atlas", self.output.read_text())
         self.assertIn(
             "POST / requests=2 refused=1 capacity_refused=0 ",
             (self.root / "log").read_text(),

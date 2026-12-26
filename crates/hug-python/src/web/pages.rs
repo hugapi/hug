@@ -361,6 +361,7 @@ impl Node {
 
 struct View<'a> {
     quiet: bool,
+    profile: Option<(&'a super::profile::Route, &'static str)>,
     path: &'a str,
     url: &'a str,
     filters: &'a str,
@@ -395,14 +396,30 @@ impl Table {
         let param = format!("cursor.{}", self.key);
         let cursor = table_state.remove(&param);
         let newest = url(view.path, view.filters, &table_state);
+        let start = view
+            .profile
+            .map(|(route, method)| (route, method, Instant::now()));
         let read = self.read(py, cursor.as_ref());
+        // Stop before reporting an error or generating HTML. The response
+        // status alone cannot distinguish a failed table from an empty one.
+        let sample = start.map(|(route, method, start)| (route, method, start.elapsed()));
+        let record = |stage| {
+            if let Some((route, method, elapsed)) = sample {
+                route.sample(method, stage, elapsed);
+            }
+        };
         let failed = read.is_err();
         let (rows, next) = match read {
-            Ok(rows) => rows,
+            Ok(rows) => {
+                record("table_read");
+                rows
+            }
             Err(err) => {
                 if super::application_error(py, err, view.quiet) == StatusCode::FORBIDDEN {
+                    record("table_denied");
                     return Err(StatusCode::FORBIDDEN);
                 }
+                record("table_failed");
                 (vec![], None)
             }
         };
@@ -656,6 +673,7 @@ impl Request {
         }
         let view = View {
             quiet: site.quiet_errors(),
+            profile: site.profile.as_deref().map(|route| (route, method)),
             path,
             url: &location,
             filters: &filters,
