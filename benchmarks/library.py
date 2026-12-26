@@ -165,7 +165,7 @@ def artifact(binary, wheel):
     }
 
 
-def run(wheel, samples, focused=False, baseline=None):
+def run(wheel, samples, focused=False, baseline=None, bulk=False):
     binary = Path(sysconfig.get_path("scripts")) / "hug"
     report = {
         **artifact(binary, wheel),
@@ -179,7 +179,18 @@ def run(wheel, samples, focused=False, baseline=None):
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         report["tree_sha256"] = generate(root)
-        if focused:
+        if bulk:
+            listings = [
+                "lib0001a",
+                "calendar",
+                "colorsys",
+                "lib0128a",
+                "lib0129a",
+                "lib0128b",
+                "lib0129b",
+            ]
+            commands = {name: ["library", name, "--json"] for name in listings}
+        elif focused:
             pairs = [
                 "calendar.isleap",
                 "colorsys.rgb_to_hsv",
@@ -260,7 +271,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wheel", type=Path, required=True)
     parser.add_argument("--samples", type=int, default=100)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--bulk",
+        action="store_true",
+        help="Compare JSON listings around the 128-hint cutoff",
+    )
+    mode.add_argument(
         "--focused", action="store_true", help="Pair qualified catalogs with --only"
     )
     parser.add_argument(
@@ -275,6 +292,7 @@ if __name__ == "__main__":
         parser.error("Use at least one sample")
     print(
         json.dumps(
-            run(args.wheel, args.samples, args.focused, args.baseline), sort_keys=True
+            run(args.wheel, args.samples, args.focused, args.baseline, args.bulk),
+            sort_keys=True,
         )
     )

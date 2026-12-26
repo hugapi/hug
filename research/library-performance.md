@@ -214,11 +214,49 @@ that the resolved export's stub conflict replaces its stale lookup warning
 while preserving unresolved sibling warnings. This correction follows
 the timed wheels.
 
-## Next experiment
+## Bulk review experiment
 
-If bulk review is important, [review](../crates/hug-source/src/library/review.rs)
-currently searches the callable list, canonicalizes the root and serializes
-the revisions for every hint. Measure preparing those shared inputs once
-per catalog. Require identical hints on every target and stale detection
-for changed initializers, implementations and stubs. Avoid caching across
-separate reads of a potentially edited project.
+Keep the existing [review implementation](../crates/hug-source/src/library/review.rs).
+An experimental CLI canonicalized the selected root once per listing,
+counted duplicate names in one pass and reused a serialization buffer.
+It still serialized revisions for every hint. Nothing persisted across
+requests. We set a 5% median improvement threshold for keeping the extra
+code. Neither 128-entry case met it.
+
+To exercise the same comparison on two installed builds, use the candidate
+interpreter and wheel above and supply the baseline executable and wheel.
+
+```sh
+for n in 1 2 3 4 5
+do
+    taskset -c 6 "$py" -IB benchmarks/library.py --bulk --samples 100 \
+        --wheel "$WHEEL" --baseline "$BASELINE_CLI" "$BASELINE_WHEEL" > "bulk-$n.json"
+done
+```
+
+On the shared Linux host with Python 3.12.16 and CPU 6, five runs of 100
+samples per command covered 7,000 timed launches. Observed one-minute
+load averages at the endpoints ranged from 3.61 to 4.58. Both CLIs produced
+identical JSON bytes for every case in each run, including all review IDs.
+The 129-entry controls omit hints altogether. The table gives medians of
+the five per-run percentiles and the median of the five paired p50 savings
+as a percentage of the baseline. Negative savings mean slower launches.
+
+| Listing | p50 ms, baseline → trial | p95 ms, baseline → trial | Paired saving |
+| --- | ---: | ---: | ---: |
+| One export | 2.286 → 2.283 | 3.853 → 3.252 | −0.45% |
+| `calendar` | 3.321 → 3.269 | 4.632 → 4.776 | 1.46% |
+| `colorsys` | 2.573 → 2.564 | 3.664 → 3.956 | 0.77% |
+| 128 exports, one leaf | 4.261 → 4.182 | 5.892 → 5.512 | 4.63% |
+| 129 exports, one leaf | 3.739 → 3.852 | 4.819 → 5.232 | −1.60% |
+| 128 exports, 16 leaves | 5.381 → 5.164 | 6.666 → 6.926 | 4.62% |
+| 129 exports, 16 leaves | 4.306 → 4.228 | 5.559 → 5.816 | 1.81% |
+
+The one-leaf 128-export savings ranged from −0.204 to 0.315 ms. The
+16-leaf savings ranged from 0.056 to 0.839 ms, with a higher median p95.
+The control variation and other build differences limit attribution.
+We dropped the experimental code. The two local wheel SHA-256 digests
+identify the historical trial. The command can evaluate future candidates.
+
+- Baseline desktop100 `f5b906741296ebf307a082e045431074310a7798347ec76cd871faf068ff9ab0`
+- Experimental desktop101 `c8df35d0a5e61cbffd5bd4bdfa87f12dfba66fccd1fb896a4040b651f30a1a47`

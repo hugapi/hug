@@ -43,6 +43,23 @@ When build records identify a source revision, add `--core-commit`,
 Git SHA. The driver records these as caller declarations. It never infers
 them from HEAD, a wheel filename or a protocol.
 
+## Compare platforms
+
+Append `--platform-receipt windows.json --platform-receipt macos.json`
+to the candidate command to compare the original `check_wheel.py --receipt`
+records from other builds. Use the final wheels and the same core revision.
+Before running the upgrade or editor, the driver checks the package release,
+protocol and exported manual file count and digest. Different wheel hashes,
+platform tags and source compression are expected. See the
+[Windows line-ending example](../research/platform-evidence.md).
+
+The report records the supplied wheel names and hashes in
+`compared_platform_wheels`. These are claims from the supplied receipts.
+The comparison cannot prove that a remote binary matches a receipt, that
+the source revision was the same, or that every intended platform was
+included. Verify each binary on its own host and retain the original receipts.
+Omitting this option checks only the local candidate.
+
 ## What a pass means
 
 1. The candidate wheel and source archive matched the original receipt.

@@ -2,6 +2,7 @@
 
 import calendar
 import json
+import math
 import re
 import shutil
 import socket
@@ -178,6 +179,82 @@ class LibraryCommand(unittest.TestCase):
         result = self.form("math.sqrt", {"x": "81"}, "--type", "x=float", *flags)
         self.assertEqual(result, 9.0)
         self.assertIs(type(result), float)
+
+    def compiled_package(self):
+        if not getattr(math, "__file__", None):
+            self.skipTest("No file-backed math extension")
+        package = self.root / "rates"
+        package.mkdir()
+        shutil.copy(math.__file__, package)
+        source = package / "__init__.py"
+        source.write_text(
+            'from pathlib import Path\nwith Path("imports").open("a") as log: log.write("x")\n'
+        )
+        return source
+
+    @staticmethod
+    def review_fields(html):
+        return {"review": re.search(r'name="review" value="([a-f0-9]+)"', html)[1]}
+
+    def test_inspection_and_launch_are_separate_single_use_reviews(self):
+        self.compiled_package()
+        imports = self.root / "imports"
+        with self.launch("web", "--no-open", "rates.math.sqrt") as host:
+            origin = f"http://{host}"
+            early = self.review_fields(request(host)[2])
+            self.assertEqual(request(host, early, path="/open", Origin=origin)[0], 403)
+            self.assertEqual(
+                request(host, early, path="/inspect", Origin=origin)[0], 403
+            )
+            fields = self.review_fields(request(host)[2])
+            for headers in (
+                {},
+                {"Origin": "null"},
+                {"Origin": "https://example.com"},
+                {"Origin": origin, "Host": "example.com"},
+            ):
+                self.assertEqual(
+                    request(host, fields, path="/inspect", **headers)[0], 403
+                )
+            self.assertFalse(imports.exists())
+            status, _, page = request(host, fields, path="/inspect", Origin=origin)
+            self.assertEqual(status, 200, page)
+            self.assertEqual(imports.read_text(), "x")
+            self.assertEqual(
+                request(host, fields, path="/inspect", Origin=origin)[0], 403
+            )
+            launch = self.review_fields(page)
+            self.assertNotEqual(launch, fields)
+            wrong = launch | {"type.year": "float"}
+            self.assertEqual(request(host, wrong, path="/open", Origin=origin)[0], 400)
+            correct = launch | {"type.x": "float"}
+            self.assertEqual(
+                request(host, correct, path="/open", Origin=origin)[0], 403
+            )
+            self.assertEqual(imports.read_text(), "x")
+
+    def test_package_change_between_inspection_and_launch_requires_fresh_review(self):
+        source = self.compiled_package()
+        with self.launch("web", "--no-open", "rates.math.sqrt") as host:
+            origin = f"http://{host}"
+            fields = self.review_fields(request(host)[2])
+            status, _, page = request(host, fields, path="/inspect", Origin=origin)
+            self.assertEqual(status, 200, page)
+            launch = self.review_fields(page) | {"type.x": "float"}
+            pending = self.review_fields(request(host)[2])
+            source.write_text(
+                source.read_text() + 'raise RuntimeError("private-canary")\n'
+            )
+            for path, body in (("/inspect", pending), ("/open", launch)):
+                with self.subTest(path=path):
+                    status, _, message = request(host, body, path=path, Origin=origin)
+                    self.assertEqual(status, 409)
+                    self.assertIn("changed", message)
+                    self.assertNotIn("private-canary", message)
+                    self.assertEqual(
+                        request(host, body, path=path, Origin=origin)[0], 403
+                    )
+            self.assertEqual((self.root / "imports").read_text(), "x")
 
     def test_colorsys_channels_and_tuple_result(self):
         result = self.form(

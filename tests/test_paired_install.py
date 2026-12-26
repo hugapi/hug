@@ -132,6 +132,19 @@ class PairedInstall(unittest.TestCase):
             for line in archive.read("SHA256SUMS").decode().splitlines():
                 digest, name = line.split("  ")
                 self.assertEqual(digest, sha256(archive.read(name)).hexdigest())
+        latest = root / "latest.zip"
+        tag = "3.0.0-alpha.2+protocol.28"
+        build(latest, core, studio, report | {"protocol": tag})
+        with ZipFile(latest) as archive:
+            guide = archive.read("README.md")
+            self.assertIn(tag.encode(), guide)
+            self.assertNotIn(b"protocol.27", guide)
+            self.assertIn(b"quotes/README.md", guide)
+            for name in ("README.md", "file.py", "file.quote_shipping.hug.json"):
+                self.assertEqual(
+                    archive.read("quotes/" + name),
+                    (ROOT / "examples/quotes" / name).read_bytes(),
+                )
         previous = root / "previous.zip"
         build(
             previous, core, studio, report | {"protocol": "3.0.0-alpha.2+protocol.26"}

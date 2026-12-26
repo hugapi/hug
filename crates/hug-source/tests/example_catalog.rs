@@ -53,3 +53,36 @@ fn reject_hidden_fields_and_sensitive_literals() {
             .contains("SENSITIVE"));
     }
 }
+
+#[test]
+fn integer_overflow_cannot_become_a_float_in_a_companion() {
+    let function = target("def quote(weight:float): pass");
+    for token in [
+        "-9223372036854775809",
+        "9223372036854775808",
+        "18446744073709551616",
+    ] {
+        for text in [
+            SAMPLE.replace("10", token),
+            SAMPLE.replace(":0", &format!(":{token}")),
+        ] {
+            let catalog = example_catalog(&function, Some(&text));
+            assert!(catalog.cases.is_empty() && !catalog.issues.is_empty());
+        }
+    }
+    for token in [
+        "-9223372036854775808",
+        "9223372036854775807",
+        "3e+200",
+        "-1.3E-21",
+    ] {
+        let text = SAMPLE.replace("10", token);
+        assert!(example_catalog(&function, Some(&text)).issues.is_empty());
+    }
+    // Digits inside strings, even after escaped quotes or slashes, are text.
+    let quoted = br#"["\"18446744073709551616","\\",-1]"#;
+    assert!(hug_source::example_integers_fit(quoted));
+    assert!(!hug_source::example_integers_fit(
+        br#"["\"18446744073709551616","\\",-9223372036854775809]"#
+    ));
+}

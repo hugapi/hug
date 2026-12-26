@@ -73,8 +73,9 @@ timings on stderr. --export saves aggregate route snapshots to a new local file.
 No reload. Stop with Ctrl+C for remaining samples."
         }
         "test" => {
-            "Usage: hug test TARGET [--interfaces | --example NAME_OR_ID]
+            "Usage: hug test TARGET [--interfaces | --example NAME_OR_ID [--json [--show-result]]]
 Use --example to verify one trusted example without printing its values.
+Use --json for a redacted report. Add --show-result only for reviewed public results.
 Run doctests and @hug.example assertions for the selected function. --interfaces runs only
 explicit adapter fixtures. Use trusted code and disposable data.
 Choose native for an offscreen Qt form or browser for Playwright.

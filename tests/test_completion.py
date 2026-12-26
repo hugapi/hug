@@ -29,6 +29,11 @@ class LaunchCompletion(unittest.TestCase):
     def complete(self, *words):
         return self.cli("completion", "--", *words).stdout.splitlines()
 
+    def test_example_completion_does_not_suggest_result_disclosure(self):
+        args = ("test", "desk.py:review", "--example", "sample")
+        self.assertEqual(self.complete(*args, "--"), ["--json"])
+        self.assertEqual(self.complete(*args, "--json", "--"), [])
+
     def test_compatible_options_before_and_after_target(self):
         self.assertEqual(
             self.complete("ui", "--"),

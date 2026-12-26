@@ -2,6 +2,7 @@
 
 Use `browse` to build a function picker without loading the selected package.
 This example shows the signature and suggested inputs for a leap year check.
+To try it from the terminal first, run `hug library calendar.isleap --only --json`.
 
 ```python
 from hug.library import browse
@@ -48,7 +49,8 @@ The returned dictionary is the version 1 output of `hug library TARGET --json`.
   siblings even when the request selects one function. A re-export keeps
   the public `name` and the defining `origin`.
 - `warnings` explains incomplete results. An `unverified` member of a compiled
-  module may be missing. The spelling alone proves nothing.
+  module may be missing. [Inspect a trusted signature](library-inspection.md)
+  to check the parameters before choosing types.
 - `revisions` tracks sizes and modification times, including parent package
   initializers and re-exported definitions. For readable Python and stub files
   it also includes a change fingerprint of the decoded text. Refresh after
@@ -56,7 +58,7 @@ The returned dictionary is the version 1 output of `hug library TARGET --json`.
 
 A missing, ambiguous or invalid selection raises `ValueError`. A missing
 executable raises `FileNotFoundError`, an incompatible response raises
-`RuntimeError` and inspection exceeding 15 seconds raises `TimeoutError`.
+`RuntimeError` and a catalog lookup exceeding 15 seconds raises `TimeoutError`.
 
 For a user-facing picker, choose acceptable roots and modules in application
 code. Keep the reviewed catalog on the server and use session-local selection
@@ -81,7 +83,8 @@ def home():
     return hug.form(leap, button="Check leap year")
 ```
 
-Run `hug ui app.py` or `hug web app.py`. Enter `2024` and submit for a
+Run `hug ui app.py` with the native extra and a desktop, or
+`hug web --no-open app.py` and follow the printed local URL. Enter `2024` and submit for a
 positive result. Try `1900` for a negative one. Only the page has a route.
 The page is public here. For a restricted page, keep its provider and
 permission checks on the page.
@@ -119,5 +122,3 @@ environment. It imports the application. If `HUG-LIBRARY-001` appears,
 compare the function’s current parameters and defaults with the names
 and types in `hug.library.bind`. Update the binding and any reset or focus
 settings that refer to a renamed input, then run the check again.
-
-If static information is missing, you can [inspect a trusted signature](library-inspection.md) before choosing the form inputs.

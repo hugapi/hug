@@ -139,6 +139,52 @@ class Candidate(unittest.TestCase):
             path.write_bytes(data)
         self.run_check.assert_not_called()
 
+    def test_compare_multiple_receipts_without_loading_foreign_wheels(self):
+        expected = []
+        for tag, digit in (("win_amd64", "1"), ("macosx_11_0_arm64", "2")):
+            artifact = {
+                "name": self.core.name.replace("example", tag),
+                "sha256": digit * 64,
+            }
+            expected.append(artifact)
+            path = self.root / f"{tag}.json"
+            other = self.receipt | {
+                "wheel": artifact,
+                "sdist": self.receipt["sdist"] | {"sha256": "a" * 64},
+            }
+            path.write_text(json.dumps(other))
+            self.args.extend(["--platform-receipt", str(path)])
+        self.main(self.args)
+        self.assertEqual(self.run_check.call_count, 2)
+        result = json.loads(self.output.read_bytes())
+        self.assertEqual(result["compared_platform_wheels"], expected)
+
+    def test_platform_drift_stops_before_install_or_preview(self):
+        path = self.root / "platform.json"
+        self.args.extend(["--platform-receipt", str(path)])
+        manual = self.receipt["manual"]
+        for key, value, message in (
+            ("protocol", "different", "protocol differs"),
+            ("manual", manual | {"files": 2}, "manual differs"),
+            ("manual", manual | {"sha256": "a" * 64}, "manual differs"),
+            (
+                "sdist",
+                self.receipt["sdist"] | {"name": "hug-3.0.0a1.tar.gz"},
+                "same release",
+            ),
+            (
+                "wheel",
+                self.receipt["wheel"] | {"name": "../foreign.whl"},
+                "same release",
+            ),
+            ("wheel", None, "SHA-256"),
+        ):
+            with self.subTest(key=key, value=value):
+                path.write_text(json.dumps(self.receipt | {key: value}))
+                self.refuse(message)
+        self.run_check.assert_not_called()
+        self.pair.assert_not_called()
+
     def test_wrong_manual_blocks_pair_verification(self):
         self.receipt["manual"]["files"] += 1
         (self.root / "receipt.json").write_text(json.dumps(self.receipt))

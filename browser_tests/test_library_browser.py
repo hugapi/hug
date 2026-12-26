@@ -1,5 +1,6 @@
 """Review an untyped library function and import it only through the trust step."""
 
+import math
 import os
 import re
 import shutil
@@ -22,7 +23,7 @@ else:
 
 
 @contextmanager
-def library_browser():
+def library_browser(target):
     binary = shutil.which("hug")
     if not binary:
         raise RuntimeError(
@@ -31,7 +32,7 @@ def library_browser():
     with tempfile.TemporaryDirectory(prefix="hug library ") as folder:
         out, err = Path(folder) / "url", Path(folder) / "errors"
         with server_process(
-            [binary, "web", "--no-open", "calendar.isleap"],
+            [binary, "web", "--no-open", target],
             cwd=folder,
             output=out,
             errors=err,
@@ -53,9 +54,24 @@ def library_browser():
 
 
 class LibraryBrowser(unittest.TestCase):
+    def open_form(self, page, url):
+        trust = page.get_by_role("button", name="Trust and open form in a new tab")
+        trust.focus()
+        with page.context.expect_page() as popup:
+            page.keyboard.press("Enter")
+        ready = popup.value
+        expect(ready.get_by_role("heading", name="Form ready")).to_be_visible()
+        link = ready.get_by_role("link", name="Open the form")
+        form = link.get_attribute("href")
+        self.assertRegex(form, r"^http://127\.0\.0\.1:\d+/$")
+        self.assertNotEqual(urlsplit(form).port, urlsplit(url).port)
+        link.press("Enter")
+        expect(ready).to_have_url(form)
+        return ready, form
+
     def test_review_type_open_form_and_submit(self):
         with (
-            library_browser() as url,
+            library_browser("calendar.isleap") as url,
             sync_playwright() as playwright,
             launch_browser(playwright) as browser,
             browser.new_context() as context,
@@ -72,19 +88,7 @@ class LibraryBrowser(unittest.TestCase):
             choice.select_option("int")
             expect(choice).to_have_value("int")
             self.assertEqual(posts, [])
-            trust = page.get_by_role("button", name="Trust and open form in a new tab")
-            trust.focus()
-            with context.expect_page() as popup:
-                page.keyboard.press("Enter")
-            ready = popup.value
-            expect(ready.get_by_role("heading", name="Form ready")).to_be_visible()
-            self.assertEqual(posts, [url + "open"])
-            link = ready.get_by_role("link", name="Open the form")
-            form = link.get_attribute("href")
-            self.assertRegex(form, r"^http://127\.0\.0\.1:\d+/$")
-            self.assertNotEqual(urlsplit(form).port, urlsplit(url).port)
-            link.press("Enter")
-            expect(ready).to_have_url(form)
+            ready, form = self.open_form(page, url)
             year = ready.get_by_role("textbox", name="Year")
             expect(year).to_be_empty()
             expect(ready.locator("#hug-result")).to_have_count(0)
@@ -95,3 +99,54 @@ class LibraryBrowser(unittest.TestCase):
                 expect(ready.locator("#hug-result")).to_have_text(expected)
             self.assertEqual(posts, [url + "open", form, form])
             expect(choice).to_have_value("int")
+
+    @unittest.skipUnless(
+        getattr(math, "__file__", None), "No file-backed math extension"
+    )
+    def test_inspect_compiled_signature_then_choose_type_and_correct_input(self):
+        with (
+            library_browser("math.sqrt") as url,
+            sync_playwright() as playwright,
+            launch_browser(playwright) as browser,
+            browser.new_context(java_script_enabled=False) as context,
+        ):
+            posts = []
+            context.on(
+                "request",
+                lambda req: posts.append(req.url) if req.method == "POST" else None,
+            )
+            page = context.new_page()
+            page.goto(url)
+            inspect = page.get_by_role("button", name="Trust and inspect signature")
+            expect(inspect).to_be_visible()
+            self.assertEqual(posts, [])
+            with context.expect_page() as popup:
+                inspect.press("Enter")
+            reviewed = popup.value
+            expect(
+                reviewed.get_by_role("heading", name="Inspected math.sqrt")
+            ).to_be_visible()
+            choice = reviewed.get_by_role("combobox", name="Type for x")
+            expect(choice).to_have_value("")
+            choice.select_option("float")
+            self.assertEqual(posts, [url + "inspect"])
+            ready, form = self.open_form(reviewed, url)
+            x = ready.get_by_role("textbox", name="X", exact=True)
+            expect(x).to_be_empty()
+            expect(x).to_have_attribute("inputmode", "decimal")
+            self.assertEqual(posts, [url + "inspect", url + "open"])
+
+            x.fill("81")
+            x.press("Enter")
+            result = ready.locator("#hug-result")
+            expect(result).to_have_text("9.0")
+            x.fill("1,25")
+            x.press("Enter")
+            expect(x).to_have_attribute("data-code", "invalid_float")
+            expect(x).to_have_value("1,25")
+            expect(result).to_have_count(0)
+            x.fill("100")
+            x.press("Enter")
+            expect(result).to_have_text("10.0")
+            self.assertEqual(posts, [url + "inspect", url + "open", form, form, form])
+            expect(choice).to_have_value("float")

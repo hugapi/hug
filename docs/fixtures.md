@@ -480,3 +480,32 @@ This isolation is not a sandbox. Code can still use absolute paths,
 installed libraries and network services. Keep real credentials, live
 databases and consequential operations out of fixtures. CLI arguments may
 be visible to other local processes.
+
+## Compare a result once
+
+For a trusted function and disposable inputs, the following checks each
+call the selected function once. Start with the first command if you only
+need a pass or fail.
+
+```sh
+hug test quote --example International --json
+hug test quote --example International --json --show-result
+```
+
+The first report sets `observed.kind` to `withheld`. Only choose the
+second command when the result can be shown in the terminal or captured
+by the caller. For a rate of 5.00 and an independent expectation of 45,
+the second command exits with status 1 and reports the mismatch.
+
+```json
+{"version":1,"passed":false,"observed":{"kind":"returns","value":50.0}}
+```
+
+The reported value may be a boolean, null, a finite float, a signed
+64-bit integer or text exactly matching the previously reviewed
+expectation. Common built-in exceptions appear as `raises` with a class
+name. Other values, including unexpected strings and custom exceptions,
+remain withheld. Numeric data can still be sensitive. Review what the
+function can return before opting in. Hug does not update the example,
+store the observation or include exception messages. A refused test exits
+with status 2 without a JSON observation.

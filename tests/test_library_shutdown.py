@@ -1,7 +1,9 @@
 """The installed library browser must be stoppable during a trusted import."""
 
+import math
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -49,14 +51,28 @@ class LibraryShutdown(unittest.TestCase):
         )
         for stop in signals:
             with self.subTest(signal=stop), tempfile.TemporaryDirectory() as folder:
-                self.check_stop(Path(folder), stop)
+                root = Path(folder)
+                (root / "estimates.py").write_text(BLOCKED)
+                self.check_stop(root, stop, "estimates.quote", "/open")
 
-    def check_stop(self, root, stop):
-        (root / "estimates.py").write_text(BLOCKED)
+    @unittest.skipUnless(
+        getattr(math, "__file__", None), "No file-backed math extension"
+    )
+    def test_stop_during_inspection_of_a_compiled_function(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            package = root / "estimates"
+            package.mkdir()
+            (package / "__init__.py").write_text(BLOCKED)
+            shutil.copy(math.__file__, package)
+            stop = signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT
+            self.check_stop(root, stop, "estimates.math.sqrt", "/inspect")
+
+    def check_stop(self, root, stop, target, path):
         output, errors = root / "url", root / "errors"
         blocked = root / "blocked"
         with server_process(
-            [HUG, "web", "--no-open", "estimates.quote"],
+            [HUG, "web", "--no-open", target],
             cwd=root,
             env=dict(os.environ, HUG_PYTHON=sys.executable),
             output=output,
@@ -85,7 +101,7 @@ class LibraryShutdown(unittest.TestCase):
             with closing(HTTPConnection(host, timeout=15)) as pending:
                 pending.request(
                     "POST",
-                    "/open",
+                    path,
                     urlencode(first),
                     {
                         "Content-Type": "application/x-www-form-urlencoded",
@@ -98,11 +114,9 @@ class LibraryShutdown(unittest.TestCase):
                 for port in (worker, helper):
                     with socket.socket() as probe, self.assertRaises(OSError):
                         probe.bind(("127.0.0.1", port))
+                self.assertEqual(request(host, first, path=path, Origin=origin)[0], 403)
                 self.assertEqual(
-                    request(host, first, path="/open", Origin=origin)[0], 403
-                )
-                self.assertEqual(
-                    request(host, second, path="/open", Origin=origin)[0], 409
+                    request(host, second, path=path, Origin=origin)[0], 409
                 )
                 try:
                     browser.send_signal(stop)

@@ -3,6 +3,7 @@
 import builtins
 import inspect
 import json
+import math
 import os
 import sys
 
@@ -17,7 +18,9 @@ def run(path, name, load, select):
     # output and interpreter shutdown cannot become assertion receipts.
     with os.fdopen(os.dup(1), "wb") as receipt:
         os.dup2(2, 1)
-        fields, inputs, expected = json.load(sys.stdin.buffer)
+        fields, inputs, expected, *options = json.load(sys.stdin.buffer)
+        disclose = options == ["show-result"]
+        observed = {"kind": "withheld"}
         module = load(path)
         # The standalone selector refuses registrations, including dynamic ones.
         function, _ = select(module, "serve", name)[0]
@@ -41,7 +44,39 @@ def run(path, name, load, select):
                 result = await_result(function(*positional, **inputs))
             except Exception as exc:  # noqa: BLE001 - compare declared exception classes only
                 passed = kind == "raises" and isinstance(exc, error_type)
+                if disclose:
+                    for cls in (
+                        ValueError,
+                        TypeError,
+                        KeyError,
+                        IndexError,
+                        ZeroDivisionError,
+                        OverflowError,
+                        RuntimeError,
+                        AssertionError,
+                        LookupError,
+                        ArithmeticError,
+                        NotImplementedError,
+                    ):
+                        if type(exc) is cls:
+                            observed = {"kind": "raises", "value": cls.__name__}
+                            break
             else:
                 passed = kind == "returns" and _scalar(result) and _equal(result, value)
-        receipt.write(b"PASS" if passed else b"FAIL")
+                if disclose and (
+                    result is None
+                    or type(result) is bool
+                    or (type(result) is int and -(1 << 63) <= result < 1 << 63)
+                    or (type(result) is float and math.isfinite(result))
+                    or (type(result) is str and passed)
+                ):
+                    observed = {"kind": "returns", "value": result}
+        if disclose:
+            receipt.write(
+                json.dumps(
+                    [passed, observed], ensure_ascii=False, allow_nan=False
+                ).encode("utf-8")
+            )
+        else:
+            receipt.write(b"PASS" if passed else b"FAIL")
     return 0

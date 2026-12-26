@@ -1,7 +1,23 @@
-//! Stop and reap a worker started in a dedicated process group.
-use std::process::Child;
+//! Isolate a supervised worker, then stop and reap its process group.
 #[cfg(windows)]
-use std::process::{Command, Stdio};
+use std::process::Stdio;
+use std::process::{Child, Command};
+
+pub(crate) fn isolate(command: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        // Keep the venv redirector alive until the supervisor can stop its
+        // whole tree, even when the console interrupts the browser.
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP);
+    }
+}
 
 pub(crate) fn stop(child: &mut Child) {
     // Do not signal a reaped PID or its former process group.

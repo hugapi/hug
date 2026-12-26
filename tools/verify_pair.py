@@ -1,4 +1,4 @@
-"""Check trusted protocol 24–27 Hug and Studio wheels offline, without editing the project."""
+"""Check trusted protocol 24–28 Hug and Studio wheels offline, without editing the project."""
 
 import argparse
 import hashlib
@@ -257,6 +257,14 @@ def owner_kit(output, core, studio, report):
         _, instructions, _ = guide.split(b"<!-- owner-guide -->")
     else:
         instructions = (ROOT / "packaging/owner-guide.md").read_bytes()
+        instructions = instructions.replace(b"{{protocol}}", protocol.encode())
+    if protocol.endswith(".28"):
+        instructions += (
+            b"\n## Compare four shipping examples\n\n"
+            b"From the kit root, run `cd quotes` and follow [the walkthrough](quotes/README.md). "
+            b"Try `hug test quote_shipping --example International` "
+            b"to check the expected price of 45.0.\n"
+        )
     files = {"README.md": instructions.strip() + b"\n", "blank/": b""}
     for name in (
         "shipping/file.py",
@@ -265,6 +273,9 @@ def owner_kit(output, core, studio, report):
         "library/books.py",
     ):
         files[name] = (ROOT / "examples" / name).read_bytes()
+    if protocol.endswith(".28"):
+        for name in ("README.md", "file.py", "file.quote_shipping.hug.json"):
+            files["quotes/" + name] = (ROOT / "examples/quotes" / name).read_bytes()
     for wheel in (core, studio):
         data = wheel.read_bytes()
         if hashlib.sha256(data).hexdigest() != report["wheels"][wheel.name]:
