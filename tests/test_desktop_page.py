@@ -366,6 +366,35 @@ class DesktopPage(unittest.TestCase):
     @unittest.skipUnless(
         test_generated_app.GENERATOR, "set HUG_AUTHOR_FIXTURE to author_fixture"
     )
+    def test_generated_library_form(self):
+        test_generated_app.library_app(self)
+        for module in ("parcel_rates", "parcel_rates.cost"):
+            old = sys.modules.pop(module, None)
+            if old is not None:
+                self.addCleanup(sys.modules.__setitem__, module, old)
+            self.addCleanup(sys.modules.pop, module, None)
+        with patch.object(sys, "dont_write_bytecode", True):
+            window = self.show(self.load("app").home)
+        self.assertTrue((self.root / "imported").exists())
+        calls = self.root / "calls"
+        weight = window.findChild(self.qt.QLineEdit, "weight")
+        submit = window.findChild(self.qt.QPushButton, "submit")
+        result = window.findChild(self.qt.QPlainTextEdit, "result")
+        self.assertEqual(submit.text(), "Estimate postage")
+        self.assertFalse(calls.exists())
+        weight.setText("abc")
+        submit.click()
+        self.until(lambda: submit.isEnabled() and weight.hasFocus())
+        self.assertTrue(weight.accessibleDescription())
+        self.assertFalse(calls.exists())
+        weight.setText("10")
+        submit.click()
+        self.until(lambda: result.toPlainText() == "1250")
+        self.assertEqual(calls.read_text().splitlines(), ["10"])
+
+    @unittest.skipUnless(
+        test_generated_app.GENERATOR, "set HUG_AUTHOR_FIXTURE to author_fixture"
+    )
     def test_generated_board(self):
         self.exercise_board(generated=True)
 

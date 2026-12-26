@@ -32,6 +32,43 @@ def compose(*, _actor):
     return hug.column(hug.form(create_post), hug.table(recent_posts, columns=["text"]))'''
 
 
+def library_app(test):
+    files = {
+        "parcel_rates/__init__.py": """from .cost import postage as estimate
+__all__ = ["estimate"]
+""",
+        "parcel_rates/cost.py": """from pathlib import Path
+
+Path("imported").touch()
+
+def postage(weight):
+    with Path("calls").open("a") as log:
+        print(weight, file=log)
+    return weight * 125
+""",
+    }
+    (test.root / "parcel_rates").mkdir()
+    for name, source in files.items():
+        (test.root / name).write_bytes(source.encode())
+
+    def snapshot():
+        return {
+            path.relative_to(test.root): (path.read_bytes(), path.stat().st_mtime_ns)
+            if path.is_file()
+            else None
+            for path in (test.root / "parcel_rates").rglob("*")
+        }
+
+    before = snapshot()
+    test.addCleanup(lambda: test.assertEqual(snapshot(), before))
+    proposal = GeneratedAppTests.propose(test, "library", json.dumps(files))
+    test.assertIn("from parcel_rates import estimate", proposal["app.py"])
+    test.assertIn("quote = hug.library.bind(estimate, weight=int)", proposal["app.py"])
+    test.assertFalse((test.root / "imported").exists())
+    test.assertFalse((test.root / "calls").exists())
+    (test.root / "app.py").write_bytes(proposal["app.py"].encode())
+
+
 @unittest.skipUnless(
     GENERATOR, "Set HUG_AUTHOR_FIXTURE to the author_fixture executable"
 )
@@ -92,6 +129,27 @@ class GeneratedAppTests(unittest.TestCase):
         self.assertIn("_hug_csrf", fields)
         self.assertIn("_hug_form", fields)
         return cookie.split(";")[0], fields, page
+
+    def test_generated_library_form(self):
+        library_app(self)
+        host = self.enterContext(server(self.root, "app.py", dev=True))
+        cookie, fields, page = self.form(host)
+        self.assertIn("Estimate postage", page)
+        self.assertTrue((self.root / "imported").exists())
+        for path in ("/estimate", "/postage", "/quote"):
+            self.assertEqual(request(host, path=path)[0], 404)
+        calls = self.root / "calls"
+        self.assertFalse(calls.exists())
+        status, _, _ = request(host, fields | {"weight": "abc"}, Cookie=cookie)
+        self.assertEqual(status, 400)
+        self.assertFalse(calls.exists())
+        cookie, fields, _ = self.form(host)
+        status, _, _ = request(host, fields | {"weight": "10"}, Cookie=cookie)
+        self.assertEqual(status, 303)
+        status, _, page = request(host, Cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertIn("<pre>1250</pre>", page)
+        self.assertEqual(calls.read_text().splitlines(), ["10"])
 
     def test_attach_archive_then_move_it_without_changing_guarded_page(self):
         app = self.root / "app.py"

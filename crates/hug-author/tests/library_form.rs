@@ -92,6 +92,7 @@ fn rejects_missing_hidden_unsupported_and_conflicting_selections() {
     for source in [
         "def check(year, _key=1): pass",
         "def check(year:str): pass",
+        "def check(year='text'): pass",
         "def check(*year): pass",
         "def check(year,other): pass",
         "@protected\ndef check(year): pass",
