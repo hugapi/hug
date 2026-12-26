@@ -37,7 +37,10 @@ def _inspect_window():
             form = window.findChild(QWidget, name)
             button = form.findChild(QPushButton, "submit")
             print(name, form.windowTitle(), button.text(), form.isVisible())
-        print("sidebar", bool(window.findChild(QListWidget)))
+        sidebar = window.findChild(QListWidget)
+        print("sidebar", bool(sidebar))
+        if sidebar:
+            print("tools", [sidebar.item(i).text() for i in range(sidebar.count())])
     finally:
         app.quit()
 
@@ -61,7 +64,7 @@ class AdaptiveDesktop(unittest.TestCase):
         cls.qt, cls.key, cls.test = QtWidgets, Qt.Key, QTest
         cls.adaptive, cls.desktop = _adaptive_desktop, _desktop
 
-    def show(self, layout):
+    def show(self, layout, *, second=None, grouped=False):
         from hug._desktop_window import Window
 
         self.calls = []
@@ -81,18 +84,31 @@ class AdaptiveDesktop(unittest.TestCase):
             self.calls.append("sum")
             return number1 + number2
 
-        forms = []
-        for function, settings in (
+        def double(value: int):
+            self.calls.append("double")
+            return value * 2
+
+        functions = [
             (calculate_shipping, {"button": "Get quote"}),
             (
-                sum,
+                second or sum,
                 {
                     "title": "Sum",
                     "button": "Add",
                     "fields": {"number1": {"label": "First addend"}},
                 },
             ),
-        ):
+        ]
+        groups = None
+        if grouped:
+            functions.append((double, {}))
+            groups = {
+                "calculate_shipping": "Rates",
+                "sum": "Rates",
+                "double": "Other tools",
+            }
+        forms = []
+        for function, settings in functions:
             plan = _worker._handler(
                 function,
                 _worker.resolved_signature(function),
@@ -112,11 +128,11 @@ class AdaptiveDesktop(unittest.TestCase):
             return self.desktop._run_window(app, self.window, build)
 
         with patch.object(self.desktop, "_show", show):
-            self.assertEqual(self.adaptive.launch(forms, layout), 0)
+            self.assertEqual(self.adaptive.launch(forms, layout, groups=groups), 0)
         self.test.qWait(20)
         body = self.window.widget()
         self.shipping = body.findChild(self.qt.QWidget, "calculate_shipping")
-        self.sum = body.findChild(self.qt.QWidget, "sum")
+        self.sum = body.findChild(self.qt.QWidget, (second or sum).__name__)
         self.weight = self.shipping.findChild(self.qt.QLineEdit, "weight")
         self.first = self.sum.findChild(self.qt.QLineEdit, "number1")
         self.second = self.sum.findChild(self.qt.QLineEdit, "number2")
@@ -191,7 +207,8 @@ class AdaptiveDesktop(unittest.TestCase):
         for sidebar in (False, True):
             if sidebar:
                 (root / "hug.layout.toml").write_text(
-                    '[project]\nlayout = "sidebar"\n',
+                    '[modules."file.py"]\nlayout = "sidebar"\n'
+                    'groups = { "file.py:calculate_shipping" = "Quotes" }\n',
                     encoding="utf-8",
                 )
             result = subprocess.run(
@@ -211,6 +228,11 @@ class AdaptiveDesktop(unittest.TestCase):
             )
             self.assertIn(f"sum Total Add {not sidebar}", result.stdout)
             self.assertIn(f"sidebar {sidebar}", result.stdout)
+            if sidebar:
+                self.assertIn(
+                    "tools ['Quotes', 'Parcel costs', 'Other tools', 'Total']",
+                    result.stdout,
+                )
             self.assertEqual(source.read_bytes(), APP.encode())
 
     def test_stack_keeps_one_column_and_validates_one_form(self):
@@ -223,6 +245,108 @@ class AdaptiveDesktop(unittest.TestCase):
         self.assertTrue(self.weight.hasFocus())
         self.assertEqual(self.first.text(), "17")
         self.assertEqual(self.calls, [])
+
+    def test_group_headings_span_columns_and_survive_reflow(self):
+        for layout in ("stack", "grid"):
+            with self.subTest(layout=layout):
+                self.show(layout, grouped=True)
+                body = self.window.widget()
+                double = body.findChild(self.qt.QWidget, "double")
+                self.weight.setText("10")
+                quote = self.submit(self.shipping)
+                self.first.setText("22")
+                for width in (1130, 360, 1130):
+                    self.resize(width)
+                    rates, other = [
+                        x
+                        for x in body.findChildren(self.qt.QLabel)
+                        if x.text() in ("Rates", "Other tools")
+                    ]
+                    self.assertLess(rates.y(), self.shipping.y())
+                    self.assertLess(self.sum.y(), other.y())
+                    self.assertLess(other.y(), double.y())
+                    self.assertGreaterEqual(
+                        rates.geometry().right(), self.sum.geometry().right()
+                    )
+                    self.assertEqual(
+                        self.sum.x() > self.shipping.x(),
+                        layout == "grid" and width > 360,
+                    )
+                    self.assertEqual(self.first.text(), "22")
+                    self.assertEqual(quote.toPlainText(), "12.5")
+                    self.assertEqual(self.window.horizontalScrollBar().maximum(), 0)
+                self.assertEqual(self.calls, ["shipping"])
+                self.window.close()
+
+    def test_grouped_sidebar_skips_headers_and_searches_groups(self):
+        self.show("sidebar", grouped=True)
+        body = self.window.widget()
+        search = body.findChild(self.qt.QLineEdit)
+        names = body.names
+        self.assertEqual(names.count(), 5)
+        self.assertEqual(names.item(0).text(), "Rates")
+        self.assertEqual(names.item(3).text(), "Other tools")
+        self.weight.setText("10")
+        quote = self.submit(self.shipping)
+        names.setFocus()
+        self.test.keyClick(names, self.key.Key_Down)
+        self.assertTrue(self.sum.isVisible())
+        self.first.setText("22")
+        self.test.keyClick(names, self.key.Key_Down)
+        self.assertEqual(names.currentRow(), 4)
+        self.assertTrue(body.findChild(self.qt.QWidget, "double").isVisible())
+        search.setText("rates")
+        self.assertFalse(names.isRowHidden(0))
+        self.assertTrue(names.isRowHidden(3))
+        self.test.keyClick(search, self.key.Key_Return)
+        self.assertTrue(self.shipping.isVisible())
+        search.setText("other tools")
+        self.assertTrue(names.isRowHidden(0))
+        self.assertFalse(names.isRowHidden(3))
+        self.test.keyClick(search, self.key.Key_Return)
+        self.assertEqual(names.currentRow(), 4)
+        self.assertEqual(self.first.text(), "22")
+        self.assertEqual(quote.toPlainText(), "12.5")
+        self.assertEqual(self.calls, ["shipping"])
+
+    def test_long_form_keeps_focused_answer_visible_after_shrinking(self):
+        def total(
+            number1: int,
+            number2: int,
+            a: int,
+            b: int,
+            c: int,
+            d: int,
+            e: int,
+            f: int,
+            g: int,
+            h: int,
+            i: int,
+            j: int,
+        ):
+            return number1 + number2 + a + b + c + d + e + f + g + h + i + j
+
+        for layout in ("grid", "sidebar", "stack"):
+            with self.subTest(layout=layout):
+                self.show(layout, second=total)
+                if layout == "sidebar":
+                    self.window.widget().names.setCurrentRow(1)
+                self.window.resize(340, 300)
+                self.test.qWait(20)
+                self.submit(self.sum)
+                self.assertTrue(self.first.hasFocus())
+                self.assertFalse(self.first.visibleRegion().isEmpty())
+                for field in self.sum.findChildren(self.qt.QLineEdit):
+                    field.setText("1")
+                answer = self.submit(self.sum)
+                self.assertEqual(answer.toPlainText(), "12")
+                for size in ((1120, 560), (340, 300)):
+                    self.window.resize(*size)
+                    self.test.qWait(30)
+                    self.assertTrue(answer.hasFocus())
+                    self.assertFalse(answer.visibleRegion().isEmpty())
+                    self.assertEqual(self.window.horizontalScrollBar().maximum(), 0)
+                self.window.close()
 
     def test_sidebar_search_by_title_or_name_does_not_submit_or_reset(self):
         self.show("sidebar")

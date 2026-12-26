@@ -47,6 +47,38 @@ fn page_escapes_text_and_nonces_and_contains_the_trusted_body() {
 }
 
 #[test]
+fn adaptive_results_keep_scoped_labels_and_escapes() {
+    let plan = board(Kind::Text);
+    let settings = serde_json::from_value(json!({
+        "result_label": "Note <preview>",
+        "result_hint": "Keep tabs & spaces.",
+        "wrap_result": false
+    }))
+    .unwrap();
+    for (key, prefix) in [("a", "hug61"), ("b", "hug62")] {
+        let state = FormState {
+            edit: None,
+            token: "example",
+            values: &BTreeMap::new(),
+            errors: &BTreeMap::new(),
+            codes: &BTreeMap::new(),
+            result: Some("\n001\t<script>"),
+        };
+        let html = form_with_settings(Some(&settings), composer(&plan, key, true), &state);
+        assert!(html.contains(&format!(
+            r#"<h2 id="{prefix}-result-title">Note &lt;preview&gt;</h2><p>Keep tabs &amp; spaces.</p>"#
+        )));
+        assert!(html.contains(&format!(
+            r#"<pre id="{prefix}-result" class="unwrapped" tabindex="0" role="group" aria-labelledby="{prefix}-result-title">"#
+        )));
+        assert!(html.contains(">\n\n001\t&lt;script&gt;</pre>"));
+        let pending = form_with_settings(Some(&settings), composer(&plan, key, false), &state);
+        assert!(!pending.contains("Keep tabs"));
+        assert!(!pending.contains("<pre"));
+    }
+}
+
+#[test]
 fn two_composers_keep_separate_controls_errors_and_success_effects() {
     let plan = board(Kind::NonEmpty);
     let initial = FormState {

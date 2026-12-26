@@ -96,6 +96,54 @@ class AdaptiveApplication(unittest.TestCase):
         expect(quote).to_have_text("45.0")
         self.assertEqual(self.posts, [self.url] * 4)
 
+    def test_result_settings_survive_reflow_and_other_submissions(self):
+        enhanced = self.start(
+            extra=r"""
+def render_line(text: str):
+    return "001\t" + text
+""",
+            presentation="""[render_line]
+result_label = "Line <output>"
+result_hint = "Keep tabs & spaces."
+wrap_result = false
+
+[sum]
+result_label = "Total"
+result_hint = "Before tax."
+wrap_result = true
+""",
+        )
+        fallback = self.browser.new_page(java_script_enabled=False)
+        fallback.goto(self.url)
+        for page in (enhanced, fallback):
+            form = page.get_by_role("form", name="Render Line")
+            text = "a" * 120 + " <tag>"
+            form.get_by_label("Text").fill(text)
+            form.get_by_role("button").click()
+            output = form.locator("[data-success] pre")
+            expect(output).to_have_accessible_name("Line <output>")
+            expect(form.get_by_text("Keep tabs & spaces.")).to_be_visible()
+            expect(output).to_have_attribute("tabindex", "0")
+            expect(output).to_have_css("white-space", "pre")
+            self.assertEqual(output.text_content(), "001\t" + text)
+            self.narrow(page)
+            self.assertTrue(output.evaluate("el => el.scrollWidth > el.clientWidth"))
+            add = page.get_by_role("form", name="Sum")
+            add.get_by_label("Number1").fill("12")
+            add.get_by_label("Number2").fill("8")
+            add.get_by_role("button").click()
+            total = add.locator("[data-success] pre")
+            expect(total).to_have_text("20")
+            expect(total).to_have_css("white-space", "pre-wrap")
+            expect(add.get_by_role("heading", name="Total")).to_be_visible()
+            expect(add.get_by_text("Before tax.")).to_be_visible()
+            if page is enhanced:
+                expect(output).to_have_accessible_name("Line <output>")
+                self.assertEqual(output.text_content(), "001\t" + text)
+                self.assertNotEqual(
+                    output.get_attribute("id"), total.get_attribute("id")
+                )
+
     def test_authored_stack_order_still_works_without_scripts(self):
         page = self.start(
             settings='[project]\nlayout = "stack"\norder = ["file.py:sum"]\n',
@@ -112,6 +160,81 @@ class AdaptiveApplication(unittest.TestCase):
         expect(first.locator("[data-success] pre")).to_have_text("20")
         expect(second.locator("[data-success]")).to_have_count(0)
         self.assertEqual(self.posts, [self.url])
+
+    def grouped(self, layout):
+        return self.start(
+            extra="""
+def estimate_tax(price: int):
+    return price / 10
+
+def double(number: int):
+    return 2 * number
+""",
+            settings=f"""[modules."file.py"]
+layout = "{layout}"
+hidden = ["file.py:sum"]
+groups = {{ "file.py:calculate_shipping" = "Quotes", "file.py:estimate_tax" = "Quotes" }}
+""",
+        )
+
+    def test_grouped_grid_keeps_heading_above_both_tools_at_each_width(self):
+        page = self.grouped("grid")
+        heading = page.get_by_role("heading", name="Quotes")
+        tax = page.get_by_role("form", name="Estimate Tax")
+        shipping = page.get_by_role("form", name="Calculate Shipping")
+        expect(heading).to_be_visible()
+        self.assertEqual(tax.bounding_box()["y"], shipping.bounding_box()["y"])
+        for viewport in (WIDE, NARROW):
+            page.set_viewport_size(viewport)
+            box = heading.bounding_box()
+            for form in (tax, shipping):
+                tool = form.bounding_box()
+                self.assertLess(box["y"] + box["height"], tool["y"])
+                self.assertLessEqual(box["x"], tool["x"])
+                self.assertGreaterEqual(
+                    box["x"] + box["width"], tool["x"] + tool["width"] - 1
+                )
+        self.narrow(page)
+        self.assertLess(shipping.bounding_box()["y"], tax.bounding_box()["y"])
+        expect(page.get_by_role("form", name="Sum")).to_have_count(0)
+
+    def test_sidebar_search_matches_groups_and_hides_empty_headings(self):
+        page = self.grouped("sidebar")
+        self.narrow(page)
+        search = page.get_by_role("searchbox", name="Find a function")
+        nav = page.get_by_role("navigation", name="Functions")
+        quotes = nav.get_by_role("heading", name="Quotes")
+        others = nav.get_by_role("heading", name="Other tools")
+        expect(page.locator("h2").filter(has_text="Quotes")).to_have_count(1)
+        expect(others).to_be_visible()
+        search.fill("quotes")
+        expect(nav.get_by_role("button")).to_have_count(2)
+        expect(quotes).to_be_visible()
+        expect(others).to_be_hidden()
+        search.fill("price")
+        expect(quotes).to_be_visible()
+        search.press("Enter")
+        price = page.get_by_label("Price")
+        expect(price).to_be_focused()
+        price.fill("42")
+        search.fill("sum")
+        expect(nav.get_by_role("heading")).to_have_count(0)
+        expect(nav.get_by_text("No matching functions.")).to_be_visible()
+        search.fill("other tools")
+        expect(others).to_be_visible()
+        search.press("Enter")
+        expect(page.get_by_role("textbox", name="Number", exact=True)).to_be_focused()
+        search.fill("estimate tax")
+        search.press("Enter")
+        expect(price).to_have_value("42")
+        self.assertEqual(self.posts, [])
+        fallback = self.browser.new_page(java_script_enabled=False, viewport=NARROW)
+        fallback.goto(self.url)
+        expect(fallback.get_by_role("heading", name="Quotes")).to_be_visible()
+        expect(fallback.get_by_role("heading", name="Other tools")).to_be_visible()
+        expect(fallback.get_by_role("form")).to_have_count(3)
+        expect(fallback.get_by_role("form", name="Sum")).to_have_count(0)
+        self.narrow(fallback)
 
     def test_sidebar_search_switch_and_return_to_edited_tool(self):
         extra = "".join(

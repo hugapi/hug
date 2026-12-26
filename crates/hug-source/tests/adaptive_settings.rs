@@ -476,3 +476,62 @@ fn guard_module_scope_eligibility_labels_and_manual_comments() {
         Organization::default()
     );
 }
+
+#[test]
+fn rename_repairs_order_visibility_and_group_in_one_validated_candidate() {
+    use hug_source::adaptive::settings::plan_module;
+    let tools = tools();
+    let file = "nested/tools.py";
+    let text = concat!(
+        "[project]\r\nlayout = 'stack'\r\n",
+        "[modules.'nested/tools.py'] # retain\r\n",
+        "order = ['nested/tools.py:before'] # pinned\r\n",
+        "hidden = ['nested/tools.py:before'] # hidden\r\n",
+        "groups = { 'nested/tools.py:before' = 'Tools' } # group\r\n",
+        "[other]\r\nlimit = 9",
+    );
+    let order = [format!("{file}:later")];
+    let org = Organization {
+        hidden: order.to_vec(),
+        groups: [(order[0].clone(), "Tools".to_owned())].into(),
+    };
+    assert!(plan_scope(&tools, text, file, Some("auto"), &order).is_err());
+    assert!(plan_organization(&tools, text, file, &org).is_err());
+    let updated = plan_module(&tools, text, file, Some("auto"), &order, &org).unwrap();
+    assert_eq!(
+        updated,
+        concat!(
+            "[project]\r\nlayout = 'stack'\r\n",
+            "[modules.'nested/tools.py'] # retain\r\n",
+            "layout = \"auto\"\r\n",
+            "order = [\"nested/tools.py:later\"] # pinned\r\n",
+            "hidden = [\"nested/tools.py:later\"] # hidden\r\n",
+            "groups = { \"nested/tools.py:later\" = \"Tools\" } # group\r\n",
+            "[other]\r\nlimit = 9",
+        )
+    );
+    assert_eq!(
+        plan_module(&tools, &updated, file, Some("auto"), &order, &org).unwrap(),
+        updated
+    );
+    assert_eq!(explain(&tools, &updated, file).unwrap().organization, org);
+    assert_eq!(
+        module_with_settings(&tools, &updated, file).unwrap().layout,
+        "single"
+    );
+    let reset = plan_module(&tools, text, file, None, &[], &Organization::default()).unwrap();
+    assert_eq!(
+        module_with_settings(&tools, &reset, file).unwrap().layout,
+        "stack"
+    );
+    assert!(!reset.contains("before"));
+
+    let stale_order = ["nested/tools.py:gone".to_owned()];
+    let mut stale_group = org.clone();
+    stale_group
+        .groups
+        .insert(stale_order[0].clone(), "Retired".into());
+    assert!(plan_module(&tools, text, file, None, &stale_order, &org).is_err());
+    assert!(plan_module(&tools, text, file, None, &order, &stale_group).is_err());
+    assert!(plan_module(&tools, text, "project", None, &[], &Organization::default()).is_err());
+}

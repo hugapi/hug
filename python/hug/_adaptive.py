@@ -7,10 +7,14 @@ from ._registry import bindings
 from ._signatures import signature
 
 
-def _page(forms, layout, functions):
+def _page(forms, layout, functions, groups):
+    previous = None
     placements = []
     for (plan, settings), function in zip(forms, functions, strict=True):
         key = plan[1]
+        if groups and groups[key] != previous:
+            previous = groups[key]
+            placements.append(("heading", previous, 2))
         prepared = _native.prepare_form(plan, settings)
         placements.append(
             ("adaptive_form", key, prepared, None, (), None, function, False, {})
@@ -53,7 +57,17 @@ def launch(path, module, args, layout, desktop, marker):
     if layout not in ("stack", "grid", "sidebar"):
         raise ValueError("Choose a supported layout.")
     no_open = args[-1:] == ["--no-open"]
-    names = args[:-1] if no_open else args
+    names = []
+    groups = {}
+    group = None
+    arguments = iter(args[:-1] if no_open else args)
+    for name in arguments:
+        if name == "--group":
+            group = next(arguments, None)
+            continue
+        names.append(name)
+        if group is not None:
+            groups[name] = group
     if len(names) < 2 or len(set(names)) != len(names):
         raise ValueError("Select distinct public tools.")
     functions = select(module, names)
@@ -74,8 +88,8 @@ def launch(path, module, args, layout, desktop, marker):
         if desktop:
             from . import _adaptive_desktop
 
-            return _adaptive_desktop.launch(forms, layout)
-        page = _page(forms, layout, functions)
+            return _adaptive_desktop.launch(forms, layout, groups=groups)
+        page = _page(forms, layout, functions, groups)
         _native.dev(
             [("page", "/", page, None, None, None, None)],
             [],

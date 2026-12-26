@@ -908,20 +908,19 @@ fn worker(
 fn launch(mut cmd: Command, args: impl Iterator<Item = String>) -> Result<u8, String> {
     cmd.args(args);
     #[cfg(unix)]
-    {
+    let error = {
         use std::os::unix::process::CommandExt;
-        let error = cmd.exec();
-        Err(format!(
-            "Cannot run {}: {error}. Check HUG_PYTHON.",
-            Path::new(cmd.get_program()).display(),
-        ))
-    }
+        cmd.exec()
+    };
     #[cfg(not(unix))]
-    Ok(cmd
-        .status()
-        .map_err(|e| format!("Cannot run {}: {e}", Path::new(cmd.get_program()).display()))?
-        .code()
-        .unwrap_or(1) as u8)
+    let error = match cmd.status() {
+        Ok(status) => return Ok(status.code().unwrap_or(1) as u8),
+        Err(error) => error,
+    };
+    Err(format!(
+        "Cannot run {}: {error}. Check HUG_PYTHON.",
+        Path::new(cmd.get_program()).display(),
+    ))
 }
 
 fn main() -> ExitCode {
