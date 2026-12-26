@@ -76,6 +76,10 @@ def estimate(weight):
         self.addCleanup(self.window.close)
         self.addCleanup(self.browser.end_session)
         self.wait(lambda: self.browser.mode is None)
+        # The shared QApplication may still have a previous window active
+        # when the catalog finishes. Establish keyboard focus before Tab.
+        self.window.activateWindow()
+        self.wait(self.window.isActiveWindow)
         self.assertEqual(self.browser.function, target, self.browser.status.text())
         return self.browser
 
@@ -87,6 +91,7 @@ def estimate(weight):
         field.setCurrentText("float")
         self.assertTrue(browser.trust.isEnabled())
         self.assertFalse(browser.trust.isChecked())
+        self.assertTrue(field.hasFocus())
         self.timer.keyClick(field, self.key.Key_Tab)
         self.assertTrue(browser.trust.hasFocus())
         self.timer.keyClick(browser.trust, self.key.Key_Space)
