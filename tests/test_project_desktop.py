@@ -166,6 +166,96 @@ class ProjectDesktop(unittest.TestCase):
         self.assertFalse(self.project.trust.isChecked())
         self.assertFalse(list(self.root.rglob("*.imported")))
 
+    def test_project_search_is_explicit_and_only_browses_the_selected_module(self):
+        self.browse("other")
+        project = self.project
+        project.search.setText("postage")
+        self.assertTrue(project.trust.isVisible())
+        project.trust.setChecked(True)
+        self.assertTrue(project.open_button.isEnabled())
+        self.assertEqual(project.module, "other")
+        self.assertFalse(project.searching)
+        project.search_project.setFocus()
+        self.test.keyClick(project.search_project, self.key.Key_Space)
+        self.wait(project.isEnabled)
+        self.assertTrue(project.searching)
+        self.assertIsNone(project.catalog)
+        self.assertFalse(project.trust.isVisible())
+        self.assertFalse(project.trust.isChecked())
+        self.assertFalse(project.open_button.isEnabled())
+        self.assertIn("Skipped", project.status.text())  # broken.py
+        modules = [project.items.item(i).module for i in range(project.items.count())]
+        self.assertIn("other", modules)
+        self.assertIn("parcel.local", modules)
+        self.assertNotIn("parcel._hidden", modules)
+        project.items.setCurrentRow(modules.index("parcel.local"))
+        self.assertIn("parcel.local.estimate", project.review.toPlainText())
+        self.test.keyClick(project.items, self.key.Key_Return)
+        self.wait(project.isEnabled)
+        self.assertEqual(project.module, "parcel.local")
+        self.assertFalse(project.searching)
+        self.assertTrue(project.trust.isVisible())
+        self.assertFalse(project.trust.isChecked())
+        self.assertFalse(project.open_button.isEnabled())
+        self.assertFalse(project.apps)
+        self.assertFalse(list(self.root.rglob("*.imported")))
+
+    def test_project_search_limits_are_visible(self):
+        project = self.project
+        project.search.setText("X" * 129)
+        project.search_project.click()
+        self.assertIn("128 printable", project.status.text())
+        self.assertFalse(project.searching)
+        (self.root / "bulk.py").write_text(
+            "".join(f"def hit{n}(x: int): return x\n" for n in range(101)),
+            encoding="utf-8",
+        )
+        project.search.setText("hit")
+        project.search_project.click()
+        self.wait(project.isEnabled)
+        self.assertEqual(project.items.count(), 100)
+        self.assertIn("Partial results", project.status.text())
+        self.assertFalse(project.trust.isVisible())
+
+    def test_no_project_matches_can_go_back_to_this_level(self):
+        self.browse("parcel")
+        project = self.project
+        project.search.setText(" ")
+        self.assertFalse(project.search_project.isEnabled())
+        project.search.setText("absentword")
+        project.search_project.click()
+        self.wait(project.isEnabled)
+        self.assertIn("No matching public functions", project.status.text())
+        self.assertFalse(project.trust.isVisible())
+        self.assertEqual(project.up.text(), "Back")
+        project.up.click()
+        self.wait(project.isEnabled)
+        self.assertEqual(project.module, "parcel")
+        self.assertEqual(project.items.count(), 2)
+        self.assertEqual(project.up.text(), "Up")
+        self.assertFalse(list(self.root.rglob("*.imported")))
+
+    def test_repeat_search_after_no_matches_and_filter_existing_results(self):
+        project = self.project
+        project.search.setText("postage")
+        project.search_project.click()
+        self.wait(project.isEnabled)
+        self.assertTrue(project.search_project.isEnabled())
+        self.assertIn("Filter results", project.search.accessibleName())
+        project.search.setText("parcel.local")
+        self.assertEqual(project.items.currentItem().module, "parcel.local")
+        project.search.setText("fresh")
+        project.search_project.click()
+        self.wait(project.isEnabled)
+        self.assertEqual(project.items.count(), 0)
+        self.assertTrue(project.search_project.isEnabled())
+        (self.root / "fresh.py").write_text(SOURCE, encoding="utf-8")
+        project.search_project.click()
+        self.wait(project.isEnabled)
+        self.assertEqual(project.items.currentItem().module, "fresh")
+        self.assertFalse(project.trust.isVisible())
+        self.assertFalse(list(self.root.rglob("*.imported")))
+
     def test_presentation_change_after_recheck_blocks_child_import(self):
         self.browse("other")
         start = self.project.start_module

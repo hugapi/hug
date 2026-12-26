@@ -44,12 +44,18 @@ class Project(QWidget):
         refresh.clicked.connect(lambda: self.fetch(self.module))
         row.addWidget(refresh)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search this level")
-        self.search.setAccessibleName("Search this level")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self.filter)
         self.search.returnPressed.connect(self.enter)
-        layout.addWidget(self.search)
+        search_row = QHBoxLayout()
+        layout.addLayout(search_row)
+        search_row.addWidget(self.search, 1)
+        self.search_project = QPushButton("Search project")
+        self.search_project.setEnabled(False)
+        self.search_project.clicked.connect(
+            lambda: self.fetch(self.module, query=self.search.text().strip())
+        )
+        search_row.addWidget(self.search_project)
         self.items = QListWidget()
         self.items.setAccessibleName("Modules and declarations")
         self.items.currentItemChanged.connect(self.describe)
@@ -90,17 +96,32 @@ class Project(QWidget):
         child.setStandardErrorFile(QProcess.nullDevice())
         return child
 
-    def fetch(self, module, *, verify=False):
+    def fetch(self, module, *, verify=False, query=None):
         if module and not all(_public(part) for part in module.split(".")):
             return
         self.trust.setChecked(False)
+        if query is not None and (not query.isprintable() or len(query) > 128):
+            self.status.setText(
+                "Enter 1 to 128 printable characters to search this project."
+            )
+            self.search.setFocus()
+            return
         self.module = module
         self.verifying = verify
+        self.searching = query is not None
         self.setEnabled(False)
-        self.status.setText("Checking source…" if verify else "Reading source…")
-        self.reader.setArguments(
-            ["library", module, "--root", str(self.root), "--json"]
-        )
+        if self.searching:
+            # Only the explicit button scans beyond this level. The child
+            # always runs in the project root, even inside a package.
+            self.status.setText("Searching project…")
+            self.reader.setArguments(
+                ["library", "--search", query, "--root", ".", "--json"]
+            )
+        else:
+            self.status.setText("Checking source…" if verify else "Reading source…")
+            self.reader.setArguments(
+                ["library", module, "--root", str(self.root), "--json"]
+            )
         self.timeout.start(15000)
         self.reader.start()
 
@@ -111,16 +132,30 @@ class Project(QWidget):
     def received(self, code, status):
         self.timeout.stop()
         self.setEnabled(True)
-        self.up.setEnabled(bool(self.module))
-        self.path.setText(self.module.replace(".", " / ") or "Project")
+        self.up.setEnabled(self.searching or bool(self.module))
+        self.up.setText("Back" if self.searching else "Up")
+        hint = (
+            "Filter results or search project again"
+            if self.searching
+            else "Search this level"
+        )
+        self.search.setPlaceholderText(hint)
+        self.search.setAccessibleName(hint)
+        self.path.setText(
+            "Project search"
+            if self.searching
+            else self.module.replace(".", " / ") or "Project"
+        )
         raw = bytes(self.reader.readAllStandardOutput())
         try:
             data = json.loads(raw)
+            if code or status != QProcess.ExitStatus.NormalExit or data["version"] != 1:
+                raise ValueError
+            if self.searching:
+                self.show_results(data)
+                return
             if (
-                code
-                or status != QProcess.ExitStatus.NormalExit
-                or data["version"] != 1
-                or data["kind"] != "project"
+                data["kind"] != "project"
                 or data["target"] != self.module
                 or data["module"] != self.module
                 or data["function"] is not None
@@ -132,7 +167,11 @@ class Project(QWidget):
             self.review.clear()
             self.imports.clear()
             self.buttons()
-            self.status.setText("Cannot read this module. Refresh or go up.")
+            self.status.setText(
+                "Cannot search the project. Try a shorter query or go back."
+                if self.searching
+                else "Cannot read this module. Refresh or go up."
+            )
             return
         if self.verifying and data == self.catalog:
             self.start_module()
@@ -198,6 +237,27 @@ class Project(QWidget):
         self.buttons()
         self.search.setFocus()
 
+    def show_results(self, data):
+        self.catalog = None
+        self.items.clear()
+        self.imports.clear()
+        for match in data["matches"]:
+            module = match["module"]
+            title = f"{module}.{match['name']}{match['signature']}"
+            self.add(title, title + "\n" + match["doc"], module)
+        self.filter("")
+        summary = (
+            "Press Enter to browse a match. Typing filters these results."
+            if self.items.count()
+            else "No matching public functions. Try another term with Search project."
+        )
+        if data["truncated"]:
+            summary += " Partial results. Narrow the search."
+        if data["skipped"]:
+            summary += f" Skipped sources: {data['skipped']}."
+        self.status.setText(summary)
+        (self.items if self.items.count() else self.search).setFocus()
+
     def add(self, title, details, module):
         item = QListWidgetItem(title)
         item.details = details
@@ -207,6 +267,8 @@ class Project(QWidget):
     def filter(self, text):
         self.trust.setChecked(False)
         query = text.casefold()
+        # A freshly loaded result set is unfiltered, with the query still in the box.
+        self.search_project.setEnabled(bool(self.search.text().strip()))
         first = None
         for index in range(self.items.count()):
             item = self.items.item(index)
@@ -230,7 +292,7 @@ class Project(QWidget):
             self.review.setFocus()
 
     def parent_module(self):
-        self.fetch(self.module.rpartition(".")[0])
+        self.fetch(self.module if self.searching else self.module.rpartition(".")[0])
 
     def buttons(self):
         source = self.catalog and self.catalog["selected"]

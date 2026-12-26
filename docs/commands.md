@@ -335,7 +335,11 @@ application.
 
 With multiple files or nested modules, `hug ui .` and `hug web .` open
 a source browser. Open the directory **above** a package. Browse into
-a module, search the current level and review its source details. Only
+a module, search the current level and review its source details.
+Choose **Search project** to look through nested directories. Try a
+parameter name such as `weight`. Results lead back to the selected module
+for review. The same [source search](library-api.md) is available with
+`hug library --search weight`. Only
 trust a module if you trust its imports, including package initializers.
 Opening it runs Python. Keep the original window or tab open while
 using another module to preserve your drafts.

@@ -72,14 +72,26 @@ class AdaptiveDesktop(unittest.TestCase):
             return weight * (4.50 if international else 1.25)
 
         def sum(number1: int, number2: int) -> int:
-            """Adds 2 numbers together"""
+            """Adds 2 numbers together.
+
+            Implementation details.
+            >>> sum(3128, 1)
+            3129
+            """
             self.calls.append("sum")
             return number1 + number2
 
         forms = []
         for function, settings in (
             (calculate_shipping, {"button": "Get quote"}),
-            (sum, {"title": "Sum", "button": "Add"}),
+            (
+                sum,
+                {
+                    "title": "Sum",
+                    "button": "Add",
+                    "fields": {"number1": {"label": "First addend"}},
+                },
+            ),
         ):
             plan = _worker._handler(
                 function,
@@ -233,4 +245,24 @@ class AdaptiveDesktop(unittest.TestCase):
             self.assertEqual(self.window.horizontalScrollBar().maximum(), 0)
         self.assertEqual(result.toPlainText(), "25.0")
         self.assertEqual(self.weight.text(), "20")
+        self.assertEqual(self.calls, ["shipping"])
+
+    def test_sidebar_indexes_public_metadata_only(self):
+        self.show("sidebar")
+        body = self.window.widget()
+        search = self.window.findChild(self.qt.QLineEdit)
+        self.weight.setText("40")
+        result = self.submit(self.shipping)
+        self.first.setText("9812")
+        for query in ("First addend", "NUMBER1", "numbers together"):
+            search.setText(query)
+            self.assertTrue(body.names.isRowHidden(0))
+            self.assertFalse(body.names.isRowHidden(1))
+        self.test.keyClick(search, self.key.Key_Return)
+        self.assertTrue(self.sum.isVisible())
+        for hidden in ("False", "40", "50.0", "9812", "Implementation details", "3128"):
+            search.setText(hidden)
+            self.assertTrue(body.empty.isVisible(), hidden)
+        self.assertEqual(result.toPlainText(), "50.0")
+        self.assertEqual(self.first.text(), "9812")
         self.assertEqual(self.calls, ["shipping"])

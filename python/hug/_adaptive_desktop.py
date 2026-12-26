@@ -1,5 +1,7 @@
 """Present a reviewed selection of ordinary forms in one native window."""
 
+import json
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QBoxLayout,
@@ -71,7 +73,16 @@ class _Sidebar(QWidget):
         nav.addWidget(self.empty)
         self.pages = QStackedWidget()
         self.box.addWidget(self.pages, 3)
-        for form in forms:
+        self.search_text = []
+        for plan, settings in forms:
+            form = _desktop._planned_form(plan, settings)
+            # Index only display metadata once. Widget text can contain drafts,
+            # defaults, validation errors and results.
+            description = _desktop._describe(*plan[1:], json.loads(settings))
+            terms = [form.windowTitle(), form.objectName(), description["description"]]
+            for field in description["fields"]:
+                terms.extend((field["name"], field["label"]))
+            self.search_text.append(" ".join(terms).casefold())
             self.names.addItem(form.windowTitle())
             self.pages.addWidget(form)
         self.names.currentRowChanged.connect(self.pages.setCurrentIndex)
@@ -82,10 +93,8 @@ class _Sidebar(QWidget):
     def filter_names(self, text):
         query = text.strip().casefold()
         found = False
-        for index in range(self.pages.count()):
-            form = self.pages.widget(index)
-            name = f"{form.windowTitle()} {form.objectName()}".casefold()
-            match = query in name
+        for index, terms in enumerate(self.search_text):
+            match = query in terms
             self.names.setRowHidden(index, not match)
             found = found or match
         self.empty.setVisible(not found)
@@ -115,10 +124,12 @@ def launch(forms, layout) -> int:
         raise ValueError("Choose forms and a stack, grid or sidebar layout.")
 
     def build():
-        widgets = [_desktop._planned_form(plan, settings) for plan, settings in forms]
         if layout == "sidebar":
-            body = _Sidebar(widgets)
+            body = _Sidebar(forms)
         else:
+            widgets = [
+                _desktop._planned_form(plan, settings) for plan, settings in forms
+            ]
             body = _Grid(widgets, stack=layout == "stack")
         body.setWindowTitle("Tools")
         return body
