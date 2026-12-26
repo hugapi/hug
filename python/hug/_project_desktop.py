@@ -121,7 +121,7 @@ class Project(QWidget):
         else:
             self.status.setText("Checking source…" if verify else "Reading source…")
             self.reader.setArguments(
-                ["library", module, "--root", str(self.root), "--json"]
+                ["library", module, "--root", str(self.root), "--project", "--json"]
             )
         self.timeout.start(15000)
         self.reader.start()
@@ -191,11 +191,6 @@ class Project(QWidget):
         self.review.clear()
         for item in data["modules"]:
             name = item["name"]
-            if item["kind"] in ("namespace", "package") and (
-                name.split(".")[-1] in ("build", "dist", "node_modules")
-                or (self.root.joinpath(*name.split(".")) / "pyvenv.cfg").is_file()
-            ):
-                continue
             detail = f"{name} · {item['kind']}"
             can_browse = item["kind"] in ("namespace", "package", "source")
             hint = (
@@ -218,10 +213,25 @@ class Project(QWidget):
                 text += f" · {item['evidence']} ({item['origin']})"
             unresolved = [f["name"] for f in item["fields"] if not f["control"]]
             hint = "Unresolved controls: " + ", ".join(unresolved) if unresolved else ""
+            if (
+                item["evidence"] == "alias"
+                and data.get("module_capability") == "unavailable"
+                and not unresolved
+                and all(map(_public, name.split(".")))
+            ):
+                hint = (
+                    "Aliases don't create module forms. To try this alias separately, "
+                    "run from the project root only if you trust the module and its imports. "
+                    "This runs Python.\n"
+                    f"hug ui {name} --library-root . --trust-library"
+                )
             row = self.add(
                 text, "\n".join(filter(None, (text, hint, item["doc"]))), None
             )
-            if item["name"] == self.function and item["evidence"] == "source":
+            if item["name"] == self.function and item["evidence"] in (
+                "source",
+                "alias",
+            ):
                 selected = row
         self.filter("")
         note = "\n".join(data["warnings"])
@@ -229,7 +239,7 @@ class Project(QWidget):
             self.items.setCurrentItem(selected)
             if selected is None:
                 note = "This search result changed. Review the module again."
-        elif self.verifying:
+        if self.verifying:
             note = "Source changed. Review it again."
         elif (
             not note
