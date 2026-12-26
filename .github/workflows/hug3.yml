@@ -175,6 +175,15 @@ jobs:
           python -m playwright install --with-deps --only-shell chromium
           python -IB -m unittest discover -s tests -p test_browser_availability.py -v
           python -I -m unittest discover -s browser_tests -v
+      - name: Verify keyboard correction in Firefox and WebKit
+        id: correction
+        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
+        run: |
+          python -m playwright install --with-deps firefox webkit
+          for engine in firefox webkit; do
+            echo "Checking shipping in $engine"
+            HUG_BROWSER="$engine" python -IB -m unittest discover -s browser_tests -p test_shipping.py -v
+          done
       - name: Exercise the same board in Qt and Chromium
         id: coexistence
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
@@ -196,6 +205,7 @@ jobs:
             SDK types | ${{ steps.sdk.outcome }}
             Generated apps | ${{ steps.generated.outcome }}
             Chromium | ${{ steps.chromium.outcome }}
+            Firefox and WebKit shipping | ${{ steps.correction.outcome }}
             Shared board | ${{ steps.coexistence.outcome }}
         run: |
           import json, os, platform, runpy, sysconfig

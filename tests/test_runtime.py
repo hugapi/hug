@@ -413,9 +413,13 @@ def collect(*, labels: list[str], send: bool = True):
             ):
                 self.assertEqual(request(host, form, **headers)[0], 403)
             self.assertEqual(request(host, {"weight": "10"}, Cookie=cookie)[0], 403)
-            status, _, html = request(host, dict(form, weight="two"), Cookie=cookie)
-            self.assertEqual(status, 400)
-            self.assertIn('aria-invalid="true"', html)
+            for draft in ("two", "1,25"):
+                status, _, html = request(host, dict(form, weight=draft), Cookie=cookie)
+                self.assertEqual(status, 400)
+                self.assertIn('aria-invalid="true"', html)
+                self.assertIn('inputmode="decimal"', html)
+                self.assertIn(f'value="{draft}"', html)
+                self.assertIn("Use a decimal point", html)
             self.assertFalse((self.root / "calls").exists())
             for value, expected in (("true", "45.0"), ("false", "12.5")):
                 status, _, html = request(
