@@ -158,6 +158,11 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         ("library", Some(_)) => add("--json --root --only --inspect --trust-library --builtin"),
         ("profile", Some(_)) => add("--export"),
         ("start", Some(_)) => add("--origin --socket"),
+        ("test", Some(_)) if context.get(2).is_some_and(|arg| arg == "--example") => {
+            if context.len() >= 4 && !context[4..].iter().any(|arg| arg == "--json") {
+                add("--json");
+            }
+        }
         ("test", Some(_)) => add("--interfaces --example"),
         ("docs", Some("--manual")) => add("--build --no-open"),
         ("docs", Some(".")) => add("--build --examples --explain --no-open"),

@@ -168,3 +168,51 @@ def quote(weight: int, base: int = 2, /, *, rush: bool = False):
             self.file.write_text(SOURCE + "\n" + statement)
             self.invoke("Overseas", status=2)
             self.assertFalse(self.calls.exists())
+
+    def test_one_run_disclosure_distinguishes_mismatch_and_hidden_text(self):
+        def result(*options, status=0):
+            process = subprocess.run(
+                [HUG, "test", "quote", "--example", "Overseas", *options],
+                cwd=self.root,
+                env=dict(os.environ, HUG_PYTHON=sys.executable),
+                text=True,
+                capture_output=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(process.returncode, status, process)
+            self.assertNotIn("CANARY", process.stdout + process.stderr)
+            if status == 2:
+                self.assertFalse(process.stdout)
+                return None
+            self.assertFalse(process.stderr)
+            receipt = json.loads(process.stdout)
+            self.assertEqual(receipt["version"], 1)
+            self.assertIs(receipt["passed"], status == 0)
+            return receipt["observed"]
+
+        result("--show-result", status=2)
+        result("--json", "--json", status=2)
+        self.assertFalse(self.imported.exists())
+        self.assertEqual(result("--json"), {"kind": "withheld"})
+        self.assertEqual(
+            result("--show-result", "--json"), {"kind": "returns", "value": 45}
+        )
+        for outcome, expected in (
+            ("return False", {"kind": "returns", "value": False}),
+            ("return 0", {"kind": "returns", "value": 0}),
+            ("return None", {"kind": "returns", "value": None}),
+            ("return 'CANARY'", {"kind": "withheld"}),
+            ("raise ValueError('CANARY')", {"kind": "raises", "value": "ValueError"}),
+            ("raise Unavailable('CANARY')", {"kind": "withheld"}),
+        ):
+            self.file.write_text(
+                SOURCE.replace(
+                    "return weight * (4.5 if international else 1.25)", outcome
+                )
+            )
+            observed = result("--json", "--show-result", status=1)
+            self.assertEqual(observed, expected)
+            if expected.get("kind") == "returns":
+                self.assertIs(observed["value"], expected["value"])
+        self.assertEqual(self.calls.read_text().splitlines(), ["10 True"] * 8)

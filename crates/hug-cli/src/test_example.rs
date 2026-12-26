@@ -59,8 +59,53 @@ pub fn serve(target: &str, args: impl Iterator<Item = String>) -> Result<u8, Str
     crate::launch(cmd, std::iter::empty())
 }
 
-pub fn run(target: &str, args: impl Iterator<Item = String>) -> Result<u8, String> {
-    let (target, selected) = select(target, args)?;
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(
+    tag = "kind",
+    content = "value",
+    rename_all = "lowercase",
+    deny_unknown_fields
+)]
+enum Observed {
+    Returns(hug_source::ExampleValue),
+    Raises(String),
+    Withheld,
+}
+
+// Match Python scalar equality without rounding a large integer to f64.
+// Exception subclass checks require Python, as do withheld results.
+fn consistent(passed: bool, expected: &ExampleExpectation, actual: &Observed) -> bool {
+    use hug_source::ExampleValue::{Float, Int};
+    let equal = match (expected, actual) {
+        (_, Observed::Withheld) | (ExampleExpectation::Raises(_), Observed::Raises(_)) => {
+            return true
+        }
+        (ExampleExpectation::Returns(Int(i)), Observed::Returns(Float(f)))
+        | (ExampleExpectation::Returns(Float(f)), Observed::Returns(Int(i))) => {
+            f.fract() == 0.0 && *f as i128 == i128::from(*i)
+        }
+        (ExampleExpectation::Returns(a), Observed::Returns(b)) => a == b,
+        _ => false,
+    };
+    equal == passed
+}
+
+pub fn run(target: &str, mut args: impl Iterator<Item = String>) -> Result<u8, String> {
+    let id = args.next();
+    let (mut json, mut show) = (false, false);
+    for flag in args {
+        match flag.as_str() {
+            "--json" if !json => json = true,
+            "--show-result" if !show => show = true,
+            _ => return Err("Supply one exact name or id after --example.".into()),
+        }
+    }
+    if show && !json {
+        return Err(
+            "Use --show-result with --json only after reviewing the possible output.".into(),
+        );
+    }
+    let (target, selected) = select(target, id.into_iter())?;
     if matches!(selected.expectation, ExampleExpectation::Unspecified) {
         return Err("Input-only example. Declare an independent return value or expected exception before testing.".into());
     }
@@ -69,8 +114,17 @@ pub fn run(target: &str, args: impl Iterator<Item = String>) -> Result<u8, Strin
         .iter()
         .map(|f| (&f.name, f.binding, f.required))
         .collect();
-    let body = serde_json::to_vec(&(fields, &selected.inputs, &selected.expectation))
-        .map_err(|_| "Cannot encode this example.")?;
+    let body = if show {
+        serde_json::to_vec(&(
+            fields,
+            &selected.inputs,
+            &selected.expectation,
+            "show-result",
+        ))
+    } else {
+        serde_json::to_vec(&(fields, &selected.inputs, &selected.expectation))
+    }
+    .map_err(|_| "Cannot encode this example.")?;
     // No values on the command line. Suppress output from imports, handlers and cleanup.
     let mut child = command(
         &interpreter()?,
@@ -90,26 +144,72 @@ pub fn run(target: &str, args: impl Iterator<Item = String>) -> Result<u8, Strin
         .is_some_and(|mut pipe| pipe.write_all(&body).is_ok());
     // Accept only a complete, bounded receipt and a clean worker exit.
     let mut reply = Vec::new();
-    let received = child
-        .stdout
-        .take()
-        .is_some_and(|pipe| pipe.take(5).read_to_end(&mut reply).is_ok());
+    let received = child.stdout.take().is_some_and(|pipe| {
+        pipe.take(if show { 32769 } else { 5 })
+            .read_to_end(&mut reply)
+            .is_ok()
+    });
     let status = child
         .wait()
         .map_err(|_| "Cannot wait for example worker.")?;
-    match (sent && received && status.success(), reply.as_slice()) {
-        (true, b"PASS") => {
-            println!("Example: PASS");
-            Ok(0)
-        }
-        (true, b"FAIL") => {
-            eprintln!("Example: FAIL. Check the selected assertion against the function.");
-            Ok(1)
-        }
-        _ => Err(concat!(
-            "Cannot verify the selected example. Check the interpreter, imports, ",
-            "signature and registrations with hug check --runtime FILE.py."
-        )
-        .into()),
+    const FAILED: &str = "Cannot verify the selected example. Check the interpreter, imports, signature and registrations with hug check --runtime FILE.py.";
+    if !sent || !received || !status.success() || reply.len() > 32768 {
+        return Err(FAILED.into());
     }
+    let (passed, observed) = if show {
+        if !hug_source::example_integers_fit(&reply) {
+            return Err(FAILED.into());
+        }
+        let (passed, observed): (bool, Observed) =
+            serde_json::from_slice(&reply).map_err(|_| FAILED)?;
+        if !consistent(passed, &selected.expectation, &observed) {
+            return Err(FAILED.into());
+        }
+        // Never display previously unreviewed text, including exception messages.
+        let observed = match &observed {
+            Observed::Returns(value @ hug_source::ExampleValue::Text(_))
+                if !passed
+                    || selected.expectation != ExampleExpectation::Returns(value.clone()) =>
+            {
+                Observed::Withheld
+            }
+            Observed::Raises(name)
+                if !matches!(
+                    name.as_str(),
+                    "ValueError"
+                        | "TypeError"
+                        | "KeyError"
+                        | "IndexError"
+                        | "ZeroDivisionError"
+                        | "OverflowError"
+                        | "RuntimeError"
+                        | "AssertionError"
+                        | "LookupError"
+                        | "ArithmeticError"
+                        | "NotImplementedError"
+                ) =>
+            {
+                Observed::Withheld
+            }
+            _ => observed,
+        };
+        (passed, observed)
+    } else {
+        match reply.as_slice() {
+            b"PASS" => (true, Observed::Withheld),
+            b"FAIL" => (false, Observed::Withheld),
+            _ => return Err(FAILED.into()),
+        }
+    };
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({"version":1, "passed": passed, "observed": observed})
+        );
+    } else if passed {
+        println!("Example: PASS");
+    } else {
+        eprintln!("Example: FAIL. Check the selected assertion against the function.");
+    }
+    Ok(u8::from(!passed))
 }
