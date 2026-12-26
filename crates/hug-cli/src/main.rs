@@ -444,7 +444,9 @@ fn dispatch() -> Result<u8, String> {
         }
         println!("{}{}\n{}", s.name, s.signature, s.doc);
         requirements(&s);
-        if s.fields.iter().any(|field| field.control == Some("file"))
+        if s.requires_private_input {
+            println!("\n{}\n", source::PRIVATE_INPUT_GUIDANCE);
+        } else if s.fields.iter().any(|field| field.control == Some("file"))
             && s.fields.iter().all(|field| field.control.is_some())
         {
             println!("\n{}\nUse hug ui --preview without importing. Run the live form only with trusted code.\n", docs::FILE_GUIDANCE);

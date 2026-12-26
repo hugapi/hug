@@ -1,7 +1,9 @@
 """An explicit standalone file selection supplies bytes to exactly one call."""
 
+import json
 import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 from dataclasses import dataclass
@@ -13,7 +15,7 @@ import hug
 from hug._pages import describe
 from hug._signatures import signature
 from hug._worker import _handler, fixture_ui
-from test_runtime import request, server
+from test_runtime import HUG, request, server
 from test_utilities import EXAMPLES, HAS_IMAGES
 
 Upload = Annotated[bytes, hug.File(max_bytes=8)]
@@ -196,6 +198,32 @@ class FileInput(unittest.TestCase):
             return response.status, response.read().decode()
         finally:
             connection.close()
+
+    def test_review_matches_the_enforced_limit_and_advisory_mime(self):
+        # The client declares image/png in both requests. The file hint
+        # guides selection, while the byte limit governs admission.
+        chosen = ("data", b"12345678", "sample.png")
+        for size, mime, status in ((7, "image/png", 400), (8, "text/plain", 200)):
+            source = SOURCE.replace("max_bytes=8", f'max_bytes={size}, accept="{mime}"')
+            page = self.start(source=source)
+            self.assertIn(f'accept="{mime}"', page)
+            snapshot = subprocess.check_output(
+                [HUG, "inspect", "file.py:check", "--json"], cwd=self.root, timeout=10
+            )
+            (self.root / f"{size}.json").write_bytes(snapshot)
+            self.assertFalse((self.root / "called").exists())
+            self.assertEqual(self.submit(chosen)[0], status)
+        self.assertEqual((self.root / "called").read_bytes(), chosen[1])
+        result = subprocess.run(
+            [HUG, "diff", "--strict", "--json", "7.json", "8.json"],
+            check=False,
+            cwd=self.root,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 1, result)
+        changes = json.loads(result.stdout)["changes"]
+        self.assertEqual({c["kind"] for c in changes}, {"file_limit", "file_accept"})
 
     def test_guide_rejects_invalid_encoding_and_accepts_a_new_selection(self):
         guide = Path(__file__).resolve().parents[1] / "docs/file-input.md"

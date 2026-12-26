@@ -374,6 +374,27 @@ def save(parcel: Parcel, label: str): pass
     @unittest.skipUnless(
         os.environ.get("HUG_TEST_LSP") == "1", "requires experimental-lsp feature"
     )
+    def test_file_hover_distinguishes_required_and_defaulted_private_inputs(self):
+        line = "def attach(data: Annotated[bytes, hug.File(max_bytes=64)], *, _owner): pass"
+        source = "from typing import Annotated\nimport hug\n" + line
+        field = (2, line.index("data"))
+        required, private, defaulted = self.hovers(
+            (1, source),
+            field,
+            (2, line.index("_owner")),
+            (2, source.replace("_owner", "_owner=None")),
+            field,
+        )
+        text = required["result"]["contents"]["value"]
+        self.assertIn("private inputs", text)
+        self.assertNotIn("_owner", text)
+        self.assertNotIn("hug ui", text)
+        self.assertIsNone(private["result"])
+        self.assertIn("Use hug ui", defaulted["result"]["contents"]["value"])
+
+    @unittest.skipUnless(
+        os.environ.get("HUG_TEST_LSP") == "1", "requires experimental-lsp feature"
+    )
     def test_hover_private_hidden_rebound_and_sensitive_fields(self):
         text = (
             "def show(_actor, *,\n"

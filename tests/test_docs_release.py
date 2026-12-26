@@ -70,13 +70,42 @@ class ReleaseReferences(unittest.TestCase):
         books = ROOT / "examples/library/books.py"
         shutil.copyfile(books, self.project / "books.py")
         self.command("docs", ".", "--build", self.site)
-        page, args = self.reference("books", "rename")
-        self.assertEqual(args, ["hug", "inspect", "books.py:rename"])
-        self.assertIn("private inputs", page)
-        signature = self.command(*args[1:])
-        self.assertIn("rename(title: str)", signature)
-        for private in ("_book_id", "_actor"):
-            self.assertNotIn(private, page + signature)
+        for name, signature in (
+            ("rename", "rename(title: str)"),
+            ("book", "book(book_id: int)"),
+        ):
+            with self.subTest(name=name):
+                page, args = self.reference("books", name)
+                self.assertEqual(args, ["hug", "inspect", f"books.py:{name}"])
+                self.assertEqual("hug inspect --runtime" in page, name == "book")
+                for text in (
+                    page,
+                    self.command(*args[1:]),
+                    self.command("docs", args[2]),
+                ):
+                    self.assertIn(signature, text)
+                    self.assertIn("private inputs", text)
+                    self.assertIn("access rules", text)
+                    for private in ("_book_id", "_actor"):
+                        self.assertNotIn(private, text)
+
+    def test_private_file_action_does_not_recommend_an_unusable_form(self):
+        (self.project / "files.py").write_text(
+            """from typing import Annotated
+import hug
+raise AssertionError("do not import")
+
+def attach(data: Annotated[bytes, hug.File(max_bytes=64)], *, _owner): pass
+""",
+            encoding="utf-8",
+        )
+        self.command("docs", ".", "--build", self.site)
+        page, args = self.reference("files", "attach")
+        self.assertEqual(args, ["hug", "inspect", "files.py:attach"])
+        for text in (page, self.command(*args[1:]), self.command("docs", args[2])):
+            self.assertIn("private inputs", text)
+            self.assertNotIn("hug ui", text)
+            self.assertNotIn("_owner", text)
 
     def test_bundled_references_use_source_inspection_for_bindings_and_unresolved_types(
         self,

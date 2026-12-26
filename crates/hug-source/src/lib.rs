@@ -51,6 +51,9 @@ pub fn valid_component_key(key: &str) -> bool {
 /// Direct Hug registrations recognized in source inspection snapshots.
 pub const AUTHORED_SURFACES: [&str; 6] = ["cli", "ui", "get", "post", "stream", "page"];
 
+/// A required private parameter does not establish how the app checks access.
+pub const PRIVATE_INPUT_GUIDANCE: &str = "This function needs private inputs from the application. Use it through the application and check its access rules.";
+
 /// Public fields of one declared result record, before adapter selection.
 #[derive(Clone, Debug, Serialize)]
 pub struct OutputField {
@@ -112,6 +115,9 @@ pub struct StaticField {
     #[serde(skip)]
     file_hint: bool,
     pub control: Option<&'static str>,
+    /// Text rules are independent of the widget. Absence is not proof of plain text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub validation: Option<&'static str>,
     pub binding: &'static str,
     /// Python display text, only for known safe defaults. An optional
     /// parameter with no value here has a redacted or computed default.

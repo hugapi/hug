@@ -115,6 +115,40 @@ fn outputs(snapshot: &Value) -> Result<Option<OutputPaths<'_>>, String> {
     Ok(Some(result))
 }
 
+fn valid_file(field: &Value) -> bool {
+    use hug_source::FileMetadata;
+    let Some(file) = field.get("file") else {
+        return field["control"] != "file";
+    };
+    field["type"] == "bytes"
+        && (field["control"] == "file" || field["control"].is_null())
+        && file.as_object().is_some_and(|object| object.len() == 2)
+        && file["max_bytes"]
+            .as_u64()
+            .is_some_and(|n| (1..=FileMetadata::MAX_BYTES).contains(&n))
+        && file
+            .get("accept")
+            .is_some_and(|v| v.is_null() || v.as_str().is_some_and(FileMetadata::valid_mime))
+}
+
+fn valid_validation(field: &Value) -> bool {
+    let Some(rule) = field.get("validation") else {
+        return true; // Old snapshots have no text validation evidence.
+    };
+    text_input(field)
+        && match field["control"].as_str() {
+            Some("email" | "nullable_email") => rule == "email",
+            Some("text" | "nullable_text" | "textarea" | "nullable_textarea") => {
+                matches!(rule.as_str(), Some("plain" | "nonempty"))
+            }
+            _ => false,
+        }
+}
+
+fn text_input(field: &Value) -> bool {
+    matches!(field["type"].as_str(), Some("str" | "str | None"))
+}
+
 fn fields(snapshot: &Value) -> Result<Fields<'_>, String> {
     if snapshot["version"] != 1 {
         return Err(
@@ -149,6 +183,8 @@ fn fields(snapshot: &Value) -> Result<Fields<'_>, String> {
             || result.insert(name, field).is_some()
             || !field["binding"].is_string()
             || !field["required"].is_boolean()
+            || !valid_file(field)
+            || !valid_validation(field)
             || !field["choices"]
                 .as_array()
                 .is_some_and(|items| items.iter().all(Value::is_string))
@@ -183,6 +219,39 @@ impl Report {
 
     fn compare(&mut self, name: &str, old: &Value, new: &Value) {
         let field = Some(name);
+        match (old.get("file"), new.get("file")) {
+            (Some(before), Some(after)) => {
+                if before["max_bytes"] != after["max_bytes"] {
+                    self.add("file_limit", field, "file size limit changed", true);
+                }
+                if before["accept"] != after["accept"] {
+                    self.add("file_accept", field, "file chooser MIME hint changed", true);
+                }
+            }
+            (None, Some(_)) => self.add("file_added", field, "file input declared", true),
+            (Some(_), None) => self.add(
+                "file_removed",
+                field,
+                "file input declaration removed",
+                true,
+            ),
+            (None, None) => {}
+        }
+        let validation = match (old["validation"].as_str(), new["validation"].as_str()) {
+            (Some(before), Some(after)) if before != after => {
+                Some(format!("text validation changed from {before} to {after}"))
+            }
+            (Some(rule @ ("nonempty" | "email")), None) if !text_input(new) => {
+                Some(format!("{rule} text validation no longer detected"))
+            }
+            (None, Some(rule @ ("nonempty" | "email"))) if !text_input(old) => {
+                Some(format!("{rule} text validation detected"))
+            }
+            _ => None,
+        };
+        if let Some(message) = validation {
+            self.add("validation", field, &message, true);
+        }
         for key in ["binding", "required", "control"] {
             if old[key] != new[key] {
                 let message = match key {
@@ -230,6 +299,7 @@ impl Report {
 fn unknown(field: &Value) -> bool {
     field["control"].is_null()
         || field["type"].is_null()
+        || (text_input(field) && field.get("validation").is_none())
         || (field["required"] == false && field["default"].is_null())
 }
 
@@ -378,7 +448,7 @@ pub fn against(before: &Path, after: &Value, strict: bool, json: bool) -> Result
             report.add(
                 "unknown",
                 Some(name),
-                "type, control or default unresolved or redacted",
+                "type, validation, control or default unresolved or redacted",
                 true,
             );
         }

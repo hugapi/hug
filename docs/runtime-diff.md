@@ -185,6 +185,23 @@ same Hug version and compare trusted runtime registrations for route
 details. A decorator still triggers the separate warning about possible
 changes to the Python signature.
 
+## Check what a form accepts
+
+For the board, export `hug inspect board.py:create_post --json` before
+and after replacing `Annotated[str, hug.NonEmpty()]` with `str`. Both
+versions accept Python strings. Only the second lets a blank message
+reach the writer. A source diff reports a `validation` change and
+`--strict` exits 1. The same review applies to adding or removing
+`hug.Email()`. Re-export older snapshots that lack validation evidence.
+
+For a standalone upload, compare `hug inspect app.py:upload_thumbnail --json`
+before and after changing `hug.File(max_bytes=24_000, accept="image/png")`.
+The report distinguishes the enforced byte bound (`file_limit`) from
+the picker hint (`file_accept`). Both require review. The hint helps
+someone choose a file. The application must still check its contents.
+Use source snapshots for this comparison because standalone file inputs
+cannot be registered as routes.
+
 ## Review public assets
 
 Add `hug.assets("/static", directory="public/css")` to a registered app

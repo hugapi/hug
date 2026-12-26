@@ -261,9 +261,7 @@ pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
         .unwrap();
         if authored {
             html.push_str("<p>For trusted code, use <code>hug inspect --runtime</code> with the module file to list registered interfaces.</p>");
-        } else if s.requires_private_input {
-            html.push_str("<p>This function needs private inputs from the application. Inspect its public signature here and use the application to call it.</p>");
-        } else {
+        } else if !s.requires_private_input {
             html.push_str("<p>Some inputs could not be resolved from source. Check their annotations before using a generated command.</p>");
         }
     } else {
@@ -274,6 +272,9 @@ pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
             escape(&target)
         )
         .unwrap();
+    }
+    if s.requires_private_input {
+        write!(html, "<p>{}</p>", hug_source::PRIVATE_INPUT_GUIDANCE).unwrap();
     }
     if !s.fields.is_empty() {
         let heading = if file {
