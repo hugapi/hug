@@ -405,6 +405,27 @@ def main():
     return _application(filename, name, action, args, profile, proxy, source)
 
 
+def _desktop_help(name, args):
+    # Before import we cannot assume the module has a root page or that
+    # a protected destination accepts a browser's credentials.
+    if "--sign-in" in args:
+        return (
+            "Run --sign-in in a desktop session with a working display. "
+            "The browser does not provide this sign-in prompt."
+        )
+    if name.startswith("/"):
+        return (
+            "To serve all registered routes locally, run hug dev FILE.py "
+            "and open the path you passed to --page at the printed address."
+        )
+    if name:
+        return "For a browser form, use hug ui --web FILE.py:FUNCTION."
+    return (
+        'For a root @hug.page("/"), use hug ui --web FILE.py. '
+        "For a single function, use hug ui --web FUNCTION."
+    )
+
+
 def _application(filename, name, action, args, profile, proxy, source=None):
     if action in ("run", "command") and args == ["-h"]:
         args = ["--help"]
@@ -413,23 +434,32 @@ def _application(filename, name, action, args, profile, proxy, source=None):
         action = "dev"
     desktop = action == "desktop"
     if desktop:
-        web = (
-            "hug ui --web FILE.py"
-            if not name or name.startswith("/")
-            else "hug ui --web FILE.py:FUNCTION"
-        )
         try:
             from . import _desktop
         except (ImportError, OSError):
             print(
-                f"Install hug[native] in this environment or use {web}.",
+                f"Install hug[native] in this environment. {_desktop_help(name, args)}",
                 file=sys.stderr,
             )
             return 2
-        if sys.platform.startswith("linux") and not any(
-            os.getenv(key) for key in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")
+        if (
+            sys.platform.startswith("linux")
+            and _desktop.QApplication.instance() is None
+            and not any(
+                os.getenv(key)
+                for key in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")
+            )
         ):
-            print(f"No desktop display. Try {web}.", file=sys.stderr)
+            print(f"No desktop display. {_desktop_help(name, args)}", file=sys.stderr)
+            return 2
+        try:
+            # Keep this application alive for the full launch, including
+            # imports. A stale display variable alone cannot start Qt.
+            _app = _desktop.initialize(_desktop_help(name, args))
+        except KeyboardInterrupt:
+            return 130
+        except ValueError as error:
+            print(error, file=sys.stderr)
             return 2
         action = "ui"
     if profile:

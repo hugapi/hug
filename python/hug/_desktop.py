@@ -1,6 +1,7 @@
 """Optional Qt Widgets adapter. Import only for an explicit native interface."""
 
 import json
+import os
 from functools import partial
 
 from PySide6.QtCore import (
@@ -10,8 +11,10 @@ from PySide6.QtCore import (
     Qt,
     QThreadPool,
     QTimer,
+    QtMsgType,
     Signal,
     Slot,
+    qInstallMessageHandler,
 )
 from PySide6.QtGui import (
     QAccessible,
@@ -679,6 +682,34 @@ def action_widget(
         focus_on_success=focus_on_success,
         on_success=on_success,
     )
+
+
+def initialize(recovery):
+    """Start the worker's actual event loop application before importing user code."""
+    app = QApplication.instance()
+    if app is not None:
+        if not isinstance(app, QApplication):
+            raise ValueError("The existing Qt application does not support widgets.")
+        return app
+
+    failure = f"Cannot open a desktop window. Check the display and Qt platform plugin. {recovery}\n".encode()
+
+    def startup_message(level, context, message):
+        if level == QtMsgType.QtFatalMsg:
+            # Returning from Qt's fatal handler aborts the process. No user
+            # code, event loop or application lifespan has started yet.
+            try:
+                os.write(2, failure)
+            finally:
+                os._exit(2)
+        if previous is not None:
+            previous(level, context, message)
+
+    previous = qInstallMessageHandler(startup_message)
+    try:
+        return QApplication([])
+    finally:
+        qInstallMessageHandler(previous)
 
 
 def _show(build):
