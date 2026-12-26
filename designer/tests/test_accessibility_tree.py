@@ -131,18 +131,17 @@ open("imported","w").close()
         self.focus("textbox", "Label")
         p.keyboard.press("Control+a")
         p.keyboard.type("Parcel weight in kilograms")
-        spin = self.preview.get_by_role("spinbutton", name="Parcel weight in kilograms")
-        expect(spin).to_be_visible()
-        self.node("spinbutton", "Parcel weight in kilograms", preview=True)
+        weight = self.preview.get_by_role("textbox", name="Parcel weight in kilograms")
+        expect(weight).to_be_visible()
+        expect(weight).to_have_attribute("inputmode", "decimal")
+        self.node("textbox", "Parcel weight in kilograms", preview=True)
         self.assertTrue(
             self.node("button", "Calculate Shipping", preview=True)["disabled"]
         )
         p.get_by_role("button", name="Preview", exact=True).press("Enter")
-        expect(spin).to_be_focused()
+        expect(weight).to_be_focused()
         self.assertTrue(
-            self.node("spinbutton", "Parcel weight in kilograms", preview=True)[
-                "focused"
-            ]
+            self.node("textbox", "Parcel weight in kilograms", preview=True)["focused"]
         )
         p.keyboard.press("Escape")
         self.focus("button", "Design")

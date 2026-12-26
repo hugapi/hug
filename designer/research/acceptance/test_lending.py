@@ -223,14 +223,14 @@ class Lending(unittest.TestCase):
 
     def fill(self, page, slip):
         page.get_by_role("combobox", name="Tool").select_option("Fruit picker")
-        page.get_by_role("spinbutton", name="Slip").fill(str(slip))
+        page.get_by_role("textbox", name="Slip", exact=True).fill(str(slip))
 
     def submit(self, page, caption, status=303):
         with page.expect_response(lambda r: r.request.method == "POST") as result:
             page.get_by_role("button", name=caption, exact=True).press("Enter")
         self.assertEqual(result.value.status, status)
         if status == 303:
-            slip = page.get_by_role("spinbutton", name="Slip")
+            slip = page.get_by_role("textbox", name="Slip", exact=True)
             expect(slip).to_have_value("")
             expect(slip).to_be_focused()
         else:

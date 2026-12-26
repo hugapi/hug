@@ -151,7 +151,8 @@ def quote(parcel: Parcel, insured: bool=False):
             app.goto(url.geturl())
             submit = app.get_by_role("button", name="Calculate Shipping")
             for surface in (self.preview, app):
-                weight = surface.get_by_role("spinbutton", name="Weight")
+                weight = surface.get_by_role("textbox", name="Weight")
+                expect(weight).to_have_attribute("inputmode", "decimal")
                 expect(weight).to_have_attribute("aria-required", "true")
                 expect(
                     surface.locator("[required], :invalid, [aria-invalid=true]")
@@ -161,10 +162,16 @@ def quote(parcel: Parcel, insured: bool=False):
                 )
             expect(self.preview.locator("form")).to_have_count(0)
             submit.click()
-            # Rejected numbers become text inputs so invalid drafts stay visible.
             weight = app.get_by_role("textbox", name="Weight")
             expect(weight).to_have_attribute("aria-invalid", "true")
             expect(weight).to_have_attribute("aria-required", "true")
+            for draft in ("1,25", "1k2"):
+                weight.clear()
+                weight.press_sequentially(draft)
+                expect(weight).to_have_value(draft)
+                submit.click()
+                expect(weight).to_have_value(draft)
+                expect(weight).to_have_attribute("aria-invalid", "true")
             weight.fill("10")
             submit.click()
             expect(app.locator("#hug-result")).to_have_text("12.5")
@@ -494,7 +501,7 @@ def quote(parcel: Parcel, insured: bool=False):
             "data-key", "international"
         )
         p.locator("#try").click()
-        box = frame.get_by_role("spinbutton")
+        box = frame.get_by_role("textbox")
         box.fill("7.25")
         box.press("Enter")
         frame.get_by_role("checkbox").check()
@@ -521,7 +528,10 @@ def quote(parcel: Parcel, insured: bool=False):
         p = self.page
         p.locator("#try").click()
         state = p.get_by_role("combobox", name="Preview state")
-        weight = self.preview.get_by_role("spinbutton")
+        weight = self.preview.get_by_role("textbox", name="Weight")
+        weight.clear()
+        weight.press_sequentially("1,25")
+        expect(weight).to_have_value("1,25")
         weight.fill("15.75")
         state.select_option("invalid")
         expect(weight).to_have_attribute("aria-invalid", "true")
@@ -681,7 +691,9 @@ def calculate_shipping(weight: int, *, _actor):
         expect(app.locator("body")).not_to_contain_text("_actor")
         self.assertTrue((self.project / "checked").exists())
         (self.project / "revoked").touch()
-        app.get_by_role("spinbutton").fill("4")
+        weight = app.get_by_role("textbox", name="Weight")
+        expect(weight).to_have_attribute("inputmode", "numeric")
+        weight.fill("4")
         with app.expect_response(lambda r: r.request.method == "POST") as reply:
             app.get_by_role("button").click()
         self.assertEqual(reply.value.status, 403)
@@ -712,7 +724,7 @@ def calculate_shipping(weight: int, *, _actor):
         )
         expect(app.locator("body")).not_to_contain_text("hug studio")
         expect(app.locator("body")).not_to_contain_text("Hug")
-        app.get_by_role("spinbutton").fill("10")
+        app.get_by_role("textbox", name="Weight").fill("10")
         app.get_by_role("button", name="Calculate Shipping").click()
         expect(app.locator("#hug-result")).to_have_text("12.5")
         app.close()

@@ -32,7 +32,7 @@ to an explicit choice in the dialog.
 | Navigate and edit | **New text · text** has the description **2 of 2 in Column, level 2**. The inspector keeps focus while editing. The synthetic frame exposes the new level-one heading. |
 | Review without saving | The access acknowledgment receives focus. **Save changes** is disabled until Space checks the box. Escape restores focus to the previous layer. |
 | Undo and redo | Undo focuses the original heading. ↓ reaches the next layer. Redo restores the text and ↑ reaches the renamed heading. A separate case delays a real request and moves focus to search before the response. |
-| Rename **Weight** at 320 × 720 | The chosen layer is in view. The synthetic spinbutton exposes **Parcel weight in kilograms** and receives focus in Preview. The submit button stays disabled. Escape goes to **Design**. |
+| Rename **Weight** at 320 × 720 | The chosen layer is in view. The synthetic textbox uses decimal input mode, exposes **Parcel weight in kilograms** and receives focus in Preview. The submit button stays disabled. Escape goes to **Design**. |
 | Open a saved page after discarding a draft | Focus reaches the outer column. → selects its heading. |
 | Open a read-only route or repair at 320 × 720 | **View Python location** is in view and retains focus after dismissal. After a recorded Python parameter changes, the first unresolved mapping is visible and has no preselected value. |
 | Start in an empty folder at 320 × 720 | The start heading and actions are present. Enter on **New page** focuses its heading field. Escape returns to the visible button. The folder stays empty. |

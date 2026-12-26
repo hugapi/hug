@@ -33,7 +33,7 @@ class DeskWalk(unittest.TestCase):
 
         def submit(page, label, status):
             page.get_by_role("combobox", name="Tool").select_option("Fruit picker")
-            slip = page.get_by_role("spinbutton", name="Slip")
+            slip = page.get_by_role("textbox", name="Slip", exact=True)
             slip.fill("72418")
             page.get_by_role("button", name=label).press("Enter")
             expect(slip).to_have_value("")
@@ -49,7 +49,7 @@ class DeskWalk(unittest.TestCase):
         checkout.get_by_role("link", name="Refresh").click()
         shelf(checkout, "Available")
 
-        slip = returns.get_by_role("spinbutton", name="Slip")
+        slip = returns.get_by_role("textbox", name="Slip", exact=True)
         slip.fill("72418")
         with returns.expect_response(lambda r: r.request.method == "POST") as sent:
             slip.press("Enter")

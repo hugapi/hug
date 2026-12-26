@@ -56,7 +56,7 @@ class NewFunction(unittest.TestCase):
 
     def create(self):
         inspection = self.propose("preview")
-        self.assertIn('type="number"', inspection["html"])
+        self.assertIn('type="text" inputmode="decimal"', inspection["html"])
         self.assertIn('type="checkbox"', inspection["html"])
         self.assertNotIn("<form", inspection["html"])
         self.assertNotIn("digest", inspection)

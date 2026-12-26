@@ -81,7 +81,9 @@ class Browser(original.Lending):
         self.desktop()
         expected = [(72418, "Fruit picker", 1), (72419, "Fruit picker", 0)]
         self.assertEqual(self.record(), expected)
-        expect(returns.get_by_role("spinbutton", name="Slip")).to_have_value("72418")
+        expect(returns.get_by_role("textbox", name="Slip", exact=True)).to_have_value(
+            "72418"
+        )
         self.submit(returns, "Record return", 403)
         self.assertEqual(self.record(), expected)
         checkout.get_by_role("link", name="Refresh", exact=True).press("Enter")

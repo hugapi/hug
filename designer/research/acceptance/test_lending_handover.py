@@ -248,13 +248,13 @@ class Handover(unittest.TestCase):
 
     def fill(self, page, slip):
         page.get_by_role("combobox", name="Tool").select_option(TOOL)
-        page.get_by_role("spinbutton", name="Slip").fill(str(slip))
+        page.get_by_role("textbox", name="Slip", exact=True).fill(str(slip))
 
     def submit(self, page, button, status=303):
         with page.expect_response(lambda r: r.request.method == "POST") as response:
             page.get_by_role("button", name=button, exact=True).press("Enter")
         self.assertEqual(response.value.status, status)
-        field = page.get_by_role("spinbutton", name="Slip")
+        field = page.get_by_role("textbox", name="Slip", exact=True)
         if status == 303:
             expect(field).to_have_value("")
             expect(field).to_be_focused()
@@ -332,7 +332,7 @@ class Handover(unittest.TestCase):
             self.shelf(desk, "On loan")
             # Observe a real poll at the returns desk, with a slip still in progress.
             returns.bring_to_front()
-            draft = returns.get_by_role("spinbutton", name="Slip")
+            draft = returns.get_by_role("textbox", name="Slip", exact=True)
             draft.fill("83001")
             with returns.expect_response(
                 lambda r: r.request.headers.get("x-hug-table") == "shelf",
@@ -350,7 +350,9 @@ class Handover(unittest.TestCase):
             pending.get_by_role("link", name="Refresh").press("Enter")
             expect(pending.get_by_role("cell")).to_have_text(TOOL)
             self.submit(stale, "Record return", 403)
-            expect(stale.get_by_role("spinbutton", name="Slip")).to_have_value("72418")
+            expect(stale.get_by_role("textbox", name="Slip", exact=True)).to_have_value(
+                "72418"
+            )
             self.assertEqual(self.ledger_rows(), [(72418, TOOL, 1), (72419, TOOL, 0)])
         with self.live() as url:
             fresh = self.desk(url, "/returns")

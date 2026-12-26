@@ -233,7 +233,7 @@ class Signature(unittest.TestCase):
 
     def test_author_implement_reload_and_run(self):
         p = self.page
-        expect(self.proposed.get_by_role("spinbutton")).to_be_visible()
+        expect(self.proposed.get_by_role("textbox", name="Weight")).to_be_visible()
         expect(self.proposed.get_by_role("checkbox")).to_be_visible()
         expect(self.proposed.locator("form,script")).to_have_count(0)
         self.save_shipping()
@@ -252,7 +252,7 @@ class Signature(unittest.TestCase):
             p.get_by_role("link", name="Open running app").click()
         app = opened.value
         app.set_default_timeout(5000)
-        app.get_by_role("spinbutton").fill("10")
+        app.get_by_role("textbox", name="Weight").fill("10")
         app.get_by_role("checkbox", name="Express").check()
         app.get_by_role("button", name="Calculate Shipping").click()
         expect(app.locator("#hug-result")).to_have_text("20.5")
