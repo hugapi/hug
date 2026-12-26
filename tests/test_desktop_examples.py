@@ -95,13 +95,23 @@ class DesktopExamples(unittest.TestCase):
         cls.desktop = _desktop
 
     def test_installed_cli_explicit_load_and_submit(self):
+        self.exercise_cli("parcel/file.py:shipping")
+
+    def test_one_eligible_tool_still_has_the_standalone_picker(self):
+        self.exercise_cli(
+            "parcel/file.py", sibling="def draft(x: int): raise NotImplementedError"
+        )
+
+    def exercise_cli(self, target, *, sibling=""):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         pkg = root / "parcel"
         pkg.mkdir()
         (pkg / "__init__.py").write_text(
             inspect.getsource(_schedule) + "\n_schedule()\n"
         )
-        (pkg / "file.py").write_text("""
+        (pkg / "file.py").write_text(
+            sibling
+            + """
 from pathlib import Path
 from typing import Literal
 import hug
@@ -112,9 +122,10 @@ def shipping(weight: float, international: bool = False, *, speed: Literal["stan
     with Path("calls").open("a") as stream:
         stream.write("x")
     return weight * (4.5 if international else 1.25) + (8 if speed == "express" else 0)
-""")
+"""
+        )
         result = subprocess.run(
-            [HUG, "ui", "parcel/file.py:shipping"],
+            [HUG, "ui", target],
             cwd=root,
             env=dict(
                 os.environ,

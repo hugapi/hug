@@ -699,21 +699,8 @@ fn dispatch() -> Result<u8, String> {
         print_examples(&s, false)?;
         io::stdout().flush().map_err(|e| e.to_string())?;
     }
-    if ui && s.example_eligible {
-        if let Some(catalog) = available_examples(&s).filter(|catalog| !catalog.cases.is_empty()) {
-            // The form receives inputs only. Never pass an expected answer to the app.
-            let drafts: Vec<_> = catalog
-                .cases
-                .iter()
-                .map(|c| serde_json::json!({"name":c.example.name,"inputs":c.example.inputs}))
-                .collect();
-            let encoded = serde_json::to_string(&drafts).map_err(|e| e.to_string())?;
-            if encoded.len() <= 8192 {
-                cmd.env("HUG_INTERNAL_EXAMPLES", encoded);
-            } else {
-                eprintln!("Examples exceed the 8 KiB interactive limit. Use hug inspect TARGET --examples.");
-            }
-        }
+    if ui {
+        form_examples(&mut cmd, &s)?;
     }
     if !s.warnings.is_empty() && matches!(mode, "run" | "ui" | "serve" | "desktop") {
         // Carry only public input shape across the worker boundary.
@@ -746,6 +733,31 @@ fn dispatch() -> Result<u8, String> {
         cmd.arg("--no-open");
     }
     launch(cmd, args)
+}
+
+fn form_examples(cmd: &mut Command, symbol: &Symbol) -> Result<(), String> {
+    if !symbol.example_eligible {
+        return Ok(());
+    }
+    let Some(catalog) = available_examples(symbol).filter(|catalog| !catalog.cases.is_empty())
+    else {
+        return Ok(());
+    };
+    // The form receives inputs only. Never pass an expected answer to the app.
+    let drafts: Vec<_> = catalog
+        .cases
+        .iter()
+        .map(|c| serde_json::json!({"name":c.example.name,"inputs":c.example.inputs}))
+        .collect();
+    let encoded = serde_json::to_string(&drafts).map_err(|e| e.to_string())?;
+    if encoded.len() <= 8192 {
+        cmd.env("HUG_INTERNAL_EXAMPLES", encoded);
+    } else {
+        eprintln!(
+            "Examples exceed the 8 KiB interactive limit. Use hug inspect TARGET --examples."
+        );
+    }
+    Ok(())
 }
 
 // Examples are optional for discovery and forms. A broken companion should
