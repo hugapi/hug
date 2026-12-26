@@ -157,3 +157,37 @@ The first inventory covers 137 registry dependencies with 107 distinct
 texts. It describes normal build inputs, including alternative licenses.
 Binary contents, redistribution obligations and any platform libraries
 added during wheel repair still need separate release review.
+
+## Protocol 26 double build on Linux x86-64
+
+At `8e462314`, two fresh archives and two independent wheel builds matched
+byte for byte. Both runs used one Fedora host, CPython 3.12.16, build 1.6.1,
+setuptools 84.2.1, setuptools-rust 1.14.0, wheel 0.48.0, packaging 26.4,
+rustc and Cargo 1.100.0, three Cargo jobs and `SOURCE_DATE_EPOCH=1798249596`.
+The previous separate Cargo workspaces produced different local crate
+identifiers across build directories. This result covers the staged workspace.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| hug studio source | `bdfc119208beb5fd3c163fe873dce49256b374d811bd376cedd46efe9a5871cb` |
+| hug studio wheel | `96f1199d16aff0ced6a5488fb1efbcf13e38ac34bd5cb98b8f8224ab31c8d1ea` |
+| paired hug wheel from `36f9d8ac` | `98c4716d069e692ed7a2d3db641a014134c0e8d5d37a75c2c1c19616fc49dd7f` |
+
+Set `export SOURCE_DATE_EPOCH=$(git show -s --format=%ct "$commit")`
+before staging. Repeat the archive and pip wheel commands in two empty
+directories with separate Cargo targets. Use `cmp` on each pair and
+`python -IB tools/check_reproducibility.py FIRST.whl SECOND.whl` from
+the repository root. All 33 entries matched including ZIP metadata and
+order. The unpacked source passed 130 offline locked Rust tests.
+
+The [installation exercise](README.md) ran 175 tests each on CPython
+3.11.15, 3.12.16, 3.13.18, 3.14.10 and 3.15.2. Seven Qt tests skipped
+per interpreter without Qt. The 3.13 executable path also exceeded the
+test's portable shebang limit, skipping exact editor dispatch there.
+Installation, removal and dependency checks succeeded on all five.
+
+General discovery on 3.12 ran 327 tests with seven Qt skips. CPython
+3.15.2 with PySide6 6.11.2 offscreen passed 205 Qt tests in one process
+and all 12 native run checks. The [application exercises](../research/acceptance/README.md)
+passed 14 native and 33 browser tests, with Chromium and a second Firefox
+board reader. These automated local results apply only to this pair.
