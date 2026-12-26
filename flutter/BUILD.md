@@ -1,0 +1,126 @@
+# Building the Flutter clients
+
+This checkout uses Flutter 3.50.1 with Dart 3.14.0. The native runner needs
+Clang, CMake, Ninja, pkg-config and the GTK 3 development files. The browser
+build uses CanvasKit. Neither client embeds a browser.
+
+From the repository root, with the SDK artifacts and locked packages cached,
+run the targets you need.
+
+```sh
+tools/build_flutter.sh prepare
+(cd flutter && flutter --no-version-check test --no-pub)
+tools/build_flutter.sh linux
+tools/build_flutter.sh web
+```
+
+Running the script with no arguments builds both clients. Each build includes
+the preparation step. It resolves packages offline and copies Roboto and its
+Apache license from the installed SDK into the generated assets. Keep the
+**whole** Linux bundle or web directory together, including the fonts, license
+and Flutter notices. The web build serves its renderer and fonts locally.
+Characters outside the bundled fonts may display as missing glyphs.
+
+## Smoke checks
+
+Use a disposable graphical session for the Linux check. The example assumes
+x86-64. It starts the actual executable, answers its opening request and
+checks that the first table asks for its rows. It then stops the process.
+
+```sh
+python3 -I flutter/smoke.py --linux flutter/build/linux/x64/release/bundle/hug_flutter
+```
+
+The web check needs Python Playwright with Chromium already installed.
+It intercepts every page request, serves the static files in memory and checks
+that the same session opens and reads one table, with the amount in
+the browser accessibility tree. An unexpected network request fails the check.
+
+```sh
+python3 -I flutter/smoke.py --web
+```
+
+These checks use synthetic data. They do not import an application or run a
+handler. Test the selected Python application separately before distribution.
+
+## Rehearse the native client on a private Linux desktop
+
+Build the Linux bundle first. This check uses a trusted local beta launcher,
+KWin Wayland with virtual output and scripting, Mesa software rendering, D-Bus, `gdbus`,
+`/usr/libexec/at-spi2-registryd` and a system Python with PyGObject and
+the Atspi 2.0 typelib. It needs permission to create local Unix sockets.
+From the repository root run
+
+```sh
+/usr/bin/python3 -IB flutter/native_smoke.py ~/Projects/hug-beta/start
+```
+
+That command uses the checkout's adapter and Linux build with the launcher's
+Python environment. Add `--installed` to exercise the launcher's installed
+`start hug ui --flutter TARGET` path instead. In that mode the checkout only
+supplies the test driver and sample source files.
+
+The driver gives the compositor, registry and clients a disposable home,
+an isolated session bus and a fresh SQLite database. It uses AT-SPI to set
+Weight to 10, select International and verify 45.0. In the board it submits
+without email, checks the draft and focus, corrects the error and verifies
+that only the message clears. A second Python process writes another post.
+The UI must show it without pressing Refresh and keep the email and focus.
+A fresh client must show both posts once and omit both email addresses.
+
+The driver shortens the copied board's polling interval from 30 seconds to
+two. A final run holds a table read while the private compositor closes the
+window. After the client pipe closes, the driver releases the read and checks
+for a successful exit and no remaining client process. This checks a specific
+shutdown race. It does not establish physical keyboard traversal or spoken
+screen-reader output.
+
+## Pair a private Linux preview
+
+This is a checkout-only maintainer procedure. Ordinary projects need
+neither Dart nor the SDK. Use a disposable copy of the beta with core
+`2ee3b782` and studio `ec223895`. Prepare it with
+[the private beta staging instructions](../PRIVATE_BETA.md#maintainer-handoff).
+Use the matching trusted studio build directory containing `launch.py`,
+`web_host.py`, `linux/` and `web/`. Check the shared controls revision
+before testing. Keep the application and studio assets outside the project.
+
+```bash
+python3.12 -IB tools/beta/install_preview.py "$trial" "$studio"
+"$trial/start" status
+"$trial/start" python -IB flutter/test_runtime.py
+python -IB flutter/test_browser.py --launcher "$trial/start"
+python -IB flutter/test_pair.py "$trial/start"
+/usr/bin/python3 -IB flutter/native_smoke.py "$trial/start" --installed
+```
+
+The first command prints an immutable bundle name and the SHA-256 of its
+file manifest. Record that digest from the tested installation. The browser
+tests need Playwright with Chromium and use disposable SQLite data. Check
+studio's native editor, the offline guide and interactive completion too.
+After verification use the same inputs with the original private launcher.
+
+```bash
+python3.12 -IB tools/beta/install_preview.py "$home" "$studio" --verified-sha256 "$tested"
+"$home/start" status
+```
+
+The installer rejects an unknown launcher or a mismatched bundle, keeps
+the pre-preview launcher as `start.before-flutter` and changes no project
+or wheel. Existing shells keep their environment. Omit `--flutter` to use
+the established interfaces. The preview is available only with its matched
+wheel receipt. A rollback to a different receipt disables it for new shells.
+
+## Protocol boundary
+
+The trusted project process retains Python objects, reads and writes.
+The Linux executable sends one JSON request per line prefixed with
+`hug:1 ` and reads one reply from its private pipe. Browser commands use a
+random loopback port, a separate per-launch session header and same-origin
+POSTs. Do not share the startup URL. A request opens the already selected
+tree, submits one form by placement ID, or reads a displayed table.
+Only selected public columns cross the bridge. Validation uses the existing
+Rust form plan. The browser and desktop widgets share the same input model.
+Studio previews disable submissions and stay separate from trusted runs.
+These adapters are for local development. They do not provide a deployment
+service, an offline phone runtime or user authentication.
