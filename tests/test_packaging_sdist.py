@@ -131,6 +131,7 @@ class SourceExercises(unittest.TestCase):
             "tools/check_proxy.py",
             "tools/check_interruption.py",
             "research/authoring/demo.hug.toml",
+            "research/board-example/post.json",
             "research/usability/score.py",
         ]
         for name in self.files:

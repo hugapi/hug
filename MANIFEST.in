@@ -16,5 +16,6 @@ recursive-include docs *.md
 recursive-include examples *.hug.json *.hug.toml *.py *.html *.css *.md
 recursive-include research *.md *.py *.py.txt
 include research/authoring/*.hug.toml
+include research/board-example/post.json
 include research/usability/scores.csv
 global-exclude __pycache__ *.py[cod]

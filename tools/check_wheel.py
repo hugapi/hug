@@ -313,6 +313,7 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "tools/check_docs.py",
             "tools/check_proxy.py",
             "research/authoring/*.hug.toml",
+            "research/board-example/post.json",
             "research/usability/scores.csv",
             "research/**/*.py",
             "research/**/*.py.txt",

@@ -1,0 +1,13 @@
+{
+  "draft": {
+    "email": "desk@example.org",
+    "text": "Return crate <4> & collect key"
+  },
+  "after_submit": {
+    "email": "desk@example.org",
+    "text": "",
+    "focus": "text",
+    "columns": ["Created", "Text"],
+    "messages": ["Return crate <4> & collect key"]
+  }
+}
