@@ -49,13 +49,8 @@ def verify_manual(core, expected):
             raise ValueError("The exported manual differs from the wheel receipt.")
 
 
-def check(options):
-    if options.output.exists():
-        raise FileExistsError("Choose a new result file.")
-    dist = options.dist.resolve()
-    if not dist.is_dir():
-        raise ValueError("Use the directory with the checked wheel and source archive.")
-    receipt = json.loads(options.receipt.read_bytes())
+def read_receipt(path):
+    receipt = json.loads(path.read_bytes())
     if not isinstance(receipt, dict) or receipt.keys() != {
         "wheel",
         "sdist",
@@ -63,7 +58,46 @@ def check(options):
         "protocol",
     }:
         raise ValueError("Expected the original wheel receipt.")
+    for kind in ("wheel", "sdist"):
+        record = receipt[kind]
+        if (
+            not isinstance(record, dict)
+            or record.keys() != {"name", "sha256"}
+            or not isinstance(record["name"], str)
+            or not isinstance(record["sha256"], str)
+            or not re.fullmatch(r"[0-9a-f]{64}", record["sha256"])
+        ):
+            raise ValueError(f"Expected a {kind} name and SHA-256 in the receipt.")
+    return receipt
+
+
+def platform_wheel(path, candidate):
+    """Compare portable claims without executing or endorsing another binary."""
+    other = read_receipt(path)
+    source = candidate["sdist"]["name"]
+    artifact = other["wheel"]
+    if other["sdist"]["name"] != source or not re.fullmatch(
+        re.escape(source.removesuffix(".tar.gz")) + r"-cp311-abi3-[\w.]+\.whl",
+        artifact["name"],
+        re.ASCII,
+    ):
+        raise ValueError("Expected a platform wheel receipt for the same release.")
+    if other["protocol"] != candidate["protocol"]:
+        raise ValueError("Platform protocol differs from the candidate.")
+    if other["manual"] != candidate["manual"]:
+        raise ValueError("Platform manual differs from the candidate.")
+    return artifact
+
+
+def check(options):
+    if options.output.exists():
+        raise FileExistsError("Choose a new result file.")
+    dist = options.dist.resolve()
+    if not dist.is_dir():
+        raise ValueError("Use the directory with the checked wheel and source archive.")
+    receipt = read_receipt(options.receipt)
     wheel["verify_unchanged"](dist, receipt)
+    compared = [platform_wheel(path, receipt) for path in options.platform_receipt]
     core = dist / receipt["wheel"]["name"]
     previous = options.previous.resolve()
     baseline = wheel["artifact"](previous)
@@ -112,6 +146,8 @@ def check(options):
         "protocol_upgrade_and_rollback": "passed",
         "previews": pair,
     }
+    if compared:
+        report["compared_platform_wheels"] = compared
     # Native process cleanup may write unrelated text to stdout on Windows.
     with options.output.open("x", encoding="utf-8", newline="\n") as output:
         print(json.dumps(report, sort_keys=True), file=output)
@@ -123,6 +159,13 @@ def main(argv=None):
         "dist", type=Path, help="Directory checked with check_wheel.py --receipt"
     )
     parser.add_argument("--receipt", type=Path, required=True)
+    parser.add_argument(
+        "--platform-receipt",
+        type=Path,
+        action="append",
+        default=[],
+        help="Compare another platform's release, protocol and manual. Repeat per wheel.",
+    )
     parser.add_argument(
         "--previous",
         type=Path,
