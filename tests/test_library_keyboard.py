@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from test_library_shutdown import BLOCKED, check_released
 from test_runtime import HUG
 
 SOURCE = '''
@@ -238,6 +239,35 @@ class LibraryKeyboard(unittest.TestCase):
         self.assertIs(self.app.focusWidget(), browser.inspect_trust)
         self.assertIn("Cannot inspect", self.description())
         self.press(self.key.Key_Tab, browser.inputs[None])
+
+    @unittest.skipUnless(getattr(math, "__file__", None), "No math extension")
+    def test_escape_stops_inspection_and_imported_helper(self):
+        package = self.root / "estimates"
+        package.mkdir()
+        shutil.copy(math.__file__, package)
+        (package / "__init__.py").write_text(
+            "import os\nos.chdir(os.path.dirname(__file__))\n" + BLOCKED
+        )
+        browser = self.browse("estimates.math.sqrt", self.root, "project")
+        key = self.key
+        self.press(key.Key_Tab, browser.review)
+        self.press(key.Key_Tab, browser.inspect_trust)
+        self.press(key.Key_Space)
+        self.press(key.Key_Tab, browser.inspect_button)
+        self.press(key.Key_Space)
+        blocked = package / "blocked"
+        self.wait(blocked.exists)
+        _, worker, helper = map(int, blocked.read_text().split())
+        self.assertIs(self.app.focusWidget(), browser.cancel)
+        self.assertEqual(browser.cancel.text(), "Cancel inspection")
+        self.press(key.Key_Escape)
+        self.wait(lambda: browser.mode is None)
+        check_released(worker, helper)
+        self.assertIs(self.app.focusWidget(), browser.inspect_trust)
+        self.assertIn("Inspection cancelled", self.description())
+        self.assertFalse(browser.inspect_trust.isChecked())
+        self.assertFalse(browser.trust.isChecked())
+        self.assertFalse(browser.open_form.isEnabled())
 
     @unittest.skipUnless(getattr(math, "__file__", None), "No math extension")
     def test_inspected_parameters_cannot_reopen_changed_package(self):

@@ -131,7 +131,6 @@ class Browser(QWidget):
         self.status = label("")
         panel.addWidget(self.status)
         self.cancel = QPushButton("Cancel opening")
-        self.cancel.setShortcut("Esc")
         self.cancel.hide()
         self.cancel.clicked.connect(self.cancel_open)
         panel.addWidget(self.cancel)
@@ -169,7 +168,6 @@ class Browser(QWidget):
         self.inspect_trust.setChecked(False)
         self.trust.setChecked(False)
         self.status.setText("Importing for inspection…")
-        self.setProperty("hugPending", True)
         self.start(
             "inspect",
             [
@@ -213,6 +211,11 @@ class Browser(QWidget):
         if mode == "opening":
             env.insert("HUG_INTERNAL_NATIVE_OPEN", "1")
             self.status.setText("Opening form…")
+        if mode in ("opening", "inspect"):
+            self.cancel.setText(
+                "Cancel inspection" if mode == "inspect" else "Cancel opening"
+            )
+            self.cancel.setShortcut("Esc")
             self.cancel.show()
             self.cancel.setFocus()
         self.child.setProcessEnvironment(env)
@@ -233,7 +236,17 @@ class Browser(QWidget):
         self.status.setText("Close the form before closing this window.")
 
     def cancel_open(self, *, timeout=False):
-        if self.mode == "opening":
+        if self.mode == "inspect":
+            self.mode = "inspection_cancelled"
+            self.cancel.hide()
+            self.timeout.stop()
+            # The inspector owns a separate worker group. Let it reap that
+            # group on SIGTERM, or stop the full process tree on Windows.
+            if os.name == "posix":
+                self.child.terminate()
+            else:
+                _stop(self.child)
+        elif self.mode == "opening":
             self.mode = "timeout" if timeout else "cancelled"
             self.cancel.hide()
             self.timeout.stop()
@@ -262,9 +275,13 @@ class Browser(QWidget):
             return
         self.timeout.stop()
         self.controls.setEnabled(True)
+        self.cancel.hide()
         self.setProperty("hugPending", False)
         self.trust.setChecked(False)
         failed = code != 0 or status != QProcess.ExitStatus.NormalExit
+        if mode == "inspection_cancelled":
+            self.message("Inspection cancelled.", self.inspect_trust)
+            return
         if mode in ("cancelled", "timeout"):
             self.message(
                 "Opening cancelled."
@@ -274,7 +291,6 @@ class Browser(QWidget):
             )
             return
         if mode in ("opening", "form"):
-            self.cancel.hide()
             if failed or mode == "opening":
                 self.message(
                     "Cannot open the form. Review its live signature and environment.",
@@ -530,8 +546,9 @@ class Browser(QWidget):
 
     def end_session(self):
         if self.mode:
-            # Inspection owns its worker's 10 second timeout and process cleanup.
-            if self.mode not in ("form", "inspect"):
+            if self.mode == "inspect":
+                self.cancel_open()
+            elif self.mode not in ("form", "inspection_cancelled"):
                 self.mode = None
                 _stop(self.child)
             self.child.waitForFinished(-1)
