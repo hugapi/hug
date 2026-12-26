@@ -3,6 +3,7 @@
 import importlib
 import importlib.util
 import inspect
+import stat
 import sys
 from importlib.machinery import (
     EXTENSION_SUFFIXES,
@@ -50,11 +51,26 @@ def _verify(module, path):
         raise ValueError(_MISMATCH)
 
 
+def _ordinary(path, check):
+    info = path.lstat()
+    if not check(info.st_mode) or (
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    ):
+        raise ValueError(_MISMATCH)
+
+
+def _check_path(path):
+    _ordinary(path, stat.S_ISREG)
+    if path.name == "__init__.py":
+        _ordinary(path.parent, stat.S_ISDIR)
+
+
 def _preflight(root, module):
     # importlib.util.find_spec("a.b") imports a before resolving b. Walk
     # concrete parent directories instead, checking every level first.
     paths = {}
     search = None
+    directory = None
     prefix = []
     for part in module.split("."):
         prefix.append(part)
@@ -65,8 +81,15 @@ def _preflight(root, module):
         ):
             raise ValueError(_MISMATCH)
         path = Path(spec.origin)
-        expected = root.joinpath(*prefix)
         package = spec.submodule_search_locations is not None
+        # Rust canonicalization may add a Windows verbatim prefix while
+        # Python retains the ordinary path. Compare the root by identity
+        # only. Every package and file below it must be an ordinary entry.
+        if directory is None:
+            directory = path.parent.parent if package else path.parent
+            if not directory.samefile(root):
+                raise ValueError(_MISMATCH)
+        expected = directory.joinpath(*prefix)
         if package:
             expected = expected / "__init__.py"
         else:
@@ -75,8 +98,9 @@ def _preflight(root, module):
             }:
                 raise ValueError(_MISMATCH)
             expected = expected.with_name(path.name)
-        if path.resolve(strict=True) != expected:
+        if path != expected:
             raise ValueError(_MISMATCH)
+        _check_path(path)
         if name in sys.modules:
             _verify(sys.modules[name], path)
         paths[name] = path
@@ -194,6 +218,7 @@ def resolve(
             # meta path finder before it executes a different file.
             if getattr(importlib.util.find_spec(module), "origin", None) != str(path):
                 raise ValueError(_MISMATCH)
+            _check_path(path)
             loaded = importlib.import_module(module)
         except KeyboardInterrupt:
             raise

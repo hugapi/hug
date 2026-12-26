@@ -61,6 +61,34 @@ hug list
 hug list file.py --json
 ```
 
+## hug library
+
+Look up an existing Python module or one public member without importing
+the library. Start from an empty directory to try the standard library.
+
+```sh
+hug library calendar
+hug library colorsys.rgb_to_hsv --json
+```
+
+Use `--root DIRECTORY` to choose the directory containing the module or
+package. The default search includes the project and the selected Python
+environment. This skips import hooks. A missing declaration, an unsupported
+export or a compiled function without stubs can limit what you see.
+
+Use `hug ui calendar` or `hug web calendar` to browse. To build a picker in
+your own application, use [the Python catalog](library-api.md). A directly defined
+project function still uses ordinary local target selection. To browse a
+library in the current directory explicitly, use `hug ui --library-root . MODULE`.
+Keep an explicit root when launching from a different directory.
+
+For a library you trust, `hug web calendar.isleap --trust-library --type year=int`
+imports the module, verifies the callable and opens just that form. Enter
+`2024` and submit to get `true`. Use `hug ui` for the desktop equivalent.
+Imports can run code. Confirm each missing type with `--type NAME=TYPE`
+using `int`, `float`, `str` or `bool`. Suggestions explain the evidence
+behind a possible type. The live signature can still reject your choice.
+
 ## hug inspect
 
 For supported local record results, look for **Public record fields before
@@ -181,14 +209,20 @@ never call the formatter.
 
 ## hug test
 
-`hug test TARGET` runs only the selected function's doctests. This example
-has one. A failed example exits 1. No runnable examples exits 2.
+`hug test TARGET` runs the selected function's doctests and asserted
+`@hug.example` cases. This example has one doctest. A failed assertion
+exits 1. No runnable examples exits 2.
 
 ```sh
 hug test calculate_shipping
 ```
 
-`hug test TARGET --interfaces` additionally uses a companion case file.
+Use `hug inspect TARGET --examples` to review static cases. Run
+`hug test TARGET --example NAME_OR_ID` on a trusted, unregistered function
+to [check a single assertion](fixtures.md#run-one-assertion-on-the-trusted-module),
+including an assertion from a companion file.
+
+`hug test TARGET --interfaces` uses a separate interface fixture.
 For this example the filename is `file.calculate_shipping.hug.json`.
 Follow [the interface fixture guide](fixtures.md) to supply cases.
 Request `native` for the offscreen desktop form or `browser` for Playwright.
@@ -333,6 +367,10 @@ number equal to 45. View `/openapi.json` to inspect request and response schemas
 An unannotated result uses an open schema. Hug never calls the function
 to guess the result type.
 The function name supplies the path, with underscores replaced by hyphens.
+
+To include one reviewed public request in that schema, use
+`hug serve TARGET --example NAME_OR_ID`. See
+[sharing a request example](fixtures.md#share-one-request-in-openapi).
 
 ## hug dev
 

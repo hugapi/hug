@@ -1,0 +1,123 @@
+"""The installed Python SDK reads the native catalog without executing a module."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import chdir
+from pathlib import Path
+from unittest.mock import patch
+
+from hug import docs, library
+
+
+class LibraryAPI(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(chdir(self.root))
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                PATH=str(self.root),
+                HUG_PYTHON="missing",
+                VIRTUAL_ENV="missing",
+            )
+        )
+        self.exe = docs._executable()
+        # A PATH search or a relative program name would fail here.
+        impostor = self.root / self.exe.name
+        impostor.write_text("not an executable")
+        impostor.chmod(0o755)
+
+    def test_browse_nested_project_and_reexport_without_import_or_invocation(self):
+        package = self.root / "Local project" / "parcels"
+        package.mkdir(parents=True)
+        marker = self.root / "canary"
+        (package / "__init__.py").write_text(
+            f"from pathlib import Path\nPath({str(marker)!r}).touch()\n"
+            "from .prices import estimate as quote\n__all__ = ['quote']\n"
+        )
+        source = package / "prices.py"
+        source.write_text(
+            "raise RuntimeError()\ndef estimate(weight): return weight / 2\n"
+        )
+        target = "parcels.quote"
+        report = library.browse(target, root=package.parent)
+        output = subprocess.check_output(
+            [self.exe, "library", target, "--json", "--root", package.parent],
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
+        )
+        self.assertEqual(report, json.loads(output))
+        self.assertEqual(report["function"], "quote")
+        self.assertEqual(report["modules"][0]["name"], "parcels.prices")
+        entry = report["callables"][0]
+        self.assertEqual(entry["origin"], "parcels.prices.estimate")
+        self.assertIsNone(entry["fields"][0]["type"])
+        self.assertEqual(entry["suggestions"][0]["annotation"], "float")
+        self.assertNotIn(str(self.root), json.dumps(report))
+        source.write_text("def estimate(weight: int, size: str): return weight\n")
+        updated = library.browse(target, root="Local project")
+        self.assertNotEqual(report["revisions"], updated["revisions"])
+        self.assertEqual(
+            updated["callables"][0]["signature"], "(weight: int, size: str)"
+        )
+        self.assertFalse(marker.exists())
+
+    def test_interpreter_roots_and_ambiguity_never_fall_back(self):
+        standard = library.browse("calendar.isleap")
+        self.assertEqual(standard["kind"], "stdlib")
+        Path("calendar.py").write_text("def isleap(value): raise RuntimeError()\n")
+        with self.assertRaisesRegex(ValueError, "Multiple library origins") as error:
+            library.browse("calendar.isleap")
+        self.assertNotIn(str(self.root), str(error.exception))
+        self.assertEqual(library.browse("calendar", root=".")["kind"], "project")
+        with self.assertRaises(ValueError):
+            library.browse("colorsys", root=".")
+        with self.assertRaises(ValueError):
+            library.browse("calendar.missing", root=".")
+
+    def test_missing_wheel_executable_and_invalid_names_never_search_path(self):
+        with patch("hug.library.subprocess.run") as run:
+            for name in (
+                "--help",
+                "",
+                "_private",
+                "calendar._private",
+                "a..b",
+                "../file",
+                "a()",
+            ):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    library.browse(name)
+            with (
+                patch.object(docs, "__file__", str(self.root / "target/hug/docs.py")),
+                self.assertRaises(FileNotFoundError),
+            ):
+                library.browse("calendar")
+            run.assert_not_called()
+
+    def test_malformed_or_wrong_snapshot_is_never_returned(self):
+        for data in (
+            b"canary",
+            b'{"version":2,"target":"calendar","callables":[]}',
+            b'{"version":1,"target":"other","callables":[]}',
+        ):
+            result = subprocess.CompletedProcess([], 0, stdout=data)
+            with (
+                patch("hug.library.subprocess.run", return_value=result),
+                self.assertRaisesRegex(RuntimeError, "Reinstall"),
+            ):
+                library.browse("calendar")
+
+    def test_timeout_does_not_expose_arguments(self):
+        with (
+            patch(
+                "hug.library.subprocess.run",
+                side_effect=subprocess.TimeoutExpired(["private-canary"], 15),
+            ),
+            self.assertRaises(TimeoutError) as error,
+        ):
+            library.browse("calendar")
+        self.assertNotIn("private-canary", str(error.exception))
