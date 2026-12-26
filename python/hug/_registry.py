@@ -1,12 +1,14 @@
 """Record authored interfaces in the declaring module, leaving functions alone."""
 
+import inspect
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType, ModuleType
-from typing import TypeVar
+from typing import Any, TypeVar
 
 _F = TypeVar("_F", bound=Callable)
+_Output = str | Callable[[Any], str | Awaitable[str]] | None
 _Defaults = Mapping[str, str | int | float | bool | None]
 _Include = list[str] | tuple[str, ...]
 _METHODS = {
@@ -26,7 +28,7 @@ class Registration:
     function: Callable = field(repr=False)
     include: tuple[str, ...] | None
     defaults: _Defaults = field(repr=False)
-    output: str | None
+    output: _Output = field(repr=False)
     line: int
     template: str | None = None
     module_file: str | None = None
@@ -34,6 +36,12 @@ class Registration:
     timeout_ms: int | None = None
     title: str | None = None
     button: str | None = None
+
+    @property
+    def cli_output(self) -> str:
+        if callable(self.output):
+            return "custom"
+        return "json" if self.output is not None else "auto"
 
 
 class _RouteError(ValueError):
@@ -94,8 +102,17 @@ def _register(
     selection = _selection(include)
     if kind != "cli" and (not isinstance(name, str) or not name.startswith("/")):
         raise ValueError("A route path must start with '/'.")
-    if output not in (None, "json"):
-        raise ValueError("Use output='json' or omit output.")
+    if output is str:
+        pass  # str accepts one argument but has no inspectable signature.
+    elif callable(output):
+        try:
+            inspect.signature(output).bind(object())
+        except (TypeError, ValueError):
+            raise ValueError(
+                "Use a CLI formatter that accepts one public result."
+            ) from None
+    elif output is not None and (type(output) is not str or output != "json"):
+        raise ValueError("Use output='json', pass a formatter or omit output.")
     if defaults is not None and not isinstance(defaults, Mapping):
         raise ValueError("Use a mapping for CLI defaults.")
     values = {} if defaults is None else dict(defaults)
@@ -175,7 +192,7 @@ def _register(
 def cli(
     name: str | None = None,
     defaults: _Defaults | None = None,
-    output: str | None = None,
+    output: _Output = None,
 ) -> Callable[[_F], _F]:
     """Register a command. By default its name is the Python function name."""
     return _register("cli", name, defaults=defaults, output=output)

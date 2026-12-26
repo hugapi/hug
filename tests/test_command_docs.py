@@ -21,12 +21,21 @@ class CommandDocsTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory(prefix="hug command guide ")
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        shipping, timer, catalog = re.findall(
+        shipping, rates, timer, catalog = re.findall(
             r"```python\n(.*?)```", COMMANDS, re.DOTALL
         )
+        (self.root / "rates.py").write_text(rates, encoding="utf-8")
         (self.root / "catalog.py").write_text(catalog, encoding="utf-8")
         (self.root / "file.py").write_text(shipping, encoding="utf-8")
         (self.root / "timer.py").write_text(timer, encoding="utf-8")
+
+    def test_documented_shipping_receipt(self):
+        self.assertEqual(
+            self.cli("run", "rates.py", "shipping", "10"), "Shipping costs $12.50\n"
+        )
+        rates = self.root / "rates.py"
+        rates.write_text(rates.read_text().replace("output=receipt", "output=str"))
+        self.assertEqual(self.cli("run", "rates.py", "shipping", "10"), "12.5\n")
 
     def cli(self, *args, status=0, root=None):
         result = subprocess.run(

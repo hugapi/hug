@@ -242,7 +242,7 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
                     _ => {
                         return Err(PyValueError::new_err(format!(
                             "Unsupported type for {name}"
-                        )))
+                        )));
                     }
                 };
                 let default = if nullable && !required && default.is_none() {
@@ -507,7 +507,25 @@ fn execute(
                             format!("Text (must be {})", Kind::NONEMPTY_REQUIREMENT)
                         }
                         Kind::Strings => "TEXT (repeat for each item)".to_owned(),
-                        Kind::Choices(values) => format!("{{{}}}", values.join(",")),
+                        Kind::Choices(values) => {
+                            let labels: Vec<_> = values
+                                .iter()
+                                .map(|choice| {
+                                    if choice.is_empty()
+                                        || choice.chars().any(|c| {
+                                            c.is_control()
+                                                || c.is_whitespace()
+                                                || matches!(c, ',' | '{' | '}' | '"')
+                                        })
+                                    {
+                                        format!("{choice:?}")
+                                    } else {
+                                        choice.clone()
+                                    }
+                                })
+                                .collect();
+                            format!("{{{}}}", labels.join(","))
+                        }
                         Kind::Boolean if field.default.is_some() => {
                             format!("/ --no-{}", field.name.replace('_', "-"))
                         }

@@ -37,14 +37,18 @@ struct Binding {
     output_kind: Option<String>,
     output_types: Option<BTreeMap<String, String>>,
     providers: u64,
-    // Older snapshots only counted providers. An explicit null is invalid.
-    #[serde(default, deserialize_with = "actor_declaration")]
+    // Older snapshots omit these declarations. An explicit null is invalid.
+    #[serde(default, deserialize_with = "declaration")]
     actor: Option<bool>,
+    #[serde(default, deserialize_with = "declaration")]
+    cli_output: Option<String>,
     timeout_ms: Option<i32>,
 }
 
-fn actor_declaration<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<bool>, D::Error> {
-    bool::deserialize(input).map(Some)
+fn declaration<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    input: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(input).map(Some)
 }
 
 fn output_type(mut kind: &str) -> bool {
@@ -260,6 +264,9 @@ impl Binding {
             _ => false,
         };
         if !target
+            || self.cli_output.as_deref().is_some_and(|mode| {
+                self.kind != "cli" || !matches!(mode, "auto" | "json" | "custom")
+            })
             || self.line == 0
             || !safe_label(&self.function)
             || (self.providers == 0 && self.actor == Some(true))
@@ -463,6 +470,38 @@ impl Binding {
     }
 }
 
+fn compare_cli_output(old: Option<&Binding>, new: Option<&Binding>, report: &mut Report) {
+    if let (Some(before), Some(after)) = (
+        old.and_then(|b| b.cli_output.as_deref()),
+        new.and_then(|b| b.cli_output.as_deref()),
+    ) {
+        if before != after {
+            let message = format!("CLI output mode changed from {before} to {after}");
+            report.add("cli_output", None, &message, true);
+        }
+    }
+    let mut modes = [old, new]
+        .into_iter()
+        .flatten()
+        .map(|b| b.cli_output.as_deref());
+    if modes.clone().any(|mode| mode.is_none()) {
+        report.add(
+            "unknown",
+            None,
+            "CLI output mode missing. Re-export both snapshots.",
+            true,
+        );
+    }
+    if modes.any(|mode| mode == Some("custom")) {
+        report.add(
+            "unknown",
+            None,
+            "Custom CLI formatter behavior unknown. Check the command output.",
+            true,
+        );
+    }
+}
+
 fn navigation(snapshot: &Value, bindings: &Bindings) -> Result<Vec<(String, String)>, String> {
     let Some(value) = snapshot.get("navigation") else {
         return Ok(Vec::new());
@@ -608,6 +647,9 @@ pub(super) fn compare(
     let keys: BTreeSet<_> = old.keys().chain(new.keys()).collect();
     for key in keys {
         report.binding = Some(json!({"kind":key.0,"name":key.1}));
+        if key.0 == "cli" {
+            compare_cli_output(old.get(key), new.get(key), &mut report);
+        }
         if let Some(current) = new.get(key) {
             current.compare(old.get(key), &mut report);
         } else if old[key].actor_binding().is_none() {

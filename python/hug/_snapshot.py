@@ -177,6 +177,8 @@ def _describe(fn, entry, handler, sensitive):
         # The registration declares a role, never proof of an access check.
         "actor": "_actor" in entry.provide,
     }
+    if entry.kind == "cli":
+        binding["cli_output"] = entry.cli_output
     if types:
         binding["output_types"] = types
     if entry.timeout_ms is not None:

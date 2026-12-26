@@ -149,6 +149,36 @@ For `text: Annotated[str, hug.NonEmpty(), hug.TextArea(rows=6)]`, help
 explains that the text must contain more than whitespace. The row count
 only affects the form. Quote text with spaces to pass one argument.
 
+### Format a command result
+
+By default Hug prints a string as text and a structured result as JSON.
+Use `@hug.cli(output="json")` for JSON even when returning a string.
+For a human-readable receipt, pass a formatter. Save this as `rates.py`.
+
+```python
+import hug
+
+
+def receipt(total: float) -> str:
+    return f"Shipping costs ${total:.2f}"
+
+
+@hug.cli(output=receipt)
+def shipping(weight: float) -> float:
+    return weight * 1.25
+```
+
+Run `hug run rates.py shipping 10` to print `Shipping costs $12.50`.
+Calling `shipping(10)` from Python still returns the number `12.5`.
+A formatter takes one positional argument and returns text. It can be
+asynchronous. It receives the public result, so a returned dataclass
+becomes a dictionary without private fields. Hug adds a final newline.
+
+Keep formatting free of side effects. If formatting fails, the command
+exits 1 and the action may already have committed a write. Check the
+outcome before trying again. Help and [runtime comparison](runtime-diff.md)
+never call the formatter.
+
 ## hug test
 
 `hug test TARGET` runs only the selected function's doctests. This example
