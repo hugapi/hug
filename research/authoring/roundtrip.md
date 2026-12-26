@@ -84,3 +84,26 @@ fresh environments passed `pip check`.
 
 The editor and the first live request both showed **Saturday news**.
 After restart the checks cover message persistence and email privacy.
+
+## Linux core at 9249e191
+
+The driver at `9249e191` passed six cases with each Studio wheel below.
+For each pair, Chromium, Firefox and WebKit created and reopened the
+board in both directions with offscreen Qt. Stale saves were refused.
+Undo preserved **Saturday news** and restored the success link. A separate
+Hug-only process served the board and accepted one post. After restart
+the post appeared once and the submitted email stayed private.
+
+| Input | SHA-256 |
+| --- | --- |
+| Core from 9249e191 | `ec729a0634343b00fd0443464b0ae802e32db68dcdaf2ae826d24f44e905c1a1` |
+| Studio, newer build | `33ca76caa5ba6680a39584da553c4ea8ff15bcbdf834b7bbc87a2a6c2ac32ac8` |
+| Studio, earlier build | `dedf2aaf0cea69a10231414bed26d61cb44e2f4b26d945e0d5c285c8af66809d` |
+
+To repeat, use the instructions above with the Studio test export
+`cc72f1a9417baa57c2ed0e36a69d653c6ff9332b` and a fresh editor environment
+per wheel. This revision identifies the test helpers. The hashes identify
+the installed wheels. All three environments passed `pip check` and
+`tools/check_wheel.py --installed` against the same core file. The run
+used Linux x86-64, CPython 3.12.16, Qt 6.12.1 and a private copy of
+Playwright 1.66.1 and its dependencies.
