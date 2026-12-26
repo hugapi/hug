@@ -2124,7 +2124,12 @@ def run(binary, args):
     app = QApplication(["hug studio"])
     app.setApplicationName("hug studio")
     with Session(binary, args, native=True) as session:
-        window = Studio(session)
+        if args[2:3] == ["--library"]:
+            from .library import LibraryWindow
+
+            window = LibraryWindow(session)
+        else:
+            window = Studio(session)
         with terminal_close(window):
             window.show()
             return app.exec()

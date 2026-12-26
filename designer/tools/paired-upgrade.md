@@ -14,8 +14,8 @@ hug-studio --protocol
 ```
 
 For the current pair both commands should print
-`3.0.0-alpha.2+protocol.27`. For rollback, reinstall both earlier wheels
-and check for protocol 26. A mixed pair can pass `pip check` while the
+`3.0.0-alpha.2+protocol.28`. For rollback, reinstall both earlier wheels
+and check for protocol 27. A mixed pair can pass `pip check` while the
 launcher refuses to open the editor.
 
 ## Protocols 26 and 27

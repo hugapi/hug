@@ -6,6 +6,7 @@ mod editor;
 mod history;
 mod jump;
 mod layout;
+mod library;
 mod pages;
 mod pipe;
 mod repair;
@@ -33,10 +34,31 @@ use std::{
 };
 use tokio::{net::TcpListener, sync::Semaphore};
 
+// A library launch has no writable project or discovered application targets.
+// Bind the selected search root once, before accepting either transport.
+enum Workspace {
+    Project(Box<Project>),
+    Library(library::Library),
+}
+
+impl Workspace {
+    fn handle(
+        &self,
+        action: Action,
+        runner: &std::sync::Mutex<run::Runner>,
+    ) -> Result<serde_json::Value, String> {
+        match (self, action) {
+            (Self::Library(lib), Action::Library { module }) => lib.catalog(module.as_deref()),
+            (Self::Library(_), _) => Err("Open a project to edit or run an application.".into()),
+            (Self::Project(project), action) => project.handle(action, runner),
+        }
+    }
+}
+
 struct Session {
     host: String,
     token: String,
-    project: Project,
+    project: Workspace,
     runner: std::sync::Mutex<run::Runner>,
     slots: Arc<Semaphore>,
 }
@@ -107,10 +129,23 @@ fn asset(kind: &'static str, data: &'static str) -> impl IntoResponse {
 }
 
 fn router(session: Arc<Session>) -> Router {
+    let index = match &session.project {
+        Workspace::Library(_) => include_str!("../static/library.html"),
+        Workspace::Project(_) => include_str!("../static/index.html"),
+    };
     Router::new()
+        .route("/", get(move || async move { Html(index) }))
         .route(
-            "/",
-            get(|| async { Html(include_str!("../static/index.html")) }),
+            "/api.js",
+            get(|| async { asset("text/javascript", include_str!("../static/api.js")) }),
+        )
+        .route(
+            "/library.js",
+            get(|| async { asset("text/javascript", include_str!("../static/library.js")) }),
+        )
+        .route(
+            "/library.css",
+            get(|| async { asset("text/css", include_str!("../static/library.css")) }),
         )
         .route(
             "/editor.js",
@@ -207,13 +242,28 @@ async fn run() -> Result<(), String> {
     };
     // Only a separate reviewed Run action can start the installed sibling CLI.
     let project = match args {
+        [a, project, b, target, c, root, d, kind, h, hug]
+            if a == "--project"
+                && b == "--library"
+                && c == "--library-root"
+                && d == "--library-kind"
+                && h == "--hug"
+                && [project, root, hug]
+                    .iter()
+                    .all(|path| Path::new(path).is_absolute()) =>
+        {
+            if kind == "project" && Path::new(project) != Path::new(root) {
+                return Err("Choose a library inside the selected project.".into());
+            }
+            Workspace::Library(library::Library::open(Path::new(root), kind, target)?)
+        }
         [a, directory, h, hug]
             if a == "--project" && h == "--hug" && Path::new(hug).is_absolute() =>
         {
-            Project::discover(Path::new(directory))?
+            Workspace::Project(Box::new(Project::discover(Path::new(directory))?))
         }
         [a, path, h, hug] if a == "--source" && h == "--hug" && Path::new(hug).is_absolute() => {
-            Project::file(Path::new(path))?
+            Workspace::Project(Box::new(Project::file(Path::new(path))?))
         }
         [a, path, b, name, h, hug]
             if a == "--source"
@@ -221,7 +271,7 @@ async fn run() -> Result<(), String> {
                 && h == "--hug"
                 && Path::new(hug).is_absolute() =>
         {
-            Project::one(Path::new(path), name)?
+            Workspace::Project(Box::new(Project::one(Path::new(path), name)?))
         }
         _ => return Err("Use hug design [FUNCTION | .] [--no-open].".into()),
     };

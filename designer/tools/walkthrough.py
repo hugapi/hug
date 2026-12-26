@@ -30,7 +30,7 @@ cd project
 hug design --web --no-open
 ```
 
-Check that the protocol ends in `+protocol.27`. Open the printed address
+Check that the protocol ends in `+protocol.28`. Open the printed address
 in a browser. Keep the link private. It allows
 edits to this project. Stop the editor with Ctrl+C before changing folders.
 Use fictional data and loopback only. No account or remote service is needed.

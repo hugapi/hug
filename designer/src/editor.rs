@@ -29,6 +29,9 @@ const MISSING: &str =
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Action {
+    Library {
+        module: Option<String>,
+    },
     Project,
     Rescan {},
     Stub {
@@ -494,6 +497,7 @@ impl Project {
                 };
                 return self.history(target, digest);
             }
+            Action::Library { .. } => return Err("Start hug design with a library name.".into()),
             Action::Project => return self.catalog(false),
             Action::Rescan {} | Action::Actors => {
                 // New page needs current inputs and providers together. Reuse

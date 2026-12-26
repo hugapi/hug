@@ -2,4 +2,4 @@
 
 # The native editor checks the actual tag before inspecting a project.
 PROTOCOL_HANDOFF = 1
-PROTOCOL_TAG = "3.0.0-alpha.2+protocol.27"
+PROTOCOL_TAG = "3.0.0-alpha.2+protocol.28"

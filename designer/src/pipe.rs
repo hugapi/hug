@@ -1,6 +1,6 @@
 //! Private child of the native editor. No greeting or listener. The parent
 //! owns both ends and closes stdin to stop the session and any trusted run.
-use crate::{run::Runner, Action, Project, BODY_LIMIT, INVALID_REQUEST};
+use crate::{run::Runner, Action, Workspace, BODY_LIMIT, INVALID_REQUEST};
 use serde_json::{json, Value};
 use std::{
     io::{self, BufRead, BufWriter, Read, Write},
@@ -9,7 +9,7 @@ use std::{
 
 const TOO_LONG: &str = "The hug studio request exceeds 256 KiB. Reduce the edit and try again.";
 
-pub(super) fn serve(project: &Project, runner: &Mutex<Runner>) -> io::Result<()> {
+pub(super) fn serve(project: &Workspace, runner: &Mutex<Runner>) -> io::Result<()> {
     let mut input = io::stdin().lock();
     let mut output = BufWriter::new(io::stdout().lock());
     let mut line = Vec::new();
@@ -42,7 +42,7 @@ pub(super) fn serve(project: &Project, runner: &Mutex<Runner>) -> io::Result<()>
     }
 }
 
-fn dispatch(project: &Project, runner: &Mutex<Runner>, body: &[u8]) -> Value {
+fn dispatch(project: &Workspace, runner: &Mutex<Runner>, body: &[u8]) -> Value {
     if body.len() > BODY_LIMIT {
         return json!({"ok":false, "error":TOO_LONG});
     }

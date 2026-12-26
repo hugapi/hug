@@ -1,0 +1,129 @@
+body {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+main {
+  grid-template-columns: clamp(290px, 30vw, 410px) minmax(0, 1fr);
+}
+.top {
+  flex-wrap: wrap;
+  padding-block: 10px;
+  gap: 12px;
+}
+#origin {
+  color: var(--muted);
+}
+#refresh {
+  margin-left: auto;
+}
+nav {
+  padding: 18px;
+  gap: 10px;
+  overflow: hidden;
+}
+#trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+#trail button {
+  color: var(--primary);
+  padding: 4px;
+}
+#results {
+  overflow: auto;
+  min-height: 0;
+}
+#results button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#notice {
+  color: var(--muted);
+  font-size: 13px;
+}
+#details {
+  background: var(--light);
+  overflow: auto;
+  padding: clamp(18px, 4vw, 60px);
+}
+#content {
+  max-width: 780px;
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+#content h2 {
+  font-size: clamp(22px, 2.3vw, 32px);
+  letter-spacing: -0.6px;
+}
+#content h3 {
+  font-size: 17px;
+  margin: 22px 0 10px;
+}
+#content p {
+  margin: 8px 0;
+  white-space: pre-wrap;
+}
+#content pre {
+  white-space: pre-wrap;
+  font-size: 15px;
+  color: #194f81;
+}
+#content article {
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 10px;
+  padding: 14px 18px;
+  margin: 10px 0;
+}
+#content article h4 {
+  font-size: 16px;
+  margin: 0;
+}
+#content .note {
+  color: var(--muted);
+}
+#content .caution {
+  color: var(--warn);
+}
+@media (max-width: 720px) {
+  main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(195px, 42%) minmax(0, 1fr);
+  }
+  nav {
+    padding: 8px 14px;
+    gap: 4px;
+    border-bottom: 1px solid var(--line);
+  }
+  #trail {
+    max-height: 64px;
+    overflow: auto;
+    flex-shrink: 0;
+  }
+  .top {
+    padding: 8px 12px;
+    gap: 7px;
+  }
+  .brand {
+    padding-right: 8px;
+    font-size: 19px;
+  }
+  #origin {
+    font-size: 12px;
+  }
+}
+@media (max-height: 540px) {
+  body {
+    height: auto;
+  }
+  #results {
+    max-height: 180px;
+  }
+  main {
+    grid-template-rows: auto;
+  }
+}
