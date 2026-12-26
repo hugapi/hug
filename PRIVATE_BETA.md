@@ -54,8 +54,9 @@ commit IDs because different builds can share a version and protocol.
 Inside an existing beta terminal, run `echo "$HUG_BETA_VERSION"` to see
 which pair that session uses.
 
-The untyped greeting update pairs **hug de808743 + studio 41bf69fa**.
-The [previous build](research/beta-adaptive.md) paired hug 2ee3b782
+The artwork update pairs **hug 9ab7782c + studio c04b15d5**.
+The untyped greeting update pairs hug de808743 + studio 41bf69fa.
+The [earlier grouped build](research/beta-adaptive.md) paired hug 2ee3b782
 with studio ec223895. Check the IDs before updating.
 `~/Projects/hug-beta/start update` installs whatever is currently staged,
 offline. To restore the previous pair, run
@@ -174,8 +175,9 @@ colliding names, an import sentinel and a protected page before sign-off.
 
 ## Flutter preview
 
-The greeting update uses `flutter-9496e208db188509`. Rolling back
-restores the [earlier bundle](research/flutter-preview.md) with its original pair.
+The artwork update uses `flutter-351a5bc98dc4d7b6`. Rolling back to
+the greeting update restores `flutter-9496e208db188509`. The [original
+preview](research/flutter-preview.md) remains paired with its own build.
 No install command or SDK is required to try it.
 
 In a **new** terminal run `~/Projects/hug-beta/start`. Check for the

@@ -83,12 +83,17 @@ def trial(browser, start, root):
         assert (root / "imported").exists() and not (root / "called").exists()
         app.get_by_role("button", name="Estimate cost").click()
         app.wait_for_timeout(600)
-        assert "12.5" in app.locator("body").aria_snapshot()
+        visible = app.locator("body").aria_snapshot()
+        assert "12.5" in visible
+        assert "embrace simplicity" not in visible.lower()
+        assert "hug studio" not in visible.lower()
         assert (root / "called").exists()
     with launch(browser, start, root, "web") as html:
         html.get_by_label("Weight (kg)", exact=False).first.fill("10")
         html.get_by_role("button", name="Estimate cost").click()
         html.get_by_text("12.5", exact=True).first.wait_for()
+        assert "embrace simplicity" not in html.locator("body").inner_text().lower()
+        assert "artwork/hug-3/" not in html.content()
     assert source.read_text() == SOURCE
     print(
         "Reviewed Flutter edit reused independently by Flutter and HTML. Source untouched."

@@ -110,6 +110,17 @@ for platform scope and the builds used.
 
 ## Evidence log
 
+### 26 December 2026 · Offline artwork and studio
+
+Core `9ab7782c` and studio `c04b15d5` use protocol 28 with Flutter
+`flutter-351a5bc98dc4d7b6`. The installed manual resolves three embedded
+images without a checkout. The banner fit at 360 and 1280 pixels offline
+in Chromium. The [manual test](tests/test_manual.py) compares each asset
+with its source. The [paired trial](flutter/test_pair.py) checked that
+the edited shipping application kept its own presentation in Flutter
+and HTML. In a disposable home the updater restored both the greeting
+pair and its matching renderer, then switched forward with an edit intact.
+
 ### 26 December 2026 · Named text inputs (HOPE 331)
 
 The [private beta](PRIVATE_BETA.md#try-a-function-without-annotations)
