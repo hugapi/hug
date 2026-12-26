@@ -2,7 +2,7 @@
 
 use axum::{
     body::{to_bytes, Body},
-    http::{header, Request, StatusCode},
+    http::{header, Method, Request, StatusCode},
     response::{IntoResponse, Response},
 };
 use hyper::{body::Incoming, server::conn::http1, service::service_fn};
@@ -73,6 +73,7 @@ async fn respond(request: Request<Body>, addr: SocketAddr) -> Result<Response, I
 
     // Read small bodies before closing the socket so a POST can receive the
     // status. No request data is forwarded, logged or retained for replay.
+    let is_get = request.method() == Method::GET;
     let body = to_bytes(request.into_body(), BODY_LIMIT).await;
     let (status, message) = if !allowed {
         (StatusCode::FORBIDDEN, "Forbidden.")
@@ -84,7 +85,12 @@ async fn respond(request: Request<Body>, addr: SocketAddr) -> Result<Response, I
     } else {
         (
             StatusCode::SERVICE_UNAVAILABLE,
-            "Hug is unavailable during reload. This request did not run.",
+            if is_get {
+                "Hug is unavailable during reload. This request did not run. \
+                 Refresh after startup. If this continues, check the terminal running hug dev."
+            } else {
+                "Hug is unavailable during reload. This request did not run."
+            },
         )
     };
     Ok((
@@ -101,6 +107,34 @@ async fn respond(request: Request<Body>, addr: SocketAddr) -> Result<Response, I
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_get_suggests_a_manual_refresh() {
+        let addr: SocketAddr = "127.0.0.1:8000".parse().unwrap();
+        for method in [Method::GET, Method::POST, Method::PATCH, Method::DELETE] {
+            let request = Request::builder()
+                .method(&method)
+                .header(header::HOST, addr.to_string())
+                .body(Body::empty())
+                .unwrap();
+            let response = respond(request, addr).await.unwrap();
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+            for key in ["retry-after", "refresh", "location"] {
+                assert!(!response.headers().contains_key(key));
+            }
+            let body = to_bytes(response.into_body(), 512).await.unwrap();
+            let text = std::str::from_utf8(&body).unwrap();
+            if method == Method::GET {
+                assert!(text.contains("Refresh after startup"));
+                assert!(text.contains("terminal running hug dev"));
+            } else {
+                assert_eq!(
+                    text,
+                    "Hug is unavailable during reload. This request did not run."
+                );
+            }
+        }
+    }
 
     #[tokio::test]
     async fn only_local_requests_get_the_unavailable_response() {

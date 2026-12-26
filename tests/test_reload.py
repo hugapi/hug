@@ -251,8 +251,17 @@ while not Path("allow-import").exists():
         )
         self.save(slow)
         self.wait_for(lambda: "waiting" in self.events.read_text())
-        self.assertTrue(self.unavailable(write=True))
-        if os.name != "nt":
+        if os.name == "nt":
+            self.assertTrue(self.unavailable(write=True))
+        else:
+            status, body = self.request()
+            self.assertEqual(status, 503)
+            self.assertIn(b"Refresh after startup", body)
+            self.assertIn(b"terminal running hug dev", body)
+            self.assertEqual(
+                self.request(write=True),
+                (503, b"Hug is unavailable during reload. This request did not run."),
+            )
             self.reject_foreign_origin()
         (self.root / "allow-import").touch()
         self.wait_for(lambda: self.request() == (200, b"2"))

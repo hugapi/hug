@@ -90,3 +90,26 @@ A component-heavy app may pay the deferred cost during its first request.
   startup hooks can execute code even before the application import.
   Skipping cleanup, serving old data while loading or holding accepted
   requests for the next generation would change the guarantees.
+
+## Recovering from a development 503
+
+In the [irregular edit trial](../benchmarks/reload_edits.md), the client
+observed a 503 during every shipping and board edit. The Unix temporary
+[responder](../crates/hug-cli/src/reload/unavailable.rs) now suggests
+refreshing after startup on a valid GET. If the page stays unavailable,
+check the terminal running `hug dev` for a failed import or pending save.
+The message is plain text. It supplies no redirect or automatic retry.
+The [paused import test](../tests/test_reload.py) checks both the GET
+guidance and the unchanged POST response.
+
+The responder learns the HTTP method only after accepting the connection.
+Waiting before accepting would also hold writes. Forwarding an accepted
+GET would transfer a request across worker generations and their access
+checks. A read can consume a one-time notice. The responder keeps its
+32-connection bound and 500 ms deadline while the replacement starts.
+It continues to reject foreign requests and discard request data.
+
+Only the temporary responder knows that its request never reached a
+handler. If the connection drops after dispatch, check application state
+before attempting another write. [Windows](windows-reload.md) rebinds the
+port and may refuse the connection without returning any HTTP response.
