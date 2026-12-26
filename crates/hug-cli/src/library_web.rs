@@ -57,11 +57,47 @@ impl Browser {
     }
 }
 
+const REVIEW_HEADERS: [(&str, &str); 3] = [
+    ("cache-control", "no-store"),
+    ("referrer-policy", "same-origin"),
+    ("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"),
+];
+
 async fn open_form(
     State(data): State<Arc<Browser>>,
     headers: HeaderMap,
     uri: Uri,
     Form(fields): Form<Vec<(String, String)>>,
+) -> axum::response::Response {
+    let html = headers
+        .get("accept")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .is_some_and(|first| first.trim().eq_ignore_ascii_case("text/html"));
+    match submit(&data, &headers, uri.path(), fields).await {
+        Ok(response) => response,
+        Err((status @ StatusCode::UNPROCESSABLE_ENTITY, message)) if html => {
+            let heading = if uri.path() == "/inspect" {
+                "Inspection unavailable"
+            } else {
+                "Form unavailable"
+            };
+            // The prior review is spent. A GET issues new reviews without
+            // repeating the import or displaying submitted values.
+            let body = format!(
+                r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{heading}</title><style>{STYLE}</style><main><h1>{heading}</h1><p>{message}</p><p>The import may have run. Review the selection again before retrying.</p><a href="/">Return to the library</a></main></html>"#
+            );
+            (status, REVIEW_HEADERS, Html(body)).into_response()
+        }
+        Err(problem) => problem.into_response(),
+    }
+}
+
+async fn submit(
+    data: &Browser,
+    headers: &HeaderMap,
+    path: &str,
+    fields: Vec<(String, String)>,
 ) -> Result<axum::response::Response, (StatusCode, &'static str)> {
     let denied = (
         StatusCode::FORBIDDEN,
@@ -72,7 +108,7 @@ async fn open_form(
         "The library changed. Restart the browser and review the new source.",
     );
     let invalid = (StatusCode::BAD_REQUEST, "Choose one scalar type per input.");
-    if !trusted(&headers, &data.host, true) {
+    if !trusted(headers, &data.host, true) {
         return Err(denied);
     }
     let mut token = None;
@@ -123,7 +159,7 @@ async fn open_form(
     {
         return Err(stale);
     }
-    match (&review.step, uri.path()) {
+    match (&review.step, path) {
         (Step::Inspect, "/inspect") if types.is_empty() => {
             let failed = (StatusCode::UNPROCESSABLE_ENTITY, "Cannot inspect the signature. Check the selected environment or provide a typed Python function.");
             let fields = crate::library::inspect::signature(
@@ -163,7 +199,7 @@ async fn open_form(
                 })
                 .map_err(|_| failed)?;
             write!(html,r#"<input type="hidden" name="review" value="{token}"><p>Opening the form imports the library again and replaces any previous form from this browser.</p><button>Trust and open form in a new tab</button></form></main></html>"#).unwrap();
-            return Ok(([("cache-control","no-store"),("referrer-policy","same-origin"),("content-security-policy","default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")], Html(html)).into_response());
+            return Ok((REVIEW_HEADERS, Html(html)).into_response());
         }
         (Step::Inspected(names), "/open") => {
             if names.len() != types.len() || !names.iter().all(|name| types.contains_key(name)) {
@@ -178,7 +214,7 @@ async fn open_form(
     let session = process::start(command).await.map_err(|_| failed)?;
     let url = format!("http://127.0.0.1:{}/", session.port);
     *slot = Some(session);
-    Ok(([("cache-control","no-store"),("referrer-policy","same-origin"),("content-security-policy","default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")],
+    Ok((REVIEW_HEADERS,
     Html(format!(r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Form ready</title><style>{STYLE}</style><main><h1>Form ready</h1><p>Imported {}. Nothing has been submitted.</p><a href="{url}">Open the form</a></main></html>"#,escape(&chosen.target)))).into_response())
 }
 

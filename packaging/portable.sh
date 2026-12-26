@@ -21,7 +21,8 @@ cp -R --parents Cargo.toml Cargo.lock MANIFEST.in LICENSE THIRD_PARTY_NOTICES.tx
     crates python/hug docs examples research tests/test_*.py benchmarks/*.py \
     benchmarks/html_control.html benchmarks/html-requirements.txt \
     tools/check_wheel.py tools/check_upgrade.py tools/verify_pair.py tools/check_docs.py tools/check_proxy.py tools/check_interruption.py tools/compare_wheels.py \
-    tools/check_notices.py tools/check_reproducibility.py packaging/notices/ruff-LICENSE packaging/build-manylinux.sh "$work/source"
+    tools/check_notices.py tools/check_reproducibility.py packaging/notices/ruff-LICENSE \
+    packaging/owner-guide.md packaging/build-manylinux.sh "$work/source"
 "$engine" run --rm -e SOURCE_DATE_EPOCH -v "$work/source:/source:ro,Z" -v "$work/output:/output:Z" \
     "$image" bash /source/packaging/build-manylinux.sh
 # Keep test output and diffs in the log. Only the short report goes to

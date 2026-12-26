@@ -134,6 +134,7 @@ jobs:
           python -IB -c "from PySide6 import QtTest, QtWidgets"
           python -IB -m unittest discover -s tests -p "test_desktop*.py" -v
           python -IB -m unittest discover -s tests -p test_native_fixtures.py -v
+          python -IB -m unittest discover -s tests -p test_fixture_case_ui.py -v
       - name: Type check SDK consumers against the installed wheel
         id: sdk
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
@@ -174,6 +175,7 @@ jobs:
           python -m pip install --only-binary=":all:" playwright==1.66.1
           python -m playwright install --with-deps --only-shell chromium
           python -IB -m unittest discover -s tests -p test_browser_availability.py -v
+          HUG_BROWSER=chromium python -IB -m unittest discover -s tests -p test_fixture_case_ui.py -v
           python -I -m unittest discover -s browser_tests -v
       - name: Verify keyboard correction in Firefox and WebKit
         id: correction

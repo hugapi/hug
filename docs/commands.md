@@ -10,6 +10,7 @@ for automatic opening and manual fallback.
 | Find and describe functions | `hug list`, `hug inspect`, `hug check` | Only with `--runtime` on inspect or check |
 | Review an interface change | `hug diff`, `hug inspect TARGET --against FILE` | No |
 | Read or build documentation | `hug docs` | No |
+| Review selected test adapters | `hug test TARGET --interfaces --plan` | No |
 | Execute a function or its tests | `hug run`, `hug test` | Yes |
 | Preview with sample data | `hug web --preview TARGET` | No |
 | Try a desktop form, browser form or JSON endpoint | `hug ui`, `hug web`, `hug serve` | Yes |
@@ -242,6 +243,8 @@ including an assertion from a companion file.
 
 `hug test TARGET --interfaces` uses a separate interface fixture.
 For this example the filename is `file.calculate_shipping.hug.json`.
+Add `--plan` to review the selected checks as JSON without importing
+the application. An explicit `--plan --json` gives the same report.
 Follow [the interface fixture guide](fixtures.md) to supply cases.
 Request `native` for the offscreen desktop form or `browser` for Playwright.
 Include both in a case to check the same answer on both forms. Only

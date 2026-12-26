@@ -154,7 +154,9 @@ fn select_using(
         roots.extend(extra.into_iter().filter(|r| r.path != project));
     }
     let mut matches = roots.into_iter().filter_map(|r| lookup(r, target).ok());
-    let first=matches.next().ok_or("No matching public module or callable. Check the selected interpreter or use hug library MODULE --root DIRECTORY.")?;
+    let first = matches.next().ok_or(
+        "No matching public module or callable on disk. Check the interpreter or use hug library MODULE --root DIRECTORY. For built-in modules, see --builtin in hug library --help.",
+    )?;
     if let Some(other) = matches.next() {
         return Err(format!(
             "Ambiguous library origin in {} and {}. Choose --library-root DIRECTORY for forms or --root DIRECTORY for hug library.",
@@ -189,11 +191,14 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
         }
     }
     let project = env::current_dir().map_err(|e| e.to_string())?;
-    if review.is_some() && (root.is_none() || !inspect || !trust || builtin) {
+    if builtin && (!inspect || !trust || only || root.is_some() || review.is_some()) {
+        return Err("Use hug library MODULE.FUNCTION --builtin --inspect --trust-library [--json] only after trusting the interpreter and module. This imports code. Omit --only, --root and --library-review.".into());
+    }
+    if review.is_some() && (root.is_none() || !inspect || !trust) {
         return Err("Use --library-review with --root DIRECTORY --inspect --trust-library.".into());
     }
-    if inspect || trust || builtin {
-        if !inspect || !trust || only || (builtin && root.is_some()) {
+    if inspect || trust {
+        if !inspect || !trust || only {
             return Err("Use hug library MODULE.FUNCTION --inspect --trust-library [--json]. This imports the library.".into());
         }
         return inspect_live(
@@ -414,5 +419,11 @@ fn inspect_live(
             call.origin.as_str(),
         )
     };
-    inspect::run(path, target, origin, kind, json)
+    inspect::run(path, target, origin, kind, json).map_err(|reason| {
+        if builtin {
+            format!("{reason} Check sys.builtin_module_names in the selected interpreter. For a file-backed module, omit --builtin and review the library origin.")
+        } else {
+            reason
+        }
+    })
 }

@@ -1368,7 +1368,10 @@ a proposal. [Rename tests](tests/test_example_recovery.py) exercise stale
 input repair. [The shipping walkthrough](examples/quotes/README.md) has
 one [price regression test](tests/test_quotes.py) and a [browser replay](browser_tests/test_quotes.py).
 [Positional examples](tests/test_selected_example.py) restore supplied
-arguments before the slash. Verify both studio hosts through editing, stale repair, preview,
+arguments before the slash. [Observed results](tests/test_observed_limits.py)
+require explicit disclosure and reject unsupported numeric ranges.
+[Interface planning](tests/test_fixture_plan.py) reports adapters and
+reset behavior before any project import. Verify both studio hosts through editing, stale repair, preview,
 a deliberate mismatch and recovery. Composed state fixtures remain open.
 
 ### 328 · Using existing Python libraries
@@ -1392,5 +1395,7 @@ now requires explicit types for every input. A reopened editor can call
 `check_library_binding` with a fresh catalog and a reviewed signature for
 a file-backed extension. [Cancellation](tests/test_desktop_library_browser.py)
 covers stalled native imports before a window becomes interactive.
+[Keyboard checks](tests/test_library_keyboard.py) and [browser checks](browser_tests/test_library_browser.py)
+cover deliberate inspection of compiled functions and a separate launch.
 Verify the reviewed selection and generated app in both studio hosts.
 Broader stub coverage and authoring from built-in modules remain open.

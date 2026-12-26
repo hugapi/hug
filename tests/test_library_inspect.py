@@ -20,7 +20,7 @@ class LibraryInspection(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
 
-    def child(self, command, expected=0):
+    def child(self, command, expected=0, *, diagnostic=None):
         result = subprocess.run(
             command,
             cwd=self.root,
@@ -34,10 +34,48 @@ class LibraryInspection(unittest.TestCase):
         self.assertNotIn("private-canary", combined)
         self.assertNotIn("Traceback", combined)
         self.assertEqual(result.returncode, expected, combined)
+        if diagnostic:
+            self.assertIn(diagnostic, result.stderr)
+            self.assertEqual(result.stdout, "")
         return result.stdout
 
     def library(self, *args, expected=0):
         return self.child([HUG, "library", *args], expected)
+
+    def test_builtin_guidance_and_explicit_origin(self):
+        self.assertIn("--builtin", self.library("--help"))
+        self.child(
+            [HUG, "library", "missing_module_example.estimate", "--json"],
+            2,
+            diagnostic="hug library --help",
+        )
+        (self.root / "math.py").write_text(
+            "from pathlib import Path\nPath('imported').touch()\n"
+            "def sqrt(value: str): return value\n"
+        )
+        for flags in [
+            (),
+            ("--inspect",),
+            (*TRUST, "--root", "."),
+            (*TRUST, "--only"),
+            (*TRUST, "--library-review", "old"),
+        ]:
+            self.child(
+                [HUG, "library", "math.sqrt", "--builtin", *flags],
+                2,
+                diagnostic="--builtin --inspect --trust-library",
+            )
+        if BUILTIN:
+            receipt = json.loads(self.library("math.sqrt", "--builtin", *TRUST))
+            self.assertEqual(receipt["kind"], "builtin")
+            self.assertEqual(receipt["fields"][0]["name"], "x")
+        else:
+            self.child(
+                [HUG, "library", "math.sqrt", "--builtin", *TRUST],
+                2,
+                diagnostic="sys.builtin_module_names",
+            )
+        self.assertFalse((self.root / "imported").exists())
 
     def test_import_error_never_echoes_exception_or_source(self):
         (self.root / "app.py").write_text(

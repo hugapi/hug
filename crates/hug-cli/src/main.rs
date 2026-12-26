@@ -486,6 +486,9 @@ fn dispatch() -> Result<u8, String> {
         }
     }
     let interfaces = action == "test" && args.next_if(|a| a == "--interfaces").is_some();
+    if interfaces && args.peek().is_some() {
+        return fixture_review(&target, args.collect());
+    }
     if action == "test" && !interfaces && args.next_if(|a| a == "--example").is_some() {
         return test_example::run(&target, args);
     }
@@ -741,6 +744,39 @@ fn runtime_check(file: &Path, strict: bool, json: bool) -> Result<u8, String> {
         metadata.as_ref(),
         flags.into_iter().flatten().map(String::from),
     )
+}
+
+fn fixture_review(target: &str, options: Vec<String>) -> Result<u8, String> {
+    let words: Vec<_> = options.iter().map(String::as_str).collect();
+    let selection = match words.as_slice() {
+        ["--plan"] | ["--plan", "--json"] => None,
+        ["--case", index, "--adapter", adapter, "--review", revision, "--json"] => {
+            Some([*index, *adapter, *revision])
+        }
+        _ => return Err("Use --interfaces --plan or --interfaces --case N --adapter NAME --review REVISION --json.".into()),
+    };
+    let root = env::current_dir()
+        .and_then(|p| p.canonicalize())
+        .map_err(|e| e.to_string())?;
+    let s = source::resolve(&root, target)?;
+    // Older workers can treat unknown actions as application launches.
+    // Dedicated modules fail before importing the target on those builds.
+    let mut cmd = Command::new(interpreter()?);
+    cmd.args(["-I", "-B", "-m"])
+        .arg(if selection.is_some() {
+            "hug._fixture_case"
+        } else {
+            "hug._fixture_plan"
+        })
+        .arg(&s.path)
+        .arg(&s.name)
+        .arg(env::current_exe().map_err(|e| e.to_string())?)
+        .arg(PROTOCOL_TAG);
+    if let Some(args) = selection {
+        cmd.args(args)
+            .arg(serde_json::to_string(&s.script).map_err(|e| e.to_string())?);
+    }
+    launch(cmd, std::iter::empty())
 }
 
 fn command(

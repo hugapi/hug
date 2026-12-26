@@ -1,5 +1,6 @@
 """Opt-in single-file examples, one disposable process per adapter and case."""
 
+import hashlib
 import inspect
 import json
 import os
@@ -33,8 +34,8 @@ def _scalar(value):
     return value is None or type(value) in (str, bool, int, float)
 
 
-def _read(sidecar):
-    fixture = _json(sidecar.read_text(encoding="utf-8"))
+def _read(raw):
+    fixture = _json(raw.decode("utf-8"))
     if not isinstance(fixture, dict) or set(fixture) - {"version", "cases", "docs"}:
         raise ValueError("Use only version, cases and optional docs.")
     if type(fixture.get("version")) is not int or fixture["version"] != 1:
@@ -50,14 +51,16 @@ def _read(sidecar):
 
 
 def _prepare(cases, cli, path, source, name):
-    description = None
+    named = set()
+    description = companion = None
     for index, case in enumerate(cases, 1):
         try:
             selected = isinstance(case, dict) and "example" in case
             if selected:
                 if description is None:
-                    description = _examples(cli, path, source, name)
+                    description, companion = _examples(cli, path, source, name)
                 case = cases[index - 1] = _expand(case, description)
+                named.add(index)
             _validate(case)
             # This private shape is never accepted from a fixture. Explicit
             # python cases retain their original keyword-only call semantics.
@@ -68,7 +71,7 @@ def _prepare(cases, cli, path, source, name):
                 ]
         except ValueError as error:
             raise ValueError(f"case {index}: {error}") from None
-    return description is not None
+    return named, companion
 
 
 def _examples(cli, path, source, name):
@@ -105,7 +108,7 @@ def _examples(cli, path, source, name):
         raise ValueError(
             "Use valid public examples on an unregistered function. Check hug inspect TARGET --json --examples."
         ) from None
-    return description
+    return description, extra[1] if extra is not None else None
 
 
 def _arguments(fields, inputs):
@@ -458,26 +461,54 @@ def _check(cli, source, name, adapter, case, presentation):
     return proc.returncode == 0 and proc.stdout.splitlines()[-1:] == ["fixture passed"]
 
 
+def _revision(*parts):
+    # Keep absent files distinct from empty ones. A revision identifies the
+    # exact local inputs for a review, not permission to execute them.
+    digest = hashlib.sha256(b"hug-fixture-plan-v1\0")
+    for part in parts:
+        length = -1 if part is None else len(part)
+        digest.update(length.to_bytes(8, "big", signed=True))
+        if part is not None:
+            digest.update(part)
+    return digest.hexdigest()
+
+
+def prepared(path, name, cli):
+    """Validate and identify the same snapshots the adapters will receive."""
+    sidecar = path.with_suffix(f".{name}.hug.json")
+    if sidecar.is_symlink() or (sidecar.exists() and not sidecar.is_file()):
+        raise ValueError("Use a regular fixture file.")
+    raw = sidecar.read_bytes()
+    fixture = _read(raw)
+    source = path.read_bytes()
+    named, companion = _prepare(fixture["cases"], cli, path, source, name)
+    selected = {key for case in fixture["cases"] for key in _ADAPTERS if key in case}
+    presentation = None
+    if selected.intersection(("native", "browser")):
+        from . import _native
+
+        if not hasattr(_native, "presentation_source"):
+            raise ValueError(
+                "UI fixture support is missing from the installed extension. "
+                "Reinstall the matching Hug wheel."
+            )
+        presentation = _native.presentation_source(path)
+    revision = _revision(
+        os.fsencode(path.absolute()),
+        name.encode("utf-8"),
+        source,
+        raw,
+        companion,
+        presentation,
+    )
+    return fixture, source, named, selected, presentation, revision
+
+
 def run(path: Path, name: str, cli: Path) -> int:
     """Validate every case before importing even the first disposable copy."""
     sidecar = path.with_suffix(f".{name}.hug.json")
     try:
-        fixture = _read(sidecar)
-        source = path.read_bytes()
-        named = _prepare(fixture["cases"], cli, path, source, name)
-        selected = {adapter for case in fixture["cases"] for adapter in case}
-        presentation = None
-        if selected.intersection(("native", "browser")):
-            from . import _native
-
-            if not hasattr(_native, "presentation_source"):
-                print(
-                    "UI fixture support is missing from the installed extension. "
-                    "Reinstall the matching Hug wheel.",
-                    file=sys.stderr,
-                )
-                return 2
-            presentation = _native.presentation_source(path)
+        fixture, source, named, selected, presentation, _ = prepared(path, name, cli)
     except FileNotFoundError:
         print(
             f"Missing {sidecar.name}. Declare disposable test cases before using --interfaces.",

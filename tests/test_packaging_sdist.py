@@ -77,6 +77,7 @@ class SourceExercises(unittest.TestCase):
             "tools/check_notices.py",
             "tools/check_reproducibility.py",
             "packaging/notices/ruff-LICENSE",
+            "packaging/owner-guide.md",
             "Cargo.lock",
             "Cargo.toml",
             "setup.cfg",
