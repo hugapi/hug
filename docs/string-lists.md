@@ -18,7 +18,8 @@ hug run collect --tag red --tag "blue,green" --tag "" --tag red
 The function receives `["red", "blue,green", "", "red"]`. Commas stay inside
 an item. Hug preserves duplicate values, empty strings and input order.
 Omitting `--tag` gives a required-field error. Use `--tag ""` for one empty
-string.
+string. To collect the literal tag `--help`, use `--tag=--help`. Writing
+`--tag --help` leaves the tag missing and stops before calling `collect`.
 
 ## Edit the list in a browser
 
