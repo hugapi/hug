@@ -96,6 +96,43 @@ class DesktopInvalidation(unittest.TestCase):
         self.submit.click()
         self.app.processEvents()
 
+    def test_failed_poll_backs_off_until_success_or_denial(self):
+        table = self.table
+        with patch.object(
+            self.desktop._desktop, "run_task", lambda _, work, done: done(None)
+        ):
+            for seconds in (60, 120, 240, 480, 960, 960):
+                table.timer.timeout.emit()
+                self.assertTrue(table.timer.isActive())
+                self.assertEqual(table.timer.interval(), seconds * 1000)
+                self.assertFalse(self.count.parentWidget().timer.isActive())
+        table.reload.click()
+        self.assertEqual(table.timer.interval(), 30000)
+        self.denied = True
+        table.timer.timeout.emit()
+        self.assertFalse(table.timer.isActive())
+        self.assertEqual(self.reads, ["all"] * 3)
+
+    def test_long_poll_waits_for_the_last_timer_chunk(self):
+        def notes():
+            return [{"note": "x"}]
+
+        def page():
+            return hug.table(notes, columns=["note"], refresh_every=2147484)
+
+        table = self.desktop.build_page(page, lambda value: value)
+        self.addCleanup(table.deleteLater)
+        self.addCleanup(table.close)
+        table.show()
+        self.app.processEvents()
+        self.assertEqual(table.timer.interval(), 2**31 - 1)
+        with patch.object(table, "poll") as poll:
+            table.timer.timeout.emit()
+            poll.assert_not_called()
+            self.assertEqual(table.timer.interval(), 353)
+            table.timer.timeout.emit()
+            poll.assert_called_once_with()
+
     def test_save_marks_existing_page_until_explicit_refresh(self):
         self.table.older.click()
         self.choice.setCurrentText("desk")
@@ -188,6 +225,53 @@ class DesktopInvalidation(unittest.TestCase):
         self.assertEqual(self.table.rows.item(0, 0).text(), "all 0 v1")
         self.assertTrue(self.table.timer.isActive())
         self.assertEqual(self.writes, ["changed"])
+
+    def test_linked_save_defers_hidden_table_until_redisplay(self):
+        count = self.count.parentWidget()
+        count.hide()
+        with patch.object(count, "read", wraps=count.read) as read:
+            self.save()
+            self.assertEqual(self.writes, ["changed"])
+            read.assert_not_called()
+            self.assertEqual(self.count.rowCount(), 0)
+            count.show()
+            self.app.processEvents()
+            read.assert_called_once()
+        self.assertEqual(self.count.item(0, 0).text(), "1")
+        self.assertFalse(count.timer.isActive())
+
+    def test_minimized_window_discards_late_poll_until_restored(self):
+        self.delay = True
+        self.table.poll()
+        window = self.table.window()
+        window.showMinimized()
+        self.app.processEvents()
+        self.assertTrue(window.isMinimized())
+        self.replies.pop()()
+        self.table.poll()
+        self.assertEqual(self.reads, ["all", "all"])
+        self.assertEqual(self.table.rows.rowCount(), 0)
+        self.assertFalse(self.table.timer.isActive())
+
+        window.showNormal()
+        self.app.processEvents()
+        self.assertEqual(self.reads, ["all"] * 3)
+        self.assertEqual(self.table.rows.rowCount(), 0)
+        self.replies.pop()()
+        self.assertEqual(self.table.rows.item(0, 0).text(), "all 0 v0")
+        self.assertTrue(self.table.timer.isActive())
+        self.assertFalse(self.replies)
+
+    def test_redisplay_coalesces_pending_and_initial_read(self):
+        self.delay = True
+        self.table.poll()
+        self.table.hide()
+        self.table.show()
+        self.delay = False
+        self.replies.pop()()
+        self.app.processEvents()
+        self.assertEqual(self.reads, ["all"] * 3)
+        self.assertTrue(self.table.timer.isActive())
 
     def test_hiding_while_stale_never_restarts_poll_or_shows_late_rows(self):
         self.delay = True

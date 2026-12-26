@@ -6,10 +6,20 @@ From there, run `hug ui --native board.py`. Opening the page runs trusted
 Python. Saving persists a real post in the local SQLite database. Use
 fictional addresses. Closing the window leaves the database in place.
 
-Try an invalid email first, then correct it and submit. The address stays
-in its input, Text clears and regains focus, and the table shows only
-Created and Text. Fill more than 20 rows and select Older. A save from
-there refreshes that position. Choose Newest to see the latest post.
+Type `reader` in Email and two spaces in Text. Each field shows a
+correction as you type. Submit, then complete the address with
+`@example.org`. Only the email correction should clear. Replace the
+spaces with a message and submit again. The address stays in its input,
+Text clears and regains focus without an error, and the table shows
+only Created and Text. Fill more than 20 rows and select Older. A save
+from there refreshes that position. Choose Newest to see the latest post.
+
+For `hug.Email()` and `hug.NonEmpty()`, the desktop form passes just
+the edited field to the Rust binding plan in validation-only mode.
+It uses that field’s correction and leaves other inputs alone. This
+step runs synchronously, without calling a provider or action. The
+actual submission checks the entire form again. The same behavior
+applies when opening `hug ui create_post` on its own.
 
 The [controller](../python/hug/_desktop_page.py) uses the shared page
 description and a Rust form plan. Each table has its own cursor, choices
@@ -42,6 +52,15 @@ denial, explicit filters and delayed replies. The polling test shortens
 the timer after checking the configured interval. Delayed response tests
 control callback order. A separate CLI smoke check opened the example,
 posted one message, displayed the saved row and closed the window.
+
+The keyboard checks on Linux with Qt 6.11.2 and 6.12.1 also exercised
+the stock board and the later change to a five-line editor and ten rows.
+They checked visible corrections and Qt accessible descriptions before
+submission, no post after invalid input, immediate correction during
+editing and exactly one saved message. Entering a space after reset
+showed the whitespace correction again. The browser comparison ran all
+six [board tests](../browser_tests/test_board.py) in Chromium, including
+the enhanced and script-free paths.
 
 A desktop form marked `destructive=True` shows a visible warning. Invalid
 fields never open the dialog. Once validation succeeds, the native

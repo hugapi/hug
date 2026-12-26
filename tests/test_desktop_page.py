@@ -134,6 +134,82 @@ class DesktopPage(unittest.TestCase):
     def test_existing_board(self):
         self.exercise_board(generated=False)
 
+    def test_keyboard_live_corrections_on_board(self):
+        self.check_live_corrections(multiline=False)
+
+    def test_keyboard_live_corrections_after_multiline_edit(self):
+        self.check_live_corrections(multiline=True)
+
+    def check_live_corrections(self, *, multiline):
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QAccessible
+        from PySide6.QtTest import QTest
+
+        source = BOARD.read_text(encoding="utf-8")
+        if multiline:
+            source = source.replace(
+                "hug.NonEmpty()", "hug.NonEmpty(), hug.TextArea(rows=5)"
+            ).replace("page_size=20", "page_size=10")
+        (self.root / "board.py").write_text(source, encoding="utf-8")
+        board = self.load("board")
+        window = self.show(board.home)
+        window.activateWindow()
+        email = window.findChild(self.qt.QLineEdit, "email")
+        text = window.findChild(
+            self.qt.QPlainTextEdit if multiline else self.qt.QLineEdit, "text"
+        )
+        button = window.findChild(self.qt.QPushButton, "submit")
+        table = window.findChild(self.qt.QTableWidget, "recent_posts")
+        status = window.findChild(self.qt.QLabel, "status")
+        self.until(email.hasFocus)
+
+        def check(field, issue=None):
+            interface = QAccessible.queryAccessibleInterface(field)
+            description = interface.text(QAccessible.Text.Description)
+            labels = field.parentWidget().findChildren(self.qt.QLabel)
+            visible = [label.text() for label in labels if label.isVisible()]
+            if issue:
+                self.assertIn(issue, description)
+                self.assertIn(description, visible)
+            else:
+                self.assertEqual(description, "Required.")
+                self.assertEqual(len(visible), 1)  # Caption only.
+
+        check(email)
+        check(text)
+        QTest.keyClicks(email, "reader")
+        check(email, "email address")
+        check(text)
+        QTest.keyClick(email, Qt.Key.Key_Tab)
+        QTest.keyClicks(text, "  ")
+        check(text, "whitespace")
+        self.assertTrue(text.hasFocus())
+        QTest.keyClick(text, Qt.Key.Key_Tab)
+        self.assertTrue(button.hasFocus())
+        QTest.keyClick(button, Qt.Key.Key_Space)
+        self.until(lambda: button.isEnabled() and email.hasFocus())
+        QTest.keyClicks(email, "@example.org")
+        check(email)
+        check(text, "whitespace")
+        QTest.keyClick(email, Qt.Key.Key_Tab)
+        QTest.keyClick(text, Qt.Key.Key_Backspace)
+        QTest.keyClick(text, Qt.Key.Key_Backspace)
+        QTest.keyClicks(text, "Hello")
+        check(text)
+        self.assertEqual(status.text(), "")
+        self.assertFalse(board.recent_posts().items)
+        QTest.keyClick(text, Qt.Key.Key_Tab)
+        QTest.keyClick(button, Qt.Key.Key_Space)
+        self.until(lambda: table.item(0, 1) is not None)
+        self.assertEqual(table.item(0, 1).text(), "Hello")
+        self.assertTrue(text.hasFocus())
+        self.assertEqual(email.text(), "reader@example.org")
+        self.assertEqual(text.toPlainText() if multiline else text.text(), "")
+        check(text)
+        QTest.keyClicks(text, " ")
+        check(text, "whitespace")
+        self.assertEqual(len(board.recent_posts().items), 1)
+
     @unittest.skipUnless(
         test_generated_app.GENERATOR, "set HUG_AUTHOR_FIXTURE to author_fixture"
     )

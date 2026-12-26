@@ -330,6 +330,10 @@ impl Plan {
             let (field, value) = if options && arg == "--" {
                 options = false;
                 continue;
+            } else if options && matches!(arg.as_str(), "-h" | "--help") {
+                return Err(format!(
+                    "Use {arg} alone for help or -- {arg} for positional text."
+                ));
             } else if options && arg.starts_with("--") {
                 // Keep values (including underscores and further equals signs)
                 // out of option-name normalization and usage diagnostics.
