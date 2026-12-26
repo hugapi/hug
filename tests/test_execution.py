@@ -168,7 +168,11 @@ class ExecutionArguments(unittest.TestCase):
             self.assertIn(expected, result.stdout)
 
     def test_remote_flags(self):
-        reply = {"contract": {"fields": [{"name": "remote_only"}]}}
+        reply = {
+            "contract": {
+                "fields": [["remote_only", "bool", [], False, False, False, False]]
+            }
+        }
         with (
             patch.object(client, "connect", return_value=(None, None, reply)),
             patch.object(client._native, "execute") as execute,

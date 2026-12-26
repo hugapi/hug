@@ -292,8 +292,7 @@ def run(argv):
     plan, settings, reply = connect(args, args.name)
     if action == "run":
         fields = {
-            "--" + field["name"].replace("_", "-")
-            for field in reply["contract"]["fields"]
+            "--" + field[0].replace("_", "-") for field in reply["contract"]["fields"]
         }
         controls = {
             "--remote-only",
