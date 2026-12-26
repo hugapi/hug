@@ -9,9 +9,7 @@ With 10,000 leaves, studio `7ff84c12` took a median **174 ms** to
 deliver and decode the first full project response. Opening the shipping form by
 its existing ID then took **0.39 ms**. Choosing its module through
 `adaptive_scope` took **36 ms**. That reply contained two tool entries
-and the list of all 10,102 project, package and module scopes. To reduce
-the 565,820-byte response, consider sending the list only when the
-project revision changes. Verify refresh behavior across tabs first.
+and the list of all 10,102 project, package and module scopes. The response used 565,820 bytes before the change below.
 
 ## Results
 
@@ -85,3 +83,24 @@ The table identifies each verified wheel by SHA-256.
 | --- | --- | --- |
 | `f7d7d941` | `d5a82a1b50dcdf055d51934c66c8f5b25aa005b9c303ce9bb67ab29c9d14c654` | `589962031f7d76c043cddf06eb0d256a98648f40343cbc85fd43eb68555ba44a` |
 | `7ff84c12` | `3fe942379b03c4acff06959c92cd423eb29ba45c958c14b488eda09b317e9131` | `5abccbe1fccced301d870738d6491a390755f60324c45b323496944ebc8c5bb6` |
+
+## Reuse the scope list
+
+Studio `be3d71d8` sends the revision of the scope names and counts
+already shown in the editor. A matching selection omits the repeated
+list. If another tab refreshed a changed list, the old selection fails
+and the editor can refresh. The revision only identifies the navigation
+list. Saving and running retain their independent source checks.
+
+With the same hug wheel as `7ff84c12`, the installed editor returned
+**593 bytes** for the two-function module in both fixtures. Median
+selection took 2.18 ms at 1,000 leaves and 21.81 ms at 10,000. The latter
+project still took 176.15 ms to open and 187.50 ms to refresh. The editor
+continues to parse the project on startup. The benchmark covers the
+service response, excluding widget construction.
+
+The same tmpfs procedure and CPU affinity were used. The one-minute
+load average was 10.99 at both boundaries. The short shared-host runs
+support a comparison of response sizes more strongly than timing.
+The studio wheel SHA-256 was
+`c685e68c2e50a1ba1b200678e4520fabc237d7bf99640484fed3f98a2945de9a`.
