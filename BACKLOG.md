@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | Protocol 26 desktop default | Check native and browser launches, build paired owner kit, verify CI |
-| Access | Upgrade and rollback | Reject crossed protocol 25/26 installations and restore working pairs |
-| Parity | Installed onboarding | Exercise packaged guides and renderer selection |
-| Numbers | Source metadata | Compare authored surfaces and page recognition after repeated imports |
+| Lead | HOPE 320 and 326 | Verify opt-in desktop fixtures with the same shipping cases as browser, CLI and HTTP. Check platform CI. |
+| Access | Qt fixture driver | Exercise real widgets, labels, keyboard submission, focus and corrections offscreen |
+| Parity | Rust correction projection | Preserve exact field codes and public errors across adapters |
+| Numbers | Independent installed checks | Enforce preflight, disposable cases, no implicit native requests and actionable failures |
 | hug studio team | Native workspace and browser editor | Share inert widgets, review, save, rollback, run and verify both interfaces |
 
 Next native gates include desktop accessibility on each platform,

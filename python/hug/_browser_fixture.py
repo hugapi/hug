@@ -20,14 +20,25 @@ def browser_name():
 
 
 def launch_browser(playwright):
-    return getattr(playwright, browser_name()).launch()
+    return getattr(playwright, browser_name()).launch(headless=True)
+
+
+def probe() -> None:
+    """Check the selected engine in a disposable child before loading any project."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        launch_browser(playwright).close()
 
 
 def _label(name):
     return " ".join(part[:1].upper() + part[1:] for part in name.split("_") if part)
 
 
-def _enter(page, case, expect):
+def _enter(page, case, expect, settings):
+    def label(key):
+        return settings.get("fields", {}).get(key, {}).get("label", _label(key))
+
     values = case["browser"]
     seen = set()
     for field in page.locator(_CONTROLS).all():
@@ -36,12 +47,12 @@ def _enter(page, case, expect):
         expect(field).to_be_focused()
         if name.startswith("_hug_null."):
             target = name.removeprefix("_hug_null.")
-            expect(field).to_have_accessible_name(f"Use null for {_label(target)}")
+            expect(field).to_have_accessible_name(f"Use null for {label(target)}")
             if target in values:
                 field.uncheck()
             continue
         seen.add(name)
-        expect(field).to_have_accessible_name(_label(name))
+        expect(field).to_have_accessible_name(label(name))
         if name not in values:
             continue
         value = values[name]
@@ -70,8 +81,10 @@ def _enter(page, case, expect):
     return values.keys() <= seen
 
 
-def _verify(page, status, case, expect):
-    result = page.get_by_role("region", name="Result", exact=True)
+def _verify(page, status, case, expect, settings):
+    result = page.get_by_role(
+        "region", name=settings.get("result_label", "Result"), exact=True
+    )
     if "error" in case:
         if status != 400:
             return False
@@ -83,7 +96,12 @@ def _verify(page, status, case, expect):
         expect(result).to_have_count(0)
         expect(field).to_have_attribute("aria-invalid", "true")
         expect(field).to_have_attribute("data-code", error["code"])
-        expect(field).to_have_attribute("aria-describedby", f"hug-field-{name}-error")
+        description = f"hug-field-{name}-error"
+        hint = settings.get("fields", {}).get(name, {}).get("hint")
+        if hint:
+            description += f" hug-field-{name}-hint"
+            expect(page.locator(f"#hug-field-{name}-hint")).to_have_text(hint)
+        expect(field).to_have_attribute("aria-describedby", description)
         issue = page.locator(f"#hug-field-{name}-error")
         expect(issue).to_be_visible()
         summary.locator(f'a[href="#hug-field-{name}"]').press("Enter")
@@ -99,11 +117,11 @@ def _verify(page, status, case, expect):
     return _equal(json.loads(actual), expected)
 
 
-def run(function, case: dict) -> bool:
+def run(function, case: dict, source=None) -> bool:
     """Use Playwright only when the sidecar requests this optional adapter."""
     from playwright.sync_api import Error, expect, sync_playwright
 
-    def exercise(request):
+    def exercise(request, settings):
         methods = []
 
         def route_form(route):
@@ -136,11 +154,13 @@ def run(function, case: dict) -> bool:
                 page = context.new_page()
                 page.set_default_timeout(3000)
                 first = page.goto(_ORIGIN)
-                if first.status != 200 or not _enter(page, case, expect):
+                if first.status != 200 or not _enter(page, case, expect, settings):
                     return False
                 page.keyboard.press("Tab")
                 submit = page.get_by_role(
-                    "button", name=_label(function.__name__), exact=True
+                    "button",
+                    name=settings.get("button", _label(function.__name__)),
+                    exact=True,
                 )
                 expect(submit).to_be_focused()
                 with page.expect_response(
@@ -148,13 +168,13 @@ def run(function, case: dict) -> bool:
                 ) as sent:
                     page.keyboard.press("Enter")
                 return methods == ["GET", "POST"] and _verify(
-                    page, sent.value.status, case, expect
+                    page, sent.value.status, case, expect, settings
                 )
             finally:
                 browser.close()
 
     try:
-        return _worker.fixture_ui(function, exercise)
+        return _worker.fixture_ui(function, exercise, source)
     except (AssertionError, Error, json.JSONDecodeError):
         # Playwright's assertion text can contain sensitive input or output.
         return False

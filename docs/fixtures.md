@@ -52,6 +52,8 @@ explicitly selected adapters.
 - `http` supplies a JSON object to the temporary POST route. The test runs
   the HTTP router inside the worker, checks the status, JSON content type
   and response, and never selects a running server or opens a listener.
+- `native` supplies controls for an offscreen desktop form.
+- `browser` supplies controls for a browser form in a fresh headless session.
 - Optional top-level `docs` matches one exact line of `hug docs` output.
 
 Use a scalar `expect` value for cases shared across adapters. Numbers such as 45
@@ -128,7 +130,67 @@ compare by value, and booleans stay distinct even inside arrays. Duplicate
 keys and nonfinite numbers invalidate the fixture before any example runs.
 Use dots for nested field paths in HTTP-only error checks.
 
-## Add a keyboard check
+## Test the desktop form
+
+Install `hug[native]` to test the desktop form offscreen. In a disposable
+copy of the shipping example, append this case to the `cases` array.
+
+```json
+{
+  "native": {"weight": "10", "international": true},
+  "expect": 45
+}
+```
+
+Run `hug test calculate_shipping --interfaces`. The native check tabs
+through the real Qt widgets, checks their labels, enters values and
+activates the submit button. It verifies the returned value and visible
+result. For a correction, use the exact field name and code. For example,
+`"native": {"weight": "bad"}` goes with
+`"error": {"field": "weight", "code": "invalid_float"}`.
+The named field must receive focus with a visible error and an accessible
+description. No desktop session, browser or server is required.
+
+Use public field names and text for ordinary inputs and choices. Use
+JSON booleans for boolean fields, including a required boolean displayed
+as a dropdown. A file picker or repeated input needs a separate test.
+The default desktop launch does not select a test adapter. Without a
+`native` case, this command does not need Qt. When requested, Hug checks
+Qt offscreen support before importing any disposable project copy.
+
+## Check the same case across interfaces
+
+Install both extras with `hug[native,browser]` and prepare the Playwright
+browser. Replace the shipping fixture in a disposable copy with this file.
+
+```json
+{
+  "version": 1,
+  "docs": "Calculate the cost of shipping a package.",
+  "cases": [
+    {
+      "python": {"weight": 10.0, "international": true},
+      "cli": ["10", "--international"],
+      "http": {"weight": 10, "international": true},
+      "browser": {"weight": "10", "international": true},
+      "native": {"weight": "10", "international": true},
+      "expect": 45
+    },
+    {
+      "browser": {"weight": ""},
+      "native": {"weight": ""},
+      "error": {"field": "weight", "code": "required"}
+    }
+  ]
+}
+```
+
+The first case checks one independent answer in five processes. The
+second checks that both forms require Weight. Each adapter runs only
+when listed. The original shipping function has no doctests, so expect
+an explicit doctest skip.
+
+## Add a browser keyboard check
 
 Install the [browser extra](installation.md) in the same environment
 as the Hug wheel. Make sure Chromium is installed for Playwright.
@@ -163,6 +225,8 @@ HUG_BROWSER=firefox hug test calculate_shipping --interfaces
 HUG_BROWSER=webkit hug test calculate_shipping --interfaces
 ```
 
+Hug starts and closes the selected browser before loading the project.
+If the browser cannot launch, the command exits 2 before running examples.
 The adapter disables JavaScript and service workers. Before creating the
 page it intercepts every request. Only the fixture GET and POST go to
 Hug's in-memory router, including its session cookie and CSRF check.
@@ -180,9 +244,14 @@ needs a live server. Test asset loading and cookie policies separately.
 ## Use disposable resources
 
 Use a trusted, self-contained script and fictional values. Each check
-gets a fresh process and a temporary directory containing only a copy of
-the selected script. Relative files and ordinary module state start fresh.
-Sibling modules and project data files are unavailable. Dependencies must
+gets a fresh process and a temporary directory with a copy of the selected
+script. For `native` and `browser` cases, Hug also copies the script’s
+[display settings](presentation.md) if present. Both forms use the same
+snapshot. A setting that references an old field can fail the form check
+before submission. Other adapters receive only the script.
+
+Relative files and ordinary module state start fresh. Sibling modules and
+project data files are unavailable. Dependencies must
 already be installed in the selected environment. A check times out after
 ten seconds, or 35 seconds for a browser case.
 

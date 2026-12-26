@@ -137,6 +137,12 @@ flags take no value. Help shows defaults drawn from public choices while
 keeping arbitrary string defaults hidden. See [nullable inputs](nullable.md), [string lists](string-lists.md),
 [enums](enums.md) and [dates and times](temporal.md) for more examples.
 
+If a named value starts with `--` or equals `-h`, attach it with `=`.
+For example, `--title=--dry-run` sets the title to the text `--dry-run`.
+Writing `--title --dry-run` leaves the title missing, so Hug stops before
+calling the function. To pass a positional value that looks like a flag,
+put `--` before it. For negative numbers, `--offset -2` works as usual.
+
 For `email: Annotated[str, hug.Email()]`, help shows an example address.
 For `text: Annotated[str, hug.NonEmpty(), hug.TextArea(rows=6)]`, help
 explains that the text must contain more than whitespace. The row count
@@ -153,7 +159,9 @@ hug test calculate_shipping
 
 `hug test TARGET --interfaces` additionally uses a companion case file.
 For this example the filename is `file.calculate_shipping.hug.json`.
-Follow [the interface fixture guide](fixtures.md) to supply cases. Only
+Follow [the interface fixture guide](fixtures.md) to supply cases.
+Request `native` for the offscreen desktop form or `browser` for Playwright.
+Include both in a case to check the same answer on both forms. Only
 run trusted tests. A disposable copy does not isolate external effects.
 
 ## hug ui

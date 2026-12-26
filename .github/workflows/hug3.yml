@@ -132,6 +132,7 @@ jobs:
           python -m pip check
           python -IB -c "from PySide6 import QtTest, QtWidgets"
           python -IB -m unittest discover -s tests -p "test_desktop*.py" -v
+          python -IB -m unittest discover -s tests -p test_native_fixtures.py -v
       - name: Type check SDK consumers against the installed wheel
         id: sdk
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
@@ -171,6 +172,7 @@ jobs:
         run: |
           python -m pip install --only-binary=":all:" playwright==1.66.1
           python -m playwright install --with-deps --only-shell chromium
+          python -IB -m unittest discover -s tests -p test_browser_availability.py -v
           python -I -m unittest discover -s browser_tests -v
       - name: Exercise the same board in Qt and Chromium
         id: coexistence

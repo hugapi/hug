@@ -6,7 +6,7 @@ pub mod components;
 pub mod preview;
 mod settings;
 mod site;
-pub use settings::{load_presentation, public_identifier};
+pub use settings::{load_presentation, presentation_source, public_identifier};
 pub use site::{PreparedSite, Site};
 
 use hug_core::{Field, Kind, Plan};

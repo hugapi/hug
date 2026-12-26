@@ -64,6 +64,8 @@ No reload. Stop with Ctrl+C for remaining samples."
             "Usage: hug test TARGET [--interfaces]
 Run doctest examples in the selected function. --interfaces runs only
 explicit adapter fixtures. Use trusted code and disposable data.
+Choose native for an offscreen Qt form or browser for Playwright.
+See the interface fixture guide in hug docs --manual.
 Exit 0 on success, 1 on failure and 2 for missing examples or usage errors."
         }
         "serve" => {

@@ -51,7 +51,7 @@ Run the install command again with the corresponding package selection.
 | Visual authoring | `hug[studio]==3.0.0a2` | Pair the hug-studio wheel with the same runtime protocol. For the default desktop editor use `hug[native,studio]` with Qt. Use `hug design --web` without Qt. |
 | Script requirement checks | `hug[scripts]==3.0.0a2` | The extra supplies packaging. Install the script's own dependencies separately, such as Pillow for the image example. |
 | Authored Jinja templates | `hug[templates]==3.0.0a2` | The extra supplies Jinja2. The journal example also needs its templates and assets. |
-| [Keyboard fixtures](fixtures.md) | `hug[browser]==3.0.0a2` | The extra supplies Playwright. Prepare its matching browser and system libraries separately. |
+| [Keyboard fixtures](fixtures.md) | `hug[native,browser]==3.0.0a2` | Use just `native` for offscreen Qt or `browser` for Playwright. Prepare its matching browser and system libraries separately. |
 
 On minimal Linux systems Qt needs system libraries even for offscreen
 tests. If the import reports a missing libEGL.so.1 on Ubuntu, install
