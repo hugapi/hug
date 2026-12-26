@@ -123,7 +123,8 @@ Run `hug test quote --example zero` or `hug test quote --example "Empty parcel"`
 Both select the same assertion. A recognized literal doctest can also be
 selected by its inspected ID. If the signature has a `/`, Hug passes the
 supplied arguments before it by position and leaves omitted defaults to
-Python. The command omits other examples and doctest setup. Use `--interfaces` separately to exercise specific adapters.
+Python. The command omits other examples and doctest setup.
+Use `--interfaces` separately to exercise specific adapters.
 
 Choose an unregistered public function and an exact, unambiguous name or
 ID. Input-only examples need an independent expectation before testing.
@@ -205,8 +206,10 @@ and adapters. Fixtures with only explicit wire inputs keep the separate
 doctest check. Neither mode of `--interfaces` automatically runs other
 decorator assertions.
 
-- `python` supplies keyword arguments to the function. An empty object
-  explicitly requests a call with no arguments.
+- An explicit `python` object supplies keyword arguments to the function.
+  An empty object requests a call with no arguments. To replay a call
+  that needs positional-only arguments, select a literal doctest by ID.
+  Hug restores the positional arguments in declaration order.
 - `cli` supplies individual argument strings to the installed `hug run`
   command. Hug checks the exit code and printed answer.
 - `http` supplies a JSON object to the temporary POST route. The test runs
