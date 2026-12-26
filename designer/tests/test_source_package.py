@@ -116,6 +116,60 @@ class SourcePackage(unittest.TestCase):
             ):
                 self.assertEqual(source.inputs(commit), self.files)
 
+    def test_staged_sources_ignore_archive_attributes(self):
+        commit = source.git("rev-parse", "HEAD").decode().strip()
+        attributes = self.root / "user attributes"
+        attributes.write_bytes(
+            b"*.py text eol=crlf\ndesigner/src/main.rs export-ignore\n"
+        )
+        with patch.dict(
+            os.environ,
+            GIT_CONFIG_COUNT="1",
+            GIT_CONFIG_KEY_0="core.attributesFile",
+            GIT_CONFIG_VALUE_0=attributes.as_posix(),
+        ):
+            files = source.inputs(commit)
+        self.assertEqual(files, self.files)
+        for name in ("designer/src/main.rs", "designer/setup.py"):
+            self.assertEqual(
+                files[name], source.git("cat-file", "blob", f"{commit}:{name}")
+            )
+
+    def test_reject_links_submodules_and_unexpected_inputs_before_reading_blobs(self):
+        for entry in (
+            b"120000 blob abc\tdesigner/src/link.rs",
+            b"160000 commit abc\tdesigner/src/sibling.rs",
+            b"100644 blob abc\tdesigner/src/../outside.rs",
+            b"100644 blob abc\tdesigner/src/private.txt",
+        ):
+            with (
+                self.subTest(entry=entry),
+                patch.object(source, "git", return_value=entry + b"\0") as git,
+                self.assertRaisesRegex(ValueError, "source member|source input"),
+            ):
+                source.committed_files("HEAD")
+            git.assert_called_once()
+
+    def test_reject_incomplete_or_unexpected_git_replies(self):
+        tree = b"100644 blob abc\tLICENSE\0"
+        with (
+            patch.object(source, "git", return_value=tree[:-1]),
+            self.assertRaisesRegex(ValueError, "Incomplete Git tree"),
+        ):
+            source.committed_files("HEAD")
+        for reply in (
+            b"xyz blob 3\nfoo\n",
+            b"abc blob 3\nfo\n",
+            b"abc blob 3\nfoo\nextra",
+        ):
+            with (
+                self.subTest(reply=reply),
+                patch.object(source, "FILES", {"LICENSE"}),
+                patch.object(source, "git", side_effect=[tree, reply]),
+                self.assertRaisesRegex(ValueError, "Git"),
+            ):
+                source.committed_files("HEAD")
+
     def test_workspace_uses_editor_lock_and_keeps_production_dependencies(self):
         def manifest(name):
             return tomllib.loads(self.files[name].decode())

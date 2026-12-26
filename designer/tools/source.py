@@ -61,8 +61,8 @@ TREES = {
 }
 
 
-def git(*args):
-    return subprocess.check_output(["git", *args], cwd=ROOT)
+def git(*args, stdin=None):
+    return subprocess.check_output(["git", *args], cwd=ROOT, input=stdin)
 
 
 def stage_workspace(paths):
@@ -98,42 +98,52 @@ def stage_workspace(paths):
         paths[name] = library
 
 
+def committed_files(commit):
+    """Read blobs without checkout filters, line-ending or export attributes."""
+    tree = git("ls-tree", "-rz", "--full-tree", commit, "--", *sorted(FILES), *TREES)
+    if tree and not tree.endswith(b"\0"):
+        raise ValueError("Incomplete Git tree.")
+    objects = {}
+    for entry in tree.split(b"\0")[:-1]:
+        header, raw_name = entry.split(b"\t", 1)
+        mode, kind, oid = header.split()
+        name = raw_name.decode("ascii")
+        if (
+            mode not in (b"100644", b"100755")
+            or kind != b"blob"
+            or name in objects
+            or not all(c.isalnum() or c in "./_-" for c in name)
+            or any(part in ("", ".", "..") for part in name.split("/"))
+        ):
+            raise ValueError("Unexpected source member.")
+        if name not in FILES and not any(
+            name.startswith(base + "/") and name.endswith(suffixes)
+            for base, suffixes in TREES.items()
+        ):
+            raise ValueError(f"Review new source input {name}.")
+        objects[name] = oid
+    if missing := FILES - objects.keys():
+        raise ValueError(f"Missing required inputs {sorted(missing)}")
+
+    # Each reply is an object header, exactly size bytes and one delimiter.
+    request = b"".join(oid + b"\n" for oid in objects.values())
+    batch = io.BytesIO(git("cat-file", "--batch", stdin=request))
+    paths = {}
+    for name, oid in objects.items():
+        header = batch.readline().split()
+        if len(header) != 3 or header[:2] != [oid, b"blob"]:
+            raise ValueError(f"Unexpected Git object for {name}.")
+        paths[name] = batch.read(int(header[2]))
+        if batch.read(1) != b"\n":
+            raise ValueError(f"Incomplete Git object for {name}.")
+    if batch.read(1):
+        raise ValueError("Unexpected trailing Git data.")
+    return paths
+
+
 def inputs(commit):
     """Select Git objects directly. Ignore untracked, ignored and local changes."""
-    paths = {}
-    # Git archive honors the machine's checkout EOL settings, including
-    # autocrlf on Windows. Stage the committed text consistently on all hosts.
-    blob = git(
-        "-c",
-        "core.autocrlf=false",
-        "-c",
-        "core.eol=lf",
-        "archive",
-        "--format=tar",
-        commit,
-        "--",
-        *sorted(FILES),
-        *TREES,
-    )
-    with tarfile.open(fileobj=io.BytesIO(blob)) as tree:
-        for item in tree:
-            if item.isdir():
-                continue
-            name = item.name
-            if (
-                not item.isfile()
-                or not all(c.isascii() and (c.isalnum() or c in "./_-") for c in name)
-                or ".." in name.split("/")
-            ):
-                raise ValueError("Unexpected source member.")
-            if name not in FILES and not any(
-                name.startswith(base + "/") and name.endswith(suffixes)
-                for base, suffixes in TREES.items()
-            ):
-                raise ValueError(f"Review new source input {name}.")
-            paths[name] = tree.extractfile(item).read()
-    if missing := FILES - paths.keys():
-        raise ValueError(f"Missing required inputs {sorted(missing)}")
+    paths = committed_files(commit)
 
     def metadata(name):
         return tomllib.loads(paths[name].decode())
