@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at ba9b69a](https://github.com/hugapi/HOPE/tree/ba9b69a26ed6e31479e8eb91d9bd5351785d0ce7/all).
+Source of truth for the specifications is [HOPE at aca0939](https://github.com/hugapi/HOPE/tree/aca0939db4749d6d6b4dcbba3293431a2f2a147f/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 The [owner walkthrough](research/usability/owner.md) supersedes earlier
@@ -1351,3 +1351,10 @@ and [companion tests](crates/hug-source/tests/example_catalog.rs) cover
 stale, untrusted, conflicting and sensitive cases. Verify the application
 and editor surfaces independently, including deliberate execution, output
 redaction, reviewed repair, documentation and schema publication.
+
+### 328 · Using existing Python libraries
+
+Open. Verify the local, standard library, extension and installed package
+catalogs with alias and import sentinels. Distinguish suggestions from
+declared evidence, check origins again before use, and demonstrate both
+desktop and web browsing, execution and studio integration.
