@@ -267,7 +267,9 @@ function renderEntry(list, entry, current, visit, deferred) {
     article.addEventListener("focusin", load);
     deferred.set(article, (visible) => {
       if (visible) return load();
-      if (article.matches(":focus-within")) return;
+      // Firefox can omit :focus-within on the card while its iframe
+      // owns the keyboard. Keep it alive through Space keyup.
+      if (article.contains(document.activeElement)) return;
       // Discard a pending open as well as an already mounted frame.
       request = null;
       const frame = article.querySelector("iframe");

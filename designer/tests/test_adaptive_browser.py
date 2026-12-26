@@ -392,7 +392,17 @@ class Adaptive(Project):
         expect(self.preview(59).locator("h1")).to_be_visible()
         expect(self.cards.first.locator("iframe")).to_have_count(0)
         self.assertLess(self.overview.locator("iframe").count(), 15)
-        self.preview(59).get_by_role("button", name="Edit Cost").press("Space")
+        edit = self.preview(59).get_by_role("button", name="Edit Cost")
+        edit.focus()
+        p.keyboard.down("Space")
+        try:
+            # Simulate a distant scroll or adjacent previews changing height
+            # between press and release. Keep this control alive and focused.
+            p.locator("main").evaluate("main => main.scrollTop = 0")
+            expect(self.preview(0).locator("h1")).to_be_visible()
+            expect(edit).to_be_focused()
+        finally:
+            p.keyboard.up("Space")
         expect(p.locator("#function")).to_have_text("estimate_059")
         expect(p.locator("#prop-label")).to_be_focused()
         self.assertEqual(settings.read_bytes(), original)
