@@ -1427,5 +1427,7 @@ The [native project browser](tests/test_project_desktop.py) and
 at a time. [Authority checks](tests/test_adaptive_authority.py) cover
 authored pages and live registrations on implicit launches. Module launches
 inherit project and package preferences. The [10,000-file measurement](benchmarks/adaptive_discovery.md)
-covers static discovery only. Cross-tree search, explicit grouping, paired
-editor verification on large projects and deployment evidence remain open.
+covers static discovery and explicit search. [Paired checks](research/beta-adaptive.md)
+cover the first nested project build. Both renderers now support explicit
+project search and module grouping. Paired editor verification of groups,
+large-tree interaction, API group navigation and deployment evidence remain open.

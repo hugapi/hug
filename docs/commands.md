@@ -339,8 +339,9 @@ a module, search the current level and review its source details.
 Choose **Search project** to look through nested directories. Try a
 parameter name such as `weight`. Results lead back to the selected module
 for review. The same [source search](library-api.md) is available with
-`hug library --search weight`. Only
-trust a module if you trust its imports, including package initializers.
+`hug library --search weight`.
+
+Only trust a module if you trust its imports, including package initializers.
 Opening it runs Python. Keep the original window or tab open while
 using another module to preserve your drafts.
 
@@ -364,6 +365,20 @@ The shipping tools stack with Sum first. Set a module's layout to
 inherit again. Use slash-separated paths even on Windows. Ordering and
 layout never grant a function access or register an API route.
 
+To group tools, add these lines to the module table above.
+
+```toml
+groups = { "tools/shipping.py:calculate_shipping" = "Shipping", "tools/shipping.py:sum" = "Arithmetic" }
+hidden = []
+```
+
+The first visible member determines where each group appears. New
+ungrouped tools appear together. Try changing `hidden` to
+`["tools/shipping.py:sum"]` to leave only the shipping calculator.
+Remove that name to restore Sum to its group. Hiding a tool affects
+the generated view only. People can still find it and select it by
+name. Use explicit access checks for protected actions.
+
 Reviewed launches check the file, package initializers and layout again
 before starting. Refresh and review if they changed. The check doesn't
 lock files or verify external dependencies. The browser keeps at most
@@ -371,8 +386,9 @@ eight open module workers. Stop the project with Ctrl+C to close them.
 
 Existing scripts can still use `hug ui --web` for `hug web`. On `hug ui`,
 `--preview` and `--no-open` select browser forms and conflict with
-`--native`. For example, `hug ui --no-open file.py` selects a function
-from that file, while `hug web --no-open file.py` opens its page application.
+`--native`. Use `hug web --no-open file.py` to open an authored page
+application on loopback. Use `hug web --no-open file.py:calculate_shipping`
+to select one plain function explicitly.
 
 ### Use a desktop window
 
