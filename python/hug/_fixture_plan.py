@@ -4,14 +4,13 @@ import json
 import sys
 from pathlib import Path
 
-from ._fixtures import _ADAPTERS, _prepared
+from ._fixtures import _ADAPTERS, prepared
 from ._worker import _handshake
 
 
 def plan(path: Path, name: str, cli: Path) -> int:
-    sidecar = path.with_suffix(f".{name}.hug.json")
     try:
-        fixture, _, named, _, presentation = _prepared(path, name, cli, sidecar)
+        fixture, _, named, _, presentation, revision = prepared(path, name, cli)
     except FileNotFoundError:
         print(
             "Missing fixture. Declare disposable cases in FILE.FUNCTION.hug.json.",
@@ -27,6 +26,7 @@ def plan(path: Path, name: str, cli: Path) -> int:
         return 2
     report = {
         "version": 1,
+        "revision": revision,
         "executed": False,
         "requires_trust": True,
         "external_effects": "unknown",

@@ -31,7 +31,7 @@ class LaunchCompletion(unittest.TestCase):
 
     def test_fixture_review_completion(self):
         args = ("test", "desk.py:review", "--interfaces")
-        self.assertEqual(self.complete(*args, "--"), ["--plan"])
+        self.assertEqual(self.complete(*args, "--"), ["--case", "--plan"])
         self.assertEqual(self.complete(*args, "--plan", "--"), ["--json"])
         self.assertEqual(self.complete(*args, "--plan", "--json", "--"), [])
 

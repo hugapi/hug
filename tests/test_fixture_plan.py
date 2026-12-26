@@ -8,7 +8,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from hug import _fixture_plan, _fixtures, _native
 from test_runtime import HUG
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -56,6 +58,7 @@ class FixturePlan(unittest.TestCase):
     def test_quotes_match_the_selected_checks_and_do_not_print_values(self):
         shutil.copytree(EXAMPLES / "quotes", self.root, dirs_exist_ok=True)
         report = self.invoke("file.py:quote_shipping")
+        self.assertRegex(report.pop("revision"), r"^[0-9a-f]{64}$")
         self.assertEqual(
             report,
             {
@@ -113,8 +116,13 @@ class FixturePlan(unittest.TestCase):
                 }
             ],
         )
-        (self.root / "file.hug.toml").write_text('[quote]\ntitle = "CANARY"\n')
-        self.assertTrue(self.invoke()["presentation"])
+        settings = self.root / "file.hug.toml"
+        settings.write_bytes(b"")
+        empty = self.invoke()
+        self.assertTrue(empty["presentation"])
+        self.assertNotEqual(empty["revision"], report["revision"])
+        settings.write_text('[quote]\ntitle = "CANARY"\n')
+        self.assertNotEqual(self.invoke()["revision"], empty["revision"])
 
     def test_plan_rechecks_source_and_companion_changes(self):
         self.configure({"example": "CANARY", "adapters": ["http", "python"]})
@@ -126,7 +134,10 @@ class FixturePlan(unittest.TestCase):
             "expectation": {"kind": "returns", "value": 12.5},
         }
         companion.write_text(json.dumps({"version": 1, "cases": [case]}))
-        self.assertEqual(self.invoke()["cases"][0]["adapters"], ["python", "http"])
+        report = self.invoke()
+        self.assertEqual(report["cases"][0]["adapters"], ["python", "http"])
+        companion.write_bytes(companion.read_bytes() + b"\n")
+        self.assertNotEqual(report["revision"], self.invoke()["revision"])
         self.source.write_text(
             self.source.read_text(encoding="utf-8").replace("weight", "mass"),
             encoding="utf-8",
@@ -134,6 +145,76 @@ class FixturePlan(unittest.TestCase):
         self.invoke(status=2)
         self.fixture.write_text('{"version":1, "cases":[], "cases":["CANARY"]}')
         self.invoke(status=2)
+
+    def test_revision_binds_only_consumed_files_and_selected_function(self):
+        self.source.write_bytes(self.source.read_bytes() + b"\ndef other(): pass\n")
+        self.configure({"http": {}, "expect": 0})
+        original = self.invoke()
+        (self.root / "file.quote.examples.json").write_text("garbage")
+        (self.root / "file.hug.toml").write_text("garbage")
+        self.assertEqual(original, self.invoke())
+        shutil.copyfile(self.fixture, self.root / "file.other.hug.json")
+        shutil.copyfile(self.fixture, self.root / "second.quote.hug.json")
+        shutil.copyfile(self.source, self.root / "second.py")
+        revisions = {
+            self.invoke(target)["revision"]
+            for target in ("file.py:quote", "file.py:other", "second.py:quote")
+        }
+        self.assertEqual(len(revisions), 3)
+        self.assertIn(original["revision"], revisions)
+        for path in (self.source, self.fixture):
+            raw = path.read_bytes()
+            path.write_bytes(raw + b"\r\n")
+            self.assertNotEqual(
+                original["revision"], self.invoke("file.py:quote")["revision"]
+            )
+            path.write_bytes(raw)
+        self.assertEqual(original, self.invoke("file.py:quote"))
+
+    def test_plan_and_execution_take_one_snapshot_of_each_input(self):
+        example = {
+            "id": "tiny",
+            "inputs": {"weight": 1},
+            "expectation": {"kind": "returns", "value": 1.25},
+        }
+        companion = self.root / "file.quote.examples.json"
+        companion.write_text(json.dumps({"version": 1, "cases": [example]}))
+        selected = {"example": "tiny", "adapters": ["native", "browser"]}
+        self.configure(selected)
+        settings = b'[quote]\ntitle="Reviewed"\n'
+        (self.root / "file.hug.toml").write_bytes(settings)
+        original = self.source.read_bytes()
+        opened = []
+        real_open = Path.open
+
+        def track(path, *args, **kwargs):
+            if path.parent == self.root:
+                opened.append(path)
+            return real_open(path, *args, **kwargs)
+
+        for operation in (_fixture_plan.plan, _fixtures.run):
+            with (
+                self.subTest(operation=operation.__name__),
+                patch.object(Path, "open", track),
+                patch.object(
+                    _native, "presentation_source", wraps=_native.presentation_source
+                ) as snapshot,
+                patch.object(_fixtures, "_ready", return_value=True) as ready,
+                patch.object(_fixtures, "_check", return_value=True) as check,
+                patch("builtins.print"),
+            ):
+                opened.clear()
+                self.assertEqual(operation(self.source, "quote", HUG), 0)
+                self.assertCountEqual(opened, [self.source, self.fixture, companion])
+                snapshot.assert_called_once_with(self.source)
+                if operation is _fixture_plan.plan:
+                    ready.assert_not_called()
+                    check.assert_not_called()
+                else:
+                    self.assertEqual(check.call_count, 2)
+                    for call in check.call_args_list:
+                        self.assertEqual(call.args[1], original)
+                        self.assertEqual(call.args[-1], settings)
 
     def test_missing_or_conflicting_options_never_start_a_fixture(self):
         self.invoke(status=2)

@@ -75,6 +75,7 @@ No reload. Stop with Ctrl+C for remaining samples."
         "test" => {
             "Usage: hug test TARGET [--interfaces [--plan [--json]] | --example NAME_OR_ID [--json [--show-result]]]
 Use --interfaces --plan to review checks and reset behavior as JSON without importing the app.
+Use --interfaces --case N --adapter NAME --review REVISION --json to run just that check.
 Use --example to verify one trusted example without printing its values.
 Use --json for a redacted report. Add --show-result only for reviewed public results.
 Run doctests and @hug.example assertions for the selected function. --interfaces runs only

@@ -165,7 +165,8 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         }
         ("test", Some(_)) if context.get(2).is_some_and(|arg| arg == "--interfaces") => {
             match &context[3..] {
-                [] => add("--plan"),
+                [] => add("--case --plan"),
+                [flag, _] if flag == "--case" => add("--adapter"),
                 [flag] if flag == "--plan" => add("--json"),
                 _ => {}
             }

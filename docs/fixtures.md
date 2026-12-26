@@ -25,7 +25,28 @@ To execute the suite on trusted code, omit `--plan`.
 hug test calculate_shipping --interfaces
 ```
 
-The function in `file.py` has a companion file named
+## Run one reviewed check
+
+In `examples/quotes`, run `hug test quote_shipping --interfaces --plan`.
+Case 2 checks international shipping through Python, the CLI and HTTP.
+To run only its HTTP check, copy the plan's `revision` into this command
+in place of `REVISION`.
+
+```sh
+hug test quote_shipping --interfaces --case 2 --adapter http --review REVISION --json
+```
+
+The receipt reports the case, adapter and whether it passed. A failed
+check exits 1. No other cases, doctests or documentation checks run.
+An undeclared adapter or stale review exits 2 before importing the app.
+Hug compares the function, path, source and fixture bytes, plus example
+and display files used by the plan. It runs the check from those same
+in-memory copies. The revision does not cover installed dependencies,
+the selected interpreter or external services. Review those separately.
+
+## Write a fixture
+
+Back in `examples/shipping`, the function in `file.py` has a companion file named
 `file.calculate_shipping.hug.json`. Hug looks beside the selected script
 for `<file stem>.<function name>.hug.json`. The companion file supplies
 each adapter's inputs and the answers you expect.
