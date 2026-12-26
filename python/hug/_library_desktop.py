@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QLineEdit,
-    QListWidget,
     QListWidgetItem,
     QPlainTextEdit,
     QPushButton,
@@ -20,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ._desktop import Choice, _show, label
+from ._desktop import Choice, NavigationList, _show, label
 from ._library import _TYPES, _public
 from ._signatures import _hide_default
 
@@ -108,7 +107,7 @@ class Browser(QWidget):
         self.search.setAccessibleName("Filter this module")
         self.search.setPlaceholderText("Filter this module")
         layout.addWidget(self.search)
-        self.items = QListWidget()
+        self.items = NavigationList()
         self.items.setAccessibleName("Modules and functions")
         layout.addWidget(self.items)
         self.review = QPlainTextEdit()

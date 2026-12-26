@@ -389,6 +389,34 @@ groups = {"other.py:tax" = "Billing", "other.py:quote" = "Billing"}
         self.assertFalse(project.apps)
         self.assertFalse(list(self.root.rglob("*.imported")))
 
+    def test_return_and_keypad_enter_activate_one_visible_row_without_trust(self):
+        from PySide6.QtCore import Qt
+
+        project = self.project
+        activated = []
+        project.items.itemActivated.connect(lambda row: activated.append(row.text()))
+        project.search.setText("other")
+        project.items.setFocus()
+        self.test.keyClick(
+            project.items, self.key.Key_Enter, Qt.KeyboardModifier.KeypadModifier
+        )
+        self.wait(project.isEnabled)
+        self.assertEqual(project.module, "other")
+        self.assertEqual(len(activated), 1)
+        project.items.setFocus()
+        self.test.keyClick(project.items, self.key.Key_Return)
+        self.assertTrue(project.review.hasFocus())
+        self.assertEqual(len(activated), 2)
+        self.assertFalse(project.trust.isChecked())
+        self.assertFalse(project.open_button.isEnabled())
+        project.search.setText("nothing matches")
+        self.assertIsNone(project.items.currentItem())
+        project.items.setFocus()
+        self.test.keyClick(project.items, self.key.Key_Enter)
+        self.assertEqual(len(activated), 2)
+        self.assertFalse(project.apps)
+        self.assertFalse(list(self.root.rglob("*.imported")))
+
     def test_exact_late_project_hit_selected_and_removed_match_not_substituted(self):
         project = self.project
         earlier = "".join(

@@ -94,6 +94,29 @@ class LibraryKeyboard(unittest.TestCase):
         )
         self.timer.keyClicks(self.app.focusWidget(), value)
 
+    def test_return_and_keypad_enter_review_an_entry_without_importing(self):
+        from PySide6.QtCore import Qt
+
+        source = self.root / "tools.py"
+        source.write_text(SOURCE.replace("estimate(weight)", "estimate(weight: int)"))
+        browser = self.browse("tools.estimate", self.root, "project")
+        activated = []
+        browser.items.itemActivated.connect(lambda row: activated.append(row.text()))
+        self.press(self.key.Key_Return, browser.trust)
+        self.assertEqual(len(activated), 1)
+        self.press(self.key.Key_Backtab, browser.review)
+        self.press(self.key.Key_Backtab, browser.items)
+        self.timer.keyClick(
+            self.app.focusWidget(),
+            self.key.Key_Enter,
+            Qt.KeyboardModifier.KeypadModifier,
+        )
+        self.assertIs(self.app.focusWidget(), browser.trust)
+        self.assertEqual(len(activated), 2)
+        self.assertFalse(browser.trust.isChecked())
+        self.assertFalse(browser.open_form.isEnabled())
+        self.assertFalse((self.root / "imported").exists())
+
     def test_correct_missing_target_then_review_changed_source(self):
         key = self.key
         source = self.root / "tools.py"
