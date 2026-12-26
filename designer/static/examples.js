@@ -130,12 +130,30 @@ const expectations = {
   raises: "Expected exception",
 };
 
+// JSON.stringify drops the sign of zero and the decimal in 10.0. Keep
+// those tokens intact for preview controls and the consent dialog too.
+// Large integers must still follow the ordinary withholding path.
+export function displayNumber(_key, value, context) {
+  if (
+    Number.isSafeInteger(value) &&
+    typeof JSON.rawJSON === "function" &&
+    context?.source &&
+    (Object.is(value, -0) || /[.eE]/.test(context.source))
+  )
+    return JSON.rawJSON(context.source);
+  return value;
+}
+
+export function numeric(value) {
+  return Number.isFinite(value) || JSON.isRawJSON?.(value);
+}
+
 function scalar(value) {
   return (
     value === null ||
     typeof value === "string" ||
     typeof value === "boolean" ||
-    Number.isFinite(value)
+    numeric(value)
   );
 }
 
@@ -207,7 +225,11 @@ export function fillExample(doc, entry, { inputs, expectation }) {
       if (!blank && index < 0) invalid();
       updates.push([node, "selectedIndex", index]);
     } else {
-      const text = blank ? "" : String(value);
+      const text = blank
+        ? ""
+        : numeric(value)
+          ? JSON.stringify(value)
+          : String(value);
       const probe = node.cloneNode();
       probe.value = text;
       if (probe.value !== text) invalid();

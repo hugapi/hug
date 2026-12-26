@@ -99,6 +99,11 @@ local paths or live records. Checks for common sensitive values cannot
 recognize every secret. Stale inputs, duplicate examples and unsafe files
 can disable loading. Check the source or companion and reopen the function.
 
+Source examples take scalar inputs. Nested records and uploads still
+support field labels and hints. To check a nested record, use an explicit
+interface fixture with dotted field names. To try an upload, run a
+trusted copy of the app and select a disposable test file.
+
 ## Save a regression example
 
 Use the shipping function above in a disposable project. Start without
@@ -118,6 +123,15 @@ the companion file, or edit **Empty parcel** instead of adding it twice.
 5. Select the case to edit or delete it. Removing the last case proposes
    deleting the companion. Review **Undo example change** to reverse the
    last save. Redo requires its own review. Presentation drafts stay separate.
+
+### Check the proposed values
+
+When a loaded case omits an optional input, editing a different preview
+field leaves that input omitted. Selecting the empty string supplies a
+value. Choosing null supplies Python `None`. Review the inputs before
+saving, including the difference between `0`, `0.0` and `-0.0`.
+If your browser cannot preserve a number when editing, use the desktop
+editor. Both editors refuse integers outside their shared exact range.
 
 ### Capture a desktop sample
 

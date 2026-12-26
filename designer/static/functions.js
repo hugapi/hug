@@ -1,7 +1,7 @@
 import { el, button } from "./controls.js";
 import { showOperation } from "./management.js";
 import { signatureForm } from "./signature.js";
-import { draftExample } from "./examples.js";
+import { draftExample, displayNumber } from "./examples.js";
 
 // Keep the live inputs mounted in their own panel so going back from a
 // review preserves incomplete values as well as the last valid signature.
@@ -77,12 +77,16 @@ export function startFunction({
     try {
       const { signature, page } = read();
       if (page) return;
-      const data = await api("stubexample", {
-        target: example.target,
-        revision: example.revision,
-        id: example.entry.id,
-        signature,
-      });
+      const data = await api(
+        "stubexample",
+        {
+          target: example.target,
+          revision: example.revision,
+          id: example.entry.id,
+          signature,
+        },
+        displayNumber,
+      );
       if (!active(current)) return;
       sketch.srcdoc = draftExample(original, example.entry, data);
       applied = true;

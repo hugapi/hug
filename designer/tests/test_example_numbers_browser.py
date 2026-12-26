@@ -24,6 +24,17 @@ PRICES = {
     "note": None,
     "notify": False,
 }
+CHOICES = b"""from pathlib import Path
+from typing import Literal
+import hug
+Path(__file__).with_name("imported").touch()
+
+@hug.example(required=None, item="Apples").named("Missing").returns("pending")
+@hug.example(required="", item="Peaches", optional="", notify=False, note="").named("Blank")
+def home(required: Literal["", "paid"] | None, item: str,
+         optional: Literal["", "other"] | None="other", notify: bool=True, note: str | None=None):
+    Path(__file__).with_name("called").touch()
+"""
 
 
 class Numbers(Project):
@@ -93,6 +104,115 @@ class Numbers(Project):
         button.click()
         expect(self.dialog).to_be_hidden()
         self.assertCountEqual(self.project.iterdir(), [self.path, self.source])
+
+    def test_loaded_preview_capture_and_test_review_keep_float_spelling(self):
+        page = self.open()
+        page.get_by_role("button", name="Load example").click()
+        frame = page.frame_locator("#preview")
+        expect(frame.locator('[name="amount"]')).to_have_value("-0.0")
+        expect(frame.locator('[name="discount"]')).to_have_value("10.0")
+        expect(frame.locator("[data-expectation] pre")).to_have_text("-0.0")
+        page.get_by_role("button", name="New example").click()
+        self.dialog.get_by_role("button", name="Use preview inputs").click()
+        expect(self.amount).to_have_value("-0.0")
+        expect(self.discount).to_have_value("10.0")
+        self.dialog.get_by_role("button", name="Cancel").click()
+        page.get_by_role("button", name="Test example").click()
+        inputs = self.dialog.locator("pre")
+        expect(inputs).to_contain_text('"amount": -0.0')
+        expect(inputs).to_contain_text('"discount": 10.0')
+        expected = self.dialog.locator(".row").filter(has_text="Expected return")
+        expect(expected.locator("code")).to_have_text("-0.0")
+        self.dialog.get_by_role("button", name="Cancel").click()
+        self.assertEqual(self.path.read_bytes(), self.original)
+        self.assertCountEqual(self.project.iterdir(), [self.path, self.source])
+
+    def capture(self, page):
+        page.get_by_role("button", name="New example").click()
+        self.dialog.get_by_role("button", name="Use preview inputs").click()
+        expect(self.dialog.get_by_label("Expected outcome")).to_have_value("")
+
+    def test_capture_after_edit_keeps_untouched_omissions(self):
+        page = self.open(None, source=CHOICES)
+        preview = page.frame_locator("#preview")
+        page.get_by_role("button", name="Load example").click()
+        item = preview.locator('[name="item"]')
+        expect(item).to_have_value("Apples")
+        item.fill("Pears")
+        expect(preview.locator("[data-expectation]")).to_have_count(0)
+        self.capture(page)
+        d = self.dialog
+        expect(d.get_by_label("required input")).to_have_value("null")
+        for key in ("optional", "notify", "note"):
+            expect(d.get_by_label(key + " input")).to_have_value("omit")
+        d.get_by_role("button", name="Cancel").click()
+
+        preview.locator('[name="_hug_null.required"]').uncheck()
+        preview.locator('[name="_hug_null.note"]').check()
+        notify = preview.locator('[name="notify"]')
+        notify.check()
+        notify.uncheck()
+        self.capture(page)
+        required = d.locator("select").filter(has_text="paid")
+        expect(required).to_have_value("")  # The dialog still requires a choice.
+        expect(d.get_by_label("optional input")).to_have_value("omit")
+        expect(d.get_by_label("note input")).to_have_value("null")
+        expect(d.get_by_label("notify input")).to_have_value("value")
+        d.get_by_label("Example ID").fill("partial")
+        self.review.click()
+        expect(d.get_by_role("alert")).to_contain_text("Choose a value for required")
+        d.get_by_role("button", name="Cancel").click()
+
+        # Required index 0 is a disabled prompt. Optional index 0 is real.
+        expect(preview.locator('select[name="required"] option').first).to_be_disabled()
+        preview.locator('select[name="required"]').select_option(index=1)
+        preview.locator('select[name="optional"]').select_option(index=0)
+        preview.locator('[name="_hug_null.note"]').uncheck()
+        preview.locator('[name="note"]').fill("Fragile")
+        self.capture(page)
+        expect(required).to_have_value("0")
+        expect(d.locator("select").filter(has_text="other")).to_have_value("0")
+        d.get_by_label("Example ID").fill("explicit")
+        d.get_by_label("Expected outcome").select_option("input")
+        self.review.click()
+        self.save()
+        self.assertEqual(
+            json.loads(self.path.read_bytes())["cases"][0]["inputs"],
+            {
+                "item": "Pears",
+                "required": "",
+                "optional": "",
+                "notify": False,
+                "note": "Fragile",
+            },
+        )
+
+    def test_clear_new_selection_and_reload_drop_old_omissions(self):
+        page = self.open(None, source=CHOICES)
+        item = page.frame_locator("#preview").locator('[name="item"]')
+        load = page.get_by_role("button", name="Load example")
+        picker = page.get_by_role("combobox", name="Source example")
+        for action in ("clear", "replace", "reload"):
+            picker.select_option(label="Missing")
+            load.click()
+            expect(item).to_have_value("Apples")
+            if action == "clear":
+                page.get_by_role("button", name="Clear example").click()
+            elif action == "replace":
+                item.fill("Plums")
+                picker.select_option(label="Blank")
+                load.click()
+                page.get_by_role("button", name="Replace inputs").click()
+                expect(item).to_have_value("Peaches")
+            else:
+                item.fill("Plums")
+                self.source.write_bytes(CHOICES + b"# new revision\n")
+                expect(page.locator("#status")).to_have_text("Reloaded from disk")
+            self.capture(page)
+            for key in ("optional", "notify", "note"):
+                expect(self.dialog.get_by_label(key + " input")).to_have_value("value")
+            self.dialog.get_by_role("button", name="Cancel").click()
+        self.assertEqual(list(self.project.iterdir()), [self.source])
 
     def test_rename_changes_only_the_name(self):
         self.open()

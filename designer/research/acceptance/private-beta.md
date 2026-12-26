@@ -89,3 +89,38 @@ choices identically when a literal string is exactly `(empty text)` and
 another choice is empty. A subsequent development binary quotes the
 strings. Chromium, Firefox and WebKit distinguished the two captured
 values and passed the regression capture and reversal test.
+
+## Follow-up verification
+
+The source archive at a3898f57 paired with hug f3749662 used protocol 28.
+Linux x86-64 wheel SHA-256 digests were
+`e0e079486f91f9f2aa20c232baacb1fcdb4d50ebd14aae0d008ee16828557cfc`
+for studio and
+`0449eea9123832b5b6b2e40c479e25d4f97d7b4905d9cafaacebec4c533df11a`
+for hug. Check the launcher for active versions.
+
+* The installed CPython 3.12.16 pair passed 93 offscreen Qt checks and
+  31 focused stub and example checks. Offline install, replacement and
+  removal ran 238 tests with nine skips. These counts overlap.
+* Each engine ran three [blank project](../../tests/test_browser_first_run.py)
+  checks, five [numeric example](../../tests/test_example_numbers_browser.py)
+  checks and the shipping launch exercise. In a blank project Chromium
+  previously needed 14 Tab presses to reach New function. Return now
+  opens it immediately.
+* Desktop and browser warned on a recognized placeholder after reopening
+  without importing the project. The [stub checks](../../tests/test_stub_runtime.py)
+  also verified removal of the warning after implementation.
+* On CPython 3.15.2, 84 installed tests passed. Another 48 API checks
+  covered library composition, examples, page management, page creation,
+  a function and a function with a page. Both undo and redo encountered a
+  held lock, competing reviews and external edits at review and confirmation.
+  Each successful inverse applied once. The competing requests shared
+  an editor session.
+* Renaming a case kept signed zero and integral floats. A Windows-style
+  file retained its CRLF endings and a neighboring case with an explicit
+  null name and `7.00`. Undo restored all original bytes.
+
+Further checks found two distinct browser problems after this archive.
+Loading a saved sample could render `-0.0` as `0`, and capturing after
+editing another input could replace an omitted choice with the empty
+string. Keep these separate from the rename checks above.

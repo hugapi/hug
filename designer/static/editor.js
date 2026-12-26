@@ -12,6 +12,8 @@ import {
   clearExample,
   exampleEditor,
   exampleNumber,
+  displayNumber,
+  numeric,
   repairExample,
   fillExample,
   illustrate,
@@ -1073,11 +1075,13 @@ let sample = "",
   html = "",
   preserved = new Map();
 let loadedExample,
+  omittedInputs = new Set(),
   inputVersion = 0;
 
 function resetPreviewInputs() {
   loadedExample = undefined;
   sample = "";
+  omittedInputs.clear();
   preserved.clear();
   html = "";
 }
@@ -1129,11 +1133,15 @@ function previewValues() {
   for (const field of model.fields) {
     const key = field.name;
     const node = nodes.get(key);
-    if (!node || loadedExample?.omitted.includes(key)) continue;
+    if (!node || omittedInputs.has(key)) continue;
     if (nodes.get("_hug_null." + key)?.checked) values[key] = null;
     else if (node.type === "checkbox") values[key] = node.checked;
-    else if (node.tagName === "SELECT" && !field.choices?.length) {
-      if (node.selectedIndex >= 0) values[key] = node.value === "true";
+    else if (node.tagName === "SELECT") {
+      const option = node.selectedOptions[0];
+      if (!option || option.disabled) continue;
+      values[key] = field.choices?.length
+        ? option.value
+        : option.value === "true";
     } else values[key] = node.value;
   }
   return values;
@@ -1188,7 +1196,7 @@ function observedExample({ observed, passed }, expected) {
     kind === "returns" &&
     (value === null ||
       typeof value === "boolean" ||
-      Number.isFinite(value) ||
+      numeric(value) ||
       (typeof value === "string" &&
         passed &&
         expected.kind === "returns" &&
@@ -1224,7 +1232,7 @@ async function testExample(entry) {
   }
 
   try {
-    const review = await api("exampletest", selection);
+    const review = await api("exampletest", selection, displayNumber);
     if (!ready(waiting)) return;
     if (
       !review.approval ||
@@ -1288,12 +1296,16 @@ async function testExample(entry) {
         saving = $("close").disabled = true;
         dialog("Example test", progress);
         try {
-          const result = await api("exampletest", {
-            ...selection,
-            approval: review.approval,
-            trust: true,
-            ...(showResult ? { show_result: true } : {}),
-          });
+          const result = await api(
+            "exampletest",
+            {
+              ...selection,
+              approval: review.approval,
+              trust: true,
+              ...(showResult ? { show_result: true } : {}),
+            },
+            displayNumber,
+          );
           if (!ready(progress)) return;
           if (typeof result.passed !== "boolean")
             throw Error("No verified verdict was returned.");
@@ -1752,6 +1764,7 @@ function sourceExamples() {
     loaded: () => loadedExample,
     clear() {
       loadedExample = undefined;
+      omittedInputs.clear();
       preserved.clear();
       for (const node of frame.contentDocument.querySelectorAll(
         ".preview-fields [name]",
@@ -1789,13 +1802,18 @@ function sourceExamples() {
       )
         return false;
       if (!ready()) return false;
-      const data = await api("examplepreview", {
-        target: id,
-        revision: current.revision,
-        id: entry.id,
-      });
+      const data = await api(
+        "examplepreview",
+        {
+          target: id,
+          revision: current.revision,
+          id: entry.id,
+        },
+        displayNumber,
+      );
       if (!ready()) return false;
       loadedExample = fillExample(doc, entry, data);
+      omittedInputs = new Set(loadedExample.omitted);
       preserved.clear();
       for (const input of doc.querySelectorAll(".preview-fields [name]"))
         preserved.set(input.id, input[previewProperty(input)]);
@@ -2084,6 +2102,9 @@ function display(nextHtml) {
         if (preserved.has(input.id)) input[attr] = preserved.get(input.id);
         input.oninput = () => {
           ++inputVersion;
+          // Any edit clears the expectation, but only a touched input
+          // becomes present. Its Use null checkbox belongs to the same field.
+          omittedInputs.delete(input.name.replace(/^_hug_null\./, ""));
           preserved.set(input.id, input[attr]);
           if (loadedExample) {
             loadedExample = undefined;
