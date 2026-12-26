@@ -342,3 +342,53 @@ binding check](library-relocation.md) and native import cancellation.
 | Core wheel | `adee6505762c8434b0ae332412e833a7dfa78d901f763b553cde2f9354f98bad` |
 | Studio wheel | `eb4494c6a6282cdbb2e53a9d2588e72ecca6174973cac3fba2aec90e49624da6` |
 | Candidate report | `93a313050787c104cec6ada21255f8fa63e1134596b22fefa2c78bf9d6f231ec` |
+
+## Protocol 28 selected checks at 6258079f
+
+The [platform record](platform-6258079f.md) separates the manylinux
+artifact and hosted wheels from the local Linux x86-64 archive below.
+The earlier [manual comparison](platform-evidence.md) exposed an input
+control regression in `3b507cb2`. Keep that build out of trials.
+
+The local CPython 3.12.16 run used the wheel built from the source archive,
+Qt 6.12.1 offscreen and the Rust authoring fixture executables. Tests ran
+from a Git archive. Counts below exclude skips and expected failures.
+
+| Check | Passed | Skipped | Other outcomes |
+| --- | ---: | ---: | --- |
+| Rust workspace plus extension | 518 + 23 | 0 | |
+| Installed, including generated apps | 1214 | 37 | |
+| Chromium | 119 | 4 | |
+| Firefox, first run | 115 | 7 | 1 failed |
+| Firefox, separate repeat | 116 | 7 | |
+| WebKit | 115 | 7 | 1 [expected failure](webkit-keyboard.md) |
+
+Firefox once retained the filled note without displaying the confirmation
+after a filtered, script-free submission. Ten isolated case repetitions
+and 72 independent script-free trials passed. The cause remains open.
+The [regression](../browser_tests/test_page_query.py) now checks the draft,
+a single POST 303 and its GET 200, preserving both filters and the cursor.
+
+Separate checks passed for the experimental editor protocol (20), routes
+(8), editor benchmarks (7), SDK typing (2) and mypy on four example files.
+The [loopback proxy](../tools/check_proxy.py) verified denial, submission,
+restart, snapshot restoration and a fresh write. All three
+[interruption checks](../tests/test_interruption.py) passed. These use
+disposable data and a private Caddy instance.
+
+Two editor builds passed offline installation and both inert previews.
+The later pair uses hug studio `7859bf1f`. It verified the protocol
+27 → 28 → 27 round trip with `d59518ad`, refusal before import for a
+mismatched worker and a 78-file manual export. In a separate extraction,
+the two shipping prices were 12.5 and 45.0. All ten declared quote
+checks passed. The selected HTTP check passed independently and the
+reviewed International assertion returned 45.0 with disclosure enabled.
+The private kit omits Qt wheels. Their separate installation is required
+for desktop use. These are automated trials, with no owner outcome.
+
+| Local artifact | SHA-256 |
+| --- | --- |
+| Core wheel | `cf8d5027c1e8a9ba8b2e066313a1d3fcd57cae39dfb3e11a77d7c5696bb89ac1` |
+| Studio wheel | `65df97219059e33537559c044bab9bbb26b9a23464c055ad3cbf25a855ca4004` |
+| Paired report | `7a931a321be50dca9600b931772d25c5fd24c2358bf23802514e5347354e2d01` |
+| Private archive | `f47414d5992ca116dce01267000f2cf3d4fe3fd3e76a03a91a799d218cf34bb2` |
