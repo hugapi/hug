@@ -89,3 +89,53 @@ studio checks, 15 adaptive service checks, 13 session checks and four
 native app checks. Offline installation and removal succeeded with 246
 checks passing and nine skipped. These suites overlap. The run did not
 use a physical display or a human screen reader.
+
+## Groups, visibility and keyboard navigation
+
+The installed Linux pair hug `a6d4cb4c` and hug studio `f5ca0a21`
+used source-archive wheels with SHA-256 digests
+`253a24f5a5cd0a0ba1da69d2356d3f4747a7c786d6f73b099a37a680505d7cb5`
+and `c9729b0e211469dc4c20977a3a74015c1e04620b5efa8d1fdacc5bab51480321`.
+
+The grouped picker case saved Sum under Billing, left shipping in
+Other tools and hid Delivery time. A new editor retained all three
+settings entries and showed two forms. After studio closed, each app
+picker opened the northern module. Native End and Home traversed the
+groups and retained the sum of 20 after two shipping submissions.
+Chromium, Firefox and WebKit retained the same results after narrowing.
+The first native development candidate had stopped at the first
+heading on Home. That failed case remains in the exercise.
+
+Separate suites passed 16 adaptive service checks, seven organization
+checks, 26 Qt editor checks, 13 session checks, 12 Qt app checks and
+103 Chromium editor checks. Offline installation and removal succeeded
+with 254 checks passing and nine skipped. The adaptive browser suite
+passed 21 checks each on Chromium and WebKit. Firefox initially missed
+Space on the last preview in a 60-form grid. A repeat passed all 21.
+Forcing a scroll between keydown and keyup reproduced the problem
+reliably, so the repeat alone was insufficient to clear that failure.
+The follow-up test holds Space across a scroll back to the first card
+and verifies the focused field survives until release.
+
+### Held Space and the matched update
+
+Studio `f4e5be00` keeps a card mounted while its iframe owns focus.
+The previous check relied on the parent matching `:focus-within`,
+which Firefox could report as false. The forced scroll test passed ten
+consecutive times on Firefox. All 21 adaptive tests passed in each of
+Chromium, Firefox and WebKit. The three engines also passed both nested
+picker cases with native Qt offscreen. The 103 Chromium editor tests,
+26 Qt studio tests, 13 session tests, 23 service tests and 12 native
+application tests passed.
+
+The studio wheel used the shared Rust sources from `f79f4743`. The
+matching core update `2ee3b782` also changes CLI and Python code. The
+installer rejected the earlier checkout's Python payload comparison.
+Running it on the combined source tree `5700c0aa` passed 254 checks
+and skipped nine, including successful removal and reinstallation.
+The installed pair used these Linux x86-64 SHA-256 digests.
+
+| Component | SHA-256 |
+| --- | --- |
+| hug | `e26eaf51f6d8792a60552edde3448b45a2924a6561250a568b431ff0773679f0` |
+| hug studio | `c7b94e2087a9066d6a03d3bb2661326e54d230647289daeb15c17a9070edf068` |
