@@ -7,6 +7,8 @@ import socket
 import sys
 import unittest
 from html import unescape
+from importlib.machinery import EXTENSION_SUFFIXES
+from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlencode, urlsplit
@@ -118,7 +120,6 @@ import hug
 def bound(value: str): pass
 
 def guarded(*, _actor): pass
-def declared(weight: float): pass
 def positional(*weights): pass
 def named(**options): pass
 def sensitive(password: str): pass
@@ -129,7 +130,6 @@ def inferred(token=False): pass
         for name, types in (
             ("bound", {}),
             ("guarded", {}),
-            ("declared", {"weight": "str"}),
             ("positional", {"weights": "int"}),
             ("named", {"options": "str"}),
             ("sensitive", {}),
@@ -148,6 +148,25 @@ def inferred(token=False): pass
                     status=409,
                 )
         self.assertFalse((self.project / "imported").exists())
+
+    def test_declared_input_and_default_survive_a_trusted_form(self):
+        source = self.project / "scales.py"
+        source.write_text("def declared(weight: float = 2.5): return weight\n")
+        url = self.start_library(self.project, "scales.declared", "--library")
+        catalog = api(url, "library")
+        (weight,) = catalog["callables"][0]["fields"]
+        self.assertEqual((weight["type"], weight["default"]), ("float", "2.5"))
+        choice = {
+            "module": "scales",
+            "name": "declared",
+            "revision": catalog["revision"],
+            "surface": "web",
+        }
+        api(url, "libraryreview", **choice, types={"weight": "str"}, status=409)
+        run, app, _ = self.open_form(url, choice | {"types": {}})
+        self.assertIn('value="2.5"', request(app)[0])
+        self.assertEqual(self.submit(app, {}), "2.5")
+        api(url, "stop", id=run)
 
     def test_changed_defining_module_expires_alias_approval(self):
         f, url, choice = self.shipping()
@@ -177,7 +196,7 @@ def inferred(token=False): pass
         self.assertNotEqual(app.port, url.port)
         return run["id"], app, approved
 
-    def submit(self, app, values):
+    def submit(self, app, values, *, status=200):
         html, cookie = request(app)
         for field in values:
             self.assertIn(f'name="{field}"', html)
@@ -188,7 +207,9 @@ def inferred(token=False): pass
         request(app, "/", urlencode(values), headers, status=403)
         token = re.search(r'name="_hug_csrf" value="([^"]+)"', html)[1]
         data = urlencode(values | {"_hug_csrf": token})
-        body, _ = request(app, "/", data, headers)
+        body, _ = request(app, "/", data, headers, status=status)
+        if status != 200:
+            return body
         result = re.search(r'id="hug-result">(.*?)</pre>', body, re.DOTALL)
         self.assertIsNotNone(result)
         return unescape(result[1])
@@ -268,6 +289,61 @@ def normalize(raw):
         self.assertIn("display", error.lower())
         self.assertEqual(api(url, "runstatus"), {"running": False})
         self.assertEqual(f.imports() + f.calls(), [])
+
+    def test_qualified_unverified_extension_uses_only_reviewed_inputs(self):
+        spec = find_spec("math")
+        if not spec or not (spec.origin or "").endswith(tuple(EXTENSION_SUFFIXES)):
+            self.skipTest("Requires a file-backed math extension.")
+        if Path(spec.origin).with_name("math.pyi").is_file():
+            self.skipTest("This math extension has a signature stub.")
+        url = self.start_library(self.project, "math.sqrt")
+        view = api(url, "library")
+        self.assertEqual(view["selected"], "sqrt")
+        self.assertEqual(view["module_kind"], "compiled")
+        (member,) = view["callables"]
+        self.assertEqual(member["evidence"], "unverified")
+        self.assertIsNone(member["signature"])
+        self.assertEqual(member["fields"], [])
+        choice = {
+            "module": "math",
+            "name": "sqrt",
+            "revision": view["revision"],
+            "surface": "web",
+            "types": {"x": "float"},
+        }
+        api(url, "libraryreview", **(choice | {"name": "sin"}), status=409)
+        api(
+            url,
+            "libraryreview",
+            **(choice | {"types": {"_private": "int"}}),
+            status=409,
+        )
+        native = api(url, "libraryreview", **(choice | {"surface": "native"}))
+        self.assertEqual(native["types"], choice["types"])
+        self.assertEqual(native["kind"], "native")
+        run, app, _ = self.open_form(url, choice)
+        self.assertEqual(self.submit(app, {"x": "81"}), "9.0")
+        failure = self.submit(app, {"x": "-1"}, status=500)
+        self.assertIn("No result was available", failure)
+        for detail in ("Traceback", "ValueError", "math domain error"):
+            self.assertNotIn(detail, failure)
+        api(url, "stop", id=run)
+
+    def test_source_suggestion_requires_a_deliberate_type(self):
+        url = self.start_library(self.project, "calendar.isleap")
+        view = api(url, "library")
+        choice = {
+            "module": "calendar",
+            "name": "isleap",
+            "revision": view["revision"],
+            "surface": "web",
+            "types": {"year": "int"},
+        }
+        api(url, "libraryreview", **(choice | {"types": {}}), status=409)
+        run, app, _ = self.open_form(url, choice)
+        self.assertEqual(self.submit(app, {"year": "2024"}), "true")
+        self.assertEqual(self.submit(app, {"year": "2023"}), "false")
+        api(url, "stop", id=run)
 
     def test_module_and_function_from_standard_library(self):
         for name, leaf in [("calendar.isleap", "isleap"), ("colorsys", "rgb_to_hsv")]:
