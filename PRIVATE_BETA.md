@@ -21,22 +21,75 @@ Your files live in `~/Projects/hug-beta/projects`. Try `cd ../blank` then
 and quotes. In quotes try `hug test quote_shipping --example International`.
 Only execute trusted projects. Use fictional data.
 
-## Change versions
+## Check or change versions
 
-- `~/Projects/hug-beta/start status` shows the active, previous and staged versions.
-- `~/Projects/hug-beta/start update` installs the latest locally staged pair offline.
-- `~/Projects/hug-beta/start rollback` retests and restores the previous install.
+Run `~/Projects/hug-beta/start status`. **Active** is the pair a new
+terminal will use. **Available** appears when a different pair is staged
+locally. **Previous** appears when rollback is possible. Check the short
+commit IDs because different builds can share a version and protocol.
+Inside an existing beta terminal, run `echo "$HUG_BETA_VERSION"` to see
+which pair that session uses.
 
-Reopen the launcher to switch. Existing terminals keep their packages.
+The [grouped project update](research/beta-adaptive.md) was installed as
+**hug 2ee3b782 + studio ec223895**. Check the IDs before updating.
+`~/Projects/hug-beta/start update` installs whatever is currently staged,
+offline. To restore the previous pair, run
+`~/Projects/hug-beta/start rollback`. After either change, type `exit`
+in your beta terminal and run `~/Projects/hug-beta/start` again.
+Existing terminals keep their packages.
 The updater checks four wheel hashes, installs into a separate directory,
 verifies dependencies and protocol, runs both quotes and checks both editor
 previews before switching. Projects stay separate. Deleted samples stay deleted.
 Older environments remain on disk for open sessions.
 
+## Try two tools in one window
+
+With the grouped project update active, start in the beta terminal.
+Create a temporary project so the exercise leaves your own files alone.
+
+```bash
+demo=$(mktemp -d) && cd "$demo"
+```
+
+Save this as `file.py` in that empty directory.
+
+```python
+def calculate_shipping(weight: float, international: bool = False):
+    """Calculate the cost of shipping a package."""
+    return weight * (4.50 if international else 1.25)
+
+
+def sum(number1: int, number2: int) -> int:
+    """Adds 2 numbers together"""
+    return number1 + number2
+```
+
+Run `hug ui .` for a desktop window or `hug web .` for a browser.
+Enter 10 for shipping, then add 12 and 8. Look for 12.5 and 20.
+Turn on International and submit shipping again. Check that the price
+is 45 and the sum is still 20. Resize the window with a draft in progress.
+
+Close the app and try `hug design .` or `hug design --web .` from the
+same directory. Put Sum first, review the `hug.layout.toml` diff, save
+and reopen the app. Check that `file.py` stayed unchanged. Try undo
+and reset before adding another function.
+
+In a larger project, try **Search project** in the app browser to find
+functions by name, path, signature or the first line of documentation.
+Review a module before trusting its imports. In either studio host, try
+grouping the tools in a module, hiding Sum and restoring it. Hiding
+changes the generated layout only. It grants or revokes no access.
+Use `hug docs --manual` for instructions shipped with your active build.
+For projects with more than 256 Python files, studio starts with a
+read-only tree. Search for a function, check the module path, then choose
+to edit it. The full scan starts at that point.
+
+Return to your own shipping project with `cd "$HUG_BETA_HOME/projects/shipping"`.
+
 ## Shared acceptance checklist
 
-[Verified pair](research/release-evidence.md) uses core 1b32536c and
-studio 3622566d, protocol 28. Individual trials below identify earlier
+The [original checklist](research/release-evidence.md) used core 1b32536c
+and studio 3622566d, protocol 28. Individual trials below identify earlier
 preview builds where applicable. Automated checks are separate from Timothy's trial.
 
 - [x] Fresh install, interactive completion, editable samples and blank project.
@@ -57,12 +110,16 @@ preview builds where applicable. Automated checks are separate from Timothy's tr
 - [x] Check [named quotes](research/beta-quotes.md) against a deliberate mismatch,
   including stale review refusal, explicit disclosure and recovery.
 - [x] Confirm inert example loads and reviewed regression capture in both editors.
-- [ ] Record owner feedback separately. No external recruitment.
+- [x] Verify two simultaneous forms, scoped layout changes, grouping and
+  independent module launches on the [grouped pair](research/beta-adaptive.md).
+- [ ] Record the owner's follow-up after the initial two-function trial.
+  No external recruitment.
 
-See [studio acceptance notes](https://github.com/hugapi/hug/blob/608a9ef8/designer/research/acceptance/private-beta.md)
-for the editor revisions. In the browser example editor an empty string
-and the literal string “(empty text)” can have identical labels.
-Use the native editor for this case. The [production gates](ROADMAP.md) remain open.
+See the [studio acceptance notes](https://github.com/hugapi/hug/blob/7ff84c12/designer/research/acceptance/private-beta.md).
+On studio 3622566d, use the native editor if your choices include both
+empty text and the literal string `(empty text)`. The browser editor in
+7ff84c12 [distinguishes these choices](https://github.com/hugapi/hug/blob/7ff84c12/designer/tests/test_editor.py#L1061-L1084)
+as `""` and `"(empty text)"`. The [production gates](ROADMAP.md) remain open.
 
 ## Maintainer handoff
 
@@ -82,21 +139,6 @@ need a separate migration. See tools/beta/rehearse.py for disposable tests.
 Use `~/Projects/hug-beta/start hug ...` or `~/Projects/hug-beta/start python ...`
 from scratch directories for automation. Never test against owner edits.
 
-## Adaptive apps · HOPE 329
-
-The first owner walkthrough added a second function to shipping. Keep
-personal copies untouched. Check the candidate on a disposable copy.
-
-The [nested project update](research/beta-adaptive.md) pairs core ab02a697
-and studio 7ff84c12. It includes the single-module exercise, browsing one
-level at a time and inherited layout preferences. Check
-`~/Projects/hug-beta/start status` to distinguish the available update from
-your active install. Project-wide search and named groups are under test.
-
-- Open `hug ui .` and `hug web .` in a trusted directory with one module.
-  Calculate 10 → 12.5, then add 12 + 8 → 20. Turn on International and
-  check 45 with the sum still present. Resize with a draft in progress.
-- Repeat after reordering in both studio hosts. Check the exact TOML diff,
-  conflict handling, undo, reset and a newly added function.
-- Check nested search and switching with colliding names, an import
-  sentinel and a protected page before signing off the broader milestone.
+For [HOPE 329](research/beta-adaptive.md), repeat the two-tool exercise
+in both hosts. Verify conflict handling, nested search and switching with
+colliding names, an import sentinel and a protected page before sign-off.

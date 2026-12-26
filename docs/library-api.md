@@ -54,6 +54,21 @@ browsing also applies these exclusions when following re-exports.
 `--project` requires a root and reads module metadata only. It cannot
 be combined with trusted inspection or a focused function lookup.
 
+### Review a module before launching it
+
+When the project root is the current directory, `--project --json` can
+include `module_sections`. Each entry has a nullable `label` and ordered
+function `names`. These are the tools the generated module view will
+show. The source catalog can also list hidden or unsupported functions.
+
+The native picker offers individual launch for local aliases marked
+`alias_form`. This requires explicit scalar annotations, concrete package
+initializers, an unregistered module and an individual review. Catalogs
+over 128 functions omit individual reviews. The picker uses
+`--project-alias-review` with the selected review ID to repeat the same
+project lookup before import. A review ID checks freshness. Only grant
+trust if you are comfortable running the module and its imports.
+
 ## Choose the search directory
 
 `browse("calendar")` looks in the current directory and the ordinary library

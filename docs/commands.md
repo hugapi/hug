@@ -334,11 +334,6 @@ application.
 
 ### Browse a project
 
-Private beta core `ab02a697` supports browsing one level at a time and
-the layout and order settings below. **Search project**, `hug library --search`,
-`groups` and `hidden` require a later build. Use `hug docs --manual` to
-read the guide bundled with your install.
-
 With multiple files or nested modules, `hug ui .` and `hug web .` open
 a source browser. Open the directory **above** a package. Browse into
 a module, search the current level and review its source details.
@@ -346,6 +341,12 @@ Choose **Search project** to look through nested directories. Try a
 parameter name such as `weight`. Results lead back to the selected module
 for review. The same [source search](library-api.md) is available with
 `hug library --search weight`.
+
+The source list includes declarations that the layout can omit. Check the
+ordered groups and tools before opening a module. If you see a public alias
+such as `delivery = calculate_rate`, opening the module may show only
+`calculate_rate`. Native builds with the separate **Open delivery** button
+let you open just that reviewed alias. This still imports its module.
 
 Only trust a module if you trust its imports, including package initializers.
 Opening it runs Python. Keep the original window or tab open while

@@ -113,3 +113,77 @@ fn one_pass_keeps_hidden_pages_separate_from_public_tools() {
     assert_eq!(symbols[0].name, "sum");
     assert!(module_from_text(path, "def broken(").is_err());
 }
+
+#[test]
+fn only_the_public_summary_counts_toward_form_height_in_characters() {
+    for (length, cost, layout) in [
+        (80, 2, "grid"),
+        (81, 3, "grid"),
+        (200, 3, "grid"),
+        (201, 4, "grid"),
+        (320, 4, "grid"),
+        (321, 5, "stack"),
+    ] {
+        let source = symbols(&format!(
+            r#"def calculate_shipping(weight: float, international: bool = False):
+    """Calculate the cost of shipping a package."""
+    return weight * (4.50 if international else 1.25)
+
+def add(left: int, right: int):
+    """{}
+    Longer private notes below the summary. {}
+    """
+    return left + right
+"#,
+            "界".repeat(length),
+            "x".repeat(500),
+        ));
+        let model = project(&source);
+        assert_eq!(model.entries[0].name, "calculate_shipping");
+        assert_eq!(model.entries[0].cost, 2);
+        assert_eq!(model.entries[1].cost, cost, "summary length {length}");
+        assert_eq!(model.layout, layout, "summary length {length}");
+        let json = serde_json::to_string(&model).unwrap();
+        assert!(!json.contains('界') && !json.contains("private notes"));
+    }
+}
+
+#[test]
+fn automatic_density_uses_visible_tools_and_respects_inherited_layout() {
+    use hug_source::adaptive::settings::{plan_scope, resolve_model};
+
+    let path = "pkg/tools.py";
+    let source = symbols_from_text(
+        Path::new(path),
+        &format!(
+            r#"def add(x: int): return x + 1
+def double(x: int): return x * 2
+def explain(x: int):
+    """{}"""
+    return x
+"#,
+            "Detailed guidance. ".repeat(30)
+        ),
+    )
+    .unwrap();
+    let explicit = "Set by hug.layout.toml";
+    let check = |text: &str, layout: &str, reason: &str| {
+        let (model, origins) = resolve_model(project(&source), text, path, true).unwrap();
+        assert_eq!(model.layout, layout);
+        assert!(origins.layout_reason.contains(reason), "{origins:?}");
+        assert_eq!(origins.layout_reason.contains(explicit), reason == explicit);
+        assert!(!origins.layout_reason.contains("Detailed guidance"));
+    };
+    check("", "stack", "Stack.");
+
+    let inherited = "[packages.pkg]\nlayout='grid'\n";
+    check(inherited, "grid", explicit);
+    let auto = plan_scope(&source, inherited, path, Some("auto"), &[]).unwrap();
+    check(&auto, "stack", "Stack.");
+    let reset = plan_scope(&source, &auto, path, None, &[]).unwrap();
+    check(&reset, "grid", explicit);
+
+    let hidden = "[modules.'pkg/tools.py']\nhidden=['pkg/tools.py:explain']\n";
+    check(hidden, "grid", "Grid.");
+    check("[modules.'pkg/tools.py']\nhidden=[]\n", "stack", "Stack.");
+}

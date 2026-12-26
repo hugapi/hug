@@ -188,6 +188,75 @@ class LibraryAPI(unittest.TestCase):
                 self.assertFalse(result.stdout)
         self.assertFalse(Path("imported").exists())
 
+    def _alias_catalog(self, source, *, project=True):
+        Path("offers.py").write_text(
+            'from pathlib import Path\nPath("imported").touch()\n' + source
+        )
+        flags = ["--project"] if project else []
+        data = json.loads(
+            subprocess.check_output(
+                [self.exe, "library", "offers", "--root", ".", "--json", *flags]
+            )
+        )
+        self.assertFalse(Path("imported").exists())
+        return {item["name"]: item for item in data["callables"]}
+
+    def test_only_project_catalog_marks_a_reviewed_local_alias_for_a_form(self):
+        source = (
+            "def calculate_rate(distance: int): return 2 * distance\n"
+            "delivery = calculate_rate\n__all__ = ['delivery']\n"
+        )
+        entry = self._alias_catalog(source)["delivery"]
+        self.assertEqual(entry["origin"], "offers.calculate_rate")
+        self.assertTrue(entry["review"])
+        self.assertIs(entry["alias_form"], True)
+        self.assertNotIn(
+            "alias_form", self._alias_catalog(source, project=False)["delivery"]
+        )
+        entries = self._alias_catalog(
+            "def price(zone: str, weight: float, express: bool = False): return weight\n"
+            "delivery = price\n"
+        )
+        self.assertIs(entries["delivery"]["alias_form"], True)
+        self.assertFalse(entries["price"].get("alias_form"))
+
+        # Large catalogs omit individual review tokens until a focused lookup.
+        many = "def rate(distance: int): return distance\n" + "".join(
+            f"delivery{i} = rate\n" for i in range(128)
+        )
+        entries = self._alias_catalog(many)
+        self.assertEqual(len(entries), 129)
+        self.assertNotIn("review", entries["delivery0"])
+        self.assertFalse(entries["delivery0"].get("alias_form"))
+
+    def test_project_alias_form_requires_an_export_and_plain_local_scalar_inputs(self):
+        plain = "def quote(distance: int): return distance"
+        Path("rates.py").write_text(plain)
+        for source in (
+            "def quote(distance): return distance",
+            "def quote(distance=1): return distance",
+            "def quote(distance: Distance): return distance",
+            "def quote(distance: list[str]): return distance",
+            "def quote(access_token: str): return 0",
+            "def quote(distance: int, *, _actor): return distance",
+            "def quote(distance: int, *, _internal=True): return distance",
+            "import hug\n@hug.cli()\n" + plain,
+            "import hug\n@hug.cli()\ndef command(): return 1\n" + plain,
+            "import hug\n@hug.page('/')\ndef home(): return hug.text('Hi')\n" + plain,
+            "from rates import quote",
+        ):
+            with self.subTest(source=source):
+                entry = self._alias_catalog(
+                    source + "\ndelivery = quote\n__all__ = ['delivery']\n"
+                )["delivery"]
+                self.assertTrue(entry["review"])
+                self.assertFalse(entry.get("alias_form"))
+        entries = self._alias_catalog(
+            plain + "\ndelivery = quote\n__all__ = ['quote']\n"
+        )
+        self.assertNotIn("delivery", entries)
+        self.assertFalse(entries["quote"].get("alias_form"))
+
     def test_project_catalog_requires_explicit_root_and_source_only_mode(self):
         Path("rates.py").write_text(
             'from pathlib import Path\nPath("imported").touch()\n'

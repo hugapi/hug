@@ -1429,5 +1429,10 @@ authored pages and live registrations on implicit launches. Module launches
 inherit project and package preferences. The [10,000-file measurement](benchmarks/adaptive_discovery.md)
 covers static discovery and explicit search. [Paired checks](research/beta-adaptive.md)
 cover the first nested project build. Both renderers now support explicit
-project search and module grouping. Paired editor verification of groups,
-large-tree interaction, API group navigation and deployment evidence remain open.
+project search and module grouping. [Native](research/adaptive-native.md)
+and [browser](research/adaptive-web.md) exercises used 10,000 source files,
+separate drafts and explicit trust. Project catalogs apply directory exclusions
+when following re-exports. Search returns local aliases by their exported names.
+See [static checks](crates/hug-source/tests/adaptive_browse.rs) and
+[trusted alias tests](tests/test_library_alias.py). API group navigation,
+desktop assistive checks and deployment evidence remain open.

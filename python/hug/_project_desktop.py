@@ -1,4 +1,4 @@
-"""Browse one local directory at a time. Only Open module starts project code."""
+"""Browse without imports. Trust and open a module or one reviewed local alias."""
 
 import json
 from pathlib import Path
@@ -69,9 +69,19 @@ class Project(QWidget):
         layout.addWidget(self.review)
         self.imports = label("")
         layout.addWidget(self.imports)
+        self.module_tools = QPlainTextEdit()
+        self.module_tools.setAccessibleName("Tools in this module")
+        self.module_tools.setReadOnly(True)
+        self.module_tools.setTabChangesFocus(True)
+        self.module_tools.setMaximumHeight(self.fontMetrics().height() * 5)
+        self.module_tools.hide()
+        layout.addWidget(self.module_tools)
         self.trust = QCheckBox("I trust this module and its imports")
         self.trust.toggled.connect(self.buttons)
         layout.addWidget(self.trust)
+        self.alias_button = QPushButton("Open alias")
+        self.alias_button.clicked.connect(self.open_alias)
+        layout.addWidget(self.alias_button)
         self.open_button = QPushButton("Open module")
         self.open_button.clicked.connect(self.open_module)
         layout.addWidget(self.open_button)
@@ -109,6 +119,8 @@ class Project(QWidget):
         self.module = module
         self.function = function
         self.verifying = verify
+        if not verify:
+            self.module_tools.hide()
         self.searching = query is not None
         self.setEnabled(False)
         if self.searching:
@@ -167,6 +179,7 @@ class Project(QWidget):
             self.items.clear()
             self.review.clear()
             self.imports.clear()
+            self.module_tools.hide()
             self.buttons()
             self.status.setText(
                 "Cannot search the project. Try a shorter query or go back."
@@ -186,6 +199,16 @@ class Project(QWidget):
         self.imports.setText(
             "Package initializers: " + ", ".join(parents) if parents else ""
         )
+        sections = data.get("module_sections", [])
+        visible = {name for section in sections for name in section["names"]}
+        self.module_tools.setVisible(bool(sections))
+        if sections:
+            lines = [f"Opening {self.filename()} shows these tools"]
+            for section in sections:
+                names = ", ".join(section["names"])
+                group = section["label"]
+                lines.append(f"{group} · {names}" if group else names)
+            self.module_tools.setPlainText("\n".join(lines))
         self.search.clear()
         self.items.clear()
         self.review.clear()
@@ -213,20 +236,31 @@ class Project(QWidget):
                 text += f" · {item['evidence']} ({item['origin']})"
             unresolved = [f["name"] for f in item["fields"] if not f["control"]]
             hint = "Unresolved controls: " + ", ".join(unresolved) if unresolved else ""
-            if (
-                item["evidence"] == "alias"
-                and data.get("module_capability") == "unavailable"
-                and not unresolved
-                and all(map(_public, name.split(".")))
-            ):
+            alias = item.get("alias_form") and item.get("review")
+            if alias:
                 hint = (
-                    "Aliases don't create module forms. To try this alias separately, "
+                    "Open this alias separately to see its form. From the terminal, "
                     "run from the project root only if you trust the module and its imports. "
                     "This runs Python.\n"
                     f"hug ui {name} --library-root . --trust-library"
                 )
+            elif item.get("alias_requires_package"):
+                hint = (
+                    "Opening this alias requires an __init__.py in each parent package. "
+                    "You can still browse it in a namespace package."
+                )
+            elif item["evidence"] == "alias" and not item.get("review"):
+                hint = (
+                    "No individual launch review is available for this alias. "
+                    "Large modules can omit per-function reviews."
+                )
+            if sections and item["name"] not in visible:
+                hint = ("Not shown when opening this module.\n" + hint).strip()
             row = self.add(
-                text, "\n".join(filter(None, (text, hint, item["doc"]))), None
+                text,
+                "\n".join(filter(None, (text, hint, item["doc"]))),
+                None,
+                alias=item["name"] if alias else None,
             )
             if item["name"] == self.function and item["evidence"] in (
                 "source",
@@ -245,6 +279,7 @@ class Project(QWidget):
             not note
             and (data["selected"] or {}).get("kind") == "source"
             and not data.get("module_review")
+            and not any(item.get("alias_form") for item in data["callables"])
         ):
             note = (
                 "Browse only. Select a module with an authored page or supported public "
@@ -278,11 +313,12 @@ class Project(QWidget):
         self.status.setText(summary)
         (self.items if self.items.count() else self.search).setFocus()
 
-    def add(self, title, details, module, function=None):
+    def add(self, title, details, module, function=None, *, alias=None):
         item = QListWidgetItem(title)
         item.details = details
         item.module = module
         item.function = function
+        item.alias = alias
         self.items.addItem(item)
         return item
 
@@ -305,6 +341,7 @@ class Project(QWidget):
     def describe(self, current, _previous):
         self.trust.setChecked(False)
         self.review.setPlainText(current.details if current else "")
+        self.buttons()
 
     def enter(self):
         item = self.items.currentItem()
@@ -318,21 +355,26 @@ class Project(QWidget):
 
     def buttons(self):
         source = self.catalog and self.catalog["selected"]
+        current = self.items.currentItem()
+        alias = current.alias if current else None
         available = bool(
             source
             and source["kind"] == "source"
             and self.catalog.get("module_review")
-            and self.items.currentItem()
+            and current
             and self.catalog.get("module_capability") in ("page", "forms")
         )
-        self.trust.setVisible(available)
+        self.trust.setVisible(available or bool(alias))
+        self.alias_button.setVisible(bool(alias))
+        if alias:
+            self.alias_button.setText(f"Open {alias}")
         self.open_button.setVisible(available)
         if available:
             self.open_button.setText(f"Open {self.filename()}")
         self.trust.setEnabled(self.module not in self.apps)
-        self.open_button.setEnabled(
-            available and self.trust.isEnabled() and self.trust.isChecked()
-        )
+        trusted = self.trust.isEnabled() and self.trust.isChecked()
+        self.open_button.setEnabled(available and trusted)
+        self.alias_button.setEnabled(bool(alias) and trusted)
 
     def filename(self):
         return self.module.replace(".", "/") + ".py"
@@ -341,13 +383,44 @@ class Project(QWidget):
         if self.open_button.isEnabled() and self.trust.isChecked():
             self.fetch(self.module, verify=True)
 
+    def open_alias(self):
+        if self.alias_button.isEnabled() and self.trust.isChecked():
+            self.fetch(
+                self.module, verify=True, function=self.items.currentItem().alias
+            )
+
     def start_module(self):
         name = self.module
         child = self.process()
         child.setStandardOutputFile(QProcess.nullDevice())
-        child.setArguments(
-            ["ui", "--project-review", self.catalog["module_review"], self.filename()]
-        )
+        if self.function is not None:
+            # The identical catalog was checked again after explicit trust.
+            # Pass the exact callable review to catch changes before import.
+            alias = next(
+                item
+                for item in self.catalog["callables"]
+                if item["name"] == self.function
+            )
+            child.setArguments(
+                [
+                    "ui",
+                    f"{name}.{self.function}",
+                    "--library-root",
+                    str(self.root),
+                    "--trust-library",
+                    "--project-alias-review",
+                    alias["review"],
+                ]
+            )
+        else:
+            child.setArguments(
+                [
+                    "ui",
+                    "--project-review",
+                    self.catalog["module_review"],
+                    self.filename(),
+                ]
+            )
         self.apps[name] = child
         self.running_changed()
         self.status.setText("Opening the selected file. Hug checks its live bindings.")

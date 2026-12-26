@@ -164,3 +164,33 @@ fn linked_environment_marker_excludes_the_directory_even_if_broken() {
     assert!(!has_many(root, 0).unwrap());
     assert!(hug_source::discover(root).unwrap().is_empty());
 }
+
+#[test]
+fn authored_groups_stay_with_the_local_definition() {
+    use hug_source::adaptive::surfaces;
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "desk/__init__.py",
+        r#"import hug
+raise RuntimeError("never import")
+@hug.get("/secret", provide=identify)
+@hug.post("/other")
+def quote(weight: float, *, _actor): return weight
+shipping = quote
+def publish(text: str): return text
+hug.stream("/events")(publish)
+def undecorated(): pass
+"#,
+    );
+    let desk = browse(root, "desk").unwrap();
+    let groups = |name: &str| surfaces(desk.callables.iter().find(|f| f.name == name).unwrap());
+    assert_eq!(groups("quote"), ["get", "post"]);
+    assert_eq!(groups("publish"), ["stream"]);
+    assert!(groups("shipping").is_empty());
+    assert!(groups("undecorated").is_empty());
+    write(root, "public.py", "from desk import quote as estimate\n");
+    let exports = browse(root, "public").unwrap();
+    assert!(surfaces(&exports.callables[0]).is_empty());
+}

@@ -409,6 +409,54 @@ __all__ = ["delivery"]
         self.assertEqual(self.calls.read_text(), "x")
         self.assertFalse(self.other.exists())
 
+    def test_review_shows_the_tools_and_groups_that_will_open(self):
+        with self.source.open("a") as stream:
+            stream.write("""
+def triple(value: int): return 3 * value
+def archived(value: int): return value
+def unfinished(value: int): raise NotImplementedError
+""")
+        settings = self.root / "hug.layout.toml"
+        layout = """[modules."parcel/pricing.py"]
+layout = "stack"
+order = ["parcel/pricing.py:double"]
+hidden = ["parcel/pricing.py:archived"]
+groups = { "parcel/pricing.py:double" = "Rates", "parcel/pricing.py:triple" = "Rates" }
+"""
+        settings.write_text(layout)
+        self.follow("parcel")
+        self.follow("parcel.pricing")
+        tools = self.page.get_by_role("region", name="Tools that will open")
+        expect(tools.get_by_role("heading", level=3)).to_have_text(
+            ["Rates", "Other tools"]
+        )
+        expect(tools.get_by_role("listitem")).to_have_text(["double", "triple", "cost"])
+        expect(tools).to_contain_text("omits hidden tools")
+        settings.write_text(layout.replace("Rates", "Quotes <new>"))
+        self.refused("Trust and open module", 409)
+        self.page.reload()
+        expect(tools.get_by_role("heading", level=3)).to_have_text(
+            ["Quotes <new>", "Other tools"]
+        )
+        expect(tools.locator("new")).to_have_count(0)
+        self.assertTrue(
+            self.page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        )
+        self.inert()
+        ready = self.trust("Trust and open module")
+        ready.get_by_role("link", name="Open the application").press("Enter")
+        expect(ready.get_by_role("form")).to_have_count(3)
+        self.assertEqual(
+            ready.locator("form").evaluate_all(
+                "forms => forms.map(f => f.dataset.hugForm)"
+            ),
+            tools.get_by_role("listitem").all_text_contents(),
+        )
+        expect(ready.locator(".column > h2")).to_have_text(
+            ["Quotes <new>", "Other tools"]
+        )
+        self.assertFalse(self.calls.exists())
+
     def test_unsupported_file_has_no_module_launch(self):
         (self.root / "private_input.py").write_text("""
 from pathlib import Path
@@ -439,6 +487,12 @@ def home():
 """)
         self.page.reload()
         self.follow("welcome")
+        expect(
+            self.page.get_by_text("This module opens its authored page.")
+        ).to_be_visible()
+        expect(
+            self.page.get_by_role("region", name="Tools that will open")
+        ).to_have_count(0)
         expect(
             self.page.get_by_text("No matching public declarations.", exact=False)
         ).to_have_count(0)

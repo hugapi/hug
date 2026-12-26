@@ -36,11 +36,13 @@ pub struct Entry {
     pub name: String,
     pub eligible: bool,
     pub reason: Option<String>,
-    /// Estimated vertical rows of inputs. Exclusions never affect layout.
+    /// Estimated height of the inputs and additional summary text. Exclusions never affect layout.
     pub cost: usize,
 }
 
-fn exclusion(symbol: &Symbol) -> Option<&'static str> {
+/// Assess the signature independently of how a public name was exported.
+/// The caller must separately verify the selected export and module registration.
+pub fn exclusion(symbol: &Symbol) -> Option<&'static str> {
     if !symbol.authored_surfaces.is_empty() {
         return Some("Already registered. Use the authored interface.");
     }
@@ -86,6 +88,10 @@ pub fn project(symbols: &[Symbol]) -> Model {
         let reason = exclusion(symbol).map(str::to_owned);
         let mut cost = 0;
         if reason.is_none() {
+            // A compact card has room for roughly two 40-character lines.
+            // Count three more lines as one label-and-control row. This is
+            // a sizing hint. Both renderers reflow at the actual window width.
+            cost = symbol.doc.chars().count().saturating_sub(80).div_ceil(120);
             for field in &symbol.fields {
                 cost += usize::from(field.rows.unwrap_or(1)) + usize::from(field.nullable());
             }
@@ -99,21 +105,27 @@ pub fn project(symbols: &[Symbol]) -> Model {
         });
     }
     Model {
-        layout: automatic_layout(&entries).into(),
+        layout: automatic_layout(entries.iter()).0.into(),
         entries,
     }
 }
 
-fn automatic_layout(entries: &[Entry]) -> &'static str {
-    let forms = entries.iter().filter(|entry| entry.eligible);
-    // Keep one task focused, show short tools together, and give longer
-    // forms the full width. More than two pairs deserve navigation.
-    match forms.clone().count() {
+/// Count only eligible forms. The caller can exclude hidden ones without
+/// cloning their descriptions or removing them from the editor's model.
+fn automatic_layout<'a>(entries: impl Iterator<Item = &'a Entry>) -> (&'static str, usize) {
+    let mut count = 0;
+    let mut compact = true;
+    for entry in entries.filter(|entry| entry.eligible) {
+        count += 1;
+        compact &= entry.cost <= 4;
+    }
+    let layout = match count {
         1 => "single",
-        2..=4 if forms.clone().all(|entry| entry.cost <= 4) => "grid",
+        2..=4 if compact => "grid",
         5.. => "sidebar",
         _ => "stack",
-    }
+    };
+    (layout, count)
 }
 
 /// Visible tools for one module, in the order used by both local renderers.
@@ -170,6 +182,18 @@ pub fn sections(model: &Model, organization: &settings::Organization) -> Vec<Sec
 /// Browse one project level, applying directory exclusions to re-exports too.
 pub fn browse(root: &std::path::Path, module: &str) -> Result<crate::library::Catalog, String> {
     crate::library::browse_in(&roots::directory(root)?, module, true)
+}
+
+/// Registration groups for a module browser. A name exported elsewhere
+/// does not acquire the defining module's interfaces. No decorator arguments,
+/// routes, provider names or authority are projected here.
+pub fn surfaces(call: &crate::library::Callable) -> &[&'static str] {
+    if call.evidence != "source" {
+        return &[];
+    }
+    call.symbol
+        .as_deref()
+        .map_or(&[], |symbol| symbol.authored_surfaces.as_slice())
 }
 
 /// Stop as soon as the ordinary discovery inventory would exceed the limit.

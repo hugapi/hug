@@ -209,6 +209,7 @@ fn dispatch() -> Result<u8, String> {
     let mut native = (action == "web").then_some(false);
     let mut project_review = None;
     let mut library_root = None;
+    let mut project_alias = false;
     let mut trust_library = false;
     let mut builtin = false;
     let mut review = None;
@@ -228,7 +229,8 @@ fn dispatch() -> Result<u8, String> {
                         .ok_or("Choose a directory for --library-root.")?,
                 ))
             }
-            "--library-review" if review.is_none() => {
+            "--library-review" | "--project-alias-review" if review.is_none() => {
+                project_alias = flag == "--project-alias-review";
                 review = Some(rest.next().ok_or("Supply a library review id.")?);
             }
             "--builtin" if !builtin => builtin = true,
@@ -276,6 +278,7 @@ fn dispatch() -> Result<u8, String> {
                     | "--page"
                     | "--library-root"
                     | "--library-review"
+                    | "--project-alias-review"
                     | "--builtin"
                     | "--trust-library"
                     | "--type"
@@ -348,7 +351,9 @@ fn dispatch() -> Result<u8, String> {
             && !target.contains(':')
             && target != ".";
         if review.is_some() && (!trust_library || library_root.is_none()) {
-            return Err("Use --library-review with --library-root and --trust-library.".into());
+            return Err(
+                "A reviewed library launch requires --library-root and --trust-library.".into(),
+            );
         }
         if builtin {
             if !trust_library || library_root.is_some() || preview_only || sign_in || page.is_some()
@@ -364,7 +369,18 @@ fn dispatch() -> Result<u8, String> {
                 return Err("Use --type only with --trust-library and one selected callable. Library browsing does not support page, sign-in or preview flags.".into());
             }
             let project = env::current_dir().map_err(|e| e.to_string())?;
-            let selected = library::select(&project, &target, library_root.as_deref())?;
+            let selected = if project_alias {
+                if !types.is_empty() {
+                    return Err("Use the reviewed alias types without overrides.".into());
+                }
+                library::project_alias(
+                    &project,
+                    library_root.as_deref().ok_or("Choose a project root.")?,
+                    &target,
+                )?
+            } else {
+                library::select(&project, &target, library_root.as_deref())?
+            };
             if let Some(expected) = review {
                 selected.verify(&expected)?;
             }
