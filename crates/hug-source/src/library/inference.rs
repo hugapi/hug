@@ -3,7 +3,7 @@
 use crate::{hide_default, library_docs, Symbol};
 use ruff_python_ast::{
     visitor::{self, Visitor},
-    CmpOp, Expr, ExprContext, Operator, Stmt, StmtFunctionDef, UnaryOp,
+    CmpOp, Expr, ExprContext, Operator, Stmt, StmtFunctionDef,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -60,20 +60,7 @@ impl Uses<'_> {
     }
 }
 
-fn literal(expr: &Expr) -> Option<&'static str> {
-    let number = match expr {
-        Expr::BooleanLiteral(_) => return Some("bool"),
-        Expr::StringLiteral(_) => return Some("str"),
-        Expr::UnaryOp(unary) if matches!(unary.op, UnaryOp::USub | UnaryOp::UAdd) => &unary.operand,
-        _ => expr,
-    };
-    match number {
-        Expr::NumberLiteral(n) if n.value.is_int() => Some("int"),
-        Expr::NumberLiteral(n) if n.value.is_float() => Some("float"),
-        _ => None,
-    }
-}
-
+use crate::parse::literal;
 impl<'a> Visitor<'a> for Uses<'_> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         match stmt {

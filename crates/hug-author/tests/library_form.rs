@@ -198,3 +198,37 @@ fn reopening_rechecks_input_exposure_including_added_defaults() {
         assert!(check(&catalog(change)).is_err(), "{change}");
     }
 }
+
+#[test]
+fn annotations_do_not_override_incompatible_literal_defaults() {
+    for (parameter, ty, ok) in [
+        ("year: bool = 1", "bool", false),
+        ("year: bool = None", "bool", false),
+        ("year = None", "bool", false),
+        ("year: bool = 'False'", "bool", false),
+        ("year: int = False", "int", false),
+        ("year: float = -1", "float", true),
+        ("year: str = 'text'", "str", true),
+        ("year = False", "bool", true),
+    ] {
+        let c = catalog(&format!("def check({parameter}): return year"));
+        let types = BTreeMap::from([("year".into(), ty.into())]);
+        let symbol = c.callables[0].symbol.as_deref().unwrap();
+        for selected in [&types, &BTreeMap::new()] {
+            assert_eq!(
+                hug_author::check_library_inputs(symbol, selected).is_ok(),
+                ok,
+                "{parameter}"
+            );
+        }
+        let bound = LibraryForm {
+            types: &types,
+            ..form(&c)
+        };
+        assert_eq!(
+            plan_library(&Workspace::new(), &intent(), &bound, None).is_ok(),
+            ok,
+            "{parameter}"
+        );
+    }
+}

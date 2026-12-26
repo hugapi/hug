@@ -124,6 +124,9 @@ pub struct StaticField {
     pub annotation: Option<String>,
     #[serde(skip)]
     pub inferred_from_default: bool,
+    /// Literal kind independent of the annotation. No default value is disclosed.
+    #[serde(skip)]
+    pub literal_default: Option<&'static str>,
     #[serde(skip)]
     pub rows: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
