@@ -94,6 +94,8 @@ Review with hug inspect TARGET --examples. No request is sent."
        hug docs DIRECTORY [--examples] [--no-open | --explain | --build OUTPUT]
 Print Markdown for one function or preview a project without importing it.
 Use --examples only to include reviewed public examples in your project site.
+Run hug docs . --examples --explain to list affected functions without printing values.
+Guides and docstrings, including doctests, appear even without --examples.
 Read the offline Hug guides with hug docs --manual. No project needed.
 Try hug docs . --build site to export into a new directory."
         }

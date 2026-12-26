@@ -36,8 +36,8 @@ pub fn run(root: Option<&Path>, args: impl Iterator<Item = String>) -> Result<u8
         [] => preview(build()?, root, true, examples)?,
         [flag] if flag == "--no-open" => preview(build()?, root, false, examples)?,
         _ => match root {
-            Some(path) if !examples && args == ["--explain"] => {
-                println!("{}", docs::explain(&path)?)
+            Some(path) if args == ["--explain"] => {
+                println!("{}", docs::explain(&path, examples)?)
             }
             Some(_) => {
                 return Err(

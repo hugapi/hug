@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import subprocess
 import sysconfig
 import tempfile
@@ -70,6 +71,90 @@ class DocumentedExamples(unittest.TestCase):
             if p.is_file()
         }
 
+    def review(self, *args, rejected=False):
+        result = subprocess.run(
+            [self.cli, "docs", ".", *args, "--explain"],
+            cwd=self.root,
+            env=dict(os.environ, HUG_PYTHON=str(self.root / "missing"), PATH=""),
+            timeout=10,
+            check=False,
+            capture_output=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(result.returncode, 2 if rejected else 0, result)
+        self.assertFalse((self.root / "imported").exists())
+        self.assertNotIn("CANARY", result.stdout + result.stderr)
+        if rejected:
+            self.assertEqual(result.stdout, "")
+            return result.stderr
+        return result.stdout
+
+    def test_review_shows_publication_scope_without_values_or_execution(self):
+        (self.root / "pyproject.toml").write_text(
+            '[tool.hug.docs]\nmodules = ["file"]\n'
+        )
+        (self.root / "other.py").write_text("def ignored(n: int): pass\n")
+        (self.root / "other.ignored.examples.json").write_text("CANARY")
+        self.cases(
+            CASE
+            | {
+                "id": "CANARY",
+                "name": "CANARY label",
+                "inputs": {"weight": 5, "note": "CANARY input"},
+                "expectation": {"kind": "returns", "value": "CANARY output"},
+            }
+        )
+        before = set(self.root.rglob("*"))
+        ordinary = self.review()
+        report = self.review("--examples")
+        self.assertEqual(set(self.root.rglob("*")), before)
+        self.assertNotIn("hug inspect", ordinary)
+        self.assertEqual(
+            report.removeprefix(ordinary),
+            "\nhug inspect file.py:quote --examples\n"
+            "  Decorators 2 · Doctests 1 · Companion cases 1\n"
+            "  Inputs only 0 · Expected results 3 · Expected exceptions 1\n\n"
+            "Examples selected for export: 4. Review labels, inputs and expectations before sharing.\n"
+            "Guides and docstrings are included even without --examples.\n",
+        )
+        self.assertIn(b"CANARY label", self.build("site")[REFERENCE])
+
+    def test_review_handles_empty_and_stale_cases_without_partial_results(self):
+        self.source.write_text("def quote(weight: float): pass\n")
+        self.cases()
+        self.assertIn("Examples selected for export: 0", self.review("--examples"))
+        self.cases(CASE | {"inputs": {"weight": 2}})
+        (self.root / "more rates.py").write_text("def quote(weight: float): pass\n")
+        companion = self.root / "more rates.quote.examples.json"
+        companion.write_text(self.companion.read_text())
+        command = 'hug inspect "more rates.py:quote" --examples'
+        report = self.review("--examples")
+        self.assertIn(command, report)
+        result = subprocess.run(
+            [self.cli, *shlex.split(command)[1:]],
+            cwd=self.root,
+            env=dict(os.environ, HUG_PYTHON=str(self.root / "missing"), PATH=""),
+            timeout=10,
+            check=True,
+            capture_output=True,
+            encoding="utf-8",
+        )
+        self.assertIn("Local & small", result.stdout)
+        companion.write_text("CANARY")
+        self.assertIn(command, self.review("--examples", rejected=True))
+        self.review()
+
+    def test_no_shell_punctuation_in_review_commands_or_errors(self):
+        (self.root / "more;$CANARY.py").write_text(SOURCE)
+        self.assertIn(
+            "Unsupported module path", self.review("--examples", rejected=True)
+        )
+        self.build("rejected", rejected=True)
+        (self.root / "pyproject.toml").write_text(
+            '[tool.hug.docs]\nmodules = ["more;$CANARY"]\n'
+        )
+        self.assertIn("Invalid local module", self.review("--examples", rejected=True))
+
     def test_exact_calls_expectations_and_origins_without_changing_search(self):
         ordinary = self.build("ordinary", examples=False)
         site = self.build("site")
@@ -111,6 +196,35 @@ class DocumentedExamples(unittest.TestCase):
         self.assertIn("&lt;img src=x&gt;", html)
         self.assertIn("![image](missing.png)", html)
         self.assertIn("&quot;&lt;b&gt;literal&lt;/b&gt;&quot;", html)
+
+    def test_single_function_markdown_treats_examples_as_literal_text(self):
+        self.cases(
+            CASE
+            | {
+                "name": "![label](missing-label.png)",
+                "inputs": {"weight": 1, "note": "![note](missing-note.png)"},
+                "expectation": {"kind": "returns", "value": "``` <b>literal</b>"},
+            }
+        )
+        result = subprocess.run(
+            [self.cli, "docs", "quote"],
+            cwd=self.root,
+            env=dict(os.environ, HUG_PYTHON=str(self.root / "missing"), PATH=""),
+            timeout=10,
+            check=True,
+            capture_output=True,
+            encoding="utf-8",
+        )
+        self.assertIn("\n## Examples\n\n    Overseas <draft>", result.stdout)
+        (self.root / "README.md").write_text(result.stdout, encoding="utf-8")
+        html = self.build("site", examples=False)["index.html"].decode()
+        for literal in [
+            "![label](missing-label.png)",
+            "![note](missing-note.png)",
+            "``` &lt;b&gt;literal&lt;/b&gt;",
+        ]:
+            self.assertIn(literal, html)
+        self.assertNotIn("<b>literal</b>", html)
 
     def test_invalid_sibling_never_leaves_a_partial_export(self):
         for bad in [

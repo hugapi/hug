@@ -560,7 +560,7 @@ fn dispatch() -> Result<u8, String> {
         println!("{}{}\n{}", s.name, s.signature, s.doc);
         requirements(&s);
         if action == "docs" {
-            print_examples(&s)?;
+            print_examples(&s, true)?;
         }
         if examples {
             static_tools::examples(&s, &target)?;
@@ -618,7 +618,7 @@ fn dispatch() -> Result<u8, String> {
             .is_some_and(|arg| arg == "--help" || arg == "-h")
         && args.len() == 1
     {
-        print_examples(&s)?;
+        print_examples(&s, false)?;
         io::stdout().flush().map_err(|e| e.to_string())?;
     }
     if ui && s.example_eligible {
@@ -685,12 +685,20 @@ fn available_examples(symbol: &Symbol) -> Option<source::ExampleCatalog> {
     }
 }
 
-fn print_examples(symbol: &Symbol) -> Result<(), String> {
+fn print_examples(symbol: &Symbol, markdown: bool) -> Result<(), String> {
     if !symbol.example_eligible {
         return Ok(());
     }
     let Some(catalog) = available_examples(symbol) else {
         return Ok(());
+    };
+    // A literal can itself contain Markdown or backticks. Indent every example
+    // as code when generating a guide. CLI help stays plain text.
+    let prefix = if markdown && !catalog.cases.is_empty() {
+        println!("\n## Examples\n");
+        "    "
+    } else {
+        ""
     };
     for case in catalog.cases {
         let e = case.example;
@@ -704,7 +712,7 @@ fn print_examples(symbol: &Symbol) -> Result<(), String> {
             source::ExampleExpectation::Raises(error) => format!("  Expected exception {error}"),
         };
         println!(
-            "{}  {inputs}{outcome}",
+            "{prefix}{}  {inputs}{outcome}",
             e.name.as_deref().unwrap_or("Example")
         );
     }

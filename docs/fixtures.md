@@ -146,9 +146,17 @@ With the same quote project, review the sample inputs, labels and
 expectations before including them in your site.
 
 ```sh
-hug inspect quote --examples
+hug docs . --examples --explain
+hug inspect file.py:quote --examples
 hug docs . --examples --build site
 ```
+
+The first command lists each affected function and counts the cases by
+source and expectation. It prints no labels, inputs or expected values.
+Run each suggested `hug inspect` command from the project root to read
+the actual cases. The build reads the files again, so repeat the review
+if they change. A single-function Markdown guide from `hug docs quote`
+and local `hug run quote --help` already include public examples.
 
 Open `site/reference/file/quote/index.html`. The Examples section shows
 the call `quote(weight=10, international=True)` and its **expected**

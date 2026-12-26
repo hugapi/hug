@@ -1,17 +1,71 @@
 //! Explicit examples are reference HTML only, never Markdown, assets or search keywords.
-use super::escape;
+use super::{escape, project};
 use crate::static_tools::{example_call, literal};
-use hug_source::{read_examples, ExampleExpectation, Symbol};
-use std::fmt::Write;
+use hug_source::{read_examples, ExampleCatalog, ExampleExpectation, Symbol};
+use std::{fmt::Write, path::Path};
 
-pub(super) fn render(symbol: &Symbol) -> Result<String, String> {
+fn checked(root: &Path, symbol: &Symbol) -> Result<ExampleCatalog, String> {
     let catalog = read_examples(symbol)?;
     if let Some(issue) = catalog.issues.first() {
-        return Err(format!(
-            "{}: {issue} Review hug inspect TARGET --examples.",
-            symbol.name
-        ));
+        let target = project::target(&project::relative(root, symbol)?, &symbol.name);
+        return Err(format!("{issue} Review hug inspect {target} --examples."));
     }
+    Ok(catalog)
+}
+
+/// Show publication scope without printing user-supplied labels or values.
+/// Build the whole report before printing, just as export validates before writing.
+pub(super) fn explain(
+    root: &Path,
+    config: &project::Config,
+    report: &mut String,
+) -> Result<(), String> {
+    let mut total = 0;
+    for symbol in project::symbols(root, config)? {
+        let path = project::relative(root, &symbol)?;
+        let cases = checked(root, &symbol)?.cases;
+        if cases.is_empty() {
+            continue;
+        }
+        total += cases.len();
+        let mut decorators = 0;
+        let mut doctests = 0;
+        let mut companions = 0;
+        let mut inputs = 0;
+        let mut returns = 0;
+        let mut raises = 0;
+        for case in cases {
+            match case.example.source {
+                "decorator" => decorators += 1,
+                "doctest" => doctests += 1,
+                _ => companions += 1,
+            }
+            match case.example.expectation {
+                ExampleExpectation::Unspecified => inputs += 1,
+                ExampleExpectation::Returns(_) => returns += 1,
+                ExampleExpectation::Raises(_) => raises += 1,
+            }
+        }
+        let target = project::target(&path, &symbol.name);
+        write!(
+            report,
+            "\n\nhug inspect {target} --examples\n  \
+             Decorators {decorators} · Doctests {doctests} · Companion cases {companions}\n  \
+             Inputs only {inputs} · Expected results {returns} · Expected exceptions {raises}"
+        )
+        .unwrap();
+    }
+    write!(
+        report,
+        "\n\nExamples selected for export: {total}. Review labels, inputs and expectations before sharing.\n\
+         Guides and docstrings are included even without --examples."
+    )
+    .unwrap();
+    Ok(())
+}
+
+pub(super) fn render(root: &Path, symbol: &Symbol) -> Result<String, String> {
+    let catalog = checked(root, symbol)?;
     if catalog.cases.is_empty() {
         return Ok(String::new());
     }
