@@ -155,7 +155,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         }
         ("inspect", Some("--runtime")) => {}
         ("inspect", Some(_)) => add("--json --presentation --against --examples"),
-        ("library", Some(_)) => add("--json --root"),
+        ("library", Some(_)) => add("--json --root --only"),
         ("profile", Some(_)) => add("--export"),
         ("start", Some(_)) => add("--origin --socket"),
         ("test", Some(_)) => add("--interfaces --example"),

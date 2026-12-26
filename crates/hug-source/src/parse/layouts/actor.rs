@@ -126,6 +126,23 @@ struct Callable {
 }
 
 impl Catalog {
+    // An explicitly bound library form can sit behind a page provider,
+    // but neither supplies nor receives the actor. Its span names the local
+    // assignment. The imported function's own defaults remain unknown.
+    pub(super) fn bound_form(&mut self, path: &str, name: &str, definition: ByteSpan) {
+        self.functions.insert(
+            name.into(),
+            Callable {
+                path: path.into(),
+                definition,
+                provider: false,
+                reader: false,
+                literal_defaults: false,
+                receives_actor: false,
+            },
+        );
+    }
+
     pub(super) fn record(&mut self, path: &str, function: &StmtFunctionDef) {
         let params = &function.parameters;
         if function.type_params.is_some()

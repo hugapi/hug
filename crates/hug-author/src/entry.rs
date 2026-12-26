@@ -24,7 +24,16 @@ impl<'a> Visitor<'a> for Uses<'_> {
 pub(super) fn prepare(
     source: &str,
     name: Option<&str>,
+    imports: Imports,
+) -> Result<String, String> {
+    with_binding(source, name, imports, None)
+}
+
+pub(super) fn with_binding(
+    source: &str,
+    name: Option<&str>,
     mut imports: Imports,
+    binding: Option<&str>,
 ) -> Result<String, String> {
     if source.len() > 16 * 1024 * 1024 {
         return Err("Select a smaller entry module.".into());
@@ -119,6 +128,11 @@ pub(super) fn prepare(
                 names.into_iter().collect::<Vec<_>>().join(", ")
             ));
         }
+    }
+    if let Some(binding) = binding {
+        extra.push_str(newline);
+        extra.push_str(binding);
+        extra.push_str(newline);
     }
     output.insert_str(offset, &extra);
     if name.is_some() && !output.ends_with('\n') {

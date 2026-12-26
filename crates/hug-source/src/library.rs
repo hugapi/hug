@@ -180,7 +180,12 @@ impl Search<'_> {
         Ok(source)
     }
 
-    fn declarations(&mut self, module: &str, files: &Files) -> Result<(), String> {
+    fn declarations(
+        &mut self,
+        module: &str,
+        files: &Files,
+        only: Option<&str>,
+    ) -> Result<(), String> {
         if self.cache.len() >= 32 {
             return Err("Too many linked modules. Inspect a more specific module.".into());
         }
@@ -225,6 +230,9 @@ impl Search<'_> {
                 continue;
             }
             for (name, entry) in entries {
+                if only.is_some_and(|key| key != name) {
+                    continue;
+                }
                 let (Some(Binding::Function(source)), Binding::Function(stub)) =
                     (names.get_mut(&name), entry)
                 else {
@@ -239,16 +247,24 @@ impl Search<'_> {
         Ok(())
     }
 
-    fn lookup(&mut self, module: &str, name: &str, depth: usize) -> Option<Callable> {
+    fn lookup(
+        &mut self,
+        module: &str,
+        name: &str,
+        depth: usize,
+        focused: bool,
+    ) -> Option<Callable> {
         if depth > 8 {
             return None;
         }
-        if !self.cache.contains_key(module) {
+        // Focused reads match stubs only for the requested binding. A
+        // re-export can return to a cached module under a different name.
+        if (focused && depth > 0) || !self.cache.contains_key(module) {
             if self.cache.len() >= 32 {
                 return None;
             }
             if Files::select(self.root, module)
-                .and_then(|files| self.declarations(module, &files))
+                .and_then(|files| self.declarations(module, &files, focused.then_some(name)))
                 .is_err()
             {
                 self.cache.insert(module.to_owned(), Names::new());
@@ -264,7 +280,7 @@ impl Search<'_> {
                 Some(result)
             }
             Binding::Import(target, original) => {
-                let mut result = self.lookup(&target, &original, depth + 1)?;
+                let mut result = self.lookup(&target, &original, depth + 1, focused)?;
                 result.name = name.into();
                 result.evidence = "reexport";
                 Some(result)
@@ -289,14 +305,14 @@ pub fn browse(root: &Path, module: &str) -> Result<Catalog, String> {
         })
         .collect();
     let mut search = Search::new(root);
-    search.declarations(module, &files)?;
+    search.declarations(module, &files, None)?;
     let names = search.cache[module].keys().cloned().collect::<Vec<_>>();
     let mut callables = Vec::new();
     // Bound repeated display data even if thousands of names alias one
     // declaration. Full source descriptions remain shared.
     let mut display_bytes = 0;
     for name in names {
-        if let Some(call) = search.lookup(module, &name, 0) {
+        if let Some(call) = search.lookup(module, &name, 0, false) {
             display_bytes += call.signature.as_ref().map_or(0, String::len)
                 + call.stub_signature.as_ref().map_or(0, String::len)
                 + call.overloads.iter().map(String::len).sum::<usize>()
@@ -334,18 +350,38 @@ pub fn browse(root: &Path, module: &str) -> Result<Catalog, String> {
 /// A requested member of an opaque extension is an explicit *unverified*
 /// target. Never populate a browsing list from guesses about a binary.
 pub fn resolve(root: &Path, target: &str) -> Result<Callable, String> {
+    let mut search = Search::new(root);
+    let (_, call) = selected(&mut search, target)?;
+    Ok(call)
+}
+
+/// Inspect a single named callable without listing siblings or following
+/// unrelated re-exports. The narrower revisions are for browsing only.
+/// Rebuild the full catalog before reviewing a launch.
+pub fn focused(root: &Path, target: &str) -> Result<Catalog, String> {
+    let mut search = Search::new(root);
+    let (module, call) = selected(&mut search, target)?;
+    Ok(Catalog {
+        module: module.name.clone(),
+        selected: Some(module),
+        modules: vec![],
+        callables: vec![call],
+        warnings: search.warnings,
+        revisions: search.revisions,
+    })
+}
+
+fn selected(search: &mut Search<'_>, target: &str) -> Result<(Module, Callable), String> {
     files::validate(target)?;
     let (module, name) = target
         .rsplit_once('.')
         .ok_or("Choose a dotted module and callable.")?;
-    let files = Files::select(root, module)?;
-    let mut search = Search::new(root);
-    search.declarations(module, &files)?;
-    if let Some(call) = search.lookup(module, name, 0) {
-        return Ok(call);
-    }
-    if files.compiled.is_some() && files.stub.is_none() {
-        return Ok(Callable {
+    let files = Files::select(search.root, module)?;
+    search.declarations(module, &files, Some(name))?;
+    let call = if let Some(call) = search.lookup(module, name, 0, true) {
+        call
+    } else if files.compiled.is_some() && files.stub.is_none() {
+        Callable {
             name: name.into(),
             origin: target.into(),
             evidence: "unverified",
@@ -356,7 +392,9 @@ pub fn resolve(root: &Path, target: &str) -> Result<Callable, String> {
             suggestions: vec![],
             symbol: None,
             stub: None,
-        });
-    }
-    Err("No public callable declaration found for this target.".into())
+        }
+    } else {
+        return Err("No public callable declaration found for this target.".into());
+    };
+    Ok((files.describe(module.into()), call))
 }

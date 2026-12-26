@@ -1,4 +1,4 @@
-"""Browse Python declarations without importing the selected library."""
+"""Browse declarations or bind an explicitly imported Python function."""
 
 import json
 import os
@@ -9,7 +9,18 @@ from typing import Any
 
 from .docs import _executable
 
-__all__ = ["browse"]
+__all__ = ["bind", "browse"]
+
+
+def bind(function, /, **types):
+    """Prepare an imported function for hug.form without calling it.
+
+    Bind once at module scope, e.g. leap = hug.library.bind(isleap, year=int).
+    Use str, int, float or bool for untyped parameters. A page controls access.
+    """
+    from ._library import bind as prepare
+
+    return prepare(function, **types)
 
 
 def browse(target: str, *, root: str | Path | None = None) -> dict[str, Any]:

@@ -179,6 +179,14 @@ fn select_text(
             line,
             name: name.to_owned(),
             examples,
+            library_bindable: function.decorator_list.is_empty()
+                && authored_surfaces.is_empty()
+                && function.parameters.vararg.is_none()
+                && function.parameters.kwarg.is_none()
+                && !function
+                    .parameters
+                    .iter()
+                    .any(|p| p.name().starts_with('_') || hide_default(p.name())),
             example_eligible: exports.includes(name)
                 && authored_surfaces.is_empty()
                 && !function

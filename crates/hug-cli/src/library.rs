@@ -44,7 +44,7 @@ impl Selection {
         Ok(())
     }
 
-    pub fn describe(&self) -> Result<Value, String> {
+    fn describe(&self, only: bool) -> Result<Value, String> {
         let mut value = serde_json::to_value(&self.catalog).map_err(|e| e.to_string())?;
         value["version"] = json!(1);
         value["target"] = json!(self.target);
@@ -56,7 +56,10 @@ impl Selection {
             .iter_mut()
             .zip(&self.catalog.callables)
         {
-            if self.catalog.callables.len() <= 128 || self.function.as_ref() == Some(&call.name) {
+            if !only
+                && (self.catalog.callables.len() <= 128
+                    || self.function.as_ref() == Some(&call.name))
+            {
                 let target = format!("{}.{}", self.catalog.module, call.name);
                 if let Ok(id) =
                     library::review(&self.root.path, self.kind(), &target, call, &self.catalog)
@@ -108,6 +111,26 @@ pub(super) fn locate(root: Root, target: &str) -> Result<Selection, String> {
 }
 
 pub fn select(project: &Path, target: &str, explicit: Option<&Path>) -> Result<Selection, String> {
+    select_using(project, target, explicit, locate)
+}
+
+fn focused(root: Root, target: &str) -> Result<Selection, String> {
+    let catalog = library::focused(&root.path, target)?;
+    let function = Some(catalog.callables[0].name.clone());
+    Ok(Selection {
+        root,
+        target: target.to_owned(),
+        function,
+        catalog,
+    })
+}
+
+fn select_using(
+    project: &Path,
+    target: &str,
+    explicit: Option<&Path>,
+    lookup: fn(Root, &str) -> Result<Selection, String>,
+) -> Result<Selection, String> {
     if let Some(path) = explicit {
         let path = path
             .canonicalize()
@@ -126,7 +149,7 @@ pub fn select(project: &Path, target: &str, explicit: Option<&Path>) -> Result<S
         {
             selected = known;
         }
-        return locate(selected, target);
+        return lookup(selected, target);
     }
     let mut roots = vec![Root {
         path: project.to_owned(),
@@ -135,7 +158,7 @@ pub fn select(project: &Path, target: &str, explicit: Option<&Path>) -> Result<S
     if let Ok(extra) = interpreter().and_then(|py| library::roots(&py)) {
         roots.extend(extra.into_iter().filter(|r| r.path != project));
     }
-    let mut matches = roots.into_iter().filter_map(|r| locate(r, target).ok());
+    let mut matches = roots.into_iter().filter_map(|r| lookup(r, target).ok());
     let first=matches.next().ok_or("No matching public module or callable. Check the selected interpreter or use hug library MODULE --root DIRECTORY.")?;
     if let Some(other) = matches.next() {
         return Err(format!(
@@ -151,56 +174,87 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     let usage = help::command("library");
     let target = args.next().ok_or(usage)?;
     if matches!(target.as_str(), "--help" | "-h") {
-        println!("{usage}");
-        return Ok(0);
+        return write_output(&mut std::io::stdout().lock(), format_args!("{usage}"));
     }
     let mut root = None;
     let mut json = false;
+    let mut only = false;
     while let Some(flag) = args.next() {
         match flag.as_str() {
+            "--only" if !only => only = true,
             "--json" if !json => json = true,
             "--root" if root.is_none() => root = Some(PathBuf::from(args.next().ok_or(usage)?)),
             _ => return Err(usage.into()),
         }
     }
     let project = env::current_dir().map_err(|e| e.to_string())?;
-    let selection = select(&project, &target, root.as_deref())?;
+    if only && !target.contains('.') {
+        return Err("Use --only with a qualified function such as calendar.isleap.".into());
+    }
+    let selection = select_using(
+        &project,
+        &target,
+        root.as_deref(),
+        if only { focused } else { locate },
+    )?;
+    let mut output = String::new();
     if json {
-        println!("{}", selection.describe()?);
-        return Ok(0);
+        let data = selection.describe(only)?;
+        return write_output(&mut std::io::stdout().lock(), format_args!("{data}"));
     }
-    println!(
-        "{}  ({}, {})",
-        selection.catalog.module,
-        selection.kind(),
-        selection.root.path.display()
-    );
-    for m in &selection.catalog.modules {
-        println!("  {}  {}", m.name, m.kind);
-    }
-    for f in &selection.catalog.callables {
-        if selection
-            .function
-            .as_ref()
-            .is_some_and(|name| name != &f.name)
-        {
-            continue;
+    {
+        use std::fmt::Write;
+        writeln!(
+            output,
+            "{}  ({}, {})",
+            selection.catalog.module,
+            selection.kind(),
+            selection.root.path.display()
+        )
+        .unwrap();
+        for m in &selection.catalog.modules {
+            writeln!(output, "  {}  {}", m.name, m.kind).unwrap();
         }
-        println!(
-            "  {}{}  [{} · {}]",
-            f.name,
-            f.signature.as_deref().unwrap_or("(unknown)"),
-            f.evidence,
-            f.origin
-        );
-        if !f.doc.is_empty() {
-            println!("    {}", f.doc.escape_debug());
+        for f in &selection.catalog.callables {
+            if selection
+                .function
+                .as_ref()
+                .is_some_and(|name| name != &f.name)
+            {
+                continue;
+            }
+            writeln!(
+                output,
+                "  {}{}  [{} · {}]",
+                f.name,
+                f.signature.as_deref().unwrap_or("(unknown)"),
+                f.evidence,
+                f.origin
+            )
+            .unwrap();
+            if !f.doc.is_empty() {
+                writeln!(output, "    {}", f.doc.escape_debug()).unwrap();
+            }
         }
     }
     for warning in selection.catalog.warnings {
         eprintln!("{warning}");
     }
-    Ok(0)
+    write_output(
+        &mut std::io::stdout().lock(),
+        format_args!("{}", output.trim_end()),
+    )
+}
+
+fn write_output(
+    out: &mut impl std::io::Write,
+    args: std::fmt::Arguments<'_>,
+) -> Result<u8, String> {
+    match writeln!(out, "{args}") {
+        Ok(()) => Ok(0),
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(0),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 pub fn launch(

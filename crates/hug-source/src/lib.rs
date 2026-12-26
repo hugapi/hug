@@ -104,6 +104,8 @@ pub struct Symbol {
     pub examples: Vec<Example>,
     #[serde(skip)]
     pub example_eligible: bool,
+    #[serde(skip)]
+    pub library_bindable: bool,
     pub warnings: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub script: Option<ScriptMetadata>,

@@ -133,7 +133,27 @@ def verify(target, raw):
     }
 
 
-def run(wheel, samples):
+def verify_only(target, full_raw, focused_raw):
+    full = json.loads(full_raw)
+    focused = json.loads(focused_raw)
+    expected = next(c for c in full["callables"] if c["name"] == full["function"])
+    del expected["review"]
+    if (
+        any(
+            focused[k] != full[k]
+            for k in ("target", "module", "kind", "function", "selected", "version")
+        )
+        or focused["callables"] != [expected]
+        or focused["modules"]
+        or focused["warnings"]
+        or len(focused["revisions"]) != (3 if target.startswith("lib1024b.") else 1)
+        or any(r not in full["revisions"] for r in focused["revisions"])
+    ):
+        raise ValueError(f"Unexpected focused output for {target}")
+    return {"functions": 1, "reviews": 0, "revisions": len(focused["revisions"])}
+
+
+def run(wheel, samples, focused=False):
     binary = Path(sysconfig.get_path("scripts")) / "hug"
     digest = hashlib.sha256(binary.read_bytes()).hexdigest()
     with zipfile.ZipFile(wheel) as dist:
@@ -153,9 +173,24 @@ def run(wheel, samples):
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         report["tree_sha256"] = generate(root)
-        commands = {name: ["library", name, "--json"] for name in CASES}
-        commands.update({f"text/{name}": ["library", name] for name in CONTROLS})
-        commands["version"] = ["--version"]
+        if focused:
+            pairs = [
+                "calendar.isleap",
+                "colorsys.rgb_to_hsv",
+                "math.sqrt",
+                "lib1024b.quote0000",
+            ]
+            commands = {name: ["library", name, "--json"] for name in pairs}
+            commands.update(
+                {
+                    f"only/{name}": ["library", name, "--only", "--json"]
+                    for name in pairs
+                }
+            )
+        else:
+            commands = {name: ["library", name, "--json"] for name in CASES}
+            commands.update({f"text/{name}": ["library", name] for name in CONTROLS})
+            commands["version"] = ["--version"]
         reference = {}
         rng = random.Random(328)
         names = list(commands)
@@ -189,6 +224,12 @@ def run(wheel, samples):
                     raise ValueError(f"Changed output for {name}")
                 else:
                     report["results"][name]["wall_ns"].append(elapsed)
+            if round_index == 0 and focused:
+                for target in pairs:
+                    key = f"only/{target}"
+                    report["results"][key].update(
+                        verify_only(target, reference[target], reference[key])
+                    )
     for row in report["results"].values():
         ns = sorted(row["wall_ns"])
         row["p50_ms"] = statistics.median(ns) / 1e6
@@ -201,7 +242,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wheel", type=Path, required=True)
     parser.add_argument("--samples", type=int, default=100)
+    parser.add_argument(
+        "--focused", action="store_true", help="Pair qualified catalogs with --only"
+    )
     args = parser.parse_args()
     if args.samples < 1:
         parser.error("Use at least one sample")
-    print(json.dumps(run(args.wheel, args.samples), sort_keys=True))
+    print(json.dumps(run(args.wheel, args.samples, args.focused), sort_keys=True))
