@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod adaptive;
 mod catalog;
 pub mod library;
 pub mod library_docs;
