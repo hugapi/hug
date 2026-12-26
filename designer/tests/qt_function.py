@@ -72,7 +72,10 @@ class TypedFunction(unittest.TestCase):
     def dialog(self, request=None):
         targets = self.session.request("rescan")["targets"]
         d = NewFunction(None, targets, request or self.dispatch)
-        self.addCleanup(d.close)
+        # Closing a review intentionally goes back to the form. Hide
+        # the test dialog unconditionally before the next Qt case starts.
+        self.addCleanup(d.deleteLater)
+        self.addCleanup(d.hide)
         d.open()
         self.app.processEvents()
         return d

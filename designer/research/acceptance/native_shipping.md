@@ -118,3 +118,20 @@ reliable per-character WebKit input immediately after a page transition.
 No personal desktop, AT-SPI session or speech output was used. These
 automated checks cover example calculations and synthetic keyboard events.
 The prices come from the example functions. No carrier was contacted.
+
+## Replaying the saved form with hug test
+
+Use the same hug wheel in the Qt and Playwright environments. The browser
+interpreter needs that wheel even when using a separate browser driver.
+Choose a core build with [native fixture support](../../../docs/fixtures.md).
+The test now writes a disposable companion fixture after both editors have
+saved. It invokes `hug test calculate_shipping --interfaces` once per
+renderer, keeping the edited Python and TOML byte-identical. The browser
+fixture uses Chromium independently of the live browser choice.
+
+Each adapter checks domestic 12.5, international 45 and a required-field
+correction for blank weight. The express example also checks 53 after
+selecting express. All fourteen adapter assertions passed in a Linux
+replay with hug wheel `f3e4405b` and studio `3eb31770`. The subsequent
+live tests used Qt offscreen and Chromium. Fixture execution is a separate
+trusted test step. Opening the editor does not execute the fixture.

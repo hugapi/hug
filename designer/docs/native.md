@@ -227,3 +227,16 @@ Canceling a discard prompt leaves the draft open.
 On an eligible public page, [create a reusable section](native-section-extraction.md)
 from a nested group of headings and text. Review the new public function and
 the replacement call together.
+
+To check dialog cleanup across suites, run the installed wheel in a fresh
+Qt environment from the checkout root.
+
+```sh
+QT_QPA_PLATFORM=offscreen python -IB -m unittest discover -s designer/tests -p 'qt_*.py'
+```
+
+The shared process can expose a dialog left open by an earlier test.
+For example, closing a function review returns to editing, so tests must
+also dismiss the underlying form. Run individual files separately when
+isolating a failure. The shared Linux run with wheel `3eb31770` passed
+185 tests and left no active modal dialog after any case.

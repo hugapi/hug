@@ -34,6 +34,22 @@ access withdrawal. See also the [journal](native_blog.md) and
 opens a separate review session. The [lending desk](native_lending.md)
 checks stale slips and independent cursors.
 
+## Protocol 26 retest
+
+The Linux pair hug `f3e4405b` and studio `3eb31770` passed the 33
+application checks below and the separate native handoff drivers for all
+eight apps. The drivers reported 13 top-level cases plus one nested worker
+test. These logs count tests, not independent human attempts. Chromium
+handled the web trials, with Firefox as the second board reader. Desktop
+checks ran on Qt 6.11.2 offscreen. The browser interpreter used Python
+3.12.16. The native and hug-only environments used Python 3.15.2.
+
+The first run stopped at image conversion because the minimal hug-only
+environment could not check the script dependencies. Repeating from
+the beginning with packaging 26.2 and Pillow 12.3.0 available in the
+separate hug-only environment passed. The [shipping replay](native_shipping.md)
+also checked the saved forms with the new native and browser fixtures.
+
 ## Protocol 25 retest
 
 The Linux retest covered all eight examples with 33 passing checks using

@@ -98,6 +98,45 @@ class Shipping(unittest.TestCase):
         self.assertEqual(set(self.path.parent.iterdir()), {self.path, settings})
         return settings.read_bytes()
 
+    def replay(self, package):
+        """Check the authored settings independently with both fixture adapters."""
+        fixture = package / f"file.{NAME}.hug.json"
+        abroad = {"weight": "10", "international": True}
+        quotes = [({"weight": "10"}, 12.5), (abroad, 45)]
+        if self.example == "express":
+            quotes.append(({**abroad, "speed": "express"}, 53))
+        original = {p: p.read_bytes() for p in package.iterdir()}
+        for renderer, python in (
+            ("native", self.python),
+            ("browser", os.getenv("HUG_STUDIO_BROWSER_PYTHON", sys.executable)),
+        ):
+            cli = Path(python).with_name("hug" + SUFFIX)
+            self.assertEqual(cli.read_bytes(), HUG.read_bytes())
+            cases = [{renderer: values, "expect": answer} for values, answer in quotes]
+            cases.append(
+                {
+                    renderer: {"weight": ""},
+                    "error": {"field": "weight", "code": "required"},
+                }
+            )
+            fixture.write_text(
+                json.dumps({"version": 1, "cases": cases}), encoding="utf-8"
+            )
+            run = subprocess.run(
+                [cli, "test", NAME, "--interfaces"],
+                cwd=package,
+                check=False,
+                env=environment(python),
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
+            for index in range(1, len(cases) + 1):
+                self.assertIn(f"case {index} {renderer}: PASS", run.stdout)
+            fixture.unlink()
+            self.assertEqual({p: p.read_bytes() for p in package.iterdir()}, original)
+
     def run_quotes(self, example):
         self.example = example
         settings = self.edit()
@@ -111,6 +150,7 @@ class Shipping(unittest.TestCase):
             module.write_bytes(source)
             companion = package / "file.hug.toml"
             companion.write_bytes(settings)
+            self.replay(package)
             with server(
                 root, self.hug, "ui", "--web", "--no-open", NAME, python=self.python
             ) as url:
