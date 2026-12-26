@@ -126,6 +126,9 @@ pub(super) fn read(
                 let mut symbol = symbols.remove(&name);
                 if let Some(s) = &mut symbol {
                     s.evidence = evidence;
+                    for field in &mut s.fields {
+                        field.raw_text_eligible = false;
+                    }
                 } else if overloads.is_empty() {
                     continue;
                 }

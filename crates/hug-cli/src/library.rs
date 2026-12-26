@@ -97,6 +97,7 @@ pub(super) struct ModuleOptions {
     pub sections: Vec<hug_source::adaptive::Section>,
     pub layout_reason: Option<String>,
     aliases: bool,
+    selected_text: Option<(String, Vec<String>)>,
 }
 
 // Python's trusted library resolver requires a concrete initializer for
@@ -148,6 +149,20 @@ pub(super) fn module_options(root: &Path, module: &str) -> ModuleOptions {
             let Ok(tools) = crate::adaptive::tools(root, &review.path, &mut symbols, false) else {
                 return options;
             };
+            // Named Flutter launches also need the undeclared-module
+            // check. Never add provisional fields to automatic sections.
+            let names: Vec<_> = symbols
+                .iter()
+                .filter(|s| {
+                    let selected = hug_source::selected_text(s);
+                    selected.fields.iter().any(|f| f.is_selected_text())
+                        && selected.fields.iter().all(|f| f.control.is_some())
+                })
+                .map(|s| s.name.clone())
+                .collect();
+            if !names.is_empty() {
+                options.selected_text = Some((review.revision.clone(), names));
+            }
             if !tools.sections.is_empty() {
                 options.launch = Some(("forms", review));
                 options.sections = tools.sections;
@@ -406,6 +421,10 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
                     if item["review"].is_string() && options.allows_alias(call) {
                         item[alias_key] = json!(true);
                     }
+                }
+                if let Some((revision, names)) = options.selected_text {
+                    data["selected_text_review"] = json!(revision);
+                    data["selected_text_functions"] = json!(names);
                 }
                 if !options.sections.is_empty() {
                     data["module_sections"] = json!(options.sections);
