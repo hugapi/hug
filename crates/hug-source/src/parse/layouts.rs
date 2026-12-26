@@ -60,6 +60,8 @@ pub struct LayoutNode {
     pub reference: Option<ByteSpan>,
     pub binding: Option<String>,
     pub target: Option<String>,
+    #[serde(skip)]
+    form_source: Option<Arc<str>>,
     /// Spelled public import, not a resolved library identity. For a bound
     /// form, form_fields() lists only explicit types, never live defaults.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -74,6 +76,12 @@ pub struct LayoutNode {
 }
 
 impl LayoutNode {
+    /// Workspace-relative file of the selected direct form definition.
+    /// Syntactic evidence only. Recheck the workspace before opening a file.
+    pub fn form_source(&self) -> Option<&str> {
+        self.form_source.as_deref()
+    }
+
     /// A public parameter can expand into a record of controls. Keep its name
     /// in previews but only offer verified controls for reset or focus edits.
     pub fn accepts_success_field(&self, name: &str) -> bool {
@@ -120,6 +128,7 @@ impl LayoutNode {
             binding: None,
             reference: None,
             target: None,
+            form_source: None,
             library_target: None,
             fields: vec![],
             success_fields: BTreeSet::new(),
@@ -236,7 +245,11 @@ fn project(
         .iter()
         .map(|(&id, &f)| (id, (f, OnceCell::new())))
         .collect();
+    let local_path = path.to_str().filter(|s| {
+        !s.contains([':', '\\']) && !s.split('/').any(|p| matches!(p, "" | "." | ".."))
+    });
     let mut base = Scope {
+        local_path,
         hints: &hints,
         functions: &local,
         names: &names,
@@ -343,6 +356,7 @@ fn project(
 // Copy public field names. The optional actor catalog keeps provider
 // identifiers separately, qualified by their own source path.
 struct ControlFields {
+    source: Option<Arc<str>>,
     library_target: Option<String>,
     standalone_only: bool,
     form: Arc<[StaticField]>,
@@ -352,7 +366,11 @@ struct ControlFields {
 
 type LocalFields<'a> = BTreeMap<&'a str, (&'a StmtFunctionDef, OnceCell<ControlFields>)>;
 
-fn control_fields(function: &StmtFunctionDef, hints: &aliases::Aliases<'_>) -> ControlFields {
+fn control_fields(
+    source: Option<&str>,
+    function: &StmtFunctionDef,
+    hints: &aliases::Aliases<'_>,
+) -> ControlFields {
     let mut standalone_only = false;
     let mut fields = Vec::new();
     let mut controls = BTreeSet::new();
@@ -369,6 +387,7 @@ fn control_fields(function: &StmtFunctionDef, hints: &aliases::Aliases<'_>) -> C
         fields.push(field);
     }
     ControlFields {
+        source: source.map(Arc::from),
         library_target: None,
         standalone_only,
         form: fields.into(),
@@ -428,8 +447,9 @@ fn sibling_fields<'a>(
         let Some(source) = files.get(&sibling) else {
             continue;
         };
+        let ambiguous = origin::ambiguous_in(files, &dir, module);
         if sibling == name
-            || (catalog.is_some() && origin::ambiguous_in(files, &dir, module))
+            || (catalog.is_some() && ambiguous)
             || source.len() > remaining
             || files.contains_key(&format!("{dir}{module}/__init__.py"))
         {
@@ -457,6 +477,7 @@ fn sibling_fields<'a>(
             continue;
         }
         let hints = aliases::collect(body, &public, &mut None);
+        let source_path = (!ambiguous).then_some(sibling.as_str());
         for stmt in body {
             let Stmt::FunctionDef(f) = stmt else { continue };
             let Some(&id) = targets.get(f.name.as_str()) else {
@@ -472,7 +493,7 @@ fn sibling_fields<'a>(
                 if let Some(catalog) = &mut catalog {
                     catalog.record(&sibling, f);
                 }
-                fields.insert(id, control_fields(f, &hints));
+                fields.insert(id, control_fields(source_path, f, &hints));
             }
         }
     }
@@ -653,6 +674,7 @@ fn literal(expr: &Expr) -> Option<String> {
 }
 
 struct Scope<'a> {
+    local_path: Option<&'a str>,
     hints: &'a aliases::Aliases<'a>,
     names: &'a Names<'a>,
     functions: &'a LocalFields<'a>,
@@ -808,7 +830,7 @@ impl Scope<'_> {
                         if !function.decorator_list.is_empty() {
                             return None;
                         }
-                        fields.get_or_init(|| control_fields(function, self.hints))
+                        fields.get_or_init(|| control_fields(self.local_path, function, self.hints))
                     } else {
                         self.imported.get(target.id.as_str())?
                     };
@@ -816,6 +838,7 @@ impl Scope<'_> {
                     return None;
                 }
                 if kind == "form" {
+                    node.form_source.clone_from(&fields.source);
                     node.library_target.clone_from(&fields.library_target);
                     node.inputs = Arc::clone(&fields.form);
                     node.fields = fields.form.iter().map(|f| f.name.clone()).collect();

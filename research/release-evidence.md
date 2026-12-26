@@ -392,3 +392,40 @@ for desktop use. These are automated trials, with no owner outcome.
 | Studio wheel | `65df97219059e33537559c044bab9bbb26b9a23464c055ad3cbf25a855ca4004` |
 | Paired report | `7a931a321be50dca9600b931772d25c5fd24c2358bf23802514e5347354e2d01` |
 | Private archive | `f47414d5992ca116dce01267000f2cf3d4fe3fd3e76a03a91a799d218cf34bb2` |
+
+## Private beta 1, Linux owner installation
+
+The [shared checklist](../PRIVATE_BETA.md) separates owner feedback from
+release qualification. The initial 6258079f and 7859bf1f pair changed to
+1b32536c and 3622566d. Both use CPython 3.12, Qt 6.12.1 and protocol 28.
+The package versions remained 3.0.0a2 and 0.1.0a1.
+
+| New local artifact | SHA-256 |
+| --- | --- |
+| `hug-3.0.0a2-cp311-abi3-linux_x86_64.whl` | `e165979b296b6db9f7e6add2c34999bc22c8cbf9270b065df0a426e72b7c4d63` |
+| `hug_studio-0.1.0a1-py3-none-linux_x86_64.whl` | `a71ec06ce2fab19b127b83656482a8a82c845c065256a9ad8deb2ff96ff86516` |
+| `hug-3.0.0a2.tar.gz` | `160842321ccb980be1ed7cd3bbeb7dfd2d606f428a4bd69d99729852af058c48` |
+| `beta-update.json` | `351d59da2e2016f5219c16380c6a4a894e77206da0c58ee15bd6dd1d0f6634f9` |
+
+The core passed the offline install and 78-file manual checks. The
+candidate driver verified protocol rollback with d59518ad as the protocol
+27 baseline. A disposable installation passed 105 checks without skips
+across static commands, library controls, generated apps, relocation,
+guarded access, shipping, composed pages, samples, launcher and completion.
+Formatting, Clippy, 520 workspace and 23 extension tests passed.
+Reload checks needed local socket access.
+
+[The update rehearsal](../tools/beta/rehearse.py) switched between the
+two protocol 28 pairs and back. Bash completed a shipping command and
+printed 45.0. A process from the old environment kept returning 12.5
+while a project edit survived. The same update twice did not allocate
+another slot. A mismatched protocol failed before activation. Separate
+runs verified changing only core and only studio. The owner launcher
+switched to the new pair and retained the initial pair for rollback.
+
+The studio team independently matched both wheel hashes for 1b32536c
+and 3622566d. They reported 108 passing Qt checks and 14 Chromium and Vim
+checks, plus shipping launches in Chromium, Firefox and WebKit. The
+unsaved draft prompt appeared on foreground Ctrl+C. The first background
+shell invocation ignored SIGINT, so it could not exercise that prompt.
+These counts describe separate suites and may overlap earlier trials.

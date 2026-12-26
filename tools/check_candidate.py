@@ -68,6 +68,16 @@ def read_receipt(path):
             or not re.fullmatch(r"[0-9a-f]{64}", record["sha256"])
         ):
             raise ValueError(f"Expected a {kind} name and SHA-256 in the receipt.")
+    manual = receipt["manual"]
+    if (
+        not isinstance(manual, dict)
+        or manual.keys() != {"files", "sha256"}
+        or type(manual["files"]) is not int
+        or manual["files"] < 1
+        or not isinstance(manual["sha256"], str)
+        or not re.fullmatch("[a-f0-9]{64}", manual["sha256"])
+    ):
+        raise ValueError("Expected a nonempty manual and a SHA-256 digest.")
     return receipt
 
 

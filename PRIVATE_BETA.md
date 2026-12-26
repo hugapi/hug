@@ -35,8 +35,9 @@ Older environments remain on disk for open sessions.
 
 ## Shared acceptance checklist
 
-[Verified pair](research/release-evidence.md) uses core 6258079f and
-studio 7859bf1f, protocol 28. Automated checks are separate from Timothy's trial.
+[Verified pair](research/release-evidence.md) uses core 1b32536c and
+studio 3622566d, protocol 28. Individual trials below identify earlier
+preview builds where applicable. Automated checks are separate from Timothy's trial.
 
 - [x] Fresh install, interactive completion, editable samples and blank project.
 - [x] Update from studio 10f314f9, rollback and switch forward. Preserve edits
@@ -47,24 +48,29 @@ studio 7859bf1f, protocol 28. Automated checks are separate from Timothy's trial
   verified denial and session expiry.
 - [x] Exercise [four standard library calls](research/beta-libraries.md), static
   browsing, explicit trust and generated application reuse. Numeric sequences
-  still need an adapter. Verify new guidance on the next pair.
+  still need an adapter. Both pickers now explain scalar inputs.
 - [x] Start blank, create typed functions and pages, review both files and
   reopen. Implement a placeholder and verify the new 20.5 quote.
-- [ ] Drag components, jump
-  to source, see changes, wire a form to a table and change site styling.
+- [x] Drag components, jump to source with Vim, see changes, wire a form to a table and change site styling.
   Review Python, save, reopen and verify exact undo and conflict recovery.
-  Resolve the narrow-window first-save Run failure.
+  Studio 3622566d fixed the narrow-window first-save Run failure.
 - [x] Check [named quotes](research/beta-quotes.md) against a deliberate mismatch,
   including stale review refusal, explicit disclosure and recovery.
-- [ ] Confirm inert example loads and reviewed regression capture in both editors.
+- [x] Confirm inert example loads and reviewed regression capture in both editors.
 - [ ] Record owner feedback separately. No external recruitment.
 
-Studio tracks detailed runs in designer/research/acceptance/private-beta.md
-on its branch. The [production gates](ROADMAP.md) remain open.
+See [studio acceptance notes](https://github.com/hugapi/hug/blob/608a9ef8/designer/research/acceptance/private-beta.md)
+for the editor revisions. In the browser example editor an empty string
+and the literal string “(empty text)” can have identical labels.
+Use the native editor for this case. The [production gates](ROADMAP.md) remain open.
 
 ## Maintainer handoff
 
 Use trusted local receipts. A hash alone cannot authenticate the report.
+For the [candidate check](packaging/candidate.md) supply both
+`--core-commit` and `--studio-commit`. Use an older protocol of the same
+release for `--previous`. Put each verified pair in its own wheelhouse
+because builds may have identical filenames.
 For a new directory only, pass --init once. Stage later pairs with
 
 ```bash

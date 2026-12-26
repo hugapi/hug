@@ -43,6 +43,17 @@ class SourceHeaders(unittest.TestCase):
                     self.assertLessEqual(member.pax_headers.keys(), {"path"})
 
 
+class BetaScripts(unittest.TestCase):
+    def test_linux_entry_points_keep_unix_newlines_on_any_build_host(self):
+        # stage.py copies these bytes directly. A CR in the shebang changes
+        # Python's option and a CR after a function brace breaks Bash.
+        for filename in ("launcher.py", "shell.bash"):
+            with self.subTest(filename=filename):
+                data = (ROOT / "tools/beta" / filename).read_bytes()
+                self.assertIn(b"\n", data)
+                self.assertNotIn(b"\r", data)
+
+
 class WheelComparison(unittest.TestCase):
     def test_build_snapshot_keeps_manual_inputs_and_only_reference_examples(self):
         staged = Path(self.enterContext(tempfile.TemporaryDirectory()))

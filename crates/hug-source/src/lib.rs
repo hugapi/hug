@@ -83,6 +83,10 @@ pub struct Symbol {
     pub path: PathBuf,
     pub name: String,
     pub line: usize,
+    /// One-based line of a bare NotImplementedError placeholder. A syntax
+    /// hint only, without resolving the exception or granting edit access.
+    #[serde(skip)]
+    pub placeholder_line: Option<usize>,
     pub doc: String,
     /// Full authored documentation for guide rendering. Inspection and
     /// comparison snapshots intentionally retain only the summary line.

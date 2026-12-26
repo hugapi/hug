@@ -75,9 +75,20 @@ before adding Qt.
 | [Linux 3.14](https://github.com/hugapi/hug/actions/runs/51898623906/job/160456576774) | 988 | 263 | `51514ccbf6a89cba19c4edd55910005b45080ac6dddd75f87bc26f92a8c87a47` |
 | [Windows 3.12](https://github.com/hugapi/hug/actions/runs/51898623906/job/160456576861) | 947 | 304 | `9415cff1d5618f3aaa0658ff4ae1263f1f646332288eece67ac8e284495451af` |
 | [Apple silicon 3.12](https://github.com/hugapi/hug/actions/runs/51898623906/job/160456576753) | 978 | 273 | `93fd63d432eba9a97fb179567ff6848c949e2f9154972ae05f93768f3cdf2715` |
+| [Intel macOS 3.12](https://github.com/hugapi/hug/actions/runs/51898623906/job/160456576662) | 978 | 273 | `6dba6adfbf02fdec626efce2fa58d0bf08871926b2067badddc417864146f75c` |
 
-The [Intel macOS job](https://github.com/hugapi/hug/actions/runs/51898623906/job/160456576662)
-was still running at this check. The Linux 3.12 job passed all 36 generated cases, 3 page management
+All six wheel jobs finished successfully. For each job, we matched the
+clean-install wheel hash to the receipt in its final log. A later local
+[comparison](../tools/check_matrix.py) of those six logged receipts
+confirmed the expected platform tags, release `3.0.0a2`, protocol 28
+and identical 78-file manual digest. The Linux and macOS source archives
+matched the portable archive above. Windows produced the distinct source
+digest recorded above. This comparison used historical logs without
+downloading or executing the hosted wheels.
+
+After adding Qt, the Intel Mac passed 149 desktop tests with eight skips,
+13 native fixture tests with one skip and three selected UI fixture tests
+with one skip. The Linux 3.12 job passed all 36 generated cases, 3 page management
 cases, 19 desktop page cases and 2 shared board checks. Chromium passed
 119 with four skips. The seven shipping checks passed in Firefox and
 six passed in WebKit with one [expected keyboard failure](webkit-keyboard.md).

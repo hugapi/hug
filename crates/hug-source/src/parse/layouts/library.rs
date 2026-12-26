@@ -107,6 +107,7 @@ fn bound(expr: &Expr, names: &Names<'_>, imports: &BTreeMap<&str, &str>) -> Opti
         );
     }
     Some(ControlFields {
+        source: None,
         library_target: Some(target),
         standalone_only: false,
         success,

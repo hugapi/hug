@@ -7,6 +7,9 @@ on:
     paths:
       - .github/workflows/portable.yml
       - packaging/*.sh
+      - .gitattributes
+      - MANIFEST.in
+      - tools/beta/**
       - tools/check_wheel.py
       - tests/test_native_fixtures.py
       - tests/test_browser_availability.py

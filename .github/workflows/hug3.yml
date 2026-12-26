@@ -229,3 +229,31 @@ jobs:
               except (ValueError, OSError):
                   print("The distribution changed during testing.", file=summary)
                   raise
+          # Use the clean step output even if a test rewrites dist/receipt.json.
+          with Path("receipt.json").open("x", encoding="utf-8") as file:
+              json.dump(receipt, file, sort_keys=True)
+      - name: Retain only the verified receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: receipt-${{ github.sha }}-${{ matrix.os }}-${{ matrix.python }}
+          path: receipt.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  platform-parity:
+    needs: wheel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: receipt-*
+          path: receipts
+      - run: python -IB tools/check_matrix.py receipts
