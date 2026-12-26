@@ -232,7 +232,7 @@ fn dispatch() -> Result<u8, String> {
                         || types.insert(name.to_owned(), ty.to_owned()).is_some()
                     {
                         return Err(
-                            "Choose one type per parameter from int, float, str or bool.".into(),
+                            "Choose one type per parameter from int, float, str or bool. For a sequence, write a local Python function that builds the sequence from typed inputs.".into(),
                         );
                     }
                 }
@@ -525,7 +525,17 @@ fn dispatch() -> Result<u8, String> {
             Err(error) => return Err(error),
         },
         "docs" | "serve" | "test" => source::resolve(&root, &target)?,
-        _ => source::resolve_local(&root, &target)?,
+        _ => source::resolve_local(&root, &target).map_err(|mut error| {
+            if action == "run"
+                && error.starts_with("No local module ")
+                && target.split('.').all(source::library::public_identifier)
+            {
+                error.push_str(&format!(
+                    "\nhug run looks for local code. To check for a library function without importing it, try\n  hug library {target} --only"
+                ));
+            }
+            error
+        })?,
     };
     let label = location(&root, &s);
     if preview_only {

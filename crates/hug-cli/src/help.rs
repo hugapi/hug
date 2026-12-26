@@ -15,8 +15,9 @@ the function. --builtin selects public functions in embedded math.",
         "run" => {
             "Usage: hug run TARGET [ARG ...]
        hug run FILE.py COMMAND [ARG ...]
-Run a trusted Python function or registered command once.
+Run a trusted local Python function or registered command once.
 Try hug run calculate_shipping 10 --international
+For library functions, try hug library MODULE.FUNCTION --only without importing code.
 Use hug run TARGET --help for the live options. This imports the module."
         }
         "inspect" => {

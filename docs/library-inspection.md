@@ -114,6 +114,25 @@ inspection output. If inspection times out, check module initialization
 and interpreter shutdown before trying again. Stopping the worker cannot
 undo effects of an import.
 
+## Average three numbers
+
+[Choose a scalar type](#inspect-interactively) when one field supplies one
+value. `statistics.mean(data)` expects a sequence of numbers. Choosing
+`str` for `data` would pass the characters of a string. Give each number
+its own field instead. Save this wrapper as `file.py` in an empty directory.
+
+```python
+from statistics import mean
+
+
+def average(first: float, second: float, third: float) -> float:
+    return mean([first, second, third])
+```
+
+Run `hug run average 2 4 6` for `4.0`, or open `hug ui average` and enter
+the same numbers. For a variable number of entries, see
+[repeated text inputs](string-lists.md) and convert each item explicitly.
+
 ## Save a compiled function on a page
 
 ```python
