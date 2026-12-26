@@ -151,16 +151,74 @@ does not measure that workflow. The wheel predates a follow-up fix for
 re-export chains returning to a previously visited module under another
 name. None of these fixtures uses such a cycle.
 
-## Next experiments
+## Reusing the enclosing catalog for a qualified selection
 
-1. For qualified names, [lookup](../crates/hug-cli/src/library.rs) resolves
-   the function and browses its module again. Try browsing once and selecting
-   from that catalog. Preserve explicit unverified extension targets and
-   origin checks. The qualified 1,024-entry case cost an extra 0.685 ms at
-   the median of paired run differences, with a 0.671–0.718 ms range.
-2. If bulk review is important, [review](../crates/hug-source/src/library/review.rs)
-   currently searches the callable list, canonicalizes the root and serializes
-   the revisions for every hint. Measure preparing those shared inputs once
-   per catalog. Require identical hints on every target and stale detection
-   for changed initializers, implementations and stubs. Avoid caching across
-   separate reads of a potentially edited project.
+The next trial compares the same command on two installed wheels. The
+[lookup change](../crates/hug-source/src/library.rs) in `61bfaffd` uses
+the enclosing catalog's selected entry when available. Compiled members
+without stubs and names beyond a partial listing still need a targeted
+read. The earlier desktop88 run found that adding a qualified name to the
+1,024-function listing cost 0.685 ms at the median of run differences.
+
+Install the two Linux wheels into separate empty CPython 3.12 environments
+as above. Set `OLD_CLI` to the first environment's installed `hug`, `OLD_WHEEL`
+to its wheel, and `py` and `WHEEL` to the second environment's Python and
+wheel. The selected interpreter, working directory and generated project
+are identical for both CLIs within each run.
+
+```sh
+for n in 1 2 3 4 5
+do
+    taskset -c 6 "$py" -IB benchmarks/library.py --wheel "$WHEEL" --focused \
+        --baseline "$OLD_CLI" "$OLD_WHEEL" --samples 100 > "compare-$n.json"
+done
+```
+
+| Artifact | SHA-256 |
+| --- | --- |
+| desktop94 wheel | `b17c88fd25be33852a73063b573c803435e9848bcf5603c0755683a6485c3c85` |
+| desktop94 CLI | `875cafa5e1c169d494bd437d2cd18ea70cddb9509ae49264cf7bc6923d0556c4` |
+| desktop95 wheel | `f4c9c7c90a5a0df51b83e9b2f6c921ee75ee2f530653a3674f6d4ac024cdef04` |
+| desktop95 CLI | `03239f23060bd1f14334103a586877f9ea3056ae3815aec5bbb8aa4c1a023e14` |
+
+All 8,000 timed launches completed. The two CLIs returned byte-identical
+output for each matched case, including review IDs. Host, synthetic tree
+and summary statistics follow the first trial. The driver shuffled 16
+commands per round. One-minute load ranged from 6.44 to 7.13 at run
+boundaries. Another short correctness probe ran on CPU 7.
+
+| Qualified target | Full p50 ms, 94 → 95 | Full p95 ms, 94 → 95 | Only p50 ms, 94 → 95 | Adjusted change ms, median (range) |
+| --- | ---: | ---: | ---: | ---: |
+| `calendar.isleap` | 3.536 → 2.822 | 5.034 → 3.646 | 2.808 → 2.746 | −0.633 (−0.652 to −0.574) |
+| `colorsys.rgb_to_hsv` | 2.508 → 2.360 | 3.399 → 3.220 | 2.264 → 2.233 | −0.117 (−0.242 to −0.058) |
+| `lib1024b.quote0000` | 12.127 → 11.251 | 15.722 → 15.302 | 2.889 → 2.845 | −0.762 (−1.066 to −0.697) |
+| `math.sqrt` | 1.990 → 1.945 | 2.586 → 3.000 | 1.946 → 1.889 | −0.006 (−0.037 to +0.018) |
+
+The unchanged `--only` path ran slightly faster on desktop95 throughout.
+For each run, the last column subtracts the control change from the full
+catalog change, using `(full95 − full94) − (only95 − only94)` on medians.
+This estimate includes other wheel differences and shared-host noise.
+The source-backed targets improved consistently. The compiled target
+showed no clear median improvement and a higher p95. Its fallback still
+has to request a member absent from the file listing.
+
+### Partial results require separate correctness checks
+
+A separate 40-module package exceeded the shared lookup budget. A
+qualified late export on desktop95 included its defining source and stub
+in the review. A same-size edit to that source changed the review ID on
+desktop95 and left it unchanged on desktop94. These responses should differ,
+so they are excluded from the byte-equality timing trial. A follow-up
+[regression test](../crates/hug-source/tests/library_focused.rs) checks
+that the resolved export's stub conflict replaces its stale lookup warning
+while preserving unresolved sibling warnings. This correction follows
+the timed wheels.
+
+## Next experiment
+
+If bulk review is important, [review](../crates/hug-source/src/library/review.rs)
+currently searches the callable list, canonicalizes the root and serializes
+the revisions for every hint. Measure preparing those shared inputs once
+per catalog. Require identical hints on every target and stale detection
+for changed initializers, implementations and stubs. Avoid caching across
+separate reads of a potentially edited project.

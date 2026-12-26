@@ -5,6 +5,7 @@ mod environment;
 pub use environment::{roots, Root};
 mod files;
 mod inference;
+pub mod inspection;
 pub use inference::Suggestion;
 mod review;
 pub use review::review;
@@ -295,6 +296,10 @@ impl Search<'_> {
     }
 }
 
+fn unverified(module: &str, name: &str) -> String {
+    format!("Could not verify {module}.{name} as a public function.")
+}
+
 /// The empty module lists only immediate children. Opening a package reads
 /// its own declarations and referenced exports, never the bodies of siblings.
 pub fn browse(root: &Path, module: &str) -> Result<Catalog, String> {
@@ -338,9 +343,7 @@ pub fn browse(root: &Path, module: &str) -> Result<Catalog, String> {
             }
             callables.push(call);
         } else {
-            search.warnings.push(format!(
-                "Could not verify {module}.{name} as a public function."
-            ));
+            search.warnings.push(unverified(module, &name));
         }
     }
     Ok(Catalog {
@@ -368,6 +371,15 @@ pub fn browse_for(root: &Path, target: &str) -> Result<Catalog, String> {
     let selection = focused(root, target)?;
     for revision in selection.revisions {
         include_revision(&mut catalog.revisions, revision)?;
+    }
+    // A late export may have been skipped when the shared lookup budget
+    // ran out. Replace only its stale warning, preserving sibling evidence.
+    let stale = unverified(module, name);
+    catalog.warnings.retain(|warning| *warning != stale);
+    for warning in selection.warnings {
+        if !catalog.warnings.contains(&warning) {
+            catalog.warnings.push(warning);
+        }
     }
     catalog.callables.extend(selection.callables);
     Ok(catalog)

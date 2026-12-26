@@ -1,8 +1,8 @@
 //! Collect exactly one bounded receipt from a trusted, short-lived interpreter.
-use serde::{Deserialize, Serialize};
+use hug_source::library::inspection::validate;
+#[cfg(test)]
 use serde_json::Value;
 use std::{
-    collections::BTreeSet,
     io::Read,
     process::{Child, Command, Stdio},
     sync::mpsc,
@@ -15,62 +15,6 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 const STALLED: &str = "Library inspection timed out after 10 seconds. Check for blocking code during import or interpreter shutdown before retrying.";
 const UNAVAILABLE: &str = "Cannot inspect this function. Check the selected interpreter, origin, registrations and live signature.";
 const OVERSIZE: &str = "Library inspection exceeded 64 KiB. Check interpreter startup output or choose a smaller function.";
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Receipt {
-    version: u8,
-    status: String,
-    target: String,
-    origin: String,
-    kind: String,
-    fields: Vec<Field>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Field {
-    name: String,
-    binding: String,
-    required: bool,
-    annotation: Value,
-}
-
-fn validate(bytes: &[u8], target: &str, origin: &str, kind: &str) -> Result<Receipt, &'static str> {
-    let data: Receipt = serde_json::from_slice(bytes).map_err(|_| UNAVAILABLE)?;
-    if data.version != 1
-        || data.status != "inspected"
-        || data.target != target
-        || data.origin != origin
-        || data.kind != kind
-        || data.fields.len() > 32
-    {
-        return Err(UNAVAILABLE);
-    }
-    let mut names = BTreeSet::new();
-    for f in &data.fields {
-        if !f.name.starts_with(|c: char| c.is_ascii_alphabetic())
-            || !f
-                .name
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || c == b'_')
-            || hug_source::hide_default(&f.name)
-            || !names.insert(&f.name)
-            || !matches!(
-                f.binding.as_str(),
-                "positional_only" | "positional_or_keyword" | "keyword_only"
-            )
-            || !(f.annotation.is_null()
-                || matches!(
-                    f.annotation.as_str(),
-                    Some("int" | "str" | "float" | "bool")
-                ))
-        {
-            return Err(UNAVAILABLE);
-        }
-    }
-    Ok(data)
-}
 
 pub(super) fn run(
     command: Command,

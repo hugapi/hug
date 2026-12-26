@@ -153,16 +153,22 @@ def verify_only(target, full_raw, focused_raw):
     return {"functions": 1, "reviews": 0, "revisions": len(focused["revisions"])}
 
 
-def run(wheel, samples, focused=False):
-    binary = Path(sysconfig.get_path("scripts")) / "hug"
+def artifact(binary, wheel):
     digest = hashlib.sha256(binary.read_bytes()).hexdigest()
     with zipfile.ZipFile(wheel) as dist:
         (script,) = [f for f in dist.namelist() if f.endswith(".data/scripts/hug")]
         if digest != hashlib.sha256(dist.read(script)).hexdigest():
             raise ValueError("Installed CLI does not match the supplied wheel.")
-    report = {
+    return {
         "binary_sha256": digest,
         "wheel_sha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
+    }
+
+
+def run(wheel, samples, focused=False, baseline=None):
+    binary = Path(sysconfig.get_path("scripts")) / "hug"
+    report = {
+        **artifact(binary, wheel),
         "python": platform.python_version(),
         "kernel": platform.release(),
         "affinity": sorted(os.sched_getaffinity(0)),
@@ -191,6 +197,10 @@ def run(wheel, samples, focused=False):
             commands = {name: ["library", name, "--json"] for name in CASES}
             commands.update({f"text/{name}": ["library", name] for name in CONTROLS})
             commands["version"] = ["--version"]
+        if baseline:
+            baseline_binary = baseline[0].resolve(strict=True)
+            report["baseline"] = artifact(baseline_binary, baseline[1])
+            commands.update({f"baseline/{key}": cmd for key, cmd in commands.items()})
         reference = {}
         rng = random.Random(328)
         names = list(commands)
@@ -198,7 +208,8 @@ def run(wheel, samples, focused=False):
         for round_index in range(samples + 1):
             rng.shuffle(names)
             for name in names:
-                command = [binary, *commands[name]]
+                executable = baseline_binary if name.startswith("baseline/") else binary
+                command = [executable, *commands[name]]
                 start = perf_counter_ns()
                 proc = subprocess.run(
                     command,
@@ -224,6 +235,13 @@ def run(wheel, samples, focused=False):
                     raise ValueError(f"Changed output for {name}")
                 else:
                     report["results"][name]["wall_ns"].append(elapsed)
+            if round_index == 0 and baseline:
+                for key, raw in reference.items():
+                    if (
+                        key.startswith("baseline/")
+                        and raw != reference[key.removeprefix("baseline/")]
+                    ):
+                        raise ValueError(f"Installed CLIs disagree on {key}")
             if round_index == 0 and focused:
                 for target in pairs:
                     key = f"only/{target}"
@@ -245,7 +263,18 @@ if __name__ == "__main__":
     parser.add_argument(
         "--focused", action="store_true", help="Pair qualified catalogs with --only"
     )
+    parser.add_argument(
+        "--baseline",
+        type=Path,
+        nargs=2,
+        metavar=("CLI", "WHEEL"),
+        help="Interleave a second installed CLI, requiring identical output in the same project and interpreter",
+    )
     args = parser.parse_args()
     if args.samples < 1:
         parser.error("Use at least one sample")
-    print(json.dumps(run(args.wheel, args.samples, args.focused), sort_keys=True))
+    print(
+        json.dumps(
+            run(args.wheel, args.samples, args.focused, args.baseline), sort_keys=True
+        )
+    )

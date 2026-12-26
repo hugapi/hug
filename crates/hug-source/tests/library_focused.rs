@@ -117,6 +117,7 @@ fn reviewing_a_target_beyond_the_listing_limit_tracks_its_actual_source() {
         .unwrap();
     }
     fs::write(root.join("many/__init__.py"), init).unwrap();
+    fs::write(root.join("many/mod39.pyi"), "def fee(other: float): ...").unwrap();
     let listing = browse(root, "many").unwrap();
     assert!(!listing.callables.iter().any(|item| item.name == "quote39"));
     let first = browse_for(root, "many.quote00").unwrap();
@@ -125,6 +126,16 @@ fn reviewing_a_target_beyond_the_listing_limit_tracks_its_actual_source() {
     let last = browse_for(root, "many.quote39").unwrap();
     assert!(last.revisions.iter().any(|r| r.module == "many.mod39"));
     assert_eq!(last.callables.last().unwrap().origin, "many.mod39.fee");
+    assert!(!last.warnings.iter().any(|w| w.contains("many.quote39")));
+    assert!(last.warnings.iter().any(|w| w.contains("many.quote38")));
+    assert!(last
+        .warnings
+        .iter()
+        .any(|w| w.contains("many.mod39.fee has a different stub signature")));
+    assert!(last
+        .revisions
+        .iter()
+        .any(|r| r.module == "many.mod39" && r.kind == "stub"));
     for name in ["many._private", "many.typo", "many", "many..quote00"] {
         assert!(browse_for(root, name).is_err());
     }
