@@ -489,7 +489,8 @@ fn parameter(
         }
     }
     let inferred = ty.is_none();
-    let literal_default = visible.and_then(|expr| match expr {
+    // A generic key can select a control by type without revealing its value.
+    let literal_default = default.filter(|_| !blocked).and_then(|expr| match expr {
         Expr::NoneLiteral(_) => Some("None"),
         _ => literal(expr),
     });

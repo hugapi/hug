@@ -335,6 +335,8 @@ def ship(API_KEY: Literal["sensitive-choice", "other-key"] = "sensitive-choice",
         for field in fields[:4]:
             self.assertIsNone(field["control"])
         self.assertEqual(fields[4]["control"], "number")
+        self.assertEqual(fields[4]["type"], "int")
+        self.assertNotIn("literal_default", fields[4])
         self.assertIsNone(fields[0]["type"])
         self.assertIn("custom interface", fields[0]["reason"])
         self.assertEqual(fields[-1]["control"], "select")
