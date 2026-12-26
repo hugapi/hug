@@ -418,6 +418,7 @@ def form_widget(
     clear_on_success=(),
     focus_on_success=None,
     on_success=None,
+    adaptive=False,
 ):
     """Build a native form. Omitting submit produces a disabled preview."""
     form = QWidget()
@@ -537,6 +538,12 @@ def form_widget(
     def finish(reply):
         form.setProperty("hugPending", False)
         form.setEnabled(True)
+        window = form.window()
+        return_focus = not adaptive or (
+            window.hasFocus()
+            and window.property("hugPendingFocus") == form.objectName()
+            and form.isVisible()
+        )
         if not reply or reply["status"] != "ok":
             messages = (reply or {}).get("errors", {})
             first = None
@@ -557,7 +564,8 @@ def form_widget(
                     focus_target(key).setAccessibleDescription(spoken)
                     if first is None:
                         first = focus_target(key)
-            _focus(first if first is not None else button)
+            if return_focus:
+                _focus(first if first is not None else button)
             status.setText(
                 {
                     "invalid": "Check your submission.",
@@ -593,12 +601,11 @@ def form_widget(
                     control.clear()
             else:
                 control.clear()
-        if focus_on_success:
-            _focus(focus_target(focus_on_success))
-        elif value is not None:
-            _focus(result)
-        else:
-            _focus(button)
+        if return_focus:
+            if focus_on_success:
+                _focus(focus_target(focus_on_success))
+            else:
+                _focus(result if value is not None else button)
         QAccessible.updateAccessibility(
             QAccessibleAnnouncementEvent(form, status.text())
         )
@@ -621,6 +628,12 @@ def form_widget(
             value = _value(controls[key])
             if value is not None:
                 values[key] = value
+        if adaptive:
+            # Disabling a focused form normally transfers focus to a sibling.
+            # Park it on the window until the user navigates or another tool runs.
+            window = form.window()
+            window.setProperty("hugPendingFocus", form.objectName())
+            window.setFocus()
         form.setEnabled(False)
         result.clear()
         output.hide()
@@ -825,7 +838,7 @@ def _run_window(app, window, build):
             body.end_session()
 
 
-def _planned_form(plan, settings, *, examples=()):
+def _planned_form(plan, settings, *, examples=(), adaptive=False):
     from . import _native
 
     prepared = _native.desktop_form(plan)
@@ -835,6 +848,7 @@ def _planned_form(plan, settings, *, examples=()):
         description,
         submit=prepared.submit,
         examples=examples,
+        adaptive=adaptive,
         validate=partial(prepared.submit, validate_only=True),
     )
     body.setObjectName(plan[1])

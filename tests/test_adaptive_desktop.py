@@ -315,6 +315,66 @@ class AdaptiveDesktop(unittest.TestCase):
         self.assertEqual((quote.toPlainText(), total.toPlainText()), ("12.5", "5"))
         self.assertEqual(self.calls, ["shipping", "sum"])
 
+    def test_tab_after_filtering_reaches_the_visible_tool(self):
+        self.show("sidebar", grouped=True)
+        body = self.window.widget()
+        search = body.findChild(self.qt.QLineEdit)
+        search.setFocus()
+        self.test.keyClicks(search, "other")
+        self.assertTrue(self.shipping.isVisible())
+        self.test.keyClick(search, self.key.Key_Tab)
+        self.assertTrue(body.names.hasFocus())
+        self.assertEqual(body.names.currentItem().text(), "Double")
+        self.test.keyClick(body.names, self.key.Key_Tab)
+        self.assertEqual(self.app.focusWidget().objectName(), "value")
+        search.setFocus()
+        search.setText("no match")
+        self.assertFalse(body.names.isEnabled())
+        search.clear()
+        self.assertTrue(body.names.isEnabled())
+        self.assertEqual(self.calls, [])
+
+    def test_pending_reply_does_not_interrupt_another_tool(self):
+        self.show("grid")
+        button = self.shipping.findChild(self.qt.QPushButton, "submit")
+        result = self.shipping.findChild(self.qt.QPlainTextEdit, "result")
+        for weight in ("10", "bad"):
+            with self.subTest(weight=weight):
+                self.weight.setText(weight)
+                button.setFocus()
+                with patch.object(self.desktop, "run_task") as queued:
+                    self.test.keyClick(button, self.key.Key_Space)
+                _, work, finish = queued.call_args.args
+                self.test.keyClick(self.app.focusWidget(), self.key.Key_Tab)
+                self.assertTrue(self.first.hasFocus())
+                self.first.clear()
+                self.test.keyClicks(self.first, "12")
+                finish(work())
+                self.test.qWait(20)
+                self.assertTrue(self.first.hasFocus())
+                self.test.keyClicks(self.first, "3")
+                self.assertEqual(self.first.text(), "123")
+                self.assertEqual(result.isVisible(), weight == "10")
+        self.assertEqual(self.calls, ["shipping"])
+
+    def test_only_latest_pending_tool_can_return_focus(self):
+        self.show("grid")
+        self.weight.setText("10")
+        self.first.setText("2")
+        self.second.setText("3")
+        with patch.object(self.desktop, "run_task") as queued:
+            for form in (self.shipping, self.sum):
+                button = form.findChild(self.qt.QPushButton, "submit")
+                button.setFocus()
+                self.test.keyClick(button, self.key.Key_Space)
+        first, latest = queued.call_args_list
+        _, work, finish = first.args
+        finish(work())
+        self.assertTrue(self.window.hasFocus())
+        _, work, finish = latest.args
+        finish(work())
+        self.assertTrue(self.sum.findChild(self.qt.QPlainTextEdit, "result").hasFocus())
+
     def test_grouped_sidebar_skips_headers_and_searches_groups(self):
         self.show("sidebar", grouped=True)
         body = self.window.widget()

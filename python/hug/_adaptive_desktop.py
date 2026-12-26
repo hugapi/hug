@@ -67,6 +67,20 @@ class _Grid(QWidget):
 
 
 class _ToolList(QListWidget):
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        if event.reason() in (
+            Qt.FocusReason.TabFocusReason,
+            Qt.FocusReason.BacktabFocusReason,
+        ):
+            current = self.currentItem()
+            if current is None or current.isHidden():
+                self.setCurrentIndex(
+                    self.moveCursor(
+                        self.CursorAction.MoveHome, Qt.KeyboardModifier.NoModifier
+                    )
+                )
+
     def moveCursor(self, action, modifiers):
         target = super().moveCursor(action, modifiers)
         move = self.CursorAction
@@ -120,7 +134,7 @@ class _Sidebar(QWidget):
         self.headings = []
         previous = header = None
         for plan, settings in forms:
-            form = _desktop._planned_form(plan, settings)
+            form = _desktop._planned_form(plan, settings, adaptive=True)
             group = groups[form.objectName()] if groups else ""
             if group and group != previous:
                 header = self.names.count()
@@ -168,6 +182,7 @@ class _Sidebar(QWidget):
         for header in self.headings:
             self.names.setRowHidden(header, header not in found)
         self.empty.setVisible(not found)
+        self.names.setEnabled(bool(found))
 
     def choose_first(self):
         for index in self.tools:
@@ -198,7 +213,8 @@ def launch(forms, layout, *, groups=None) -> int:
             body = _Sidebar(forms, groups)
         else:
             widgets = [
-                _desktop._planned_form(plan, settings) for plan, settings in forms
+                _desktop._planned_form(plan, settings, adaptive=True)
+                for plan, settings in forms
             ]
             body = _Grid(widgets, stack=layout == "stack", groups=groups)
         body.setWindowTitle("Tools")
