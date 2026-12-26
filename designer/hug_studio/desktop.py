@@ -93,6 +93,30 @@ def panel():
     return widget, layout
 
 
+class SourceReview(QDialog):
+    """Keep newly enabled Save reachable even when Qt skips native buttons."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.approve = QCheckBox("I reviewed the route, access, imports and effects.")
+        self.buttons = QDialogButtonBox(BUTTON.Save | BUTTON.Cancel)
+
+    def focusNextPrevChild(self, forward):
+        # The platform can reorder buttons on show or change their focus
+        # policies on enable. Follow the current visible order.
+        if self.focusWidget() is self.approve:
+            previous = self.approve
+            for button in sorted(
+                self.buttons.buttons(),
+                key=lambda b: b.x(),
+                reverse=self.buttons.isRightToLeft(),
+            ):
+                button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+                QWidget.setTabOrder(previous, button)
+                previous = button
+        return super().focusNextPrevChild(forward)
+
+
 class Reply(QObject):
     done = Signal(object, object)
 
@@ -1168,7 +1192,7 @@ class Studio(QMainWindow):
             if error:
                 back(error)
                 return
-            dialog = QDialog(self)
+            dialog = SourceReview(self)
             dialog.setWindowTitle("Review " + data["settings"])
             dialog.resize(860, 650)
             layout = QVBoxLayout(dialog)
@@ -1193,9 +1217,9 @@ class Studio(QMainWindow):
                 details.addWidget(area)
             split.addWidget(details)
             layout.addWidget(split)
-            approve = QCheckBox("I reviewed the route, access, imports and effects.")
+            approve = dialog.approve
             layout.addWidget(approve)
-            buttons = QDialogButtonBox(BUTTON.Save | BUTTON.Cancel)
+            buttons = dialog.buttons
             buttons.rejected.connect(dialog.reject)
             buttons.accepted.connect(dialog.accept)
             save = buttons.button(BUTTON.Save)
@@ -1224,16 +1248,8 @@ class Studio(QMainWindow):
             approve.toggled.connect(save.setEnabled)
             layout.addWidget(buttons)
             buttons.button(BUTTON.Cancel).setDefault(True)
-            # Save starts disabled. Keep it in the keyboard path when consent
-            # enables it, following the platform's actual button layout.
-            previous = approve
-            order = buttons.layout()
-            for index in range(order.count()):
-                button = order.itemAt(index).widget()
-                if isinstance(button, QPushButton):
-                    button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-                    QWidget.setTabOrder(previous, button)
-                    previous = button
+            for button in buttons.buttons():
+                button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             details.widget(0).setFocus()
 
             def decision(result):

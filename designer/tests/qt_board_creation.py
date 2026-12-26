@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QTableWidget,
+    QWidget,
 )
 
 from hug_studio.canvas import PagePreviews
@@ -235,6 +236,56 @@ class BoardCreation(unittest.TestCase):
             [table.horizontalHeaderItem(i).text() for i in range(table.columnCount())],
             ["Created", "Text"],
         )
+
+    def test_review_traversal_survives_native_buttons_losing_tab_focus(self):
+        form = self.open_page()
+        self.compose(form)
+        QTest.keyClick(form.preview, KEY.Key_Return)
+        dialog, save = self.review()
+        self.wait(dialog.isActiveWindow)
+        consent = dialog.findChild(QCheckBox)
+        buttons = dialog.findChild(QDialogButtonBox)
+        cancel = buttons.button(QDialogButtonBox.StandardButton.Cancel)
+        self.wait(lambda: save.isVisible() and cancel.isVisible())
+        # Model native styles skipping push buttons in the normal focus chain.
+        for button in (cancel, save):
+            button.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        consent.setFocus()
+        self.wait(consent.hasFocus)
+        QTest.keyClick(consent, KEY.Key_Tab)
+        self.assertTrue(cancel.hasFocus())
+        QTest.keyClick(cancel, KEY.Key_Backtab)
+        self.assertTrue(consent.hasFocus())
+        QTest.keyClick(consent, KEY.Key_Space)
+        ordered = sorted(
+            (cancel, save), key=lambda b: b.x(), reverse=dialog.isRightToLeft()
+        )
+        canvas = dialog.findChild(PagePreviews).canvas
+        selected = next(
+            b for b in canvas.findChildren(QPushButton, "canvasLayer") if b.isChecked()
+        )
+        # A platform reordering during enable can put the canvas between
+        # the two buttons. Test both sides of the boundary.
+        QWidget.setTabOrder(ordered[0], selected)
+        for button in ordered:
+            button.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        for key, sequence in (
+            (KEY.Key_Tab, [*ordered, selected]),
+            (KEY.Key_Backtab, [*reversed(ordered), consent]),
+        ):
+            for target in sequence:
+                QTest.keyClick(self.app.focusWidget(), key)
+                self.assertTrue(target.hasFocus(), repr(self.app.focusWidget()))
+        QTest.keyClick(consent, KEY.Key_Space)
+        self.assertFalse(save.isEnabled())
+        QTest.keyClick(consent, KEY.Key_Tab)
+        self.assertTrue(cancel.hasFocus())
+        QTest.keyClick(cancel, KEY.Key_Tab)
+        self.assertNotIn(self.app.focusWidget(), (consent, cancel, save, None))
+        QTest.keyClick(self.app.focusWidget(), KEY.Key_Escape)
+        self.wait(lambda: self.app.activeModalWidget() is form)
+        self.assert_files()
+        form.reject()
 
     def test_create_review_cancel_save_and_undo(self):
         d = self.open_page()

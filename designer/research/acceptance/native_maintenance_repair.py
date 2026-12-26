@@ -4,6 +4,7 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QCheckBox, QDialogButtonBox, QPlainTextEdit
 
@@ -61,6 +62,7 @@ class Repair:
         self.assertIs(w.previous, previous)
         w.activateWindow()
         self.wait(w.isActiveWindow)
+        QTest.keySequence(w, QKeySequence("Alt+1"))
         repair = w.layer_actions["repair"]
         tab_to(repair, 24)
         QTest.keyClick(repair, KEY.Key_Space)
