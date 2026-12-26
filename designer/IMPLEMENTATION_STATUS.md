@@ -3,6 +3,12 @@
 [Private beta 1 trials](research/acceptance/private-beta.md) take priority before broader
 production checks. The framework tracks shared acceptance in `PRIVATE_BETA.md`.
 
+[26 December 2026 · Progressive complexity and invariants](research/acceptance/progression.md)
+records a first-use gap. The installed project chooser finds an untyped
+greeting but the editor session requires an annotation for preview.
+Known nonempty validation is visible in source facts. General invariant
+coverage, impact review and stateful generation remain acceptance work.
+
 The [Flutter preview](flutter/README.md) covers typed function creation
 and presentation edits on Linux and the web. See the
 [paired trial](INTEGRATION.md#shared-flutter-preview) and the

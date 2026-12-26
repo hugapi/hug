@@ -1,8 +1,8 @@
 # Delivery gates
 
 Follow [hug's pinned proposals](../ROADMAP.md), especially
-[HOPE 313](https://github.com/hugapi/HOPE/blob/ba9b69a26ed6e31479e8eb91d9bd5351785d0ce7/all/HOPE-313--Visual-Interface-Authoring.md).
-[HOPE 326](https://github.com/hugapi/HOPE/blob/ba9b69a26ed6e31479e8eb91d9bd5351785d0ce7/all/HOPE-326--Native-and-Web-Interfaces.md)
+[HOPE 313](https://github.com/hugapi/HOPE/blob/13d2c97bbaf8aa5552a8af559daecbe52b7ae777/all/HOPE-313--Visual-Interface-Authoring.md).
+[HOPE 326](https://github.com/hugapi/HOPE/blob/13d2c97bbaf8aa5552a8af559daecbe52b7ae777/all/HOPE-326--Native-and-Web-Interfaces.md)
 requires evidence from both desktop and browser for each applicable gate.
 Native is the default for `hug design` and `hug ui`. Check the default
 with Qt installed and absent, `hug design --web`, `hug web`, and URL-only `--no-open`.
@@ -11,9 +11,29 @@ These gates belong to hug studio. hug tracks its own gates. Work can
 overlap. A gate needs evidence for the whole outcome, including failure
 cases. [Status](IMPLEMENTATION_STATUS.md) lists verified slices.
 
+## A small change at every gate
+
+[Progressive Complexity](https://github.com/hugapi/HOPE/blob/13d2c97bbaf8aa5552a8af559daecbe52b7ae777/all/HOPE-331--Progressive-Complexity.md)
+and [First-Class Invariants](https://github.com/hugapi/HOPE/blob/13d2c97bbaf8aa5552a8af559daecbe52b7ae777/all/HOPE-332--First-Class-Invariants.md)
+apply across the milestones. Use the [studio acceptance walk](research/acceptance/progression.md)
+before adding a required concept. Record the immediate benefit and the
+cost of the next change, including what happens on removal. Keep evidence
+separate for each editor and app renderer.
+
+- First open an ordinary untyped greeting. Show text supplied by the
+  local interface and an unknown Python type. Check that a first label
+  edit requires no authored page and reset reveals current defaults.
+- Follow one rule from its declaration through controls, authoritative
+  validation, inspection, help, schemas, tests and the change review.
+  Show partial coverage and opaque behavior. Never add an executable
+  rule to presentation settings or derive permission from validation.
+- Test one correction in a disposable log. Check stable identity and
+  count, stale edits, rollback before commit and refresh after commit.
+  Make generated trials and regression capture separate opt-in steps.
+
 ## Shared Flutter renderer for private beta 1
 
-[HOPE 330](https://github.com/hugapi/HOPE/blob/aaab17c7d6289e2754d118e1a3bd4f5a15c10d3a/all/HOPE-330--Flutter-Application-Rendering.md) supersedes the toolkit choice in HOPE 326. Keep one definition and
+[HOPE 330](https://github.com/hugapi/HOPE/blob/13d2c97bbaf8aa5552a8af559daecbe52b7ae777/all/HOPE-330--Flutter-Application-Rendering.md) supersedes the toolkit choice in HOPE 326. Keep one definition and
 one set of access rules across desktop, phone and web applications. Keep
 semantic HTML for websites, documentation and progressive enhancement.
 
@@ -30,7 +50,7 @@ semantic HTML for websites, documentation and progressive enhancement.
 
 ## Adaptive applications for private beta 1
 
-[HOPE 329](https://github.com/hugapi/HOPE/blob/1e551e70225db485a96bb98aab32edb1ededf8b3/all/HOPE-329--Adaptive-Application-Discovery-and-Layout.md)
+[HOPE 329](https://github.com/hugapi/HOPE/blob/13d2c97bbaf8aa5552a8af559daecbe52b7ae777/all/HOPE-329--Adaptive-Application-Discovery-and-Layout.md)
 starts with shipping and sum in one application. Test the two independent
 forms first. Follow with nested projects, duplicate names, keyboard search,
 inherited preferences and reviewed edits that survive a change of host.
@@ -52,14 +72,14 @@ The [backlog](BACKLOG.md) tracks work in progress. Record proposed
 changes to shared behavior with the hug maintainers first. Document
 explicitly agreed deferrals separately from open work.
 
-[HOPE 327](https://github.com/hugapi/HOPE/blob/ba9b69a26ed6e31479e8eb91d9bd5351785d0ce7/all/HOPE-327--First-Class-Examples.md)
+[HOPE 327](https://github.com/hugapi/HOPE/blob/13d2c97bbaf8aa5552a8af559daecbe52b7ae777/all/HOPE-327--First-Class-Examples.md)
 adds examples to the ordinary function and professional editing gates.
 Verify named inputs, synthetic states, independent expectations and actual
 results in both hosts. Exercise companion review, repair, recovery and
 the transition from a stub to tested Python. Check privacy, inert loading
 and deliberate adapter execution separately.
 
-[HOPE 328](https://github.com/hugapi/HOPE/blob/aca0939db4749d6d6b4dcbba3293431a2f2a147f/all/HOPE-328--Using-Existing-Python-Libraries.md)
+[HOPE 328](https://github.com/hugapi/HOPE/blob/13d2c97bbaf8aa5552a8af559daecbe52b7ae777/all/HOPE-328--Using-Existing-Python-Libraries.md)
 adds library browsing to discovery and composition. Check module and
 callable selection in both hosts, including aliases, competing origins,
 declared and inferred input evidence, explicit execution and app reuse.

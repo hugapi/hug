@@ -5,6 +5,21 @@ launcher. Use its `start status` to distinguish the active and available
 builds. After `start update`, open a fresh shell with `start`. Existing
 sessions retain their packages. Use `hug-guide` in that shell.
 
+## From one function to a checked change
+
+The [acceptance walk](progression.md) separates installed observations
+from the design. Recheck each host with its revision before closing a gate.
+
+- [x] Verify typed label-only save, reset, comment preservation, stale
+  refusal and import-free inspection in the installed editor session.
+- [ ] Start with `greeting(name)` without an annotation. Keep raw text,
+  distinguish empty from omitted, add an input and reset across hosts.
+- [ ] Bind nonnegative shipping weight once. Verify zero, refusal before
+  invocation, broken output and impact on examples across adapters.
+- [ ] Check a synthetic log correction with competing edits and failed
+  refresh. Reproduce a failure under an explicit budget and safely review
+  an independent expected result before saving a regression.
+
 ## Flutter preview
 
 Open a fresh beta terminal on the verified pair. Check that
