@@ -255,6 +255,26 @@ class HugOnly(Project):
     "Install hug studio or set GUIBUILDER_BIN to an absolute development binary",
 )
 class Designer(Project):
+    def test_generic_key_keeps_its_control_but_never_its_default(self):
+        self.source.write_bytes(
+            b"from pathlib import Path\nPath('imported').touch()\ndef ship(key=937183): return key\n"
+        )
+        with server(
+            self.project,
+            HUG,
+            "design",
+            "--web",
+            "--no-open",
+            "ship",
+            python=sys.executable,
+        ) as url:
+            opened = api(url, "open", target=0)
+            (field,) = opened["fields"]
+            self.assertEqual((field["control"], field["type"]), ("number", "int"))
+            self.assertIsNone(field.get("default"))
+            self.assertNotIn("937183", json.dumps(opened))
+            self.assertFalse((self.project / "imported").exists())
+
     def contract(self):
         """Only the known, unmodified shipping fixture is safe to execute."""
         self.assertEqual(self.source.read_bytes(), self.original)

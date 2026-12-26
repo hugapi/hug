@@ -1,5 +1,5 @@
 //! Only an explicit selection releases public literal values from the shared catalog.
-use super::{find, form_boundary, Snapshot, Target, STALE};
+use super::{find, form_boundary, signature, Snapshot, Target, STALE};
 use hug_source::{example_catalog, Example, ExampleExpectation, ExampleValue, Symbol};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -116,6 +116,35 @@ pub(super) fn describe(result: &mut Value, symbol: &Symbol, snapshot: &Snapshot)
 pub(super) fn load(target: &Target, revision: &str, id: &str) -> Result<Value, String> {
     let case = selected(target, revision, id)?.example;
     Ok(json!({"inputs":case.inputs,"expectation":case.expectation}))
+}
+
+// A loaded case remains the original function's example. Reuse the core
+// planner for compatibility checks, discarding its in-memory candidate.
+// No defaults, companions or approvals are created for the proposed stub.
+pub(super) fn draft(
+    target: &Target,
+    revision: &str,
+    id: &str,
+    signature: &signature::Signature,
+) -> Result<Value, String> {
+    if !target.surfaces.is_empty() {
+        return Err("Choose a standalone function with a loaded example.".into());
+    }
+    let case = selected(target, revision, id)?.example;
+    let stub = signature::generate(signature)?;
+    let symbol = signature::symbol(signature, &stub)?;
+    let draft = Draft {
+        name: None,
+        inputs: case.inputs,
+        expectation: case.expectation,
+    };
+    let edit = PlannedEdit::Create {
+        id: "preview".into(),
+        draft: draft.clone(),
+    };
+    const MISMATCH: &str = "This example does not fit the proposed function. Check the input names, types and required fields.";
+    plan(&symbol, None, edit).map_err(|_| MISMATCH)?;
+    Ok(json!({"inputs":draft.inputs,"expectation":draft.expectation}))
 }
 
 pub(super) fn selected(

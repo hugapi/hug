@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+import sys
 import sysconfig
 import tempfile
 import unittest
@@ -21,6 +22,9 @@ from PySide6.QtWidgets import (
 
 from hug_studio.new_function import NewFunction
 from hug_studio.session import Session, StudioError
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qt_options
 
 KEY = Qt.Key
 BIN = Path(sysconfig.get_path("scripts"))
@@ -533,6 +537,185 @@ def estimate():
         self.assertIn("verify", d.problem.text())
         self.assertEqual(d.steps.currentIndex(), 0)
         self.assertFalse(list(self.root.iterdir()))
+
+
+class DraftExample(qt_options.StudioCase):
+    """Load a saved case, then review a different signature without executing either."""
+
+    def open(self, name="International"):
+        w = self.examples(
+            MARKER
+            + b"""import hug
+@hug.example(weight=7, international=True).named("International").returns(45)
+@hug.example(weight=0).named("Domestic").returns(0)
+def home(weight: float, international: bool = False):
+    Path(__file__).with_name("called").touch()
+"""
+        )
+        if name:
+            w.examples.choice.setCurrentText(name)
+            self.press(w.examples.load)
+            self.assertIsNotNone(w.examples.inputs)
+        self.calls = []
+        request = w.request
+
+        def checked(op, payload, callback):
+            self.calls.append((op, payload))
+            request(op, payload, callback)
+
+        w.request = checked
+        w.function_action.trigger()
+        dialog = self.app.activeModalWidget()
+        self.assertIsInstance(dialog, NewFunction)
+        return dialog
+
+    def press(self, button):
+        self.assertTrue(button.isVisible() and button.isEnabled())
+        button.setFocus()
+        QTest.keyClick(button, KEY.Key_Space)
+        self.wait(lambda: not self.window.pending)
+
+    def test_explicit_draft_preview_never_changes_defaults_diff_or_save(self):
+        d = self.open()
+        draft = d.payload()
+        self.press(d.primary)
+        self.assertEqual(self.calls, [("stub", dict(draft, mode="review"))])
+        self.assertIn(
+            "app.py · home · decorator · International", d.example_note.toPlainText()
+        )
+        diff = d.tabs.widget(0).toPlainText()
+        self.assertFalse(
+            d.canvas.widget().findChild(QCheckBox, "international").isChecked()
+        )
+        self.assertTrue(d.back.hasFocus())
+        QTest.keyClick(d.back, KEY.Key_Tab)
+        self.assertTrue(d.use_example.hasFocus())
+        self.press(d.use_example)
+        self.assertTrue(d.use_example.hasFocus())
+        self.assertTrue(d.canvas.isVisible())
+        self.assertEqual(
+            self.calls[-1],
+            (
+                "stubexample",
+                {
+                    "target": self.target,
+                    "revision": self.doc["revision"],
+                    "id": next(
+                        c["id"]
+                        for c in self.doc["examples"]
+                        if c["name"] == "International"
+                    ),
+                    "signature": draft["signature"],
+                },
+            ),
+        )
+        sheet = d.canvas.widget()
+        weight = sheet.findChild(QLineEdit, "weight")
+        international = sheet.findChild(QCheckBox, "international")
+        self.assertEqual(weight.text(), "7")
+        self.assertTrue(international.isChecked())
+        for control in (weight, international, sheet.findChild(QPushButton, "submit")):
+            self.assertFalse(control.isEnabled())
+        self.assertEqual(
+            sheet.findChild(QPlainTextEdit, "result").toPlainText(),
+            "Original example · Expected return · 45",
+        )
+        self.assertIn("Not run", d.example_note.toPlainText())
+        self.assertEqual(d.tabs.widget(0).toPlainText(), diff)
+        self.assertEqual(d.tabs.widget(1).toPlainText(), SOURCE)
+        self.assertEqual(d.payload(), draft)
+        self.assertFalse(d.primary.isEnabled())
+        # Inspect the final request without writing a file.
+        proposed = []
+        d.request = lambda *args: proposed.append(args)
+        self.press(d.acknowledge)
+        self.press(d.primary)
+        op, submitted, refuse = proposed.pop()
+        self.assertEqual(op, "stub")
+        self.assertEqual(
+            submitted,
+            dict(draft, mode="save", digest=d._review[1]["digest"], acknowledged=True),
+        )
+        refuse(None, "Cancelled for test")
+        self.assertEqual(d.steps.currentIndex(), 0)
+        self.assertFalse(d.example_note.toPlainText())
+        self.assertFalse(
+            d.canvas.widget().findChild(QCheckBox, "international").isChecked()
+        )
+        d.reject()
+
+    def test_omissions_clear_back_and_late_reply(self):
+        d = self.open("Domestic")
+        self.press(d.primary)
+        self.press(d.use_example)
+        self.assertEqual(d.canvas.widget().findChild(QLineEdit, "weight").text(), "0")
+        self.assertIn("Omitted · international", d.example_note.toPlainText())
+        self.assertIn("Expected return · 0", d.example_note.toPlainText())
+        self.press(d.use_example)
+        self.assertEqual(
+            d.canvas.widget().findChild(QLineEdit, "weight").text(), "10.0"
+        )
+        self.assertNotIn("Expected", d.example_note.toPlainText())
+        self.press(d.use_example)
+        self.press(d.back)
+        self.assertFalse(d.example_note.toPlainText())
+        self.press(d.primary)
+        self.assertEqual(
+            d.canvas.widget().findChild(QLineEdit, "weight").text(), "10.0"
+        )
+        pending = []
+        d.request = lambda *args: pending.append(args)
+        self.press(d.use_example)
+        self.press(d.back)
+        d.reject()
+        self.app.processEvents()
+        op, payload, reply = pending.pop()
+        reply(self.session.request(op, **payload), None)
+        self.assertFalse(self.app.activeModalWidget())
+
+    def test_mismatch_leaves_review_open_and_pair_excludes_examples(self):
+        d = self.open()
+        d.fields.widget(0).name.setText("mass")
+        self.press(d.primary)
+        self.press(d.use_example)
+        self.assertIn("does not fit", d.example_note.toPlainText())
+        self.assertTrue(d.use_example.hasFocus())
+        self.assertEqual(d.steps.currentIndex(), 1)
+        self.assertFalse(d.acknowledge.isChecked())
+        self.press(d.back)
+        d.pair.setChecked(True)
+        d.page.path.setText("book.py")
+        d.page.name.setText("book")
+        d.page.heading.setText("Shipping")
+        self.press(d.primary)
+        self.assertEqual(d.steps.currentIndex(), 1)
+        self.assertFalse(d.use_example.isVisible() or d.example_note.isVisible())
+        self.assertEqual([op for op, _ in self.calls], ["stub", "stubexample", "stub"])
+        d.reject()
+        d.reject()
+
+    def test_selected_but_unloaded_example_is_ineligible(self):
+        d = self.open(None)
+        self.press(d.primary)
+        self.assertFalse(d.use_example.isVisible())
+        self.assertEqual([op for op, _ in self.calls], ["stub"])
+        d.reject()
+        d.reject()
+
+    def test_changed_source_requires_a_fresh_selection(self):
+        d = self.open()
+        self.press(d.primary)
+        self.files["app.py"] = self.files["app.py"].replace(b"weight=7", b"weight=8")
+        (self.root / "app.py").write_bytes(self.files["app.py"])
+        self.press(d.use_example)
+        self.assertIn("changed", d.example_note.toPlainText())
+        self.assertEqual(
+            d.canvas.widget().findChild(QLineEdit, "weight").text(), "10.0"
+        )
+        self.assertNotIn("Expected", d.example_note.toPlainText())
+        self.assertEqual([op for op, _ in self.calls], ["stub", "stubexample"])
+        d.reject()
+        d.reject()
 
 
 if __name__ == "__main__":

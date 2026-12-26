@@ -125,14 +125,19 @@ pub(super) fn body_line(stub: &Stub) -> usize {
         .count()
 }
 
-pub(super) fn describe(signature: &Signature, stub: &Stub) -> Result<Value, String> {
+pub(super) fn symbol(signature: &Signature, stub: &Stub) -> Result<hug_source::Symbol, String> {
     let symbols = hug_source::symbols_from_text(Path::new(&signature.path), &stub.source)?;
-    let [symbol] = symbols.as_slice() else {
-        return Err("Check the generated function.".into());
-    };
+    let [symbol]: [hug_source::Symbol; 1] = symbols
+        .try_into()
+        .map_err(|_| "Check the generated function.")?;
     if !symbol.public || symbol.name != signature.name {
         return Err("Choose a public function name.".into());
     }
+    Ok(symbol)
+}
+
+pub(super) fn describe(signature: &Signature, stub: &Stub) -> Result<Value, String> {
+    let symbol = &symbol(signature, stub)?;
     let html = preview::render(symbol, &preview::candidate(symbol, "")?)?;
     // Project the generated Python through the same controls as a saved form.
     let names = symbol

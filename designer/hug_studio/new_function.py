@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from .canvas import Canvas
 from .new_page import PageFields, _module, _note, _public, _row
+from .sample_output import SampleOutput, _expectation
 
 _TYPES = ["str", "int", "float", "bool", "list[str]"]
 
@@ -147,9 +148,10 @@ def _problem(field):
 class NewFunction(QDialog):
     """Keep the draft open during review. Only an acknowledged save can accept."""
 
-    def __init__(self, parent, targets, request):
+    def __init__(self, parent, targets, request, *, example=None):
         super().__init__(parent)
         self.request = request
+        self._example = example
         self.target = self.function_target = self.body_line = None
         self.reverse = self.saved = None
         self.saving = False
@@ -236,6 +238,20 @@ class NewFunction(QDialog):
         self.access.setMinimumHeight(120)
         self.access.setMaximumHeight(155)
         details.addWidget(self.access)
+        sample = QHBoxLayout()
+        self.use_example = QPushButton("Use loaded example")
+        self.use_example.setAutoDefault(False)
+        self.use_example.clicked.connect(self._toggle_example)
+        sample.addWidget(self.use_example)
+        self.example_note = QPlainTextEdit()
+        self.example_note.setAccessibleName("Original example and draft compatibility")
+        self.example_note.setReadOnly(True)
+        self.example_note.setTabChangesFocus(True)
+        self.example_note.setFixedHeight(
+            self.example_note.fontMetrics().lineSpacing() * 3 + 18
+        )
+        sample.addWidget(self.example_note, 1)
+        details.addLayout(sample)
         tabs = QTabWidget()
         details.addWidget(tabs)
         for title in ("Python changes", "New file"):
@@ -247,6 +263,7 @@ class NewFunction(QDialog):
             area.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
             tabs.addTab(area, title)
         self.canvas = Canvas()
+        self.sample = SampleOutput(self.canvas)
         tabs.addTab(self.canvas, "Form preview")
         self.tabs = tabs
         self.acknowledge = QCheckBox(
@@ -385,6 +402,9 @@ class NewFunction(QDialog):
         return ""
 
     def _update(self):
+        if self.sample.expected is not None and self.payload() != self._review[0]:
+            self._edit("The draft changed. Review the current inputs.")
+            return
         count = self.fields.count()
         row = self.inputs.currentRow()
         self.up.setEnabled(row > 0)
@@ -411,6 +431,7 @@ class NewFunction(QDialog):
         )
 
     def _edit(self, error=""):
+        self._drop_example()
         self._review = None
         self.steps.setCurrentIndex(0)
         self.steps.setEnabled(True)
@@ -504,14 +525,86 @@ class NewFunction(QDialog):
                 or not all(f["control"] for f in inputs)
             ):
                 return False
-            self.canvas.show_model(model, {}, model, "0" if paired else "@form")
+            self._show_model(model, paired)
         except (AttributeError, KeyError, TypeError, ValueError):
             return False
+        return True
+
+    def _show_model(self, model, paired, inputs=None):
+        self.canvas.show_model(
+            model, {}, model, "0" if paired else "@form", example_inputs=inputs
+        )
+        if not paired:
+            self.sample.render()
         # Enter on a preview button must never submit the review dialog.
         for button in self.canvas.findChildren(QPushButton):
             button.setAutoDefault(False)
             button.setDefault(False)
-        return True
+
+    def _describe_example(self, note="Preview only. Defaults stay unchanged."):
+        text = self._example[0] + "\n" + note
+        self.example_note.setPlainText(text)
+        self.use_example.setAccessibleDescription(text)
+
+    def _drop_example(self):
+        self._pending = None
+        if self.sample.expected is not None:
+            self.sample.clear()
+            self._show_model(self._review[1]["form"], False)
+        self.example_note.clear()
+        self.use_example.setAccessibleDescription("")
+        self.use_example.setText("Use loaded example")
+        self.use_example.setEnabled(True)
+
+    def _toggle_example(self):
+        if self._pending or not self._example or not self._review:
+            return
+        draft, review = self._review
+        if "page" in draft:
+            return
+        if self.sample.expected is not None:
+            self._drop_example()
+            self._describe_example()
+            return
+        self._pending = ticket = object()
+        self._update()
+        self.use_example.setEnabled(False)
+        self._describe_example("Checking the inputs against this draft…")
+
+        def loaded(data, error):
+            if self._pending is not ticket:
+                return
+            self._pending = None
+            if self.payload() != draft:
+                self._edit("The draft changed. Review the current inputs.")
+                return
+            self._update()
+            self.use_example.setEnabled(True)
+            self.use_example.setFocus()
+            if error:
+                self._describe_example(error)
+                return
+            inputs = data["inputs"]
+            omitted = [
+                f["name"]
+                for f in draft["signature"]["fields"]
+                if f["name"] not in inputs
+            ]
+            self.sample.expected = "Original example · " + _expectation(
+                data["expectation"]
+            )
+            self._show_model(review["form"], False, inputs)
+            self._describe_example(
+                self.sample.expected
+                + " · Not run."
+                + ("\nOmitted · " + ", ".join(omitted) if omitted else "")
+            )
+            self.use_example.setText("Clear draft example")
+            self.tabs.setCurrentIndex(2)
+
+        self.request(
+            "stubexample", dict(self._example[1], signature=draft["signature"]), loaded
+        )
 
     def _reviewed(self, data):
         if not (
@@ -557,6 +650,11 @@ class NewFunction(QDialog):
             else "I reviewed the Python and will implement the function body."
         )
         self._review = (self.payload(), data)
+        available = self._example is not None and not paired
+        self.use_example.setVisible(available)
+        self.example_note.setVisible(available)
+        if available:
+            self._describe_example()
         self.tabs.setTabText(1, "Function source" if paired else "New file")
         self.tabs.widget(0).setPlainText(data["diff"])
         self.tabs.widget(1).setPlainText(data["source"])
@@ -598,7 +696,8 @@ class NewFunction(QDialog):
         super().accept()
 
     def _closed(self):
-        self._pending = None
+        self._drop_example()
+        self._example = None
 
     def accept(self):
         # An implicit dialog acceptance cannot stand in for a reviewed save.

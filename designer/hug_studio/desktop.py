@@ -928,7 +928,9 @@ class Studio(QMainWindow):
     def new_function(self):
         from .new_function import NewFunction
 
-        dialog = NewFunction(self, self.targets, self.request)
+        dialog = NewFunction(
+            self, self.targets, self.request, example=self.examples.loaded_selection()
+        )
 
         def saved():
             self.function_token = dialog.reverse

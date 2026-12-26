@@ -130,6 +130,58 @@ class NewFunction(unittest.TestCase):
             )
             self.assertIn('<pre id="hug-result">12.5</pre>', response)
 
+    def test_preview_a_saved_example_on_an_unsaved_stub(self):
+        source = self.root / "baseline.py"
+        source.write_text(
+            "import hug\nfrom pathlib import Path\nPath('imported').touch()\n"
+            "@hug.example(weight=10, international=True).named('International').returns(45)\n"
+            "@hug.example(weight=-1).named('Negative').raises(ValueError)\n"
+            "def quote(weight: float, international: bool=False): raise AssertionError\n"
+        )
+        api(self.editor, "rescan")
+        opened = api(self.editor, "open", target=0)
+        preview = self.propose("preview")
+        self.assertEqual(preview["source"], SOURCE)
+
+        def load(index=0, fields=None, status=200):
+            return api(
+                self.editor,
+                "stubexample",
+                target=0,
+                revision=opened["revision"],
+                id=opened["examples"][index]["id"],
+                signature=SIGNATURE
+                if fields is None
+                else SIGNATURE | {"fields": fields},
+                status=status,
+            )
+
+        self.assertEqual(
+            load(),
+            {
+                "inputs": {"weight": 10, "international": True},
+                "expectation": {"kind": "returns", "value": 45},
+            },
+        )
+        self.assertEqual(
+            load(1),
+            {
+                "inputs": {"weight": -1},
+                "expectation": {"kind": "raises", "value": "ValueError"},
+            },
+        )
+        weight, international = SIGNATURE["fields"]
+        for fields in (
+            [weight],
+            [weight | {"kind": "str"}, international],
+            [weight, international, weight | {"name": "height"}],
+        ):
+            load(fields=fields, status=409)
+        self.assertEqual(self.propose("preview"), preview)
+        source.write_text(source.read_text().replace("weight=10", "weight=11"))
+        load(status=409)
+        self.assertEqual(list(self.root.iterdir()), [source])
+
     def test_save_example_before_implementation_and_catch_price_drift(self):
         saved = self.create()
         target = saved["target"]
@@ -186,6 +238,9 @@ class NewFunction(unittest.TestCase):
                 ask("exampletest", **stub, status=409)
                 edit = {"kind": "replace", "selection": stub["id"]}
         self.assertEqual(doc["body_line"], saved["body_line"])
+        self.assertIn(
+            "NotImplementedError on line 6", ask("exampletest", **stub)["review"]
+        )
         ask("exampletest", **stub, trust=True, status=409)
         api(self.editor, "reverse", token=saved["reverse"], status=409)
         self.assertCountEqual(self.root.iterdir(), [self.path, companion])

@@ -3701,8 +3701,22 @@ function newFunction() {
     );
     return;
   }
+  const entry = loadedExample?.entry;
+  const example =
+    entry &&
+    model?.example_editable &&
+    !model.source_only &&
+    !model.surfaces?.length &&
+    !model.page &&
+    !model.repair &&
+    !conflict &&
+    !targets[target]?.removed &&
+    model.examples?.some((item) => item.id === entry.id)
+      ? { entry, name: model.name, target, revision: model.revision }
+      : null;
   startFunction({
     api,
+    example,
     dialog,
     buttons,
     close,

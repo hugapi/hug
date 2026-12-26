@@ -218,7 +218,29 @@ export function fillExample(doc, entry, { inputs, expectation }) {
   return { entry, text: expectedText(expectation), omitted };
 }
 
-function showExpectation(doc, { entry, text, omitted }) {
+// Keep the draft iframe sandbox opaque. Only parse the original Rust sketch.
+// Form properties do not survive serialization, so reflect them in this
+// disposable copy. Neither the Python signature nor the saved form changes.
+export function draftExample(html, entry, data) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const sample = fillExample(doc, entry, data);
+  if (!showExpectation(doc, sample, "Original example · "))
+    throw Error("This preview cannot show an example expectation.");
+  for (const node of doc.querySelectorAll(".preview-fields [name]")) {
+    node.disabled = true;
+    if (node.type === "checkbox") node.toggleAttribute("checked", node.checked);
+    else if (node.tagName === "SELECT") {
+      const index = node.selectedIndex;
+      for (const option of node.options)
+        option.toggleAttribute("selected", option.index === index);
+      if (index < 0) node.prepend(new Option("", "", true, true));
+    } else if (node.tagName === "TEXTAREA") node.textContent = node.value;
+    else node.setAttribute("value", node.value);
+  }
+  return "<!doctype html>" + doc.documentElement.outerHTML;
+}
+
+function showExpectation(doc, { entry, text, omitted }, prefix = "") {
   const result = doc.querySelector(".result");
   if (!result) return;
   const block = doc.createElement("section");
@@ -230,7 +252,7 @@ function showExpectation(doc, { entry, text, omitted }) {
     node.textContent = value;
     block.append(node);
   }
-  add("h2", expectations[entry.expectation] + " · " + entry.name);
+  add("h2", prefix + expectations[entry.expectation] + " · " + entry.name);
   add("pre", text);
   if (omitted.length) add("p", "Omitted inputs · " + omitted.join(", "));
   add("p", "Loading this preview does not call Python.");

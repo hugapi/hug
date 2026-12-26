@@ -568,6 +568,30 @@ class Examples(QWidget):
         if return_focus:
             (self.load if self.cases else self.samples).setFocus()
 
+    def loaded_selection(self):
+        """Identify a loaded source case without forwarding its sample values."""
+        w = self.studio
+        if (
+            self.pending
+            or self.inputs is None
+            or w.sample.expected is None
+            or not self.editable
+            or not self.standalone
+            or not 0 <= self.choice.currentIndex() < len(self.cases)
+        ):
+            return None
+        case = self.cases[self.choice.currentIndex()]
+        target = w.targets[w.target]
+        origin = (
+            f"{target['file']} · {target['name']} · {case['source']} · "
+            f"{self.choice.currentText()}"
+        )
+        return origin, {
+            "target": w.target,
+            "revision": w.draft.opened["revision"],
+            "id": case["id"],
+        }
+
     def request(self):
         if self.pending or not self.cases or self.studio.sample.manual:
             return

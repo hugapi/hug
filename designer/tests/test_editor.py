@@ -549,6 +549,226 @@ def quote(parcel: Parcel, insured: bool=False):
         self.assertEqual(self.source.read_bytes(), TRIPWIRE)
         self.assertCountEqual(self.project.iterdir(), [self.source, self.settings])
 
+    def new_function_dialog(self):
+        p = self.page
+        p.locator("#project").press("Enter")
+        p.get_by_role("button", name="New function").press("Enter")
+        dialog = p.get_by_role("dialog", name="New function", exact=True)
+        expect(dialog.get_by_label("Python file")).to_be_focused()
+        expect(dialog.get_by_role("button", name="Review function")).to_be_enabled()
+        return dialog
+
+    def load_shipping_example(self, label):
+        p = self.page
+        p.locator("#try").click()
+        picker = p.get_by_role("combobox", name="Source example")
+        picker.select_option(label=label)
+        p.get_by_role("button", name="Load example").press("Enter")
+        expect(self.preview.locator("[data-expectation]")).to_contain_text(label)
+        return picker.input_value()
+
+    def test_draft_example_is_explicit_and_never_supplies_defaults(self):
+        from test_examples_runtime import SHIPPING
+        from test_stub_runtime import SIGNATURE, SOURCE
+
+        self.source.write_bytes(SHIPPING)
+        self.start()
+        p = self.page
+        requests = []
+        p.on(
+            "request",
+            lambda r: (
+                requests.append(r.post_data_json) if r.url.endswith("/api") else None
+            ),
+        )
+        dialog = self.new_function_dialog()
+        use = dialog.get_by_role("button", name="Use loaded example")
+        expect(use).to_have_count(0)
+        p.keyboard.press("Escape")
+        entry = self.load_shipping_example("International")
+        self.new_function_dialog()
+        frame = p.frame_locator('iframe[title="Proposed function preview"]')
+        expected = frame.locator("[data-expectation]")
+        source = dialog.locator(".signature-preview pre")
+        expect(source).to_have_text(SOURCE)
+        expect(use).to_be_enabled()
+        expect(dialog.locator("iframe")).to_have_attribute("sandbox", "")
+        self.assertNotIn("stubexample", [r["op"] for r in requests])
+        use.press("Enter")
+        clear = dialog.get_by_role("button", name="Clear draft example")
+        expect(clear).to_be_focused()
+        expect(expected).to_contain_text(
+            "Original example · Expected return · International"
+        )
+        expect(expected.locator("pre")).to_have_text("45")
+        expect(frame.locator('[name="weight"]')).to_have_value("10")
+        expect(frame.locator('[name="international"]')).to_be_checked()
+        expect(frame.locator("form, script, [href]")).to_have_count(0)
+        expect(frame.get_by_role("button")).to_be_disabled()
+        expect(source).to_have_text(SOURCE)
+        loaded = next(r for r in requests if r["op"] == "examplepreview")
+        self.assertEqual(loaded["id"], entry)
+        self.assertEqual(
+            [r for r in requests if r["op"] == "stubexample"],
+            [{**loaded, "op": "stubexample", "signature": SIGNATURE}],
+        )
+        clear.press("Space")
+        expect(use).to_be_focused()
+        expect(frame.locator("#hug-result")).to_be_visible()
+        use.press("Enter")
+        expect(expected).to_be_visible()
+        dialog.get_by_role("button", name="Review function").press("Enter")
+        diff = p.locator("#body pre")
+        expect(diff).to_contain_text("international: bool = False")
+        expect(diff).not_to_contain_text("weight: float =")
+        expect(diff).not_to_contain_text("International")
+        p.get_by_role("button", name="Back to inputs").press("Enter")
+        expect(source).to_have_text(SOURCE)
+        expect(frame.locator("#hug-result")).to_be_visible()
+        expect(expected).to_have_count(0)
+        use.press("Enter")
+        expect(expected).to_be_visible()
+        p.keyboard.press("Escape")
+        expect(p.locator(".function-example[srcdoc]")).to_have_count(0)
+        expect(self.preview.locator("[data-expectation] pre")).to_have_text("45")
+        for request in requests:
+            if request["op"] == "stub":
+                self.assertIn(request["mode"], ("preview", "review"))
+                self.assertEqual(request["signature"], SIGNATURE)
+            self.assertNotIn(request["op"], ("exampletest", "run", "save"))
+        self.assertEqual(
+            {f: f.read_bytes() for f in self.project.iterdir()}, {self.source: SHIPPING}
+        )
+
+    def test_draft_example_omissions_pairing_incompatible_and_stale(self):
+        from test_examples_runtime import SHIPPING
+
+        self.source.write_bytes(SHIPPING)
+        self.start()
+        p = self.page
+        self.load_shipping_example("Negative weight")
+        dialog = self.new_function_dialog()
+        frame = p.frame_locator('iframe[title="Proposed function preview"]')
+        use = dialog.get_by_role("button", name="Use loaded example")
+        use.press("Enter")
+        expected = frame.locator("[data-expectation]")
+        expect(expected).to_contain_text("Original example · Expected exception")
+        expect(expected).to_contain_text("Omitted inputs · international")
+        expect(expected.locator("pre")).to_have_text("ValueError")
+        pair = dialog.get_by_label("Create a page for this function")
+        pair.check()
+        expect(
+            dialog.get_by_role("button", name="Review function and page")
+        ).to_be_enabled()
+        expect(use).to_have_count(0)
+        expect(dialog.get_by_role("button", name="Clear draft example")).to_have_count(
+            0
+        )
+        pair.uncheck()
+        expect(use).to_be_enabled()
+        expect(frame.locator("#hug-result")).to_be_visible()
+        name = dialog.get_by_role("group", name="Input 1").get_by_label("Input name")
+        name.fill("mass")
+        use.click()
+        warning = dialog.locator(".signature-preview .warning")
+        expect(warning).to_contain_text("does not fit")
+        expect(expected).to_have_count(0)
+        expect(dialog.get_by_role("button", name="Review function")).to_be_enabled()
+        name.fill("weight")
+        expect(use).to_be_enabled()
+        self.source.write_bytes(SHIPPING + b"\n")
+        use.press("Enter")
+        expect(warning).to_be_visible()
+        expect(expected).to_have_count(0)
+        expect(dialog.locator(".signature-preview pre")).to_contain_text(
+            "weight: float,"
+        )
+        self.assertEqual(
+            {f: f.read_bytes() for f in self.project.iterdir()},
+            {self.source: SHIPPING + b"\n"},
+        )
+
+    def test_draft_example_keeps_markup_literal_and_omitted_choices_blank(self):
+        source = b"""import hug
+from pathlib import Path
+Path("imported").touch()
+@hug.example(weight='<img src="sample">').named("Markup").returns("</pre><img src=sample>")
+def calculate_shipping(weight: str):
+    Path("called").touch()
+"""
+        self.source.write_bytes(source)
+        self.start()
+        self.load_shipping_example("Markup")
+        dialog = self.new_function_dialog()
+        dialog.get_by_role("group", name="Input 1").get_by_label(
+            "Python type"
+        ).select_option("str")
+        dialog.get_by_label("Return type").select_option("str")
+        choice = dialog.get_by_role("group", name="Input 2")
+        choice.get_by_label("Input name").fill("delivery")
+        choice.get_by_label("Python type").select_option("str")
+        choice.get_by_role("textbox", name="Choices").fill("regular\nexpress")
+        choice.get_by_role("combobox", name="Default value").select_option("express")
+        dialog.get_by_role("button", name="Use loaded example").press("Enter")
+        frame = self.page.frame_locator('iframe[title="Proposed function preview"]')
+        expected = frame.locator("[data-expectation]")
+        expect(expected).to_contain_text("Omitted inputs · delivery")
+        expect(expected.locator("pre")).to_have_text('"</pre><img src=sample>"')
+        expect(frame.locator('[name="weight"]')).to_have_value('<img src="sample">')
+        expect(frame.locator('[name="delivery"]')).to_have_value("")
+        expect(frame.locator("img, form, script, [href]")).to_have_count(0)
+        expect(dialog.locator(".signature-preview pre")).to_contain_text('= "express"')
+        self.assertEqual(
+            {f: f.read_bytes() for f in self.project.iterdir()}, {self.source: source}
+        )
+
+    def test_draft_example_discards_late_replies_after_edits_and_dismissal(self):
+        from test_examples_runtime import SHIPPING
+
+        self.source.write_bytes(SHIPPING)
+        self.start()
+        p = self.page
+        self.load_shipping_example("International")
+        dialog = self.new_function_dialog()
+        pending = []
+
+        def hold(route):
+            if route.request.post_data_json["op"] == "stubexample":
+                pending.append(route)
+            else:
+                route.continue_()
+
+        p.route("**/api", hold)
+        for edit in (True, False):
+            with p.expect_request(
+                lambda r: (
+                    r.url.endswith("/api") and r.post_data_json["op"] == "stubexample"
+                )
+            ):
+                dialog.get_by_role("button", name="Use loaded example").press("Enter")
+            if edit:
+                dialog.get_by_label("Function name").fill("estimate")
+            else:
+                p.keyboard.press("Escape")
+                self.new_function_dialog()
+            held = pending.pop()
+            with p.expect_response(
+                lambda r, route=held: r.request == route.request
+            ) as response:
+                held.continue_()
+            response.value.finished()
+            frame = p.frame_locator('iframe[title="Proposed function preview"]')
+            expect(frame.locator("h1")).to_have_text(
+                "Estimate" if edit else "Calculate Shipping"
+            )
+            expect(frame.locator("#hug-result")).to_be_visible()
+            expect(
+                dialog.get_by_role("button", name="Use loaded example")
+            ).to_be_enabled()
+        self.assertEqual(
+            {f: f.read_bytes() for f in self.project.iterdir()}, {self.source: SHIPPING}
+        )
+
     def test_named_examples_are_inert_and_replace_only_confirmed_inputs(self):
         import json
 

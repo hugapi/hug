@@ -150,6 +150,12 @@ pub enum Action {
         #[serde(default)]
         show_result: bool,
     },
+    StubExample {
+        target: usize,
+        revision: String,
+        id: String,
+        signature: signature::Signature,
+    },
     ExamplePreview {
         target: usize,
         revision: String,
@@ -370,6 +376,17 @@ impl Project {
             }
         }
         Ok(target)
+    }
+
+    fn test_review(&self, target: usize, revision: &str, mut summary: Value) -> Value {
+        if let Some(line) = self.unfinished_line(target, revision) {
+            let note = summary["review"].as_str().unwrap_or_default();
+            let warning = format!(
+                "This function is unfinished. Its body raises NotImplementedError on line {line}."
+            );
+            summary["review"] = json!(format!("{warning} {note}"));
+        }
+        summary
     }
 
     pub fn handle(
@@ -637,9 +654,9 @@ impl Project {
                 let mut runner = grouped()?;
                 let t = self.target(target)?;
                 return match (approval, case, adapter, trust) {
-                    (None, None, None, false) => {
-                        runner.plan_interfaces(target, &t.source, &t.name, &revision)
-                    }
+                    (None, None, None, false) => runner
+                        .plan_interfaces(target, &t.source, &t.name, &revision)
+                        .map(|summary| self.test_review(target, &revision, summary)),
                     (Some(token), case, adapter, trust) => runner.test_interface(
                         target,
                         &revision,
@@ -665,9 +682,9 @@ impl Project {
                 let t = self.target(target)?;
                 let check = || examples::selected(&t, &revision, &id);
                 return match (approval, trust) {
-                    (None, false) if !show_result => {
-                        runner.review_example(target, &t.source, &t.name, &revision, &id, check()?)
-                    }
+                    (None, false) if !show_result => runner
+                        .review_example(target, &t.source, &t.name, &revision, &id, check()?)
+                        .map(|summary| self.test_review(target, &revision, summary)),
                     (Some(token), trust) => runner.test_example(
                         target,
                         &revision,
@@ -679,6 +696,15 @@ impl Project {
                     ),
                     _ => Err("Review one example before running it.".into()),
                 };
+            }
+            Action::StubExample {
+                target,
+                revision,
+                id,
+                signature,
+            } => {
+                let t = self.target(target)?;
+                return examples::draft(&t, &revision, &id, &signature);
             }
             Action::ExamplePreview {
                 target,

@@ -40,6 +40,26 @@ def calculate_shipping(
    `hug web actions.py:calculate_shipping` with hug alone. Check the box
    this time. A weight of 10 should return 45.0.
 
+## Try an example before writing Python
+
+Open a disposable copy of [quotes](../../examples/quotes) with
+`hug design .` or `hug design --web .`. Select `quote_shipping` and
+[load International](examples.md#load-a-source-example). Choose **New
+function**. Keep the proposed shipping fields. Leave page creation off.
+
+In the browser, choose **Use loaded example** beside the proposed form.
+On desktop choose **Review function**, then **Use loaded example**.
+The preview should show 10 and a checked International box. The original
+example expects 45. The proposed Python still defaults to false. No
+calculation runs and the example stays with its original function.
+Clear the example or edit the draft to return to synthetic samples.
+
+If you save the function, you can [add a regression example](examples.md#save-a-regression-example)
+before implementing it. Write the expected value independently.
+The new function still raises `NotImplementedError`. Replace the
+placeholder in your editor, reload and check the saved expectation.
+A price change in Python should never rewrite the expected answer.
+
 ## Add a page during creation
 
 **Create a page for this function** starts unchecked. Turn it on to add
