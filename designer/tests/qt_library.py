@@ -1,4 +1,4 @@
-"""Keyboard-only browsing on the native editor pipe."""
+"""Native library browsing, composition and reviewed one-use launches."""
 
 import os
 import sys
@@ -8,15 +8,17 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QDragEnterEvent, QDropEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QPushButton
 
-from hug_studio.library import LibraryForm, LibraryWindow
+from hug_studio.library import LibraryForm, LibraryWindow, PageForm
 from hug_studio.session import Session
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_library_runtime
+from test_insert_runtime import APP, AUTH
 from test_library_runtime import build, snapshot
 from test_runtime import HUG, SCRIPTS, SUFFIX, Project, protocol_args, source_argument
 
@@ -109,6 +111,222 @@ class NativeLibrary(Project):
         self.assertEqual(dialog.surface, surface)
         self.assertFalse(dialog.start.isVisible() or dialog.start.isEnabled())
         return dialog
+
+    def composition(self):
+        self.wait(lambda: QApplication.activeModalWidget() and not self.window.pending)
+        d = QApplication.activeModalWidget()
+        self.assertIsInstance(d, PageForm)
+        self.assertFalse(d.approve.isChecked() or d.save.isEnabled())
+        self.assertFalse(self.window.runner.action.isEnabled())
+        return d
+
+    def price(self, d):
+        for name, value in (("weight", "float"), ("international", "bool")):
+            self.assertEqual(d.choices[name].currentIndex(), -1)
+            self.press(d.review)
+            self.assertIn(name, d.problem.text())
+            self.assertIs(d.focusWidget(), d.choices[name])
+            d.choices[name].setCurrentText(value)
+        d.action.setText("estimate")
+        d.binding.setText("calculator")
+        d.button.setText("Calculate price")
+        self.press(d.review)
+        self.assertIs(d.focusWidget(), d.summary, d.problem.text())
+        self.assertFalse(d.save.isEnabled())
+
+    def reverse(self, expected):
+        w = self.window
+        self.assertEqual(w.undo_page.text(), expected + " page change")
+        old = w.reverse
+        self.press(w.undo_page)
+        d = self.composition()
+        self.assertIn("hug.library.bind(", d.summary.toPlainText())
+        self.assertEqual(d.save.text(), "Save " + expected.lower())
+        self.press(d.approve)
+        self.press(d.save)
+        self.assertNotEqual(w.reverse, old)
+
+    def test_keyboard_add_review_disabled_preview_save_reverse_and_redo(self):
+        f = build(self.project)
+        before = snapshot(f.source)
+        w = self.at(f.source)
+        QTest.keyClick(w.search, Qt.Key_I, Qt.ControlModifier)
+        d = self.composition()
+        self.assertIs(d.focusWidget(), d.destination)
+        self.assertEqual(d.destination.currentIndex(), -1)
+        self.press(d.review)
+        self.assertIn("destination", d.problem.text())
+        QTest.keyClick(d.destination, Qt.Key_Down)
+        self.assertIn("Public", d.access.text())
+        QTest.keyClick(d.destination, Qt.Key_Tab)
+        self.assertIs(d.focusWidget(), d.page.heading)
+        QTest.keyClicks(d.page.heading, "Shipping desk")
+        QTest.keyClick(d.page.heading, Qt.Key_Return)
+        self.assertTrue(d.isVisible())
+        self.assertIn("weight", d.problem.text())
+        self.price(d)
+        text = d.summary.toPlainText()
+        self.assertIn("no access guard", text)
+        self.assertIn("parcel_ledger.rates.parcel.quote", text)
+        proposed = "".join(
+            line[1:]
+            for line in text.splitlines(keepends=True)
+            if line.startswith("+") and not line.startswith("+++")
+        ).encode()
+        self.assertIn(b"from parcel_ledger import calculate_shipping\n", proposed)
+        self.assertIn(
+            b"estimate = hug.library.bind(calculate_shipping, weight=float, international=bool)",
+            proposed,
+        )
+        self.assertIn(
+            b'calculator = hug.form(estimate, button="Calculate price")', proposed
+        )
+        self.assertIn(b'hug.heading("Shipping desk")', proposed)
+        d.tabs.setCurrentIndex(1)
+        [submit] = [
+            b
+            for b in d.tabs.currentWidget().findChildren(QPushButton)
+            if b.text() == "Calculate price"
+        ]
+        self.assertFalse(submit.isEnabled())
+        self.assertEqual(snapshot(f.source), before)
+        self.press(d.approve)
+        QTest.keyClick(d.approve, Qt.Key_Return)
+        self.assertTrue(d.isVisible())
+        self.assertFalse(w.pending)
+        self.press(d.back)
+        self.assertEqual(d.choices["international"].currentData(), "bool")
+        self.press(d.review)
+        self.assertEqual(d.summary.toPlainText(), text)
+        self.assertFalse(d.approve.isChecked() or d.save.isEnabled())
+        self.press(d.approve)
+        self.press(d.save)
+        self.assertEqual(snapshot(f.source), before | {"app.py": proposed})
+        self.assertIs(w.focusWidget(), w.results)
+        self.reverse("Undo")
+        self.assertEqual(snapshot(f.source), before)
+        self.reverse("Redo")
+        self.check_source(f, before | {"app.py": proposed})
+        self.assertEqual(w.session.request("runstatus"), {"running": False})
+
+    def test_local_drop_opens_only_the_selected_function_and_checks_guard(self):
+        f = build(self.project)
+        (f.source / "auth.py").write_bytes(AUTH)
+        (f.source / "app.py").write_bytes(APP)
+        before = snapshot(f.source)
+        w = self.at(f.source)
+        self.assertTrue(w.results.dragEnabled())
+
+        # Qt's offscreen platform has no OS drag loop. Deliver the two real Qt
+        # events in its place and require the currently dragging results list.
+        class Enter(QDragEnterEvent):
+            def source(self):
+                return w.results
+
+        class Drop(QDropEvent):
+            def source(self):
+                return w.results
+
+        def deliver(drag, actions):
+            self.assertFalse(drag.mimeData().hasText())
+            for kind, accepted in (
+                (QDragEnterEvent, False),
+                (Enter, True),
+                (Drop, True),
+            ):
+                event = kind(
+                    QPoint(7, 7), actions, drag.mimeData(), Qt.LeftButton, Qt.NoModifier
+                )
+                QApplication.sendEvent(w.add_page, event)
+                self.assertEqual(event.isAccepted(), accepted)
+            return Qt.CopyAction
+
+        with patch("hug_studio.library.QDrag.exec", deliver):
+            w.results.startDrag(Qt.CopyAction)
+        d = self.composition()
+        self.assertEqual(d.destination.currentIndex(), -1)
+        d.destination.setCurrentIndex(
+            d.destination.findText("quotes", Qt.MatchContains)
+        )
+        self.assertIn("Public", d.access.text())
+        d.placement.setCurrentIndex(0)
+        d.destination.setCurrentIndex(
+            d.destination.findText("Guarded", Qt.MatchContains)
+        )
+        self.assertIn("no account", d.access.text())
+        self.assertEqual(d.placement.currentIndex(), -1)
+        self.press(d.review)
+        self.assertIn("position", d.problem.text())
+        d.placement.setCurrentIndex(1)
+        self.price(d)
+        self.assertIn("auth.identify", d.summary.toPlainText())
+        self.assertIn("no account", d.summary.toPlainText())
+        self.assertEqual(snapshot(f.source), before)
+        self.press(d.approve)
+        self.press(d.save)
+        saved = (f.source / "app.py").read_bytes()
+        self.assertIn(b'@hug.page("/", provide={"_actor": identify})', saved)
+        self.assertIn(b"        calculator,\n        hug.text(", saved)
+        self.assertIn(b"# Keep the units beside the form.", saved)
+        self.reverse("Undo")
+        self.check_source(f, before)
+
+    def test_route_or_guard_change_before_review_blocks_preview_and_approval(self):
+        f = build(self.project)
+        path = f.source / "app.py"
+        (f.source / "auth.py").write_bytes(AUTH)
+        path.write_bytes(APP)
+        w = self.at(f.source)
+        self.press(w.add_page)
+        d = self.composition()
+        d.destination.setCurrentIndex(
+            d.destination.findText("Guarded", Qt.MatchContains)
+        )
+        d.placement.setCurrentIndex(1)
+        d.choices["weight"].setCurrentText("float")
+        d.choices["international"].setCurrentText("bool")
+        for change in (
+            APP.replace(b'"/", provide', b'"/desk", provide'),
+            APP.replace(b', provide={"_actor": identify}', b"").replace(
+                b"*, _actor", b""
+            ),
+        ):
+            path.write_bytes(change)
+            before = snapshot(f.source)
+            self.press(d.review)
+            self.assertIn("route or access changed", d.problem.text())
+            self.assertIs(d.focusWidget(), d.destination)
+            self.assertFalse(d.approve.isVisible() or d.save.isEnabled() or d.digest)
+            self.assertFalse(d.summary.toPlainText())
+            self.assertEqual(d.tabs.count(), 1)
+            self.check_source(f, before)
+        QTest.keyClick(d, Qt.Key_Escape)
+
+    def test_changed_provider_blocks_save_and_keeps_the_draft(self):
+        f = build(self.project)
+        (f.source / "auth.py").write_bytes(AUTH)
+        (f.source / "app.py").write_bytes(APP)
+        w = self.at(f.source)
+        self.press(w.add_page)
+        d = self.composition()
+        d.destination.setCurrentIndex(
+            d.destination.findText("Guarded", Qt.MatchContains)
+        )
+        d.placement.setCurrentIndex(1)
+        self.price(d)
+        (f.source / "auth.py").write_bytes(AUTH + b"\n# Outside change\n")
+        changed = snapshot(f.source)
+        self.press(d.approve)
+        self.press(d.save)
+        self.assertTrue(d.problem.text())
+        self.assertFalse(d.save.isEnabled() or d.approve.isEnabled() or w.reverse)
+        self.press(d.back)
+        self.assertEqual(d.placement.currentIndex(), 1)
+        self.assertEqual(d.button.text(), "Calculate price")
+        self.assertEqual(d.choices["weight"].currentData(), "float")
+        QTest.keyClick(d, Qt.Key_Escape)
+        self.assertTrue(w.add_page.isEnabled())
+        self.check_source(f, changed)
 
     def review_quote(self, surface):
         d = self.form(surface)
@@ -204,6 +422,13 @@ class NativeLibrary(Project):
         self.assertIn("Variadic", d.problem.text())
         self.assertFalse(d.start.isVisible() or d.approve.isVisible())
         QTest.keyClick(d, Qt.Key_Escape)
+        w.search.setText("quote")
+        self.press(w.add_page)
+        page = self.composition()
+        self.assertEqual(page.choices["weight"].count(), 1)
+        self.assertEqual(page.choices["weight"].itemText(0), "float")
+        self.assertEqual(page.choices["weight"].currentIndex(), -1)
+        QTest.keyClick(page, Qt.Key_Escape)
 
     def test_web_runs_only_reviewed_form_and_checks_submission(self):
         f = build(self.project)
@@ -243,6 +468,8 @@ class NativeLibrary(Project):
         if not any(root.glob("math.*")):
             self.skipTest("A separate compiled math module is unavailable.")
         w = self.at(root, "math.sqrt", "stdlib")
+        self.assertFalse(w.add_page.isEnabled() or w.results.dragEnabled())
+        self.assertIn("Compiled", w.page_hint.text())
         d = self.form("web")
         self.assertEqual(w.current()["evidence"], "unverified")
         self.assertEqual(len(d.manual), 1)

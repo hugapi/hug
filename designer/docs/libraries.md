@@ -34,3 +34,44 @@ Studio cannot discover every dynamically generated or registered callable
 this way. A library session cannot edit a dependency or select a different
 search root from the browser. Review code and imports before any trusted
 run. A module import alone can start work or change data.
+
+## Try one function
+
+Open `hug design calendar.isleap`. Choose **Run desktop form…** or
+**Run web form…**. In a browser session choose **Run locally**.
+Set `year` to an integer and review the origin and input types.
+Starting the form imports Python. Submitting a year calls the function.
+Try 2024 and 2025. Stop the app before editing. These type choices
+last one run.
+
+## Use the function in a page
+
+Start in a disposable directory where you want to keep the application.
+
+1. Open `hug design --web calendar.isleap`. Drag the function to
+   **Add to page** or activate the button with the keyboard. The
+   desktop shortcut is Ctrl+I.
+2. Choose **New page**. Use `app.py`, `home`, `/` and the heading
+   **Leap year**. Set the action name to `leap`, the form name to
+   `check_year` and the type of `year` to `int`.
+3. Choose **Review page**. Check the preview and exact Python changes.
+   The import should be `from calendar import isleap`. The assignment
+   `leap = hug.library.bind(isleap, year=int)` keeps the input decision
+   in your application. This page has no access guard. Anyone who can
+   reach the page can submit a year and see the result.
+4. Acknowledge the review and save. Saving does not start the application.
+   You can review and reverse the last save in this session. Undoing a
+   new page removes the created file. Edits can invalidate undo.
+5. Open `hug design app.py:home` to inspect the saved form. Review the
+   library import before running. From a terminal, use `hug ui app.py`
+   for desktop or `hug web app.py` for the browser.
+
+To use an existing page, choose its file, name, route and insertion
+position. A protected destination retains its provider. The library
+function itself receives no account.
+
+Page creation currently supports public, undecorated Python source
+functions with 1–32 explicit scalar input types. Keep local packages
+beside the application. The import preserves a public re-export spelling
+without pinning an installation path or version. Review dependencies
+again when moving to another environment.

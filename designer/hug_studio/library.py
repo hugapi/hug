@@ -1,7 +1,7 @@
 """Browse a library statically. Review one explicit function before any import."""
 
-from PySide6.QtCore import QEvent, QSignalBlocker, Qt, QThreadPool
-from PySide6.QtGui import QKeySequence
+from PySide6.QtCore import QEvent, QMimeData, QSignalBlocker, Qt, QThreadPool
+from PySide6.QtGui import QDrag, QKeySequence
 from PySide6.QtWidgets import (
     QComboBox,
     QDialogButtonBox,
@@ -16,18 +16,22 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSplitter,
+    QTabWidget,
     QToolBar,
     QVBoxLayout,
     QWidget,
 )
 
+from .canvas import PagePreviews
 from .desktop import BUTTON, STYLE, NativeRun, Request, SourceReview, label
+from .new_page import PageFields, _row
 
 ORIGINS = {
     "project": "Project",
     "stdlib": "Standard library",
     "installed": "Installed package",
 }
+SCALARS = ("str", "int", "float", "bool")
 
 
 def describe(catalog, call, *, no_matches=False):
@@ -99,6 +103,66 @@ class Heading(QLabel):
         self.show_name(self.accessibleName())
 
 
+class LibraryResults(QListWidget):
+    """A local gesture carries no source, callable name or authority."""
+
+    mime = "application/x-hug-studio-function"
+    dragging = None
+
+    def startDrag(self, actions):
+        if not self.currentItem():
+            return
+        self.dragging = self.currentItem()
+        drag = QDrag(self)
+        marker = QMimeData()
+        marker.setData(self.mime, b"")
+        drag.setMimeData(marker)
+        try:
+            drag.exec(Qt.CopyAction)
+        finally:
+            self.dragging = None
+            drag.deleteLater()
+
+
+class PageDrop(QPushButton):
+    def __init__(self, results):
+        super().__init__("Add to page…")
+        self.results = results
+        self.setAcceptDrops(True)
+        self.setShortcut("Ctrl+I")
+
+    def accepts(self, event):
+        source = self.results
+        return (
+            self.isEnabled()
+            and event.source() is source
+            and source.dragging is not None
+            and source.dragging is source.currentItem()
+            and event.mimeData().hasFormat(source.mime)
+        )
+
+    def dragEnterEvent(self, event):
+        if self.accepts(event):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        if self.accepts(event):
+            event.acceptProposedAction()
+            self.click()
+
+
+def _page_help(call):
+    if "target" not in call:
+        return "Select a function to add it to a page."
+    if call["evidence"] in {"unverified", "stub"}:
+        return "Adding to a page needs a Python definition. Compiled or stub-only members cannot be saved."
+    if not 1 <= len(call["fields"]) <= 32:
+        return "Adding to a page needs between 1 and 32 scalar inputs."
+    if any(f["type"] and f["type"] not in SCALARS for f in call["fields"]):
+        return "Saved library forms accept str, int, float and bool inputs only."
+    return ""
+
+
 class LibraryWindow(QMainWindow):
     def __init__(self, session):
         super().__init__()
@@ -110,6 +174,9 @@ class LibraryWindow(QMainWindow):
         self.entries = []
         self.history = {}
         self.parent_module = None
+        self.composing = False
+        self.reverse = None
+        self.redo = False
         self.setWindowTitle("Library — hug studio")
         self.resize(950, 650)
         self.setStyleSheet(STYLE)
@@ -150,11 +217,11 @@ class LibraryWindow(QMainWindow):
         self.search.setAccessibleName("Search this module")
         self.search.setClearButtonEnabled(True)
         self.search.setPlaceholderText("Name, signature or documentation")
-        label = QLabel("&Search this module")
-        label.setBuddy(self.search)
-        listing.addWidget(label)
+        search_label = QLabel("&Search this module")
+        search_label.setBuddy(self.search)
+        listing.addWidget(search_label)
         listing.addWidget(self.search)
-        self.results = QListWidget()
+        self.results = LibraryResults()
         self.results.setAccessibleName("Library results")
         self.results.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.results.setTextElideMode(Qt.ElideMiddle)
@@ -181,6 +248,16 @@ class LibraryWindow(QMainWindow):
             QPlainTextEdit:focus {border:2px solid #245c90; padding:7px}
         """)
         layout.addWidget(self.details)
+        self.page_hint = label("")
+        layout.addWidget(self.page_hint)
+        actions = QHBoxLayout()
+        self.add_page = PageDrop(self.results)
+        self.add_page.clicked.connect(self.compose)
+        self.undo_page = QPushButton("Undo page change")
+        self.undo_page.clicked.connect(lambda: self.compose(True))
+        actions.addWidget(self.add_page)
+        actions.addWidget(self.undo_page)
+        layout.addLayout(actions)
         split.addWidget(right)
         split.setSizes([330, 620])
         self.search.textChanged.connect(self.filter)
@@ -192,7 +269,47 @@ class LibraryWindow(QMainWindow):
         self.load(None)
 
     def controls(self):
-        self.runner.update("target" in (self.current() or {}))
+        call = self.current() or {}
+        self.runner.update(not self.composing and "target" in call)
+        idle = not (
+            self.composing or self.runner.busy or self.runner.process or self.job
+        )
+        reason = _page_help(call)
+        if self.runner.process:
+            reason = "Stop the running form before changing a page."
+        hint = reason or "Drag this function onto Add to page, or press Ctrl+I."
+        self.page_hint.setText(hint)
+        self.add_page.setAccessibleDescription(hint)
+        self.add_page.setEnabled(idle and not reason)
+        self.results.setDragEnabled(self.add_page.isEnabled())
+        self.undo_page.setVisible(bool(self.reverse))
+        self.undo_page.setEnabled(idle and bool(self.reverse))
+        self.undo_page.setText("Redo page change" if self.redo else "Undo page change")
+
+    def compose(self, undo=False):
+        if not (self.undo_page if undo else self.add_page).isEnabled():
+            return
+        self.composing = True
+        self.controls()
+        dialog = PageForm(self, undo)
+        dialog.finished.connect(self.composed)
+        dialog.open()
+        dialog.load()
+
+    def composed(self, accepted):
+        dialog = self.sender()
+        self.composing = False
+        if accepted and dialog.saved:
+            saved = dialog.saved
+            self.reverse = saved["reverse"]
+            self.redo = dialog.undo and not self.redo
+            action = ("Undid" if self.redo else "Redid") if dialog.undo else "Saved"
+            self.message(
+                f"{action} change to {saved['file']} · {saved['page']}. No app ran."
+            )
+        self.controls()
+        (self.undo_page if dialog.undo else self.results).setFocus()
+        dialog.deleteLater()
 
     def message(self, text):
         self.statusBar().showMessage(text)
@@ -367,7 +484,11 @@ class LibraryWindow(QMainWindow):
         self.controls()
 
     def closeEvent(self, event):
-        if self.runner.busy or (self.runner.process and not self.runner.confirm_stop()):
+        if (
+            self.composing
+            or self.runner.busy
+            or (self.runner.process and not self.runner.confirm_stop())
+        ):
             event.ignore()
             return
         self.runner.timer.stop()
@@ -441,17 +562,66 @@ class LibraryRun(NativeRun):
         self.running.setVisible(bool(self.process))
 
 
-def _type_choice(name, inferred=None):
+def _type_choice(name, inferred=None, declared=None):
     choice = QComboBox()
     choice.setAccessibleName(name + " type")
     if inferred:
         choice.addItem(f"Inferred · {inferred}", None)
     else:
         choice.setPlaceholderText("Choose a type…")
-    for value in ("str", "int", "float", "bool"):
+    for value in (declared,) if declared else SCALARS:
         choice.addItem(value, value)
     choice.setCurrentIndex(0 if inferred else -1)
     return choice
+
+
+def _inputs(form, call, *, confirm=False):
+    choices = {}
+    form.addRow(label(call["target"], True))
+    for text in call["warnings"]:
+        form.addRow(label(text))
+    hints = {
+        item["name"]: item["annotation"]
+        for item in call["suggestions"]
+        if not item["conflict"]
+    }
+    for field in call["fields"]:
+        key = field["name"]
+        declared = field["type"]
+        inferred = field["inferred_type"]
+        if declared and not confirm:
+            form.addRow(key, label("Declared · " + declared))
+        else:
+            choice = choices[key] = _type_choice(
+                key, None if confirm else inferred, declared
+            )
+            form.addRow(key, choice)
+            notes = []
+            if declared:
+                notes.append("Declared · " + declared)
+            if inferred and confirm:
+                notes.append("Inferred · " + inferred)
+            if field["stub_type"]:
+                notes.append("Stub · " + field["stub_type"])
+            elif not declared and key in hints:
+                notes.append("Suggestion · " + hints[key])
+            if notes:
+                form.addRow("", label("   ".join(notes)))
+        if field["default"] is not None:
+            form.addRow("", label("Default · " + field["default"]))
+    return choices
+
+
+def _types(choices, problem):
+    types = {}
+    for key, choice in choices.items():
+        if choice.currentIndex() < 0:
+            problem.setText(f"Choose a type for {key}.")
+            choice.setFocus()
+            return None
+        if choice.currentData():
+            types[key] = choice.currentData()
+    return types
 
 
 class LibraryForm(SourceReview):
@@ -481,29 +651,8 @@ class LibraryForm(SourceReview):
         box.addWidget(self.scroll)
         self.form = QFormLayout(panel)
         self.form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
-        self.choices = {}
+        self.choices = _inputs(self.form, call)
         self.manual = []
-        self.form.addRow(label(call["target"], True))
-        for text in call["warnings"]:
-            self.form.addRow(label(text))
-        hints = {
-            item["name"]: item["annotation"]
-            for item in call["suggestions"]
-            if not item["conflict"]
-        }
-        for field in call["fields"]:
-            key = field["name"]
-            if field["type"]:
-                self.form.addRow(key, label("Declared · " + field["type"]))
-            else:
-                choice = self.choices[key] = _type_choice(key, field["inferred_type"])
-                self.form.addRow(key, choice)
-                if field["stub_type"]:
-                    self.form.addRow("", label("Stub · " + field["stub_type"]))
-                elif key in hints:
-                    self.form.addRow("", label("Suggestion · " + hints[key]))
-            if field["default"] is not None:
-                self.form.addRow("", label("Default · " + field["default"]))
         if call["evidence"] == "unverified":
             self.form.addRow(
                 label(
@@ -591,14 +740,9 @@ class LibraryForm(SourceReview):
     def propose(self):
         if self.checking:
             return
-        types = {}
-        for key, choice in self.choices.items():
-            if choice.currentIndex() < 0:
-                self.problem.setText(f"Choose a type for {key}.")
-                choice.setFocus()
-                return
-            if choice.currentData():
-                types[key] = choice.currentData()
+        types = _types(self.choices, self.problem)
+        if types is None:
+            return
         for name, choice in self.manual:
             key = name.text().strip()
             if not key or key in types:
@@ -671,6 +815,281 @@ class LibraryForm(SourceReview):
         for widget in self.start, self.approve, self.summary, self.back:
             widget.show()
         self.summary.setFocus()
+
+    def reject(self):
+        if not self.checking:
+            super().reject()
+
+
+class PageForm(SourceReview):
+    """Review a library placement or its one-step reversal without importing."""
+
+    def __init__(self, host, undo):
+        super().__init__(host)
+        self.host = host
+        self.undo = undo
+        self.op = "libraryundo" if undo else "libraryform"
+        if undo:
+            self.draft = {"token": host.reverse}
+        else:
+            self.call = host.current()
+            self.draft = {
+                "module": host.data["module"],
+                "revision": host.data["revision"],
+                "name": self.call["name"],
+            }
+        self.digest = self.saved = None
+        self.checking = False
+        direction = "Redo" if host.redo else "Undo"
+        self.setWindowTitle(direction + " page change" if undo else "Add to page")
+        self.resize(680, 655)
+        box = QVBoxLayout(self)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFocusPolicy(Qt.NoFocus)
+        box.addWidget(self.scroll)
+        self.tabs = QTabWidget()
+        self.summary = QPlainTextEdit()
+        self.summary.setAccessibleName("Access, effects and Python diff")
+        self.summary.setReadOnly(True)
+        self.summary.setTabChangesFocus(True)
+        self.tabs.addTab(self.summary, "&Review and diff")
+        box.addWidget(self.tabs)
+        self.approve.setText(
+            "I reviewed the Python change, imports, access and effects."
+        )
+        box.addWidget(self.approve)
+        self.problem = label("")
+        box.addWidget(self.problem)
+        self.review = self.buttons.addButton(
+            "Review page change", QDialogButtonBox.ActionRole
+        )
+        self.review.clicked.connect(self.propose)
+        self.back = self.buttons.addButton("Back to form", QDialogButtonBox.ActionRole)
+        self.back.clicked.connect(self.edit)
+        self.save = self.buttons.button(BUTTON.Save)
+        self.save.setText("Save " + direction.lower() if undo else "Save page")
+        self.approve.toggled.connect(self.save.setEnabled)
+        self.buttons.accepted.connect(self.commit)
+        self.buttons.rejected.connect(self.reject)
+        for button in self.buttons.buttons():
+            button.setAutoDefault(False)
+        box.addWidget(self.buttons)
+        self.scroll.hide()
+        self.review.hide()
+        self.show_review(False)
+
+    def load(self):
+        if self.undo:
+            self.request(self.op, self.draft, self.reviewed)
+        else:
+            self.request("librarypages", {}, self.editor)
+
+    def request(self, op, payload, callback):
+        self.checking = True
+        self.setEnabled(False)
+        self.problem.setText(
+            "Saving…" if payload.get("acknowledged") else "Checking source…"
+        )
+
+        def received(data, error):
+            self.checking = False
+            self.setEnabled(True)
+            self.problem.setText(error or "")
+            if error:
+                if self.digest:
+                    self.digest = None
+                    self.approve.setChecked(False)
+                    self.approve.setEnabled(False)
+                if self.review.isVisible():
+                    self.review.setFocus()
+                elif self.back.isVisible():
+                    self.back.setFocus()
+                else:
+                    self.buttons.button(BUTTON.Cancel).setFocus()
+                return
+            callback(data)
+
+        self.host.request(op, payload, received)
+
+    def editor(self, data):
+        call = self.call
+        panel = QWidget()
+        panel.setObjectName("panel")
+        self.scroll.setWidget(panel)
+        self.form = form = QFormLayout(panel)
+        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        self.destination = _row(form, "&Destination", QComboBox())
+        self.destination.setPlaceholderText("Choose a page…")
+        self.destination.addItem("New page · Public", "new")
+        for page in data["pages"]:
+            access = "Guarded" if page["guarded"] else "Public"
+            title = f"{page['path']} · {page['page']} · {page['route']} · {access}"
+            self.destination.addItem(title, page)
+        self.destination.setCurrentIndex(-1)
+        self.placement = _row(form, "&Placement", QComboBox())
+        self.placement.setPlaceholderText("Choose a position…")
+        self.page = PageFields(form)
+        self.page.heading.clear()
+        self.access = label("")
+        form.addRow(self.access)
+        self.action = _row(form, "&Action name", QLineEdit(call["name"] + "_action"))
+        self.binding = _row(form, "Form &name", QLineEdit(call["name"] + "_form"))
+        self.button = _row(form, "Button &text", QLineEdit())
+        self.button.setPlaceholderText("Optional")
+        form.addRow(
+            label(
+                "Confirm each input type. The saved form asks for every value, even if Python has a default."
+            )
+        )
+        self.choices = _inputs(form, call, confirm=True)
+        self.destination.currentIndexChanged.connect(self.choose)
+        self.choose()
+        self.edit()
+
+    def choose(self):
+        page = self.destination.currentData()
+        self.placement.clear()
+        insert = isinstance(page, dict)
+        if insert:
+            for place in page["placements"]:
+                self.placement.addItem(place["label"], place)
+            self.placement.setCurrentIndex(-1)
+        self.form.setRowVisible(self.placement, insert)
+        for field in (
+            self.page.heading,
+            self.page.path,
+            self.page.name,
+            self.page.route,
+        ):
+            self.form.setRowVisible(field, page == "new")
+        if not page:
+            text = "Choose where this form will appear. Saving changes Python without starting the app."
+        elif insert and page["guarded"]:
+            text = "Guarded page. Check who the provider admits. The library function receives no account."
+        else:
+            text = "Public page. Anyone reaching it can submit the form and see its result."
+        self.access.setText(text)
+
+    def show_review(self, visible):
+        self.approve.setChecked(False)
+        self.approve.setEnabled(visible)
+        self.save.setEnabled(False)
+        # Return in a text input may request a review. It must never discard
+        # a draft or submit an acknowledged change through a default button.
+        self.review.setDefault(not visible and not self.undo)
+        for widget in self.tabs, self.save, self.approve:
+            widget.setVisible(visible)
+        self.back.setVisible(visible and not self.undo)
+        self.save.setDefault(False)
+
+    def edit(self):
+        self.digest = None
+        self.show_review(False)
+        self.problem.clear()
+        self.summary.clear()
+        if self.tabs.count() > 1:
+            self.tabs.widget(1).deleteLater()
+            self.tabs.removeTab(1)
+        self.scroll.show()
+        self.review.show()
+        self.destination.setFocus()
+
+    def propose(self):
+        page = self.destination.currentData()
+        if not page:
+            self.problem.setText("Choose a destination.")
+            self.destination.setFocus()
+            return
+        if page == "new":
+            if error := self.page.problem(set()):
+                self.problem.setText(error)
+                self.page.heading.setFocus()
+                return
+            fields = self.page.payload()
+            destination = {
+                "kind": "new",
+                "path": fields["path"],
+                "page": fields["name"],
+                "title": fields["heading"],
+                "route": fields["route"],
+            }
+        else:
+            place = self.placement.currentData()
+            if place is None:
+                self.problem.setText("Choose a position on the page.")
+                self.placement.setFocus()
+                return
+            destination = {
+                "kind": "insert",
+                "path": page["path"],
+                "page": page["page"],
+                "parent": place["parent"],
+                "index": place["index"],
+            }
+        types = _types(self.choices, self.problem)
+        if types is None:
+            return
+        self.route = destination["route"] if page == "new" else page["route"]
+        self.guarded = False if page == "new" else page["guarded"]
+        self.draft.update(
+            types=types,
+            destination=destination,
+            action=self.action.text().strip(),
+            binding=self.binding.text().strip(),
+        )
+        if self.button.text().strip():
+            self.draft["button"] = self.button.text()
+        else:
+            self.draft.pop("button", None)
+        self.request(self.op, self.draft | {"mode": "review"}, self.reviewed)
+
+    def reviewed(self, data):
+        if not self.undo:
+            destination = self.draft["destination"]
+            if (
+                data["file"] != destination["path"]
+                or data["page"] != destination["page"]
+                or data["layout"]["route"] != self.route
+                or data.get("guarded") is not self.guarded
+            ):
+                self.problem.setText(
+                    "The destination, route or access changed. Cancel and open Add to page again to review the current choices."
+                )
+                self.destination.setFocus()
+                return
+        self.scroll.hide()
+        self.review.hide()
+        self.summary.setPlainText(
+            f"{data['file']} · {data['page']}\n\n"
+            + "\n\n".join(data["review"])
+            + "\n\n"
+            + data["diff"]
+        )
+        if not self.undo:
+            preview = {
+                "page": data["layout"],
+                "site": data["site"],
+                "sections": data["sections"],
+            }
+            self.tabs.addTab(PagePreviews(preview), "Disabled &preview")
+        self.tabs.setCurrentIndex(0)
+        self.digest = data["digest"]
+        self.show_review(True)
+        self.summary.setFocus()
+
+    def commit(self):
+        if self.checking or not self.digest or not self.approve.isChecked():
+            return
+        payload = self.draft | {"digest": self.digest, "acknowledged": True}
+        if not self.undo:
+            payload["mode"] = "save"
+        self.request(self.op, payload, self.committed)
+
+    def committed(self, data):
+        self.saved = data
+        self.accept()
 
     def reject(self):
         if not self.checking:
