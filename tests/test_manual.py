@@ -36,6 +36,13 @@ class Manual(unittest.TestCase):
         return (result.stdout + result.stderr).decode()
 
     def test_same_searchable_site_without_checkout(self):
+        # Both renders share the checkout. CRLF can add a second space inside
+        # wrapped inline code on the home page while still passing equality.
+        self.assertEqual(
+            (ROOT / "README.md").read_bytes().count(b"\r\n"),
+            0,
+            "Keep the manual's README.md in LF format on every platform",
+        )
         source = self.work / "source"
         copy = self.work / "my copy"
         self.cli("docs", ".", "--build", source, project=True)
