@@ -9,8 +9,8 @@ and [scripted maintenance rehearsal](../layout-edits.md). The scorer
 uses Python 3.11+ and the standard library. It never launches an app.
 
 See the separate [three-path reference rehearsal](equivalent.md) for
-installed Hug, hug studio and Django parity checks. Record any prior exposure to the
-solutions when interpreting a trial.
+installed Hug, hug studio web and Django parity checks. Record any prior
+exposure to the solutions when interpreting a trial.
 
 ## Prepare equivalent tasks
 
@@ -25,9 +25,15 @@ same editor, normal accessibility aids and identical fictional data.
 | Arm | Allowed tools |
 | --- | --- |
 | `hug` | Hug and the usual editor, including local CLI help. |
-| `designer` | The same Hug plus the optional designer. Record where a task requires code. |
+| `designer` | The same Hug plus hug studio. Record where a task requires code. |
 | `django` | Django, its normal template and static file tools, SQLite and a management command for the reader. |
 | `visual` | One preselected offline visual product plus its normal code extensions. Record the product and version separately. |
+
+For a `designer` attempt, record the editor you used in the top-level
+`backend` field. Use `"native"` for `hug design` or `hug design --native`
+and `"web"` for `hug design --web`. Keep each attempt on one editor.
+In either case, exercise the live board in two browser profiles. Omit
+`backend` for other stacks.
 
 Verify equivalent behavior on a disposable reference implementation in
 each arm before making comparisons. Use one shared reader with a default
@@ -149,7 +155,10 @@ python -I designer/research/trials/score.py /path/to/private/records/*.toml
 python -IB -m unittest discover -s designer/tests -p test_trials.py
 ```
 
-The report groups attempts by stack, mode, starting point and destination.
+The report groups attempts by stack, editor backend, mode, starting point
+and destination. A missing backend appears as `unspecified`, so older
+records stay separate from both native and web results. The same ID can
+pair native and web attempts. A repeated ID in one group is a duplicate.
 Each stage shows statuses and medians with sample counts for completed
 work. First-interface and persistent-post milestones also include partial
 attempts. Reviews show all observed predictions and a separate critical

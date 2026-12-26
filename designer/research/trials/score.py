@@ -50,9 +50,13 @@ def at_least(actual, expected):
 
 
 def validate(record):
-    require(record.keys() <= {"id", "stack", "mode", "start"} | SETUP | STAGES.keys())
+    metadata = {"id", "stack", "backend", "mode", "start"}
+    require(record.keys() <= metadata | SETUP | STAGES.keys())
     require(isinstance(record["id"], str) and record["id"].strip())
     require(record["stack"] in {"hug", "designer", "django", "visual"})
+    if "backend" in record:
+        require(record["stack"] == "designer")
+        require(record["backend"] in {"native", "web"})
     require(record["mode"] in {"unaided", "assisted", "human_ai", "agent", "scripted"})
     require(record["start"] in {"first", "repeat", "reference"})
     require("ai_tokens" not in record or record["mode"] in {"human_ai", "agent"})
@@ -122,9 +126,10 @@ def metrics(rows, fields):
 
 
 def report(group, records):
-    stack, mode, start, kind = group
+    stack, backend, mode, start, kind = group
     result = {
         "stack": stack,
+        "backend": backend,
         "mode": mode,
         "start": start,
         "destination": kind,
@@ -171,6 +176,7 @@ def main():
             validate(record)
             group = (
                 record["stack"],
+                record.get("backend", "unspecified"),
                 record["mode"],
                 record["start"],
                 record.get("deployment", {}).get("kind", "none"),

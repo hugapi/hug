@@ -7,7 +7,8 @@ editor, accessibility tools and local help. Skip any task or stop at any
 point. No account, recording or telemetry is needed.
 
 1. **Start with shipping.** Use the [first quote](../../../research/usability/cards.md#a--first-quote).
-   Run `hug design` and try **New function**. Implement the calculation
+   Run `hug design` for the desktop or `hug design --web` for the browser.
+   Try **New function**. Implement the calculation
    in Python. Before saving a label change, predict which file will
    change. Reopen and check the label and result. Note what took the
    most work in the first five minutes.
@@ -15,7 +16,8 @@ point. No account, recording or telemetry is needed.
    recover. Use Undo and check what happens to the Python you wrote.
    Try another interface from [the hug walkthrough](../../../research/usability/owner.md).
 3. **Start over for the board.** Open the [first visit card](cards.md#first-visit)
-   in another empty project. Stop the clock separately for the first
+   in another empty project. Note which editor you use and keep it for
+   the later edits. Stop the clock separately for the first
    working live form, first persistent post and complete board. A sketch
    cannot accept a post. At five minutes note what works. At fifteen
    minutes record what still needs work. The exercise ends locally.

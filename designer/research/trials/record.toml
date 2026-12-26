@@ -2,6 +2,7 @@
 # Replace all four empty strings. Leave unobserved numbers commented out.
 id = ""       # random study ID, reused only for paired arms
 stack = ""    # hug, designer, django or visual
+# backend = "native"  # For designer only, uncomment and choose native or web.
 mode = ""     # unaided, assisted, human_ai, agent or scripted
 start = ""    # first, repeat or reference
 # python_s = 0

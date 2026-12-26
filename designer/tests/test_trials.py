@@ -67,6 +67,23 @@ class TrialScores(unittest.TestCase):
         self.assertIsNone(report["build"]["within_5_min"])
         self.assertNotIn("within_15_min", report["deployment"])
 
+    def test_native_web_and_earlier_records_stay_separate(self):
+        native = HEAD + 'backend="native"\n' + BUILD
+        web = HEAD + 'backend="web"\n' + BUILD.replace("=300", "=315")
+        legacy = HEAD + '[build]\nstatus="stopped"'
+        reports = self.score(
+            native, web, legacy, web.replace("private-id", "private-b")
+        )
+        self.assertEqual(len(reports), 3)
+        self.assertEqual(
+            {
+                row["backend"]: (row["attempts"], row["build"]["within_5_min"])
+                for row in reports
+            },
+            {"native": (1, 1), "web": (2, 0), "unspecified": (1, None)},
+        )
+        self.score(native, native, invalid=True)
+
     def test_partial_milestones_and_grouping(self):
         incomplete = (
             HEAD.replace("private-id", "private-b")
@@ -135,6 +152,8 @@ verify_s=15
                 HEAD + BUILD.replace("=100", "=inf"),
                 HEAD + BUILD.replace("=300", "=-1"),
                 HEAD + "ai_tokens=2\n" + BUILD,
+                HEAD + 'backend="private-note"\n' + BUILD,
+                HEAD.replace("designer", "hug") + 'backend="native"\n' + BUILD,
                 HEAD.replace("first", "reference") + BUILD,
                 PROVIDER.replace("=900", "=899"),
                 PROVIDER.replace('"access",', ""),
