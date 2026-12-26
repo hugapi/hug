@@ -1,5 +1,10 @@
 # hug 3 private beta 1
 
+For the [overnight workshop](MORNING.md), type `hug-morning` in a fresh
+shell. The [examples](examples/workshop/README.md) include a blank folder.
+The workshop uses experimental core features. Edit bounded forms in Python
+until Studio can resolve Range and Length.
+
 The [Flutter preview](#flutter-preview) is an optional part of the private launcher.
 The Linux owner preview opens in your own copy of shipping. Run
 `~/Projects/hug-beta/start` in a terminal, read file.py, then try each command separately.
@@ -202,7 +207,8 @@ Review and save the proposed Python. Implement its body in your editor
 and refresh studio. For page composition after writing actions and a
 reader, use `hug design .` and Ctrl+N in the established desktop editor.
 Keep using the commands without `--flutter` for the full editor and
-unsupported apps. The Flutter preview supports simple scalar and choice
-controls, public forms, recent rows and linked refresh. It has no phone
-package, sign-in, file input or table paging. The existing HTML website
+unsupported apps. Flutter supports simple scalar, choice and date/time
+controls, public forms, Newest and Older paging and linked refresh.
+Sign-in and file input remain unsupported. The separate Android emulator
+build needs a trusted local host. See [build notes](flutter/BUILD.md). The existing HTML website
 and offline manual stay available. Current terminals retain their pair.

@@ -8,10 +8,25 @@ Keep isolated build directories and environments for parallel verification.
 
 ## Owner trial
 
-The [installed Flutter trial](research/flutter-preview.md) is ready for
-independent use. Keep the current launcher and project directories stable.
-Core, browser, Linux desktop and studio rehearsals are recorded there.
-No implementation assignments remain active for this timebox.
+The [overnight workshop](MORNING.md) is ready for independent trial.
+[Evidence](research/overnight.md) covers the paired update and rollback.
+Keep the existing launcher and project directories stable. The integration,
+storage, rules and mobile assignments are complete for this trial.
+
+Next independent work after owner feedback, in order of risk
+
+1. Storage — decide on explicit app schema migrations and export. Test
+   indexed day queries and stable multi-page reports during concurrent edits.
+2. Application UI — try row-selected corrections with draft comparison.
+   Keep the ID, revision, editable fields and write permission explicit.
+3. Sharing — design durable submission receipts scoped to member and
+   operation, then test interrupted commits and reauthentication. Keep
+   external serving disabled pending transport and membership review.
+4. Mobile — run the iPhone simulator on macOS and connect the Android
+   interpreter experiment to the app sandbox. Stress Linux shutdown
+   during held reads before expanding distribution.
+5. Studio — teach its source reader bounded annotations and display
+   enforcement coverage without calling predicates. Test round trips.
 
 Pause broader milestones for the owner's independent trial. Preserve
 [HOPE 330](IMPLEMENTATION_STATUS.md#330--flutter-application-rendering)
