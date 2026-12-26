@@ -82,13 +82,15 @@ class Session:
         if len(message) > _REQUEST_LIMIT:
             raise StudioError("The request exceeds 256 KiB. Reduce the draft size.")
 
+        launch = op in ("run", "libraryrun")
+        testing = op == "exampletest" and payload.get("trust") is True
         with self._requests:
             with self._state:
                 child = self._child
                 if child is None:
                     raise StudioError("This hug studio session is closed.")
                 self._phase = "sending"
-                if op == "run":
+                if launch:
                     # A trusted launch can be under way before its first reply.
                     self._may_run = True
             try:
@@ -97,7 +99,9 @@ class Session:
                 with self._state:
                     if self._child is None:
                         raise StudioError(_DISCONNECTED)
-                    self._phase = "starting" if op == "run" else "reading"
+                    self._phase = "starting" if launch else "reading"
+                    if testing:
+                        self._phase = "testing"
                 line = child.stdout.readline()
                 with self._state:
                     if self._child is None:
@@ -149,7 +153,10 @@ class Session:
             if child is None:
                 return self._clean_exit
             phase = self._phase
-            if self._may_run:
+            if phase == "testing":
+                # A selected assertion has a 10s deadline and 3s for cleanup.
+                grace = 14
+            elif self._may_run:
                 # Rust owns the application group. Let it finish startup
                 # (up to 8s) and its own graceful stop (up to 3s).
                 grace = 12 if phase == "starting" else max(grace, 4)

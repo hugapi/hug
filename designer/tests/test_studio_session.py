@@ -227,6 +227,11 @@ class Transport(unittest.TestCase):
             child.stdout.close.assert_called_once()
 
     def test_trusted_run_in_progress_gets_a_chance_to_stop_before_kill(self):
+        for operation in ("run", "libraryrun", "exampletest"):
+            with self.subTest(operation=operation):
+                self.check_interrupt(operation)
+
+    def check_interrupt(self, operation):
         reading = Event()
         stopped = Event()
 
@@ -242,13 +247,16 @@ class Transport(unittest.TestCase):
             child.stdin.close.side_effect = stopped.set
             child.wait.return_value = 0
             session = Session(BINARY, [])
-            request = pool.submit(session.request, "run", trust=True)
+            request = pool.submit(session.request, operation, trust=True)
             self.assertTrue(reading.wait(2))
             self.assertTrue(session.interrupt())
             with self.assertRaisesRegex(StudioError, "Lost contact"):
                 request.result(timeout=2)
             child.wait.assert_called_once()
-            self.assertGreater(child.wait.call_args.kwargs["timeout"], 11)
+            self.assertGreater(
+                child.wait.call_args.kwargs["timeout"],
+                13 if operation == "exampletest" else 11,
+            )
             child.kill.assert_not_called()
             self.assertTrue(session.interrupt())
 
