@@ -41,6 +41,13 @@ def seconds(minutes:int):
 def home():
     return hug.heading("Timer")
 
+def convert(minutes:int):
+    return minutes*60
+
+@hug.page("/form")
+def timer_form():
+    return hug.form(convert)
+
 @hug.get("/failure")
 def failure():
     raise ValueError("private-detail")
@@ -135,7 +142,7 @@ class Start(unittest.TestCase):
 
     def test_proxy_boundary_and_restart(self):
         child = self.start()
-        for path in ("/seconds?minutes=2", "/", "/timer", "/assets/site.css"):
+        for path in ("/seconds?minutes=2", "/", "/form", "/timer", "/assets/site.css"):
             self.assertEqual(self.fetch(path, Origin="http://" + HOST)[0], 403)
             self.assertEqual(
                 self.fetch(path, Host="wrong", **{"X-Forwarded-Host": HOST})[0], 403
@@ -144,7 +151,11 @@ class Start(unittest.TestCase):
         self.assertEqual(self.fetch("/failure"), (500, None, ""))
         self.assertEqual(self.fetch("/assets/site.css"), (200, None, "body{}"))
         self.assertEqual(self.fetch("/seconds?minutes=2"), (200, None, "120"))
-        for path in ("/", "/timer"):
+        status, cookie, html = self.fetch("/")
+        self.assertEqual(status, 200)
+        self.assertIsNone(cookie)
+        self.assertNotIn("<script", html)
+        for path in ("/form", "/timer"):
             status, cookie, html = self.fetch(path)
             self.assertEqual(status, 200)
             self.assertTrue(cookie.startswith("__Host-"))

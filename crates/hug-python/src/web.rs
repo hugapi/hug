@@ -214,6 +214,21 @@ fn session_id<'a>(headers: &'a HeaderMap, cookie: &str) -> Option<&'a str> {
         .find_map(|v| v.trim().strip_prefix(cookie))
 }
 const LIFETIME: Duration = Duration::from_secs(1800);
+const SESSION_LIMIT: usize = 512;
+
+fn wants_html(headers: &HeaderMap) -> bool {
+    header_value(headers, "accept")
+        .and_then(|value| value.split(',').next())
+        .is_some_and(|media| media.trim().eq_ignore_ascii_case("text/html"))
+}
+
+fn session_failure(headers: &HeaderMap, status: StatusCode) -> Result<Response, StatusCode> {
+    if status == StatusCode::SERVICE_UNAVAILABLE && wants_html(headers) {
+        Ok((status, Html(hug_render::page_unavailable())).into_response())
+    } else {
+        Err(status)
+    }
+}
 
 fn session(
     site: &Site,
@@ -231,7 +246,7 @@ fn session(
     let id = match session_id(headers, &site.cookie).filter(|id| sessions.contains_key(*id)) {
         Some(id) => id.to_owned(),
         None => {
-            if sessions.len() >= 512 {
+            if sessions.len() >= SESSION_LIMIT {
                 return Err(StatusCode::SERVICE_UNAVAILABLE);
             }
             let id = nonce().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -299,7 +314,10 @@ async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response
         Err(StatusCode::FORBIDDEN) => return Ok(access_required(&site)),
         result => result?,
     };
-    let (id, token) = session(&site, &headers, actor)?;
+    let (id, token) = match session(&site, &headers, actor) {
+        Ok(pair) => pair,
+        Err(status) => return session_failure(&headers, status),
+    };
     let html = site.measure("GET", "render", || {
         presented_form(
             &site.app.plan,

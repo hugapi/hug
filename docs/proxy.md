@@ -44,6 +44,24 @@ cannot recover later writes on its own. Protect backups like the database
 because they include private fields. This exercise uses one machine
 and temporary storage. It does not test host loss or off-site recovery.
 
+## Plan for new visitors
+
+The current worker holds at most 512 simultaneous form sessions per
+route registration. A session expires 30 minutes after creation. Opening
+another form on that route with the same valid cookie reuses the session.
+At capacity, a new form visitor receives HTTP 503. Existing visitors can
+continue with their current sessions. Use a dedicated read-only endpoint
+for health probes. Repeatedly fetching a form without keeping cookies can
+consume the entire allowance. Expiry prevents reuse. The worker reclaims
+expired entries when opening forms on that route or when it shuts down.
+
+Pages without forms need no new session. Display-only layouts also omit
+the update script. A table still supports paging and refresh, and each
+request runs the application's access checks. If a route switches from a
+form to a read-only layout, opening that layout with the same cookie
+retires the previous form. Reload before making a new change. If a write
+was already in progress, check the result before submitting again.
+
 ## Revoke access during a session
 
 The [themed site](site-authoring.md) trial shows Home and Archive to

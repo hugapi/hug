@@ -48,6 +48,8 @@ async def history(*, cursor, limit, _actor: str):
 
 @hug.page("/", provide={"_actor": identify})
 def home(*, _actor):
+    if Path("read-only").exists():
+        return hug.table(history, columns=["text"], page_size=1)
     editor = hug.form(save)
     return hug.column(
         editor,
@@ -93,10 +95,11 @@ class ScopedReaders(unittest.TestCase):
         with server(self.root, "guide.py", dev=True) as host:
             status, cookie, page = request(host, path="/tasks", **ADA)
             self.assertEqual(status, 200)
+            self.assertIsNone(cookie)
             self.assertIn("Plan workshop", page)
             self.assertNotIn("Reserve room", page)
             older = link(page, "mine", "older")
-            headers = {"Cookie": cookie.split(";")[0], "X-Hug-Table": "mine"}
+            headers = {"X-Hug-Table": "mine"}
             self.assertIn(
                 "Reserve room", request(host, path=older, **headers, **ADA)[2]
             )
@@ -106,6 +109,33 @@ class ScopedReaders(unittest.TestCase):
             self.assertIn(
                 "Edit invitation", request(host, path="/tasks", **headers, **LIN)[2]
             )
+
+    def test_read_only_visit_retires_refresh_scope_of_the_open_form(self):
+        status, cookie, page = request(self.host, **ADA)
+        self.assertEqual(status, 200)
+        headers = ADA | {"Cookie": cookie.split(";")[0]}
+        token = re.search(r'name="_hug_csrf" value="([^"]+)"', page)[1]
+        refresh = headers | HISTORY | {"X-Hug-Scope": token}
+        self.assertEqual(request(self.host, **refresh)[0], 200)
+
+        # Keep the same reader, key, path and account. Only the writer disappears.
+        (self.root / "read-only").touch()
+        status, cookie, page = request(self.host, **headers)
+        self.assertEqual(status, 200)
+        self.assertIsNone(cookie)
+        self.assertNotIn("_hug_csrf", page.split("<script")[0])
+        self.assertIn("Ada latest", page)
+        before = self.events()
+        status, _, body = request(self.host, **refresh)
+        self.assertEqual(status, 409)
+        self.assertNotIn("Ada latest", body)
+        self.assertEqual(self.events(), before + ["identify Ada"])
+
+        status, cookie, rows = request(self.host, **HISTORY, **LIN)
+        self.assertEqual(status, 200)
+        self.assertIsNone(cookie)
+        self.assertIn("Lin latest", rows)
+        self.assertNotIn("Ada", rows)
 
     def test_account_change_rebinds_cached_readers_and_checks_old_cursor(self):
         status, cookie, page = request(self.host, **ADA)

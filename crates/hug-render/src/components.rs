@@ -17,6 +17,17 @@ pub fn page_with_site(
     nonce: &str,
     site: Option<&super::PreparedSite>,
 ) -> String {
+    document(title, action, body, nonce, site, true)
+}
+
+pub fn document(
+    title: &str,
+    action: &str,
+    body: &str,
+    nonce: &str,
+    site: Option<&super::PreparedSite>,
+    interactive: bool,
+) -> String {
     if !local_path(action) {
         return super::expired(action);
     }
@@ -34,16 +45,25 @@ pub fn page_with_site(
         include_str!("error-focus.js"),
         include_str!("components.js")
     );
-    format!(
+    let mut html = format!(
         r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <style nonce="{nonce}">{forms}{layout}{theme}</style></head>
 <body class="hug composed"><main>{links}
-<p class="announce" role="status"></p>{body}</main>
-<script nonce="{nonce}">{enhance}</script></body></html>"#
-    )
+"#
+    );
+    if interactive {
+        html.push_str(r#"<p class="announce" role="status"></p>"#);
+    }
+    html.push_str(body);
+    html.push_str("</main>\n");
+    if interactive {
+        write!(html, r#"<script nonce="{nonce}">{enhance}</script>"#).unwrap();
+    }
+    html.push_str("</body></html>");
+    html
 }
 
 pub fn heading(text: &str) -> String {
