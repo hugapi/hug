@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -100,6 +101,58 @@ class Examples(Project):
         self.assertEqual(
             {p.name: p.read_bytes() for p in self.project.iterdir()}, files
         )
+
+    def test_explicit_adapter_test_detects_price_drift_without_changing_expectation(
+        self,
+    ):
+        # This is a disposable, known module. Only the explicit test command
+        # is authorized to execute it. Neither a preview nor inspect may run it.
+        self.write(ZERO)
+        source = SHIPPING
+        selected = {"example": "International", "adapters": ["python", "cli", "http"]}
+        sidecar = self.source.with_suffix(".calculate_shipping.hug.json")
+        sidecar.write_text(json.dumps({"version": 1, "cases": [selected]}))
+        called = self.project / "called"
+
+        def command(*args):
+            return subprocess.run(
+                [HUG, *args],
+                cwd=self.project,
+                env=dict(os.environ, HUG_PYTHON=sys.executable),
+                text=True,
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+
+        for status, verdict in ((0, "PASS"), (1, "FAIL")):
+            inspected = command("inspect", NAME, "--examples", "--json")
+            self.assertEqual(inspected.returncode, 0, inspected.stderr)
+            records = json.loads(inspected.stdout)["examples"]["cases"]
+            opened = self.catalog()
+            self.assertEqual(len(records), len(opened["examples"]))
+            for i, record in enumerate(records):
+                self.assertEqual(
+                    self.load(opened, i),
+                    {k: record[k] for k in ("inputs", "expectation")},
+                )
+            self.assertEqual(
+                self.load(opened, 0)["expectation"], {"kind": "returns", "value": 45}
+            )
+            self.assertFalse(called.exists())
+            self.assertFalse((self.project / "imported").exists())
+            tested = command("test", NAME, "--interfaces")
+            report = tested.stdout + tested.stderr
+            self.assertEqual(tested.returncode, status, report)
+            for adapter in selected["adapters"]:
+                self.assertIn(f"case 1 {adapter}: {verdict}", report)
+            self.assertNotIn("47.5", report)
+            # Interface tests run in disposable directories. Neither marker
+            # should survive in the workspace, even on expectation failure.
+            self.assertFalse(called.exists())
+            self.assertFalse((self.project / "imported").exists())
+            if status == 0:
+                self.source.write_bytes(source.replace(b"4.50", b"4.75"))
 
     def test_same_id_changed_input_or_source_invalidates_selection(self):
         self.write(ZERO)
