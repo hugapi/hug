@@ -189,27 +189,22 @@ mod tests {
     #[test]
     fn late_shutdown_and_failed_output_are_not_receipts() {
         use std::{os::unix::process::CommandExt, process::Stdio};
-        let python = Path::new("/usr/bin/python3");
-        if !python.is_file() {
-            return;
-        }
-        let run = |script: &str| {
-            let mut command = Command::new(python);
+        // Test process exit and pipe lifetime without a cold Python launch
+        // (on macOS /usr/bin/python3 can also be a developer tools shim).
+        let run = |script: &str, seconds| {
+            let mut command = Command::new("/bin/sh");
             command
-                .args(["-ISB", "-c", script])
+                .args(["-c", script])
                 .env_clear()
                 .process_group(0)
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null());
-            collect(command, Duration::from_secs(1))
+            collect(command, Duration::from_secs(seconds))
         };
+        assert_eq!(run("printf private; exit 1", 10).unwrap_err(), FAILED);
         assert_eq!(
-            run("print('private'); raise SystemExit(1)").unwrap_err(),
-            FAILED
-        );
-        assert_eq!(
-            run("import os,time; os.close(1); time.sleep(30)").unwrap_err(),
+            run("exec 1>&-; exec /bin/sleep 30", 1).unwrap_err(),
             TIMEOUT
         );
     }

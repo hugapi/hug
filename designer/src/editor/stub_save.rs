@@ -136,12 +136,13 @@ fn check_siblings(
         }
         let folded = file.to_ascii_lowercase();
         let (stem, ext) = folded.split_once('.').unwrap_or((&folded, ""));
-        // A companion can change which examples belong to a new function.
+        // Companion examples and interface fixtures attach by file name.
         // Never adopt one on creation or orphan one on undo, even when
         // its contents are invalid or the entry is a symlink.
         if stems.contains(stem)
             && ext
                 .strip_suffix(".examples.json")
+                .or_else(|| ext.strip_suffix(".hug.json"))
                 .is_some_and(hug_render::public_identifier)
         {
             return Err(OCCUPIED.into());
@@ -603,6 +604,7 @@ mod tests {
                 "[calculate_shipping]\nbutton='Get quote'\n",
             ),
             ("new.py", "def another(): pass\n"),
+            ("actions.calculate_shipping.hug.json", "private fixture"),
             (
                 "actions.calculate_shipping.examples.json",
                 "malformed private fixture",
@@ -633,6 +635,8 @@ mod tests {
             "Actions",
             "actions.calculate_shipping.examples.json",
             "ACTIONS.Calculate_Shipping.Examples.JSON",
+            "ACTIONS.Calculate_Shipping.HUG.JSON",
+            "actions.calculate_shipping.hug.json",
             "actions.pyi",
             "actions.abi3.so",
             "hug",
@@ -682,6 +686,8 @@ mod tests {
         let (_dir, project) = empty();
         fs::write(project.root.join("unrelated.home.examples.json"), "private").unwrap();
         fs::write(project.root.join("app.home.examples.json.bak"), "private").unwrap();
+        fs::write(project.root.join("unrelated.home.hug.json"), "private").unwrap();
+        fs::write(project.root.join("app.home.hug.json.bak"), "private").unwrap();
         check_page_module(&project.root, "app.py", false).unwrap();
         fs::write(project.root.join("app.home.examples.json"), "private").unwrap();
         for removing in [true, false] {

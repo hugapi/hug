@@ -1,6 +1,7 @@
 """Design a typed function in a fresh directory. Use a known local implementation only."""
 
 import ast
+import json
 import re
 import sys
 import tempfile
@@ -128,6 +129,114 @@ class NewFunction(unittest.TestCase):
                 },
             )
             self.assertIn('<pre id="hug-result">12.5</pre>', response)
+
+    def test_save_example_before_implementation_and_catch_price_drift(self):
+        saved = self.create()
+        target = saved["target"]
+        companion = self.path.with_suffix(".calculate_shipping.examples.json")
+        inputs = {"weight": 10, "international": True}
+        expected = {"kind": "returns", "value": 45}
+
+        def ask(op, **args):
+            return api(self.editor, op, target=target, **args)
+
+        def load(doc, expectation):
+            (case,) = doc["examples"]
+            self.assertEqual(case["source"], "companion")
+            self.assertEqual(case["case_id"], "international")
+            selection = {"revision": doc["revision"], "id": case["id"]}
+            self.assertEqual(
+                ask("examplepreview", **selection),
+                {"inputs": inputs, "expectation": expectation},
+            )
+            return selection
+
+        doc = ask("open")
+        self.assertTrue(doc["example_editable"])
+        edit = {"kind": "create", "id": "international"}
+        for expectation in ({"kind": "input"}, expected):
+            case = {
+                "name": "International",
+                "inputs": inputs,
+                "expectation": expectation,
+            }
+            change = {
+                "revision": doc["revision"],
+                "example_revision": doc.get("example_revision"),
+                "edit": edit | {"case": case},
+            }
+            before = companion.read_bytes() if companion.exists() else None
+            review = ask("examplechange", **change)
+            self.assertEqual(review["file"], companion.name)
+            self.assertIn(
+                "International" if before is None else '"value": 45', review["diff"]
+            )
+            self.assertEqual(
+                companion.read_bytes() if companion.exists() else None, before
+            )
+            ask("examplechange", **change, digest=review["digest"], acknowledged=True)
+            self.assertEqual(
+                json.loads(companion.read_bytes()),
+                {"version": 1, "cases": [{"id": "international", **case}]},
+            )
+            self.assertEqual(self.path.read_bytes(), SOURCE.encode())
+            doc = ask("open")
+            stub = load(doc, expectation)
+            if expectation["kind"] == "input":
+                ask("exampletest", **stub, status=409)
+                edit = {"kind": "replace", "selection": stub["id"]}
+        self.assertEqual(doc["body_line"], saved["body_line"])
+        ask("exampletest", **stub, trust=True, status=409)
+        api(self.editor, "reverse", token=saved["reverse"], status=409)
+        self.assertCountEqual(self.root.iterdir(), [self.path, companion])
+        original = companion.read_bytes()
+
+        # Simulate the preferred editor saving the implementation at the
+        # handoff location. Only the explicit, trusted assertion may import it.
+        location = ask("location", revision=doc["revision"])
+        self.assertEqual((location["file"], location["line"]), ("actions.py", 6))
+        events = self.root / "events"
+        log = f"with Path({str(events)!a}).open('a') as log: "
+        implementation = (
+            "from pathlib import Path\n"
+            + log
+            + 'print("import", file=log)\n'
+            + SOURCE.replace(
+                "raise NotImplementedError",
+                log
+                + 'print("call", file=log)\n    return weight * (4.5 if international else 1.25)',
+            )
+        )
+        previous = stub
+        trace = []
+        for rate, passed in (("4.5", True), ("4.75", False)):
+            source = implementation.replace("4.5 if", rate + " if").encode()
+            self.path.write_bytes(source)
+            ask("examplepreview", **previous, status=409)
+            ask("exampletest", **previous, status=409)
+            doc = ask("open")
+            self.assertNotIn("body_line", doc)
+            selected = load(doc, expected)
+            self.assertNotEqual(selected["id"], previous["id"])
+            plan = ask("exampletest", **selected)
+            self.assertEqual(plan["expectation"], expected)
+            self.assertEqual(
+                events.read_text().splitlines() if events.exists() else [], trace
+            )
+            once = selected | {"approval": plan["approval"], "trust": True}
+            # Request disclosure only for the deliberately changed price.
+            result = ask("exampletest", **once, show_result=not passed)
+            self.assertEqual(result["passed"], passed)
+            if passed:
+                self.assertNotIn("observed", result)
+            else:
+                self.assertEqual(result["observed"], {"kind": "returns", "value": 47.5})
+            ask("exampletest", **once, status=409)
+            trace.extend(["import", "call"])
+            self.assertEqual(events.read_text().splitlines(), trace)
+            self.assertEqual(self.path.read_bytes(), source)
+            self.assertEqual(companion.read_bytes(), original)
+            previous = selected
 
     def test_reversible_only_before_implementation(self):
         saved = self.create()
