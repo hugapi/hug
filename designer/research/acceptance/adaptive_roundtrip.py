@@ -414,6 +414,7 @@ class RoundTrip(unittest.TestCase):
             view["origins"],
             {
                 "layout": origin,
+                "layout_reason": f"Set by hug.layout.toml to {layout}.",
                 "order": order,
                 "organization": {"groups": {}, "hidden": []},
             },

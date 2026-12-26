@@ -157,3 +157,25 @@ and both mixed picker exercises. The Chromium editor suite passed 103
 checks. The offline installation run passed 260 checks and skipped nine.
 The mixed trials used Qt offscreen. These results cover automated
 interaction and cannot establish human task times or screen-reader use.
+
+### Registration filters and layout explanations
+
+The Linux release builds for studio `d130b9e6` and hug `dc3e680c` passed
+30 adaptive checks and both mixed picker exercises per browser in Chromium,
+Firefox and WebKit. The first run had two failed service checks and one
+failed picker exercise. Their exact origin comparisons lacked the new
+layout explanation. We added the expected text for each inherited setting
+and reran on the same wheels. Offline installation then passed 265 checks
+with nine skips and successful removal. Qt offscreen passed 27 overview
+checks and 16 folder checks. Chromium passed 103 general editor checks.
+
+The directory review and launch checks now reject a protected page added
+in another module without a rescan. An explicit file stays in its own scope.
+[Review measurements](../../benchmarks/adaptive_discovery.md#recheck-authored-pages-at-run-review)
+cover the additional directory read separately. These checks do not lock
+external editors or establish the behavior of imports at execution time.
+
+| Component | Linux x86-64 wheel SHA-256 |
+| --- | --- |
+| hug | `cad80a26815d87a468c6973678519f0076f45a0e673118c1799da0c5f1ffaae8` |
+| hug studio | `34632aa76df9b38ad81358c1cc811fb92cbb419f3d275ef9770c19a48236df69` |
