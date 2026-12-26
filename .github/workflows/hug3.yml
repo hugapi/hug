@@ -138,6 +138,7 @@ jobs:
           python -IB -m unittest discover -s tests -p test_adaptive_desktop.py -v
           python -IB -m unittest discover -s tests -p test_project_desktop.py -v
           python -IB -m unittest discover -s tests -p test_project_alias.py -v
+          python -IB -m unittest discover -s tests -p test_library_keyboard.py -v
           python -IB -m unittest discover -s tests -p test_fixture_case_ui.py -v
       - name: Type check SDK consumers against the installed wheel
         id: sdk

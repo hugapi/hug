@@ -8,7 +8,6 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
     QLineEdit,
-    QListWidget,
     QListWidgetItem,
     QPlainTextEdit,
     QPushButton,
@@ -16,7 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ._desktop import Choice, _show, label
+from ._desktop import Choice, NavigationList, _show, label
 from ._library import _public
 
 _SURFACES = ("GET", "POST", "Stream", "Page", "UI", "CLI")
@@ -65,7 +64,7 @@ class Project(QWidget):
         )
         self.surface.hide()
         layout.addWidget(self.surface)
-        self.items = QListWidget()
+        self.items = NavigationList()
         self.items.setAccessibleName("Modules and declarations")
         self.items.currentItemChanged.connect(self.describe)
         self.items.itemActivated.connect(self.enter)

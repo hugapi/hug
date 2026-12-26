@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
     QPlainTextEdit,
     QPushButton,
     QSizePolicy,
@@ -113,6 +114,29 @@ def _focus(control):
 
 def _title(name):
     return name.replace("_", " ").replace(".", " / ").title()
+
+
+class NavigationList(QListWidget):
+    """Activate a read-only row with Enter even where Qt uses it to edit."""
+
+    def keyPressEvent(self, event):
+        if event.key() not in (
+            Qt.Key.Key_Return,
+            Qt.Key.Key_Enter,
+        ) or event.modifiers() not in (
+            Qt.KeyboardModifier.NoModifier,
+            Qt.KeyboardModifier.KeypadModifier,
+        ):
+            return super().keyPressEvent(event)
+        event.accept()
+        item = self.currentItem()
+        if (
+            not event.isAutoRepeat()
+            and item is not None
+            and not item.isHidden()
+            and item.flags() & Qt.ItemFlag.ItemIsEnabled
+        ):
+            self.itemActivated.emit(item)
 
 
 def _describe(name, doc, fields, settings):
