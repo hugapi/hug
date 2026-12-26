@@ -134,6 +134,29 @@ class DesktopPage(unittest.TestCase):
     def test_existing_board(self):
         self.exercise_board(generated=False)
 
+    def test_board_reflows_multiline_messages_when_columns_shrink_and_grow(self):
+        shutil.copy(BOARD, self.root)
+        board = self.load("board")
+        message = (
+            "Please leave the parcel with the attendant at the front desk.\n"
+            "I will pick up the shipment on Thursday morning."
+        )
+        board.create_post("reader@example.org", message)
+        window = self.show(board.home)
+        rows = window.findChild(self.qt.QTableWidget, "recent_posts")
+        window.resize(960, 750)
+        self.until(lambda: rows.rowCount() == 1)
+        self.until(lambda: rows.rowHeight(0) == rows.sizeHintForRow(0))
+        wide = rows.rowHeight(0)
+        rows.setCurrentCell(0, 1)
+        window.resize(340, 750)
+        self.until(lambda: rows.sizeHintForRow(0) > wide)
+        self.until(lambda: rows.rowHeight(0) == rows.sizeHintForRow(0))
+        window.resize(960, 750)
+        self.until(lambda: rows.rowHeight(0) == rows.sizeHintForRow(0) == wide)
+        self.assertEqual(rows.currentItem().text(), message)
+        self.assertTrue(rows.currentItem().isSelected())
+
     def test_board_poll_preserves_reading_position_only_for_unchanged_rows(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
