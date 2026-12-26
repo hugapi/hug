@@ -5,6 +5,8 @@ mod review;
 pub use review::{review, ReviewedModule};
 mod roots;
 pub use roots::{roots, Roots};
+mod search;
+pub use search::{search, SearchMatch, SearchResults};
 pub mod settings;
 pub use crate::parse::module_from_text;
 

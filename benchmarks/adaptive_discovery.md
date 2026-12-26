@@ -82,3 +82,39 @@ digests and each command's first and repeated observations in nanoseconds.
 | Wheel | `bcc80eb8fa94b68df8b39eba47454c1d970db6e01c8b48621c3ffcd3f77aa981` |
 | Installed CLI | `d86cd32ee178b537f672614f9f0396ed0612635d83db768236b450411d713430` |
 | Local report | `d1541ba4ed51e0b3e1969b2396a24f5f839a1ea54fc3b3b93dda7c6dee3886c9` |
+
+## Explicit project search
+
+On a separate desktop127 wheel, [the search driver](adaptive_search.py)
+reused the trees, timing boundaries and 21 shuffled rounds above. It ran
+`hug library --search TERM --root . --json`, starting with `shipping` and
+then `weight`. It checked every returned module, name, signature, doc line,
+skip count and truncation flag. No import marker appeared.
+
+| Term | 1k first ms | 1k median ms | 10k first ms | 10k median ms | Output bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `shipping` | 9.73 | 8.11 | 85.26 | 75.11 | 141 |
+| `weight` | 2.59 | 2.54 | 3.49 | 3.14 | 8,753 |
+
+The only `shipping` definition is in the first leaf. Finding all matches
+still requires scanning the rest of the project. Every leaf has a `weight`
+parameter, so the 101st match establishes truncation just after the first
+group. After timing, the driver broke the last leaf. The sparse query reported
+one skipped source. The truncated query reported zero skips. A truncated
+response says nothing about the health of unvisited modules.
+
+Use the same Linux setup as above with this wheel installed. CPU 24 on the
+same shared workstation, Btrfs, one-minute load 8.16 before and 7.83 after.
+Results cover fresh CLI calls with warm filesystem caches. UI latency and
+interactive typing were outside this trial.
+
+```sh
+TMPDIR="$PWD/target/discovery" taskset -c 24 target/discovery/venv/bin/python -IB \
+    benchmarks/adaptive_search.py "$WHEEL" > target/discovery/search.json
+```
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Wheel | `4551b6ddbccc6b1964867441d65a1fa20443b5a9ab38d77cc014cbabdc77a904` |
+| Installed CLI | `7f6e4491abb8972a64d610be0ad3a79e6693fefcac77922ccfc5608fbb732ec7` |
+| Local search report | `c08e405051ff8b9983dcf2f5ceac5a1793fb520b7dfd2e187f9bc5e37dc0d070` |

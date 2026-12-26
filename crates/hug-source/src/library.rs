@@ -301,6 +301,28 @@ fn unverified(module: &str, name: &str) -> String {
     format!("Could not verify {module}.{name} as a public function.")
 }
 
+pub(crate) fn valid_module(name: &str) -> bool {
+    files::validate(name).is_ok()
+}
+
+/// Public definitions in one ordinary project source, without following
+/// re-exports into other modules or consulting stubs or extension binaries.
+pub(crate) fn source_callables(
+    path: &Path,
+    module: &str,
+    package: bool,
+) -> Result<impl Iterator<Item = Rc<Callable>>, String> {
+    let meta = path.symlink_metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file() || crate::reparse_point(&meta) || meta.len() > 2 * 1024 * 1024 {
+        return Err("Choose a regular source file up to 2 MiB.".into());
+    }
+    let names = declarations::read(path, module, package, false, crate::source::read(path)?)?;
+    Ok(names.into_values().filter_map(|entry| match entry {
+        Binding::Function(call) => Some(call),
+        Binding::Import(..) => None,
+    }))
+}
+
 /// The empty module lists only immediate children. Opening a package reads
 /// its own declarations and referenced exports, never the bodies of siblings.
 pub fn browse(root: &Path, module: &str) -> Result<Catalog, String> {
