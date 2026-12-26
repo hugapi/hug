@@ -770,6 +770,7 @@ class Desktop(unittest.TestCase):
             action = w.commands[kind]
             self.assertTrue(action.isEnabled(), kind)
             action.trigger()
+            self.wait(lambda: self.app.activeModalWidget() is not None)
             return self.app.activeModalWidget()
 
         def approve(dialog, expected, removing=False):

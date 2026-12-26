@@ -104,7 +104,7 @@ from the test fixture in a separate development worker. Setting `GUIBUILDER_BIN`
 path of a development binary exercises the service directly and skips
 the launcher and the installed worker check.
 
-Opening **New page** or adding a page to an existing module refreshes
+Opening **New page**, **Insert component** or adding a page refreshes
 the same scoped list before offering actions and providers. For example,
 after adding an `express` input in Python, check that the form lists it
 before choosing success behavior. The final review checks the source again.

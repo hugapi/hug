@@ -834,7 +834,7 @@ function inspector() {
     }
     return inspectPage({
       model,
-      insert: () => insertComponent(pageActions()),
+      insert: startInsertion,
       relocate: () => moveComponent(pageActions()),
       clip: canCopySaved() ? tree.get(clipboard) : null,
       savedLayer: canCopySaved() ? savedLayer : null,
@@ -2216,6 +2216,29 @@ function pageActions() {
     reviewOperation,
   };
 }
+function acceptCatalog(result) {
+  targets = result.targets;
+  recoveryNotice(result.recovery);
+  if (!pendingSaves.length) return true;
+  failure("Resolve pending saves before editing the page.");
+  return false;
+}
+async function startInsertion() {
+  const current = model;
+  const key = selection;
+  const progress = el("p", "", "Checking available functions…");
+  dialog("Insert component", progress);
+  buttons.append(button("Cancel", close, "secondary"));
+  try {
+    const result = await api("rescan");
+    if (!modal.open || !progress.isConnected) return;
+    if (model !== current || selection !== key || dirty() || conflict)
+      return failure("The page changed. Check the selection and try again.");
+    if (acceptCatalog(result)) insertComponent(pageActions());
+  } catch (e) {
+    if (modal.open && progress.isConnected) failure(e.message);
+  }
+}
 function managePage() {
   if (dirty() || !model?.page || model.create || saving) return;
   const context = { target, revision: model.revision };
@@ -2231,7 +2254,7 @@ function managePage() {
     buttons,
     close,
     attach: () => newPage(true),
-    insert: () => insertComponent(pageActions()),
+    insert: startInsertion,
     repair: () => repairField(pageActions()),
     reviewOperation,
   });
@@ -2504,15 +2527,9 @@ function newPage(attach = false) {
   create.disabled = true;
   buttons.append(button("Cancel", close, "secondary"), create);
   api("actors")
-    .then(({ actors, targets: current, recovery: pending }) => {
-      if (!create.isConnected) return;
-      targets = current;
-      recoveryNotice(pending);
-      if (pending.length) {
-        failure("Resolve pending saves before creating a page.");
-        return;
-      }
-      readActor = compose.access(access, actors);
+    .then((result) => {
+      if (!modal.open || !create.isConnected || !acceptCatalog(result)) return;
+      readActor = compose.access(access, result.actors);
       create.disabled = false;
     })
     .catch((e) => {

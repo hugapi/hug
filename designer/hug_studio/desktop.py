@@ -808,11 +808,7 @@ class Studio(QMainWindow):
         dialog.finished.connect(dialog.deleteLater)
         dialog.open()
 
-    def new_page(self, *, attach=False):
-        from .new_page import NewPage
-
-        if self.loading or self.saving or (attach and not self.can_manage()):
-            return
+    def refresh_choices(self, operation, ready):
         self.loading = True
         self.controls()
         generation = self.generation
@@ -828,14 +824,23 @@ class Studio(QMainWindow):
                 or self.conflict
                 or (self.draft and self.draft.dirty)
             ):
-                self.message(
-                    "The current page changed. Review it before adding a page."
-                )
+                self.message("The selection changed. Check it before continuing.")
                 return
             self.targets = data["targets"]
             if data.get("recovery"):
                 self.show_recovery(data["recovery"])
                 return
+            ready(data)
+
+        self.request(operation, {}, choices)
+
+    def new_page(self, *, attach=False):
+        from .new_page import NewPage
+
+        if self.loading or self.saving or (attach and not self.can_manage()):
+            return
+
+        def start(data):
             dialog = NewPage(
                 self,
                 self.targets,
@@ -856,13 +861,25 @@ class Studio(QMainWindow):
             dialog.finished.connect(ready)
             dialog.open()
 
-        self.request("actors", {}, choices)
+        self.refresh_choices("actors", start)
 
     def page_command(self, kind):
         if not self.can_manage():
             return
         if kind == "attach":
             return self.new_page(attach=True)
+        if kind == "insert":
+            selection = self.selection
+
+            def insert(_data):
+                if self.can_manage() and self.selection == selection:
+                    self.open_page_command(kind)
+
+            self.refresh_choices("rescan", insert)
+            return
+        self.open_page_command(kind)
+
+    def open_page_command(self, kind):
         if kind == "site":
             from .site import SiteDialog
 

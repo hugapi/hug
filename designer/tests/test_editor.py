@@ -2001,6 +2001,79 @@ def home():
             sorted(x.name for x in self.project.iterdir()), ["app.py", "file.py"]
         )
 
+    def test_insert_reads_current_public_inputs_of_unreferenced_sibling(self):
+        page = b"""import hug
+
+@hug.page("/")
+def home():
+    return hug.column(hug.heading("Postal desk"))
+"""
+        self.source.write_bytes(page)
+        action = self.project / "actions.py"
+        original = b"""from pathlib import Path
+Path("imported").touch()
+
+def quote(weight: float):
+    return weight
+"""
+        action.write_bytes(original)
+        self.start(".")
+        p = self.page
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_role("button", name="home").click()
+        expect(p.locator("#function")).to_have_text("home")
+
+        # This page does not import actions.py, so its own revision is unchanged.
+        updated = original.replace(
+            b"weight: float", b"weight: float, express: bool = False"
+        )
+        action.write_bytes(updated)
+        self.manage("Insert component")
+        dialog.get_by_label("Form action").select_option(label="quote · actions.py")
+        expect(dialog.get_by_text("weight, express", exact=True)).to_be_visible()
+        dialog.get_by_role("button", name="Review insertion").click()
+        expect(dialog.locator(".review-block")).to_contain_text("[weight, express]")
+        self.assertEqual(self.source.read_bytes(), page)
+        self.approve()
+        p.locator("#tree").get_by_role("button", name="quote").click()
+        p.get_by_role("button", name="Success settings").click()
+        expect(dialog.get_by_role("checkbox", name="express")).to_be_visible()
+        dialog.get_by_label("Focus after success").select_option("express")
+        self.assertEqual(action.read_bytes(), updated)
+        self.assertFalse((self.project / "imported").exists())
+
+    def test_cancel_insert_refresh_keeps_the_new_project_picker(self):
+        p = self.open_board()
+        pending = []
+
+        def pause_refresh(route):
+            if route.request.post_data_json["op"] == "rescan":
+                pending.append(route)
+            else:
+                route.continue_()
+
+        # Let the real request finish only after opening a different dialog.
+        p.route("**/api", pause_refresh)
+        with p.expect_request(
+            lambda r: r.url.endswith("/api") and r.post_data_json["op"] == "rescan"
+        ):
+            p.locator("#properties").get_by_role(
+                "button", name="Insert component"
+            ).press("Enter")
+        expect(p.get_by_role("dialog")).to_be_visible()
+        p.keyboard.press("Escape")
+        p.locator("#project").click()
+        search = p.get_by_label("Search files and functions")
+        expect(search).to_be_focused()
+        self.assertEqual(len(pending), 1)
+        with p.expect_response(lambda r: r.request == pending[0].request) as reply:
+            pending[0].continue_()
+        reply.value.finished()
+        p.keyboard.type("home")
+        expect(search).to_have_value("home")
+        expect(search).to_be_focused()
+        self.assertEqual(self.source.read_bytes(), BOARD)
+
     def test_insert_on_saved_page_uses_existing_provider_and_explicit_event(self):
         from test_actor_runtime import AUTH, TASKS
 

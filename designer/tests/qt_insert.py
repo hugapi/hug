@@ -200,8 +200,8 @@ class Insertion(unittest.TestCase):
         QTest.keyClick(d.repeat, KEY.Key_Space)
         self.assertIn('key="save"', self.review(d)["diff"])
 
-    def test_native_guarded_palette_keyboard_to_review_and_explicit_save(self):
-        self.project("home", WITH_FORM)
+    def open_home(self, source):
+        self.project("home", source)
         w = self.window = Studio(self.session)
         self.addCleanup(qt_desktop.Desktop.retire, w)
         timer = QTimer(w)
@@ -221,6 +221,37 @@ class Insertion(unittest.TestCase):
         w.show()
         self.wait(lambda: w.draft and not w.pending)
         w.activateWindow()
+        return w
+
+    def test_insert_refreshes_sibling_signature_before_showing_summary(self):
+        w = self.open_home(APP)
+        w.select("0.1")
+        post = next(t for t in w.targets if t["name"] == "create_post")
+        self.assertEqual(post["fields"], ["email", "text"])
+
+        self.before["posts.py"] = MARKER + (
+            b"def create_post(topic: str, message: str):\n    raise AssertionError\n\n"
+            b"def archive(item: str):\n    raise AssertionError\n"
+        )
+        (self.root / "posts.py").write_bytes(self.before["posts.py"])
+        w.commands["insert"].trigger()
+        self.wait(lambda: isinstance(self.app.activeModalWidget(), InsertDialog))
+        d = self.app.activeModalWidget()
+        try:
+            d.kind.setCurrentText("Form")
+            d.target.setCurrentText("create_post · posts.py")
+            self.assertIn("create_post(topic, message)", d.summary.text())
+            self.assertEqual(d.review.accessibleDescription(), d.summary.text())
+            self.assertGreater(d.target.findText("archive · posts.py"), 0)
+            self.assertEqual(d.target.findText("recent_posts · posts.py"), -1)
+            self.assertEqual((w.target, w.selection), (self.index, "0.1"))
+            self.assertFalse(w.draft.dirty)
+            self.unchanged()
+        finally:
+            d.reject()
+
+    def test_native_guarded_palette_keyboard_to_review_and_explicit_save(self):
+        w = self.open_home(WITH_FORM)
         w.tree.setCurrentItem(w.rows["0.1"])
         w.tree.setFocus()
         self.wait(w.tree.hasFocus)
