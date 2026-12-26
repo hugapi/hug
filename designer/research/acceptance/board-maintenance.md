@@ -176,3 +176,61 @@ The first study used 4, 5, 20 and 21. The second used 6, 7, 22 and 23.
 | Saved table controls, hug-studio 0.1.0a1 | `d095dfb1aa80de3eb532b34f4685d034ee3fd016ec4917620381c71e2b0761c9` |
 | Original, Hug 3.0.0a2 at `7e9ca7d8` | `bfc8e90cfcabdaedfade5b50f4103127acfb9288e2a2ec190633c2d6da900462` |
 | Original, hug-studio 0.1.0a1 | `ae7d127eba97ae5cabdb1d9ee05952dc5a483d7770c2608c23fef78a6e9bd8da` |
+
+## Native creation, ten edits and two repairs
+
+The [native rehearsal](native_maintenance.py) starts with the tutorial's
+`posts.py`. It opens the project picker and uses the keyboard to make
+the form, select which input to clear and focus, choose public columns,
+connect refresh and set the 30-second interval. It cancels the first
+review and verifies the complete Python diff again before saving. The
+saved page must match the web tutorial byte for byte.
+
+After reopening, the [keyboard driver](native_maintenance_edits.py)
+reviews each of the seven visual edits, cancels, checks the retained
+draft and reviews the same diff again. For edits 1, 8 and 9 the driver
+changes the Python file on disk and waits for the editor's watcher.
+Both files must match the shared [expected sources](board_fixture.py)
+after every step. Each changed module passes `hug check --strict`.
+
+The [runtime driver](native_maintenance_web.py) runs checked copies
+in a separate temporary directory with one SQLite database and a
+framework-only installation. The desktop editor never needs that
+database. After 20 seed posts, one successful post per checkpoint
+produced the following results in Chromium.
+
+| Edit | Stored posts | Observed behavior |
+| --- | ---: | --- |
+| 2 | 21 | Ten posts per page, 20 returned by the default reader command |
+| 5 | 22 | Text first, then Created, with earlier posts still in order |
+| 6 | 23 | A second session saw a timed refresh at the 15-second setting and kept its draft and focus |
+| 10 | 24 | No peer request for 16 seconds, then one manual refresh with the draft intact. The CLI returned five posts. |
+
+At each checkpoint the writer rejected invalid input without adding a
+row. The author kept the email and returned to the cleared message
+after a successful submission. Public table rows omitted the email.
+The web editor comparison also checks that a multiline post reaches
+the reader with exactly the CRLF sent by the browser.
+
+On separate copies of edits 2 and 10, the [repair driver](native_maintenance_repair.py)
+renamed the input in Python and used the desktop repair dialog. Escape
+kept the replacement choice and left both files untouched. Saving
+updated only the two success options. A fresh worker rejected an invalid
+submission and saved one valid message in each repaired project.
+
+The Linux run used the source-archive studio wheel `33ca76ca` from
+`cc72f1a9` with hug `d39a624f` from `f7e9e1ad` (SHA-256 prefixes,
+protocol 26), Qt 6.11.2 offscreen and Chromium. The timings are real
+browser waits. This is a scripted correctness test and supplies no
+human build time or deployment evidence.
+
+From the checkout root, use a matched Qt editor environment, a browser
+environment with Playwright and Chromium, and the same hug wheel alone
+in the worker. The Qt and browser interpreters can be the same.
+
+```sh
+export QT_QPA_PLATFORM=offscreen
+export GUIBUILDER_HUG_ONLY_PYTHON="$CHECK/only/bin/python"
+export HUG_STUDIO_BROWSER_PYTHON="$CHECK/both/bin/python"
+"$CHECK/desktop/bin/python" -IB designer/research/acceptance/native_maintenance.py -v
+```

@@ -131,6 +131,13 @@ class BoardCreation(unittest.TestCase):
         return dialog, save
 
     def confirm(self, dialog, save):
+        self.wait(
+            lambda: (
+                dialog.isActiveWindow()
+                and self.app.focusWidget() is not None
+                and dialog.isAncestorOf(self.app.focusWidget())
+            )
+        )
         consent = dialog.findChild(QCheckBox)
         for target, limit in ((consent, 6), (save, 2)):
             for _ in range(limit):
@@ -147,7 +154,9 @@ class BoardCreation(unittest.TestCase):
         self.assertIsNone(d.writer.currentData())
         self.assertIsNone(d.reader.currentData())
         d.heading.setText("Post board")
+        self.wait(d.isActiveWindow)
         d.writer.setFocus()
+        self.wait(d.writer.hasFocus)
         QTest.keyClick(d.writer, KEY.Key_Down)
         self.assertEqual(d.writer.currentText(), "create_post · board.py")
         clear, focus = d.success.clear, d.success.focus

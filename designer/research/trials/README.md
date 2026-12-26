@@ -12,6 +12,15 @@ See the separate [three-path reference rehearsal](equivalent.md) for
 installed Hug, hug studio web and Django parity checks. Record any prior
 exposure to the solutions when interpreting a trial.
 
+The [native rehearsal](../acceptance/board-maintenance.md#native-creation-ten-edits-and-two-repairs)
+checks the same ten requests and both rename repairs. It starts from
+supplied Python functions and reports behavior separately from the
+three-path benchmark. No independent visual product was timed. The
+[historical tool](../screencast.md) needs a legacy runtime unavailable
+on the trial host, and its recording does not establish the required
+privacy and reset behavior. Do not count an unavailable arm as a
+failed attempt or a zero-time result.
+
 ## Prepare equivalent tasks
 
 Use the [cards](cards.md) offline. Reveal only the first task, then one

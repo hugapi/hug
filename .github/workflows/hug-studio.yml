@@ -161,3 +161,13 @@ jobs:
           python -IB designer/benchmarks/pages.py --nodes 20 --samples 1 > "$RUNNER_TEMP/board-smoke.json"
           python -IB designer/benchmarks/startup.py --files 3 --samples 2
           python -IB designer/benchmarks/session.py --files 3 --fields 2 --edits 2 --reloads 1 --every 2
+      - name: Maintain the native board and run the saved source with hug alone
+        if: runner.os == 'Linux'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -m venv "$RUNNER_TEMP/board-worker"
+          export GUIBUILDER_HUG_ONLY_PYTHON="$RUNNER_TEMP/board-worker/bin/python"
+          "$GUIBUILDER_HUG_ONLY_PYTHON" -m pip install --no-index --only-binary=:all: --find-links designer/wheelhouse --pre hug
+          export HUG_STUDIO_BROWSER_PYTHON="$(command -v python)"
+          python -IB designer/research/acceptance/native_maintenance.py -v

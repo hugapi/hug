@@ -3,6 +3,7 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
     QPushButton,
 )
 
+from hug_studio.chooser import Chooser
 from hug_studio.desktop import Studio
 from hug_studio.new_page import NewPage
 from hug_studio.session import Session
@@ -72,10 +74,7 @@ class Board(unittest.TestCase):
             try:
                 yield w
             finally:
-                w.watch.stop()
-                w.preview_timer.stop()
-                w.hide()
-                w.pool.waitForDone()
+                qt.Desktop.retire(w)
 
     def linked(self, page):
         writer, reader = page["root"]["children"][-2:]
@@ -86,25 +85,47 @@ class Board(unittest.TestCase):
             reader["properties"]["refresh_on"]["value"], writer["binding"] + ".success"
         )
 
+    def new_page(self, w):
+        # The initial project picker runs its own modal event loop.
+        timer = QTimer(w)
+        deadline = time.monotonic() + 5
+
+        def start():
+            picker = self.app.activeModalWidget()
+            if not isinstance(picker, Chooser):
+                return
+            if time.monotonic() >= deadline:
+                timer.stop()
+                picker.reject()
+                return
+            if picker.search.hasFocus():
+                timer.stop()
+                for button in picker.findChildren(QPushButton):
+                    if button.text() == "New page":
+                        for _ in range(12):
+                            if button.hasFocus():
+                                QTest.keyClick(button, Qt.Key.Key_Space)
+                                return
+                            focused = self.app.focusWidget()
+                            if not focused:
+                                break
+                            QTest.keyClick(focused, Qt.Key.Key_Tab)
+                        break
+                picker.reject()
+
+        timer.timeout.connect(start)
+        timer.start(15)
+        self.wait(
+            lambda: (
+                isinstance(self.app.activeModalWidget(), NewPage)
+                and self.app.activeModalWidget().heading.hasFocus()
+            )
+        )
+        return self.app.activeModalWidget()
+
     def create(self, root, *, configure=None):
         with self.native("--project", str(root)) as w:
-            # The initial project picker runs its own modal event loop.
-            timer = QTimer(w)
-
-            def start():
-                picker = self.app.activeModalWidget()
-                if picker:
-                    timer.stop()
-                    for button in picker.findChildren(QPushButton):
-                        if button.text() == "New page":
-                            button.click()
-                            return
-                    picker.reject()
-
-            timer.timeout.connect(start)
-            timer.start(15)
-            self.wait(lambda: isinstance(self.app.activeModalWidget(), NewPage))
-            form = self.app.activeModalWidget()
+            form = self.new_page(w)
             form.heading.setText("Community board")
             form.text.setText("Share neighborhood news.")
             form.writer.setCurrentText("create_post · posts.py")

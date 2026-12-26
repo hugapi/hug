@@ -10,26 +10,17 @@ import time
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
 from playwright.sync_api import expect, sync_playwright
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
-from layout_edits import EDITS, edit
-from test_board_watch import EMAIL, ENTRY, POSTS
+from board_fixture import LAYOUT, START, STEPS, TABLE
+from layout_edits import edit
+from test_board_watch import EMAIL
 from test_creation import form
 from test_runtime import HUG, SUFFIX, request, server
-
-START = {"app.py": ENTRY.decode(), "posts.py": POSTS.decode()}
-# Match the study cards to the actual names and existing caption produced
-# by the two-module tutorial, without changing the behavior requested.
-STEPS = EDITS.copy()
-STEPS[2] = ('"Neighborhood board"', '"Dispatches"')
-STEPS[3] = ('button="Share a post"', 'button="Share"')
-STEPS[6] = tuple(part.replace("composer,", "create_post_form,") for part in STEPS[6])
-LAYOUT = {3: "Dispatches", 4: "Share", 7: "Please use fictional data."}
-TABLE = (2, 5, 6, 10)
 
 
 def source(root):
@@ -243,7 +234,11 @@ class Maintenance(unittest.TestCase):
             expect(text).to_have_attribute("rows", "7" if step == 10 else "5")
             email.fill(EMAIL)
             text.fill("Newest\nSecond line")
-            page.get_by_role("button", name=caption, exact=True).press("Enter")
+            with page.expect_request(lambda request: request.method == "POST") as sent:
+                page.get_by_role("button", name=caption, exact=True).press("Enter")
+            # Enhanced submissions use the same CRLF as native browser forms.
+            message = parse_qs(sent.value.post_data)["text"]
+            self.assertEqual(message, ["Newest\r\nSecond line"])
             expect(table).to_contain_text("Newest")
             expect(text).to_be_focused()
             expect(text).to_have_value("")
@@ -266,7 +261,7 @@ class Maintenance(unittest.TestCase):
             self.assertNotIn(EMAIL, raw)
             items = json.loads(raw)["items"]
             self.assertEqual(len(items), 5 if step == 10 else 20)
-            self.assertEqual(items[0]["text"], "Newest\nSecond line")
+            self.assertEqual(items[0]["text"], message[0])
             self.assertTrue(all(set(item) == {"created", "text"} for item in items))
 
     def test_rename_repair_on_copies_of_edits_two_and_ten(self):

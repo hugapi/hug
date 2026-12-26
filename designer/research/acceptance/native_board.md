@@ -4,7 +4,8 @@ The [installed exercise](native_board.py) uses the board example's supplied
 Python writer and reader. Starting with only that module, the Qt editor
 creates a page with a heading, description, form and table. Its review
 shows the linked refresh and the lack of a provider. The exercise
-requires acknowledgement before creating app.py.
+requires acknowledgement before creating app.py. These two integration
+paths use direct Qt setters and clicks as well as key events.
 
 Two workflows reach the same Python behavior. In the first, the native
 editor sets the clear and focus choices and one-row page size before
@@ -66,8 +67,8 @@ done
 
 The tutorial uses 20 rows and a real 30-second interval. Set
 `HUG_STUDIO_BOARD_QT_PYTHON` to an offscreen interpreter for the
-[board watch test](test_board_watch.py). This runs the native editor
-in a fresh temporary project. The browser driver accepts the emitted
+[board watch test](test_board_watch.py). This uses keyboard input to compose, cancel,
+review again and save in a fresh native editor project. The browser driver accepts the emitted
 file only if every byte matches the expected tutorial page. It then
 runs the generated page with the separate framework installation.
 
@@ -80,6 +81,7 @@ python -IB research/acceptance/test_board_watch.py -v BoardWatch.test_real_poll_
 
 The default path continues to compose the same app in the browser
 editor. The native path passed on Linux with Qt offscreen, Chromium
-and Firefox on protocol 26 (core wheel SHA-256 prefix `5236e857`).
+and Firefox on protocol 26. The keyboard run used the source-archive
+studio wheel `33ca76ca` paired with hug `d39a624f` (SHA-256 prefixes).
 This is automated authoring from the supplied model and functions.
 It does not time a person starting with an empty directory.

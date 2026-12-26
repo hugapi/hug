@@ -666,3 +666,29 @@ passed Windows and Ubuntu after the checkout line-ending fix.
 Intel macOS previously failed keyboard access to Save in insertion
 review. The explicit tab order needs hosted verification, as does the
 new source archive build path. These results contain no owner trial.
+
+## Native board authoring and repair
+
+The [native board rehearsal](research/acceptance/board-maintenance.md#native-creation-ten-edits-and-two-repairs)
+now covers creation from the tutorial functions, all ten maintenance
+cards, persistent posts through edits and two repairs. The source-archive
+build from `cc72f1a9` passed offline install, reinstall and removal and
+the full rehearsal on Linux. The [native board](research/acceptance/native_board.md)
+also passed the 30-second update check with a second Firefox reader.
+
+On the protocol 26 development pair (studio `dedf2aaf`, hug `d39a624f`,
+wheel SHA-256 prefixes), 216 Qt cases and 12 native run checks passed,
+along with 15 native and 33 browser application checks. The matched
+browser build also preserved invalid numeric drafts in Chromium,
+Firefox and WebKit. The repository checks ran 131 Rust tests and
+342 Python tests with seven skips. Hosted platform verification is
+separate. No human trial or public release is recorded here.
+
+A follow-up native preview check caught a Boolean selection using its
+display label instead of the stored value. With studio wheel `ef66f6db`,
+the required and nullable Boolean samples select No and a literal
+`"false"` retains its spelling. The 216 Qt checks and 12 native runtime
+checks passed. After waiting for each modal to own focus, the keyboard
+tutorial completed 100 consecutive times in the regular Linux offscreen
+layout and 100 with the Qt macOS button order. This does not establish
+behavior on a macOS host.

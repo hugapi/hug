@@ -9,8 +9,11 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1] / "tests"))
+sys.path[:0] = [str(HERE), str(HERE.parents[1] / "tests")]
+import qt_board_creation
 import qt_roundtrip as qt
+from board_fixture import ENTRY, POSTS
+from test_layout_runtime import changed_lines
 from test_runtime import HUG, api, environment, server, source_argument
 
 SUCCESS = qt.CREATED.replace(
@@ -34,6 +37,7 @@ class Board(unittest.TestCase):
     native = qt.Board.native
     linked = qt.Board.linked
     create = qt.Board.create
+    new_page = qt.Board.new_page
     wait = qt.Board.wait
     setUpClass = classmethod(qt.Board.setUpClass.__func__)
 
@@ -50,30 +54,95 @@ class Board(unittest.TestCase):
         api(url, "manage", acknowledged=True, **commit)
         self.assertEqual(self.source.read_bytes(), expected)
 
-    def tutorial(self):
-        """Return only the generated source from a private copy of the trial fixture."""
+    def compose(self, root):
+        """Drive the same public tutorial through the installed native widgets."""
+        key = qt.Qt.Key
+        press = qt.QTest.keyClick
+        type_text = qt.QTest.keyClicks
+        with self.native("--project", str(root)) as w:
+            form = self.new_page(w)
 
-        def configure(form):
-            form.heading.setText("Neighborhood board")
-            form.text.clear()
-            form.caption.setText("Share a post")
-            form.success.clear.setCurrentRow(1)
+            def advance(target):
+                self.wait(
+                    lambda: (
+                        form.isActiveWindow()
+                        and self.app.focusWidget() is not None
+                        and form.isAncestorOf(self.app.focusWidget())
+                    )
+                )
+                for _ in range(8):
+                    if target.hasFocus():
+                        return
+                    self.assertIsNotNone(self.app.focusWidget())
+                    press(self.app.focusWidget(), key.Key_Tab)
+                self.fail(f"Could not reach {target.accessibleName()} by keyboard")
+
+            advance(form.heading)
+            type_text(form.heading, "Neighborhood board")
+            advance(form.writer)
+            press(form.writer, key.Key_Down)
+            advance(form.caption)
+            type_text(form.caption, "Share a post")
+            advance(form.success.clear)
+            press(form.success.clear, key.Key_End)
             self.assertEqual(form.success.clear.currentItem().text(), "text")
-            qt.QTest.keyClick(form.success.clear, qt.Qt.Key.Key_Space)
-            form.success.focus.setCurrentText("text")
+            press(form.success.clear, key.Key_Space)
+            advance(form.success.focus)
+            press(form.success.focus, key.Key_End)
+            advance(form.reader)
+            press(form.reader, key.Key_Down)
+            advance(form.columns)
+            type_text(form.columns, "created, text")
+            advance(form.page_size)
             self.assertEqual(form.page_size.value(), 20)
-            form.poll.setText("30")
+            advance(form.poll)
+            type_text(form.poll, "30")
+            advance(form.link)
+            press(form.link, key.Key_Space)
+            advance(form.summary)
+            self.assertIn("30 seconds", form.summary.toPlainText())
 
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder).resolve()
-            posts = root / "posts.py"
-            source = qt.POSTS.removeprefix(qt.qt.MARKER).rstrip() + b"\n"
-            posts.write_bytes(source)
-            self.create(root, configure=configure)
-            self.assertEqual(posts.read_bytes(), source)
+            for cancel in (True, False):
+                advance(form.preview)
+                press(form.preview, key.Key_Return)
+                self.wait(
+                    lambda: (
+                        not w.pending
+                        and self.app.activeModalWidget() not in (None, form)
+                    )
+                )
+                dialog = self.app.activeModalWidget()
+                details = {
+                    item.accessibleName(): item.toPlainText()
+                    for item in dialog.findChildren(qt.QPlainTextEdit)
+                }
+                self.assertIn("No access provider", details["Access and effects"])
+                self.assertEqual(
+                    changed_lines(details["Python changes"]),
+                    ["+" + line for line in ENTRY.decode().splitlines()],
+                )
+                self.assertEqual(list(root.iterdir()), [root / "posts.py"])
+                if cancel:
+                    press(dialog, key.Key_Escape)
+                    self.wait(lambda: self.app.activeModalWidget() is form)
+                    self.assertEqual(form.caption.text(), "Share a post")
+                else:
+                    save = dialog.findChild(qt.QDialogButtonBox).button(
+                        qt.QDialogButtonBox.StandardButton.Save
+                    )
+                    self.assertFalse(save.isEnabled())
+                    qt_board_creation.BoardCreation.confirm(self, dialog, save)
+            self.assertEqual((root / "posts.py").read_bytes(), POSTS)
+            self.assertEqual((root / "app.py").read_bytes(), ENTRY)
             self.assertEqual(
                 sorted(p.name for p in root.iterdir()), ["app.py", "posts.py"]
             )
+
+    def tutorial(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            (root / "posts.py").write_bytes(POSTS)
+            self.compose(root)
             return (root / "app.py").read_bytes()
 
     def test_first_save(self):

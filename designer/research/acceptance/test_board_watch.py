@@ -12,15 +12,10 @@ from urllib.parse import unquote_plus, urlencode
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_creation import BOARD_PAGE, POSTS, form
+from board_fixture import ENTRY, POSTS
+from test_creation import form
 from test_runtime import HUG, SUFFIX, request, server
 
-ENTRY = (
-    BOARD_PAGE.replace(b"composer", b"create_post_form")
-    .replace(b'"Share"', b'"Share a post"')
-    .replace(b'"Post board"', b'"Neighborhood board"')
-    .replace(b"page_size=2,", b"page_size=20,")
-)
 # The observer prepares this failure fixture separately. Remove one marker to
 # fail just the first table read after a write, leaving the application intact.
 RETRY = POSTS.replace(
