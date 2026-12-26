@@ -28,7 +28,7 @@ class Control(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(chdir(tmp))
-        for name in ("form.css", "components.css", "components.js"):
+        for name in ("form.css", "components.css", "error-focus.js", "components.js"):
             shutil.copy(ROOT / "crates/hug-render/src" / name, tmp)
         for name in ("html_control.html", "html_project.py"):
             shutil.copy(BENCH / name, tmp)

@@ -312,7 +312,7 @@ pub fn form(plan: &Plan, state: &FormState<'_>) -> String {
 
 /// Render a form for a registered root-relative UI route.
 pub fn form_at(plan: &Plan, state: &FormState<'_>, action: &str) -> String {
-    presented_form(plan, state, action, &Presentation::default())
+    presented_form(plan, state, action, &Presentation::default(), None)
 }
 
 pub fn presented_form(
@@ -320,11 +320,12 @@ pub fn presented_form(
     state: &FormState<'_>,
     action: &str,
     presentation: &Presentation,
+    focus_nonce: Option<&str>,
 ) -> String {
     if !local_path(action) {
         return expired(action);
     }
-    standalone(plan, state, Some(action), presentation)
+    standalone(plan, state, Some(action), presentation, focus_nonce)
 }
 
 /// Local, synthetic inspection. Inputs have no form owner, so even pressing
@@ -338,7 +339,7 @@ pub fn preview_form(plan: &Plan, values: &hug_core::Inputs, presentation: &Prese
         codes: &BTreeMap::new(),
         result: None,
     };
-    standalone(plan, &state, None, presentation)
+    standalone(plan, &state, None, presentation, None)
 }
 
 fn has_file(plan: &Plan) -> bool {
@@ -352,6 +353,7 @@ fn standalone(
     state: &FormState<'_>,
     action: Option<&str>,
     presentation: &Presentation,
+    focus_nonce: Option<&str>,
 ) -> String {
     let heading = humanize(&plan.name);
     let title = Escape(presentation.button.as_deref().unwrap_or(&heading));
@@ -422,6 +424,14 @@ fn standalone(
     html.push_str("</main>");
     if action.is_none() {
         html.push_str(r#"<footer class="preview-notice"><strong>Preview only.</strong> No application code runs. Inputs stay on this page.</footer>"#);
+    } else if let Some(nonce) = focus_nonce {
+        write!(
+            html,
+            r#"<script nonce="{}">{}</script>"#,
+            Escape(nonce),
+            include_str!("error-focus.js")
+        )
+        .unwrap();
     }
     html.push_str("</body></html>");
     html

@@ -45,6 +45,7 @@ use upload::Submitted;
 pub(crate) use upload::Upload;
 
 const BODY_LIMIT: usize = 64 * 1024;
+const DOCUMENT_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 type Fields = BTreeMap<String, String>;
 type Shared = Arc<Site>;
 struct Session {
@@ -201,7 +202,9 @@ async fn protect(
         header::CACHE_CONTROL,
         header::HeaderValue::from_static("no-store"),
     );
-    headers.entry(header::CONTENT_SECURITY_POLICY).or_insert(header::HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"));
+    headers
+        .entry(header::CONTENT_SECURITY_POLICY)
+        .or_insert(header::HeaderValue::from_static(DOCUMENT_POLICY));
     response
 }
 
@@ -310,6 +313,7 @@ async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response
             },
             &site.path,
             &site.app.presentation,
+            None,
         )
     });
     Ok(([(header::SET_COOKIE, site.session_cookie(&id))], Html(html)).into_response())
@@ -472,6 +476,17 @@ async fn submit(
             }
         },
     };
+    // Give only field-correction responses a focus helper. If randomness
+    // is unavailable, retain the script-free form and original policy.
+    let focus_nonce = (status == StatusCode::BAD_REQUEST
+        && site
+            .app
+            .plan
+            .fields
+            .iter()
+            .any(|field| errors.contains_key(&field.name)))
+    .then(nonce)
+    .and_then(Result::ok);
     let html = site.measure("POST", "render", || {
         presented_form(
             &site.app.plan,
@@ -485,8 +500,18 @@ async fn submit(
             },
             &site.path,
             &site.app.presentation,
+            focus_nonce.as_deref(),
         )
     });
+    if let Some(nonce) = focus_nonce {
+        let policy = format!("{DOCUMENT_POLICY}; script-src 'nonce-{nonce}'");
+        return Ok((
+            status,
+            [(header::CONTENT_SECURITY_POLICY, policy)],
+            Html(html),
+        )
+            .into_response());
+    }
     Ok((status, Html(html)).into_response())
 }
 

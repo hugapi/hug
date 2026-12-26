@@ -122,6 +122,56 @@ def home():
                     self.assertEqual(log.read_text().splitlines(), ["2.5 2"])
                     page.close()
 
+    def test_error_link_accepts_immediate_keyboard_edits(self):
+        helper = (PROJECT / "crates/hug-render/src/error-focus.js").read_text("utf-8")
+        with (
+            shipping_server() as url,
+            sync_playwright() as playwright,
+            launch_browser(playwright) as browser,
+        ):
+            page = browser.new_page()
+            header = "content-security-policy"
+            policy = page.goto(url).headers[header]
+            self.assertNotIn("script-src", policy)
+            expect(page.locator("script")).to_have_count(0)
+            weight = page.get_by_label("Weight")
+            nonces = set()
+            page.keyboard.press("Tab")
+            for draft in ("", "10x"):
+                expect(weight).to_have_value(draft)
+                with page.expect_response(lambda r: r.request.method == "POST") as post:
+                    page.keyboard.press("Enter")
+                response = post.value
+                self.assertEqual(response.status, 400)
+                match = re.fullmatch(
+                    re.escape(policy) + r"; script-src 'nonce-([0-9a-f]{64})'",
+                    response.headers[header],
+                )
+                self.assertIsNotNone(match)
+                nonce = match[1]
+                self.assertNotIn(nonce, nonces)
+                nonces.add(nonce)
+                expect(page.locator("script")).to_have_count(1)
+                self.assertIn(
+                    f'<script nonce="{nonce}">{helper}</script>', response.text()
+                )
+                expect(page.locator("#hug-errors")).to_be_focused()
+                page.keyboard.press("Tab")
+                page.keyboard.press("Enter")
+                expect(weight).to_be_focused()
+                self.assertEqual(page.url, url)
+                if not draft:
+                    page.keyboard.type("10x")
+            page.keyboard.press("End")
+            page.keyboard.press("Backspace")
+            page.keyboard.type(".5")
+            expect(weight).to_have_value("10.5")
+            with page.expect_response(lambda r: r.request.method == "POST") as post:
+                page.keyboard.press("Enter")
+            expect(page.locator("#hug-result")).to_have_text("13.125")
+            self.assertEqual(post.value.headers[header], policy)
+            expect(page.locator("script")).to_have_count(0)
+
     def test_tab_past_the_error_link_to_edit_weight(self):
         # First steps uses ordinary Tab order, including in WebKit.
         with (

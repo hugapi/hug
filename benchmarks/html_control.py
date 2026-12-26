@@ -28,7 +28,10 @@ templates.globals.update(
             (root / name).read_text("utf-8") for name in ("form.css", "components.css")
         )
     ),
-    script=Markup((root / "components.js").read_text("utf-8")),
+    script=Markup(
+        (root / "error-focus.js").read_text("utf-8")
+        + (root / "components.js").read_text("utf-8")
+    ),
 )
 template = templates.get_template("html_control.html")
 CURSOR = "cursor.recent_posts"
