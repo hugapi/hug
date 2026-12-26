@@ -85,9 +85,9 @@ mod origin;
 mod page;
 pub use library_origin::check_library_import;
 pub use page::{
-    attach_page, attach_with_actor, insert_component, insert_inspected_library, insert_library,
-    plan, plan_inspected_library, plan_library, plan_with_actor, Component, Intent, LibraryForm,
-    Proposal, Target, Workspace,
+    attach_page, attach_with_actor, check_library_binding, insert_component,
+    insert_inspected_library, insert_library, plan, plan_inspected_library, plan_library,
+    plan_with_actor, Component, Intent, LibraryForm, Proposal, Target, Workspace,
 };
 mod change_route;
 mod target;
