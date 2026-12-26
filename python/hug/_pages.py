@@ -198,7 +198,10 @@ def describe(
 
     def action(function, protected, resources, placement):
         if type(function) is not FunctionType or "<locals>" in function.__qualname__:
-            raise ValueError("Use a module-level Python function for a form action")
+            from ._library import _Bound
+
+            if type(function) is not _Bound:
+                raise ValueError("Use a module-level Python function for a form action")
         signature = unbound(resolved_signature(function), resources)
         inject = _accepts_actor(signature, "form action")
         if inject:

@@ -5,6 +5,7 @@ import importlib.util
 import inspect
 import stat
 import sys
+from dataclasses import dataclass
 from importlib.machinery import (
     EXTENSION_SUFFIXES,
     ExtensionFileLoader,
@@ -117,18 +118,44 @@ def _member(module, name):
     return namespace.get(name)
 
 
+@dataclass(frozen=True, slots=True, eq=False, repr=False)
+class _Bound:
+    _function: object
+    _name: str
+    __signature__: inspect.Signature
+
+    @property
+    def __name__(self):
+        return self._name
+
+    @property
+    def __doc__(self):
+        return self._function.__doc__
+
+    def __call__(self, /, *args, **kwargs):
+        # The app can add a registration *after* creating a form adapter.
+        if _registered(self._function):
+            raise PermissionError
+        return self._function(*args, **kwargs)
+
+
 def _registered(function):
     # A package can import a sibling that registers the selected function.
     # Check already loaded, ordinary modules only. Never load a lazy module
     # or consult dynamic module attributes in search of registrations.
     for module in tuple(sys.modules.values()):
-        if type(module) is ModuleType:
-            entries = vars(module).get("__hug_bindings__")
-            if type(entries) is list and any(
-                type(entry) is Registration and entry.function is function
-                for entry in entries
-            ):
-                return True
+        if type(module) is not ModuleType:
+            continue
+        entries = vars(module).get("__hug_bindings__")
+        if type(entries) is not list:
+            continue
+        for entry in entries:
+            if type(entry) is Registration:
+                target = entry.function
+                if type(target) is _Bound:
+                    target = target._function
+                if target is function:
+                    return True
     return False
 
 
@@ -153,14 +180,14 @@ def _typed(function, name, types):
             raise ValueError("Give variadic functions an explicit Python wrapper.")
         annotation = parameter.annotation
         if annotation is parameter.empty:
-            annotation = _TYPES[types[key]] if key in types else type(parameter.default)
+            annotation = types.get(key, type(parameter.default))
         elif type(annotation) is str:
             annotation = _TYPES.get(annotation)
         if not any(annotation is t for t in _TYPES.values()):
             raise ValueError(
                 f"Confirm a scalar type for {key} or write a typed Python wrapper."
             )
-        if key in types and annotation is not _TYPES[types[key]]:
+        if key in types and annotation is not types[key]:
             raise ValueError(f"Use the declared type for {key}.")
         default = parameter.default
         if (
@@ -171,18 +198,34 @@ def _typed(function, name, types):
             raise ValueError(f"Use a type compatible with the default for {key}.")
         fields.append(parameter.replace(annotation=annotation))
 
-    def invoke(*args, **kwargs):
-        return function(*args, **kwargs)
-
-    invoke.__name__ = name
-    invoke.__doc__ = function.__doc__
     result = signature.return_annotation
     if type(result) is str:
         result = _TYPES.get(result, result)
-    invoke.__signature__ = signature.replace(
-        parameters=fields, return_annotation=result
+    return _Bound(
+        function,
+        name,
+        signature.replace(parameters=fields, return_annotation=result),
     )
-    return invoke
+
+
+def bind(function, /, **types):
+    if not (inspect.isfunction(function) or inspect.isbuiltin(function)):
+        raise ValueError("Choose a public module-level function.")
+    name = function.__name__
+    if type(function.__module__) is not str:
+        raise ValueError("Choose a public module-level function.")
+    _selection(f"{function.__module__}.{name}")
+    source = sys.modules.get(function.__module__)
+    if (
+        type(source) is not ModuleType
+        or function.__qualname__ != name
+        or _member(source, name) is not function
+        or (inspect.isfunction(function) and function.__globals__ is not vars(source))
+    ):
+        raise ValueError("Choose a public module-level function.")
+    if bindings(source) or _registered(function):
+        raise ValueError("Use the application's own registered Hug interfaces.")
+    return _typed(function, name, types)
 
 
 def resolve(
@@ -240,4 +283,4 @@ def resolve(
         raise ValueError(_MISMATCH)
     if bindings(loaded) or bindings(source) or _registered(function):
         raise ValueError("Use the application's own registered Hug interfaces.")
-    return _typed(function, name, types)
+    return _typed(function, name, {k: _TYPES[v] for k, v in types.items()})

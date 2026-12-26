@@ -56,5 +56,54 @@ executable raises `FileNotFoundError`, an incompatible response raises
 
 For a user-facing picker, choose acceptable roots and modules in application
 code. Keep the reviewed catalog on the server and use session-local selection
-IDs. Render names and documentation as text. This API only returns metadata.
+IDs. Render names and documentation as text. `browse` only returns metadata.
 It grants no authority to import, invoke, register or publish a function.
+
+## Use a reviewed function in a page
+
+After checking the library and trusting its code, import one function in
+your application. Python runs the module at import time. Save this as `app.py`.
+
+```python
+from calendar import isleap
+
+import hug
+
+leap = hug.library.bind(isleap, year=int)
+
+
+@hug.page("/")
+def home():
+    return hug.form(leap, button="Check leap year")
+```
+
+Run `hug ui app.py` or `hug web app.py`. Enter `2024` and submit for a
+positive result. Try `1900` for a negative one. Only the page has a route.
+The page is public here. For a restricted page, keep its provider and
+permission checks on the page.
+
+Bind once at module scope so the form has the same identity when a user
+submits. Hug checks the live signature and leaves the original function
+unchanged. The form calls it only on submission. Use `str`, `int`, `float`
+or `bool` to fill in missing types. Declared types and defaults must agree.
+For example, an imported `sqrt` uses `hug.library.bind(sqrt, x=float)` even
+though Python accepts `x` only by position.
+
+Keep the import explicit. Never choose it from a request. Check the module
+that Python will load in each environment, especially if a project file can
+shadow a dependency. The application uses ordinary Python imports and
+doesn't pin a catalog revision. Only public, unregistered functions with
+ordinary scalar inputs qualify. Keep registered actions on their original
+interfaces so their access rules stay in force.
+
+A binding keeps the imported Python function object. When you call
+`bind`, Hug checks the public name in the defining module, including its
+`__all__` if present. A later change to a package alias won't redirect an
+existing form. Removing an export doesn't revoke access to that object,
+and changing its code in place can change its behavior. Enforce access
+with a page provider. Restart the application after changing its libraries.
+
+Static layout metadata records the import spelling and the input types written in
+`bind`. It cannot confirm the installed signature, discover omitted
+defaults or detect every change to a dependency. Recheck a trusted
+application in its intended Python environment before sharing it.
