@@ -1,7 +1,7 @@
 # Convert a spreadsheet export
 
 With the native extra installed, run `hug ui spreadsheet_to_csv` from this
-directory. For the browser, run `hug ui --web spreadsheet_to_csv`.
+directory. For the browser, run `hug web spreadsheet_to_csv`.
 Paste a small block of spreadsheet cells into
 the eight-row text area. For example, copy these tab-separated rows.
 
@@ -34,7 +34,7 @@ Each function keeps the same defaults in the CLI, desktop window and browser.
 | `convert_csv` | Comma-separated CSV | Tab-separated cells |
 
 Try the reverse trip with `hug ui convert_csv` on the desktop or
-`hug ui --web convert_csv` in the browser. Paste the CSV result above,
+`hug web convert_csv` in the browser. Paste the CSV result above,
 press **Convert CSV** and copy the tab-separated output back into a sheet.
 
 For other delimiters, try the general command with a semicolon export.
@@ -62,14 +62,14 @@ non-sensitive sample data in shell commands and local forms.
 
 ## Choose both delimiters in the browser
 
-In `hug ui --web spreadsheet_to_csv`, choose semicolon input and tab output.
+In `hug web spreadsheet_to_csv`, choose semicolon input and tab output.
 Paste `001;"Oak` and submit. The form points to the text and keeps the
 two delimiter choices. Add the missing quote and submit again. The
 result contains `001`, a tab and `Oak`. `app.hug.toml`
 sets the labels, hint and horizontally scrollable result.
 
 The wrapper translates only the converter's `InvalidCSV` exception into
-public guidance. You can also try `hug ui --web convert_csv` with the general
+public guidance. You can also try `hug web convert_csv` with the general
 converter's comma input and tab output defaults. Its eight-row editor
 comes from `file.hug.toml`. Use the wrapper when you want
 field corrections for malformed rows.

@@ -47,7 +47,7 @@ EXPENSES_ACTOR=alex hug run expenses.py recent
 
 Nobody can approve their own expense or change a completed approval.
 `totals` always counts only the current actor's expenses.
-[The policy](expenses.py) lives in `may_approve`. Both the visible
+The policy lives in `may_approve` in `expenses.py`. Both the visible
 actions and the write use this decision. Approval starts a SQLite write
 transaction before reading the current expense. If two people race, the
 second reviewer sees the committed decision and cannot overwrite it.

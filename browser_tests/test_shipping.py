@@ -114,9 +114,19 @@ def home():
                         "Weight must be a finite number. Use a decimal point, for example 1.25."
                     )
                     self.assertFalse(log.exists())
+                    summary = page.get_by_role("region", name="Check your submission")
+                    expect(summary).to_be_focused()
+                    links = summary.get_by_role("link")
+                    expect(links).to_have_count(2)
+                    for link in links.all():
+                        page.keyboard.press("Tab")
+                        expect(link).to_be_focused()
                     for control, value in ((weight, "+2.5"), (boxes, "2")):
-                        control.press("ControlOrMeta+a")
+                        page.keyboard.press("Tab")
+                        expect(control).to_be_focused()
+                        page.keyboard.press("ControlOrMeta+a")
                         page.keyboard.type(value)
+                        expect(control).to_have_value(value)
                     page.keyboard.press("Enter")
                     expect(page.locator("form pre, #hug-result")).to_have_text("6.25")
                     self.assertEqual(log.read_text().splitlines(), ["2.5 2"])
@@ -131,7 +141,9 @@ def home():
         ):
             page = browser.new_page()
             header = "content-security-policy"
-            policy = page.goto(url).headers[header]
+            initial = page.goto(url)
+            self.assertEqual(initial.headers["cache-control"], "no-store")
+            policy = initial.headers[header]
             self.assertNotIn("script-src", policy)
             expect(page.locator("script")).to_have_count(0)
             weight = page.get_by_label("Weight")
@@ -143,6 +155,7 @@ def home():
                     page.keyboard.press("Enter")
                 response = post.value
                 self.assertEqual(response.status, 400)
+                self.assertEqual(response.headers["cache-control"], "no-store")
                 match = re.fullmatch(
                     re.escape(policy) + r"; script-src 'nonce-([0-9a-f]{64})'",
                     response.headers[header],
@@ -169,6 +182,7 @@ def home():
             with page.expect_response(lambda r: r.request.method == "POST") as post:
                 page.keyboard.press("Enter")
             expect(page.locator("#hug-result")).to_have_text("13.125")
+            self.assertEqual(post.value.headers["cache-control"], "no-store")
             self.assertEqual(post.value.headers[header], policy)
             expect(page.locator("script")).to_have_count(0)
 

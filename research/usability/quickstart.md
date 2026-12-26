@@ -17,7 +17,7 @@ from `project`.
 python -m pip install --no-index --find-links ../wheelhouse --only-binary=:all: --pre "hug[native]"
 ```
 
-With just the base wheel, use the `--web` commands below. They run
+With just the base wheel, use the `hug web` commands below. They run
 locally in your browser without Qt.
 
 Hug uses ordinary public Python functions. Save this example in `clock.py`
@@ -38,7 +38,7 @@ def minutes(hours: int, extra: int = 0):
 | See accepted arguments | `hug run minutes --help` |
 | Run a command | `hug run minutes 2 --extra 5` |
 | Open a desktop form | `hug ui minutes` |
-| Open a browser form | `hug ui --web minutes` |
+| Open a browser form | `hug web minutes` |
 | Accept JSON locally | `hug serve minutes` |
 | Run a file with registered routes | `hug dev app.py` |
 
@@ -75,7 +75,7 @@ def calculator():
     return hug.form(minutes)
 ```
 
-Run `hug ui app.py` or `hug ui --web app.py` and follow **Clock**.
+Run `hug ui app.py` or `hug web app.py` and follow **Clock**.
 Enter 2 hours and 5 extra minutes. Check that the result is still 125.
 Use `hug dev app.py` to reload after edits or include other web routes.
 To explore the pieces in a Python shell, run `import hug`, then `help(hug.link)`,

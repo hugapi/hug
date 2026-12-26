@@ -1,6 +1,6 @@
 # Edit two books with one form
 
-Run [books.py](books.py) from this directory with an installed Hug 3
+Run `books.py` from this directory with an installed Hug 3
 development wheel. The catalog lives in memory. Anyone can select either
 fictional account, so keep this on loopback and use sample data only.
 
@@ -22,7 +22,7 @@ and rename only Book 7. Each new process starts with the original catalog.
 
 ## Try the same pages over HTTP
 
-Run `hug ui --web --no-open books.py`. Set `BASE` in a second terminal to the printed
+Run `hug web --no-open books.py`. Set `BASE` in a second terminal to the printed
 loopback URL without its trailing slash. Then compare the two accounts.
 
 ```sh
@@ -51,7 +51,7 @@ A form for Book 7 cannot be reused to rename Book 8, even by Ada. Two
 valid edits to the **same** book are ordered by the lock. The last save
 wins. This example has no revision conflict check or persistent storage.
 
-From the repository root, run the [installed tests](../../tests/test_library.py)
+From the repository root, run the installed tests in `tests/test_library.py`
 to submit real forms with their cookies and check the resulting rows.
 
 ```sh

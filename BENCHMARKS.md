@@ -9,6 +9,19 @@ a microbenchmark. No comparative claims until equivalent workloads pass.
 
 ## Linux release-mode review
 
+The [session comparison](benchmarks/page_sessions.md) follows 512 visits
+with and without cookies. Display and table pages now admit the next
+visitor without a session. The [form capacity test](research/session-limit.md)
+checks the refusal and recovery path for pages that accept submissions.
+
+The [reload retention study](benchmarks/reload_retention.md) follows
+worker processes, memory and replacement delays over repeated saves.
+
+The [page decoder comparison](benchmarks/store_decode.md) measures storage
+reads and public projection with one JSON decoder per page. The
+[protected board follow-up](benchmarks/store_http.md) found no reliable
+end-to-end latency improvement.
+
 [Irregular saves](benchmarks/reload_edits.md) show the time to a new answer
 and the 503 responses observed during worker replacement on two projects.
 

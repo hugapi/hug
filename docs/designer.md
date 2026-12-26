@@ -12,7 +12,7 @@ public function directly or browse the current project.
 ```sh
 hug design file.py
 hug design calculate_shipping
-hug design file.py:calculate_shipping --no-open
+hug design --web --no-open file.py:calculate_shipping
 hug design .
 ```
 
@@ -42,7 +42,7 @@ dependencies in `wheelhouse`. The `studio` extra requests the separate
 
 ```sh
 python -m pip install --no-index --only-binary=:all: --find-links=wheelhouse "hug[studio]==3.0.0a2"
-hug design . --no-open
+hug design --web --no-open .
 ```
 
 You can continue without the editor. Read the inferred settings and see
@@ -50,7 +50,7 @@ an inert form filled with example values.
 
 ```sh
 hug inspect calculate_shipping --presentation
-hug ui --preview calculate_shipping
+hug web --preview calculate_shipping
 ```
 
 ## If the installed versions disagree

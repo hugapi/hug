@@ -15,10 +15,21 @@ pub(super) struct Aliases<'a> {
     typing: Option<TextSize>,
     hug: Option<TextSize>,
     annotated: Option<TextSize>,
+    bytes_unbound: bool,
+    str_unbound: bool,
 }
 
 impl Aliases<'_> {
     pub(super) fn trusted_file(&self, annotated: &Expr) -> bool {
+        self.bytes_unbound && self.trusted_annotation(annotated)
+    }
+
+    pub(super) fn trusted_text(&self, expr: &Expr) -> bool {
+        self.str_unbound
+            && matches!(expr, Expr::Subscript(sub) if self.trusted_annotation(&sub.value))
+    }
+
+    fn trusted_annotation(&self, annotated: &Expr) -> bool {
         let import = match annotated {
             Expr::Name(_) => self.annotated,
             Expr::Attribute(_) => self.typing,
@@ -114,7 +125,9 @@ pub(super) fn collect<'a>(
     }
     if aliases.literal.is_some() || aliases.typing.is_some() || aliases.annotated.is_some() {
         let names = bindings.get_or_insert_with(|| Names::collect(body));
-        if !names.unbound("bytes") || !names.unique("hug") {
+        aliases.bytes_unbound = names.unbound("bytes");
+        aliases.str_unbound = names.unbound("str");
+        if !names.unique("hug") {
             aliases.hug = None;
         }
         if !names.unique("Annotated") {
@@ -152,6 +165,6 @@ pub(super) fn collect<'a>(
         }
     }
     aliases.outputs = super::outputs::collect(body, exports, bindings);
-    aliases.records = super::records::collect(body, exports, bindings);
+    aliases.records = super::records::collect(body, exports, bindings, &aliases);
     aliases
 }

@@ -44,7 +44,7 @@ class BoardWalkthrough(unittest.TestCase):
         for instruction in (
             "hug check --strict board.py",
             "hug ui board.py",
-            "hug ui --web board.py",
+            "hug web board.py",
             "hug dev board.py",
             "page_size=1",
             "hug run recent_posts --limit 1",

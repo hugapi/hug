@@ -1,4 +1,4 @@
-"""Check trusted protocol 24, 25 or 26 Hug and Studio wheels offline, without editing the project."""
+"""Check trusted protocol 24–27 Hug and Studio wheels offline, without editing the project."""
 
 import argparse
 import hashlib
@@ -207,8 +207,9 @@ def verify(core, studio, qt):
             raise RuntimeError("pip did not install exactly the requested wheel bytes.")
         run(*pip, "check")
         protocol = run(cli, "--protocol")
-        if not protocol.endswith(("+protocol.24", "+protocol.25", "+protocol.26")):
-            raise RuntimeError("Expected Hug protocol 24, 25 or 26.")
+        tag = protocol.partition("+protocol.")[2]
+        if tag not in {"24", "25", "26", "27"}:
+            raise RuntimeError("Expected Hug protocol 24, 25, 26 or 27.")
         launch([cli, "design", "--web", "--no-open", NAME], project, env, native=False)
         if qt:
             env["PAIR_READY"] = str(root / "ready")
@@ -222,7 +223,7 @@ def verify(core, studio, qt):
             )
             with (site / "sitecustomize.py").open("x", encoding="utf-8") as stream:
                 stream.write(inspect.getsource(watch_window) + "\nwatch_window()\n")
-            flags = [] if protocol.endswith("+protocol.26") else ["--native"]
+            flags = ["--native"] if tag in {"24", "25"} else []
             launch([cli, "design", *flags, NAME], project, env, native=True)
         if list(project.iterdir()) != [script] or script.read_bytes() != source:
             raise RuntimeError("The preview imported or modified the project.")
@@ -236,17 +237,21 @@ def verify(core, studio, qt):
 
 def owner_kit(output, core, studio, report):
     """Package the checked Linux pair and disposable examples, excluding Qt."""
+    protocol = report["protocol"]
     if (
-        report["protocol"] != "3.0.0-alpha.2+protocol.26"
+        protocol not in {"3.0.0-alpha.2+protocol.26", "3.0.0-alpha.2+protocol.27"}
         or report["native"] != "ready"
         or report["web"] != "ready"
         or not all(p.name.endswith("-linux_x86_64.whl") for p in (core, studio))
     ):
         raise RuntimeError(
-            "The owner kit requires both protocol 26 Linux x86-64 previews."
+            "The owner kit requires both Linux x86-64 previews on protocol 26 or 27."
         )
-    guide = (ROOT / "research/studio-pair26.md").read_bytes()
-    _, instructions, _ = guide.split(b"<!-- owner-guide -->")
+    if protocol.endswith(".26"):
+        guide = (ROOT / "research/studio-pair26.md").read_bytes()
+        _, instructions, _ = guide.split(b"<!-- owner-guide -->")
+    else:
+        instructions = (ROOT / "packaging/owner-guide.md").read_bytes()
     files = {"README.md": instructions.strip() + b"\n", "blank/": b""}
     for name in (
         "shipping/file.py",

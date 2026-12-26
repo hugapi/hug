@@ -6,7 +6,7 @@ fictional data. You can stop after any step. No account or telemetry.
 
 1. Open [card A](cards.md#a--first-quote). Start with the desktop form
    using `hug ui calculate_shipping`. Without Qt or a display, use
-   `hug ui --web calculate_shipping`. Note where you first paused.
+   `hug web calculate_shipping`. Note where you first paused.
 2. Try [B](cards.md#b--change-and-recover). Did the correction tell you
    what to change? The form offers only valid speeds. Submit a blank
    weight instead, then try the unsupported speed when you add the CLI
@@ -14,7 +14,7 @@ fictional data. You can stop after any step. No account or telemetry.
 3. On a separate pass try [the board](cards.md#d--community-board).
    Predict which data leaves storage. For a file named `board.py`, run
    `hug ui board.py` in two terminals in the same directory, or use
-   `hug ui --web board.py` and open the printed address in two browser
+   `hug web board.py` and open the printed address in two browser
    sessions. Post in one while a draft is open in the other. Change
    the page size and try again.
 4. On a return visit, try an [expense review](../review/README.md).

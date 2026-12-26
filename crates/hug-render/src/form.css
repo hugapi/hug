@@ -28,6 +28,7 @@
   box-shadow: 0 1.2rem 3.5rem -1rem #1637591c, 0 .25rem .75rem #16375908;
 }
 .hug header { padding: var(--hug-space) var(--hug-space) 0; }
+.hug header:only-child { padding-bottom: var(--hug-space); }
 .hug :is(h1, h2, p, pre, ul) { margin: 0; }
 .hug h1 {
   font-size: clamp(1.65rem, 3.5vw, 2.15rem);

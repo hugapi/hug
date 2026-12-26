@@ -227,6 +227,27 @@ fn registered_form_and_recovery_return_to_the_same_escaped_route() {
 }
 
 #[test]
+fn unavailable_page_is_a_static_notice_without_a_replay_action() {
+    let page = hug_render::page_unavailable();
+    assert!(page.contains(r#"<html lang="en">"#));
+    assert!(page.contains("<title>Temporarily unavailable</title>"));
+    assert!(page.contains("<main><header><h1>Temporarily unavailable</h1>"));
+    assert!(page.contains("Try opening this page later."));
+    assert!(page.contains("check the outcome before submitting again"));
+    for forbidden in [
+        "<form",
+        "<script",
+        "href=",
+        "refresh",
+        "session",
+        "autofocus",
+        "Nothing was submitted",
+    ] {
+        assert!(!page.contains(forbidden), "unexpected {forbidden}");
+    }
+}
+
+#[test]
 fn invalid_route_never_creates_a_form_or_recovery_destination() {
     let state = FormState {
         edit: None,

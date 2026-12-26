@@ -69,6 +69,7 @@ fn describe(
     class: &StmtClassDef,
     known: &Records,
     names: &Names,
+    aliases: &Aliases,
     budget: &mut usize,
 ) -> Option<Record> {
     let mut record = Record {
@@ -119,14 +120,16 @@ fn describe(
             Expr::BinOp(_) => super::nullable_member(ty)?,
             _ => ty,
         };
-        let Expr::Name(kind) = base else { return None };
-        if !matches!(kind.id.as_str(), "str" | "int" | "float" | "bool")
-            || !names.unbound(kind.id.as_str())
-        {
+        let kind = match base {
+            Expr::Name(kind) => kind.id.as_str(),
+            _ if aliases.trusted_text(base) && super::text_metadata(base).is_some() => "str",
+            _ => return None,
+        };
+        if !matches!(kind, "str" | "int" | "float" | "bool") || !names.unbound(kind) {
             return None;
         }
         if let Some(default) = a.value.as_deref() {
-            let valid = match (kind.id.as_str(), default) {
+            let valid = match (kind, default) {
                 (_, Expr::NoneLiteral(_)) => matches!(ty, Expr::BinOp(_)),
                 ("str", Expr::StringLiteral(_)) | ("bool", Expr::BooleanLiteral(_)) => true,
                 ("int", Expr::NumberLiteral(n)) => n.value.is_int(),
@@ -151,7 +154,7 @@ fn describe(
             Some(ty),
             a.value.as_deref(),
             "keyword_only",
-            &Aliases::default(),
+            aliases,
             &mut Vec::new(),
             &mut record.leaves,
         );
@@ -174,6 +177,7 @@ pub(super) fn collect<'a>(
     body: &'a [Stmt],
     exports: &Exports<'_>,
     bindings: &mut Option<Names<'a>>,
+    aliases: &Aliases,
 ) -> Records<'a> {
     let mut found = Records::default();
     let mut imported = false;
@@ -199,7 +203,7 @@ pub(super) fn collect<'a>(
                     && simple_type(name).is_none()
                     && !redaction(name).1
                 {
-                    if let Some(record) = describe(class, &found, names, &mut budget) {
+                    if let Some(record) = describe(class, &found, names, aliases, &mut budget) {
                         found.0.insert(name, record);
                     }
                 }

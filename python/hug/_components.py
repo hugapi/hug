@@ -51,7 +51,7 @@ class TextArea:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class File:
-    """Receive one file as bytes in a standalone hug ui form.
+    """Receive one file as bytes in a standalone hug ui or hug web form.
 
     Set max_bytes explicitly. The optional accept hint guides the browser's
     picker. Validate the contents in Python before using them.

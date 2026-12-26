@@ -1,6 +1,6 @@
 # Change the shipping form without editing Python
 
-A temporary `hug ui` form can read display settings from a sibling TOML
+A temporary `hug ui` or `hug web` form can read display settings from a sibling TOML
 file. This is a hand-edited experiment for [HOPE 313](https://github.com/hugapi/HOPE/blob/cc083ea9261392509ebd44629d0233ca5b509c37/all/HOPE-313--Visual-Interface-Authoring.md).
 The format may change.
 
@@ -21,7 +21,7 @@ hint = "Include packaging."
 
 ```sh
 hug inspect calculate_shipping --presentation
-hug ui --preview calculate_shipping
+hug web --preview calculate_shipping
 ```
 
 Inspection shows whether each setting comes from the source filename's
@@ -51,7 +51,7 @@ Stop with Ctrl+C. Add `--no-open` to print the URL only.
 
 ## Try a real quote
 
-Run `hug ui --web calculate_shipping`. Tab through the form. International comes
+Run `hug web calculate_shipping`. Tab through the form. International comes
 first, then Weight (kg) with its hint, then Get quote. Opening the form
 imports the trusted module. It does not call the shipping function.
 Submitting the form **does** call it. A weight of 10 with International
@@ -68,7 +68,7 @@ unchecked still returns 12.5. Labelling the unit never converts a number.
   Hug escapes the text as HTML. All copy is visible to users. Keep secrets
   out of it. Settings for handlers, credentials, permissions, field types,
   defaults and validation are rejected.
-- Restart a live `hug ui` to read changes. Delete the file and restart to restore
+- Restart a live form to read changes. Delete the file and restart to restore
   inferred settings. Hug never writes the TOML or Python file.
 
 This experiment applies only to temporary forms. Authored pages and routes,
@@ -101,7 +101,7 @@ are plain text, independent of the temporary form's TOML file.
 
 ## Paste multiple rows and keep columns aligned
 
-From the CSV example, run `hug ui --web convert_csv`. The converter accepts
+From the CSV example, run `hug web convert_csv`. The converter accepts
 an ordinary Python string. These settings in `file.hug.toml` give it
 room for a block of spreadsheet cells.
 

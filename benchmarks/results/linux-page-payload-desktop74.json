@@ -1,0 +1,73 @@
+{
+  "environment": {
+    "system": "Linux-7.3.8-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "python": "3.12.16 (main, Oct 29 2026, 00:00:00) [GCC 16.2.1 20260819 (Red Hat 16.2.1-2)]",
+    "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+    "logical_cpus": 32,
+    "affinity": [
+      4,
+      5,
+      20,
+      21
+    ],
+    "cpu_max": "max 100000",
+    "memory_max": "max",
+    "packages": {
+      "pip": "26.1.2",
+      "hug": "3.0.0a2",
+      "Jinja2": "3.1.6",
+      "MarkupSafe": "3.0.4"
+    },
+    "hug_sha256": "ee09c3fc45b5becf08408ab5356947eb7d67baed62a66c99c7860a8de0de8164",
+    "wheel_sha256": "77c265f8cd7b47b50720236772c3ab53cb5c23ea3ff3a3e73499290263045bd3",
+    "fixture_sha256": "4e5e17002c7a4005403dff6b84b902fb7196bac528d82a38ac4b0447f3df1800"
+  },
+  "display": {
+    "home": {
+      "response": 8509,
+      "body": 8157,
+      "script_bytes": 0,
+      "script_policy": false,
+      "cookie": false
+    }
+  },
+  "blog": {
+    "home": {
+      "response": 4815,
+      "body": 4496,
+      "script_bytes": 0,
+      "script_policy": false,
+      "cookie": false
+    }
+  },
+  "table": {
+    "home": {
+      "response": 26929,
+      "body": 26471,
+      "script_bytes": 16344,
+      "script_policy": true,
+      "cookie": false
+    },
+    "older": {
+      "response": 25933,
+      "body": 25475,
+      "script_bytes": 16344,
+      "script_policy": true,
+      "cookie": false
+    },
+    "refresh": {
+      "response": 2265,
+      "body": 1970,
+      "script_bytes": 0,
+      "script_policy": false,
+      "cookie": false
+    },
+    "older_refresh": {
+      "response": 1268,
+      "body": 974,
+      "script_bytes": 0,
+      "script_policy": false,
+      "cookie": false
+    }
+  }
+}

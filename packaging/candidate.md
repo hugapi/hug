@@ -2,7 +2,7 @@
 
 Use [check_candidate.py](../tools/check_candidate.py) from a trusted checkout
 on each target OS, architecture and Python. It combines the existing
-[installed wheel receipt](README.md), [same-release protocol upgrade](../research/protocol26.md)
+[installed wheel receipt](README.md), [same-release protocol upgrade](../.github/workflows/protocol-upgrade.yml)
 and [paired previews](../tools/verify_pair.py) using one exact core wheel.
 It does not publish anything. Only run it with trusted inputs. It installs
 native code, starts loopback services and uses the Qt offscreen plugin.
@@ -15,6 +15,12 @@ a lower-protocol wheel of the same package version in a separate directory,
 and compatible local wheels for hug studio, PySide6 Essentials and shiboken6.
 Keep system libraries for Qt available on the host. The command needs no
 compiler or package index.
+
+For protocol 27, use the previous protocol 26 core built at
+`70157f9e8bf908bcd3c269dd57e47e44a82a3684` and a protocol 27 editor.
+The [upgrade workflow](../.github/workflows/protocol-upgrade.yml) checks the
+core pair independently of Studio. Verify the editor separately with
+the command below before preparing an [owner kit](owner-guide.md).
 
 At build time, from the source revision that produced the core, retain
 the distribution directory and its original receipt together. If the

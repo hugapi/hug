@@ -3,7 +3,9 @@
 import html
 import os
 import re
+import runpy
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -42,6 +44,68 @@ class ReleaseReferences(unittest.TestCase):
         usage = re.findall(r"<pre[^>]*><code>(hug [^<]+)</code></pre>", page)
         self.assertEqual(len(usage), 1, path)
         return page, shlex.split(html.unescape(usage[0]))
+
+    def test_each_example_builds_its_own_site_outside_the_checkout(self):
+        audit = runpy.run_path(str(ROOT / "tools/check_docs.py"))["audit"]
+        for source in sorted((ROOT / "examples").iterdir()):
+            if not source.is_dir() or not any(source.glob("*.py")):
+                continue
+            with self.subTest(example=source.name):
+                project = self.project / source.name
+                shutil.copytree(
+                    source,
+                    project,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.sqlite3*", "site"),
+                )
+                site = project / "site"
+                self.command("docs", project, "--build", site)
+                self.assertGreater(audit(site), 0)
+                readme = source / "README.md"
+                if readme.exists():
+                    page = (site / "index.html").read_text(encoding="utf-8")
+                    title = readme.read_text(encoding="utf-8").splitlines()[0]
+                    self.assertIn(title.removeprefix("# "), html.unescape(page))
+
+    def test_bound_action_offers_working_public_inspection_only(self):
+        books = ROOT / "examples/library/books.py"
+        shutil.copyfile(books, self.project / "books.py")
+        self.command("docs", ".", "--build", self.site)
+        for name, signature in (
+            ("rename", "rename(title: str)"),
+            ("book", "book(book_id: int)"),
+        ):
+            with self.subTest(name=name):
+                page, args = self.reference("books", name)
+                self.assertEqual(args, ["hug", "inspect", f"books.py:{name}"])
+                self.assertEqual("hug inspect --runtime" in page, name == "book")
+                for text in (
+                    page,
+                    self.command(*args[1:]),
+                    self.command("docs", args[2]),
+                ):
+                    self.assertIn(signature, text)
+                    self.assertIn("private inputs", text)
+                    self.assertIn("access rules", text)
+                    for private in ("_book_id", "_actor"):
+                        self.assertNotIn(private, text)
+
+    def test_private_file_action_does_not_recommend_an_unusable_form(self):
+        (self.project / "files.py").write_text(
+            """from typing import Annotated
+import hug
+raise AssertionError("do not import")
+
+def attach(data: Annotated[bytes, hug.File(max_bytes=64)], *, _owner): pass
+""",
+            encoding="utf-8",
+        )
+        self.command("docs", ".", "--build", self.site)
+        page, args = self.reference("files", "attach")
+        self.assertEqual(args, ["hug", "inspect", "files.py:attach"])
+        for text in (page, self.command(*args[1:]), self.command("docs", args[2])):
+            self.assertIn("private inputs", text)
+            self.assertNotIn("hug ui", text)
+            self.assertNotIn("_owner", text)
 
     def test_bundled_references_use_source_inspection_for_bindings_and_unresolved_types(
         self,

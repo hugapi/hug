@@ -3,6 +3,22 @@ use super::{aliases::Aliases, checks::member, typing_name};
 use crate::FileMetadata;
 use ruff_python_ast::{Expr, Number};
 
+impl FileMetadata {
+    pub const MAX_BYTES: u64 = 49_152;
+
+    pub fn valid_mime(mime: &str) -> bool {
+        mime.len() <= 127
+            && mime.split_once('/').is_some_and(|(kind, subtype)| {
+                [kind, subtype].iter().all(|part| {
+                    !part.is_empty()
+                        && part
+                            .bytes()
+                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+                })
+            })
+    }
+}
+
 pub(super) fn hinted(expr: &Expr) -> bool {
     let Expr::Subscript(sub) = expr else {
         return false;
@@ -38,7 +54,7 @@ pub(super) fn metadata(expr: &Expr, aliases: &Aliases<'_>) -> Option<FileMetadat
                     return None;
                 };
                 let n = n.as_u16()?;
-                if !(1..=49_152).contains(&n) {
+                if !(1..=FileMetadata::MAX_BYTES).contains(&u64::from(n)) {
                     return None;
                 }
                 max_bytes = Some(usize::from(n));
@@ -46,15 +62,7 @@ pub(super) fn metadata(expr: &Expr, aliases: &Aliases<'_>) -> Option<FileMetadat
             ("accept", Expr::NoneLiteral(_)) if accept.is_none() => accept = Some(None),
             ("accept", Expr::StringLiteral(value)) if accept.is_none() => {
                 let mime = value.value.to_str();
-                if mime.len() > 127 {
-                    return None;
-                }
-                let (kind, subtype) = mime.split_once('/')?;
-                if ![kind, subtype].iter().all(|s| {
-                    !s.is_empty()
-                        && s.bytes()
-                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-                }) {
+                if !FileMetadata::valid_mime(mime) {
                     return None;
                 }
                 accept = Some(Some(mime.to_owned()));

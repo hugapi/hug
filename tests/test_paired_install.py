@@ -83,7 +83,7 @@ class PairedInstall(unittest.TestCase):
         for wheel in (core, studio):
             wheel.write_bytes(wheel.name.encode())
         report = {
-            "protocol": "3.0.0-alpha.2+protocol.26",
+            "protocol": "3.0.0-alpha.2+protocol.27",
             "web": "ready",
             "native": "not requested",
             "wheels": {
@@ -116,6 +116,9 @@ class PairedInstall(unittest.TestCase):
                 },
             )
             guide = archive.read("README.md")
+            self.assertIn(report["protocol"].encode(), guide)
+            self.assertIn(b"hug web calculate_shipping", guide)
+            self.assertIn(b"hug web board.py", guide)
             self.assertIn(b"hug design calculate_shipping", guide)
             self.assertIn(b"hug test calculate_shipping --interfaces", guide)
             fixture = "shipping/file.calculate_shipping.hug.json"
@@ -129,6 +132,17 @@ class PairedInstall(unittest.TestCase):
             for line in archive.read("SHA256SUMS").decode().splitlines():
                 digest, name = line.split("  ")
                 self.assertEqual(digest, sha256(archive.read(name)).hexdigest())
+        previous = root / "previous.zip"
+        build(
+            previous, core, studio, report | {"protocol": "3.0.0-alpha.2+protocol.26"}
+        )
+        with ZipFile(previous) as archive:
+            guide = archive.read("README.md")
+            self.assertIn(b"3.0.0-alpha.2+protocol.26", guide)
+            self.assertIn(b"hug ui --web calculate_shipping", guide)
+            self.assertNotIn(b"protocol.27", guide)
+        with self.assertRaisesRegex(RuntimeError, "protocol"):
+            build(root / "unknown.zip", core, studio, report | {"protocol": "unknown"})
         core.write_bytes(b"changed")
         with self.assertRaisesRegex(RuntimeError, "changed"):
             build(root / "changed.zip", core, studio, report)

@@ -41,6 +41,8 @@ def history(*, cursor, limit, _actor, category: Literal["new", "all"]="new"):
 
 @hug.page("/books/{book_id}", provide={"_actor": identify})
 def book(book_id: int, /, tag: list[str], *, _actor):
+    if book_id == 9:
+        return hug.heading("Archived")
     return hug.column(
         hug.heading(f"{_actor} {book_id + 1} {' '.join(tag)}"),
         hug.form(save),
@@ -205,7 +207,7 @@ class PagePaths(unittest.TestCase):
         )
         self.assertEqual(self.writes.read_text(), "Ada 5\n")
 
-    def test_switching_paths_during_a_write_drops_the_late_notice(self):
+    def switch_during_write(self, destination):
         self.load()
         with ThreadPoolExecutor(max_workers=1) as pool:
             pending = pool.submit(
@@ -220,13 +222,31 @@ class PagePaths(unittest.TestCase):
                 while not self.writes.exists() and time.monotonic() < deadline:
                     time.sleep(0.01)
                 self.assertTrue(self.writes.exists())
-                self.assertEqual(
-                    request(self.host, path=SECOND, **self.headers)[0], 200
+                status, cookie, page = request(
+                    self.host, path=destination, **self.headers
                 )
+                self.assertEqual(status, 200)
             finally:
                 (self.root / "finish").touch()
             self.assertEqual(pending.result()[0], 303)
+        self.assertEqual(self.writes.read_text(), "Ada 99\n")
+        return cookie, page
+
+    def test_switching_paths_during_a_write_drops_the_late_notice(self):
+        self.switch_during_write(SECOND)
         self.assertNotIn(
             "receipt for ", request(self.host, path=SECOND, **self.headers)[2]
+        )
+
+    def test_display_only_visit_preserves_commit_but_retires_the_form(self):
+        cookie, archived = self.switch_during_write(FIRST.replace("/7", "/9"))
+        self.assertIsNone(cookie)
+        self.assertIn("Archived", archived)
+        status, _, page = request(self.host, path=FIRST, **self.headers)
+        self.assertEqual(status, 200)
+        self.assertNotIn("receipt for ", page)
+        self.assertNotEqual(form(page)["_hug_csrf"], self.form["_hug_csrf"])
+        self.assertEqual(
+            request(self.host, self.form, path=FIRST, **self.headers)[0], 403
         )
         self.assertEqual(self.writes.read_text(), "Ada 99\n")

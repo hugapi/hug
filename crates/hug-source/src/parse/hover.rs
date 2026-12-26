@@ -68,7 +68,9 @@ pub(super) fn collect<'a>(
                 required: field.required,
                 binding: field.binding,
                 control: field.control,
-                reason: if field.control == Some("file") {
+                reason: if field.control == Some("file") && super::requires_private_input(function) {
+                    crate::PRIVATE_INPUT_GUIDANCE.into()
+                } else if field.control == Some("file") {
                     "Use hug ui on this unregistered function. Submit sends the selected file as bytes.".into()
                 } else if field.choices.is_empty() {
                     field.reason

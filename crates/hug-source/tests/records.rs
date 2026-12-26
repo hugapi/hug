@@ -38,6 +38,35 @@ fn fields(source: &str) -> Vec<StaticField> {
 }
 
 #[test]
+fn text_validation_reaches_nested_leaves_only_for_known_annotations() {
+    let source = format!(
+        "import hug\nfrom typing import Annotated\n{}",
+        RECORDS.replace(
+            "zip_code: str",
+            "zip_code: Annotated[str, hug.NonEmpty(), hug.TextArea(rows=3)]\n    email: Annotated[str, hug.Email()] | None = None",
+        )
+    );
+    let leaves = fields(&source);
+    assert_eq!(leaves[0].name, "parcel.address.zip_code");
+    assert_eq!(leaves[0].validation, Some("nonempty"));
+    assert_eq!(leaves[0].rows, Some(3));
+    assert_eq!(leaves[1].name, "parcel.address.email");
+    assert_eq!(leaves[1].validation, Some("email"));
+    assert_eq!(leaves[1].control, Some("nullable_email"));
+    assert_eq!(leaves[2].validation, None);
+    for opaque in [
+        source.replace("import hug", "import other as hug"),
+        source.replace("typing import", "other import"),
+        source.replace("hug.NonEmpty()", "unknown('hidden-value')"),
+        format!("{source}\nstr = object()"),
+    ] {
+        let unknown = fields(&opaque);
+        assert_eq!(unknown[0].name, "parcel");
+        assert_eq!(unknown[0].validation, None);
+    }
+}
+
+#[test]
 fn public_fields_match_across_source_page_and_editor() {
     let source = format!("{RECORDS}{PAGE}");
     let path = Path::new("shop.py");

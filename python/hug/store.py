@@ -75,9 +75,14 @@ class _Collection(Generic[_T]):
             data[key] = value.isoformat() if kind is datetime else value
         return self._database._add(self._name, self._schema, json.dumps(data))
 
-    def _decode(self, payload):
+    def _decode(self, payload, decode):
         try:
-            data = json.loads(payload, object_pairs_hook=_unique_fields)
+            # SQLite can also return bytes. Keep json.loads encoding detection.
+            data = (
+                decode(payload)
+                if type(payload) is str
+                else json.loads(payload, object_pairs_hook=_unique_fields)
+            )
             if type(data) is not dict or data.keys() != self._fields.keys():
                 raise ValueError
             for key, kind in self._fields.items():
@@ -112,8 +117,14 @@ class _Collection(Generic[_T]):
                 raise ValueError(_BAD_CURSOR)
             before = int(cursor)
         rows = self._database._recent(self._name, self._schema, before, limit + 1)
+        if not rows:
+            return Page([])
         next_cursor = str(rows[limit - 1][0]) if len(rows) > limit else None
-        return Page([self._decode(payload) for _, payload in rows[:limit]], next_cursor)
+        # Share the parser across this page only, never across concurrent reads.
+        decode = json.JSONDecoder(object_pairs_hook=_unique_fields).decode
+        return Page(
+            [self._decode(payload, decode) for _, payload in rows[:limit]], next_cursor
+        )
 
 
 class _Database:

@@ -229,25 +229,25 @@ pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
     let file = s.fields.iter().any(|field| field.has_file_hint());
     let authored = !s.authored_surfaces.is_empty();
     let unresolved = s.fields.iter().find(|field| field.control.is_none());
-    let inspect = authored || unresolved.is_some();
-    if file {
+    let inspect = authored || unresolved.is_some() || s.requires_private_input;
+    if file && !s.requires_private_input {
         if let Some(field) = unresolved {
             write!(html, "<p>{}</p>", escape(&field.reason)).unwrap();
         } else if !authored {
             write!(
                 html,
                 "<p>{}</p><p>Preview from the project source directory without importing application code or selecting a file.</p>\
-                 <pre><code>hug ui --preview {target}</code></pre>\
+                 <pre><code>hug web --preview {target}</code></pre>\
                  <p>Run the live form only with trusted code.</p>\
                  <p>Desktop (requires <code>hug[native]</code>)</p>\
                  <pre><code>hug ui {target}</code></pre>\
                  <p>Browser</p>\
-                 <pre><code>hug ui --web {target}</code></pre>",
+                 <pre><code>hug web {target}</code></pre>",
                 super::FILE_GUIDANCE,
                 target = escape(&target),
             )
             .unwrap();
-            keywords.push_str(" hug ui file picker desktop browser upload --web");
+            keywords.push_str(" hug ui file picker desktop browser upload hug web");
         }
     } else if inspect {
         // A known registration disallows a temporary CLI. Unresolved fields
@@ -261,7 +261,7 @@ pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
         .unwrap();
         if authored {
             html.push_str("<p>For trusted code, use <code>hug inspect --runtime</code> with the module file to list registered interfaces.</p>");
-        } else {
+        } else if !s.requires_private_input {
             html.push_str("<p>Some inputs could not be resolved from source. Check their annotations before using a generated command.</p>");
         }
     } else {
@@ -272,6 +272,9 @@ pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
             escape(&target)
         )
         .unwrap();
+    }
+    if s.requires_private_input {
+        write!(html, "<p>{}</p>", hug_source::PRIVATE_INPUT_GUIDANCE).unwrap();
     }
     if !s.fields.is_empty() {
         let heading = if file {

@@ -11,8 +11,8 @@ for automatic opening and manual fallback.
 | Review an interface change | `hug diff`, `hug inspect TARGET --against FILE` | No |
 | Read or build documentation | `hug docs` | No |
 | Execute a function or its tests | `hug run`, `hug test` | Yes |
-| Preview with sample data | `hug ui --preview TARGET` | No |
-| Try a form or JSON endpoint | `hug ui`, `hug serve` | Yes |
+| Preview with sample data | `hug web --preview TARGET` | No |
+| Try a desktop form, browser form or JSON endpoint | `hug ui`, `hug web`, `hug serve` | Yes |
 | Serve a registered application | `hug dev`, `hug profile`, `hug start` | Yes |
 
 ## Help and version
@@ -197,24 +197,27 @@ run trusted tests. A disposable copy does not isolate external effects.
 
 ## hug ui
 
+Run `hug ui calculate_shipping` to open a native window. This requires
+`hug[native]`. For an interactive selection, try `hug ui file.py` or
+`hug ui .`. A script should supply one unambiguous function.
+
+## hug web
+
+Run `hug web calculate_shipping` to open a local browser form with the
+base package. To choose your own browser, run
+`hug web --no-open calculate_shipping` and visit the printed address.
+Enter 10, check International and submit to get 45.0. Stop the server
+with Ctrl+C before trying the next command.
+
 Use `hug inspect TARGET --presentation [--json]` to see the source of
 each label, hint, button and field order. For an interactive preview
-without imports or submission, run `hug ui --preview [--no-open] TARGET`.
-Refresh to pick up source and presentation edits.
-
-`hug ui TARGET` opens a native window by default. Install `hug[native]`
-for desktop support. Choose `--web` for a browser. Both `--no-open`
-and `--preview` select web and conflict with an explicit `--native`.
-Try `hug ui --no-open calculate_shipping` and visit the printed address.
-Enter 10, check International and submit to get 45.0. For an interactive
-selection, try `hug ui file.py` or `hug ui .`. A script should supply one
-unambiguous function. See [form presentation](presentation.md) for labels
-and ordering. Stop the server with Ctrl+C before trying the next command.
+without imports or submission, run `hug web --preview [--no-open] TARGET`.
+Refresh the preview to pick up source and [presentation](presentation.md) edits.
 
 ### Open a page application
 
 In the board example directory, run `hug ui board.py` for a desktop
-window or `hug ui --web board.py` for a browser.
+window or `hug web board.py` for a browser.
 
 The web command serves the file's registered pages and explicit asset
 mounts on loopback. It skips standalone forms, commands and HTTP APIs.
@@ -225,23 +228,38 @@ web routes, or put `hug.form(calculate_shipping)` in a
 Use `--no-open` to print the address without launching a browser.
 Existing page providers still apply. Stop with Ctrl+C.
 
+By default, the browser starts at `/`. If `desk.py` declares
+`@hug.page("/review")`, run `hug web --page /review desk.py` to start
+there, even if the app has no root page. To print the URL without opening
+it, use `hug web --no-open --page /review desk.py`.
+
+`--page` must match a declared fixed page route exactly. It changes the
+starting address only. Other registered pages remain reachable under
+their existing access rules. It does not enable API routes or development
+reload. A browser start page cannot be combined with `--sign-in` or
+`--preview`.
+
 A bare `hug ui file.py` opens a native application when source inspection
 finds page declarations. Otherwise it selects a function or offers a
-chooser. Explicit `--native FILE.py` and `--web FILE.py` request a registered
-application. To print its address without opening a browser, combine
-`--web --no-open`. On its own, `--no-open` selects a browser form.
+chooser. Both `hug ui --native file.py` and `hug web file.py` request a registered
+application. Use `hug web --no-open file.py` to print the application URL.
 Even a file with `__all__ = []` can register pages. If you trust the
-file and it registers `@hug.page("/")`, use `hug ui --web file.py` to open
+file and it registers `@hug.page("/")`, use `hug web file.py` to open
 the application. To choose a single function in either renderer use
 `file.py:calculate_shipping`. A source preview never starts the registered
 application.
+
+Existing scripts can still use `hug ui --web` for `hug web`. On `hug ui`,
+`--preview` and `--no-open` select browser forms and conflict with
+`--native`. For example, `hug ui --no-open file.py` selects a function
+from that file, while `hug web --no-open file.py` opens its page application.
 
 ### Use a desktop window
 
 With the [native extra](installation.md#add-just-the-features-you-use),
 run `hug ui calculate_shipping`. Enter 10 and press Return.
 The desktop window uses Qt Widgets and the same Rust input checks as
-the browser. It starts no HTTP server. Use `hug ui --web calculate_shipping`
+the browser. It starts no HTTP server. Use `hug web calculate_shipping`
 to choose the browser explicitly. A missing desktop runtime never starts a web server.
 
 Hug starts Qt before importing your application. A missing or unusable
@@ -426,7 +444,7 @@ for this shell. The command prints the function for inspection and
 does not change your shell startup files.
 
 With the shipping example in the current directory, type `hug ui calc`
-and press Tab. Try `hug ui --web calc` or `hug design --web calc` for
+and press Tab. Try `hug web calc` or `hug design --web calc` for
 the browser. Completing `hug ui --native --` suggests only compatible
 options. Type the path after `--page` yourself. Completion does not
 enumerate routes.
@@ -450,4 +468,4 @@ Use `hug start --help` for required options.
 Launch the separately installed [hug studio](designer.md) with
 `hug design calculate_shipping` or choose a target in the current project
 with `hug design .`. Native is the default. Choose `--web` for the browser. Use `--no-open` to skip automatic browser launch.
-For a read-only preview without hug studio, use `hug ui --preview TARGET`.
+For a read-only preview without hug studio, use `hug web --preview TARGET`.

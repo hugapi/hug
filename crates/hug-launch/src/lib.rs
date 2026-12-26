@@ -33,14 +33,14 @@ fn launcher() -> Option<PathBuf> {
 
 // Retain the desktop session, not the project's PATH, BROWSER, interpreter
 // settings, shell startup hooks or arbitrary application credentials.
-fn command(program: &Path, port: u16) -> Option<Command> {
+fn command(program: &Path, url: &str) -> Option<Command> {
     if !program.is_absolute() {
         return None;
     }
     let directory = program.parent()?;
     let mut child = Command::new(program);
     child
-        .arg(format!("http://127.0.0.1:{port}/"))
+        .arg(url)
         .current_dir(directory)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -84,25 +84,48 @@ fn command(program: &Path, port: u16) -> Option<Command> {
     Some(child)
 }
 
-fn launch(program: Option<&Path>, port: u16) -> bool {
+fn launch(program: Option<&Path>, url: &str) -> bool {
     program
-        .and_then(|path| command(path, port))
+        .and_then(|path| command(path, url))
         .is_some_and(|mut child| child.status().is_ok_and(|status| status.success()))
 }
 
 /// Call only after printing the URL. A missing or slow desktop helper must
 /// never delay serving, shut down the listener or hold up its shutdown.
 pub fn open_local(port: u16) {
-    let manual = move || eprintln!("Open http://127.0.0.1:{port}/ in a browser.");
+    open_local_page(port, "/");
+}
+
+// Match the literal subset of hug_core::route::parameters. The standalone
+// launcher has no framework dependencies and accepts no path parameters.
+fn local_url(port: u16, path: &str) -> Option<String> {
+    (path.starts_with('/')
+        && !path.contains("//")
+        && path.split('/').all(|part| {
+            !matches!(part, "." | "..")
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+        }))
+    .then(|| format!("http://127.0.0.1:{port}{path}"))
+}
+
+/// Open a fixed route after printing its URL. Ignore invalid paths entirely.
+pub fn open_local_page(port: u16, path: &str) {
+    let Some(url) = local_url(port, path) else {
+        return;
+    };
+    let manual = |url: &str| eprintln!("Open {url} in a browser.");
+    let target = url.clone();
     if thread::Builder::new()
         .spawn(move || {
-            if !launch(launcher().as_deref(), port) {
-                manual();
+            if !launch(launcher().as_deref(), &target) {
+                manual(&target);
             }
         })
         .is_err()
     {
-        manual();
+        manual(&url);
     }
 }
 
@@ -112,18 +135,56 @@ mod tests {
 
     #[test]
     fn missing_and_relative_launchers_leave_the_url_for_manual_use() {
-        assert!(!launch(None, 8080));
-        assert!(command(Path::new("xdg-open"), 8080).is_none());
-        assert!(command(Path::new("explorer.exe"), 8080).is_none());
+        let url = local_url(8080, "/").unwrap();
+        assert!(!launch(None, &url));
+        assert!(command(Path::new("xdg-open"), &url).is_none());
+        assert!(command(Path::new("explorer.exe"), &url).is_none());
         let missing = env::current_exe().unwrap().join("missing");
-        assert!(!launch(Some(&missing), 8080));
+        assert!(!launch(Some(&missing), &url));
+    }
+
+    #[test]
+    fn only_fixed_local_routes_reach_the_launcher() {
+        let program = env::current_exe().unwrap();
+        for path in [
+            "/",
+            "/review",
+            "/books/Vol_2/3-4.txt",
+            "/.well-known/trial/",
+        ] {
+            let url = local_url(8080, path).unwrap();
+            let child = command(&program, &url).unwrap();
+            assert!(child
+                .get_args()
+                .eq([format!("http://127.0.0.1:8080{path}").as_str()]));
+        }
+        for path in [
+            "",
+            "review",
+            "https://example.invalid",
+            "//example.invalid",
+            "/a//b",
+            r"/\example.invalid",
+            "/a/../b",
+            "/./",
+            "/books/{id}",
+            "/%2f",
+            "/a b",
+            "/a?b",
+            "/a#b",
+            "/a:80",
+            "/a\nb",
+            "/café",
+        ] {
+            assert!(local_url(8080, path).is_none(), "{path:?}");
+        }
     }
 
     #[test]
     fn one_loopback_argument_in_a_system_directory_with_a_limited_environment() {
         // Only inspect the command. Never start a real browser during tests.
         let program = launcher().unwrap_or_else(|| env::current_exe().unwrap());
-        let child = command(&program, 54321).unwrap();
+        let child = command(&program, &local_url(54321, "/").unwrap()).unwrap();
         assert_eq!(child.get_program(), program);
         assert_eq!(child.get_current_dir(), program.parent());
         assert!(child.get_args().eq(["http://127.0.0.1:54321/"]));

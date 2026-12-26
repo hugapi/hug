@@ -1,0 +1,179 @@
+"""Launch the installed web command on loopback without opening a browser."""
+
+import os
+import re
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from test_preview import offline, preview
+from test_runtime import FIXTURE, HUG, request, server_process
+from test_web_application import APP
+
+
+class WebCommand(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(
+            self.enterContext(tempfile.TemporaryDirectory(prefix="hug web "))
+        )
+        self.env = dict(
+            os.environ, HUG_PYTHON=sys.executable, QT_QPA_PLATFORM="offscreen"
+        )
+
+    @contextmanager
+    def launch(self, *args, start="/"):
+        self.assertIn("--no-open", args)
+        out, err = self.root / "stdout", self.root / "stderr"
+        with server_process(
+            [HUG, *args], cwd=self.root, env=self.env, output=out, errors=err
+        ) as child:
+            deadline = time.monotonic() + 10
+            while b"\n" not in out.read_bytes():
+                if child.poll() is not None or time.monotonic() > deadline:
+                    self.fail(err.read_text(errors="replace"))
+                time.sleep(0.01)
+            url = out.read_bytes().splitlines()[0].decode()
+            self.assertRegex(url, r"^http://127\.0\.0\.1:\d+" + re.escape(start) + "$")
+            yield urlsplit(url).netloc
+
+    def test_function_target_is_the_same_live_form_as_ui_web(self):
+        shutil.copy(FIXTURE, self.root)
+        for args in (
+            ("web", "--no-open", "calculate_shipping"),
+            ("web", "file.py:calculate_shipping", "--no-open"),
+            ("ui", "--web", "--no-open", "calculate_shipping"),
+        ):
+            with self.subTest(args=args), self.launch(*args) as host:
+                status, cookie, form = request(host)
+                self.assertEqual(status, 200)
+                self.assertIn("Calculate Shipping", form)
+                headers = {"Cookie": cookie.split(";", 1)[0]}
+                token = re.search(r'name="_hug_csrf" value="([^"]+)"', form)[1]
+                fields = {"weight": "10", "international": "true"}
+                self.assertEqual(request(host, fields, **headers)[0], 403)
+                status, _, result = request(
+                    host, dict(fields, _hug_csrf=token), **headers
+                )
+                self.assertEqual(status, 200)
+                self.assertIn('id="hug-result">45.0</pre>', result)
+
+    def test_application_target_keeps_registered_page_and_asset_boundaries(self):
+        (self.root / "app.py").write_text(APP, encoding="utf-8")
+        assets = self.root / "public"
+        assets.mkdir()
+        (assets / "style.css").write_text("body { color: navy }")
+        with self.launch("web", "app.py", "--no-open") as host:
+            self.assertIn("Welcome to the library", request(host)[2])
+            self.assertIn("Open until six", request(host, path="/hours")[2])
+            self.assertEqual(request(host, path="/assets/style.css")[0], 200)
+            self.assertEqual(request(host, path="/loans")[0], 403)
+            authorized = request(host, path="/loans", Authorization="Example librarian")
+            self.assertIn("Loans for Ada", authorized[2])
+            for path in ("/books", "/estimate", "/openapi.json"):
+                self.assertEqual(request(host, path=path)[0], 404)
+            self.assertEqual(request(host, {}, path="/order")[0], 404)
+            self.assertFalse((self.root / "api-called").exists())
+
+    def test_preview_does_not_require_python_or_import_the_function(self):
+        (self.root / "app.py").write_text(
+            'from pathlib import Path\nPath("imported").touch()\n'
+            "def quote(weight: float): raise AssertionError\n"
+        )
+        with preview(self.root, "web", "--preview", "--no-open", "quote") as get:
+            status, page = get()
+            self.assertEqual(status, 200)
+            self.assertIn("Preview only", page)
+            self.assertNotIn("<form", page)
+            self.assertEqual(get(method="POST")[0], 405)
+        self.assertFalse((self.root / "imported").exists())
+
+    def command(self, *args, env=None, expected=2):
+        out, err = self.root / "stdout", self.root / "stderr"
+        with server_process(
+            [HUG, *args], cwd=self.root, env=env or self.env, output=out, errors=err
+        ) as child:
+            code = child.wait(timeout=10)
+        output = out.read_text(errors="replace")
+        error = err.read_text(errors="replace")
+        self.assertEqual(code, expected, error)
+        self.assertNotIn("http://127.0.0.1:", output)
+        self.assertNotIn("Traceback", error)
+        if expected:
+            self.assertTrue(error.strip())
+            return error
+        return output
+
+    def test_help_works_without_python(self):
+        help_text = self.command("web", "--help", env=offline(), expected=0)
+        for term in ("hug web", "--no-open", "--preview", "--page"):
+            self.assertIn(term, help_text)
+
+    def test_invalid_options_are_rejected_before_import(self):
+        (self.root / "app.py").write_text(
+            'from pathlib import Path\nPath("imported").touch()\nraise AssertionError\n'
+        )
+        for flags in (
+            ("--native",),
+            ("--sign-in",),
+            ("--sign-in", "--page", "/review"),
+            ("--preview", "--page", "/review"),
+            ("--page", "/review/{book_id}"),
+        ):
+            for args in ((*flags, "app.py"), ("app.py", *flags)):
+                with self.subTest(args=args):
+                    self.command("web", "--no-open", *args)
+                    self.assertFalse((self.root / "imported").exists())
+        self.command("ui", "--web", "--no-open", "--page", "/review", "app.py")
+        self.command("web", "--no-open", "--page", "/review", "app.py:review")
+        self.assertFalse((self.root / "imported").exists())
+
+    def test_start_page_is_a_registered_page_without_requiring_root(self):
+        (self.root / "app.py").write_text(
+            """
+from pathlib import Path
+import hug
+
+def identify(request):
+    if request.authorization != "Example librarian":
+        raise PermissionError
+    return "Ada"
+
+@hug.page("/review", provide={"_actor": identify})
+def review(*, _actor):
+    return hug.heading("Review for " + _actor)
+
+@hug.page("/books/{book_id}")
+def detail(book_id: int):
+    return hug.heading("Book " + str(book_id))
+
+@hug.get("/api")
+def api():
+    Path("api-called").touch()
+    return []
+"""
+        )
+        for args in (("--page", "/review", "app.py"), ("app.py", "--page", "/review")):
+            with (
+                self.subTest(args=args),
+                self.launch("web", "--no-open", *args, start="/review") as host,
+            ):
+                self.assertEqual(request(host)[0], 404)
+                self.assertEqual(request(host, path="/review")[0], 403)
+                authorized = request(
+                    host, path="/review", Authorization="Example librarian"
+                )
+                self.assertIn("Review for Ada", authorized[2])
+                self.assertIn("Book 7", request(host, path="/books/7")[2])
+                self.assertEqual(request(host, path="/api")[0], 404)
+                self.assertEqual(request(host, path="/openapi.json")[0], 404)
+        for route in ("/unknown", "/api", "/books/7"):
+            with self.subTest(route=route):
+                message = self.command("web", "--no-open", "--page", route, "app.py")
+                self.assertIn("@hug.page", message)
+                self.assertIn(route, message)
+        self.assertFalse((self.root / "api-called").exists())

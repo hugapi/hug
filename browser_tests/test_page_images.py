@@ -39,6 +39,13 @@ def library():
 @hug.page("/hours")
 def hours():
     return hug.heading("Opening hours")
+
+@hug.page("/directions")
+def directions():
+    return hug.column(
+        hug.image("/assets/desk.png", alt="Book drop"),
+        hug.link("Opening hours", "/hours"),
+    )
 """
 
 
@@ -69,6 +76,29 @@ class PageImages(DevServerTests):
         self.assertEqual(decoration.evaluate("img => img.naturalWidth"), 2)
         self.assertIn((self.url + "assets/line.png", 200), responses)
         return page, image, responses
+
+    def test_display_only_image_keeps_styles_and_keyboard_navigation(self):
+        page = self.browser.new_page()
+        page.set_default_timeout(5000)
+        response = page.goto(self.url + "directions")
+        self.assertEqual(response.status, 200)
+        policy = response.headers["content-security-policy"]
+        self.assertIn("default-src 'none'", policy)
+        self.assertIn("img-src 'self'", policy)
+        self.assertIn("style-src 'nonce-", policy)
+        self.assertNotIn("script-src", policy)
+        self.assertNotIn("connect-src", policy)
+        self.assertIsNone(response.header_value("set-cookie"))
+        expect(page.locator("script")).to_have_count(0)
+        image = page.get_by_role("img", name="Book drop")
+        expect(image).to_have_css("display", "block")
+        self.assertEqual(image.evaluate("img => img.naturalWidth"), 2)
+        page.keyboard.press("Tab")
+        expect(page.get_by_role("link", name="Opening hours")).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("heading", name="Opening hours")).to_be_visible()
+        self.assertEqual(page.context.cookies(), [])
+        page.close()
 
     def test_narrow_page_image_and_keyboard_submission(self):
         for scripts in (False, True):

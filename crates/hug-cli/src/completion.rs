@@ -13,7 +13,7 @@ const BASH: &str = r#"_hug_complete() {
     if (( COMP_CWORD > 1 )); then context+=("${COMP_WORDS[1]}"); fi
     if (( COMP_CWORD > 2 )); then
         case ${COMP_WORDS[1]} in
-            ui|design)
+            ui|web|design)
                 # Only flags and the target kind are needed. Keep page paths local.
                 local i
                 for (( i=2; i<COMP_CWORD; i++ )); do
@@ -127,6 +127,9 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         ("run", Some(name)) if !name.ends_with(".py") && prefix.starts_with('-') => {
             add("--help");
             if let Ok(symbol) = hug_source::resolve(root, name) {
+                if !temporary(&symbol, false) {
+                    return BTreeSet::new();
+                }
                 for field in symbol.fields {
                     if field.control.is_none() || !field.named() {
                         continue;
@@ -157,20 +160,28 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         ("test", Some(_)) => add("--interfaces"),
         ("docs", Some("--manual")) => add("--build --no-open"),
         ("docs", Some(".")) => add("--build --explain --no-open"),
-        ("ui" | "design", _) => {
-            let ui = command == "ui";
+        ("ui" | "web" | "design", _) => {
+            let ui = command != "design";
+            let browser = command == "web";
             let args = &context[1..];
             let mut words = args.iter();
             let mut is_file = None;
             let mut flags = BTreeSet::new();
+            // Browser-only launch, with optional navigation to a fixed page.
+            if browser {
+                flags.insert("--web");
+            }
             while let Some(arg) = words.next() {
                 match arg.as_str() {
                     "--page" if ui => {
-                        if !words.next().is_some_and(|path| path.starts_with('/')) {
+                        if !words.next().is_some_and(|path| {
+                            hug_core::route::parameters(path).is_ok_and(|args| args.is_empty())
+                        }) {
                             return out;
                         }
                     }
-                    "--sign-in" | "--preview" if ui => {}
+                    "--sign-in" if command == "ui" => {}
+                    "--preview" if ui => {}
                     "--native" | "--web" | "--no-open" => {}
                     name if !name.starts_with('-') && is_file.is_none() => {
                         is_file = Some(name.ends_with(".py"));
@@ -184,18 +195,20 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
             }
             let has = |flag: &str| flags.contains(flag);
             let page = has("--page") || has("--sign-in");
-            let native = has("--native") || page;
+            let native = has("--native") || (page && !browser);
             let web = has("--web") || has("--no-open") || has("--preview");
-            if (native && web) || (page && is_file == Some(false)) {
+            if (native && web) || (page && (is_file == Some(false) || has("--preview"))) {
                 return out;
             }
+            let native_page = ui && !web && is_file != Some(false);
+            let browser_page = browser && !has("--preview") && is_file != Some(false);
             for (flag, allowed) in [
                 ("--native", !web),
                 ("--web", !native),
                 ("--no-open", !native),
-                ("--preview", ui && !native),
-                ("--page", ui && !web && is_file != Some(false)),
-                ("--sign-in", ui && !web && is_file != Some(false)),
+                ("--preview", ui && !native && !page),
+                ("--page", native_page || browser_page),
+                ("--sign-in", native_page),
             ] {
                 if allowed && !has(flag) {
                     out.insert(flag.to_owned());
@@ -217,7 +230,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                 targets(root, &mut out, mode);
             }
         }
-        ("inspect" | "run" | "docs" | "serve" | "test", None) => {
+        ("inspect" | "run" | "docs" | "serve" | "test" | "dev", None) => {
             if command == "inspect" {
                 add("--runtime");
             }
@@ -225,7 +238,13 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                 add(". --manual");
             }
             if !prefix.starts_with('-') {
-                targets(root, &mut out, Targets::Functions);
+                let mode = match command.as_str() {
+                    "run" => Targets::Commands,
+                    "serve" => Targets::Endpoints,
+                    "dev" => Targets::WebApps,
+                    _ => Targets::Functions,
+                };
+                targets(root, &mut out, mode);
             }
         }
         ("check", None) => add("--json --stdin --strict --runtime"),
@@ -238,9 +257,20 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
 
 enum Targets {
     Functions,
+    Commands,
+    Endpoints,
+    WebApps,
     Forms,
     FormsAndPages,
     Pages,
+}
+
+// Authored registrations use an application file. A temporary interface
+// cannot supply private context, and only a form can receive a file.
+fn temporary(s: &hug_source::Symbol, form: bool) -> bool {
+    !s.requires_private_input
+        && s.authored_surfaces.is_empty()
+        && (form || !s.fields.iter().any(|field| field.has_file_hint()))
 }
 
 fn targets(root: &Path, out: &mut BTreeSet<String>, mode: Targets) {
@@ -249,28 +279,32 @@ fn targets(root: &Path, out: &mut BTreeSet<String>, mode: Targets) {
     };
     let mut seen = BTreeSet::new();
     for s in symbols {
-        if matches!(mode, Targets::Pages | Targets::FormsAndPages)
-            && s.authored_surfaces.contains(&"page")
-        {
+        let module = match mode {
+            Targets::Pages | Targets::FormsAndPages => s.authored_surfaces.contains(&"page"),
+            Targets::Commands => s.authored_surfaces.contains(&"cli"),
+            Targets::WebApps => s.authored_surfaces.iter().any(|kind| *kind != "cli"),
+            _ => false,
+        };
+        if module {
             if let Some(file) = s.path.strip_prefix(root).ok().and_then(|p| p.to_str()) {
                 if inert(file) && !file.starts_with(['_', '-']) {
                     out.insert(file.to_owned());
                 }
             }
         }
-        if !matches!(mode, Targets::Pages) {
-            // Avoid choosing a namesake, even when both modules parse.
-            if seen.insert(s.name.clone()) {
-                if !matches!(mode, Targets::Functions)
-                    && !s.authored_surfaces.is_empty()
-                    && !s.authored_surfaces.contains(&"ui")
-                {
-                    continue;
-                }
-                out.insert(s.name);
-            } else {
-                out.remove(&s.name);
-            }
+        // Count even ineligible namesakes. Bare-name lookup is ambiguous.
+        if !seen.insert(s.name.clone()) {
+            out.remove(&s.name);
+            continue;
+        }
+        let function = match mode {
+            Targets::Functions => true,
+            Targets::Commands | Targets::Endpoints => temporary(&s, false),
+            Targets::Forms | Targets::FormsAndPages => temporary(&s, true),
+            Targets::Pages | Targets::WebApps => false,
+        };
+        if function {
+            out.insert(s.name);
         }
     }
 }

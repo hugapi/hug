@@ -21,7 +21,7 @@ def count_lines(
     return sum(1 for line in lines if line.strip() or not skip_blank)
 ```
 
-Run `hug ui --web count_lines`. Choose a non-sensitive file with two words on
+Run `hug web count_lines`. Choose a non-sensitive file with two words on
 separate lines and a blank line between them. Selecting it leaves the
 bytes in the browser until you submit. Submit to see **3**. Choose the
 file again, check **Skip Blank** and submit to see **2**.
@@ -48,7 +48,7 @@ those bytes. Run trusted code and check it before sending a file.
 - Omit `accept` or supply a single MIME type like `image/png`, up to 127
   characters. Use lowercase ASCII letters and digits on each side of the
   slash. This guides the picker. Always check the contents in Python.
-- Use an ordinary unregistered function with `hug ui`. CLI commands,
+- Use an ordinary unregistered function with `hug ui` or `hug web`. CLI commands,
   JSON routes, registered forms, composed pages and interface fixtures
   do not accept this input. A source preview cannot select or send files.
   A normal Python call still takes bytes directly.
@@ -66,7 +66,7 @@ details in both the response and local worker error output. Your own
 logging and return values can still expose the file. Keep filenames,
 raw data and exception messages out of them.
 
-For an image example, run `hug ui --web upload_thumbnail` from
+For an image example, run `hug web upload_thumbnail` from
 `examples/image_tool` with Pillow and the Hug scripts extra installed.
 The adapter accepts a still PNG up to 24,000 bytes and one megapixel.
 
@@ -76,5 +76,5 @@ Run `hug check --strict file.py`. A `HUG-FILE-001` finding points to
 a file parameter with an unsupported or unresolved declaration. Use
 a direct annotation with a literal limit. Put the input on an unregistered
 function and remove list siblings. `HUG-FILE-002` points to a composed
-form using a local file handler. Use `hug ui --web count_lines` instead.
+form using a local file handler. Use `hug web count_lines` instead.
 Source checks cannot prove what a computed declaration will do at runtime.

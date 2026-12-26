@@ -34,7 +34,7 @@ a value and a null flag for the same parameter is an error.
 
 ## Try the form and JSON API
 
-Run `hug ui --web quote`. Enter 0 and submit. Select **Use null for Discount**
+Run `hug web quote`. Enter 0 and submit. Select **Use null for Discount**
 and submit again. The checkbox takes precedence and the control retains
 its contents so you can switch back. For a parameter declared with
 `= None`, the checkbox starts checked. Clear it to send a typed value.

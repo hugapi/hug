@@ -1,11 +1,21 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at c4b5bc2](https://github.com/hugapi/HOPE/tree/c4b5bc2a2e0e7a2d41ced507c069d7b61adf46c5/all).
+Source of truth for the specifications is [HOPE at db8104d](https://github.com/hugapi/HOPE/tree/db8104d2033975ca3282dee62dd2e35d85932adf/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 The [owner walkthrough](research/usability/owner.md) supersedes earlier
 plans for external participants across every milestone. No human outcomes
 have been recorded. Code review and automated verification continue.
+
+**Local launches, protocol 27.** Use `hug ui` and `hug web` for an
+application and `hug design` and `hug design --web` for the editor.
+[Command tests](tests/test_web_command.py) exercise both argument orders,
+an inert preview, a protected fixed start without a home page and an API
+that remains unavailable. The browser worker receives a start path as
+well as a launch preference. Older workers must stop before import.
+[Session measurements](benchmarks/page_sessions.md) and the
+[capacity rehearsal](research/session-limit.md) distinguish read-only
+visits from forms.
 
 **Desktop default, protocol 26.** Both `hug ui` and `hug design` choose
 native unless the caller requests the browser. The studio handoff now
@@ -16,6 +26,14 @@ also covers cancellation while Python is busy. The [frozen pair](research/studio
 passed both preview checks. See [upgrade and rollback](research/protocol26.md)
 for the development wheel. Platform checks and the owner walkthrough
 remain separate release gates.
+
+**Numeric input and review.** Browser forms now validate the original
+text for integers and floats. A keyboard test exposed a comma being
+discarded before submission. [Native and web checks](research/studio-pair26.md#numeric-correction-kit)
+cover the local development pair. [WebKit](research/webkit-fragments.md)
+still has a script-free fragment navigation limitation. The
+[rejection trial](benchmarks/invalid_weight.md) independently counts
+Python entries for JSON numbers and strings.
 
 **Platform and fixture follow-up.** [Hosted checks](research/release-evidence.md#desktop-platform-rerun)
 passed on Windows, Intel and Apple silicon Macs, and Linux for
@@ -170,7 +188,8 @@ covers the desktop filter fix. It predates these fixture and CLI changes.
   provider. A Qt offscreen event is insufficient evidence of spoken feedback.
 - M6/315. See [the fixed-rate trial](benchmarks/release-review.md) for
   shipping and [the reload review](research/reload-availability.md) for
-  availability gaps. These results predate the desktop work.
+  availability gaps. The subsequent [irregular save trial](benchmarks/reload_edits.md)
+  covers the shipping and board projects on a desktop-enabled build.
 
 - Foundation began from Hug 2 develop at f7a119f3 on a dedicated branch.
   Development history and release maintenance remain on develop.

@@ -54,6 +54,50 @@ class DiffTests(unittest.TestCase):
             self.cli("diff", "a.json", "b.json", "--json", *options, status=status)
         )
 
+    def test_file_limits_and_picker_hints_require_review(self):
+        code = """from typing import Annotated
+import hug
+def quote(data: Annotated[bytes, hug.File(max_bytes=128, accept="image/png")]) -> str: pass
+"""
+        baseline = self.save("a.json", code)
+        self.save("b.json", code)
+        self.assertEqual(self.compare("--strict")["changes"], [])
+        for revision, kinds in (
+            (code.replace("128", "64"), {"file_limit"}),
+            (code.replace(', accept="image/png"', ""), {"file_accept"}),
+            (
+                code.replace("128", "49152").replace("image/png", "text/plain"),
+                {"file_limit", "file_accept"},
+            ),
+        ):
+            self.save("b.json", revision)
+            changes = self.compare("--strict", status=1)["changes"]
+            self.assertEqual({change["kind"] for change in changes}, kinds)
+            self.assertTrue(all(c["field"] == "data" and c["review"] for c in changes))
+            self.assertNotIn("image/png", json.dumps(changes))
+        plain = "def quote(data: str) -> str: pass"
+        for old, new, change in (
+            (plain, code, "file_added"),
+            (code, plain, "file_removed"),
+        ):
+            self.save("a.json", old)
+            self.save("b.json", new)
+            changes = self.compare("--strict", status=1)["changes"]
+            self.assertIn(change, [c["kind"] for c in changes if c["review"]])
+        self.save("a.json", code)
+        del baseline["fields"][0]["file"]
+        (self.root / "b.json").write_text(json.dumps(baseline), encoding="utf-8")
+        self.cli("diff", "a.json", "b.json", "--strict", status=2)
+        for invalid in (
+            None,
+            {"max_bytes": 0, "accept": None},
+            {"max_bytes": 49153, "accept": None},
+            {"max_bytes": 128, "accept": "sensitive-string"},
+        ):
+            baseline["fields"][0]["file"] = invalid
+            (self.root / "b.json").write_text(json.dumps(baseline), encoding="utf-8")
+            self.cli("diff", "a.json", "b.json", "--strict", status=2)
+
     def test_source_output_fields_are_complete_or_unknown(self):
         code = """import hug
 from dataclasses import dataclass

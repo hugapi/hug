@@ -111,6 +111,15 @@ struct Table {
     invalidate: Option<String>,
 }
 
+// A group inherits the strongest requirement of any child. Tables
+// enhance ordinary links, while forms also require a server-side session.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Interaction {
+    Display,
+    Table,
+    Form,
+}
+
 enum Node {
     Static(String),
     Image(String),
@@ -234,6 +243,19 @@ impl Node {
             Node::Image(_) => true,
             Node::Group(_, children) => children.iter().any(Node::has_image),
             _ => false,
+        }
+    }
+
+    fn interaction(&self) -> Interaction {
+        match self {
+            Node::Form(_) => Interaction::Form,
+            Node::Table(_) => Interaction::Table,
+            Node::Group(_, children) => children
+                .iter()
+                .map(Node::interaction)
+                .max()
+                .unwrap_or(Interaction::Display),
+            Node::Static(_) | Node::Heading(..) | Node::Image(_) => Interaction::Display,
         }
     }
 
@@ -498,9 +520,7 @@ impl Request {
             if status == StatusCode::FORBIDDEN
                 && self.table.is_none()
                 && self.form.is_none()
-                && header_value(&self.headers, "accept")
-                    .and_then(|value| value.split(',').next())
-                    .is_some_and(|media| media.trim().eq_ignore_ascii_case("text/html"))
+                && super::wants_html(&self.headers)
             {
                 Ok((status, Html(hug_render::page_access_required())).into_response())
             } else {
@@ -527,8 +547,31 @@ impl Request {
             }
         };
         root.bind_tables(&table_state)?;
+        let interaction = root.interaction();
         if self.values.is_none() && self.table.is_none() {
-            (self.id, self.token) = session(site, &self.headers, None)?;
+            if interaction == Interaction::Form {
+                (self.id, self.token) = match session(site, &self.headers, None) {
+                    Err(status) if self.form.is_none() => {
+                        return super::session_failure(&self.headers, status)
+                    }
+                    result => result?,
+                };
+            } else {
+                if self.form.is_some() {
+                    return Err(StatusCode::NOT_FOUND);
+                }
+                // Retire an older interactive layout without removing its
+                // session under an in-flight write. An already committed
+                // action must still be able to finish its redirect.
+                if let Some(id) = super::session_id(&self.headers, &site.cookie) {
+                    let _retired = site
+                        .sessions
+                        .lock()
+                        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+                        .get_mut(id)
+                        .map(|session| std::mem::take(&mut session.page));
+                }
+            }
         }
         let path = self.uri.path();
         let location = url(path, &filters, &table_state);
@@ -637,7 +680,7 @@ impl Request {
                     }
                 }
             }
-        } else if self.table.is_none() {
+        } else if self.table.is_none() && interaction == Interaction::Form {
             if self
                 .form
                 .as_ref()
@@ -728,7 +771,12 @@ impl Request {
             );
         }
         let nonce = nonce().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let mut policy=format!("default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+        let interactive = interaction != Interaction::Display;
+        let mut policy = format!("default-src 'none'; style-src 'nonce-{nonce}'");
+        if interactive {
+            policy.push_str(&format!("; script-src 'nonce-{nonce}'; connect-src 'self'"));
+        }
+        policy.push_str("; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
         if root.has_image() {
             policy.push_str("; img-src 'self'");
         }
@@ -753,21 +801,21 @@ impl Request {
             Err(status) => return application_failure(status),
         };
         let html = site.measure(method, "document", || {
-            ui::page_with_site(
+            ui::document(
                 title,
                 &location,
                 &content,
                 &nonce,
                 site.app.presentation.site.as_deref(),
+                interactive,
             )
         });
-        let cookie = site.session_cookie(&self.id);
+        let cookie = (interaction == Interaction::Form)
+            .then(|| [(header::SET_COOKIE, site.session_cookie(&self.id))]);
         Ok((
             status,
-            [
-                (header::SET_COOKIE, cookie),
-                (header::CONTENT_SECURITY_POLICY, policy),
-            ],
+            cookie,
+            [(header::CONTENT_SECURITY_POLICY, policy)],
             Html(html),
         )
             .into_response())

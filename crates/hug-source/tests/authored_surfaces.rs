@@ -8,6 +8,22 @@ fn inspect(code: &str) -> Symbol {
 }
 
 #[test]
+fn required_private_parameters_do_not_leak_into_public_descriptions() {
+    for (parameters, required) in [
+        ("_internal, /, title: str", true),
+        ("title: str, _internal", true),
+        ("title: str, *, _internal", true),
+        ("title: str, *, _internal=None", false),
+    ] {
+        let symbol = inspect(&format!("def submit({parameters}): pass"));
+        assert_eq!(symbol.requires_private_input, required);
+        let public = serde_json::to_string(&symbol).unwrap();
+        assert!(!public.contains("_internal"));
+        assert!(!public.contains("requires_private_input"));
+    }
+}
+
+#[test]
 fn command_is_distinguishable_from_an_inferred_form_without_imports() {
     let expenses = include_str!("../../../examples/expenses/expenses.py");
     let command = inspect(expenses);

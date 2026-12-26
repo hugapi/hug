@@ -264,6 +264,16 @@ pub fn access_required(action: &str) -> String {
     )
 }
 
+/// A GET may follow a successful write. Do not invite another submission
+/// or reveal anything about the requested page or active sessions.
+pub fn page_unavailable() -> String {
+    recovery(
+        "",
+        "Temporarily unavailable",
+        "Try opening this page later. If you submitted a change, check the outcome before submitting again.",
+    )
+}
+
 fn recovery(action: &str, heading: &str, message: &str) -> String {
     let mut html = page_start(heading, "");
     write!(html, "<p>{}</p></header>", Escape(message)).unwrap();

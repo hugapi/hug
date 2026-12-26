@@ -7,7 +7,8 @@ A new worker will accept the configured tokens again. Rotate both tokens
 before another trial.
 
 For a separate SQLite variant with the same API, a private page and
-durable revocations, follow the [offline recovery exercise](../../research/issue-recovery.md).
+durable revocations, follow the offline recovery exercise in
+`research/issue-recovery.md` in the repository.
 Its database survives restarts. The steps below still use the disposable app.
 
 From the checkout root with Hug installed, use a Bash shell to start the

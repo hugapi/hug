@@ -1,6 +1,6 @@
 # Open a local page
 
-For `hug ui --web` and `hug design --web`, Hug prints a loopback address such as `http://127.0.0.1:54321/` before
+For `hug web` and `hug design --web`, Hug prints a loopback address such as `http://127.0.0.1:54321/` before
 asking the desktop to open it. The port changes between runs. If a tab
 doesn't appear, leave the command running and paste the **printed
 address** into a browser on the same machine. Press Ctrl+C in the
@@ -12,8 +12,8 @@ Pass `--no-open` to skip the automatic launch. From a project with a
 `calculate_shipping` function, try one command at a time.
 
 ```sh
-hug ui --preview --no-open calculate_shipping
-hug ui --no-open calculate_shipping
+hug web --preview --no-open calculate_shipping
+hug web --no-open calculate_shipping
 hug docs . --no-open
 ```
 

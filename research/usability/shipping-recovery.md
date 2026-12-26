@@ -77,7 +77,7 @@ used headless Chromium from a separate Playwright environment.
   linked browser calculator at 53.0.
 
 The earlier quickstart registered a standalone form and linked to it
-from a page. `hug dev app.py` serves both. With `hug ui --web app.py`
+from a page. `hug dev app.py` serves both. With `hug web app.py`
 the home page loaded but following the link returned 404. The revised
 [clock example](quickstart.md#link-to-the-same-calculation) declares both
 pages. For C, the replay kept that structure, imported the new function

@@ -167,12 +167,20 @@ fn select_text(
             output_fields: output.map(|(_, fields)| fields.to_vec()),
             is_async: function.is_async,
             fields,
+            requires_private_input: requires_private_input(function),
             authored_surfaces,
             warnings,
             script: script.clone(),
         });
     }
     Ok(result)
+}
+
+fn requires_private_input(function: &StmtFunctionDef) -> bool {
+    function
+        .parameters
+        .iter()
+        .any(|arg| arg.name().starts_with('_') && arg.default().is_none())
 }
 
 fn newlines(text: &str) -> usize {
@@ -492,6 +500,17 @@ fn parameter(
         (Some(t), Some(_)) => format!("{t} annotation"),
         _ => "Control unresolved from source".to_string(),
     };
+    let validation = if control.is_some() && matches!(kind.as_deref(), Some("str" | "str | None")) {
+        match &text {
+            None => Some("plain"),
+            Some(metadata) if base.is_some_and(|expr| aliases.trusted_text(expr)) => {
+                Some(metadata.validation)
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
     fields.push(StaticField {
         name: name.into(),
         annotation: kind,
@@ -509,6 +528,7 @@ fn parameter(
         file,
         file_hint,
         control,
+        validation,
     });
 }
 
@@ -607,6 +627,7 @@ struct TextMetadata {
     rows: Option<u16>,
     display: String,
     control: &'static str,
+    validation: &'static str,
 }
 
 // Only describe complete, supported metadata. Never echo argument expressions
@@ -657,6 +678,11 @@ fn text_metadata(expr: &Expr) -> Option<TextMetadata> {
         display,
         control,
         rows,
+        validation: match rule {
+            Some("Email") => "email",
+            Some("NonEmpty") => "nonempty",
+            _ => "plain",
+        },
     })
 }
 

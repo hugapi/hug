@@ -15,7 +15,7 @@ def calculate_shipping(weight: float, international: bool = False):
     return weight * (4.50 if international else 1.25)
 ```
 
-Run `hug ui --web calculate_shipping`, enter zero and select International.
+Run `hug web calculate_shipping`, enter zero and select International.
 The form keeps the entries and links the correction to Weight. Change
 Weight to 10 and submit again to see 45.0.
 
@@ -73,7 +73,7 @@ unexpected failures. Local exception traces can contain sensitive details.
 
 ## Keep domain code independent
 
-In `examples/csv_tool`, run `hug ui --web spreadsheet_to_csv` and paste an
+In `examples/csv_tool`, run `hug web spreadsheet_to_csv` and paste an
 unfinished quoted cell such as `"Oak`. Close the quote and submit again.
 The converter in `file.py` uses only the standard library and raises
 `InvalidCSV`, a specific `ValueError`. The browser wrapper in `app.py`
