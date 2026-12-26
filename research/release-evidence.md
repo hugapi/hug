@@ -296,3 +296,17 @@ with that core, opened the native and browser previews, built the
 77-file manual and exercised upgrade and rollback with `d59518ad`.
 These results predate the change to require explicit selection for
 dotted local library launches. Recheck on the next pair.
+
+## Protocol 28 owner kit
+
+The Linux x86-64 rehearsal paired core `dd81e78b` with hug studio
+`78e3df72` on CPython 3.12.16 and Qt 6.12.1. Both previews started.
+The [candidate check](../tools/check_candidate.py) verified an upgrade
+from `d59518ad` and rollback. This private kit predates saved library
+bindings and trusted signature inspection. No owner outcome is recorded.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Core wheel | `7cb2a9f159f1f6235d4d926b38aa5027f77e3da76d859961bebbaf63d570f28f` |
+| Studio wheel | `88d4fdc79f44feb28daea8ae0d1d6ca0c7c0413605188bc42de3542602111230` |
+| Private archive | `e2a0894fa9deb017c10822c401996289aefdfea5d0dd5fafc597dbd961b1f1c8` |

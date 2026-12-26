@@ -11,9 +11,9 @@ Keep isolated build directories and environments for parallel verification.
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
 | Lead | Release evidence | Track the [frozen Linux trial](research/release-evidence.md), platform jobs and next build separately |
-| Access | Existing libraries | Test desktop and web trust, path aliases, re-exports and platform behavior |
-| Parity | Example publication | Opt in to one request in OpenAPI and reviewed static documentation |
-| Numbers | Library changes | Invalidate stale parent, sibling and selected module reviews before imports |
+| Access | Existing libraries | Keep arbitrary library output separate from browser readiness and verify cleanup |
+| Parity | Example publication | Explain the example set before docs export without printing example inputs |
+| Numbers | Library changes | Bound trusted inspection time and output and reject malformed receipts |
 | hug studio team | Native workspace and browser editor | Share inert widgets, review, save, rollback, run and verify both interfaces |
 
 Next native gates include desktop accessibility on each platform,
