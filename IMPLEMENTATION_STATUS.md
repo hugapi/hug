@@ -2,7 +2,7 @@
 
 The current priority is [private beta 1](PRIVATE_BETA.md). Production gates remain open.
 
-Source of truth for the specifications is [HOPE at 1e551e7](https://github.com/hugapi/HOPE/tree/1e551e70225db485a96bb98aab32edb1ededf8b3/all).
+Source of truth for the specifications is [HOPE at aaab17c](https://github.com/hugapi/HOPE/tree/aaab17c7d6289e2754d118e1a3bd4f5a15c10d3a/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 The [owner walkthrough](research/usability/owner.md) supersedes earlier
@@ -1434,5 +1434,21 @@ and [browser](research/adaptive-web.md) exercises used 10,000 source files,
 separate drafts and explicit trust. Project catalogs apply directory exclusions
 when following re-exports. Search returns local aliases by their exported names.
 See [static checks](crates/hug-source/tests/adaptive_browse.rs) and
-[trusted alias tests](tests/test_library_alias.py). API group navigation,
-desktop assistive checks and deployment evidence remain open.
+[trusted alias tests](tests/test_library_alias.py). Direct registration filters and layout
+explanations passed a local update rehearsal on dc3e680c with studio
+d130b9e6. Desktop assistive checks and provider deployment remain open.
+
+### 330 · Flutter application rendering
+
+[Shared widgets](flutter/lib/controls.dart) render scalar inputs, choices,
+status and validation. The [application](flutter/lib/main.dart) reflows
+compact forms, retains drafts and refreshes linked recent rows. The
+[preview bridge](flutter/runtime.py) uses the installed protocol 28 Python
+worker primitives and Rust prepared forms. Desktop uses private pipes.
+Web uses an ephemeral loopback origin. See the [build](flutter/BUILD.md),
+[widget tests](flutter/test), [bridge tests](flutter/test_runtime.py)
+and [trial](PRIVATE_BETA.md#flutter-preview).
+
+Keep the established Qt and HTML paths available. Full studio editing,
+guarded pages, complex controls, navigation, paging, installable mobile
+packages, broader accessibility and release packaging remain open.

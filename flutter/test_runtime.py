@@ -1,0 +1,355 @@
+"""Run with the selected beta interpreter via python -IB flutter/test_runtime.py."""
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from http.client import HTTPConnection
+from pathlib import Path
+from urllib.parse import urlsplit
+
+RUNTIME = Path(__file__).with_name("runtime.py").resolve()
+TOOLS = '''from pathlib import Path
+Path("imported").touch()
+
+def quote(weight: float, international: bool = False):
+    """Calculate postage."""
+    with Path("calls").open("a") as log:
+        print(weight, international, file=log)
+    if weight < 0:
+        raise RuntimeError("private-canary")
+    return weight * (4.5 if international else 1.25)
+
+def sum(a: int, b: int):
+    return a + b
+'''
+OPEN = {"action": "open"}
+QUOTE = {
+    "action": "submit",
+    "id": "quote",
+    "values": {"weight": "10", "international": True},
+}
+
+
+class InstalledBridge(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.source = self.root / "file.py"
+        self.source.write_text(TOOLS, encoding="utf-8")
+        self.calls = self.root / "calls"
+        # Serve an inert index. The transport test needs no Flutter SDK or built client.
+        client = self.root / ".client"
+        (client / "build/web").mkdir(parents=True)
+        (client / "build/web/index.html").write_text("Test", encoding="utf-8")
+        shutil.copyfile(RUNTIME, client / "runtime.py")
+        self.command = [
+            sys.executable,
+            "-IB",
+            client / "runtime.py",
+            "--web",
+            "--no-open",
+        ]
+
+    def refuse(self, target, source):
+        self.source.write_text(source, encoding="utf-8")
+        run = subprocess.run(
+            [*self.command, target],
+            cwd=self.root,
+            capture_output=True,
+            timeout=8,
+            check=False,
+        )
+        self.assertEqual(run.returncode, 2)
+        self.assertEqual(run.stdout, b"")
+        self.assertTrue(run.stderr)
+        self.assertNotIn(b"private-canary", run.stderr)
+        self.assertNotIn(b"Traceback", run.stderr)
+        self.assertFalse(self.calls.exists())
+
+    def start(self, target):
+        url = self.root / "url"
+        self.errors = self.root / "stderr"
+        with url.open("wb") as output, self.errors.open("wb") as err:
+            process = subprocess.Popen(
+                [*self.command, target], cwd=self.root, stdout=output, stderr=err
+            )
+        self.addCleanup(self.stop, process)
+        deadline = time.monotonic() + 8
+        while not url.stat().st_size:
+            if process.poll() is not None or time.monotonic() > deadline:
+                self.fail("No loopback session started")
+            time.sleep(0.02)
+        location = urlsplit(url.read_text().strip())
+        self.assertEqual(location.hostname, "127.0.0.1")
+        self.assertTrue(location.fragment)
+        self.port = location.port
+        self.headers = {
+            "Origin": f"http://{location.netloc}",
+            "Content-Type": "application/json",
+            "X-Hug-Session": location.fragment,
+        }
+
+    def stop(self, process):
+        process.terminate()
+        process.wait(timeout=5)
+        log = self.errors.read_bytes()
+        self.assertNotIn(b"private-canary", log)
+        self.assertNotIn(b"Traceback", log)
+
+    def send(self, message, *, status=200, headers=None):
+        payload = (
+            message if isinstance(message, bytes) else json.dumps(message).encode()
+        )
+        conn = HTTPConnection("127.0.0.1", self.port, timeout=4)
+        try:
+            conn.request(
+                "POST", "/session", payload, {**self.headers, **(headers or {})}
+            )
+            response = conn.getresponse()
+            body = response.read()
+            self.assertEqual(response.status, status)
+            self.assertEqual(response.getheader("Cache-Control"), "no-store")
+            self.assertNotIn(b"private-canary", body)
+            if status == 200:
+                return json.loads(body)
+            self.assertEqual(body, b"")
+        finally:
+            conn.close()
+
+    def test_board_receipt_matches_a_single_public_row(self):
+        shutil.copyfile(RUNTIME.parent.parent / "examples/board/board.py", self.source)
+        self.start("file.py")
+        _, form, table = self.send(OPEN)["root"]["children"]
+        self.assertEqual(form["clear_on_success"], ["text"])
+        self.assertEqual(form["focus_on_success"], "text")
+        self.assertEqual(table["refresh"], form["id"])
+        self.assertEqual(table["columns"], ["Created", "Text"])
+        read = {"action": "read", "id": table["id"]}
+        self.assertEqual(self.send(read), {"rows": []})
+        post = {
+            "action": "submit",
+            "id": form["id"],
+            "values": {"email": "private-canary@example.org", "text": "Hello"},
+        }
+        self.assertEqual(self.send(post), {"result": "Saved."})
+        (row,) = self.send(read)["rows"]
+        self.assertEqual(len(row), 2)
+        self.assertEqual(row[1], "Hello")
+
+    def test_optional_notes_distinguish_null_empty_and_false(self):
+        self.source.write_text(
+            "def event(notes: str | None = None, urgent: bool | None = None):\n"
+            "    return [notes, urgent]\n"
+        )
+        self.start("file.py")
+        root = self.send(OPEN)["root"]
+        self.assertEqual([f["nullable"] for f in root["fields"]], [True, True])
+        for notes, urgent in ((None, None), ("", False), ("note", True)):
+            result = self.send(
+                {
+                    "action": "submit",
+                    "id": "event",
+                    "values": {"notes": notes, "urgent": urgent},
+                }
+            )
+            self.assertEqual(json.loads(result["result"]), [notes, urgent])
+
+    def test_adaptive_tools(self):
+        self.start(".")
+        root = self.send(OPEN)["root"]
+        self.assertEqual(root["kind"], "grid")
+        forms = {f["id"]: f for f in root["children"]}
+        self.assertEqual(set(forms), {"quote", "sum"})
+        self.assertEqual(forms["quote"]["description"], "Calculate postage.")
+        self.assertEqual(
+            [f["kind"] for f in forms["quote"]["fields"]], ["float", "bool"]
+        )
+        self.assertFalse(self.calls.exists())
+        invalid = self.send({**QUOTE, "values": {"weight": "1,25"}})
+        self.assertEqual(set(invalid), {"errors", "error"})
+        self.assertEqual(set(invalid["errors"]), {"weight"})
+        self.assertFalse(self.calls.exists())
+        self.assertEqual(self.send(QUOTE), {"result": "45.0"})
+        self.assertEqual(
+            self.send({**QUOTE, "values": {"weight": "10"}}), {"result": "12.5"}
+        )
+        self.assertEqual(
+            self.send(
+                {"action": "submit", "id": "sum", "values": {"a": "12", "b": "8"}}
+            ),
+            {"result": "20"},
+        )
+        self.assertEqual(
+            self.calls.read_text().splitlines(), ["10.0 True", "10.0 False"]
+        )
+
+    def test_named_selection_rejects_other_ids_bad_requests_and_unknown_actions(self):
+        self.start("quote")
+        root = self.send(OPEN)["root"]
+        self.assertEqual((root["kind"], root["id"]), ("form", "quote"))
+        for message in (
+            None,
+            [],
+            {},
+            {"action": "delete", "id": "quote"},
+            {**QUOTE, "id": "sum", "values": {"a": "2", "b": "3"}},
+            {**QUOTE, "action": "read"},
+            {**QUOTE, "trust": True},
+            {**QUOTE, "values": {"weight": "10", "_actor": "private-canary"}},
+            {**QUOTE, "values": {"weight": 12}},
+            {**QUOTE, "values": []},
+        ):
+            self.assertEqual(set(self.send(message)), {"error"})
+        self.assertFalse(self.calls.exists())
+        self.assertEqual(
+            set(self.send({**QUOTE, "values": {"weight": "-1"}})), {"error"}
+        )
+        self.assertEqual(self.calls.read_text().splitlines(), ["-1.0 False"])
+
+    def test_session_requires_local_origin_and_token(self):
+        self.start("quote")
+        for headers in (
+            {"Host": "unrelated.invalid"},
+            {"Origin": "null"},
+            {"Origin": "https://unrelated.invalid"},
+            {"X-Hug-Session": ""},
+            {"X-Hug-Session": "wrong"},
+            {"Content-Type": "text/plain"},
+        ):
+            self.send(QUOTE, status=403, headers=headers)
+        self.send(b"{", status=400)
+        self.send(b"x" * 65537, status=400)
+        self.assertFalse(self.calls.exists())
+        self.assertEqual(self.send(QUOTE), {"result": "45.0"})
+
+    def test_incomplete_save_refuses_before_import(self):
+        for suffix in ("tmp", "recovery"):
+            marker = self.root / (".guibuilder-" + "a" * 32 + "." + suffix)
+            if suffix == "tmp":
+                marker.touch()
+            else:
+                marker.mkdir()
+            self.refuse("quote", TOOLS)
+            self.assertFalse((self.root / "imported").exists())
+            self.assertTrue(marker.exists())
+            marker.rename(marker.with_suffix("." + suffix + ".reviewed"))
+
+    def test_unresolved_name_never_imports(self):
+        self.refuse("missing", TOOLS)
+        self.assertFalse((self.root / "imported").exists())
+
+    def test_dot_keeps_only_eligible_public_forms_and_ignores_build_outputs(self):
+        for name in ("dist", "build", "node_modules", "__pycache__", "venv"):
+            directory = self.root / name
+            directory.mkdir()
+            (directory / "other.py").write_text("def unfinished(", encoding="utf-8")
+        (self.root / "venv/pyvenv.cfg").touch()
+        self.source.write_text(
+            TOOLS
+            + """
+def _helper(number: int): pass
+def untyped(number): pass
+def private(number: int, _account='private-canary'): pass
+def placeholder(number: int): raise NotImplementedError()
+def computed(number: int = int("12")): pass
+def unsupported(numbers: list[str]): pass
+""",
+            encoding="utf-8",
+        )
+        self.start(".")
+        tools = self.send(OPEN)["root"]["children"]
+        self.assertEqual([tool["id"] for tool in tools], ["quote", "sum"])
+
+    def test_explicit_file_can_recover_from_ambiguous_project(self):
+        (self.root / "_other.py").write_text("def unfinished(", encoding="utf-8")
+        shipping = (RUNTIME.parent.parent / "examples/shipping/file.py").read_text(
+            encoding="utf-8"
+        )
+        self.refuse(
+            ".", 'from pathlib import Path\nPath("imported").touch()\n' + shipping
+        )
+        self.assertFalse((self.root / "imported").exists())
+        self.start("file.py")
+        self.assertEqual(self.send(OPEN)["root"]["id"], "calculate_shipping")
+
+    def test_hidden_services_block_implicit_and_named_imports(self):
+        for action in (
+            '@hug.get("/")\ndef _service(): pass',
+            '@hug.cli("status")\ndef _status(): pass',
+        ):
+            for target in (".", "file.py", "quote"):
+                with self.subTest(target=target, action=action):
+                    self.refuse(target, TOOLS + "\nimport hug\n" + action + "\n")
+                    self.assertFalse((self.root / "imported").exists())
+
+    def test_hidden_or_unsupported_function_does_not_import_siblings(self):
+        for source in (
+            TOOLS + '\n__all__ = ["sum"]\n',
+            TOOLS.replace("weight: float", "weight"),
+            TOOLS.replace("False):", "False, _secret=1):"),
+        ):
+            with self.subTest(signature=source.splitlines()[3]):
+                self.refuse("quote", source)
+                self.assertFalse((self.root / "imported").exists())
+
+    def test_script_requirements_checked_before_any_import(self):
+        for target in (".", "quote"):
+            with self.subTest(target=target):
+                self.refuse(
+                    target, '# /// script\n# requires-python = ">=99"\n# ///\n' + TOOLS
+                )
+                self.assertFalse((self.root / "imported").exists())
+
+    def test_layout_never_silently_restores_hidden_tools(self):
+        (self.root / "hug.layout.toml").write_text(
+            '[modules."file.py"]\nhidden = ["file.py:quote"]\n', encoding="utf-8"
+        )
+        self.refuse(".", TOOLS)
+        self.refuse("quote", TOOLS)
+        self.assertFalse((self.root / "imported").exists())
+        self.start("sum")
+        self.assertEqual(self.send(OPEN)["root"]["id"], "sum")
+
+    def test_private_parameter_cannot_become_a_form(self):
+        self.refuse(
+            "quote", 'def quote(weight: float, *, _actor="private-canary"): pass\n'
+        )
+
+    def test_guarded_page_cannot_run_anonymous(self):
+        self.refuse(
+            "file.py",
+            """import hug
+from pathlib import Path
+def identify(request):
+    Path("calls").touch()
+@hug.page("/",provide={"_actor":identify})
+def home(*, _actor):
+    Path("calls").touch()
+    return hug.text("private-canary")
+""",
+        )
+
+    def test_destructive_action_requires_a_supported_renderer(self):
+        self.refuse(
+            "file.py",
+            """import hug
+from pathlib import Path
+def delete(number:int):
+    Path("calls").touch()
+@hug.page("/")
+def home():
+    return hug.form(delete,button="Delete",destructive=True)
+""",
+        )
+
+    def test_import_failures_omit_application_details(self):
+        for exception in ("RuntimeError", "ValueError"):
+            with self.subTest(exception=exception):
+                self.refuse("quote", f'raise {exception}("private-canary")\n' + TOOLS)
+
+
+if __name__ == "__main__":
+    unittest.main()

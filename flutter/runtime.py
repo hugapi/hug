@@ -1,0 +1,544 @@
+"""Private Flutter preview. Run only on trusted local applications using beta Python."""
+
+import argparse
+import hmac
+import json
+import mimetypes
+import os
+import re
+import secrets
+import subprocess
+import sys
+import threading
+from contextlib import suppress
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from hug import _adaptive, _native, _pages, _worker
+from hug._registry import bindings
+
+ROOT = Path(__file__).resolve().parent
+LIMIT = 65536
+UNKNOWN = "Could not confirm the result. Check the outcome before trying again."
+
+
+class Unsupported(ValueError):
+    """Public guidance chosen by the renderer."""
+
+
+def title(name):
+    return name.replace("_", " ").title()
+
+
+class Session:
+    """Only selected placements are addressable. Python callables stay in the worker."""
+
+    def __init__(self):
+        self.forms = {}
+        self.tables = {}
+        self.lock = threading.Lock()
+
+    def form(self, key, plan, settings, clear=(), focus=None):
+        prepared, name, doc, fields = plan
+        controls = []
+        for field, kind, choices, default, _, nullable, required in fields:
+            if kind not in (
+                "str",
+                "int",
+                "float",
+                "bool",
+                "nonempty",
+                "email",
+            ):
+                raise Unsupported(
+                    "Use a simple scalar or Literal for this Flutter preview."
+                )
+            if kind == "bool" and required:
+                kind, choices = "str", ["true", "false"]
+            options = settings.get("fields", {}).get(field, {})
+            controls.append(
+                {
+                    "name": field,
+                    "label": options.get("label", title(field)),
+                    "hint": options.get("hint"),
+                    "required": required,
+                    "nullable": nullable,
+                    "kind": "choice" if choices else kind,
+                    "choices": choices,
+                    "default": default,
+                }
+            )
+        if "order" in settings:
+            controls.sort(key=lambda field: settings["order"].index(field["name"]))
+        self.forms[key] = prepared, {c["name"]: c["nullable"] for c in controls}
+        return {
+            "kind": "form",
+            "id": key,
+            "title": settings.get("title", title(name)),
+            "description": doc.split("\n\n")[0],
+            "fields": controls,
+            "button": settings.get("button") or title(name),
+            "clear_on_success": clear,
+            "focus_on_success": focus,
+        }
+
+    def component(self, node):
+        kind = node[0]
+        if kind in ("column", "row"):
+            return {
+                "kind": kind,
+                "children": [self.component(child) for child in node[1]],
+            }
+        if kind in ("heading", "text"):
+            return {"kind": kind, "text": node[1]}
+        if kind == "form":
+            _, key, plan, button, clear, focus, _, destructive, _ = node
+            if not destructive:
+                return self.form(key, plan, {"button": button}, clear, focus)
+        if kind == "table":
+            _, key, read, columns, limit, every, refresh, invalidate, filters = node
+            if columns and not invalidate and not filters:
+                self.tables[key] = read, columns, limit
+                return {
+                    "kind": kind,
+                    "id": key,
+                    "title": title(key),
+                    "columns": list(map(title, columns)),
+                    "refresh": refresh,
+                    "every": every,
+                }
+        raise Unsupported(
+            f"Unsupported {kind} configuration. Use the existing renderer without --flutter."
+        )
+
+    def respond(self, message):
+        with self.lock:
+            try:
+                return self._dispatch(message)
+            except Exception:  # noqa: BLE001 - application errors stay private
+                return {"error": UNKNOWN}
+
+    def _dispatch(self, message):
+        if message == {"action": "open"}:
+            return {"root": self.root}
+        key = message["id"]
+        if message == {"action": "read", "id": key}:
+            read, columns, limit = self.tables[key]
+            page = read(None, limit, {})
+            return {
+                "rows": [
+                    [str(row[column]) for column in columns] for row in page["items"]
+                ]
+            }
+        if message["action"] != "submit" or set(message) != {"action", "id", "values"}:
+            raise ValueError
+        prepared, nullable = self.forms[key]
+        values = message["values"]
+        if type(values) is not dict or not values.keys() <= nullable.keys():
+            raise ValueError
+        inputs = {}
+        for field, value in values.items():
+            if value is None and nullable[field]:
+                inputs["_hug_null." + field] = "true"
+            elif type(value) is bool:
+                inputs[field] = "true" if value else "false"
+            elif type(value) is str:
+                inputs[field] = value
+            else:
+                raise ValueError
+        reply = prepared.submit(inputs)
+        if reply["status"] == "invalid":
+            return {
+                "errors": reply.get("errors", {}),
+                "error": "Check your submission.",
+            }
+        if reply["status"] != "ok":
+            return {"error": UNKNOWN}
+        value = reply["value"]
+        return {
+            "result": "Saved."
+            if value is None
+            else value
+            if isinstance(value, str)
+            else json.dumps(value, ensure_ascii=False, indent=2)
+        }
+
+
+def select(target):
+    """Use project discovery before importing even a named function."""
+    import ast
+
+    from hug._requirements import verify
+    from hug._signatures import _hide_default
+
+    if target == ".":
+        # The preview has no multi-module chooser. Never guess which import
+        # to run, including when a second Python file has only private names.
+        files = []
+        for path in Path.cwd().iterdir():
+            if path.name.startswith(".") or path.is_symlink():
+                continue
+            if path.is_dir():
+                if (
+                    path.name in {"__pycache__", "node_modules", "build", "dist"}
+                    or (path / "pyvenv.cfg").exists()
+                ):
+                    continue
+                raise Unsupported(
+                    "Choose one local file in this project, for example hug ui --flutter file.py."
+                )
+            if path.suffix == ".py" and path.is_file():
+                files.append(path.name)
+        if len(files) != 1:
+            raise Unsupported(
+                "Choose one local file, for example hug ui --flutter file.py."
+            )
+        target = files[0]
+    if target.startswith("-") or Path(target).name != target:
+        raise Unsupported("Choose a local function.")
+
+    cli = Path(sys.executable).with_name("hug")
+    whole = target.endswith(".py")
+    data = json.loads(subprocess.check_output([cli, "inspect", target, "--json"]))
+    items = data["functions"] if whole else [data]
+    filename = target if whole else data["target"].split(":")[0]
+    path = Path(filename)
+    if (
+        path.name != filename
+        or path.suffix != ".py"
+        or not path.stem.isidentifier()
+        or path.stem.startswith("_")
+        or path.is_symlink()
+        or not items
+    ):
+        raise Unsupported("Use a local Python file containing public functions.")
+    path = path.resolve(strict=True)
+
+    # Public function lists omit private registrations and pages excluded
+    # from __all__. Only the module review can rule out an authored service.
+    review = json.loads(
+        subprocess.check_output(
+            [cli, "library", path.stem, "--root", ".", "--project", "--json"]
+        )
+    )
+    if not review.get("module_review"):
+        raise Unsupported(
+            "Choose ordinary public functions or an explicit root page. Check saved layout settings."
+        )
+    if script := items[0].get("script"):
+        try:
+            verify(script["requires_python"], script["dependencies"])
+        except ValueError:
+            raise Unsupported(
+                "Check the script requirements and hug[scripts] in the selected environment."
+            ) from None
+    capability = review.get("module_capability")
+    if whole and capability == "page":
+        return path, None
+    if capability != "forms":
+        raise Unsupported(
+            "Choose ordinary public functions or a file with an explicit root page."
+        )
+    layout = Path("hug.layout.toml")
+    if whole and layout.exists():
+        raise Unsupported(
+            "Use a named function or the existing renderer for saved layouts."
+        )
+
+    # Current catalogs identify the eligible names. The pinned beta has
+    # only a module verdict, so exclude private parameters and nonliteral
+    # defaults that are intentionally absent from public inspect output.
+    def eligible(node):
+        args = node.args
+        params = args.posonlyargs + args.args + args.kwonlyargs
+        if (
+            args.vararg
+            or args.kwarg
+            or any(p.arg.startswith("_") or _hide_default(p.arg) for p in params)
+        ):
+            return False
+        for default in args.defaults + args.kw_defaults:
+            if default is None:
+                continue
+            if isinstance(default, ast.UnaryOp) and isinstance(
+                default.op, (ast.UAdd, ast.USub)
+            ):
+                default = default.operand
+            if not isinstance(default, ast.Constant) or type(default.value) not in (
+                str,
+                int,
+                float,
+                bool,
+                type(None),
+            ):
+                return False
+        body = node.body[1:] if ast.get_docstring(node) is not None else node.body
+        if len(body) == 1 and isinstance(body[0], ast.Raise):
+            return ast.unparse(body[0]) not in {
+                "raise NotImplementedError",
+                "raise NotImplementedError()",
+            }
+        return True
+
+    if "module_sections" in review:
+        allowed = {
+            name for section in review["module_sections"] for name in section["names"]
+        }
+    else:
+        if layout.exists():
+            import tomllib
+
+            saved = tomllib.loads(layout.read_text(encoding="utf-8"))
+            module = saved.get("modules", {}).get(filename, {})
+            if data["target"] in module.get("hidden", []):
+                raise Unsupported("Choose a visible tool or review hug.layout.toml.")
+        allowed = {
+            node.name
+            for node in ast.parse(path.read_bytes()).body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and eligible(node)
+        }
+    controls = {"text", "email", "number", "checkbox", "select"}
+    names = [
+        item["name"]
+        for item in items
+        if item["name"] in allowed
+        and item["public"]
+        and not item.get("authored_surfaces")
+        and not item["warnings"]
+        and all(
+            (f["control"] or "").removeprefix("nullable_") in controls
+            and "." not in f["name"]
+            for f in item["fields"]
+        )
+    ]
+    if not names:
+        raise Unsupported(
+            "Choose a public function with supported scalar inputs and literal defaults."
+        )
+    return path, names
+
+
+def prepare(session, module, path, names, aw):
+    if names is None:
+        pages = [b for b in bindings(module) if b.kind == "page" and b.name == "/"]
+        if (
+            len(pages) != 1
+            or pages[0].provide
+            or pages[0].template
+            or _worker.shape(pages[0].function).parameters
+        ):
+            raise Unsupported(
+                "The Flutter preview needs a public, parameterless root page."
+            )
+        _worker.prepare_site(module)
+        if "__hug_site__" in vars(module):
+            raise Unsupported("Use the existing renderer for authored sites.")
+        build = _pages.describe(pages[0].function, aw, _worker._handler, desktop=True)
+        session.root = session.component(build())
+        return
+    forms = []
+    with _worker.planning():
+        for fn in _adaptive.select(module, names):
+            plan = _worker._handler(fn, _worker.resolved_signature(fn), "ui", None, aw)
+            _, name, doc, fields = plan
+            settings = json.loads(
+                _native.presentation(path, name, [f[0] for f in fields])
+            )
+            forms.append(
+                session.form(
+                    name, (_native.desktop_form(plan), name, doc, fields), settings
+                )
+            )
+    session.root = forms[0] if len(forms) == 1 else {"kind": "grid", "children": forms}
+
+
+def desktop(session):
+    bundle = ROOT / "build/linux/x64/release/bundle"
+    with subprocess.Popen(
+        [bundle / "hug_flutter"],
+        cwd=bundle,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as child:
+        try:
+            while line := child.stdout.readline(LIMIT + 1):
+                if len(line) > LIMIT:
+                    raise Unsupported("Request too large.")
+                if line.startswith(b"hug:1 "):
+                    reply = session.respond(json.loads(line[6:]))
+                    try:
+                        child.stdin.write(json.dumps(reply).encode() + b"\n")
+                        child.stdin.flush()
+                    except BrokenPipeError:
+                        # Closing the window can race an already-dispatched call.
+                        # Never repeat it or report a startup failure.
+                        with suppress(BrokenPipeError):
+                            child.stdin.close()
+                        return child.wait()
+            return child.wait()
+        finally:
+            if child.poll() is None:
+                child.terminate()
+
+
+def web(session, no_open):
+    token = secrets.token_hex(32)
+    root = ROOT / "build/web"
+    assets = {
+        "/" + path.relative_to(root).as_posix(): path
+        for path in root.rglob("*")
+        if path.is_file() and not path.is_symlink()
+    }
+    assets["/"] = assets["/index.html"]
+
+    class Handler(BaseHTTPRequestHandler):
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(10)
+
+        def log_message(self, *args):
+            pass
+
+        def send(self, data, content_type, status=200):
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "same-origin")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'",
+            )
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            asset = assets.get(self.path.partition("?")[0])
+            if self.headers.get_all("Host") != [host] or not asset:
+                return self.send(b"", "text/plain", 404)
+            self.send(
+                asset.read_bytes(),
+                mimetypes.guess_type(asset)[0] or "application/octet-stream",
+            )
+
+        def do_POST(self):
+            if (
+                self.headers.get_all("Host") != [host]
+                or self.path != "/session"
+                or self.headers.get_all("Origin") != [origin]
+                or self.headers.get_content_type() != "application/json"
+                or self.headers.get("Transfer-Encoding") is not None
+                or not hmac.compare_digest(
+                    self.headers.get("X-Hug-Session", "").encode(), token.encode()
+                )
+            ):
+                return self.send(b"", "text/plain", 403)
+            try:
+                size = int(self.headers["Content-Length"])
+                if (
+                    not 0 < size <= LIMIT
+                    or len(self.headers.get_all("Content-Length")) != 1
+                ):
+                    raise ValueError
+                data = self.rfile.read(size)
+                if len(data) != size:
+                    raise ValueError
+                message = json.loads(data)
+            except (ValueError, TypeError, RecursionError):
+                return self.send(b"", "text/plain", 400)
+            self.send(json.dumps(session.respond(message)).encode(), "application/json")
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        server.daemon_threads = False
+        host = f"127.0.0.1:{server.server_port}"
+        origin = "http://" + host
+        url = origin + "/#" + token
+        print(url, flush=True)
+        if not no_open:
+            subprocess.Popen(["/usr/bin/xdg-open", url], cwd=ROOT)
+        server.serve_forever()
+    return 0
+
+
+def main():
+    browser = "--web" in sys.argv[1:]
+    parser = argparse.ArgumentParser(
+        prog="hug web --flutter" if browser else "hug ui --flutter",
+        description="Open a trusted local Python tool in Flutter. Use a public root page or simple scalar inputs.",
+        allow_abbrev=False,
+    )
+    parser.add_argument("--web", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--no-open",
+        action="store_true",
+        help="Print the local session URL" if browser else argparse.SUPPRESS,
+    )
+    parser.add_argument(
+        "target",
+        nargs="?",
+        default=".",
+        help="Function name, file.py, file.py:function or a single-file directory (.)",
+    )
+    args = parser.parse_args()
+    if args.no_open and not args.web:
+        parser.error("Use hug web --flutter --no-open.")
+    _worker._handshake("3.0.0-alpha.2+protocol.28")
+    if not args.web:
+        if not (os.getenv("WAYLAND_DISPLAY") or os.getenv("DISPLAY")):
+            raise Unsupported(
+                "No desktop display. Use hug web --flutter --no-open TARGET."
+            )
+        if not os.access(ROOT / "build/linux/x64/release/bundle/hug_flutter", os.X_OK):
+            raise Unsupported(
+                "Missing native client. Check the paired preview installation."
+            )
+    elif not (ROOT / "build/web/index.html").is_file():
+        raise Unsupported(
+            "Missing browser client. Check the paired preview installation."
+        )
+    path, names = select(args.target)
+    # Match the on-disk pending-save barrier in hug dev before trusted import.
+    for entry in path.parent.iterdir():
+        if (
+            re.fullmatch(r"\.guibuilder-[a-fA-F0-9]{32}\.(tmp|recovery)", entry.name)
+            and not entry.is_symlink()
+            and (
+                entry.suffix == ".tmp"
+                and entry.is_file()
+                or entry.suffix == ".recovery"
+                and entry.is_dir()
+            )
+        ):
+            raise Unsupported(
+                "Pending hug studio save. Review recovery before restarting."
+            )
+    print(f"Flutter preview · running trusted {path.name}", file=sys.stderr)
+    module = _worker._load(path)
+
+    def execute(aw):
+        with _worker.resources(_worker.registered(module), aw):
+            session = Session()
+            prepare(session, module, path, names, aw)
+            return web(session, args.no_open) if args.web else desktop(session)
+
+    return _worker._async_worker(execute)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except Unsupported as exc:
+        print(f"Could not start Flutter. {exc}", file=sys.stderr)
+        sys.exit(2)
+    except Exception:  # noqa: BLE001 - never publish a handler or import exception
+        print(
+            "Could not start Flutter. Check the local target, dependencies and access rules with hug check.",
+            file=sys.stderr,
+        )
+        sys.exit(2)

@@ -1,0 +1,282 @@
+"""Rehearse the shipping and board examples on a disposable Linux desktop."""
+
+import argparse
+import ast
+import os
+import signal
+import subprocess
+import tempfile
+import time
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+EXAMPLES = ROOT.parent / "examples"
+
+
+@contextmanager
+def running(*args):
+    child = subprocess.Popen(args, start_new_session=True)
+    try:
+        yield child
+    finally:
+        if child.poll() is None:
+            os.killpg(child.pid, signal.SIGTERM)
+            try:
+                child.wait(5)
+            except subprocess.TimeoutExpired:
+                os.killpg(child.pid, signal.SIGKILL)
+                child.wait()
+
+
+def wait(check, message):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if result := check():
+            return result
+        time.sleep(0.05)
+    raise AssertionError(message)
+
+
+def isolate(scratch, stack):
+    # Never reuse a user's display, settings, D-Bus session or AT-SPI registry.
+    os.chdir(scratch)
+    bus = f"unix:path={scratch}/bus"
+    os.environ.clear()
+    os.environ.update(
+        HOME=str(scratch),
+        PATH="/usr/bin:/bin",
+        XDG_RUNTIME_DIR=str(scratch),
+        DBUS_SESSION_BUS_ADDRESS=bus,
+        AT_SPI_BUS_ADDRESS=bus,
+        LIBGL_ALWAYS_SOFTWARE="1",
+        GSETTINGS_BACKEND="memory",
+        GDK_BACKEND="wayland",
+        GTK_MODULES="gail:atk-bridge",
+    )
+    Path("bus.conf").write_text(
+        f"<busconfig><type>session</type><listen>{bus}</listen>"
+        '<policy context="default"><allow send_destination="*"/>'
+        '<allow receive_sender="*"/><allow own="*"/></policy></busconfig>',
+        encoding="utf-8",
+    )
+    stack.enter_context(running("dbus-daemon", "--nofork", "--config-file=bus.conf"))
+    wait(Path("bus").is_socket, "No isolated D-Bus daemon")
+    stack.enter_context(running("/usr/libexec/at-spi2-registryd"))
+    stack.enter_context(
+        running(
+            "kwin_wayland",
+            "--virtual",
+            "--no-lockscreen",
+            "--no-global-shortcuts",
+            "--socket",
+            "wayland-test",
+        )
+    )
+    wait(Path("wayland-test").is_socket, "No private compositor")
+    os.environ["WAYLAND_DISPLAY"] = "wayland-test"
+
+
+def close_window(pid):
+    # Ask only the private compositor to close the tested client's window.
+    def call(path, method, *args):
+        return subprocess.check_output(
+            [
+                "gdbus",
+                "call",
+                "--session",
+                "--dest",
+                "org.kde.KWin",
+                "--object-path",
+                path,
+                "--method",
+                method,
+                *args,
+            ],
+            text=True,
+            timeout=5,
+        )
+
+    script = Path.cwd() / "close.js"
+    script.write_text(
+        f"for (const w of workspace.windowList()) if (w.pid === {pid}) w.closeWindow();",
+        encoding="utf-8",
+    )
+    (number,) = ast.literal_eval(
+        call("/Scripting", "org.kde.kwin.Scripting.loadScript", script)
+    )
+    call(f"/Scripting/Script{number}", "org.kde.kwin.Script.run")
+
+
+def rehearse(launcher, *, installed):
+    # GI can bind to a session during import. Load it only after isolation.
+    import gi
+
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+
+    def walk(node):
+        yield node
+        for i in range(node.get_child_count()):
+            if child := node.get_child_at_index(i):
+                yield from walk(child)
+
+    def nodes():
+        desktop = Atspi.get_desktop(0)
+        for i in range(desktop.get_child_count()):
+            app = desktop.get_child_at_index(i)
+            if app and app.get_name() == "org.hugapi.hug_flutter":
+                yield from walk(app)
+
+    def find(role, label):
+        return next(
+            (
+                node
+                for node in nodes()
+                if node.get_role_name() == role and label in (node.get_name() or "")
+            ),
+            None,
+        )
+
+    def tap(role, label):
+        node = wait(lambda: find(role, label), label)
+        for i in range(node.get_n_actions()):
+            if node.get_action_name(i) == "Tap" and node.do_action(i):
+                return
+        raise AssertionError(f"Cannot tap {label}")
+
+    def focused(label):
+        node = find("text", label)
+        return node and node.get_state_set().contains(Atspi.StateType.FOCUSED)
+
+    def value(label):
+        node = find("text", label)
+        return Atspi.Text.get_text(node, 0, -1) if node else None
+
+    def enter(label, text):
+        tap("text", label)
+        wait(lambda: focused(label), f"Focus {label}")
+        if not Atspi.EditableText.set_text_contents(find("text", label), text):
+            raise AssertionError(f"Cannot set {label}")
+        wait(lambda: value(label) == text, f"Set {label}")
+
+    def launch(target):
+        if installed:
+            return running(launcher, "hug", "ui", "--flutter", target)
+        return running(launcher, "python", "-IB", ROOT / "runtime.py", target)
+
+    with launch("calculate_shipping"):
+        enter("Weight", "10")
+        tap("check box", "International")
+        tap("button", "Calculate Shipping")
+        wait(
+            lambda: any("45.0" in (node.get_name() or "") for node in nodes()),
+            "International quote",
+        )
+        print("International shipping quote reached 45.0.")
+    wait(lambda: not list(nodes()), "Close shipping")
+
+    with launch("board.py"):
+        wait(lambda: find("panel", "No entries yet."), "Empty history")
+        enter("Text", "Test message")
+        tap("button", "Create Post")
+        wait(
+            lambda: focused("Email") and value("Text") == "Test message",
+            "Draft after validation",
+        )
+        enter("Email", "user@example.org")
+        tap("button", "Create Post")
+        wait(lambda: find("panel", "Test message"), "Saved history")
+
+        def reset():
+            return (
+                focused("Text")
+                and value("Text") == ""
+                and value("Email") == "user@example.org"
+            )
+
+        wait(reset, "Reset and refocus")
+        # A separate process commits a new row. Wait for the actual update,
+        # without activating Refresh or writing to the UI a second time.
+        subprocess.run(
+            [
+                launcher,
+                "python",
+                "-IB",
+                "-c",
+                (
+                    "import runpy; runpy.run_path('board.py')['create_post']("
+                    "'other@example.org', 'Another post')"
+                ),
+            ],
+            check=True,
+            timeout=10,
+        )
+        wait(lambda: find("panel", "Another post"), "Passive refresh")
+        wait(reset, "Reset after passive refresh")
+        print(
+            "Validation retained draft. Save and polling preserved email and focused empty text."
+        )
+    wait(lambda: not list(nodes()), "Close board")
+    with launch("board.py"):
+        row = wait(lambda: find("panel", "Test message"), "Reopened history").get_name()
+        if (
+            row.count("Test message") != 1
+            or row.count("Another post") != 1
+            or "@example.org" in row
+        ):
+            raise AssertionError("Unexpected saved rows or private email in history")
+        print("Both public messages remained after reopening.")
+    wait(lambda: not list(nodes()), "Close reopened board")
+
+    # Hold the first read until the client closes, independently of machine speed.
+    board = Path("board.py")
+    source = board.read_text(encoding="utf-8")
+    board.write_text(
+        source.replace(
+            "    return posts.recent",
+            """    from pathlib import Path
+    import time
+    Path("reading").touch(exist_ok=False)
+    while not Path("release").exists():
+        time.sleep(0.05)
+    return posts.recent""",
+        ),
+        encoding="utf-8",
+    )
+    with launch("board.py") as process:
+        wait(Path("reading").exists, "Dispatch held read")
+        button = wait(lambda: find("button", "Create Post"), "Active window")
+        pid = button.get_process_id()
+        if os.getpgid(pid) != process.pid:
+            raise AssertionError("Unexpected window process")
+        close_window(pid)
+        wait(lambda: not list(nodes()), "Window closed during read")
+        wait(lambda: not Path(f"/proc/{pid}/fd/0").exists(), "Client pipe closed")
+        Path("release").touch()
+        if process.wait(timeout=5) != 0 or Path(f"/proc/{pid}").exists():
+            raise AssertionError("Unclean shutdown after window close")
+        print("Closing during a table read finished cleanly.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("launcher", type=Path, help="Trusted beta start executable")
+    parser.add_argument(
+        "--installed",
+        action="store_true",
+        help="Run start hug ui --flutter with the installed client and adapter",
+    )
+    args = parser.parse_args()
+    launcher = args.launcher.resolve(strict=True)
+    with (
+        tempfile.TemporaryDirectory(dir="/tmp", prefix="hug-virtual-") as tmp,
+        ExitStack() as stack,
+    ):
+        scratch = Path(tmp)
+        (scratch / "file.py").write_bytes((EXAMPLES / "shipping/file.py").read_bytes())
+        board = (EXAMPLES / "board/board.py").read_text(encoding="utf-8")
+        board = board.replace("refresh_every=30", "refresh_every=2")
+        (scratch / "board.py").write_text(board, encoding="utf-8")
+        isolate(scratch, stack)
+        rehearse(launcher, installed=args.installed)

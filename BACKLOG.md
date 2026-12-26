@@ -10,11 +10,15 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | [Private beta 1](PRIVATE_BETA.md) and M7 | Keep the installed large-project pair stable while verifying follow-up changes |
-| Access | Browser and CI | Verify keyboard filtering without scripts and check platform jobs |
-| Parity | Project catalogs | Verify direct registration groups and mixed-module privacy |
-| Numbers | Native navigation | Verify accessible selection, cancellation and layout explanations |
-| hug studio team | Both editors | Integrate layout explanations and authored interface filters |
+| Lead | [Flutter preview](PRIVATE_BETA.md#flutter-preview) | Pair both renderers and editors with the verified runtime, retain rollback and user edits |
+| Access | Flutter Linux | Verify keyboard and accessible actions on a private compositor |
+| Parity | Flutter web | Verify timestamped entries, corrections, reload and accessible reset |
+| Numbers | Flutter bridge | Check import and authority boundaries before running a target |
+| hug studio team | Flutter authoring | Use shared controls for inert previews, exact review and save |
+
+Pause broader milestones for the owner's independent trial. Preserve
+[HOPE 330](IMPLEMENTATION_STATUS.md#330--flutter-application-rendering)
+follow-ups for installable offline mobile, navigation and editor parity.
 
 Keep platform, soak, comparative benchmark and release automation work
 separate from beta updates. The owner is the only human participant.

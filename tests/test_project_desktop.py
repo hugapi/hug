@@ -815,23 +815,28 @@ QTimer.singleShot(500, QApplication.instance().quit)
 
 OBSERVER = """
 from pathlib import Path
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QApplication
+from time import monotonic
 
 app = QApplication([])
 
-def check():
-    for window in app.topLevelWidgets():
-        if window.isVisible():
-            browser = window.widget()
-            if browser.isEnabled() and browser.search.hasFocus() and browser.items.count() == 2:
-                Path('focused').touch()
-                app.quit()
-                return
-    QTimer.singleShot(25, check)
+# Connecting a Python callback in sitecustomize can crash PySide 6.11 on 3.15.
+class Observer(QObject):
+    def timerEvent(self, event):
+        for window in app.topLevelWidgets():
+            if window.isVisible():
+                browser = window.widget()
+                if browser.isEnabled() and browser.search.hasFocus() and browser.items.count() == 2:
+                    Path('focused').touch()
+                    app.quit()
+                    return
+        if monotonic() >= deadline:
+            app.quit()
 
-QTimer.singleShot(25, check)
-QTimer.singleShot(5000, app.quit)
+deadline = monotonic() + 5
+observer = Observer()
+observer.startTimer(25)
 """
 
 
@@ -858,6 +863,11 @@ class ProjectLaunch(unittest.TestCase):
             "python.exe" if os.name == "nt" else "python"
         )
         libraries = [sysconfig.get_path(k) for k in ("purelib", "platlib")]
+        # A system-site-packages venv can get Qt from outside its own libraries.
+        for package in ("PySide6", "shiboken6"):
+            parent = str(Path(importlib.util.find_spec(package).origin).parents[1])
+            if parent not in libraries:
+                libraries.append(parent)
         (Path(paths["purelib"]) / "sitecustomize.py").write_text(
             f"import sys\nsys.path.extend({libraries!a})\n" + OBSERVER, encoding="utf-8"
         )
