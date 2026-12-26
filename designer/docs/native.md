@@ -246,7 +246,7 @@ isolating a failure. The shared Linux run with wheel `3eb31770` passed
 
 ### Review the current preview
 
-Choose **Edit → Accessibility and behavior** to inspect heading order,
+Choose [Edit → Accessibility and behavior](native-checks.md) to inspect heading order,
 form inputs, visible columns and connections. Select a finding and press
 Return to jump to its layer. While a preview is pending or invalid,
 correct or undo the edit first. Run the app separately to test focus,

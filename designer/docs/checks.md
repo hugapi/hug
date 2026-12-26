@@ -1,6 +1,7 @@
 # Check reading order and behavior
 
-Choose **Accessibility and behavior** below Layers. It uses the current
+On the [desktop](native-checks.md), choose **Edit → Accessibility and behavior**.
+In the browser choose **Accessibility and behavior** below Layers. It uses the current
 preview, including unsaved changes. If the preview is updating or an edit
 failed, resolve the edit or undo it before opening the review.
 
