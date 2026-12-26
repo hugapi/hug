@@ -534,6 +534,9 @@ fn dispatch() -> Result<u8, String> {
         return Ok(0);
     }
     for warning in &s.warnings {
+        if examples && warning.starts_with("Example at line ") {
+            continue;
+        }
         eprintln!("{warning}")
     }
     if action == "inspect" || action == "docs" {
@@ -548,11 +551,7 @@ fn dispatch() -> Result<u8, String> {
             print_examples(&s)?;
         }
         if examples {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&source::read_examples(&s)?)
-                    .map_err(|e| e.to_string())?
-            );
+            static_tools::examples(&s, &target)?;
         }
         if s.requires_private_input {
             println!("\n{}\n", source::PRIVATE_INPUT_GUIDANCE);
@@ -588,6 +587,9 @@ fn dispatch() -> Result<u8, String> {
     if ui {
         eprintln!("{label} (line {})", s.line)
     }
+    if action == "test" && !interfaces {
+        static_tools::companion_hint(&s, &target);
+    }
     let mode = if interfaces {
         "interfaces"
     } else if native == Some(true) {
@@ -608,10 +610,7 @@ fn dispatch() -> Result<u8, String> {
         io::stdout().flush().map_err(|e| e.to_string())?;
     }
     if ui && s.example_eligible {
-        let catalog = source::read_examples(&s)?;
-        if !catalog.issues.is_empty() {
-            eprintln!("Examples unavailable. Review hug inspect TARGET --examples.");
-        } else if !catalog.cases.is_empty() {
+        if let Some(catalog) = available_examples(&s).filter(|catalog| !catalog.cases.is_empty()) {
             // The form receives inputs only. Never pass an expected answer to the app.
             let drafts: Vec<_> = catalog
                 .cases
@@ -659,14 +658,28 @@ fn dispatch() -> Result<u8, String> {
     launch(cmd, args)
 }
 
+// Examples are optional for discovery and forms. A broken companion should
+// prevent publication and explicit tests, while leaving ordinary help usable.
+fn available_examples(symbol: &Symbol) -> Option<source::ExampleCatalog> {
+    match source::read_examples(symbol) {
+        Ok(catalog) if catalog.issues.is_empty() => Some(catalog),
+        _ => {
+            eprintln!(
+                "Examples unavailable. Review hug inspect {} --examples.",
+                symbol.name
+            );
+            None
+        }
+    }
+}
+
 fn print_examples(symbol: &Symbol) -> Result<(), String> {
     if !symbol.example_eligible {
         return Ok(());
     }
-    let catalog = source::read_examples(symbol)?;
-    if !catalog.issues.is_empty() {
-        return Err("Review the examples with hug inspect TARGET --examples.".into());
-    }
+    let Some(catalog) = available_examples(symbol) else {
+        return Ok(());
+    };
     for case in catalog.cases {
         let e = case.example;
         let inputs = serde_json::to_string(&e.inputs).map_err(|e| e.to_string())?;

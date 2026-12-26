@@ -1,18 +1,8 @@
 //! Explicit examples are reference HTML only, never Markdown, assets or search keywords.
 use super::escape;
-use hug_source::{read_examples, ExampleExpectation, ExampleValue, Symbol};
+use crate::static_tools::{example_call, literal};
+use hug_source::{read_examples, ExampleExpectation, Symbol};
 use std::fmt::Write;
-
-fn literal(value: &ExampleValue) -> String {
-    match value {
-        ExampleValue::Null => "None".into(),
-        ExampleValue::Bool(true) => "True".into(),
-        ExampleValue::Bool(false) => "False".into(),
-        ExampleValue::Int(n) => n.to_string(),
-        ExampleValue::Float(n) => format!("{n:?}"),
-        ExampleValue::Text(s) => serde_json::to_string(s).unwrap(),
-    }
-}
 
 pub(super) fn render(symbol: &Symbol) -> Result<String, String> {
     let catalog = read_examples(symbol)?;
@@ -29,23 +19,9 @@ pub(super) fn render(symbol: &Symbol) -> Result<String, String> {
     for case in catalog.cases {
         let example = case.example;
         html.push_str("<li>");
-        if let Some(name) = example.name {
-            write!(html, "<strong>{}</strong> ", escape(&name)).unwrap();
+        if let Some(name) = &example.name {
+            write!(html, "<strong>{}</strong> ", escape(name)).unwrap();
         }
-        // Use signature order and omit every argument left to a default.
-        let args = symbol
-            .fields
-            .iter()
-            .filter_map(|field| {
-                let value = literal(example.inputs.get(&field.name)?);
-                Some(if field.binding == "positional_only" {
-                    value
-                } else {
-                    format!("{}={value}", field.name)
-                })
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
         let origin = match example.source {
             "decorator" => format!("Decorator on line {}", example.line),
             "doctest" => format!("Doctest on line {}", example.line),
@@ -53,10 +29,9 @@ pub(super) fn render(symbol: &Symbol) -> Result<String, String> {
         };
         write!(
             html,
-            "<small>{}</small><pre><code>{}({})</code></pre>",
+            "<small>{}</small><pre><code>{}</code></pre>",
             escape(&origin),
-            escape(&symbol.name),
-            escape(&args)
+            escape(&example_call(symbol, &example))
         )
         .unwrap();
         match example.expectation {

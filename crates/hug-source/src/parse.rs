@@ -150,9 +150,6 @@ fn select_text(
         let authored_surfaces = surfaces.remove(name).unwrap_or_default();
         files::restrict(&mut fields, !authored_surfaces.is_empty());
         let mut warnings = exports.warnings.clone();
-        if !function.decorator_list.is_empty() {
-            warnings.push("Decorators may change the signature at runtime.".into());
-        }
         let docstring = documentation(&function.body);
         let examples = if exports.includes(name) {
             crate::examples::collect(
@@ -166,6 +163,16 @@ fn select_text(
         } else {
             vec![]
         };
+        // Each recognized hug.example decorator preserves the original function.
+        // Unresolved examples and other wrappers still merit a runtime check.
+        if function.decorator_list.len()
+            != examples
+                .iter()
+                .filter(|case| case.source == "decorator")
+                .count()
+        {
+            warnings.push("Decorators may change the signature at runtime.".into());
+        }
         let output = hints.outputs.get(&function.start());
         result.push(Symbol {
             path: path.to_owned(),

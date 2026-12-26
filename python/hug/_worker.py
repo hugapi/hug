@@ -291,8 +291,8 @@ def _examples(target, function, name):
             failed += not passed
     if not attempted:
         print(
-            f"{name}: no runnable examples. Add a >>> call and its expected "
-            "output to the function docstring.",
+            f"{name}: no runnable examples in Python. Add a >>> doctest or "
+            "an @hug.example assertion.",
             file=sys.stderr,
         )
         return 2
