@@ -70,6 +70,68 @@ class ProfileOutcomes(unittest.TestCase):
             time.sleep(0.01)
         self.fail(f"Missing {method} {route} snapshot at {count} requests")
 
+    def test_component_binding_and_action_outcomes_are_distinct(self):
+        self.profile("""
+from pathlib import Path
+import hug
+
+def submit(units: int, tags: list[str]):
+    with Path("calls").open("a") as calls:
+        print(units, file=calls)
+    if units == 1:
+        raise hug.InputError("units", "private-correction")
+    if units == 2:
+        raise hug.Busy()
+    if units == 3:
+        raise RuntimeError("private-error")
+    if units == 4:
+        raise PermissionError("private-denial")
+    return "private-result"
+
+@hug.page("/")
+def home():
+    return hug.form(submit, key="private_form")
+""")
+        status, cookie, page = request(self.host)
+        self.assertEqual(status, 200)
+        cookie = cookie.split(";")[0]
+        token = re.search(r'name="_hug_csrf" value="([^"]+)"', page)[1]
+        form = {"_hug_form": "private_form", "_hug_csrf": token, "tags": "private-tag"}
+        for extra, expected in (
+            ({"units": "private-invalid"}, 400),
+            ({"units": "1"}, 400),
+            ({"units": "2"}, 503),
+            ({"units": "3"}, 500),
+            ({"units": "4"}, 403),
+            ({"_hug_edit": "add:tags"}, 200),
+            ({"_hug_csrf": "stale", "units": "5"}, 403),
+            ({"units": "5"}, 303),
+        ):
+            self.assertEqual(
+                request(self.host, form | extra, Cookie=cookie)[0], expected
+            )
+        self.assertEqual((self.root / "calls").read_text().splitlines(), list("12345"))
+        # Both 400s bind. Only the second reaches the application.
+        # Neither editing the list nor submitting a stale token binds.
+        outcomes = [
+            "form_rejected",
+            "form_busy",
+            "form_failed",
+            "form_denied",
+            "form_success",
+        ]
+        for count, bindings, actions in ((1, 1, 0), (2, 2, 1), (4, 4, 3), (8, 6, 5)):
+            stages = self.snapshot("POST", "/", count)["stages"]
+            self.assertEqual(stages["form_binding"]["n"], bindings)
+            self.assertEqual(
+                {k: v["n"] for k, v in stages.items() if k in outcomes},
+                dict.fromkeys(outcomes[:actions], 1),
+            )
+        for log in (self.output, self.root / "log"):
+            text = log.read_text()
+            for hidden in (token, cookie, "private-", "private_form", "Traceback"):
+                self.assertNotIn(hidden, text)
+
     def test_table_stages_count_reads_even_when_the_page_hides_the_error(self):
         self.profile("""
 import hug

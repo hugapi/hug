@@ -359,6 +359,22 @@ impl Node {
     }
 }
 
+// Choose a fixed stage once the caller knows the outcome. Stop timing
+// before it reports an exception, updates the session or renders HTML.
+fn timed<'a, T>(
+    profile: Option<(&'a super::profile::Route, &'static str)>,
+    operation: impl FnOnce() -> T,
+) -> (T, impl FnOnce(&'static str) + 'a) {
+    let start = profile.map(|_| Instant::now());
+    let result = operation();
+    let elapsed = start.map(|start| start.elapsed());
+    (result, move |stage| {
+        if let (Some((route, method)), Some(elapsed)) = (profile, elapsed) {
+            route.sample(method, stage, elapsed);
+        }
+    })
+}
+
 struct View<'a> {
     quiet: bool,
     profile: Option<(&'a super::profile::Route, &'static str)>,
@@ -396,18 +412,7 @@ impl Table {
         let param = format!("cursor.{}", self.key);
         let cursor = table_state.remove(&param);
         let newest = url(view.path, view.filters, &table_state);
-        let start = view
-            .profile
-            .map(|(route, method)| (route, method, Instant::now()));
-        let read = self.read(py, cursor.as_ref());
-        // Stop before reporting an error or generating HTML. The response
-        // status alone cannot distinguish a failed table from an empty one.
-        let sample = start.map(|(route, method, start)| (route, method, start.elapsed()));
-        let record = |stage| {
-            if let Some((route, method, elapsed)) = sample {
-                route.sample(method, stage, elapsed);
-            }
-        };
+        let (read, record) = timed(view.profile, || self.read(py, cursor.as_ref()));
         let failed = read.is_err();
         let (rows, next) = match read {
             Ok(rows) => {
@@ -536,6 +541,7 @@ impl Request {
             f(&mut session.page, &mut session.token);
             Ok::<_, StatusCode>(())
         };
+        let profile = site.profile.as_deref().map(|route| (route, method));
         let mut data = Feedback::default();
         let mut status = StatusCode::OK;
         if let Some(mut values) = self.values.take() {
@@ -564,59 +570,71 @@ impl Request {
             data.edit = super::fields::edit(&form.app.plan, &mut values)?;
             data.values = values;
             if data.edit.is_none() {
-                match form.app.plan.bind(&data.values, Source::Form) {
+                let binding = site.measure(method, "form_binding", || {
+                    form.app.plan.bind(&data.values, Source::Form)
+                });
+                match binding {
                     Err(errors) => {
                         status = StatusCode::BAD_REQUEST;
                         data.codes = errors.iter().map(|e| (e.field.clone(), e.code)).collect();
                         data.errors = errors.into_iter().map(|e| (e.field, e.message)).collect();
                     }
-                    Ok(bound) => match form.invoke(py, bound, actor.as_deref()) {
-                        Err(e) => {
-                            status = super::application_error(
-                                py,
-                                e,
-                                site.quiet_errors() || !form.target.identifiers.is_empty(),
-                            );
-                            if status == StatusCode::FORBIDDEN {
-                                return application_failure(status);
-                            }
-                            data.errors.insert(String::new(),"No result was available. Check the outcome before submitting again.".into());
-                        }
-                        Ok(crate::Outcome::Busy) => {
-                            status = StatusCode::SERVICE_UNAVAILABLE;
-                            data.codes.insert(String::new(), "busy");
-                            data.errors
-                                .insert(String::new(), crate::BUSY_MESSAGE.into());
-                        }
-                        Ok(crate::Outcome::Rejected(error)) => {
-                            status = StatusCode::BAD_REQUEST;
-                            data.codes.insert(error.field.clone(), error.code);
-                            data.errors.insert(error.field, error.message);
-                        }
-                        Ok(crate::Outcome::Success(result)) => {
-                            data.success = true;
-                            if !result.is_null() {
-                                let text = display(result);
-                                data.result = Some(if text.len() > RESULT_LIMIT {
-                                    "Saved. The result was too large to display here.".into()
-                                } else {
-                                    text
-                                });
-                            }
-                            for key in &form.clear {
-                                data.values.remove(key);
-                            }
-                            update(&mut |state, token| {
-                                if !state.same_scope(actor.as_deref(), path, &filters)
-                                    || *token != self.token
-                                {
-                                    return;
+                    Ok(bound) => {
+                        let (outcome, record) =
+                            timed(profile, || form.invoke(py, bound, actor.as_deref()));
+                        match outcome {
+                            Err(e) => {
+                                status = super::application_error(
+                                    py,
+                                    e,
+                                    site.quiet_errors() || !form.target.identifiers.is_empty(),
+                                );
+                                if status == StatusCode::FORBIDDEN {
+                                    record("form_denied");
+                                    return application_failure(status);
                                 }
-                                state.remember(std::mem::take(&mut data));
-                            })?;
-                            return Ok(Redirect::to(&location).into_response());
+                                record("form_failed");
+                                data.errors.insert(String::new(),"No result was available. Check the outcome before submitting again.".into());
+                            }
+                            Ok(crate::Outcome::Busy) => {
+                                record("form_busy");
+                                status = StatusCode::SERVICE_UNAVAILABLE;
+                                data.codes.insert(String::new(), "busy");
+                                data.errors
+                                    .insert(String::new(), crate::BUSY_MESSAGE.into());
+                            }
+                            Ok(crate::Outcome::Rejected(error)) => {
+                                record("form_rejected");
+                                status = StatusCode::BAD_REQUEST;
+                                data.codes.insert(error.field.clone(), error.code);
+                                data.errors.insert(error.field, error.message);
+                            }
+                            Ok(crate::Outcome::Success(result)) => {
+                                record("form_success");
+                                data.success = true;
+                                if !result.is_null() {
+                                    let text = display(result);
+                                    data.result = Some(if text.len() > RESULT_LIMIT {
+                                        "Saved. The result was too large to display here.".into()
+                                    } else {
+                                        text
+                                    });
+                                }
+                                for key in &form.clear {
+                                    data.values.remove(key);
+                                }
+                                update(&mut |state, token| {
+                                    if !state.same_scope(actor.as_deref(), path, &filters)
+                                        || *token != self.token
+                                    {
+                                        return;
+                                    }
+                                    state.remember(std::mem::take(&mut data));
+                                })?;
+                                return Ok(Redirect::to(&location).into_response());
+                            }
                         }
-                    },
+                    }
                 }
             }
         } else if self.table.is_none() {
@@ -673,7 +691,7 @@ impl Request {
         }
         let view = View {
             quiet: site.quiet_errors(),
-            profile: site.profile.as_deref().map(|route| (route, method)),
+            profile,
             path,
             url: &location,
             filters: &filters,
