@@ -104,3 +104,34 @@ load average was 10.99 at both boundaries. The short shared-host runs
 support a comparison of response sizes more strongly than timing.
 The studio wheel SHA-256 was
 `c685e68c2e50a1ba1b200678e4520fabc237d7bf99640484fed3f98a2945de9a`.
+
+## Browse before opening the full project
+
+For releases with deferred project browsing, include `--browse` alongside
+`--scoped`. A smoke run uses 300 leaves to exceed the 256 Python file
+threshold. The representative runs still generate 1,000 and 10,000 leaves.
+
+```sh
+taskset -c 2 "$NEXT/bin/python" -IB designer/benchmarks/adaptive_discovery.py "$NEXT_WHEELS" --scoped --browse > browse.json
+```
+
+Each sample keeps the direct full scan and single-file controls. A fresh
+child then serves the folder browser. The first interval starts before
+process launch and ends after decoding the root listing. Three more
+requests select `tools`, `tools.g000` and `tools.g000.m00`, checking the
+package re-export and both public functions on the leaf. The driver
+checks three searches independently. Shipping is unique, add occurs in
+two modules and cost exceeds the 100-result limit. A full project
+request in that same child must return every target, then the child
+opens shipping by ID.
+
+The fixture has just been written and read, so timing reflects a warm
+filesystem. Opening the root may still visit directories and check for
+interrupted saves. Search can inspect many files, even for one result.
+A separate untimed check introduces a syntax error in the last group.
+The browser must still list the selected module, search must count
+the skipped source and a full open must refuse. The driver restores
+the original bytes and retries the full open in the same child. This
+checks behavior with incomplete source and leaves no broken fixture
+behind. The driver checks for the import marker after each response and
+verifies the tree digest at the end of each run.

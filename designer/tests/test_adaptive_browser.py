@@ -94,7 +94,8 @@ class Adaptive(Project):
             self.cards.first.bounding_box()["y"], self.cards.last.bounding_box()["y"]
         )
         self.assertEqual(
-            {r["op"] for r in self.requests}, {"historyinfo", "project", "open"}
+            {r["op"] for r in self.requests},
+            {"project_tree", "historyinfo", "project", "open"},
         )
         self.preview(1).get_by_role("button", name="Edit International").click()
         expect(p.locator("#function")).to_have_text("calculate_express")
@@ -777,6 +778,216 @@ class Adaptive(Project):
         )
         self.assertEqual(source.read_bytes(), renamed)
         self.assertFalse(list(self.project.rglob("imported")))
+
+    def large_folder(self):
+        package = self.project / "dispatch"
+        package.mkdir()
+        (package / "__init__.py").write_bytes(
+            MARKER
+            + b"from .rates import calculate_shipping as quote\n"
+            + b"def dispatch_fee(size: int): return size\n"
+        )
+        rates = package / "rates.py"
+        rates.write_bytes(
+            MARKER
+            + b'''
+def calculate_shipping(distance: int, label: str = "PRIVATE_VALUE"):
+    """Courier tariff by distance."""
+    Path(__file__).with_name("called").touch()
+    return distance * 2
+
+def protected(distance: int, _owner: str = "PRIVATE_VALUE"): return distance
+'''
+        )
+        services = self.project / "services"
+        services.mkdir()
+        for n in range(255):
+            (services / f"item{n:03}.py").write_bytes(
+                f"def estimate_{n:03}(amount: int): return amount\n".encode()
+            )
+        self.addCleanup(self.assert_inert_folder)
+        return rates
+
+    def assert_inert_folder(self):
+        for name in ("called", "imported", "*.toml"):
+            self.assertFalse(list(self.project.rglob(name)))
+
+    def test_deferred_browse_filter_alias_and_edit_exact_function(self):
+        self.large_folder()
+        p = self.start(width=360)
+        browser = p.locator("#project-browser")
+        search = browser.get_by_role("searchbox")
+        rows = browser.locator(".browser-results")
+        info = browser.get_by_role("region", name="Definition details")
+        expect(search).to_be_focused()
+        expect(p.locator("#project")).to_be_hidden()
+        search.fill("dispatch")
+        expect(rows.locator("button")).to_have_count(1)
+        self.assertEqual(self.requests, [{"op": "project_tree", "module": ""}])
+        search.press("ArrowDown")
+        p.keyboard.press("Enter")
+        expect(rows).to_contain_text("quote")
+        rows.get_by_role("button", name="quote").press("Enter")
+        expect(info).to_contain_text("dispatch.rates.calculate_shipping")
+        expect(info).to_contain_text("re-exported")
+        expect(info.get_by_role("button", name="Edit function")).to_have_count(0)
+        p.keyboard.press("Escape")
+        expect(rows.get_by_role("button", name="quote")).to_be_focused()
+        rows.get_by_role("button", name="rates").press("Enter")
+        rows.get_by_role("button", name=NAME).press("Enter")
+        expect(info).to_contain_text("Courier tariff")
+        expect(info).to_contain_text("distance")
+        expect(browser).not_to_contain_text("PRIVATE_VALUE")
+        expect(info.get_by_role("button", name="Edit function")).to_be_focused()
+        self.assertTrue(
+            p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        )
+        self.assertEqual(
+            [r["module"] for r in self.requests], ["", "dispatch", "dispatch.rates"]
+        )
+        p.keyboard.press("Enter")
+        expect(browser).to_have_count(0)
+        expect(p.locator("#function")).to_have_text(NAME)
+        expect(p.locator("#file")).to_contain_text("rates.py")
+        expect(p.locator("#tree")).to_contain_text("Distance")
+        self.assertEqual(
+            [r["op"] for r in self.requests[3:6]], ["historyinfo", "project", "open"]
+        )
+
+    def test_deferred_search_opens_local_alias_as_read_only(self):
+        self.large_folder()
+        module = self.project / "tariffs.py"
+        module.write_bytes(MARKER + b"def price(n: int): return n\nquote = price\n")
+        p = self.start()
+        browser = p.locator("#project-browser")
+        search = browser.get_by_role("searchbox")
+        search.fill("tariffs.quote")
+        search.press("Enter")
+        result = browser.locator(".browser-results button")
+        expect(result).to_have_count(1)
+        expect(result).to_contain_text("quote")
+        result.press("Enter")
+        detail = browser.get_by_role("region", name="Definition details")
+        expect(detail).to_be_focused()
+        expect(detail).to_contain_text("tariffs.quote")
+        expect(detail).to_contain_text("Defined by tariffs.price")
+        expect(detail).to_contain_text("read-only alias")
+        expect(browser.get_by_role("alert")).to_be_hidden()
+        expect(detail.get_by_role("button", name="Edit function")).to_have_count(0)
+        self.assertEqual(
+            [r["op"] for r in self.requests],
+            ["project_tree", "project_search", "project_tree"],
+        )
+
+    def test_deferred_project_search_is_explicit_and_retries_a_full_scan(self):
+        self.large_folder()
+        broken = self.project / "services/item254.py"
+        broken.write_bytes(b"def broken(\n")
+        p = self.start()
+        browser = p.locator("#project-browser")
+        rows = browser.locator(".browser-results")
+        search = browser.get_by_role("searchbox")
+        status = browser.get_by_role("status")
+        rows.get_by_role("button", name="services").click()
+        expect(status).to_contain_text("1–100 of 255")
+        browser.get_by_role("button", name="Next").press("Enter")
+        expect(status).to_contain_text("101–200 of 255")
+        expect(rows.locator("button").first).to_be_focused()
+        search.fill("item254")
+        rows.get_by_role("button", name="item254").click()
+        expect(browser.get_by_role("alert")).to_be_visible()
+        expect(rows.locator("button")).to_have_count(0)
+        search.fill("estimate")
+        self.assertEqual({r["op"] for r in self.requests}, {"project_tree"})
+        browser.get_by_role("button", name="Search project").click()
+        expect(status).to_contain_text("Narrow")
+        expect(rows.locator("button")).to_have_count(100)
+        search.fill("Courier tariff")
+        search.press("Enter")
+        expect(status).to_contain_text("Skipped 1")
+        expect(rows.locator("button")).to_have_count(1)
+        expect(rows.locator("button")).to_be_focused()
+        p.keyboard.press("Enter")
+        choose = browser.get_by_role("button", name="Edit function")
+        expect(choose).to_be_focused()
+        expect(browser).to_contain_text("dispatch.rates.calculate_shipping")
+        self.assertEqual(
+            [r["query"] for r in self.requests if r["op"] == "project_search"],
+            ["estimate", "Courier tariff"],
+        )
+        choose.click()
+        expect(browser.get_by_role("alert")).to_contain_text("syntax")
+        expect(choose).to_be_visible()
+        broken.write_bytes(b"def repaired(n: int): return n\n")
+        choose.click()
+        expect(p.locator("#file")).to_contain_text("rates.py")
+        expect(p.locator("#tree")).to_contain_text("Distance")
+
+    def test_deferred_changed_search_hit_or_ineligible_target_never_opens_a_sibling(
+        self,
+    ):
+        rates = self.large_folder()
+        p = self.start()
+        browser = p.locator("#project-browser")
+        search = browser.get_by_role("searchbox")
+        rows = browser.locator(".browser-results")
+        search.fill("Courier tariff")
+        search.press("Enter")
+        expect(rows.locator("button")).to_have_count(1)
+        rates.write_bytes(rates.read_bytes().replace(b"calculate_shipping", b"renamed"))
+        rows.locator("button").press("Enter")
+        expect(browser.get_by_role("alert")).to_contain_text("changed")
+        expect(browser.get_by_role("button", name="Edit function")).to_have_count(0)
+        rows.get_by_role("button", name="protected").click()
+        browser.get_by_role("button", name="Edit function").click()
+        expect(self.modal).to_contain_text("no eligible")
+        self.assertNotIn("open", [r["op"] for r in self.requests])
+
+    def test_deferred_package_initializer_or_new_recovery_during_browsing(self):
+        self.large_folder()
+        p = self.start()
+        browser = p.locator("#project-browser")
+        rows = browser.locator(".browser-results")
+        rows.get_by_role("button", name="dispatch").click()
+        rows.get_by_role("button", name="dispatch_fee").click()
+        browser.get_by_role("button", name="Edit function").click()
+        expect(p.locator("#function")).to_have_text("dispatch_fee")
+        expect(p.locator("#file")).to_contain_text("__init__.py")
+        p = self.start()
+        browser = p.locator("#project-browser")
+        rows = browser.locator(".browser-results")
+        rows.get_by_role("button", name="file").click()
+        rows.get_by_role("button", name=NAME).click()
+        (self.project / (".guibuilder-" + "a" * 32 + ".tmp")).write_bytes(b"PRIVATE")
+        browser.get_by_role("button", name="Edit function").click()
+        expect(self.modal.locator(".recovery")).to_be_visible()
+        expect(self.modal).not_to_contain_text("PRIVATE")
+        self.assertNotIn("open", [r["op"] for r in self.requests])
+        p = self.start()
+        expect(p.locator("#project-browser")).to_have_count(0)
+        expect(self.modal.locator(".recovery")).to_be_visible()
+        self.assertNotIn("open", [r["op"] for r in self.requests])
+
+    def test_deferred_non_browsable_project_can_always_enter_full_editor(self):
+        self.large_folder()
+        p = self.start()
+        browser = p.locator("#project-browser")
+        expect(browser).to_be_visible()
+
+        def unavailable(route):
+            if route.request.post_data_json["op"] == "project_tree":
+                route.fulfill(status=409, json={"error": "Cannot list this folder."})
+            else:
+                route.continue_()
+
+        p.route("**/api", unavailable)
+        p.reload()
+        expect(browser.get_by_role("alert")).to_contain_text("Cannot list")
+        self.assertNotIn("project", [r["op"] for r in self.requests])
+        browser.get_by_role("button", name="Edit project").press("Enter")
+        expect(self.overview).to_be_visible()
+        expect(self.overview.locator("iframe")).to_have_count(1)
+        expect(browser).to_have_count(0)
 
     def test_module_run_reviews_both_surfaces_and_refuses_changed_package(self):
         folder = self.scoped_project()

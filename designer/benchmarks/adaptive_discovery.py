@@ -20,6 +20,7 @@ DRIVER = Path(__file__).resolve()
 FIXTURE = DRIVER.parents[2] / "benchmarks" / DRIVER.name
 CORE = runpy.run_path(str(FIXTURE))
 MODULE, NAME = CORE["SHIPPING"].split(":")
+LEAF = CORE["LEAF"]
 BIN = Path(sysconfig.get_path("scripts"))
 HUG, STUDIO = BIN / "hug", BIN / "hug-studio"
 
@@ -69,11 +70,11 @@ def pipe(root, argv, row):
         watchdog = Timer(30, child.kill)
         watchdog.start()
 
-        def ask(op, *, denied=False, **data):
+        def ask(op, *, step=None, denied=False, **data):
             message = (
                 json.dumps({"op": op, **data}, separators=(",", ":")).encode() + b"\n"
             )
-            sent = start if op == "project" else perf_counter_ns()
+            sent = perf_counter_ns() if row else start
             child.stdin.write(message)
             child.stdin.flush()
             line = child.stdout.readline()
@@ -89,7 +90,7 @@ def pipe(root, argv, row):
                 raise ValueError(f"Unexpected {op} result.")
             if denied:
                 return answer["error"]
-            row[op] = {
+            row[step or op] = {
                 "wire_ns": received - sent,
                 "decode_ns": parsed - received,
                 "total_ns": parsed - sent,
@@ -148,7 +149,65 @@ def check_open(data):
         raise ValueError("Unexpected selected form.")
 
 
-def sample(root, tag, groups, scoped, *, broken=None):
+def browse(root, tag, groups, repair=None):
+    """Time a separate fresh child through browsing and the full transition."""
+    row = {}
+    with pipe(root, command(root, tag), row) as ask:
+        for step, module, children in (
+            ("root", "", ["tools"]),
+            ("package", "tools", [f"tools.g{i:03}" for i in range(groups)]),
+            ("group", "tools.g000", [f"tools.g000.m{i:02}" for i in range(100)]),
+            ("leaf", LEAF, []),
+        ):
+            view = ask("project_tree", module=module, step="browse_" + step)
+            if (
+                not view["deferred"]
+                or view["module"] != module
+                or view["warnings"]
+                or [child["name"] for child in view["modules"]] != children
+            ):
+                raise ValueError(f"Unexpected contents of {step}.")
+            calls = [(c["name"], c["origin"]) for c in view["callables"]]
+            expected = {
+                "package": [("quote", LEAF + ".shipping")],
+                "leaf": [("add", LEAF + ".add"), ("shipping", LEAF + ".shipping")],
+            }.get(step, [])
+            if sorted(calls) != expected:
+                raise ValueError(f"Incorrect functions or alias in {step}.")
+
+        def lookup(query, step, expected):
+            result = ask("project_search", query=query, step=step)
+            if (
+                result["skipped"] != int(repair is not None)
+                or result["truncated"]
+                or [(m["module"], m["name"]) for m in result["matches"]] != expected
+            ):
+                raise ValueError(f"Incorrect results for {query!r}.")
+
+        lookup(NAME, "search_unique", [(LEAF, NAME)])
+        if repair:
+            path, original = repair
+            issue = ask("project", denied=True)
+            if path.relative_to(root).as_posix() not in issue or "syntax" not in issue:
+                raise ValueError("Missing failed project diagnostic.")
+            if not ask("project_tree", module=LEAF)["deferred"]:
+                raise ValueError("Lost browsing after failed full transition.")
+            path.write_bytes(original)
+        else:
+            lookup(
+                "add", "search_duplicate", [(LEAF, "add"), ("tools.g001.m00", "add")]
+            )
+            many = ask("project_search", query="cost", step="search_bounded")
+            if len(many["matches"]) != 100 or not many["truncated"]:
+                raise ValueError("Broad query did not signal its result limit.")
+        target = catalog(ask("project", step="browse_full"), groups)
+        check_open(ask("open", target=target, step="browse_open"))
+        if ask("project_tree", module="", step="after_full") != {"deferred": False}:
+            raise ValueError("Unexpected browse state after full transition.")
+    return row
+
+
+def sample(root, tag, groups, scoped, *, broken=None, deferred=False):
     row = {}
     with pipe(root, command(root, tag), row) as ask:
         project = ask("project")
@@ -180,35 +239,54 @@ def sample(root, tag, groups, scoped, *, broken=None):
     with pipe(root, command(root, tag, file=True), file_row) as ask:
         target = catalog(ask("project"), 0)
         check_open(ask("open", target=target))
-    return row | {"file_" + key: step for key, step in file_row.items()}
+    row.update({"file_" + key: step for key, step in file_row.items()})
+    if deferred:
+        row.update(browse(root, tag, groups))
+    return row
 
 
-def trial(root, tag, groups, repeats, scoped):
+def trial(root, tag, groups, repeats, scoped, deferred):
     fingerprint = CORE["generate"](root, groups)
-    first, *rows = [sample(root, tag, groups, scoped) for _ in range(repeats + 1)]
+    first, *rows = [
+        sample(root, tag, groups, scoped, deferred=deferred) for _ in range(repeats + 1)
+    ]
     for case in first:
         if any(row[case]["bytes"] != first[case]["bytes"] for row in rows):
             raise ValueError(f"Inconsistent {case} response size.")
     malformed = root / f"tools/g{groups - 1:03}/m99.py"
     original = malformed.read_bytes()
     sample(root, tag, groups, scoped, broken=malformed)
-    failed = subprocess.run(
-        command(root, tag),
-        cwd=root,
-        capture_output=True,
-        input=b'{"op":"project"}\n',
-        timeout=30,
-        check=False,
-    )
-    if (
-        failed.returncode != 1
-        or failed.stdout
-        or malformed.relative_to(root).as_posix().encode() not in failed.stderr
-        or b"unexpected EOF" not in failed.stderr
-    ):
-        raise ValueError("Opening an incomplete project did not fail clearly.")
-    inert(root)
-    malformed.write_bytes(original)
+    if deferred:
+        browse(root, tag, groups, repair=(malformed, original))
+        diagnosis = {
+            "broken_start": "browse and search usable, full refused, retry passed after repair"
+        }
+    else:
+        failed = subprocess.run(
+            command(root, tag),
+            cwd=root,
+            capture_output=True,
+            input=b'{"op":"project"}\n',
+            timeout=30,
+            check=False,
+        )
+        if failed.returncode == 1 and not failed.stdout:
+            issue = failed.stderr.decode()
+        elif failed.returncode == 0 and not failed.stderr:
+            reply = json.loads(failed.stdout)
+            issue = reply["error"] if reply["ok"] is False else ""
+        else:
+            raise ValueError("Missing project diagnostic.")
+        if malformed.relative_to(root).as_posix() not in issue or not any(
+            hint in issue for hint in ("unexpected EOF", "syntax")
+        ):
+            raise ValueError("Opening an incomplete project did not fail clearly.")
+        inert(root)
+        malformed.write_bytes(original)
+        diagnosis = {
+            "broken_start": "rejected, file launch works",
+            "incomplete_index_hint": "Cannot establish a complete index" in issue,
+        }
     digest = hashlib.sha256()
     for path in sorted(root.rglob("*")):
         if path.is_file():
@@ -234,8 +312,7 @@ def trial(root, tag, groups, repeats, scoped):
         "median_ms": median_ms,
         "import_marker": False,
         "broken_refresh": "rejected, selected form retained",
-        "broken_start": "rejected, file launch works",
-        "incomplete_index_hint": b"Cannot establish a complete index" in failed.stderr,
+        **diagnosis,
     }
 
 
@@ -243,7 +320,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("wheelhouse", type=Path)
     parser.add_argument("--repeats", type=int, default=3)
-    parser.add_argument("--smoke", action="store_true", help="Use 200 leaves only.")
+    parser.add_argument(
+        "--smoke", action="store_true", help="Use 200 leaves (300 with --browse)."
+    )
+    parser.add_argument(
+        "--browse",
+        action="store_true",
+        help="Time deferred browsing, search and full project transition.",
+    )
     parser.add_argument(
         "--scoped", action="store_true", help="Require and time adaptive_scope."
     )
@@ -268,10 +352,10 @@ def main():
         for exe in (HUG, STUDIO)
     }
     report["protocol"] = tag
-    for groups in [2] if args.smoke else [10, 100]:
+    for groups in [3 if args.browse else 2] if args.smoke else [10, 100]:
         with tempfile.TemporaryDirectory() as tmp:
             report["runs"][groups * 100] = trial(
-                Path(tmp).resolve(), tag, groups, args.repeats, args.scoped
+                Path(tmp).resolve(), tag, groups, args.repeats, args.scoped, args.browse
             )
     report["load_after"] = os.getloadavg()
     print(json.dumps(report, sort_keys=True))

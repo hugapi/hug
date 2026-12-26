@@ -29,6 +29,7 @@ import * as compose from "./compose.js";
 import { $, el, icon, button, row } from "./controls.js";
 import { inspectPage, layers } from "./layout.js";
 import { api } from "./api.js";
+import { browseProject, resolveChoice } from "./project_tree.js";
 import {
   formOverview,
   markForm,
@@ -2773,6 +2774,7 @@ function keys() {
 }
 $("keys").onclick = keys;
 function shortcuts(e) {
+  if (e.target.closest?.("#project-browser")) return;
   if (modal.open || e.isComposing || e.altKey || !(e.ctrlKey || e.metaKey))
     return;
   const key = e.key.toLowerCase();
@@ -4144,7 +4146,7 @@ $("overview-button").onclick = () => {
   keep.focus();
 };
 
-function project({ reviewRecovery = false } = {}) {
+function project({ reviewRecovery = false, warning } = {}) {
   if (!$("overview").hidden) epoch++;
   const recovery = el("section", "recovery");
   const updateRecovery = (expanded) => {
@@ -4247,6 +4249,10 @@ function project({ reviewRecovery = false } = {}) {
   bar.append(input, refresh);
   summary.textContent =
     "Refresh after adding, renaming or removing Python functions in your editor.";
+  if (warning) {
+    summary.className = "warning";
+    summary.textContent = warning;
+  }
   updateRecovery(reviewRecovery);
   dialog("Choose a function or page", bar, summary, recovery, list);
   newActions(buttons);
@@ -4757,11 +4763,12 @@ function showRecovery(panel, expanded) {
   message.id = "recovery-message";
   panel.append(el("h3", "", pendingTitle()), message, details);
 }
-try {
+async function startEditor(choice, leave) {
   const receipt = await api("historyinfo").catch((e) => ({ error: e.message }));
   const data = await api("project");
   if (data.version !== 1)
     throw Error("Reopen hug studio with a matching version of hug.");
+  leave?.();
   rememberCatalog(data);
   const visible = catalog();
   if (receipt.target != null) historyButton(receipt.target, !receipt.removing);
@@ -4775,16 +4782,28 @@ try {
     $("layers").prepend(stale);
   }
   recoveryNotice(data.recovery);
-  if (visible.length === 1) await open(visible[0].id);
-  else if (overviewPlan && !receipt.error && receipt.target == null)
-    showOverview();
-  else if (visible.length) {
+  const clear =
+    !pendingSaves.length && !receipt.error && receipt.target == null;
+  if (choice && clear) {
+    const selected = resolveChoice(data, choice);
+    if (selected != null) return open(selected, { key: "@form" });
+  }
+  if (!choice && visible.length === 1) await open(visible[0].id);
+  else if (!choice && overviewPlan && clear) showOverview();
+  else if (choice || visible.length) {
     empty(
       "Choose a function or page",
       "Select a public function or page to inspect it.",
     );
     $("empty").append(button("Browse project", project, "primary"));
-    project();
+    if (choice)
+      project({
+        reviewRecovery: Boolean(pendingSaves.length),
+        warning: clear
+          ? "This definition changed or has no eligible standalone form. Choose a function or page."
+          : "Review save or history information before choosing a form.",
+      });
+    else project();
   } else {
     empty(
       "Start with a function or page",
@@ -4802,6 +4821,17 @@ try {
     )
       create.focus();
   }
+}
+try {
+  const root = await api("project_tree", { module: "" }).catch((error) => ({
+    deferred: true,
+    module: "",
+    modules: [],
+    callables: [],
+    warnings: [error.message],
+  }));
+  if (root.deferred) browseProject(root, startEditor);
+  else await startEditor();
 } catch (e) {
   empty("Couldn’t open the project", e.message);
 }

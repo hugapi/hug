@@ -30,6 +30,14 @@ const MISSING: &str =
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Action {
+    #[serde(rename = "project_tree")]
+    ProjectTree {
+        module: String,
+    },
+    #[serde(rename = "project_search")]
+    ProjectSearch {
+        query: String,
+    },
     #[serde(rename = "adaptive_run_review")]
     AdaptiveRunReview {
         scope: String,
@@ -639,6 +647,12 @@ impl Project {
             Action::AdaptiveUndo { digest } => {
                 let _guard = grouped()?;
                 return self.reverse_arrangement(digest);
+            }
+            Action::ProjectTree { module } if module.is_empty() => {
+                return Ok(json!({"deferred":false}))
+            }
+            Action::ProjectTree { .. } | Action::ProjectSearch { .. } => {
+                return Err("Browse the current project in the editor.".into())
             }
             Action::Project => return self.catalog(false),
             Action::Rescan {} | Action::Actors => {

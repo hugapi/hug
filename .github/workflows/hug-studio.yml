@@ -112,6 +112,7 @@ jobs:
           python -IB designer/tests/test_studio_session.py -v
           python -IB designer/tests/qt_canvas.py -v
           python -IB designer/tests/qt_adaptive.py -v
+          python -IB designer/tests/qt_project_tree.py -v
           python -IB designer/tests/qt_desktop.py -v
           python -IB designer/tests/qt_workspace.py -v
           python -IB designer/tests/qt_native_checks.py -v

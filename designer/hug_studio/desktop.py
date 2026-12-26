@@ -560,6 +560,7 @@ class Studio(QMainWindow):
         self.projected = {}
         self.target = None
         self.overview = None
+        self.browser = None
         self.selection = None
         self.targets = []
         self.created = None
@@ -738,7 +739,20 @@ class Studio(QMainWindow):
         self.help_action = install_help(self)
         self.controls()
         self.statusBar().showMessage("Reading project…")
-        self.request("project", {}, self.catalog)
+        self.request("project_tree", {"module": ""}, self.bootstrap)
+
+    def bootstrap(self, data, error):
+        if not self.isVisible():
+            return
+        if not error and (data.get("recovery") or data.get("deferred") is False):
+            self.request("project", {}, self.catalog)
+            return
+        from .project_tree import ProjectTree
+
+        self.browser = ProjectTree(self)
+        self.stack.addWidget(self.browser)
+        self.stack.setCurrentWidget(self.browser)
+        self.browser.show_module(data, error)
 
     def request(self, op, payload, callback):
         job = Request(self.session, op, payload)
@@ -840,7 +854,7 @@ class Studio(QMainWindow):
             or (doc.get("readonly") and not doc.get("edit_display"))
         )
 
-    def catalog(self, data, error):
+    def catalog(self, data, error, *, identity=None):
         self.checking = False
         self.controls()
         if not self.isVisible():
@@ -850,6 +864,11 @@ class Studio(QMainWindow):
             self.welcome.detail.setText(error)
             self.message(error)
             return
+        if self.browser:
+            self.stack.setCurrentWidget(self.welcome)
+            self.stack.removeWidget(self.browser)
+            self.browser.deleteLater()
+            self.browser = None
         self.targets = data["targets"]
         if data.get("recovery"):
             self.show_recovery(data["recovery"])
@@ -857,7 +876,19 @@ class Studio(QMainWindow):
         self.ready = True
         self.controls()
         self.welcome.ready(bool(self.targets))
-        if len(self.targets) == 1:
+        if identity is not None:
+            from .project_tree import eligible_target
+
+            self.update_overview(data)
+            target = eligible_target(data, identity)
+            if target is None:
+                self.message(
+                    "The selected function changed or is unavailable. Choose a current target."
+                )
+                self.choose()
+            else:
+                self.load(target)
+        elif len(self.targets) == 1:
             self.load(0)
         elif self.targets:
             self.show_overview(data)

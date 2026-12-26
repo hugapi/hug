@@ -73,6 +73,7 @@ class SourcePackage(unittest.TestCase):
                     "canvas",
                     "overview",
                     "overview_settings",
+                    "project_tree",
                     "new_page",
                     "success_choices",
                     "sample_output",

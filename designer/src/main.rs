@@ -3,6 +3,7 @@
 
 mod browser;
 mod editor;
+mod folder;
 mod history;
 mod jump;
 mod layout;
@@ -38,6 +39,7 @@ use tokio::{net::TcpListener, sync::Semaphore};
 // A library launch has no writable project or discovered application targets.
 // Bind the selected search root once, before accepting either transport.
 enum Workspace {
+    Folder(folder::Folder),
     Project(Box<Project>),
     Library(library::Library),
 }
@@ -94,6 +96,7 @@ impl Workspace {
             (Self::Library(_), Action::Stop { id }) => control()?.stop(&id),
             (Self::Library(lib), Action::Library { module }) => lib.catalog(module.as_deref()),
             (Self::Library(_), _) => Err("Open a project to edit or run an application.".into()),
+            (Self::Folder(folder), action) => folder.handle(action, runner),
             (Self::Project(project), action) => project.handle(action, runner),
         }
     }
@@ -185,7 +188,7 @@ fn asset(kind: &'static str, data: &'static str) -> impl IntoResponse {
 fn router(session: Arc<Session>) -> Router {
     let index = match &session.project {
         Workspace::Library(_) => include_str!("../static/library.html"),
-        Workspace::Project(_) => include_str!("../static/index.html"),
+        Workspace::Project(_) | Workspace::Folder(_) => include_str!("../static/index.html"),
     };
     Router::new()
         .route("/", get(move || async move { Html(index) }))
@@ -220,6 +223,10 @@ fn router(session: Arc<Session>) -> Router {
         .route(
             "/compose.js",
             get(|| async { asset("text/javascript", include_str!("../static/compose.js")) }),
+        )
+        .route(
+            "/project_tree.js",
+            get(|| async { asset("text/javascript", include_str!("../static/project_tree.js")) }),
         )
         .route(
             "/overview.js",
@@ -318,7 +325,7 @@ async fn run() -> Result<(), String> {
         [a, directory, h, hug]
             if a == "--project" && h == "--hug" && Path::new(hug).is_absolute() =>
         {
-            Workspace::Project(Box::new(Project::discover(Path::new(directory))?))
+            folder::Folder::open(Path::new(directory))?
         }
         [a, path, h, hug] if a == "--source" && h == "--hug" && Path::new(hug).is_absolute() => {
             Workspace::Project(Box::new(Project::file(Path::new(path))?))

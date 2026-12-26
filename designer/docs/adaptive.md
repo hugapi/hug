@@ -97,7 +97,32 @@ Check that the sum of 12 and 8 remains 20 while the shipping price for 10
 changes from 12.5 to 45 with International selected. Try the other module
 and verify that it still uses the project layout.
 
-The editor indexes the Python tree when opening the project and when
-refreshing the list. A large project can take time to scan. The sidebar
-opens a selected preview on demand. The [nested trial](../research/acceptance/adaptive-roundtrip.md)
-records tested combinations and remaining limits.
+## Explore a large folder
+
+When a folder has more than 256 discoverable Python files, both editors
+start with **Browse project**. This threshold counts files, including
+package initializers, before parsing functions. Navigation reads one
+module at a time and may follow public re-exports. It does not import
+the Python project. Smaller folders open directly in the editor.
+
+* Select a module to see its definitions. Type in the filter to narrow
+  the current list. Inspect the full module path when names repeat.
+* Choose **Search project** to search public names, paths, signatures
+  and doc summaries across modules. A search returns at most 100 hits.
+  Check the skipped count and narrow a broad query. Select a hit to
+  check the current module before editing.
+* Use **Edit function** for an unambiguous definition or **Edit project**
+  for the full inventory. Editing first scans the project and checks the
+  selection again. An alias can point to another module. Follow the
+  displayed origin to edit the definition. Stubs and compiled modules
+  are not editable source.
+* A full scan can fail on an unrelated syntax error. The browser stays
+  available. Fix the indicated file and retry, or open a specific file
+  with `hug design path/to/file.py` for a separate, narrower session.
+
+After a successful full scan, the editor uses the regular inventory
+until you close the session. Refreshing that inventory checks the
+entire tree. Pending saves take priority over the browser. The
+[nested trial](../research/acceptance/adaptive-roundtrip.md) and
+[discovery measurements](../benchmarks/adaptive_discovery.md) describe
+the checks and remaining limits.

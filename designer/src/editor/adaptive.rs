@@ -35,8 +35,15 @@ fn slash(path: &Path) -> Option<String> {
 pub(super) fn scan(root: &Path) -> Result<(Vec<Symbol>, bool), String> {
     let mut symbols = Vec::new();
     let mut page = false;
-    for path in adaptive::files(root)? {
-        let (items, declared) = adaptive::module(&path)?;
+    for path in
+        adaptive::files(root).map_err(|_| "Cannot list the project. Check file permissions.")?
+    {
+        let (items, declared) = adaptive::module(&path).map_err(|_| {
+            let file = path.strip_prefix(root).ok().and_then(Path::to_str)
+                .filter(|name| !name.chars().any(char::is_control))
+                .unwrap_or("the selected source");
+            format!("Cannot index {file}. Check Python syntax, duplicate definitions and permissions, or use hug design FILE.py to open a different file.")
+        })?;
         symbols.extend(items);
         page |= declared;
     }

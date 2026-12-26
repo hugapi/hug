@@ -1832,3 +1832,92 @@ fieldset input[type="checkbox"],
   justify-content: space-between;
   margin: 8px 0;
 }
+/* A read-only browser before full project discovery. */
+.exploring > .skip,
+.exploring > .top > :not(.brand),
+.exploring main > :not(.project-browser) {
+  display: none;
+}
+.exploring main {
+  display: block;
+  overflow: auto;
+  background: #f2f7fc;
+}
+.project-browser {
+  max-width: 1300px;
+  padding: clamp(12px, 3vw, 40px);
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+.project-browser h2 {
+  font-size: clamp(22px, 2.5vw, 28px);
+  letter-spacing: -0.035em;
+}
+.project-browser h3 {
+  color: var(--primary);
+  font-size: 18px;
+}
+.project-browser .warning {
+  margin-bottom: 12px;
+}
+.browser-split {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+  align-items: start;
+  gap: 18px;
+}
+.browser-card {
+  border: 1px solid #c6d8e9;
+  background: white;
+  border-radius: 14px;
+  padding: clamp(12px, 2vw, 22px);
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  box-shadow: 0 5px 15px #1637590a;
+}
+.browser-card .note {
+  margin: 0;
+}
+.browser-paging,
+.browser-query {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.browser-query input {
+  flex: 1 1 12rem;
+}
+.browser-results {
+  max-height: max(14rem, calc(100dvh - 31rem));
+  overflow: auto;
+  padding: 4px;
+}
+.browser-results .target {
+  text-align: left;
+  width: 100%;
+  padding: 12px;
+  gap: 10px;
+}
+.browser-results button + button {
+  margin-top: 6px;
+}
+.browser-detail button {
+  justify-self: start;
+}
+.browser-detail p {
+  white-space: pre-line;
+}
+.browser-paging:empty,
+.browser-results:empty {
+  display: none;
+}
+@media (max-width: 850px) {
+  .browser-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .browser-results {
+    max-height: 37dvh;
+  }
+}

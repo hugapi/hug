@@ -245,7 +245,7 @@ pub(crate) struct Plan {
 
 // A doc summary or a public Literal can itself quote a local path. Hide
 // such display text without losing a positional-only '/' in a signature.
-fn display(text: &str) -> Option<&str> {
+pub(crate) fn display(text: &str) -> Option<&str> {
     let path = text.contains('\\')
         || text
             .split(|c: char| c.is_whitespace() || "'\"()[]=:,<>`{}|".contains(c))
