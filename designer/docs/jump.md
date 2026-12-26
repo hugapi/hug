@@ -5,6 +5,12 @@ Copy the displayed relative file name and one-based line, such as
 `file.py:1`, into your own editor. An unsaved new page has no definition
 on disk yet. Save the reviewed page first.
 
+After **New function**, F4 on desktop and **View source details** in the
+browser point to the placeholder body. For the shipping example this is
+`actions.py:6`. This shortcut applies to the latest function created in
+this session while its Python source still matches the reviewed file.
+After you implement it, reload the function to jump to its definition.
+
 For a shared section in a saved page, open the whole Python module.
 Select the section in Layers and choose **View section source** for
 the helper definition. **View source details** still identifies the

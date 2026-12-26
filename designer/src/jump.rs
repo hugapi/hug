@@ -199,13 +199,15 @@ fn resolve(
     name: &str,
     revision: &str,
     section: Option<&str>,
+    body_line: Option<usize>,
 ) -> Result<(Value, usize, Option<Editor>), String> {
     let relative = source.strip_prefix(root).map_err(|_| STALE)?;
     let file = relative.to_str().ok_or(STALE)?;
     if !source.is_absolute() || relative.is_absolute() || file.chars().any(char::is_control) {
         return Err(STALE.into());
     }
-    let line = line_number(root, source, name, revision, section)?;
+    let definition = line_number(root, source, name, revision, section)?;
+    let line = body_line.unwrap_or(definition);
     let editor = Editor::configured(root);
     let label = editor.as_ref().map(|editor| editor.adapter.name());
     Ok((
@@ -221,8 +223,9 @@ pub fn location(
     name: &str,
     revision: &str,
     section: Option<&str>,
+    body_line: Option<usize>,
 ) -> Result<Value, String> {
-    Ok(resolve(root, source, name, revision, section)?.0)
+    Ok(resolve(root, source, name, revision, section, body_line)?.0)
 }
 
 pub fn open(
@@ -231,8 +234,9 @@ pub fn open(
     name: &str,
     revision: &str,
     section: Option<&str>,
+    body_line: Option<usize>,
 ) -> Result<Value, String> {
-    let (mut result, line, editor) = resolve(root, source, name, revision, section)?;
+    let (mut result, line, editor) = resolve(root, source, name, revision, section, body_line)?;
     editor.ok_or(CONFIG)?.launch(source, line)?;
     result["opened"] = json!(true);
     Ok(result)

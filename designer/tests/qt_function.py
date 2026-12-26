@@ -9,7 +9,15 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+)
 
 from hug_studio.new_function import NewFunction
 from hug_studio.session import Session, StudioError
@@ -56,6 +64,7 @@ class TypedFunction(unittest.TestCase):
                     "--hug-protocol",
                     self.tag,
                 ],
+                native=True,
             )
         )
         self.requests = []
@@ -79,6 +88,36 @@ class TypedFunction(unittest.TestCase):
         d.open()
         self.app.processEvents()
         return d
+
+    def shipping_preview(self, dialog, *, paired=False):
+        self.assertEqual(dialog.steps.currentIndex(), 1)
+        self.assertFalse(dialog.primary.isEnabled())
+        self.assertEqual(dialog.tabs.currentIndex(), 0)
+        self.assertEqual(
+            dialog.tabs.tabText(2), "Page layout" if paired else "Form preview"
+        )
+        bar = dialog.tabs.tabBar()
+        bar.setFocus()
+        QTest.keyClick(bar, KEY.Key_Right)
+        QTest.keyClick(bar, KEY.Key_Right)
+        self.app.processEvents()
+        self.assertTrue(dialog.canvas.isVisible())
+        sheet = dialog.canvas.widget()
+        weight = sheet.findChild(QLineEdit, "weight")
+        international = sheet.findChild(QCheckBox, "international")
+        submit = sheet.findChild(QPushButton, "submit")
+        self.assertEqual(weight.text(), "10.0")
+        self.assertFalse(international.isChecked())
+        for control in (weight, international, submit):
+            self.assertTrue(control.isVisible())
+            self.assertFalse(control.isEnabled())
+        self.assertFalse(submit.isDefault() or submit.autoDefault())
+        self.assertFalse(dialog.acknowledge.isChecked())
+        self.assertFalse(dialog.primary.isEnabled())
+        self.assertEqual(
+            sheet.findChild(QPlainTextEdit, "result").toPlainText(),
+            "No results loaded" if paired else "Example result",
+        )
 
     def test_shipping_review_back_keyboard_save_and_reopen(self):
         d = self.dialog()
@@ -109,6 +148,8 @@ class TypedFunction(unittest.TestCase):
         self.assertIn("+++ actions.py", d.tabs.widget(0).toPlainText())
         self.assertEqual(d.tabs.widget(1).toPlainText(), SOURCE)
         self.assertTrue(d.tabs.widget(1).isReadOnly())
+        self.shipping_preview(d)
+        self.assertEqual([r["mode"] for r in self.requests], ["review"])
         self.assertFalse(self.path.exists())
         QTest.keyClick(d.back, KEY.Key_Escape)
         self.assertTrue(d.name.hasFocus())
@@ -132,6 +173,69 @@ class TypedFunction(unittest.TestCase):
         self.assertTrue(self.requests[-1]["acknowledged"])
         undo = self.session.request("reverse", token=d.reverse)
         self.assertIn("-def calculate_shipping(", undo["diff"])
+
+    def test_revised_choice_list_replaces_both_previews_before_save(self):
+        d = self.dialog()
+        for paired in (False, True):
+            d.pair.setChecked(paired)
+            field = d.fields.widget(0)
+            field.name.setText("delivery")
+            field.kind.setCurrentText("str")
+            field.mode.setCurrentText("Use a value")
+            field.choices.setPlainText("standard\nexpress")
+            field.choice.setCurrentIndex(2)
+            d.primary.click()
+            self.assertEqual(d.steps.currentIndex(), 1)
+            d.tabs.setCurrentIndex(2)
+            self.app.processEvents()
+            menu = d.canvas.widget().findChild(QComboBox, "delivery")
+            self.assertEqual(menu.currentText(), "express")
+            self.assertFalse(menu.isEnabled())
+            self.assertIsNone(d.canvas.widget().findChild(QLineEdit, "weight"))
+            d.back.click()
+            field.choices.setPlainText("local\nregular")
+            field.choice.setCurrentIndex(1)
+            d.primary.click()
+            self.assertEqual(d.tabs.currentIndex(), 0)
+            d.tabs.setCurrentIndex(2)
+            self.app.processEvents()
+            revised = d.canvas.widget().findChild(QComboBox, "delivery")
+            self.assertEqual(revised.currentText(), "local")
+            self.assertEqual(revised.findText("express"), -1)
+            self.assertFalse(d.primary.isEnabled())
+            self.assertFalse(list(self.root.iterdir()))
+            d.back.click()
+
+    def test_empty_signature_and_incomplete_input_evidence(self):
+        pending = []
+        d = self.dialog(lambda op, data, cb: pending.append((op, data, cb)))
+        for paired in (False, True):
+            d.pair.setChecked(paired)
+            d.primary.click()
+            op, payload, reply = pending.pop()
+            result = self.session.request(op, **payload)
+            self.assertNotIn("html", result)
+            if paired:
+                result["page"]["root"]["children"][1].pop("preview_inputs")
+            else:
+                result["form"]["fields"].reverse()
+            reply(result, None)
+            self.assertEqual(d.steps.currentIndex(), 0)
+            self.assertIn("verify the form preview", d.problem.text())
+            self.assertFalse(d.acknowledge.isChecked())
+            self.assertFalse(list(self.root.iterdir()))
+        d.pair.setChecked(False)
+        d.remove.click()
+        d.remove.click()
+        d.primary.click()
+        self.dispatch(*pending.pop())
+        self.assertEqual(d.steps.currentIndex(), 1)
+        d.tabs.setCurrentIndex(2)
+        self.app.processEvents()
+        self.assertFalse(d.canvas.widget().findChildren(QLineEdit))
+        self.assertFalse(d.canvas.widget().findChild(QPushButton, "submit").isEnabled())
+        self.assertFalse(d.primary.isEnabled())
+        self.assertFalse(list(self.root.iterdir()))
 
     def test_public_choices_order_and_distinct_defaults(self):
         d = self.dialog()
@@ -332,10 +436,7 @@ class TypedFunction(unittest.TestCase):
         self.assertIn("+++ actions.py", diff)
         self.assertIn("+++ shipping.py", diff)
         self.assertIn('+@hug.page("/estimate")', diff)
-        self.assertTrue(d.tabs.isTabVisible(2))
-        d.tabs.setCurrentIndex(2)
-        self.app.processEvents()
-        self.assertTrue(d.canvas.isVisible())
+        self.shipping_preview(d, paired=True)
         self.assertEqual(list(self.root.iterdir()), [other])
         d.acknowledge.click()
         d.primary.click()
@@ -409,7 +510,7 @@ def estimate():
         self.assertEqual(page.read_bytes(), MARKER)
         d.pair.click()
         d.primary.click()
-        self.assertFalse(d.tabs.isTabVisible(2))
+        self.shipping_preview(d)
         self.assertFalse(d.access.isVisible())
         self.assertNotIn("/delivery", d.tabs.widget(0).toPlainText())
         self.assertEqual(list(self.root.iterdir()), [page])

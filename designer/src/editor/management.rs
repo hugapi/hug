@@ -473,7 +473,13 @@ impl Project {
 
     pub(super) fn open_target(&self, id: usize) -> Result<Value, String> {
         let target = self.target(id)?;
-        let document = target.open()?;
+        let mut document = target.open()?;
+        if let Some(line) = document["revision"]
+            .as_str()
+            .and_then(|revision| self.unfinished_line(id, revision))
+        {
+            document["body_line"] = json!(line);
+        }
         self.present_target(target, document)
     }
 

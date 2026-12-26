@@ -75,7 +75,8 @@ class NewFunction(unittest.TestCase):
         position = api(
             self.editor, "location", target=saved["target"], revision=page["revision"]
         )
-        self.assertEqual((position["file"], position["line"]), ("actions.py", 1))
+        self.assertEqual((position["file"], position["line"]), ("actions.py", 6))
+        self.assertEqual(page["body_line"], 6)
         implementation = SOURCE.replace(
             "raise NotImplementedError",
             "return weight * (4.5 if international else 1.25)",
@@ -83,6 +84,21 @@ class NewFunction(unittest.TestCase):
         self.path.write_bytes(implementation.encode())
         refreshed = api(self.editor, "open", target=saved["target"])
         self.assertNotEqual(page["revision"], refreshed["revision"])
+        self.assertNotIn("body_line", refreshed)
+        api(
+            self.editor,
+            "location",
+            target=saved["target"],
+            revision=page["revision"],
+            status=409,
+        )
+        current = api(
+            self.editor,
+            "location",
+            target=saved["target"],
+            revision=refreshed["revision"],
+        )
+        self.assertEqual(current["line"], 1)
         api(self.editor, "reverse", token=saved["reverse"], status=409)
         self.assertEqual(self.path.read_bytes(), implementation.encode())
         with server(

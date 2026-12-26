@@ -248,7 +248,7 @@ fn proposal(
         review.append(&mut proposal.review);
         response["review"] = json!(review);
         response["page_file"] = json!(entry.path);
-        response["page"] = json!(layout);
+        response["page"] = crate::pages::page_model(layout);
         response["html"] = json!(hug_render::preview::page(layout));
         change(&entry.path, code);
     }
@@ -303,6 +303,23 @@ fn review(
 }
 
 impl Project {
+    // Only this session's last saved stub has an implementation handoff.
+    // Drop the undo lock before reading files. A changed body, even one
+    // that still raises NotImplementedError, is the author's own code.
+    pub(super) fn unfinished_line(&self, id: usize, revision: &str) -> Option<usize> {
+        let (path, stub) = {
+            let slot = self.stub_reversal.lock().ok()?;
+            let entry = slot.as_ref().filter(|e| !e.redo && e.target == id)?;
+            (
+                self.root.join(&entry.signature.path),
+                signature::generate(&entry.signature).ok()?,
+            )
+        };
+        let current = Snapshot::read(&path).ok()?;
+        (current.revision() == revision && current.source_bytes().ok()? == stub.source.as_bytes())
+            .then(|| signature::body_line(&stub))
+    }
+
     pub fn stub(
         &self,
         signature: Signature,

@@ -118,9 +118,10 @@ Open the full file if a saved destination falls outside a single-page selection.
 ## Start from a Python signature
 
 Use New function in an empty folder. Review the example shipping signature
-or change the inputs and their order. The preview shows both a diff and
-the proposed source. Saving creates a function with a placeholder body.
-Press F4 for the saved definition's file and line. Use a
+or change the inputs and their order. Choose **Review function** and
+switch to [Form preview](function-preview-native.md) to see the disabled
+controls. Check the diff and the proposed source before saving.
+Press F4 to find the new function's placeholder body. Use a
 [configured editor](jump.md) or copy the location. Implement the body
 in Python before running it. Undo function creation requires a separate
 review and refuses to remove the function once it has changed on disk.

@@ -247,7 +247,7 @@ class NewFunction(QDialog):
             area.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
             tabs.addTab(area, title)
         self.canvas = Canvas()
-        tabs.addTab(self.canvas, "Page layout")
+        tabs.addTab(self.canvas, "Form preview")
         self.tabs = tabs
         self.acknowledge = QCheckBox(
             "I reviewed the Python and will implement the function body."
@@ -283,9 +283,11 @@ class NewFunction(QDialog):
                 self.width(), min(715, self.screen().availableGeometry().height() - 60)
             )
         self.note.setText(
-            "Anyone reaching the running page can submit this function without signing in. Use only public inputs, defaults and choices."
+            "Anyone reaching the running page can submit this function without signing in. "
+            "Use only public inputs, defaults and choices. Review both files to preview the page."
             if paired
-            else "No route is registered. Write the function body in Python after saving. Use only public defaults and choices."
+            else "No route is registered. Use only public defaults and choices. "
+            "Choose Review function to preview the form and Python before saving."
         )
         self._update()
 
@@ -480,6 +482,37 @@ class NewFunction(QDialog):
         except (KeyError, TypeError, ValueError):
             return False
 
+    def _preview(self, data, paired):
+        """Use only the controls verified against the proposed Python."""
+        try:
+            if paired:
+                # The paired proposal creates one form in the page's root column.
+                children = data["page"]["root"]["children"]
+                (form,) = [child for child in children if child["kind"] == "form"]
+                name, order = form["target"], form["fields"]
+                inputs = form["preview_inputs"]
+                model = data
+            else:
+                model = data["form"]
+                name, order = model["name"], model["defaults"]["order"]["value"]
+                inputs = model["fields"]
+            expected = [f["name"] for f in self.payload()["signature"]["fields"]]
+            if (
+                name != self.name.text()
+                or order != expected
+                or [f["name"] for f in inputs] != expected
+                or not all(f["control"] for f in inputs)
+            ):
+                return False
+            self.canvas.show_model(model, {}, model, "0" if paired else "@form")
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return False
+        # Enter on a preview button must never submit the review dialog.
+        for button in self.canvas.findChildren(QPushButton):
+            button.setAutoDefault(False)
+            button.setDefault(False)
+        return True
+
     def _reviewed(self, data):
         if not (
             isinstance(data, dict)
@@ -504,20 +537,20 @@ class NewFunction(QDialog):
         location = f"{data['settings']} · Implement at line {data['body_line']}"
         notes = "\n".join(data["review"])
         self.access.setVisible(paired)
-        self.tabs.setTabVisible(2, paired)
+        if not self._preview(data, paired):
+            self._edit("Could not verify the form preview. Review the inputs again.")
+            return
+        self.tabs.setTabText(2, "Page layout" if paired else "Form preview")
         if paired:
-            try:
-                self.canvas.show_model(data, {}, data, "0")
-            except (AttributeError, KeyError, TypeError, ValueError):
-                self._edit("Could not verify the page preview. Review the page again.")
-                return
             self.warning.setText(
                 f"{location}\nPublic page at {data['page']['route']} in {data['page_file']}. Anyone reaching it can submit the form."
-                "\nPage layout shows input names only. Check their types in Function source."
+                "\nPage layout uses sample values. Check defaults in Function source."
             )
             self.access.setPlainText(notes)
         else:
-            self.warning.setText(f"{location}\n{notes}")
+            self.warning.setText(
+                f"{location}\n{notes}\nForm preview uses sample values. Check defaults in New file."
+            )
         self.acknowledge.setText(
             "I reviewed both files, the public route, permissions and imports."
             if paired

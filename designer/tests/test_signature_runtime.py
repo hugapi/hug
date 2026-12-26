@@ -182,7 +182,7 @@ class Signature(unittest.TestCase):
         expect(p.get_by_role("dialog")).to_be_hidden()
         self.assertEqual(self.path.read_bytes(), SOURCE.encode())
         p.get_by_role("button", name="View source details").click()
-        expect(p.get_by_label("Source location")).to_have_value("actions.py:1")
+        expect(p.get_by_label("Source location")).to_have_value("actions.py:6")
         p.keyboard.press("Escape")
 
         # Only run the known implementation in this private, newly-created project.
@@ -257,7 +257,7 @@ class Signature(unittest.TestCase):
         self.ack.check()
         dialog.get_by_role("button", name="Redo function creation").click()
         p.get_by_role("button", name="Go to function").click()
-        expect(p.get_by_label("Source location")).to_have_value("actions.py:1")
+        expect(p.get_by_label("Source location")).to_have_value("actions.py:6")
         p.keyboard.press("Escape")
         code = SOURCE.replace(
             "raise NotImplementedError",

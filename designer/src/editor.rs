@@ -436,6 +436,7 @@ impl Project {
                     &t.name,
                     &revision,
                     section.as_deref(),
+                    self.unfinished_line(target, &revision),
                 );
             }
             Action::Jump {
@@ -450,6 +451,7 @@ impl Project {
                     &t.name,
                     &revision,
                     section.as_deref(),
+                    self.unfinished_line(target, &revision),
                 );
             }
             Action::HistoryInfo => return self.history_info(),
@@ -554,10 +556,7 @@ impl Project {
         let change = target.change(&revision, overrides)?;
         match change.finish(&target.name, &revision, digest)? {
             Some(review) => Ok(review),
-            None => {
-                let document = target.open()?;
-                self.present_target(target, document)
-            }
+            None => self.open_target(id),
         }
     }
 }

@@ -167,11 +167,14 @@ class Desktop(unittest.TestCase):
         path = root / "actions.py"
         original = path.read_bytes()
         self.assertIn(b"raise NotImplementedError", original)
+        self.assertIn(
+            "Implement calculate_shipping at line 6", w.statusBar().currentMessage()
+        )
         w.source_action.trigger()
         self.wait(lambda: self.app.activeModalWidget() is not None)
         source = self.app.activeModalWidget()
         location = source.findChild(QLineEdit)
-        self.assertEqual(location.text(), "actions.py:1")
+        self.assertEqual(location.text(), "actions.py:6")
         self.assertTrue(location.isReadOnly())
         source.reject()
         for removing in (True, False):

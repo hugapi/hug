@@ -1366,9 +1366,15 @@ class Studio(QMainWindow):
             or (
                 "Inputs changed. Choose Repair form settings to review the saved labels and order."
                 if doc.get("repair")
-                else doc.get("readonly") or "Up to date"
+                else doc.get("readonly") or self.saved_status()
             )
         )
+
+    def saved_status(self):
+        doc = self.draft.opened
+        if line := doc.get("body_line"):
+            return f"Implement {doc['name']} at line {line}. Press F4 for the Python source."
+        return "Up to date"
 
     def filter_layers(self, text):
         self.clip.update()
@@ -1676,7 +1682,7 @@ class Studio(QMainWindow):
 
     def changed(self, rebuild):
         self.generation += 1
-        self.message("Unsaved changes" if self.draft.dirty else "Up to date")
+        self.message("Unsaved changes" if self.draft.dirty else self.saved_status())
         self.controls()
         self.rebuild = rebuild
         self.preview_timer.start(100 if not rebuild else 0)

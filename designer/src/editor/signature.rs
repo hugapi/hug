@@ -118,6 +118,13 @@ pub(super) fn generate(signature: &Signature) -> Result<Stub, String> {
     )
 }
 
+pub(super) fn body_line(stub: &Stub) -> usize {
+    1 + stub.source[..stub.body.start]
+        .bytes()
+        .filter(|c| *c == b'\n')
+        .count()
+}
+
 pub(super) fn describe(signature: &Signature, stub: &Stub) -> Result<Value, String> {
     let symbols = hug_source::symbols_from_text(Path::new(&signature.path), &stub.source)?;
     let [symbol] = symbols.as_slice() else {
@@ -127,11 +134,16 @@ pub(super) fn describe(signature: &Signature, stub: &Stub) -> Result<Value, Stri
         return Err("Choose a public function name.".into());
     }
     let html = preview::render(symbol, &preview::candidate(symbol, "")?)?;
-    let line = 1 + stub.source[..stub.body.start]
-        .bytes()
-        .filter(|c| *c == b'\n')
-        .count();
-    Ok(json!({"html":html,"source":stub.source,"name":symbol.name,"body_line":line}))
+    // Project the generated Python through the same controls as a saved form.
+    let names = symbol
+        .fields
+        .iter()
+        .map(|field| field.name.clone())
+        .collect::<Vec<_>>();
+    let mut result =
+        json!({"html":html,"source":stub.source,"name":symbol.name,"body_line":body_line(stub)});
+    result["form"] = super::form_model(symbol, &names, json!({}));
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -150,6 +162,15 @@ mod tests {
         assert_eq!(stub.source,"def calculate_shipping(\n    *,\n    weight: float,\n    international: bool = False,\n) -> float:\n    raise NotImplementedError\n");
         let view = describe(&form, &stub).unwrap();
         assert_eq!(view["body_line"], 6);
+        let native = &view["form"];
+        assert_eq!(native["name"], "calculate_shipping");
+        assert_eq!(
+            native["defaults"]["order"]["value"],
+            json!(["weight", "international"])
+        );
+        assert_eq!(native["fields"][0]["control"], "number");
+        assert_eq!(native["fields"][1]["control"], "checkbox");
+        assert_eq!(native["overrides"], json!({}));
         let html = view["html"].as_str().unwrap();
         assert!(html.contains("type=\"number\"") && html.contains("type=\"checkbox\""));
         assert!(!html.contains("<form"));
