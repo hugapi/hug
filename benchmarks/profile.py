@@ -50,7 +50,12 @@ CASES = (
     (b'{"weight":10,"international":true}', b"45.0"),
     (b'{"weight":20,"international":true}', b"90.0"),
 )
-MODES = ("dev", "profile")
+COMMANDS = {
+    "dev": ["dev", "app.py"],
+    "web": ["ui", "--web", "--no-open", "app.py"],
+    "profile": ["profile", "app.py"],
+    "export": ["profile", "app.py", "--export", "samples.jsonl"],
+}
 
 
 def digest(path):
@@ -80,7 +85,7 @@ def fingerprints(app=APP):
     }
 
 
-def environment():
+def environment(modes):
     def read(name):
         try:
             return Path(name).read_text().strip()
@@ -107,7 +112,7 @@ def environment():
         else None,
         "cpu_max": read("/sys/fs/cgroup/cpu.max") or None,
         "memory_max": read("/sys/fs/cgroup/memory.max") or None,
-        "commands": {mode: ["hug", mode, "app.py"] for mode in MODES},
+        "commands": {mode: ["hug", *COMMANDS[mode]] for mode in modes},
     }
 
 
@@ -141,11 +146,11 @@ def measure(host, warmup, samples):
         conn.close()
 
 
-def measure_component(host, warmup, samples):
+def measure_component(host, warmup, samples, path):
     """One form submission through its receipt, including a fresh table read."""
     conn = HTTPConnection(host, timeout=5)
     try:
-        conn.request("GET", "/quote")
+        conn.request("GET", path)
         sock = conn.sock
         with conn.getresponse() as response:
             page = response.read()
@@ -177,12 +182,12 @@ def measure_component(host, warmup, samples):
         for i in range(warmup + samples):
             payload, expected = cases[i % 2]
             start = perf_counter_ns()
-            conn.request("POST", "/quote", payload, form_headers)
+            conn.request("POST", path, payload, form_headers)
             with conn.getresponse() as redirect:
                 redirect.read()
-                if redirect.status != 303 or redirect.getheader("Location") != "/quote":
+                if redirect.status != 303 or redirect.getheader("Location") != path:
                     raise RuntimeError("Missing quote redirect")
-            conn.request("GET", "/quote", headers=headers)
+            conn.request("GET", path, headers=headers)
             with conn.getresponse() as receipt:
                 body = receipt.read()
                 elapsed = perf_counter_ns() - start
@@ -203,10 +208,10 @@ def measure_component(host, warmup, samples):
         conn.close()
 
 
-def verify_log(mode, log, count, component=False):
-    if mode == "dev":
+def verify_log(mode, log, count, component, path):
+    if mode in ("dev", "web"):
         if "hug profile" in log:
-            raise RuntimeError("Profiling unexpectedly enabled in dev")
+            raise RuntimeError("Profiling unexpectedly enabled in control")
         return []
     common = ("total", "routing", "admission")
     stages = (
@@ -220,7 +225,7 @@ def verify_log(mode, log, count, component=False):
     reports = [
         line
         for line in log.splitlines()
-        if re.match(r"hug profile (GET|POST) /quote requests=", line)
+        if re.match(rf"hug profile (GET|POST) {path} requests=", line)
     ]
     for method, names in stages.items():
         rows = [line for line in reports if line.startswith(f"hug profile {method} ")]
@@ -241,10 +246,8 @@ def verify_log(mode, log, count, component=False):
 def trial(root, mode, args):
     # A real file accepts every diagnostic without pipe backpressure or a
     # reader thread on the timed client's interpreter.
-    command = [HUG, mode, "app.py"]
-    if mode == "export":
-        target = root / "samples.jsonl"
-        command = [HUG, "profile", "app.py", "--export", target.name]
+    path = "/" if args.fixed else "/quote"
+    command = [HUG, *COMMANDS[mode]]
     if args.worker_cpus:
         command = ["taskset", "-c", args.worker_cpus, *command]
     with tempfile.TemporaryFile() as diagnostics:
@@ -263,8 +266,11 @@ def trial(root, mode, args):
             url = proc.stdout.readline().decode().strip()
             if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]+/", url):
                 raise RuntimeError(f"{mode} did not announce a loopback address")
-            run = measure_component if args.component else measure
-            latencies = run(urlsplit(url).netloc, args.warmup, args.samples)
+            host = urlsplit(url).netloc
+            if args.component:
+                latencies = measure_component(host, args.warmup, args.samples, path)
+            else:
+                latencies = measure(host, args.warmup, args.samples)
         finally:
             proc.send_signal(signal.SIGINT)
             try:
@@ -277,16 +283,19 @@ def trial(root, mode, args):
             raise RuntimeError(f"{mode} exited abnormally or reloaded")
         diagnostics.seek(0)
         log = diagnostics.read()
-    reports = verify_log(mode, log.decode(), args.warmup + args.samples, args.component)
+    reports = verify_log(
+        mode, log.decode(), args.warmup + args.samples, args.component, path
+    )
     if mode == "export":
+        target = root / "samples.jsonl"
         rows = [json.loads(line) for line in target.read_text().splitlines()]
         target.unlink()
         if len(rows) != len(reports):
             raise RuntimeError("Lost export snapshots")
         for row, line in zip(rows, reports, strict=True):
             if (
-                row["route"] != "/quote"
-                or not line.startswith(f"hug profile {row['method']} /quote ")
+                row["route"] != path
+                or not line.startswith(f"hug profile {row['method']} {path} ")
                 or f" requests={row['requests']} " not in line
                 or row["refused"]
                 or {k: v["n"] for k, v in row["stages"].items()}
@@ -307,10 +316,10 @@ def trial(root, mode, args):
     }
 
 
-def pair(root, number, args):
-    order = MODES if number % 2 else MODES[::-1]
-    if args.export:
-        order = list(permutations((*MODES, "export")))[(number - 1) % 6]
+def pair(root, number, args, modes):
+    orders = list(permutations(modes))
+    order = orders[(number - 1) % len(orders)]
+    control = modes[0]
     load = os.getloadavg()
     runs = [trial(root, mode, args) for mode in order]
     values = {run["mode"]: run["latency_ns"] for run in runs}
@@ -327,9 +336,9 @@ def pair(root, number, args):
         ),
         "loadavg_before": load,
         "runs": runs,
-        "delta_ns": {p: values["profile"][p] - v for p, v in values["dev"].items()},
+        "delta_ns": {p: values["profile"][p] - v for p, v in values[control].items()},
         "delta_percent": {
-            p: 100 * (values["profile"][p] / v - 1) for p, v in values["dev"].items()
+            p: 100 * (values["profile"][p] / v - 1) for p, v in values[control].items()
         },
     }
 
@@ -349,29 +358,33 @@ def main():
         action="store_true",
         help="Submit a form and follow its receipt with a rates table",
     )
+    parser.add_argument(
+        "--fixed",
+        action="store_true",
+        help="With --component, compare a single root page against hug ui --web without reload",
+    )
     parser.add_argument("--pairs", type=int, default=12)
     parser.add_argument("--samples", type=int, default=5000)
     parser.add_argument("--warmup", type=int, default=1024)
     args = parser.parse_args()
     if os.name != "posix" or args.pairs < 1 or args.samples < 2 or args.warmup < 1:
         parser.error("Use POSIX, at least one pair, one warmup and two samples")
+    if args.fixed and not args.component:
+        parser.error("--fixed requires --component")
     app = COMPONENT if args.component else APP
-    before = fingerprints(app)
-    env = environment()
+    if args.fixed:
+        app = app.replace('@hug.page("/quote")', '@hug.page("/")')
+    modes = ["web" if args.fixed else "dev", "profile"]
     if args.export:
         if args.pairs % 6:
             parser.error("Use a multiple of six pairs with --export")
-        env["commands"]["export"] = [
-            "hug",
-            "profile",
-            "app.py",
-            "--export",
-            "samples.jsonl",
-        ]
+        modes.append("export")
+    before = fingerprints(app)
+    env = environment(modes)
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         (root / "app.py").write_bytes(app.encode())
-        pairs = [pair(root, i + 1, args) for i in range(args.pairs)]
+        pairs = [pair(root, i + 1, args, modes) for i in range(args.pairs)]
     if before != fingerprints(app):
         raise RuntimeError("Build or driver changed during benchmark")
     summary = {

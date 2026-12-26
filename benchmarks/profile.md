@@ -159,3 +159,52 @@ The second command checks the [archived observations](results/linux-profile-comp
 offline with the standard library. It verifies run order and stage
 counts and recomputes the latency differences from individual samples.
 Verifying receipt contents and JSONL output requires a live run.
+
+## Same page without a development watcher
+
+The [second component trial](results/linux-profile-fixed-25847c6f.json.gz)
+uses `hug ui --web --no-open app.py` as the unprofiled control. The browser
+launcher requires a root page, so **all three modes** serve the same single
+`@hug.page("/")` here. Both launch paths pass the same registration to
+`_native.dev` without a watcher or browser launch. A separate preflight
+compared the first GET and a 10 kg international receipt across modes.
+After removing the varying CSRF token and CSP nonces, the HTML matched
+byte for byte.
+
+```sh
+taskset -c 4,20 python -IB benchmarks/profile.py --component --fixed \
+    --worker-cpus 5,21 --export --pairs 12 --warmup 256 --samples 2000 > fixed.json
+python -IB benchmarks/profile_check.py
+```
+
+The second command checks both archived trials. The original development
+comparison used the driver at `605a6ea0`. The new trial used the same
+`25847c6f` wheel, hardware, CPU sets, sample counts and balanced command
+orders. All 162,468 requests passed. Block-start one-minute load averages
+ranged from 5.93 to 6.02. Compare modes **within each trial**. Both the
+route and workstation conditions changed between trials, so subtracting
+the two control columns would not measure watcher overhead.
+
+| Per-run metric | Web µs | Local µs | Export µs | Local − web µs | Export − local µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| p50 | 174.331 | 173.316 | 181.206 | +6.425 | +0.356 |
+| p95 | 240.485 | 238.485 | 252.534 | +4.375 | +11.655 |
+| p99 | 297.933 | 292.939 | 316.213 | +0.410 | +23.984 |
+| Median at reporting positions | 173.576 | 229.310 | 285.169 | +55.412 | +55.116 |
+
+The first three columns summarize each mode separately. The last two
+take the median of the twelve within-block differences. Local p50 was
+higher than web in 10 blocks (range −13.97 to +16.41 µs). Export p50
+was higher than local in six (−12.25 to +32.25 µs).
+
+The initial GET puts GET one request ahead of POST. With 256 warm-ups,
+the requests that cross 512, 1,024 and 2,048 fall at timed submissions
+255, 256, 767, 768, 1,791 and 1,792, counting from one. The last row
+uses the median at those six positions per worker, including the same
+positions in the control. Both paired changes were positive in all
+twelve blocks. Only 0.3% of submissions trigger a report, so an overall
+p99 can miss those pauses. The server records its total before preparing
+the report. Client latency includes report preparation and the response
+journey, while a separate thread writes the queued JSONL snapshot.
+These six adjacent-pair observations per worker cannot isolate a cost
+per snapshot or measure disk completion.
