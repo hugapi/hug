@@ -195,6 +195,10 @@ def _process(cmd, adapter, source=None, payload="", presentation=None):
         env = {k: os.environ[k] for k in keys if k in os.environ}
         if adapter == "native":
             env["QT_QPA_PLATFORM"] = "offscreen"
+            if sys.platform == "win32" and "SYSTEMROOT" in env:
+                # PySide6 prepends its DLL directory to os.environ["PATH"].
+                # Supply a system-only path, never the caller's search path.
+                env["PATH"] = str(Path(env["SYSTEMROOT"]) / "System32")
         if adapter == "browser":
             from ._browser_fixture import browser_name
 
@@ -335,9 +339,14 @@ def run(path: Path, name: str, cli: Path) -> int:
     failed = False
     check_settings = False
     for label, adapter, case in checks:
+        failure = "FAIL"
         try:
             result = _check(cli, source, name, adapter, case, presentation)
-        except (OSError, ValueError, subprocess.TimeoutExpired):
+        except subprocess.TimeoutExpired as error:
+            # The exception also contains the invocation and captured output.
+            failure = f"FAIL (timed out after {error.timeout} seconds)"
+            result = False
+        except (OSError, ValueError):
             result = False
         if result is None:
             print(f"{label}: SKIP (no examples)")
@@ -347,7 +356,7 @@ def run(path: Path, name: str, cli: Path) -> int:
             failed = True
             if presentation is not None and adapter in ("browser", "native"):
                 check_settings = True
-            print(f"{label}: FAIL", file=sys.stderr)
+            print(f"{label}: {failure}", file=sys.stderr)
     if check_settings:
         print(
             f"Check form overrides with hug inspect {path.name}:{name} --presentation",

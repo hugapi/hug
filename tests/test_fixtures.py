@@ -1,5 +1,6 @@
 """Explicit interface cases run through fresh installed processes."""
 
+import io
 import json
 import os
 import shutil
@@ -9,8 +10,9 @@ import sysconfig
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from hug import _worker
+from hug import _fixtures, _worker
 
 HUG = Path(sysconfig.get_path("scripts")) / ("hug.exe" if os.name == "nt" else "hug")
 SHIPPING = Path(__file__).resolve().parents[1] / "examples/shipping"
@@ -42,6 +44,35 @@ class Fixtures(unittest.TestCase):
     def configure(self, *cases, **extra):
         fixture = {"version": 1, "cases": cases, **extra}
         self.sidecar.write_text(json.dumps(fixture), encoding="utf-8")
+
+    def test_timeout_names_the_case_without_captured_text(self):
+        self.file.write_text("def quote(): return 1")
+        self.configure({"cli": [], "expect": 1})
+        timeout = subprocess.TimeoutExpired(["private-data"], 10, stderr=b"private")
+        with (
+            patch.object(_fixtures, "_check", side_effect=[None, timeout]),
+            patch("sys.stderr", new_callable=io.StringIO) as errors,
+            patch("sys.stdout", new_callable=io.StringIO) as output,
+        ):
+            self.assertEqual(_fixtures.run(self.file, "quote", HUG), 1)
+        self.assertIn(
+            "case 1 cli: FAIL (timed out after 10 seconds)", errors.getvalue()
+        )
+        self.assertNotIn("private", errors.getvalue() + output.getvalue())
+
+    def test_windows_qt_has_only_the_system_search_path(self):
+        with (
+            patch.object(sys, "platform", "win32"),
+            patch.dict(os.environ, SYSTEMROOT=str(self.root), PATH="private-tools"),
+            patch.object(subprocess, "run") as run,
+        ):
+            for source in (None, b"def quote(): pass"):
+                _fixtures._process([sys.executable], "native", source)
+                env = run.call_args.kwargs["env"]
+                self.assertEqual(env["PATH"], str(self.root / "System32"))
+                self.assertEqual(env["QT_QPA_PLATFORM"], "offscreen")
+            _fixtures._process([sys.executable], "python")
+            self.assertNotIn("PATH", run.call_args.kwargs["env"])
 
     def test_shipping_and_unchanged_default_command(self):
         shutil.copy(SHIPPING / "file.py", self.root)

@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QAccessible, QKeyEvent, QKeySequence, QTextDocument
@@ -191,7 +192,10 @@ def run(function, case, source=None) -> bool:
                 return False
             QTest.keyClick(button, Qt.Key.Key_Space)
             while form.property("hugPending"):
-                QTest.qWait(5)
+                # Yield the GIL to the submit thread and its asyncio loop.
+                # The parent process bounds the entire fixture's run time.
+                time.sleep(0.005)
+                app.processEvents()
             app.processEvents()
             return len(replies) == 1 and _matches(form, replies[0], case, description)
         finally:
