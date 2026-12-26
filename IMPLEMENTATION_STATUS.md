@@ -93,6 +93,8 @@ for platform scope and the builds used.
 | 324 | M5 editor | Unsaved buffers, stale versions, Unicode offsets, CLI parity, language server evidence |
 | 325 | M5 applications | Two-way page creation, registration, connection review, trusted local run, management and recovery |
 | 326 | M4–7 native and web | Prove shared descriptions, validation, authorization, editing, desktop accessibility, launch and packaging for applications and studio. |
+| 327 | M2–5 [examples](#327--first-class-examples) | Reuse reviewed cases in forms, documentation and tests. Verify recovery when signatures and results change. |
+| 328 | M1–5 [libraries](#328--using-existing-python-libraries) | Browse a project, dependency or standard library without importing it. Recheck the selected origin and inputs before use. |
 
 ## Evidence log
 
