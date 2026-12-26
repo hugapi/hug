@@ -8,6 +8,11 @@ pub use roots::{roots, Roots};
 pub mod settings;
 pub use crate::parse::module_from_text;
 
+/// Sorted absolute source paths, with the same exclusions as project discovery.
+pub fn files(root: &std::path::Path) -> Result<Vec<PathBuf>, String> {
+    crate::files(root)
+}
+
 /// Read one explicitly selected Python file using the same encoding rules as discovery.
 pub fn module(path: &std::path::Path) -> Result<(Vec<Symbol>, bool), String> {
     module_from_text(path, &crate::source::read(path)?)
