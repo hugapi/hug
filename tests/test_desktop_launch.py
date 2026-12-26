@@ -148,12 +148,15 @@ assert seen[-2:] == ["after startup", "after reuse"]
     @unittest.skipUnless(not QT or sys.platform.startswith("linux"), "base or Linux")
     def test_recovery_respects_the_selected_desktop_mode(self):
         explicit = self.refuse("--native", "app.py", platform=None)
-        self.assertIn('root @hug.page("/")', explicit)
-        self.assertIn("hug web FUNCTION", explicit)
+        self.assertIn("hug web FILE.py:FUNCTION", explicit)
+        self.assertNotIn("root @hug.page", explicit)
         self.source.write_text(
             'import hug\nopen("called", "w").close()\n'
             '@hug.page("/review")\ndef review(): return hug.text("Hello")\n'
         )
+        application = self.refuse("--native", "app.py", platform=None)
+        self.assertIn('root @hug.page("/")', application)
+        self.assertIn("hug web FUNCTION", application)
         page = self.refuse("--page", "/review", "app.py", platform=None)
         self.assertIn("hug web --page /review FILE.py", page)
         self.assertNotIn("hug dev", page)

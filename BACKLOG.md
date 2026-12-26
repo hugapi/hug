@@ -11,10 +11,10 @@ Keep isolated build directories and environments for parallel verification.
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
 | Lead | [Private beta 1](PRIVATE_BETA.md) and M7 | Keep the owner's active pair separate from platform and editor changes |
-| Access | Browser board fixture | Verify script-free navigation, field retention, focus and rows on three engines |
-| Parity | Native board fixture | Verify actual controls, isolated read counts and linked refresh without polling |
-| Numbers | File picker checks | Refuse unsupported scalar UI cases before project import while retaining other adapters |
-| hug studio team | Both editors | Verify empty input capture separately from omitted optional inputs |
+| Access | Project browser | Verify reviewed module launches and stale refusals across three engines |
+| Parity | Inherited layout | Distinguish a folder named project from project-wide preferences |
+| Numbers | Native project navigation | Verify duplicate names, separate forms and retained state across workers |
+| hug studio team | Both editors | Review scoped layouts, run a selected module and compare with both renderers |
 
 Keep platform, soak, comparative benchmark and release automation work
 separate from beta updates. The owner is the only human participant.

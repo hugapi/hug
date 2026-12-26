@@ -113,6 +113,7 @@ hug web calendar.isleap --trust-library --type year=int.
 Open a trusted function or page application in a local browser.
 Try hug web calculate_shipping or hug web board.py.
 Use hug web . for the tools in one trusted module, together on one page.
+With multiple files or nested modules, browse first and trust a module to open it.
 Use hug web --page /review FILE.py to start at a registered fixed page.
 This changes the initial URL only. Other pages retain their access rules.
 FILE.py serves registered pages and mounted assets on loopback. The default start is /.
@@ -133,6 +134,7 @@ Browse modules with hug ui calendar. Review one function and confirm its input t
 before importing it. Use --library-root DIRECTORY to select a specific source tree.
 A bare FILE.py opens a declared page app or its public tools.
 Use hug ui . to open the forms in one trusted module together.
+With multiple files or nested modules, browse first and trust a module to open it.
 For a trusted page app, use hug web FILE.py or hug ui --native FILE.py.
 hug web FILE.py serves registered pages and mounted assets only on loopback.
 Use FILE.py:FUNCTION to select a single function.

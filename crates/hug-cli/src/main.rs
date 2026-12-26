@@ -207,6 +207,7 @@ fn dispatch() -> Result<u8, String> {
     let mut preview_only = false;
     let ui = matches!(action.as_str(), "ui" | "web");
     let mut native = (action == "web").then_some(false);
+    let mut project_review = None;
     let mut library_root = None;
     let mut trust_library = false;
     let mut builtin = false;
@@ -218,6 +219,9 @@ fn dispatch() -> Result<u8, String> {
                          rest: &mut dyn Iterator<Item = String>|
      -> Result<(), String> {
         match flag {
+            "--project-review" if project_review.is_none() => {
+                project_review = Some(rest.next().ok_or("Review a project module first.")?);
+            }
             "--library-root" if library_root.is_none() => {
                 library_root = Some(PathBuf::from(
                     rest.next()
@@ -264,6 +268,7 @@ fn dispatch() -> Result<u8, String> {
             matches!(
                 a.as_str(),
                 "--web"
+                    | "--project-review"
                     | "--native"
                     | "--preview"
                     | "--no-open"
@@ -312,6 +317,31 @@ fn dispatch() -> Result<u8, String> {
         if sign_in && !(desktop && target.ends_with(".py")) {
             return Err("Use --sign-in with hug ui --native FILE.py only.".into());
         }
+        if let Some(revision) = project_review {
+            if preview_only
+                || sign_in
+                || page.is_some()
+                || review.is_some()
+                || builtin
+                || trust_library
+                || library_root.is_some()
+                || !types.is_empty()
+            {
+                return Err("Use --project-review with one local Python file.".into());
+            }
+            let root = env::current_dir().map_err(|e| e.to_string())?;
+            let stem = target
+                .strip_suffix(".py")
+                .ok_or("Select a reviewed project file.")?;
+            let module = stem.replace('/', ".");
+            if module.replace('.', "/") != stem {
+                return Err("Select a project-relative module.".into());
+            }
+            return launch(
+                adaptive::reviewed(&root, &module, &revision, desktop)?,
+                no_open.then(|| "--no-open".to_owned()).into_iter(),
+            );
+        }
         let qualified = !preview_only
             && target.contains('.')
             && !target.ends_with(".py")
@@ -343,16 +373,14 @@ fn dispatch() -> Result<u8, String> {
         if !preview_only && !sign_in && page.is_none() && (target == "." || target.ends_with(".py"))
         {
             let root = env::current_dir().map_err(|e| e.to_string())?;
-            if let Some(status) = adaptive::launch(&root, &target, desktop, no_open)? {
+            if let Some(status) =
+                adaptive::launch(&root, &target, desktop, no_open, native.is_some())?
+            {
                 return Ok(status);
             }
         }
-        let explicit_app = native.is_some() || page.is_some() || sign_in;
         native = Some(desktop);
-        if !preview_only
-            && target.ends_with(".py")
-            && (explicit_app || (desktop && source::has_page_declaration(Path::new(&target))?))
-        {
+        if page.is_some() || sign_in {
             let path = Path::new(&target)
                 .canonicalize()
                 .map_err(|e| format!("{target}: {e}"))?;
@@ -643,7 +671,25 @@ fn dispatch() -> Result<u8, String> {
     } else {
         &action
     };
-    let mut cmd = command(&interpreter()?, mode, &s.path, &s.name, s.script.as_ref())?;
+    let worker_mode = if ui && (target == "." || target.ends_with(".py")) {
+        if s.placeholder_line.is_some() {
+            return Err("Implement the function before adding a form.".into());
+        }
+        if native == Some(true) {
+            "implicit-desktop"
+        } else {
+            "implicit-web"
+        }
+    } else {
+        mode
+    };
+    let mut cmd = command(
+        &interpreter()?,
+        worker_mode,
+        &s.path,
+        &s.name,
+        s.script.as_ref(),
+    )?;
     if mode == "run"
         && args
             .peek()

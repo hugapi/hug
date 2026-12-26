@@ -87,6 +87,12 @@ from scratch directories for automation. Never test against owner edits.
 The first owner walkthrough added a second function to shipping. Keep
 personal copies untouched. Check the candidate on a disposable copy.
 
+Core 99cdd247 and studio f7d7d941 are staged for the single-module
+exercise. The paired Linux check covered both editors, three browser
+engines, Qt forms and project layout changes. Use `start status` to
+distinguish the available update from your active install. Nested module
+browsing is a separate candidate.
+
 - Open `hug ui .` and `hug web .` in a trusted directory with one module.
   Calculate 10 → 12.5, then add 12 + 8 → 20. Turn on International and
   check 45 with the sum still present. Resize with a draft in progress.

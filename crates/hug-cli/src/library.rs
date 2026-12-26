@@ -87,6 +87,36 @@ impl Selection {
     }
 }
 
+/// Presentation hint only. A trusted launch must check the revision and
+/// live registrations again. Do not expose parser diagnostics or private names.
+pub(super) fn module_capability(
+    root: &Path,
+    module: &str,
+) -> Result<(&'static str, hug_source::adaptive::ReviewedModule), String> {
+    use hug_source::adaptive;
+    let unavailable = "Choose an eligible module or an authored page.";
+    let review = adaptive::review(root, module).map_err(|_| unavailable)?;
+    let (mut symbols, page) = adaptive::module(&review.path).map_err(|_| unavailable)?;
+    if page {
+        return Ok(("page", review));
+    }
+    if symbols.is_empty() || symbols.iter().any(|s| !s.authored_surfaces.is_empty()) {
+        return Err(unavailable.into());
+    }
+    let relative = PathBuf::from(module.replace('.', "/")).with_extension("py");
+    for symbol in &mut symbols {
+        symbol.path.clone_from(&relative);
+    }
+    if !adaptive::project(&symbols)
+        .entries
+        .iter()
+        .any(|e| e.eligible)
+    {
+        return Err(unavailable.into());
+    }
+    Ok(("forms", review))
+}
+
 pub(super) fn locate(root: Root, target: &str) -> Result<Selection, String> {
     let (catalog, function) = match library::browse(&root.path, target) {
         Ok(catalog) => (catalog, None),
@@ -225,7 +255,26 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     )?;
     let mut output = String::new();
     if json {
-        let data = selection.describe(only)?;
+        let mut data = selection.describe(only)?;
+        if root.is_some()
+            && selection.function.is_none()
+            && project
+                .canonicalize()
+                .is_ok_and(|p| p == selection.root.path)
+            && selection
+                .catalog
+                .selected
+                .as_ref()
+                .is_some_and(|m| m.kind == "source")
+        {
+            match module_capability(&project, &selection.catalog.module) {
+                Ok((kind, review)) => {
+                    data["module_capability"] = json!(kind);
+                    data["module_review"] = json!(review.revision);
+                }
+                Err(_) => data["module_capability"] = json!("unavailable"),
+            }
+        }
         return write_output(&mut std::io::stdout().lock(), format_args!("{data}"));
     }
     {

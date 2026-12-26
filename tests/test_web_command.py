@@ -1,5 +1,6 @@
 """Launch the installed web command on loopback without opening a browser."""
 
+import json
 import os
 import re
 import shutil
@@ -45,6 +46,7 @@ class WebCommand(unittest.TestCase):
         shutil.copy(FIXTURE, self.root)
         for args in (
             ("web", "--no-open", "calculate_shipping"),
+            ("web", "--no-open", "file.py"),
             ("web", "file.py:calculate_shipping", "--no-open"),
             ("ui", "--web", "--no-open", "calculate_shipping"),
         ):
@@ -61,6 +63,52 @@ class WebCommand(unittest.TestCase):
                 )
                 self.assertEqual(status, 200)
                 self.assertIn('id="hug-result">45.0</pre>', result)
+
+    def test_reviewed_module_rechecks_inherited_order_before_import(self):
+        package = self.root / "tools"
+        package.mkdir()
+        marker = self.root / "imported"
+        (package / "__init__.py").write_text(
+            'from pathlib import Path\nPath("imported").touch()\n', encoding="utf-8"
+        )
+        file = package / "shipping.py"
+        file.write_text(
+            FIXTURE.read_text(encoding="utf-8")
+            + "\ndef sum(number1: int, number2: int): return number1 + number2\n",
+            encoding="utf-8",
+        )
+        settings = self.root / "hug.layout.toml"
+        settings.write_text(
+            '[project]\nlayout="grid"\n[packages.tools]\nlayout="stack"\n'
+            '[modules."tools/shipping.py"]\norder=["tools/shipping.py:sum"]\n',
+            encoding="utf-8",
+        )
+        catalog = json.loads(
+            self.command(
+                "library", "tools.shipping", "--root", ".", "--json", expected=0
+            )
+        )
+        self.assertFalse(marker.exists())
+        args = (
+            "web",
+            "--no-open",
+            "--project-review",
+            catalog["module_review"],
+            "tools/shipping.py",
+        )
+        with self.launch(*args) as host:
+            html = request(host)[2]
+            self.assertIn('data-layout="stack"', html)
+            self.assertLess(
+                html.index('data-hug-form="sum"'),
+                html.index('data-hug-form="calculate_shipping"'),
+            )
+            self.assertEqual(request(host, path="/sum")[0], 404)
+        self.assertTrue(marker.is_file())
+        marker.unlink()
+        settings.write_text("", encoding="utf-8")
+        self.assertIn("changed", self.command(*args))
+        self.assertFalse(marker.exists())
 
     def test_application_target_keeps_registered_page_and_asset_boundaries(self):
         (self.root / "app.py").write_text(APP, encoding="utf-8")

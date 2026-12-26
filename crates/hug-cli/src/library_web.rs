@@ -21,9 +21,11 @@ struct Browser {
     host: String,
     selected: Selection,
     reviews: Mutex<VecDeque<(String, Review)>>,
+    modules: tokio::sync::Mutex<BTreeMap<String, (String, process::Running)>>,
     running: tokio::sync::Mutex<Option<process::Running>>,
 }
 enum Step {
+    Module,
     Inspect,
     Open,
     Inspected(Vec<String>),
@@ -146,6 +148,12 @@ async fn submit(
         let index = list.iter().position(|(key, _)| key == &id).ok_or(denied)?;
         list.remove(index).ok_or(denied)?.1
     };
+    if matches!(review.step, Step::Module) {
+        if path != "/open" || !types.is_empty() {
+            return Err(denied);
+        }
+        return open_module(data, review).await;
+    }
     let mut slot = data
         .running
         .try_lock()
@@ -234,6 +242,7 @@ pub fn show(selected: Selection, open: bool) -> Result<u8, String> {
                 host,
                 selected,
                 reviews: Mutex::default(),
+                modules: Default::default(),
                 running: Default::default(),
             }))
     })?;
@@ -245,8 +254,87 @@ main{max-width:60rem;margin:auto;padding:2rem 1rem}h1{margin:0 0 1rem;overflow-w
 a{color:#225e98} summary{cursor:pointer}a:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid #146fc2;outline-offset:3px}
 button{background:#225e98;color:white;cursor:pointer}select,button{font:inherit;padding:.55rem;border:1px solid #506780;border-radius:.5rem;margin:.5rem}button:focus-visible,select:focus-visible{outline:3px solid #146fc2;outline-offset:3px}label{display:block}input{display:block;width:100%;font:inherit;border:1px solid #506780;border-radius:.5rem;padding:.65rem;margin:.3rem 0 1rem}
 article{padding:1rem 1.2rem;margin:.7rem 0;border-radius:.7rem;border:1px solid #cfdfee;background:white;overflow-wrap:anywhere}
-p{margin:.4rem 0}code{font-size:1rem}small{color:#506780}pre{white-space:pre-wrap;background:#e9f3fd;padding:1rem}
+main{overflow-wrap:anywhere}nav a{display:inline-block;padding:.5rem 0}p{margin:.4rem 0}code{font-size:1rem}small{color:#506780}pre{white-space:pre-wrap;background:#e9f3fd;padding:1rem}
 "#;
+/// Files are selected by catalog identity, never by joining an arbitrary URL.
+fn project_module(
+    data: &Browser,
+    html: &mut String,
+    current: &library::Catalog,
+    pages: &mut BTreeMap<std::path::PathBuf, bool>,
+) -> Result<(), StatusCode> {
+    if !current
+        .selected
+        .as_ref()
+        .is_some_and(|m| m.kind == "source")
+    {
+        html.push_str(
+            "<p>Browsing reads source only. Opening a tool runs Python code on this computer.</p>",
+        );
+        return Ok(());
+    }
+    let Ok((kind, module)) =
+        crate::library::module_capability(&data.selected.root.path, &current.module)
+    else {
+        html.push_str("<p>No application to open here. Choose a module with supported public functions or an authored page.</p>");
+        return Ok(());
+    };
+    pages.insert(module.path, kind == "page");
+    let file = current.module.replace('.', "/");
+    let token = data.issue(Review {
+        step: Step::Module,
+        target: module.module,
+        origin: String::new(),
+        revision: Arc::new(module.revision),
+    })?;
+    write!(html,r#"<form method="post" action="/open" target="_blank" rel="noopener"><input type="hidden" name="review" value="{token}"><p>Opening runs this module and its imports, including package initializers.</p><button>Trust and open module</button></form><details><summary>Open from a terminal</summary><p>From the project root, run <code>hug web {file}.py</code>.</p></details>"#).unwrap();
+    Ok(())
+}
+
+fn breadcrumbs(html: &mut String, module: &str) {
+    if module.is_empty() {
+        return;
+    }
+    html.push_str(r#"<nav aria-label="Breadcrumb"><a href="/">Project</a>"#);
+    let mut path = String::new();
+    for part in module.split('.') {
+        if !path.is_empty() {
+            path.push('.');
+        }
+        path.push_str(part);
+        if path == module {
+            write!(html, r#" / <span aria-current="page">{part}</span>"#).unwrap();
+        } else {
+            write!(html, r#" / <a href="/module/{path}">{part}</a>"#).unwrap();
+        }
+    }
+    html.push_str("</nav>");
+}
+
+fn project_directory(path: &std::path::Path) -> bool {
+    !matches!(
+        path.file_name().and_then(|v| v.to_str()),
+        Some("build" | "dist" | "node_modules")
+    ) && !path.join("pyvenv.cfg").is_file()
+}
+
+fn project_destination(root: &std::path::Path, module: &library::Module) -> bool {
+    // Direct links respect the same exclusions as browsing one level at a time.
+    let directories = match module.kind {
+        "source" => module
+            .name
+            .rsplit_once('.')
+            .map_or("", |(parent, _)| parent),
+        "namespace" | "package" => &module.name,
+        _ => return false,
+    };
+    let mut path = root.to_owned();
+    directories.split_terminator('.').all(|part| {
+        path.push(part);
+        project_directory(&path)
+    })
+}
+
 async fn page(
     State(data): State<Arc<Browser>>,
     headers: HeaderMap,
@@ -256,6 +344,7 @@ async fn page(
     if !trusted(&headers, &data.host, false) {
         return Err(StatusCode::FORBIDDEN);
     }
+    let project = selected.kind() == "project" && selected.catalog.module.is_empty();
     let mut current = &selected.catalog;
     let child;
     if uri.path() != "/" {
@@ -263,25 +352,73 @@ async fn page(
             .path()
             .strip_prefix("/module/")
             .ok_or(StatusCode::NOT_FOUND)?;
-        if !module.starts_with(&format!("{}.", current.module)) {
+        if module.is_empty() || (!project && !module.starts_with(&format!("{}.", current.module))) {
             return Err(StatusCode::NOT_FOUND);
         }
         child = library::browse(&selected.root.path, module).map_err(|_| StatusCode::NOT_FOUND)?;
+        if project
+            && !child
+                .selected
+                .as_ref()
+                .is_some_and(|m| project_destination(&selected.root.path, m))
+        {
+            return Err(StatusCode::NOT_FOUND);
+        }
+        current = &child;
+    } else if project {
+        child = library::browse(&selected.root.path, "").map_err(|_| StatusCode::NOT_FOUND)?;
         current = &child;
     }
     let query = uri.query().and_then(|q| q.strip_prefix("q=")).unwrap_or("");
     let q = percent_encoding::percent_decode_str(&query.replace('+', " "))
         .decode_utf8_lossy()
         .to_lowercase();
-    let name = escape(&current.module);
+    let name = if project && current.module.is_empty() {
+        "Project".to_owned()
+    } else {
+        escape(&current.module)
+    };
+    let kind = if project {
+        "Python project".to_owned()
+    } else {
+        format!("Python library · {}", selected.kind())
+    };
     let mut html = format!(
-        r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{name} · Library</title><style>{STYLE}</style><main><small>Python library · {}</small><h1>{name}</h1>"#,
-        selected.kind()
+        r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{name} · {kind}</title><style>{STYLE}</style><main><small>{kind}</small><h1>{name}</h1>"#,
     );
-    if current.module != selected.catalog.module {
+    // A private page or one omitted from __all__ still owns its actions.
+    // Inspect each source once, including a re-export's defining module.
+    let mut pages = BTreeMap::new();
+    if project {
+        breadcrumbs(&mut html, &current.module);
+        project_module(&data, &mut html, current, &mut pages)?;
+    } else if current.module != selected.catalog.module {
         html.push_str(r#"<a href="/">Back to the first module</a>"#);
     }
-    write!(html,r#"<form method="get"><label>Filter this module<input type="search" name="q" maxlength="100" value="{}"></label><button>Search</button></form>"#,escape(&q)).unwrap();
+    let mut owns_page = |path: &std::path::Path| {
+        *pages
+            .entry(path.to_owned())
+            .or_insert_with(|| hug_source::has_page_declaration(path).unwrap_or(true))
+    };
+    let authored = project
+        && current
+            .revisions
+            .iter()
+            .any(|r| r.module == current.module && r.kind == "source" && r.fingerprint.is_some())
+        && current.selected.as_ref().is_some_and(|module| {
+            let path = selected.root.path.join(current.module.replace('.', "/"));
+            match module.kind {
+                "source" => owns_page(&path.with_extension("py")),
+                "package" => owns_page(&path.join("__init__.py")),
+                _ => false,
+            }
+        });
+    let search = if project {
+        "Search this level"
+    } else {
+        "Filter this module"
+    };
+    write!(html,r#"<form method="get"><label>{search}<input type="search" name="q" maxlength="100" value="{}"></label><button>Search</button></form>"#,escape(&q)).unwrap();
     write!(
         html,
         "<small>Search root · {}</small>",
@@ -293,8 +430,24 @@ async fn page(
     );
     let mut count = 0;
     for module in &current.modules {
+        if project
+            && matches!(module.kind, "namespace" | "package")
+            && !project_directory(&selected.root.path.join(module.name.replace('.', "/")))
+        {
+            continue;
+        }
         if module.name.to_lowercase().contains(&q) {
             let label = escape(&module.name);
+            if project && !matches!(module.kind, "namespace" | "package" | "source") {
+                write!(
+                    html,
+                    "<article>{label} · {} · No unambiguous Python source file.</article>",
+                    module.kind
+                )
+                .unwrap();
+                count += 1;
+                continue;
+            }
             write!(
                 html,
                 r#"<article><a href="/module/{label}">{label}</a> · {}</article>"#,
@@ -306,7 +459,15 @@ async fn page(
     }
     let mut shown = 0;
     for call in &current.callables {
-        if !(call.name.to_lowercase().contains(&q) || call.doc.to_lowercase().contains(&q)) {
+        let target = format!("{}.{}", current.module, call.name);
+        if ![&target, &call.origin, &call.doc]
+            .iter()
+            .any(|s| s.to_lowercase().contains(&q))
+            && !call
+                .signature
+                .as_ref()
+                .is_some_and(|s| s.to_lowercase().contains(&q))
+        {
             continue;
         }
         count += 1;
@@ -326,6 +487,10 @@ async fn page(
             ""
         };
         write!(html,r#"<article><details{open}><summary><code>{}{}</code></summary><p>{}</p><small>Origin · {} · {}</small>"#,escape(&call.name),escape(call.signature.as_deref().unwrap_or("(unknown)")),escape(&call.doc),escape(&call.origin),call.evidence).unwrap();
+        if authored || (project && call.symbol.as_ref().is_some_and(|s| owns_page(&s.path))) {
+            html.push_str("<p>Use the authored page to keep its access checks and form behavior.</p></details></article>");
+            continue;
+        }
         if call.symbol.as_ref().is_some_and(|s| {
             s.requires_private_input
                 || !s.authored_surfaces.is_empty()
@@ -334,7 +499,10 @@ async fn page(
             html.push_str("<p>Use the application's own interface for protected or sensitive inputs.</p></details></article>");
             continue;
         }
-        let target = format!("{}.{}", current.module, call.name);
+        if project && current.modules.iter().any(|child| child.name == target) {
+            html.push_str("<p>A module has the same name. Give this function a distinct public alias to open it separately.</p></details></article>");
+            continue;
+        }
         let unverified = call.evidence == "unverified";
         let token = data.issue(Review {
             step: if unverified {
@@ -384,7 +552,7 @@ async fn page(
         }
         html.push_str(r#"<p>Importing runs library code on this computer. A new form replaces any form opened from this browser. Finish any work there first.</p><button>Trust and open form in a new tab</button></form></details></article>"#);
     }
-    if count == 0 {
+    if count == 0 && (!authored || !q.is_empty()) {
         html.push_str(
             "<p>No matching public declarations. Compiled modules may need a matching stub.</p>",
         );
@@ -394,4 +562,56 @@ async fn page(
     }
     html.push_str("</main></html>");
     Ok(([("cache-control","no-store"),("content-security-policy","default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")],Html(html)))
+}
+
+async fn open_module(
+    data: &Browser,
+    review: Review,
+) -> Result<axum::response::Response, (StatusCode, &'static str)> {
+    let stale = (
+        StatusCode::CONFLICT,
+        "Refresh the project and review the selected module again.",
+    );
+    let mut apps = data
+        .modules
+        .try_lock()
+        .map_err(|_| (StatusCode::CONFLICT, "Another module is opening."))?;
+    let mut command = crate::adaptive::reviewed(
+        &data.selected.root.path,
+        &review.target,
+        &review.revision,
+        false,
+    )
+    .map_err(|_| stale)?;
+    apps.retain(|_, (_, app)| app.is_running());
+    let port = if let Some((prior, app)) = apps.get(&review.target) {
+        if prior != review.revision.as_str() {
+            return Err((
+                StatusCode::CONFLICT,
+                "The open module changed. Save your work and restart the project browser.",
+            ));
+        }
+        app.port
+    } else {
+        if apps.len() >= 8 {
+            return Err((
+                StatusCode::CONFLICT,
+                "Eight modules are open. Save your work and restart the project browser.",
+            ));
+        }
+        command.arg("--no-open");
+        let session = process::start(command).await.map_err(|_| {
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Cannot open this module. Check the app bindings and imports.",
+            )
+        })?;
+        let port = session.port;
+        apps.insert(
+            review.target.clone(),
+            (review.revision.to_string(), session),
+        );
+        port
+    };
+    Ok((REVIEW_HEADERS,Html(format!(r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Application ready</title><style>{STYLE}</style><main><h1>Application ready</h1><p>{}</p><a href="http://127.0.0.1:{port}/">Open the application</a></main></html>"#,escape(&review.target)))).into_response())
 }

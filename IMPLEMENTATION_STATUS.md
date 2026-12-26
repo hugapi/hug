@@ -1422,5 +1422,10 @@ from public declarations. [Settings](crates/hug-source/src/adaptive/settings.rs)
 preserve unmodified TOML and review order by project-relative identity.
 [Desktop](tests/test_adaptive_desktop.py) and [browser](browser_tests/test_adaptive.py)
 check independent forms and narrow displays. See the [beta checklist](PRIVATE_BETA.md).
-Large nested project navigation, inherited overrides, static group previews,
-full paired editor coverage and deployment evidence remain open.
+The [native project browser](tests/test_project_desktop.py) and
+[web project browser](browser_tests/test_project_browser.py) read one level
+at a time. [Authority checks](tests/test_adaptive_authority.py) cover
+authored pages and live registrations on implicit launches. Module launches
+inherit project and package preferences. The [10,000-file measurement](benchmarks/adaptive_discovery.md)
+covers static discovery only. Cross-tree search, explicit grouping, paired
+editor verification on large projects and deployment evidence remain open.
