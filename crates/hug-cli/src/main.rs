@@ -205,6 +205,7 @@ fn dispatch() -> Result<u8, String> {
     let mut native = (action == "web").then_some(false);
     let mut library_root = None;
     let mut trust_library = false;
+    let mut builtin = false;
     let mut review = None;
     let mut types = std::collections::BTreeMap::new();
     let mut sign_in = false;
@@ -221,6 +222,7 @@ fn dispatch() -> Result<u8, String> {
                 "--library-review" if review.is_none() => {
                     review = Some(rest.next().ok_or("Supply a library review id.")?);
                 }
+                "--builtin" if !builtin => builtin = true,
                 "--trust-library" if !trust_library => trust_library = true,
                 "--type" => {
                     let pair = rest.next().ok_or("Use --type name=int.")?;
@@ -264,6 +266,7 @@ fn dispatch() -> Result<u8, String> {
                     | "--page"
                     | "--library-root"
                     | "--library-review"
+                    | "--builtin"
                     | "--trust-library"
                     | "--type"
             )
@@ -311,6 +314,15 @@ fn dispatch() -> Result<u8, String> {
             && target != ".";
         if review.is_some() && (!trust_library || library_root.is_none()) {
             return Err("Use --library-review with --library-root and --trust-library.".into());
+        }
+        if builtin {
+            if !trust_library || library_root.is_some() || preview_only || sign_in || page.is_some()
+            {
+                return Err(
+                    "Use --builtin only with --trust-library and one built-in function.".into(),
+                );
+            }
+            return library::builtin(&target, desktop, no_open, &types);
         }
         if qualified || library_root.is_some() || trust_library || !types.is_empty() {
             if preview_only || sign_in || page.is_some() || !types.is_empty() && !trust_library {

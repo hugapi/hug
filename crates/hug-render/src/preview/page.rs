@@ -63,6 +63,14 @@ fn placeholder(node: &LayoutNode) -> String {
             html.push_str("</ul>");
         }
     }
+    if let Some(library) = &node.library_target {
+        write!(
+            html,
+            r#"<p class="detail">Declared inputs for <code>{}</code>. Check the installed signature before running.</p>"#,
+            Escape(library)
+        )
+        .unwrap();
+    }
     let mut labels = String::new();
     for name in &node.fields {
         if name

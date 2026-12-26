@@ -179,8 +179,12 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     let mut root = None;
     let mut json = false;
     let mut only = false;
+    let (mut inspect, mut trust, mut builtin) = (false, false, false);
     while let Some(flag) = args.next() {
         match flag.as_str() {
+            "--inspect" if !inspect => inspect = true,
+            "--trust-library" if !trust => trust = true,
+            "--builtin" if !builtin => builtin = true,
             "--only" if !only => only = true,
             "--json" if !json => json = true,
             "--root" if root.is_none() => root = Some(PathBuf::from(args.next().ok_or(usage)?)),
@@ -188,6 +192,12 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
         }
     }
     let project = env::current_dir().map_err(|e| e.to_string())?;
+    if inspect || trust || builtin {
+        if !inspect || !trust || only || (builtin && root.is_some()) {
+            return Err("Use hug library MODULE.FUNCTION --inspect --trust-library [--json]. This imports the library.".into());
+        }
+        return inspect_live(&project, &target, root.as_deref(), builtin, json);
+    }
     if only && !target.contains('.') {
         return Err("Use --only with a qualified function such as calendar.isleap.".into());
     }
@@ -325,4 +335,104 @@ pub(super) fn worker(
         }
     }
     Ok(command)
+}
+fn builtin_name(target: &str) -> Result<(), String> {
+    if target != "math.sqrt" {
+        return Err("Built-in selection currently supports only math.sqrt. Use file-backed discovery for other modules.".into());
+    }
+    Ok(())
+}
+
+pub fn builtin(
+    target: &str,
+    desktop: bool,
+    no_open: bool,
+    types: &std::collections::BTreeMap<String, String>,
+) -> Result<u8, String> {
+    builtin_name(target)?;
+    let mode = if desktop {
+        "library-desktop"
+    } else {
+        "library-web"
+    };
+    let mut command = crate::command(&interpreter()?, mode, Path::new("."), target, None)?;
+    command.env(
+        "HUG_INTERNAL_LIBRARY",
+        json!({"kind":"builtin","origin":target,"types":types}).to_string(),
+    );
+    if no_open {
+        command.arg("--no-open");
+    }
+    crate::launch(command, std::iter::empty())
+}
+
+fn inspect_live(
+    project: &Path,
+    target: &str,
+    root: Option<&Path>,
+    builtin: bool,
+    json: bool,
+) -> Result<u8, String> {
+    use std::process::Stdio;
+    let selection;
+    let (path, kind, origin) = if builtin {
+        builtin_name(target)?;
+        (Path::new("."), "builtin", target)
+    } else {
+        selection = select_using(project, target, root, focused)?;
+        let call = &selection.catalog.callables[0];
+        if call.symbol.as_ref().is_some_and(|s| {
+            s.requires_private_input
+                || !s.authored_surfaces.is_empty()
+                || s.fields.iter().any(|f| hug_source::hide_default(&f.name))
+        }) {
+            return Err(
+                "Choose a public function without registration or sensitive inputs.".into(),
+            );
+        }
+        (
+            selection.root.path.as_path(),
+            selection.kind(),
+            call.origin.as_str(),
+        )
+    };
+    let result = crate::command(&interpreter()?, "library-inspect", path, target, None)?
+        .env(
+            "HUG_INTERNAL_LIBRARY",
+            json!({"kind":kind,"origin":origin}).to_string(),
+        )
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|_| "Cannot start the trusted interpreter. Check HUG_PYTHON.")?;
+    let unavailable="Cannot inspect this function. Check the selected interpreter, origin, registrations and live signature.";
+    let data = serde_json::from_slice::<Value>(&result.stdout)
+        .ok()
+        .filter(|v| {
+            result.status.success()
+                && v["version"] == 1
+                && v["status"] == "inspected"
+                && v["target"] == target
+                && v["origin"] == origin
+                && v["kind"] == kind
+        })
+        .ok_or(unavailable)?;
+    let fields = data["fields"].as_array().ok_or(unavailable)?;
+    let mut out = std::io::stdout().lock();
+    if json {
+        return write_output(&mut out, format_args!("{data}"));
+    }
+    let mut lines = vec![format!("{target}  ({kind}, {origin})")];
+    for f in fields {
+        let name = f["name"].as_str().ok_or(unavailable)?;
+        let ty = f["annotation"].as_str().unwrap_or("unknown");
+        let binding = f["binding"].as_str().ok_or(unavailable)?;
+        let required = if f["required"] == true {
+            "required"
+        } else {
+            "optional"
+        };
+        lines.push(format!("  {name} · {ty} · {binding} · {required}"));
+    }
+    write_output(&mut out, format_args!("{}", lines.join("\n")))
 }

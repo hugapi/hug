@@ -70,8 +70,17 @@ the library. Start from an empty directory to try the standard library.
 
 ```sh
 hug library calendar
+hug library calendar.isleap --only --json
 hug library colorsys.rgb_to_hsv --json
 ```
+
+Use `--only` to inspect one qualified function without listing siblings.
+The smaller response omits review identifiers. For a deliberately trusted
+live signature check, use `hug library math.sqrt --inspect --trust-library`.
+This imports code and reports argument names and declared scalar types.
+If the selected interpreter embeds `math`, add `--builtin`. On those builds
+you can then use `hug web math.sqrt --builtin --trust-library --type x=float`.
+The built-in path currently supports only `math.sqrt`.
 
 Use `--root DIRECTORY` to choose the directory containing the module or
 package. The default search includes the project and the selected Python

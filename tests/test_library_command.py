@@ -2,9 +2,9 @@
 
 import calendar
 import json
-import math
 import re
 import shutil
+import sys
 import unittest
 from html import unescape
 from pathlib import Path
@@ -172,11 +172,9 @@ class LibraryCommand(unittest.TestCase):
         )
         self.assertIn("changed", error)
 
-    @unittest.skipUnless(
-        getattr(math, "__file__", None), "No file-backed math extension"
-    )
     def test_explicit_unverified_extension(self):
-        result = self.form("math.sqrt", {"x": "81"}, "--type", "x=float")
+        flags = ("--builtin",) if "math" in sys.builtin_module_names else ()
+        result = self.form("math.sqrt", {"x": "81"}, "--type", "x=float", *flags)
         self.assertEqual(result, 9.0)
         self.assertIs(type(result), float)
 
