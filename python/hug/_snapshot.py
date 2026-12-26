@@ -12,6 +12,7 @@ from types import NoneType, UnionType
 from typing import Annotated, Union, get_args, get_origin
 
 from ._components import Page
+from ._invariants import bounds, control, requirements, result_bounds
 from ._lifespan import registered
 from ._projection import _public_hints, _selection, planning
 from ._registry import prepare_site
@@ -36,7 +37,9 @@ def _shape(annotation, include):
             return None, {}
         origin, args = get_origin(hint), get_args(hint)
         if origin is Annotated:
-            return visit(args[0], selected, parents, prefix)
+            rule = bounds(args[0], args[1:], "result")
+            kind, schema = visit(args[0], selected, parents, prefix)
+            return kind, json.loads(rule[0].schema()) if rule else schema
         if origin in (Union, UnionType) and len(args) == 2 and NoneType in args:
             item, schema = visit(
                 next(a for a in args if a is not NoneType), selected, parents, prefix
@@ -146,6 +149,9 @@ def _describe(fn, entry, handler, sensitive):
     )
     inputs = []
     for name, kind, choices, default, _, nullable, required in fields:
+        kind, options, hint = control(kind, choices)
+        limits = choices[0] if hint else None
+        choices = options
         choice = kind == "str" and bool(choices)
         safe_default = None
         hidden = sensitive(name)
@@ -162,6 +168,7 @@ def _describe(fn, entry, handler, sensitive):
                 "required": required,
                 "choices": (None if hidden else choices) if choice else [],
                 "default": safe_default,
+                **({"bounds": json.loads(limits)} if limits and not hidden else {}),
             }
         )
     kind, types, _ = output_shape(signature, entry)
@@ -177,6 +184,10 @@ def _describe(fn, entry, handler, sensitive):
         # The registration declares a role, never proof of an access check.
         "actor": "_actor" in entry.provide,
     }
+    if rule := result_bounds(signature.return_annotation):
+        binding["output_bounds"] = json.loads(rule[2][0])
+    if checks := requirements(fn):
+        binding["preconditions"] = [names for _, names, _, _ in checks]
     if entry.kind == "cli":
         binding["cli_output"] = entry.cli_output
     if types:

@@ -149,6 +149,8 @@ pub struct StaticField {
     /// Text rules are independent of the widget. Absence is not proof of plain text.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub validation: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bounds: Option<hug_core::Bounds>,
     pub binding: &'static str,
     /// Python display text, only for known safe defaults. An optional
     /// parameter with no value here has a redacted or computed default.

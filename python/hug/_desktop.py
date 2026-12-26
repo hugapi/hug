@@ -140,8 +140,11 @@ class NavigationList(QListWidget):
 
 
 def _describe(name, doc, fields, settings):
+    from ._invariants import control as scalar_control
+
     controls = []
     for key, kind, choices, default, _, nullable, required in fields:
+        kind, choices, requirement = scalar_control(kind, choices)
         options = settings.get("fields", {}).get(key, {})
         rows = options.get("rows")
         if rows is not None and (choices or kind not in ("str", "nonempty")):
@@ -184,7 +187,7 @@ def _describe(name, doc, fields, settings):
                 "default": default,
                 "nullable": nullable,
                 "rows": rows,
-                "hint": options.get("hint", ""),
+                "hint": " ".join(filter(None, (options.get("hint"), requirement))),
             }
         )
     if "order" in settings:
@@ -459,6 +462,7 @@ def form_widget(
     if description.get("description"):
         stack.addWidget(label(description["description"]))
     controls = {}
+    number_defaults = {}
     descriptions = {}
     errors = {}
     nulls = {}
@@ -471,6 +475,12 @@ def form_widget(
         key = field["name"]
         group, control, toggle, error = _field(field)
         controls[key] = control
+        if field["control"] in ("number", "integer") and type(field.get("default")) in (
+            int,
+            float,
+        ):
+            # A blank defaulted number would reject the next submission.
+            number_defaults[key] = control.text()
         descriptions[key] = control.accessibleDescription()
         errors[key] = error
         if toggle is not None:
@@ -619,6 +629,10 @@ def form_widget(
                 control.setCurrentIndex(-1)
             elif isinstance(control, QCheckBox):
                 control.setChecked(False)
+            elif key in number_defaults:
+                control.setText(number_defaults[key])
+                if key in nulls:
+                    nulls[key].setChecked(False)
             elif isinstance(control, QPlainTextEdit):
                 # A successful reset is untouched, even for required text.
                 with QSignalBlocker(control):

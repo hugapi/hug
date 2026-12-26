@@ -6,6 +6,7 @@ import sys
 from contextlib import redirect_stdout
 
 from . import _native
+from ._invariants import control
 from ._library import _BindingMismatch
 from ._projection import planning
 from ._registry import _RegistrationConflict, _RouteError, bindings, prepare_site
@@ -211,6 +212,7 @@ def explain_inputs(source, signature, fields):
                 actual[root] = (binding, None, param.default is param.empty)
                 continue
             binding = "keyword_only"
+        kind, choices, _ = control(kind, choices)
         if kind == "str" and choices:
             kind = "choices"
         elif kind in ("email", "nonempty", "textarea", "nonempty_textarea"):

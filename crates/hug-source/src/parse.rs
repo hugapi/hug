@@ -8,6 +8,7 @@ use std::path::Path;
 
 mod aliases;
 mod bindings;
+mod bounds;
 mod checks;
 mod exports;
 mod files;
@@ -223,6 +224,9 @@ fn select_body(
         } else {
             vec![]
         };
+        if function.decorator_list.iter().any(|d| matches!(&d.expression, Expr::Call(call) if checks::member(call) == Some("require"))) {
+            warnings.push("A hug.require predicate is opaque to source inspection. Hug checks it only on submission.".into());
+        }
         // Each recognized hug.example decorator preserves the original function.
         // Unresolved examples and other wrappers still merit a runtime check.
         if function.decorator_list.len()
@@ -331,6 +335,7 @@ fn return_annotation(function: &StmtFunctionDef, aliases: &aliases::Aliases<'_>)
             .outputs
             .get(&function.start())
             .map(|(ty, _)| ty.clone())
+            .or_else(|| bounds::read(r, aliases).map(|rule| rule.annotation()))
             .or_else(|| annotation(r))
             .unwrap_or_else(|| "?".into())
     })
@@ -475,6 +480,13 @@ fn parameter(
     let (blocked, redact) = redaction(name);
     let nullable = ty.and_then(nullable_member);
     let base = nullable.or(ty);
+    let bounds = base
+        .filter(|_| !redact)
+        .and_then(|expr| bounds::read(expr, aliases));
+    let suffix = if nullable.is_some() { " | None" } else { "" };
+    let rule_display = bounds
+        .as_ref()
+        .map(|rule| format!("{}{suffix}", rule.annotation()));
     let text = base
         .filter(|_| !redact)
         .and_then(text_metadata)
@@ -490,6 +502,9 @@ fn parameter(
         .and_then(|expr| files::metadata(expr, aliases));
     let file_display = file.as_ref().map(files::display);
     let mut hint = ty.and_then(|expr| {
+        if let Some(rule) = &bounds {
+            return Some(format!("{}{suffix}", rule.scalar));
+        }
         if file.is_some() {
             return Some("bytes".into());
         }
@@ -539,6 +554,7 @@ fn parameter(
         display.push_str(
             text.as_ref()
                 .map(|t| t.display.as_str())
+                .or(rule_display.as_deref())
                 .or(file_display.as_deref())
                 .or(hint.as_deref())
                 .or(resolved.as_deref())
@@ -614,6 +630,7 @@ fn parameter(
     let description = text
         .as_ref()
         .map(|t| &t.display)
+        .or(rule_display.as_ref())
         .or(file_display.as_ref())
         .or(kind.as_ref());
     let reason = match (description, control) {
@@ -658,6 +675,7 @@ fn parameter(
         file,
         file_hint,
         control,
+        bounds,
         validation,
     });
 }

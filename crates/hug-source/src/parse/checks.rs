@@ -128,6 +128,44 @@ impl<'a> Checks<'a> {
         }
     }
 
+    fn bounds(&mut self, hint: &Expr, default: Option<&Expr>) {
+        let inner = super::nullable_member(hint).unwrap_or(hint);
+        let Some(rule) = super::bounds::declared(inner, &self.hints) else {
+            return;
+        };
+        let rule = match rule {
+            Ok(rule) => rule,
+            Err(reason) => {
+                self.report(
+                    "HUG-BOUNDS-001",
+                    "error",
+                    hint.range(),
+                    None,
+                    reason,
+                    "Choose compatible literal bounds with at least one allowed value.",
+                );
+                return;
+            }
+        };
+        let Some(default) = default else { return };
+        if let Ok(value) = crate::examples::literal(default) {
+            if matches!(value, crate::ExampleValue::Null) && super::nullable_member(hint).is_some()
+            {
+                return;
+            }
+            if !rule.accepts(&serde_json::json!(value)) {
+                self.report(
+                    "HUG-BOUNDS-002",
+                    "error",
+                    default.range(),
+                    Some(hint.range()),
+                    "This default violates its declared type or bounds.",
+                    "Choose a valid default or review the rule.",
+                );
+            }
+        }
+    }
+
     fn examples(&mut self, function: &StmtFunctionDef, trusted_hug: bool) {
         let doc = super::documentation(&function.body);
         if function.decorator_list.is_empty() && !doc.contains(">>> ") {
@@ -800,11 +838,39 @@ fn analyze(
     if let (Ok(exports), Ok(_)) = (exports, &script) {
         let check_columns = text.contains("columns") && text.contains("dataclass");
         let check_examples = text.contains("example") || text.contains(">>> ");
-        if text.contains('{') || check_columns || check_examples {
+        let check_bounds = text.contains("Range") || text.contains("Length");
+        if text.contains('{') || check_columns || check_examples || check_bounds {
             let mut bindings = None;
             checks.hints = aliases::collect(body, &exports, &mut bindings);
             if check_columns {
                 columns = tables::declared(body, &exports, &checks.hints, bindings.as_ref());
+            }
+            if check_bounds {
+                for stmt in body {
+                    let Stmt::FunctionDef(function) = stmt else {
+                        continue;
+                    };
+                    if !exports.includes(function.name.as_str()) {
+                        continue;
+                    }
+                    let params = &function.parameters;
+                    for arg in params
+                        .posonlyargs
+                        .iter()
+                        .chain(&params.args)
+                        .chain(&params.kwonlyargs)
+                    {
+                        if let Some(hint) = arg.parameter.annotation().filter(|_| {
+                            !arg.parameter.name.starts_with('_')
+                                && !super::hide_default(&arg.parameter.name)
+                        }) {
+                            checks.bounds(hint, arg.default());
+                        }
+                    }
+                    if let Some(hint) = function.returns.as_deref() {
+                        checks.bounds(hint, None);
+                    }
+                }
             }
             if check_examples {
                 let import = super::surfaces::hug_import(body, &mut bindings, false)
