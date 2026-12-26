@@ -26,7 +26,8 @@ def sum(number1: int, number2: int) -> int:
 
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QListWidget, QPushButton, QWidget
+from PySide6.QtGui import QAccessible
+from PySide6.QtWidgets import QApplication, QLabel, QListWidget, QPushButton, QWidget
 
 
 def _inspect_window():
@@ -41,6 +42,16 @@ def _inspect_window():
         print("sidebar", bool(sidebar))
         if sidebar:
             print("tools", [sidebar.item(i).text() for i in range(sidebar.count())])
+        else:
+            window.resize(1100, 680)
+            app.processEvents()
+            first = window.findChild(QWidget, "calculate_shipping")
+            second = window.findChild(QWidget, "sum")
+            print("across", first.x() < second.x(), "below", first.y() < second.y())
+            for label in first.findChildren(QLabel):
+                if label.text() == calculate_shipping.__doc__:
+                    interface = QAccessible.queryAccessibleInterface(label)
+                    print("summary", label.isVisible(), interface.text(QAccessible.Text.Name))
     finally:
         app.quit()
 
@@ -194,6 +205,42 @@ class AdaptiveDesktop(unittest.TestCase):
         )
         self.assertEqual(self.calls, ["shipping", "sum", "shipping"])
 
+    def launch_project(self, root):
+        result = subprocess.run(
+            [HUG, "ui", "."],
+            cwd=root,
+            env=dict(
+                os.environ, HUG_PYTHON=sys.executable, QT_QPA_PLATFORM="offscreen"
+            ),
+            timeout=20,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result)
+        return result.stdout
+
+    def test_installed_summary_affects_wide_layout_and_respects_override(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        short = "Calculate the cost of shipping a package."
+        long = short + " Include packaging in the total weight." * 9
+        for summary, override, grid in (
+            (short, False, True),
+            (long, False, False),
+            (long, True, True),
+        ):
+            with self.subTest(length=len(summary), override=override):
+                (root / "file.py").write_text(
+                    APP.replace(short, summary), encoding="utf-8"
+                )
+                if override:
+                    (root / "hug.layout.toml").write_text(
+                        '[project]\nlayout = "grid"\n', encoding="utf-8"
+                    )
+                output = self.launch_project(root)
+                self.assertIn(f"across {grid} below {not grid}", output)
+                self.assertIn(f"summary True {summary}", output)
+
     def test_installed_cli_uses_layout_and_form_settings_together(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         source = root / "file.py"
@@ -210,27 +257,14 @@ class AdaptiveDesktop(unittest.TestCase):
                     'groups = { "file.py:calculate_shipping" = "Quotes" }\n',
                     encoding="utf-8",
                 )
-            result = subprocess.run(
-                [HUG, "ui", "."],
-                cwd=root,
-                env=dict(
-                    os.environ, HUG_PYTHON=sys.executable, QT_QPA_PLATFORM="offscreen"
-                ),
-                timeout=20,
-                text=True,
-                capture_output=True,
-                check=False,
-            )
-            self.assertEqual(result.returncode, 0, result)
-            self.assertIn(
-                "calculate_shipping Parcel costs Get quote True", result.stdout
-            )
-            self.assertIn(f"sum Total Add {not sidebar}", result.stdout)
-            self.assertIn(f"sidebar {sidebar}", result.stdout)
+            output = self.launch_project(root)
+            self.assertIn("calculate_shipping Parcel costs Get quote True", output)
+            self.assertIn(f"sum Total Add {not sidebar}", output)
+            self.assertIn(f"sidebar {sidebar}", output)
             if sidebar:
                 self.assertIn(
                     "tools ['Quotes', 'Parcel costs', 'Other tools', 'Total']",
-                    result.stdout,
+                    output,
                 )
             self.assertEqual(source.read_bytes(), APP.encode())
 

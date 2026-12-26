@@ -188,7 +188,7 @@ class LibraryAPI(unittest.TestCase):
                 self.assertFalse(result.stdout)
         self.assertFalse(Path("imported").exists())
 
-    def _alias_catalog(self, source, *, project=True):
+    def _offers(self, source, *, project=True):
         Path("offers.py").write_text(
             'from pathlib import Path\nPath("imported").touch()\n' + source
         )
@@ -199,21 +199,102 @@ class LibraryAPI(unittest.TestCase):
             )
         )
         self.assertFalse(Path("imported").exists())
+        self.assertNotIn("canary", json.dumps(data))
         return {item["name"]: item for item in data["callables"]}
+
+    def test_only_project_catalog_groups_direct_public_registrations(self):
+        Path("rates.py").write_text(
+            "import hug\n@hug.get('/rates-canary')\ndef public(): pass\n"
+        )
+        source = """
+import hug
+from rates import public as imported
+__all__ = ['submit', 'view', 'quote_form', 'quote', 'imported', 'plain', 'dynamic', 'events']
+
+@hug.get("/route-canary")
+@hug.post("/write-canary", provide={"_actor": _provider_canary})
+@hug.get("/second-canary")
+async def submit(weight: int, *, _actor): return weight
+
+hug.cli("command-canary")(submit)
+hug.cli("extra-canary")(submit)
+quote = submit
+
+@hug.page("/page-canary", provide={"_actor": _provider_canary})
+def view(*, _actor): return hug.text("Hi")
+
+@hug.stream("/events-canary")
+def events(): yield 1
+
+@hug.ui("/ui-canary")
+def quote_form(): pass
+
+def plain(): pass
+def dynamic(): pass
+if enabled:
+    hug.ui("/dynamic-canary")(dynamic)
+
+@hug.get("/private-canary")
+def _staff_canary(): pass
+
+@hug.get("/omitted-canary")
+def unlisted_canary(): pass
+"""
+        entries = self._offers(source)
+        self.assertEqual(
+            set(entries),
+            {
+                "submit",
+                "view",
+                "quote_form",
+                "quote",
+                "imported",
+                "plain",
+                "dynamic",
+                "events",
+            },
+        )
+        self.assertNotIn("_actor", json.dumps(entries))
+        self.assertEqual(entries["quote"]["evidence"], "alias")
+        self.assertEqual(entries["imported"]["evidence"], "reexport")
+        surfaces = {
+            name: entry["authored_surfaces"]
+            for name, entry in entries.items()
+            if "authored_surfaces" in entry
+        }
+        self.assertEqual(
+            surfaces,
+            {
+                "submit": ["get", "post", "cli"],
+                "view": ["page"],
+                "quote_form": ["ui"],
+                "events": ["stream"],
+            },
+        )
+        ordinary = self._offers(source, project=False)
+        self.assertEqual(ordinary.keys(), entries.keys())
+        for entry in ordinary.values():
+            self.assertNotIn("authored_surfaces", entry)
+
+    def test_dynamic_hug_binding_does_not_imply_registration(self):
+        entries = self._offers(
+            "import hug\n@hug.cli()\ndef _hidden_canary(): pass\n"
+            "if enabled: hug = other\n"
+            "@hug.cli('command-canary')\ndef charge(): pass\n"
+        )
+        self.assertNotIn("authored_surfaces", entries["charge"])
 
     def test_only_project_catalog_marks_a_reviewed_local_alias_for_a_form(self):
         source = (
             "def calculate_rate(distance: int): return 2 * distance\n"
             "delivery = calculate_rate\n__all__ = ['delivery']\n"
         )
-        entry = self._alias_catalog(source)["delivery"]
+        entry = self._offers(source)["delivery"]
         self.assertEqual(entry["origin"], "offers.calculate_rate")
         self.assertTrue(entry["review"])
         self.assertIs(entry["alias_form"], True)
-        self.assertNotIn(
-            "alias_form", self._alias_catalog(source, project=False)["delivery"]
-        )
-        entries = self._alias_catalog(
+        self.assertNotIn("alias_form", self._offers(source, project=False)["delivery"])
+        entries = self._offers(
             "def price(zone: str, weight: float, express: bool = False): return weight\n"
             "delivery = price\n"
         )
@@ -224,7 +305,7 @@ class LibraryAPI(unittest.TestCase):
         many = "def rate(distance: int): return distance\n" + "".join(
             f"delivery{i} = rate\n" for i in range(128)
         )
-        entries = self._alias_catalog(many)
+        entries = self._offers(many)
         self.assertEqual(len(entries), 129)
         self.assertNotIn("review", entries["delivery0"])
         self.assertFalse(entries["delivery0"].get("alias_form"))
@@ -246,14 +327,12 @@ class LibraryAPI(unittest.TestCase):
             "from rates import quote",
         ):
             with self.subTest(source=source):
-                entry = self._alias_catalog(
+                entry = self._offers(
                     source + "\ndelivery = quote\n__all__ = ['delivery']\n"
                 )["delivery"]
                 self.assertTrue(entry["review"])
                 self.assertFalse(entry.get("alias_form"))
-        entries = self._alias_catalog(
-            plain + "\ndelivery = quote\n__all__ = ['quote']\n"
-        )
+        entries = self._offers(plain + "\ndelivery = quote\n__all__ = ['quote']\n")
         self.assertNotIn("delivery", entries)
         self.assertFalse(entries["quote"].get("alias_form"))
 

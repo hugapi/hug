@@ -102,7 +102,9 @@ fn application(
     if symbols.is_empty() || symbols.iter().any(|s| !s.authored_surfaces.is_empty()) {
         return Ok(None);
     }
-    let (layout, sections) = tools(root, path, &mut symbols, true)?;
+    let ToolLayout {
+        layout, sections, ..
+    } = tools(root, path, &mut symbols, true)?;
     // The ordinary standalone path also loads named examples.
     if sections.is_empty() || (!reviewed && symbols.len() == 1) {
         return Ok(None);
@@ -152,12 +154,18 @@ fn application(
     Ok(Some(cmd))
 }
 
+pub(super) struct ToolLayout {
+    pub layout: String,
+    pub sections: Vec<Section>,
+    pub reason: String,
+}
+
 pub(super) fn tools(
     root: &Path,
     path: &Path,
     symbols: &mut [source::Symbol],
     explain: bool,
-) -> Result<(String, Vec<Section>), String> {
+) -> Result<ToolLayout, String> {
     let canonical = root.canonicalize().map_err(|e| e.to_string())?;
     let root = canonical.as_path();
     let parent = path.parent().ok_or("Choose a local module.")?;
@@ -194,5 +202,9 @@ pub(super) fn tools(
             "All tools are hidden. Restore a tool in hug studio or edit hug.layout.toml.".into(),
         );
     }
-    Ok((model.layout, sections))
+    Ok(ToolLayout {
+        layout: model.layout,
+        sections,
+        reason: origins.layout_reason,
+    })
 }

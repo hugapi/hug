@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, QTimer
+from PySide6.QtCore import QProcess, QSignalBlocker, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
@@ -16,8 +16,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ._desktop import _show, label
+from ._desktop import Choice, _show, label
 from ._library import _public
+
+_SURFACES = ("GET", "POST", "Stream", "Page", "UI", "CLI")
 
 
 class Project(QWidget):
@@ -56,6 +58,13 @@ class Project(QWidget):
             lambda: self.fetch(self.module, query=self.search.text().strip())
         )
         search_row.addWidget(self.search_project)
+        self.surface = Choice()
+        self.surface.setAccessibleName("Filter by authored interface")
+        self.surface.currentIndexChanged.connect(
+            lambda: self.filter(self.search.text())
+        )
+        self.surface.hide()
+        layout.addWidget(self.surface)
         self.items = QListWidget()
         self.items.setAccessibleName("Modules and declarations")
         self.items.currentItemChanged.connect(self.describe)
@@ -121,6 +130,7 @@ class Project(QWidget):
         self.verifying = verify
         if not verify:
             self.module_tools.hide()
+            self.set_surfaces(())
         self.searching = query is not None
         self.setEnabled(False)
         if self.searching:
@@ -180,6 +190,7 @@ class Project(QWidget):
             self.review.clear()
             self.imports.clear()
             self.module_tools.hide()
+            self.set_surfaces(())
             self.buttons()
             self.status.setText(
                 "Cannot search the project. Try a shorter query or go back."
@@ -204,6 +215,8 @@ class Project(QWidget):
         self.module_tools.setVisible(bool(sections))
         if sections:
             lines = [f"Opening {self.filename()} shows these tools"]
+            if reason := data.get("layout_reason"):
+                lines[0] += f" · {reason}"
             for section in sections:
                 names = ", ".join(section["names"])
                 group = section["label"]
@@ -229,11 +242,20 @@ class Project(QWidget):
                 None,
             )
         selected = None
+        available = set()
         for item in data["callables"]:
             name = f"{self.module}.{item['name']}"
             text = name + (item["signature"] or "")
             if item["evidence"] != "source":
                 text += f" · {item['evidence']} ({item['origin']})"
+            surfaces = [
+                label
+                for label in _SURFACES
+                if label.lower() in item.get("authored_surfaces", ())
+            ]
+            if surfaces:
+                available.update(surfaces)
+                text += " · " + ", ".join(surfaces)
             unresolved = [f["name"] for f in item["fields"] if not f["control"]]
             hint = "Unresolved controls: " + ", ".join(unresolved) if unresolved else ""
             alias = item.get("alias_form") and item.get("review")
@@ -256,17 +278,24 @@ class Project(QWidget):
                 )
             if sections and item["name"] not in visible:
                 hint = ("Not shown when opening this module.\n" + hint).strip()
+            if surfaces and data.get("module_capability") == "page":
+                hint = (
+                    "Opening this module starts its authored application with its access checks.\n"
+                    + hint
+                ).strip()
             row = self.add(
                 text,
                 "\n".join(filter(None, (text, hint, item["doc"]))),
                 None,
                 alias=item["name"] if alias else None,
+                surfaces=surfaces,
             )
             if item["name"] == self.function and item["evidence"] in (
                 "source",
                 "alias",
             ):
                 selected = row
+        self.set_surfaces(available)
         self.filter("")
         note = "\n".join(data["warnings"])
         if self.function:
@@ -313,12 +342,21 @@ class Project(QWidget):
         self.status.setText(summary)
         (self.items if self.items.count() else self.search).setFocus()
 
-    def add(self, title, details, module, function=None, *, alias=None):
+    def set_surfaces(self, available):
+        with QSignalBlocker(self.surface):
+            self.surface.clear()
+            if available:
+                self.surface.addItem("All")
+                self.surface.addItems([s for s in _SURFACES if s in available])
+        self.surface.setVisible(bool(available))
+
+    def add(self, title, details, module, function=None, *, alias=None, surfaces=()):
         item = QListWidgetItem(title)
         item.details = details
         item.module = module
         item.function = function
         item.alias = alias
+        item.surfaces = surfaces
         self.items.addItem(item)
         return item
 
@@ -327,10 +365,16 @@ class Project(QWidget):
         query = text.casefold()
         # A freshly loaded result set is unfiltered, with the query still in the box.
         self.search_project.setEnabled(bool(self.search.text().strip()))
+        surface = (
+            self.surface.currentText() if self.surface.currentIndex() > 0 else None
+        )
         first = None
         for index in range(self.items.count()):
             item = self.items.item(index)
-            item.setHidden(query not in item.details.casefold())
+            item.setHidden(
+                query not in item.details.casefold()
+                or (surface is not None and surface not in item.surfaces)
+            )
             if not item.isHidden() and first is None:
                 first = item
         self.items.setCurrentItem(first)

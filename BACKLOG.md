@@ -11,10 +11,10 @@ Keep isolated build directories and environments for parallel verification.
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
 | Lead | [Private beta 1](PRIVATE_BETA.md) and M7 | Keep the installed large-project pair stable while verifying follow-up changes |
-| Access | Browser and CI | Check exported aliases after review, including one deliberate call and stale refusals |
-| Parity | Project catalogs | Verify directory exclusions and clear guidance for alias-only modules |
-| Numbers | Native navigation | Confirm one reviewed export can open without authorizing a module |
-| hug studio team | Both editors | Retain focused controls in large grids, then verify the shared project catalog |
+| Access | Browser and CI | Verify keyboard filtering without scripts and check platform jobs |
+| Parity | Project catalogs | Verify direct registration groups and mixed-module privacy |
+| Numbers | Native navigation | Verify accessible selection, cancellation and layout explanations |
+| hug studio team | Both editors | Integrate layout explanations and authored interface filters |
 
 Keep platform, soak, comparative benchmark and release automation work
 separate from beta updates. The owner is the only human participant.

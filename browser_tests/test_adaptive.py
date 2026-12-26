@@ -56,6 +56,43 @@ class AdaptiveApplication(unittest.TestCase):
             page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         )
 
+    def check_long_summary(self, layout, settings=None):
+        summary = " ".join(["Include both the box and its contents in the weight."] * 7)
+        page = self.start(
+            extra=f'''
+def estimate(weight_kg: float, distance: int):
+    """{summary}"""
+    return weight_kg * distance
+''',
+            settings=settings,
+        )
+        expect(page.locator(".hug-adaptive")).to_have_attribute("data-layout", layout)
+        expect(page.get_by_text(summary, exact=True)).to_be_visible()
+        shipping, add, estimate = page.get_by_role("form").all()
+        first = add.get_by_label("Number1")
+        distance = estimate.get_by_label("Distance")
+        first.fill("12")
+        distance.fill("75")
+        for viewport in (NARROW, WIDE):
+            if viewport == NARROW:
+                self.narrow(page)
+            else:
+                page.set_viewport_size(viewport)
+            self.assertEqual(
+                shipping.bounding_box()["x"] == add.bounding_box()["x"],
+                viewport == NARROW or layout == "stack",
+            )
+            expect(distance).to_be_focused()
+            expect(distance).to_have_value("75")
+            expect(first).to_have_value("12")
+        self.assertEqual(self.posts, [])
+
+    def test_long_summary_stacks_compact_forms(self):
+        self.check_long_summary("stack")
+
+    def test_explicit_grid_overrides_long_summary(self):
+        self.check_long_summary("grid", '[project]\nlayout = "grid"\n')
+
     def test_shipping_and_sum_reflow_without_losing_results_drafts_or_errors(self):
         page = self.start()
         shipping = page.get_by_role("form", name="Calculate Shipping")

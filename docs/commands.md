@@ -342,11 +342,26 @@ parameter name such as `weight`. Results lead back to the selected module
 for review. The same [source search](library-api.md) is available with
 `hug library --search weight`.
 
+In a module with `@hug.get` and `@hug.post` functions, select **POST** to
+see the functions registered for that method. Enter part of a name to narrow
+the list. In a browser, press **Search** to apply the filter. A function
+registered on multiple interfaces appears in each matching group. **All**
+restores the list. **Search project** always checks every interface.
+The filter reads direct Python declarations only. Opening an authored
+application still runs its original access checks.
+
 The source list includes declarations that the layout can omit. Check the
 ordered groups and tools before opening a module. If you see a public alias
 such as `delivery = calculate_rate`, opening the module may show only
 `calculate_rate`. Native builds with the separate **Open delivery** button
 let you open just that reviewed alias. This still imports its module.
+
+The launch review explains the initial layout. One visible tool gets a
+single form. Two to four compact forms share a responsive grid. A long
+summary or a tall form can switch those tools to a stack. Five or more
+get a searchable sidebar. An explicit setting can override the automatic
+choice for multiple forms. Changing window size reflows the grid without
+resubmitting a form.
 
 Only trust a module if you trust its imports, including package initializers.
 Opening it runs Python. Keep the original window or tab open while
