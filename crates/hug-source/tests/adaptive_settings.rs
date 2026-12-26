@@ -129,7 +129,8 @@ fn unicode_and_quoted_paths_round_trip_without_extra_toml_keys() {
 }
 
 use hug_source::adaptive::settings::{
-    explain, module_with_settings, plan_scope, scope_preferences, scoped_with_settings,
+    explain, module_with_settings, package_scope, plan_scope, scope_preferences,
+    scoped_with_settings,
 };
 
 const FILE: &str = "pkg/sub/ops.py";
@@ -273,4 +274,58 @@ fn precomputed_model_matches_the_symbol_projection_and_origins() {
     );
     assert_eq!(origin.layout.as_deref(), Some(FILE));
     assert_eq!(origin.order, ["project", "pkg", "pkg/sub", FILE]);
+}
+
+#[test]
+fn reserved_directory_names_keep_package_settings_distinct_from_root_and_modules() {
+    let file = "project/archive.py/tools.py";
+    let mut source = tools();
+    let module = symbols_from_text(Path::new(file), "def a(): ...\ndef b(): ...").unwrap();
+    source.extend(module.clone());
+    assert_eq!(package_scope("nested/project"), "nested/project");
+    let parent = package_scope("project");
+    let child = package_scope("project/archive.py");
+    assert_eq!(parent, "project:");
+    assert_eq!(child, "project/archive.py:");
+
+    let root = "[project]\nlayout = \"grid\" # root\n";
+    let order = [format!("{file}:b")];
+    let text = plan_scope(&source, root, &parent, Some("sidebar"), &order).unwrap();
+    assert_eq!(
+        text,
+        format!("{root}[packages.\"project\"]\nlayout = \"sidebar\"\norder = [\"{file}:b\"]\n")
+    );
+    assert_eq!(preferences(&text).unwrap(), (Some("grid".into()), vec![]));
+    let inherited = module_with_settings(&module, &text, file).unwrap();
+    assert_eq!(inherited.layout, "sidebar");
+    assert_eq!(inherited.entries[0].name, "b");
+    assert_eq!(
+        scoped_with_settings(&source, &text, &parent)
+            .unwrap()
+            .entries
+            .len(),
+        2
+    );
+    assert!(plan_scope(&source, &text, &parent, None, &["tools.py:total".into()]).is_err());
+
+    let text = plan_scope(&source, &text, &child, Some("stack"), &[]).unwrap();
+    assert!(text.contains("[packages.\"project/archive.py\"]"));
+    let origins = explain(&source, &text, file).unwrap();
+    assert_eq!(origins.layout.as_deref(), Some(child.as_str()));
+    assert_eq!(origins.order, [parent]);
+    let reset = plan_scope(&source, &text, &child, None, &[]).unwrap();
+    assert_eq!(
+        module_with_settings(&module, &reset, file).unwrap().layout,
+        "sidebar"
+    );
+    assert!(reset.starts_with(root));
+    for invalid in [
+        "nested:",
+        "project::",
+        "project:/archive.py",
+        "a:b.py:",
+        "../a.py:",
+    ] {
+        assert!(scope_preferences(&text, invalid).is_err(), "{invalid}");
+    }
 }

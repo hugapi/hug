@@ -33,7 +33,30 @@ fn parse(text: &str) -> Result<Document, String> {
     })
 }
 
+/// Return the settings ID for a project-relative package path with `/` separators.
+/// Only directories named like the root scope (`project`) or a module (`*.py`)
+/// need a trailing colon. TOML keys and function identities keep the original path.
+pub fn package_scope(path: &str) -> String {
+    if path == "project" || path.ends_with(".py") {
+        format!("{path}:")
+    } else {
+        path.to_owned()
+    }
+}
+
+fn package_path(scope: &str) -> &str {
+    scope.strip_suffix(':').unwrap_or(scope)
+}
+
 fn check_scope(scope: &str) -> Result<(), String> {
+    let path = package_path(scope);
+    if path != scope && package_scope(path) != scope {
+        return Err("Choose a valid package scope.".into());
+    }
+    check_path(path)
+}
+
+fn check_path(scope: &str) -> Result<(), String> {
     if scope.contains(['\\', ':'])
         || !crate::printable(scope)
         || scope.split('/').any(|part| matches!(part, "" | "." | ".."))
@@ -48,7 +71,7 @@ fn includes(scope: &str, path: &str) -> bool {
         || if scope.ends_with(".py") {
             scope == path
         } else {
-            path.strip_prefix(scope)
+            path.strip_prefix(package_path(scope))
                 .is_some_and(|rest| rest.starts_with('/'))
         }
 }
@@ -58,7 +81,7 @@ impl Document {
         match scope {
             "project" => self.project.as_ref(),
             path if path.ends_with(".py") => self.modules.get(path),
-            path => self.packages.get(path),
+            path => self.packages.get(package_path(path)),
         }
     }
 }
@@ -79,7 +102,7 @@ fn public_id(scope: &str, id: &str) -> bool {
         return false;
     };
     path.ends_with(".py")
-        && check_scope(path).is_ok()
+        && check_path(path).is_ok()
         && includes(scope, path)
         && name.starts_with(|c| CodePointSetData::new::<XidStart>().contains(c))
         && name
@@ -201,19 +224,18 @@ pub fn resolve_model(
         .collect();
     let parents = scope
         .match_indices('/')
-        .map(|(i, _)| &scope[..i])
-        .filter(|s| *s != "project");
-    let scopes = std::iter::once("project")
+        .map(|(i, _)| package_scope(&scope[..i]));
+    let scopes = std::iter::once("project".to_owned())
         .chain(parents)
-        .chain((scope != "project").then_some(scope));
+        .chain((scope != "project").then(|| scope.to_owned()));
     for current in scopes {
-        let Some(section) = document.section(current) else {
+        let Some(section) = document.section(&current) else {
             continue;
         };
         let settings = section.get_ref();
-        settings.check(current)?;
+        settings.check(&current)?;
         if let Some(value) = settings.layout() {
-            origins.layout = Some(current.into());
+            origins.layout = Some(current.clone());
             layout = value;
         }
         if settings.order().is_empty() {
@@ -233,7 +255,7 @@ pub fn resolve_model(
         if !rank.is_empty() {
             // Stable sort pins this scope's prefix and retains inherited order.
             entries.sort_by_cached_key(|(i, _)| rank.get(i).copied().unwrap_or(usize::MAX));
-            origins.order.push(current.into());
+            origins.order.push(current);
         }
     }
     model.entries = entries.into_iter().map(|(_, entry)| entry).collect();
