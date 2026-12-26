@@ -390,10 +390,12 @@ fn dispatch() -> Result<u8, String> {
     let mut against = None;
     let mut strict = false;
     let mut presentation = false;
+    let mut examples = false;
     if action == "inspect" {
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--json" if !json => json = true,
+                "--examples" if !examples => examples = true,
                 "--presentation" if !presentation => presentation = true,
                 "--strict" if !strict => strict = true,
                 "--against" if against.is_none() => {
@@ -401,6 +403,9 @@ fn dispatch() -> Result<u8, String> {
                 }
                 _ => return Err(format!("Unexpected argument {arg}. Try hug --help.")),
             }
+        }
+        if examples && (against.is_some() || target == "." || target.ends_with(".py")) {
+            return Err("Use hug inspect FUNCTION --examples [--json].".into());
         }
         if presentation && (against.is_some() || target == "." || target.ends_with(".py")) {
             return Err("Use hug inspect FUNCTION --presentation [--json].".into());
@@ -433,6 +438,10 @@ fn dispatch() -> Result<u8, String> {
     }
     if json || against.is_some() {
         let mut output = serde_json::to_value(&s).map_err(|e| e.to_string())?;
+        if examples {
+            output["examples"] =
+                serde_json::to_value(source::read_examples(&s)?).map_err(|e| e.to_string())?;
+        }
         if presentation {
             output["presentation"] = design::explain(&s)?;
         }
@@ -455,6 +464,13 @@ fn dispatch() -> Result<u8, String> {
         }
         println!("{}{}\n{}", s.name, s.signature, s.doc);
         requirements(&s);
+        if examples {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&source::read_examples(&s)?)
+                    .map_err(|e| e.to_string())?
+            );
+        }
         if s.requires_private_input {
             println!("\n{}\n", source::PRIVATE_INPUT_GUIDANCE);
         } else if s.fields.iter().any(|field| field.control == Some("file"))

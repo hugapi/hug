@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at db8104d](https://github.com/hugapi/HOPE/tree/db8104d2033975ca3282dee62dd2e35d85932adf/all).
+Source of truth for the specifications is [HOPE at ba9b69a](https://github.com/hugapi/HOPE/tree/ba9b69a26ed6e31479e8eb91d9bd5351785d0ce7/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 The [owner walkthrough](research/usability/owner.md) supersedes earlier
@@ -1341,3 +1341,13 @@ ran separately. No human or production deployment results are implied.
 - 323. [Protected form accounting](research/profile-outcomes.md) was
   retested on a later development wheel after four completed POSTs were
   incorrectly reported as abandoned.
+
+### 327 · First-class examples
+
+The source [collector](crates/hug-source/src/examples.rs) and
+[catalog](crates/hug-source/src/catalog.rs) parse literal cases and validate
+version 1 companion inputs. [Source tests](crates/hug-source/tests/examples.rs)
+and [companion tests](crates/hug-source/tests/example_catalog.rs) cover
+stale, untrusted, conflicting and sensitive cases. Verify the application
+and editor surfaces independently, including deliberate execution, output
+redaction, reviewed repair, documentation and schema publication.

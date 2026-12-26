@@ -1,6 +1,6 @@
 # Hug 3 delivery plan
 
-[Accepted HOPEs at db8104d](https://github.com/hugapi/HOPE/tree/db8104d2033975ca3282dee62dd2e35d85932adf/all)
+[Accepted HOPEs at ba9b69a](https://github.com/hugapi/HOPE/tree/ba9b69a26ed6e31479e8eb91d9bd5351785d0ce7/all)
 define the scope. [Implementation status](IMPLEMENTATION_STATUS.md) tracks evidence.
 The [engineering queue](BACKLOG.md) records parallel ownership and next work.
 The roadmap is an ordered set of gates. Advance independent work in parallel.
@@ -67,7 +67,7 @@ Keep provider setup, explicit publication and verification separately timed.
 
 ## Native and web interfaces
 
-[HOPE 326](https://github.com/hugapi/HOPE/blob/db8104d2033975ca3282dee62dd2e35d85932adf/all/HOPE-326--Native-and-Web-Interfaces.md)
+[HOPE 326](https://github.com/hugapi/HOPE/blob/ba9b69a26ed6e31479e8eb91d9bd5351785d0ce7/all/HOPE-326--Native-and-Web-Interfaces.md)
 requires two independent renderers for both applications and hug studio.
 Use `hug ui` and `hug design` for native windows. Use `hug web` and
 `hug design --web` for browser applications and the browser editor.
@@ -101,3 +101,11 @@ presentation in TOML. A draft is an intermediate result.
 | Editing and recovery | Application plan | Exact diff, external edit, interrupted save, undo, reopen |
 | Local execution | M3 reload, editing | Trusted launch, editor change, last good worker, no partial project or implicit publication |
 | Independent verification | All above | Shipping, board and protected pages without editor installed, keyboard and human review |
+
+## First-class examples
+
+[HOPE 327](https://github.com/hugapi/HOPE/blob/ba9b69a26ed6e31479e8eb91d9bd5351785d0ce7/all/HOPE-327--First-Class-Examples.md)
+uses one reviewed example across inspection, documentation, forms and
+explicit tests. Keep private inputs, authority and real results out of
+inert previews. Require independent failure, stale signature repair and
+disposable adapter runs before closing this gate.

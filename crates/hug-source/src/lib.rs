@@ -3,6 +3,10 @@
 
 #![forbid(unsafe_code)]
 
+mod catalog;
+pub use catalog::{example_catalog, read_examples, ExampleCase, ExampleCatalog, EXAMPLE_LIMIT};
+mod examples;
+pub use examples::{Example, ExampleExpectation, ExampleValue};
 mod parse;
 mod source;
 pub use parse::{
@@ -92,6 +96,11 @@ pub struct Symbol {
     /// Direct source registrations in authored order. Absence is inconclusive.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub authored_surfaces: Vec<&'static str>,
+    /// Only project values on explicit request.
+    #[serde(skip)]
+    pub examples: Vec<Example>,
+    #[serde(skip)]
+    pub example_eligible: bool,
     pub warnings: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub script: Option<ScriptMetadata>,

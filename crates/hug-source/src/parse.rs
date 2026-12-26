@@ -138,11 +138,12 @@ fn select_text(
         if !wanted(name) {
             continue;
         }
-        let (hints, surfaces) = evidence.get_or_insert_with(|| {
+        let (hints, surfaces, hug_import) = evidence.get_or_insert_with(|| {
             let mut bindings = None;
             (
                 aliases::collect(body, &exports, &mut bindings),
                 surfaces::collect(body, &mut bindings),
+                surfaces::hug_import(body, &mut bindings, false).map(|i| body[i].start()),
             )
         });
         let (signature, mut fields) = signature_with_aliases(function, hints);
@@ -153,12 +154,40 @@ fn select_text(
             warnings.push("Decorators may change the signature at runtime.".into());
         }
         let docstring = documentation(&function.body);
+        let examples = if exports.includes(name) {
+            crate::examples::collect(
+                function,
+                &fields,
+                docstring,
+                text,
+                hug_import.is_some_and(|start| start < function.start()),
+                &mut warnings,
+            )
+        } else {
+            vec![]
+        };
         let output = hints.outputs.get(&function.start());
         result.push(Symbol {
             path: path.to_owned(),
             line,
             name: name.to_owned(),
-            doc: docstring.trim().lines().next().unwrap_or("").to_owned(),
+            examples,
+            example_eligible: exports.includes(name)
+                && authored_surfaces.is_empty()
+                && !function
+                    .parameters
+                    .iter()
+                    .any(|p| p.name().starts_with('_') || hide_default(p.name()))
+                && fields
+                    .iter()
+                    .all(|f| f.control.is_some() && !f.has_file_hint() && !f.name.contains('.')),
+            doc: docstring
+                .trim()
+                .lines()
+                .next()
+                .filter(|line| !line.starts_with(">>>"))
+                .unwrap_or("")
+                .to_owned(),
             docstring: docstring.to_owned(),
             signature,
             evidence: "source",

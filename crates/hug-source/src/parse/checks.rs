@@ -105,6 +105,43 @@ impl<'a> Checks<'a> {
         });
     }
 
+    fn examples(&mut self, function: &StmtFunctionDef, trusted_hug: bool) {
+        let doc = super::documentation(&function.body);
+        if function.decorator_list.is_empty() && !doc.contains(">>> ") {
+            return;
+        }
+        let (_, fields) = super::signature_with_aliases(function, &self.hints);
+        crate::examples::scan(
+            function,
+            &fields,
+            doc,
+            self.source,
+            trusted_hug,
+            |line, correction, unresolved| {
+                let start = self.lines[line - 1];
+                let raw = self.source[start..].lines().next().unwrap_or_default();
+                let end = start + raw.len();
+                let range = TextRange::new(
+                    (end - raw.trim_start().len()).try_into().unwrap(),
+                    end.try_into().unwrap(),
+                );
+                let (code, severity) = if unresolved {
+                    ("HUG-EXAMPLE-002", "unresolved")
+                } else {
+                    ("HUG-EXAMPLE-001", "error")
+                };
+                self.report(
+                    code,
+                    severity,
+                    range,
+                    Some(function.name.range()),
+                    "This example cannot be reused from source.",
+                    correction,
+                );
+            },
+        );
+    }
+
     fn route(&mut self, call: &'a ExprCall, range: TextRange, target: Option<&StmtFunctionDef>) {
         let Some(kind) = member(call) else { return };
         let methods: &[&'static str] = match kind {
@@ -719,11 +756,25 @@ fn analyze(
     let mut columns = BTreeMap::new();
     if let (Ok(exports), Ok(_)) = (exports, script) {
         let check_columns = text.contains("columns") && text.contains("dataclass");
-        if text.contains('{') || check_columns {
+        let check_examples = text.contains("example") || text.contains(">>> ");
+        if text.contains('{') || check_columns || check_examples {
             let mut bindings = None;
             checks.hints = aliases::collect(body, &exports, &mut bindings);
             if check_columns {
                 columns = tables::declared(body, &exports, &checks.hints, bindings.as_ref());
+            }
+            if check_examples {
+                let import = super::surfaces::hug_import(body, &mut bindings, false)
+                    .map(|i| body[i].start());
+                for stmt in body {
+                    let Stmt::FunctionDef(function) = stmt else {
+                        continue;
+                    };
+                    if !exports.includes(function.name.as_str()) {
+                        continue;
+                    }
+                    checks.examples(function, import.is_some_and(|i| i < function.start()));
+                }
             }
         }
         if checks.editor.is_some() || text.contains("File") {
