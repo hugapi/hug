@@ -486,6 +486,10 @@ fn dispatch() -> Result<u8, String> {
         }
     }
     let interfaces = action == "test" && args.next_if(|a| a == "--interfaces").is_some();
+    let plan = interfaces && args.next_if(|a| a == "--plan").is_some();
+    if plan {
+        args.next_if(|a| a == "--json");
+    }
     if action == "test" && !interfaces && args.next_if(|a| a == "--example").is_some() {
         return test_example::run(&target, args);
     }
@@ -525,6 +529,17 @@ fn dispatch() -> Result<u8, String> {
         _ => source::resolve_local(&root, &target)?,
     };
     let label = location(&root, &s);
+    if plan {
+        // Older workers can treat unknown actions as application launches.
+        // A separate module fails before importing the target on those builds.
+        let mut cmd = Command::new(interpreter()?);
+        cmd.args(["-I", "-B", "-m", "hug._fixture_plan"])
+            .arg(&s.path)
+            .arg(&s.name)
+            .arg(env::current_exe().map_err(|e| e.to_string())?)
+            .arg(PROTOCOL_TAG);
+        return launch(cmd, args);
+    }
     if preview_only {
         return design::preview(s, !no_open);
     }

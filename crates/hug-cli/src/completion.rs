@@ -163,6 +163,13 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                 add("--json");
             }
         }
+        ("test", Some(_)) if context.get(2).is_some_and(|arg| arg == "--interfaces") => {
+            match &context[3..] {
+                [] => add("--plan"),
+                [flag] if flag == "--plan" => add("--json"),
+                _ => {}
+            }
+        }
         ("test", Some(_)) => add("--interfaces --example"),
         ("docs", Some("--manual")) => add("--build --no-open"),
         ("docs", Some(".")) => add("--build --examples --explain --no-open"),

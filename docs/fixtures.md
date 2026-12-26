@@ -1,7 +1,25 @@
 # Test a function across interfaces
 
-From `examples/shipping`, run the following command with the Hug 3
-development wheel installed.
+From `examples/shipping`, first review what Hug will run.
+
+```sh
+hug test calculate_shipping --interfaces --plan
+```
+
+The installed Hug interpreter checks the fixture without importing the app.
+The JSON lists each case by number, its adapters and whether it expects a
+return value or an error. It omits inputs and expected values. For example,
+a case with `["python", "cli", "http"]` makes three separate checks.
+`doctest` means Hug will look for runnable examples. `docs` requests a
+documentation check. `presentation` indicates saved form settings.
+
+Review the source and any resources it uses before running the suite.
+Each check gets a fresh process and temporary directory. Writes to an
+external database or service can survive every check. Use disposable
+resources. The plan grants no access, checks no optional runtime
+dependencies and does not freeze the files. Recheck edits before running.
+
+To execute the suite on trusted code, omit `--plan`.
 
 ```sh
 hug test calculate_shipping --interfaces
