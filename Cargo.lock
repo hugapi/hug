@@ -409,6 +409,7 @@ dependencies = [
 name = "hug-core"
 version = "3.0.0-alpha.2"
 dependencies = [
+ "rustix",
  "serde",
  "serde_json",
 ]
@@ -452,7 +453,6 @@ version = "3.0.0-alpha.2"
 dependencies = [
  "hug-core",
  "hug-source",
- "rustix",
  "serde",
  "serde_json",
  "tempfile",

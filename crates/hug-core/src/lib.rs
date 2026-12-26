@@ -2,6 +2,7 @@
 /// revisions distinguish incompatible builds of the same development release.
 pub const PROTOCOL_TAG: &str = concat!(env!("CARGO_PKG_VERSION"), "+protocol.28");
 
+pub mod companion;
 mod records;
 pub mod route;
 mod temporal;
