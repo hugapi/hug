@@ -422,3 +422,10 @@ while a project edit survived. The same update twice did not allocate
 another slot. A mismatched protocol failed before activation. Separate
 runs verified changing only core and only studio. The owner launcher
 switched to the new pair and retained the initial pair for rollback.
+
+The studio team independently matched both wheel hashes for 1b32536c
+and 3622566d. They reported 108 passing Qt checks and 14 Chromium and Vim
+checks, plus shipping launches in Chromium, Firefox and WebKit. The
+unsaved draft prompt appeared on foreground Ctrl+C. The first background
+shell invocation ignored SIGINT, so it could not exercise that prompt.
+These counts describe separate suites and may overlap earlier trials.
