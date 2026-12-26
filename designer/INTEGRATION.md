@@ -1,6 +1,6 @@
 # hug studio and hug
 
-[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/ba9b69a26ed6e31479e8eb91d9bd5351785d0ce7/all) · [Evidence](IMPLEMENTATION_STATUS.md)
+[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/1e551e70225db485a96bb98aab32edb1ededf8b3/all) · [Evidence](IMPLEMENTATION_STATUS.md)
 
 ## Native and web interfaces
 

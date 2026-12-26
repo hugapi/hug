@@ -167,3 +167,12 @@ of source and reviewed settings. Refresh the project list after external
 changes. The project scan indexes Python source up front. A large sidebar
 opens previews on demand. This trial does not establish complete nested
 runtime support or certify assistive technology.
+
+Studio f7d7d941 added native layout review to the same hug 99cdd247 build.
+Its wheel SHA-256 was
+`589962031f7d76c043cddf06eb0d256a98648f40343cbc85fd43eb68555ba44a`.
+Ten offscreen Qt studio checks, eight runtime checks, four native application
+checks and ten studio checks in each of the three engines passed locally.
+The separate packaging gate missed two new Python modules in its expected
+file list. The [nested trial](adaptive-roundtrip.md) includes the corrected
+list and extends the exercise to two modules with identical function names.

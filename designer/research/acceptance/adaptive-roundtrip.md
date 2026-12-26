@@ -72,3 +72,20 @@ for engine in chromium firefox webkit; do
     python -IB research/acceptance/adaptive_roundtrip.py -v --picker
 done
 ```
+
+## Installed Linux pair
+
+A separate run used protocol 28 wheels built from source archives on
+Linux x86-64 with Python 3.12 and Qt 6.12.1 offscreen.
+
+| Component | Revision | Wheel SHA-256 |
+| --- | --- | --- |
+| hug | `ab02a697` | `3fe942379b03c4acff06959c92cd423eb29ba45c958c14b488eda09b317e9131` |
+| hug studio | `7ff84c12` | `5abccbe1fccced301d870738d6491a390755f60324c45b323496944ebc8c5bb6` |
+
+The installed pair passed the picker exercise with Chromium, Firefox and
+WebKit. Separate suites passed 16 studio checks per engine, 18 native
+studio checks, 15 adaptive service checks, 13 session checks and four
+native app checks. Offline installation and removal succeeded with 246
+checks passing and nine skipped. These suites overlap. The run did not
+use a physical display or a human screen reader.
