@@ -42,6 +42,64 @@ class WebCommand(unittest.TestCase):
             self.assertRegex(url, r"^http://127\.0\.0\.1:\d+" + re.escape(start) + "$")
             yield urlsplit(url).netloc
 
+    def test_named_untyped_preview_rechecks_rows_after_annotation_change(self):
+        script = self.root / "file.py"
+        script.write_text(
+            'from pathlib import Path\nPath("imported").touch()\n'
+            "def greeting(name):\n"
+            "    assert not greeting.__annotations__\n"
+            '    with open("calls", "a") as log: log.write(repr(name) + "\\n")\n'
+            '    return f"Hello {name}"\n'
+        )
+        (self.root / "file.hug.toml").write_text("[greeting.fields.name]\nrows=3\n")
+        info = json.loads(
+            self.command("inspect", "greeting", "--json", "--presentation", expected=0)
+        )
+        self.assertIsNone(info["fields"][0]["type"])
+        self.assertEqual(info["selected_text"], ["name"])
+        with preview(self.root, "web", "--preview", "--no-open", "greeting") as get:
+            self.assertIn('<textarea rows="3"', get()[1])
+            script.write_text("def greeting(name: unknown()): pass")
+            self.assertEqual(get()[0], 400)
+        self.assertFalse((self.root / "imported").exists())
+        self.assertIn("rows:", self.command("web", "--preview", "greeting"))
+        self.assertFalse((self.root / "calls").exists())
+
+    def test_named_text_selection_rejects_rebound_functions(self):
+        for replacement in (
+            "greeting = _helper",
+            "def greeting(name, *, count: int = 2): return count",
+            "def greeting(name, *, _actor='private'): return name",
+        ):
+            (self.root / "file.py").write_text(
+                "def greeting(name): return name\n"
+                "def _helper(name): return name\n"
+                f"if True:\n    {replacement}\n"
+            )
+            self.assertIn("changed", self.command("web", "--no-open", "greeting"))
+
+    def test_explicit_text_submission_is_distinct_from_omission(self):
+        (self.root / "file.py").write_text(
+            "def greeting(name):\n"
+            "    assert not greeting.__annotations__\n"
+            '    with open("calls", "a") as log: log.write(repr(name) + "\\n")\n'
+            '    return f"Hello {name}"\n'
+        )
+        with self.launch("web", "file.py:greeting", "--no-open") as host:
+            for value in (None, "", "007", "  Ada  "):
+                _, cookie, form = request(host)
+                token = re.search(r'name="_hug_csrf" value="([^"]+)"', form)[1]
+                data = {"_hug_csrf": token}
+                if value is not None:
+                    data["name"] = value
+                status, _, result = request(host, data, Cookie=cookie.split(";", 1)[0])
+                self.assertEqual(status, 400 if value is None else 200)
+                if value is not None:
+                    self.assertIn(f' id="hug-result">Hello {value}</pre>', result)
+        self.assertEqual(
+            (self.root / "calls").read_text().splitlines(), ["''", "'007'", "'  Ada  '"]
+        )
+
     def test_function_target_is_the_same_live_form_as_ui_web(self):
         shutil.copy(FIXTURE, self.root)
         for args in (

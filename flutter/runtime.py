@@ -38,7 +38,7 @@ class Session:
         self.tables = {}
         self.lock = threading.Lock()
 
-    def form(self, key, plan, settings, clear=(), focus=None):
+    def form(self, key, plan, settings, clear=(), focus=None, *, selected_text=()):
         prepared, name, doc, fields = plan
         controls = []
         for field, kind, choices, default, _, nullable, required in fields:
@@ -56,11 +56,15 @@ class Session:
             if kind == "bool" and required:
                 kind, choices = "str", ["true", "false"]
             options = settings.get("fields", {}).get(field, {})
+            hint = options.get("hint")
+            if field in selected_text:
+                note = "Python type unknown. Passes text exactly as entered."
+                hint = f"{note} {hint}" if hint else note
             controls.append(
                 {
                     "name": field,
                     "label": options.get("label", title(field)),
-                    "hint": options.get("hint"),
+                    "hint": hint,
                     "required": required,
                     "nullable": nullable,
                     "kind": "choice" if choices else kind,
@@ -70,7 +74,11 @@ class Session:
             )
         if "order" in settings:
             controls.sort(key=lambda field: settings["order"].index(field["name"]))
-        self.forms[key] = prepared, {c["name"]: c["nullable"] for c in controls}
+        self.forms[key] = (
+            prepared,
+            {c["name"]: c["nullable"] for c in controls},
+            selected_text,
+        )
         return {
             "kind": "form",
             "id": key,
@@ -132,12 +140,14 @@ class Session:
             }
         if message["action"] != "submit" or set(message) != {"action", "id", "values"}:
             raise ValueError
-        prepared, nullable = self.forms[key]
+        prepared, nullable, selected_text = self.forms[key]
         values = message["values"]
         if type(values) is not dict or not values.keys() <= nullable.keys():
             raise ValueError
         inputs = {}
         for field, value in values.items():
+            if field in selected_text and type(value) is not str:
+                raise ValueError
             if value is None and nullable[field]:
                 inputs["_hug_null." + field] = "true"
             elif type(value) is bool:
@@ -221,7 +231,17 @@ def select(target):
             [cli, "library", path.stem, "--root", ".", "--project", "--json"]
         )
     )
-    if not review.get("module_review"):
+    # A named selection can have its own review even when there are no
+    # automatic tools. Never promote these names into file or directory mode.
+    selected_text = () if whole else tuple(data.get("selected_text", ()))
+    if selected_text:
+        if (
+            not review.get("selected_text_review")
+            or data["name"] not in review.get("selected_text_functions", ())
+            or not hasattr(_worker, "selected_signature")
+        ):
+            raise Unsupported("Check the selected function and its visible inputs.")
+    elif not review.get("module_review"):
         raise Unsupported(
             "Choose ordinary public functions or an explicit root page. Check saved layout settings."
         )
@@ -234,8 +254,8 @@ def select(target):
             ) from None
     capability = review.get("module_capability")
     if whole and capability == "page":
-        return path, None
-    if capability != "forms":
+        return path, None, ()
+    if capability != "forms" and not selected_text:
         raise Unsupported(
             "Choose ordinary public functions or a file with an explicit root page."
         )
@@ -245,9 +265,9 @@ def select(target):
             "Use a named function or the existing renderer for saved layouts."
         )
 
-    # Current catalogs identify the eligible names. The pinned beta has
-    # only a module verdict, so exclude private parameters and nonliteral
-    # defaults that are intentionally absent from public inspect output.
+    # Named text forms and older catalogs lack automatic section membership.
+    # Exclude private parameters and computed defaults that public inspect
+    # output intentionally omits, in addition to the module review above.
     def eligible(node):
         args = node.args
         params = args.posonlyargs + args.args + args.kwonlyargs
@@ -280,7 +300,7 @@ def select(target):
             }
         return True
 
-    if "module_sections" in review:
+    if not selected_text and "module_sections" in review:
         allowed = {
             name for section in review["module_sections"] for name in section["names"]
         }
@@ -307,7 +327,10 @@ def select(target):
         and not item.get("authored_surfaces")
         and not item["warnings"]
         and all(
-            (f["control"] or "").removeprefix("nullable_") in controls
+            (
+                (f["control"] or "").removeprefix("nullable_") in controls
+                or f["name"] in selected_text
+            )
             and "." not in f["name"]
             for f in item["fields"]
         )
@@ -316,10 +339,15 @@ def select(target):
         raise Unsupported(
             "Choose a public function with supported scalar inputs and literal defaults."
         )
-    return path, names
+    text_review = (
+        (data["line"], [f["name"] for f in data["fields"]], selected_text)
+        if selected_text
+        else None
+    )
+    return path, names, text_review
 
 
-def prepare(session, module, path, names, aw):
+def prepare(session, module, path, names, aw, text_review):
     if names is None:
         pages = [b for b in bindings(module) if b.kind == "page" and b.name == "/"]
         if (
@@ -340,14 +368,22 @@ def prepare(session, module, path, names, aw):
     forms = []
     with _worker.planning():
         for fn in _adaptive.select(module, names):
-            plan = _worker._handler(fn, _worker.resolved_signature(fn), "ui", None, aw)
+            signature = (
+                _worker.selected_signature(fn, path, names[0], text_review)
+                if text_review
+                else _worker.resolved_signature(fn)
+            )
+            plan = _worker._handler(fn, signature, "ui", None, aw)
             _, name, doc, fields = plan
             settings = json.loads(
                 _native.presentation(path, name, [f[0] for f in fields])
             )
             forms.append(
                 session.form(
-                    name, (_native.desktop_form(plan), name, doc, fields), settings
+                    name,
+                    (_native.desktop_form(plan), name, doc, fields),
+                    settings,
+                    selected_text=text_review[2] if text_review else (),
                 )
             )
     session.root = forms[0] if len(forms) == 1 else {"kind": "grid", "children": forms}
@@ -499,7 +535,7 @@ def main():
         raise Unsupported(
             "Missing browser client. Check the paired preview installation."
         )
-    path, names = select(args.target)
+    path, names, text_review = select(args.target)
     # Match the on-disk pending-save barrier in hug dev before trusted import.
     for entry in path.parent.iterdir():
         if (
@@ -521,7 +557,7 @@ def main():
     def execute(aw):
         with _worker.resources(_worker.registered(module), aw):
             session = Session()
-            prepare(session, module, path, names, aw)
+            prepare(session, module, path, names, aw, text_review)
             return web(session, args.no_open) if args.web else desktop(session)
 
     return _worker._async_worker(execute)

@@ -734,7 +734,11 @@ fn dispatch() -> Result<u8, String> {
     if ui {
         form_examples(&mut cmd, &s)?;
         if !text.is_empty() {
-            cmd.env("HUG_INTERNAL_SELECTED_TEXT", text.join(","));
+            let fields: Vec<_> = s.fields.iter().map(|field| &field.name).collect();
+            cmd.env(
+                "HUG_INTERNAL_SELECTED_TEXT",
+                serde_json::json!([s.line, fields, text]).to_string(),
+            );
         }
     }
     if !s.warnings.is_empty() && matches!(mode, "run" | "ui" | "serve" | "desktop") {

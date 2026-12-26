@@ -157,6 +157,91 @@ class InstalledBridge(unittest.TestCase):
             )
             self.assertEqual(json.loads(result["result"]), [notes, urgent])
 
+    def test_named_greeting_preserves_raw_text_and_missing_is_distinct(self):
+        from hug import _worker
+
+        if not hasattr(_worker, "selected_signature"):
+            self.skipTest("This pinned worker predates named text forms.")
+        self.source.write_text(
+            """from pathlib import Path
+def greeting(name):
+    with Path("calls").open("a") as log:
+        print(repr(name), file=log)
+    return f"Hello {name}"
+"""
+        )
+        self.start("greeting")
+        root = self.send(OPEN)["root"]
+        (field,) = root["fields"]
+        self.assertEqual((field["name"], field["kind"]), ("name", "str"))
+        self.assertIn("Python type unknown", field["hint"])
+
+        def submit(**values):
+            return self.send({"action": "submit", "id": "greeting", "values": values})
+
+        self.assertIn("name", submit()["errors"])
+        for bad in (None, True, 7):
+            self.assertIn("error", submit(name=bad))
+        self.assertFalse(self.calls.exists())
+        values = ("Ada", "007", "  Ada  ", "")
+        for value in values:
+            self.assertEqual(submit(name=value), {"result": "Hello " + value})
+        self.assertEqual(self.calls.read_text().splitlines(), list(map(repr, values)))
+
+    def test_named_text_hint_survives_label_and_typed_sibling(self):
+        from hug import _worker
+
+        if not hasattr(_worker, "selected_signature"):
+            self.skipTest("This pinned worker predates named text forms.")
+        self.source.write_text(
+            TOOLS + "\ndef greeting(name, times: int = 1): return [name, times]\n"
+        )
+        (self.root / "file.hug.toml").write_text(
+            '[greeting.fields.name]\nlabel = "Recipient"\nhint = "Try Ada"\n'
+        )
+        self.start("file.py:greeting")
+        name, times = self.send(OPEN)["root"]["fields"]
+        self.assertEqual(name["label"], "Recipient")
+        self.assertIn("Python type unknown", name["hint"])
+        self.assertIn("Try Ada", name["hint"])
+        self.assertEqual(times["kind"], "int")
+        result = self.send(
+            {
+                "action": "submit",
+                "id": "greeting",
+                "values": {"name": "007", "times": "2"},
+            }
+        )
+        self.assertEqual(json.loads(result["result"]), ["007", 2])
+        self.assertFalse(self.calls.exists())
+
+    def test_named_text_refuses_unreviewed_declarations_before_import(self):
+        marker = 'from pathlib import Path\nPath("imported").touch()\n'
+        greet = "def greeting(name): return name\n"
+        for src in (
+            "def greeting(name, _actor): pass",
+            "def greeting(name, *args): pass",
+            "def greeting(name, other: Unknown): pass",
+            "def greeting(name, other=int('1')): pass",
+            "def greeting(name, other: int=int('1')): pass",
+            "def greeting(name): raise NotImplementedError()",
+            "def greeting(name, values: list[str]): pass",
+            "def greeting(token): pass",
+            greet + "__all__ = []",
+            greet + 'import hug\n@hug.get("/")\ndef _private(): pass',
+        ):
+            with self.subTest(source=src):
+                self.refuse("greeting", marker + src)
+                self.assertFalse((self.root / "imported").exists())
+        for target in (".", "file.py"):
+            self.refuse(target, marker + greet)
+            self.assertFalse((self.root / "imported").exists())
+        (self.root / "hug.layout.toml").write_text(
+            '[modules."file.py"]\nhidden = ["file.py:greeting"]\n'
+        )
+        self.refuse("greeting", marker + greet)
+        self.assertFalse((self.root / "imported").exists())
+
     def test_adaptive_tools(self):
         self.start(".")
         root = self.send(OPEN)["root"]
@@ -288,7 +373,7 @@ def unsupported(numbers: list[str]): pass
     def test_hidden_or_unsupported_function_does_not_import_siblings(self):
         for source in (
             TOOLS + '\n__all__ = ["sum"]\n',
-            TOOLS.replace("weight: float", "weight"),
+            TOOLS.replace("weight: float", "weight: Unknown"),
             TOOLS.replace("False):", "False, _secret=1):"),
         ):
             with self.subTest(signature=source.splitlines()[3]):

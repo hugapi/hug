@@ -105,21 +105,31 @@ def _load(path: Path):
     return module
 
 
-def selected_signature(function, names):
+def selected_signature(function, path, name, review):
     """Bind only explicitly selected bare inputs as text, without editing Python."""
+    line, fields, names = review
+    if (
+        not inspect.isfunction(function)
+        or function.__name__ != name
+        or function.__qualname__ != name
+        or function.__code__.co_firstlineno != line
+        or Path(function.__code__.co_filename).resolve() != Path(path).resolve()
+        or hasattr(function, "__signature__")
+        or hasattr(function, "__wrapped__")
+    ):
+        raise ValueError(
+            "The selected function changed. Check its definition and reopen."
+        )
     signature = resolved_signature(function)
-    if not names:
-        return signature
     bare = {
         p.name
         for p in signature.parameters.values()
         if p.annotation is p.empty and p.default is p.empty
     }
     if (
-        bare != set(names)
+        list(signature.parameters) != fields
+        or bare != set(names)
         or any(name.startswith("_") or _hide_default(name) for name in names)
-        or hasattr(function, "__signature__")
-        or hasattr(function, "__wrapped__")
     ):
         raise ValueError(
             "The selected text inputs changed. Check the function and reopen."
@@ -477,9 +487,11 @@ def _application(
     if action in ("run", "command") and args == ["-h"]:
         args = ["--help"]
     raw_text = os.environ.pop("HUG_INTERNAL_SELECTED_TEXT", "")
-    text_names = (
-        raw_text.split(",") if raw_text and action in ("ui", "desktop") and name else ()
-    )
+    text_review = None
+    if raw_text and action in ("ui", "desktop") and name:
+        import json
+
+        text_review = json.loads(raw_text)
     implicit = action in ("implicit-web", "implicit-desktop")
     if implicit:
         action = "ui" if action == "implicit-web" else "desktop"
@@ -710,8 +722,10 @@ def _application(
                 )
                 for function, registration in selected:
                     if id(function) not in signatures:
-                        signatures[id(function)] = selected_signature(
-                            function, text_names if registration is None else ()
+                        signatures[id(function)] = (
+                            selected_signature(function, filename, name, text_review)
+                            if text_review and registration is None
+                            else resolved_signature(function)
                         )
                     plan = _handler(
                         function,
