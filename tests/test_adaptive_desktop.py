@@ -64,7 +64,7 @@ class AdaptiveDesktop(unittest.TestCase):
         cls.qt, cls.key, cls.test = QtWidgets, Qt.Key, QTest
         cls.adaptive, cls.desktop = _adaptive_desktop, _desktop
 
-    def show(self, layout, *, second=None, grouped=False):
+    def show(self, layout, *, second=None, grouped=False, groups=None):
         from hug._desktop_window import Window
 
         self.calls = []
@@ -99,7 +99,6 @@ class AdaptiveDesktop(unittest.TestCase):
                 },
             ),
         ]
-        groups = None
         if grouped:
             functions.append((double, {}))
             groups = {
@@ -277,6 +276,44 @@ class AdaptiveDesktop(unittest.TestCase):
                     self.assertEqual(self.window.horizontalScrollBar().maximum(), 0)
                 self.assertEqual(self.calls, ["shipping"])
                 self.window.close()
+
+    def test_grouped_shortcuts_always_choose_visible_tools(self):
+        self.show(
+            "sidebar", groups={"calculate_shipping": "Billing", "sum": "Other tools"}
+        )
+        body = self.window.widget()
+        names = body.names
+        search = body.findChild(self.qt.QLineEdit)
+
+        def navigate(key, row):
+            names.setFocus()
+            self.test.keyClick(names, key)
+            self.assertEqual(names.currentRow(), row)
+            self.assertFalse(names.isRowHidden(row))
+            self.assertTrue((self.shipping if row == 1 else self.sum).isVisible())
+
+        self.weight.setText("10")
+        quote = self.submit(self.shipping)
+        navigate(self.key.Key_End, 3)
+        self.first.setText("2")
+        self.second.setText("3")
+        total = self.submit(self.sum)
+        navigate(self.key.Key_Home, 1)
+        names.setFixedHeight(names.sizeHintForRow(1) + 2 * names.frameWidth())
+        self.test.qWait(20)
+        navigate(self.key.Key_PageDown, 3)
+        navigate(self.key.Key_PageUp, 1)
+        for term, row in (("other", 3), ("billing", 1)):
+            search.setText(term)
+            for key in (
+                self.key.Key_Home,
+                self.key.Key_End,
+                self.key.Key_PageDown,
+                self.key.Key_PageUp,
+            ):
+                navigate(key, row)
+        self.assertEqual((quote.toPlainText(), total.toPlainText()), ("12.5", "5"))
+        self.assertEqual(self.calls, ["shipping", "sum"])
 
     def test_grouped_sidebar_skips_headers_and_searches_groups(self):
         self.show("sidebar", grouped=True)
