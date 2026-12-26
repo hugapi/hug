@@ -109,6 +109,48 @@ transfer of the added hints. Its precision is limited by that extra
 function, distinct package names and shared-host scheduling. It cannot
 isolate hash time. Text mode also emits a different representation.
 
+## Qualified lookup without siblings
+
+Repeat the installation above in a new environment using the desktop91
+wheel and add `--focused` to both driver commands. The additional flag pairs
+each full qualified JSON lookup with `hug library TARGET --only --json`
+on the **same executable**. The driver compares the selected function,
+origin, evidence, fields and suggestions against the full response. It
+requires zero sibling functions, child modules and review hints. Every
+reported revision must also appear in the full catalog.
+
+The wheel SHA-256 was
+`04296e2e09af3859135eb62726e2c5508b2272f6dab1d6a13aff8cefe4b1ae68`
+and the CLI SHA-256 was
+`1e258472e2b792c7d861cf7bc46c23bea99b727238d2de31317424067eee59f9`.
+The host, CPU, generated tree, round counts and aggregation match the first
+trial. All 4,000 timed launches passed. System load ranged from 5.23 to
+5.96 at run boundaries. Concurrent work included Rust tests on CPU 7.
+Compare within this trial, since shared-host timing varied between builds.
+
+| Target | JSON | Bytes | Files | p50 ms | p95 ms | p95 range ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `calendar.isleap` | Full | 3,759 | 1 | 3.242 | 4.903 | 3.610–5.455 |
+| | Focused | 831 | 1 | 2.527 | 3.560 | 3.000–4.330 |
+| `colorsys.rgb_to_hsv` | Full | 7,294 | 1 | 2.282 | 3.097 | 2.743–3.578 |
+| | Focused | 1,372 | 1 | 2.052 | 2.978 | 2.389–3.387 |
+| `math.sqrt` | Full | 467 | 1 | 1.888 | 2.687 | 2.197–3.039 |
+| | Focused | 439 | 1 | 1.826 | 2.591 | 2.072–3.198 |
+| `lib1024b.quote0000` | Full | 474,673 | 18 | 11.559 | 15.832 | 13.384–17.040 |
+| | Focused | 1,051 | 3 | 2.649 | 3.648 | 3.503–4.239 |
+
+The largest improvement came from the synthetic package. Focused lookup
+parsed the top-level initializer and selected leaf, recorded the nested
+initializer, and skipped the other 15 leaf modules. This saves both traversal
+and transfer. The small difference for `math.sqrt` lies within the run-to-run
+variation. Both responses describe one unverified member of a binary.
+
+Use focused output to browse a known name. A launch review needs a fresh
+full catalog, since imports can depend on other exports. The focused run
+does not measure that workflow. The wheel predates a follow-up fix for
+re-export chains returning to a previously visited module under another
+name. None of these fixtures uses such a cycle.
+
 ## Next experiments
 
 1. For qualified names, [lookup](../crates/hug-cli/src/library.rs) resolves
@@ -116,12 +158,7 @@ isolate hash time. Text mode also emits a different representation.
    from that catalog. Preserve explicit unverified extension targets and
    origin checks. The qualified 1,024-entry case cost an extra 0.685 ms at
    the median of paired run differences, with a 0.671–0.718 ms range.
-2. When the consumer needs just one review, measure a separate selected-only
-   response. The current JSON retained 1,023 siblings. Plain text for
-   `lib1024b.quote0000` printed 128 bytes at 5.555 ms p50 versus 474,673
-   bytes and 9.584 ms p50 for JSON. This contrast includes formatting,
-   metadata and pipe traffic. Existing catalog consumers need the siblings.
-3. If bulk review is important, [review](../crates/hug-source/src/library/review.rs)
+2. If bulk review is important, [review](../crates/hug-source/src/library/review.rs)
    currently searches the callable list, canonicalizes the root and serializes
    the revisions for every hint. Measure preparing those shared inputs once
    per catalog. Require identical hints on every target and stale detection

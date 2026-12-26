@@ -1,10 +1,11 @@
 //! Local command help stays available outside a project and without Python.
 pub fn command(name: &str) -> &'static str {
     match name {
-        "library" => "Usage: hug library MODULE[.FUNCTION] [--json] [--root DIRECTORY]
+        "library" => "Usage: hug library MODULE[.FUNCTION] [--only] [--json] [--root DIRECTORY]
 Inspect one public library module without importing it. Select an explicit
 search root or use the working directory and selected Python environment.
 Try hug library calendar or hug library colorsys.rgb_to_hsv --json.
+Use --only on a qualified name for a focused lookup without sibling or review data.
 An unverified extension member requires separate trusted inspection.",
         "run" => {
             "Usage: hug run TARGET [ARG ...]
