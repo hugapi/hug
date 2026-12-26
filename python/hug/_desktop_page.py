@@ -74,8 +74,6 @@ class _Table(QGroupBox):
         _, key, read, columns, limit, interval, _, invalidate, filters = node
         if not columns:
             raise ValueError("List the public columns= to display in a desktop table.")
-        if interval and interval * 1000 > 2**31 - 1:
-            raise ValueError("Use refresh_every up to 2147483 seconds on desktop.")
 
         title = key.replace("_", " ").title()
         super().__init__(title)
@@ -85,6 +83,7 @@ class _Table(QGroupBox):
         self.loading = self.pending = False
         self.stale = False
         self.denied = False
+        self.exposed = False
 
         layout = QVBoxLayout(self)
         self.active = {name: default for name, _, default in filters}
@@ -127,9 +126,24 @@ class _Table(QGroupBox):
         self.older.setEnabled(False)
 
         self.timer = QTimer(self)
-        if interval:
-            self.timer.setInterval(interval * 1000)
-            self.timer.timeout.connect(self.poll)
+        self.timer.setSingleShot(True)
+        self.timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self.timer.timeout.connect(self._tick)
+        self.interval = interval
+        self.failures = 0
+
+    def _wait(self, milliseconds):
+        # QTimer accepts signed 32-bit milliseconds. Preserve longer waits
+        # without shortening the application's chosen interval.
+        chunk = min(milliseconds, 2**31 - 1)
+        self.remaining = milliseconds - chunk
+        self.timer.start(chunk)
+
+    def _tick(self):
+        if self.remaining:
+            self._wait(self.remaining)
+        else:
+            self.poll()
 
     def add_filters(self, layout, filters, key):
         self.choices, apply = _filter_controls(layout, filters, key, self.title())
@@ -154,12 +168,15 @@ class _Table(QGroupBox):
 
     def showEvent(self, event):
         super().showEvent(event)
-        if not self.denied and not self.stale:
-            QTimer.singleShot(0, self, self.poll)
-            if self.timer.interval():
-                self.timer.start()
+        self.exposed = True
+        # A pending response already triggers one fresh read on redisplay.
+        # Use the same cancellable timer for initial and periodic reads.
+        if not self.loading and not self.denied and not self.stale:
+            self._wait(0)
 
     def hideEvent(self, event):
+        # Qt still reports isVisible() during a spontaneous minimize.
+        self.exposed = False
         self.timer.stop()
         self.rows.setRowCount(0)
         self.next_cursor = None
@@ -171,7 +188,7 @@ class _Table(QGroupBox):
         super().hideEvent(event)
 
     def poll(self):
-        if self.isVisible() and not self.loading and not self.denied and not self.stale:
+        if self.exposed and not self.loading and not self.denied and not self.stale:
             self.load(self.cursor)
 
     def invalidate(self):
@@ -197,6 +214,9 @@ class _Table(QGroupBox):
             self.load(self.cursor)
 
     def load(self, cursor):
+        if not self.exposed:
+            return
+        self.timer.stop()
         self.cursor = cursor
         self.loading = True
         self.status.setText("Loading…")
@@ -230,7 +250,7 @@ class _Table(QGroupBox):
         if self.pending:
             self.pending = False
             if not self.denied:
-                if self.isVisible():
+                if self.exposed:
                     self.refresh()
                 return
 
@@ -244,6 +264,9 @@ class _Table(QGroupBox):
 
         self.shown_cursor = self.cursor
         self.newest.setEnabled(self.cursor is not None)
+        self.failures = min(5, self.failures + 1) if result is None else 0
+        if self.interval and self.exposed:
+            self._wait(self.interval * 1000 * 2**self.failures)
         if result is None:
             self.status.setText("Could not load rows. Choose Refresh to try again.")
             return
@@ -256,8 +279,6 @@ class _Table(QGroupBox):
         self.rows.resizeRowsToContents()
         self.older.setEnabled(self.next_cursor is not None)
         self.status.setText("" if rows else "No entries yet.")
-        if self.timer.interval() and not self.timer.isActive() and self.isVisible():
-            self.timer.start()
 
 
 def build_page(factory, await_result, *, session=None, images=None):

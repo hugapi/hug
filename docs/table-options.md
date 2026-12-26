@@ -19,6 +19,11 @@ see someone else's new post can refresh the page. To resume periodic
 reads, add `refresh_every=30`. Review the cost of running the reader
 for each visitor before enabling polling.
 
+On desktop and in browsers with scripts enabled, a failed read doubles
+the delay before the next automatic attempt, up to 32 times the chosen
+interval. A successful read restores the original delay. You can still
+choose **Refresh** without waiting. Access denial stops automatic reads.
+
 Use an integer from 1 to 100 for `page_size` and an integer from 1 to
 `4_294_967_295` seconds for `refresh_every`. Both endpoints are included.
 Omit `refresh_every` or set it to `None` to disable polling. Zero,
