@@ -15,6 +15,7 @@
       </h1>
       <strong>Library</strong><span id="origin"></span>
       <button id="refresh" class="secondary">Refresh</button>
+      <button id="library-run" class="primary" disabled>Run locally</button>
     </header>
     <main>
       <nav aria-label="Library">
@@ -33,5 +34,13 @@
         <div id="content"></div>
       </section>
     </main>
+    <dialog id="modal" aria-labelledby="title">
+      <div class="panel-title">
+        <h2 id="title"></h2>
+        <button id="close" aria-label="Close"><i data-icon="close"></i></button>
+      </div>
+      <div id="body"></div>
+      <div class="dialog-actions" id="buttons"></div>
+    </dialog>
   </body>
 </html>

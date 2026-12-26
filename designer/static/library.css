@@ -86,8 +86,46 @@ nav {
 #content .note {
   color: var(--muted);
 }
-#content .caution {
+#content .caution,
+dialog .caution {
   color: var(--warn);
+}
+#library-run:enabled:hover {
+  background: #164e82;
+}
+dialog .caution {
+  background: #fff2de;
+  padding: 12px;
+  border-radius: 7px;
+  white-space: pre-wrap;
+}
+dialog .type-list,
+dialog .library-option {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+dialog .type-list:empty {
+  display: none;
+}
+.library-option {
+  font-size: 13px;
+  font-weight: 600;
+}
+.library-option :is(select, input) {
+  font-weight: 400;
+}
+.type-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+.type-row label {
+  flex: 1 1 160px;
+}
+#modal .panel-title {
+  z-index: 1;
 }
 @media (max-width: 720px) {
   main {
