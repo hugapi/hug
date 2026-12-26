@@ -9,6 +9,9 @@ a microbenchmark. No comparative claims until equivalent workloads pass.
 
 ## Linux release-mode review
 
+The [invalid weight trial](benchmarks/invalid_weight.md) counts handler entries
+independently for rejected and accepted JSON bodies at a fixed arrival rate.
+
 The [empty project trial](benchmarks/empty_project.md) at `af06f3cd`
 measured 100 fresh environments for each interface. With warm filesystem
 caches and offline wheels, the p95 through a checked international quote
