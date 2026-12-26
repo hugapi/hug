@@ -113,37 +113,10 @@ class Installer(unittest.TestCase):
                     DESIGNER / "THIRD_PARTY_NOTICES.txt"
                 ).read_bytes(),
             }
-            for module in (
-                "__init__",
-                "__main__",
-                "desktop",
-                "canvas",
-                "new_page",
-                "success_choices",
-                "sample_output",
-                "layer_clipboard",
-                "home",
-                "native_checks",
-                "keyboard_help",
-                "workspace",
-                "comparison",
-                "presentation_repair",
-                "layer_settings",
-                "repair",
-                "chooser",
-                "section_edit",
-                "section_extract",
-                "sections",
-                "page_actions",
-                "site",
-                "options",
-                "insert",
-                "new_function",
-                "recovery",
-                "session",
-            ):
-                name = f"hug_studio/{module}.py"
-                members[name] = (DESIGNER / name).read_bytes()
+            # Build the fixture from the editor sources. The verifier keeps
+            # its own explicit allowlist, independent of this test wheel.
+            for module in sorted((DESIGNER / "hug_studio").glob("*.py")):
+                members[f"hug_studio/{module.name}"] = module.read_bytes()
             record = f"{info}/RECORD"
             rows = [f"{record},,\n"]
             with zipfile.ZipFile(path, "w") as wheel:

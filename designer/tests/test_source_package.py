@@ -74,6 +74,8 @@ class SourcePackage(unittest.TestCase):
                     "new_page",
                     "success_choices",
                     "sample_output",
+                    "example_edit",
+                    "library",
                     "layer_clipboard",
                     "home",
                     "native_checks",
