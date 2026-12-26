@@ -11,6 +11,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
@@ -225,6 +226,71 @@ def home(tag: str, note: str="Unselected source text", fee: float | None=10.0, r
         self.assertEqual(d.rows["international"].kind.currentData(), "omit")
         QTest.keyClick(d, KEY.Key_Escape)
         self.unchanged()
+
+    def test_number_matches_capture_when_only_its_representation_changes(self):
+        w = self.open(SHIPPING)
+        for text in ("10", "0", "-0.0", "0.0", "0"):
+            with self.subTest(text=text):
+                d = self.samples()
+                d.rows["weight"].kind.setCurrentText("Number")
+                d.rows["weight"].text.setText(text)
+                self.press(d.next)
+                field = w.canvas.findChild(QLineEdit, "weight")
+                self.assertFalse(field.isEnabled())
+                self.assertEqual(field.text(), text)
+                d = self.samples(capture=True)
+                self.press(d.rows["weight"])
+                self.press(d.next)
+                proposal = QApplication.activeModalWidget()
+                self.assertEqual(proposal.inputs["weight"].text.text(), text)
+                proposal.identifier.setText("parcel")
+                proposal.expected.kind.setCurrentText("Inputs only")
+                self.press(proposal.review)
+                self.assertIn(f'"weight": {text}\n', proposal.diff.toPlainText())
+                self.press(proposal.cancel)
+
+    def test_optional_choice_captures_empty_literal_null_and_omission(self):
+        w = self.open(b"""from typing import Literal
+from pathlib import Path
+Path(__file__).with_name("imported").touch()
+
+def home(agree: bool, status: Literal["", "(empty)", "paid"] | None = None):
+    raise AssertionError
+""")
+        for name, extra in (
+            ('""', {"status": ""}),
+            ('"(empty)"', {"status": "(empty)"}),
+            ("Null", {"status": None}),
+            ("Omit input", {}),
+        ):
+            with self.subTest(choice=name):
+                d = self.samples()
+                d.rows["agree"].kind.setCurrentText("False")
+                d.rows["status"].kind.setCurrentText(name)
+                self.press(d.next)
+                choice = w.canvas.findChild(QComboBox, "status")
+                self.assertFalse(choice.isEnabled())
+                self.assertEqual(choice.currentData(), extra.get("status"))
+                self.assertEqual(
+                    w.canvas.findChild(QCheckBox, "").isChecked(), name == "Null"
+                )
+                self.assertEqual("Omitted" in choice.accessibleDescription(), not extra)
+                if name == '""':
+                    self.assertIn("Empty string", choice.accessibleDescription())
+                    self.assertNotEqual(choice.currentText(), "(empty)")
+                elif name == '"(empty)"':
+                    self.assertEqual(choice.currentText(), "(empty)")
+                d = self.samples(capture=True)
+                self.assertEqual(set(d.rows), {"agree", *extra})
+                for check in d.rows.values():
+                    self.press(check)
+                self.press(d.next)
+                proposal = QApplication.activeModalWidget()
+                self.assertEqual(proposal.inputs["status"].kind.currentText(), name)
+                self.assertIs(proposal.inputs["agree"].value(), False)
+                proposal.expected.kind.setCurrentText("Inputs only")
+                self.assertEqual(proposal.draft()["inputs"], {"agree": False, **extra})
+                self.press(proposal.cancel)
 
     def review_case(self, name):
         self.panel.choice.setCurrentText(name)

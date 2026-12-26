@@ -369,7 +369,11 @@ class Canvas(QScrollArea):
             return False
         changed = []
         for before, after in zip(old, fields, strict=True):
-            if before == after:
+            # The renderer uses str(value). Python compares 0, 0.0 and
+            # -0.0 as equal even though the capture review distinguishes them.
+            if before == after and str(before.get("default")) == str(
+                after.get("default")
+            ):
                 continue
             key = after["name"]
             if key != before["name"] or key not in self._handles:
