@@ -160,23 +160,37 @@ pub(super) fn inputs(
     let path = name(source_path)?;
     let directory = source_path.parent().ok_or(MODULE)?;
     let original = snapshot.source_bytes()?;
-    let mut files = Workspace::from([(
+    let files = Workspace::from([(
         path.to_owned(),
         std::str::from_utf8(&original)
             .map_err(|_| MODULE)?
             .to_owned(),
     )]);
-    let mut dependencies = vec![(
+    let dependencies = vec![(
         Path::new(path).with_extension("hug.toml"),
         snapshot.companion_bytes(),
     )];
+    siblings(directory, Some(source_path), files, dependencies)
+}
+
+pub(crate) fn workspace_inputs(directory: &Path) -> Result<(Workspace, Vec<Dependency>), String> {
+    siblings(directory, None, Workspace::new(), Vec::new())
+}
+
+fn siblings(
+    directory: &Path,
+    source_path: Option<&Path>,
+    mut files: Workspace,
+    mut dependencies: Vec<Dependency>,
+) -> Result<(Workspace, Vec<Dependency>), String> {
     // Include siblings for reference checks even when there is no
     // direct import from the page. Keep their contents on the server.
     let mut remaining = 16usize * 1024 * 1024;
     let mut siblings = BTreeSet::new();
     for entry in std::fs::read_dir(directory).map_err(|_| MODULE)? {
         let sibling = entry.map_err(|_| MODULE)?.path();
-        if sibling != source_path && sibling.extension().is_some_and(|e| e == "py") {
+        if Some(sibling.as_path()) != source_path && sibling.extension().is_some_and(|e| e == "py")
+        {
             siblings.insert(sibling);
         }
     }
@@ -274,7 +288,7 @@ fn guarded(
 
 // Missing guarded layout evidence can also mean a computed provider or
 // unresolved import. Only a separately verified public route can use connect.
-fn provider(
+pub(crate) fn provider(
     files: &Workspace,
     path: &str,
     page: &str,
@@ -384,7 +398,7 @@ fn model(
     Ok(result)
 }
 
-pub(super) fn preview_page(
+pub(crate) fn preview_page(
     visible: &BTreeSet<String>,
     files: &Workspace,
     path: &str,

@@ -12,7 +12,7 @@ mod creation;
 mod examples;
 mod filters;
 mod management;
-pub(crate) use management::check_imports;
+pub(crate) use management::{check_imports, preview_page, provider, workspace_inputs};
 mod rescan;
 mod reversal;
 mod signature;
@@ -32,6 +32,9 @@ pub enum Action {
     Library {
         module: Option<String>,
     },
+    LibraryPages {},
+    LibraryForm(Box<crate::library::Form>),
+    LibraryUndo(crate::library::Undo),
     LibraryReview {
         module: String,
         name: String,
@@ -516,7 +519,12 @@ impl Project {
                 };
                 return self.history(target, digest);
             }
-            Action::Library { .. } | Action::LibraryReview { .. } | Action::LibraryRun { .. } => {
+            Action::LibraryPages {}
+            | Action::LibraryForm(_)
+            | Action::LibraryUndo(_)
+            | Action::Library { .. }
+            | Action::LibraryReview { .. }
+            | Action::LibraryRun { .. } => {
                 return Err("Start hug design with a library name.".into())
             }
             Action::Project => return self.catalog(false),

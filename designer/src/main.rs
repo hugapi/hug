@@ -7,6 +7,7 @@ mod history;
 mod jump;
 mod layout;
 mod library;
+mod library_workspace;
 mod pages;
 mod pipe;
 mod repair;
@@ -65,6 +66,18 @@ impl Workspace {
             ) => control()?.review_library(lib, module, name, revision, surface, types),
             (Self::Library(lib), Action::LibraryRun { approval, trust }) => {
                 control()?.run_library(lib, &approval, trust)
+            }
+            (Self::Library(lib), Action::LibraryPages {}) => lib.pages(),
+            (Self::Library(lib), action @ (Action::LibraryForm(_) | Action::LibraryUndo(_))) => {
+                let mut runner = control()?;
+                if runner.status()?["running"] != false {
+                    return Err("Stop the running application before editing a page.".into());
+                }
+                match action {
+                    Action::LibraryForm(request) => lib.form(*request),
+                    Action::LibraryUndo(request) => lib.undo(request),
+                    _ => unreachable!(),
+                }
             }
             (Self::Library(_), Action::RunStatus) => control()?.status(),
             (Self::Library(_), Action::Stop { id }) => control()?.stop(&id),
@@ -272,7 +285,10 @@ async fn run() -> Result<(), String> {
                     .iter()
                     .all(|path| Path::new(path).is_absolute()) =>
         {
-            Workspace::Library(library::Library::open(Path::new(root), kind, target)?)
+            Workspace::Library(
+                library::Library::open(Path::new(root), kind, target)?
+                    .with_project(Path::new(project))?,
+            )
         }
         [a, directory, h, hug]
             if a == "--project" && h == "--hug" && Path::new(hug).is_absolute() =>

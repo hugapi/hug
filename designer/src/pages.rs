@@ -41,6 +41,7 @@ impl Sources {
         let mut hash = Sha256::new().chain_update(snapshot.revision());
         let mut remaining = 16usize * 1024 * 1024;
         let mut ambiguous = false;
+        let mut packages = std::collections::BTreeSet::new();
         for input in imports {
             if input.components().count() != 1 || input == module {
                 continue;
@@ -53,6 +54,15 @@ impl Sources {
                 // A new package or namespace directory can shadow a previously
                 // missing direct module even when there are no other siblings.
                 match full.with_extension("").symlink_metadata() {
+                    Ok(info) if info.is_dir() => {
+                        packages.insert(
+                            input
+                                .file_stem()
+                                .and_then(|s| s.to_str())
+                                .ok_or("Use a UTF-8 package name.")?
+                                .to_owned(),
+                        );
+                    }
                     Ok(info) => ambiguous |= !info.is_file(),
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                     Err(_) => return Err("Check sibling permissions.".into()),
@@ -73,10 +83,29 @@ impl Sources {
             dependencies.push((input.clone(), Some(bytes)));
         }
         ambiguous |= !files.is_empty() && crate::editor::check_imports(root, &files).is_err();
+        let nested = !packages.is_empty();
+        if nested {
+            let bytes = snapshot.source_bytes()?;
+            let text = std::str::from_utf8(&bytes).map_err(|_| "Use UTF-8 for bound pages.")?;
+            match crate::library_workspace::packages(
+                root,
+                module.to_str().ok_or("Use a UTF-8 module name.")?,
+                text,
+                &files,
+                packages,
+            ) {
+                Ok(ids) => {
+                    for id in ids {
+                        hash.update(id);
+                    }
+                }
+                Err(_) => ambiguous = true,
+            }
+        }
         if ambiguous {
             hash.update(b"ambiguous imports");
         }
-        let revision = if dependencies.is_empty() && !ambiguous {
+        let revision = if dependencies.is_empty() && !ambiguous && !nested {
             snapshot.revision().to_string()
         } else {
             format!("{:x}", hash.finalize())
@@ -548,7 +577,7 @@ pub fn change(
     }
     if sources.dependencies.is_empty() {
         let (scope, replacement) = changed_range(&original, &candidate);
-        snapshot.save_layout(revision, scope, replacement)?;
+        snapshot.save_layout(snapshot.revision(), scope, replacement)?;
     } else {
         let mut dependencies = sources.dependencies;
         dependencies.push((

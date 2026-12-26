@@ -647,6 +647,9 @@ export function inspectPage({
     details.append(
       el("h3", "", form ? "On submit" : "Data source"),
       row(form ? "Calls" : "Reads", node.target),
+      ...(node.library_target
+        ? [row("Library import", node.library_target)]
+        : []),
       row(form ? "Inputs" : "Columns", node.fields.join(", ") || "None shown"),
     );
     const labels = {

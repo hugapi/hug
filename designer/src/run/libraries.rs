@@ -98,3 +98,78 @@ impl Runner {
         Ok(result)
     }
 }
+
+// A bound form records the import spelling, not a durable identity.
+#[derive(PartialEq)]
+pub(super) struct Import {
+    pub label: String,
+    receipt: String,
+}
+pub(super) fn imports(
+    source: &std::path::Path,
+    hug: &std::path::Path,
+) -> Result<Vec<Import>, String> {
+    use hug_source::library::{self, Root};
+    use std::collections::BTreeSet;
+    const CHANGED:&str="Cannot verify a library import. Check the selected interpreter, local names and function signature before running.";
+    let snapshot = super::Snapshot::read(source)?;
+    let bytes = snapshot.source_bytes()?;
+    if !bytes.windows(b"library".len()).any(|w| w == b"library") {
+        return Ok(vec![]);
+    }
+    let file = source.file_name().and_then(|s| s.to_str()).ok_or(CHANGED)?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| CHANGED)?;
+    let project = source.parent().ok_or(CHANGED)?;
+    let (_, files) = super::pages::workspace(source, &snapshot)?;
+    let names = crate::library_workspace::targets(file, text, &files)?;
+    if names.is_empty() {
+        return Ok(vec![]);
+    }
+    let (_, python) = installation(hug)?;
+    let mut roots = vec![Root {
+        path: project.to_owned(),
+        kind: "project",
+    }];
+    roots.extend(
+        library::roots(&python)?
+            .into_iter()
+            .filter(|r| r.path != project),
+    );
+    let mut imports = vec![];
+
+    for target in names {
+        let mut matches = roots.iter().filter_map(|root| {
+            library::focused(&root.path, &target)
+                .ok()
+                .map(|c| (root, c))
+        });
+        let (root, catalog) = matches.next().ok_or(CHANGED)?;
+        if matches.next().is_some() {
+            return Err(CHANGED.into());
+        }
+        let call = catalog.callables.first().ok_or(CHANGED)?;
+        if !call
+            .symbol
+            .as_ref()
+            .is_some_and(|symbol| symbol.library_bindable)
+        {
+            return Err(CHANGED.into());
+        }
+        let kind = match root.kind {
+            "standard" | "compiled" => "stdlib",
+            other => other,
+        };
+        let definition = call.origin.rsplit_once('.').ok_or(CHANGED)?.0;
+        for module in BTreeSet::from([definition, catalog.module.as_str()]) {
+            crate::library_workspace::check(project, &root.path, &files, file, module, kind)?;
+        }
+        let receipt = library::review(&root.path, kind, &target, call, &catalog)?;
+        let label = if call.origin == target {
+            format!("{target} ({})", kind)
+        } else {
+            format!("{target} → {} ({})", call.origin, kind)
+        };
+        imports.push(Import { label, receipt });
+    }
+    Ok(imports)
+}

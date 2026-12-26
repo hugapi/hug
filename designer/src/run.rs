@@ -24,7 +24,7 @@ const STOP: &str = "Could not confirm shutdown. Check the local application befo
 const TTL: Duration = Duration::from_secs(60);
 const START_LIMIT: Duration = Duration::from_secs(8);
 
-fn nonce() -> Result<String, String> {
+pub(crate) fn nonce() -> Result<String, String> {
     let mut bytes = [0; 32];
     getrandom::fill(&mut bytes).map_err(|_| "Could not create a private run identifier.")?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
@@ -60,6 +60,7 @@ fn version(path: &Path, snapshot: &Snapshot, page: bool) -> Result<String, Strin
 }
 
 struct Review {
+    imports: Vec<libraries::Import>,
     target: usize,
     source: PathBuf,
     name: String,
@@ -84,6 +85,13 @@ impl Review {
         });
         if self.kind == "native" {
             description["sign_in"] = json!(self.sign_in);
+        }
+        if !self.imports.is_empty() {
+            description["libraries"] = json!(self
+                .imports
+                .iter()
+                .map(|item| &item.label)
+                .collect::<Vec<_>>());
         }
         description
     }
@@ -201,6 +209,9 @@ struct Running {
 
 impl Running {
     fn launch(review: Review, hug: &Path) -> Result<Self, String> {
+        if review.page && libraries::imports(&review.source, hug)? != review.imports {
+            return Err(STALE.into());
+        }
         let cmd = review.command(hug)?;
         if version(
             &review.source,
@@ -467,6 +478,11 @@ impl Runner {
             && page
             && native::sign_in(source, name, route.as_deref().ok_or(STALE)?, &snapshot)?;
         let review = Review {
+            imports: if page {
+                libraries::imports(source, &self.hug)?
+            } else {
+                Vec::new()
+            },
             target,
             source: source.into(),
             name: name.into(),
@@ -594,6 +610,7 @@ mod tests {
     fn pending() -> Runner {
         let mut runner = Runner::new(Path::new("unavailable"));
         runner.review = Some(Review {
+            imports: Vec::new(),
             target: 0,
             source: "never.py".into(),
             name: "quote".to_owned(),

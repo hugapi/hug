@@ -346,6 +346,8 @@ class NativeRun(QObject):
             box.addWidget(label(f"{data['file']} · {data['name']}", True))
             if route:
                 box.addWidget(label(f"Page address  {route}"))
+            for name in data.get("libraries", ()):
+                box.addWidget(label(f"Library import  {name}"))
             if data.get("sign_in"):
                 box.addWidget(
                     label(
@@ -1718,6 +1720,8 @@ class Studio(QMainWindow):
                 form.addRow("Heading level", level)
             if node.get("target"):
                 form.addRow("Function", label(node["target"]))
+            if node.get("library_target"):
+                form.addRow("Library import", label(node["library_target"]))
             if kind == "form":
                 entry("Button", "button", props.get("button", ""), "Use function name")
             if node.get("fields"):

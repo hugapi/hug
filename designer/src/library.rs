@@ -1,4 +1,4 @@
-//! Read-only views of one library chosen by the launcher. The browser can
+//! Static views of one library chosen by the launcher. The browser can
 //! request a public module, never a root, interpreter or import expression.
 use hug_source::library::{self, Callable};
 use serde_json::{json, Value};
@@ -7,6 +7,9 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
 };
+
+mod composition;
+pub(crate) use composition::{Form, Undo};
 
 const ROOT: &str = "Choose an existing library directory without links.";
 const SCOPE: &str = "Choose a public module in the selected package.";
@@ -17,6 +20,8 @@ pub(crate) struct Library {
     kind: String,
     module: String,
     selected: Option<Selection>,
+    project: Option<PathBuf>,
+    history: std::sync::Mutex<Option<Box<composition::History>>>,
 }
 
 struct Selection {
@@ -56,6 +61,8 @@ impl Library {
             kind: kind.into(),
             module: module.into(),
             selected,
+            project: None,
+            history: Default::default(),
         })
     }
 
@@ -145,6 +152,17 @@ impl Library {
         revision: &str,
         types: &BTreeMap<String, String>,
     ) -> Result<Plan, String> {
+        self.selection(module, name, revision, types)
+            .map(|(plan, _)| plan)
+    }
+
+    fn selection(
+        &self,
+        module: &str,
+        name: &str,
+        revision: &str,
+        types: &BTreeMap<String, String>,
+    ) -> Result<(Plan, library::Catalog), String> {
         let (view, catalog) = self.projection(Some(module))?;
         if view["revision"] != revision
             || !view["callables"]
@@ -216,13 +234,16 @@ impl Library {
             }
         }
         let receipt = library::review(&self.root, &self.kind, &target, call, &catalog)?;
-        Ok(Plan {
-            root: self.root.clone(),
-            receipt,
-            target,
-            origin: call.origin.clone(),
-            kind: self.kind.clone(),
-        })
+        Ok((
+            Plan {
+                root: self.root.clone(),
+                receipt,
+                target,
+                origin: call.origin.clone(),
+                kind: self.kind.clone(),
+            },
+            catalog,
+        ))
     }
 }
 
