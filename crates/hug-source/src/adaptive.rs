@@ -115,3 +115,54 @@ fn automatic_layout(entries: &[Entry]) -> &'static str {
         _ => "stack",
     }
 }
+
+/// Visible tools for one module, in the order used by both local renderers.
+/// The full model stays intact for review, undo and restoring hidden tools.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Section {
+    pub label: Option<String>,
+    pub names: Vec<String>,
+}
+
+/// Use the first visible member to place each section. Keep automatic additions
+/// together, even when they appear between two members of an authored group.
+pub fn sections(model: &Model, organization: &settings::Organization) -> Vec<Section> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let hidden: BTreeSet<_> = organization.hidden.iter().collect();
+    let mut sections: Vec<Section> = Vec::new();
+    let mut indexes = BTreeMap::new();
+    for entry in model.entries.iter().filter(|entry| entry.eligible) {
+        let id = format!(
+            "{}:{}",
+            entry
+                .path
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/"),
+            entry.name
+        );
+        if hidden.contains(&id) {
+            continue;
+        }
+        let label = organization.groups.get(&id).map(String::as_str);
+        let index = *indexes.entry(label).or_insert_with(|| {
+            sections.push(Section {
+                label: label.map(str::to_owned),
+                names: Vec::new(),
+            });
+            sections.len() - 1
+        });
+        sections[index].names.push(entry.name.clone());
+    }
+    if sections.len() > 1 {
+        for section in &mut sections {
+            if section.label.is_none() {
+                let mut label = "Other tools".to_owned();
+                while indexes.contains_key(&Some(label.as_str())) {
+                    label.push_str(" +");
+                }
+                section.label = Some(label);
+            }
+        }
+    }
+    sections
+}

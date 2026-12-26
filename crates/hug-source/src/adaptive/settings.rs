@@ -6,7 +6,40 @@ use std::collections::{BTreeMap, BTreeSet};
 use toml::Spanned;
 
 mod edit;
-pub use edit::{plan, plan_scope};
+pub use edit::{plan, plan_organization, plan_scope};
+
+/// Module-local presentation by project-relative file.py:name. Hidden tools
+/// retain their group when restored. Neither choice changes eligibility.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Organization {
+    pub hidden: Vec<String>,
+    pub groups: BTreeMap<String, String>,
+}
+
+impl Organization {
+    fn check(&self, scope: &str) -> Result<(), String> {
+        let mut seen = BTreeSet::new();
+        for id in &self.hidden {
+            if !public_id(scope, id) || !seen.insert(id) {
+                return Err("Hide each public function in this module at most once.".into());
+            }
+        }
+        for (id, label) in &self.groups {
+            if !public_id(scope, id) {
+                return Err("Group only public functions in this module.".into());
+            }
+            if label.is_empty()
+                || label.trim() != label
+                || label.chars().nth(80).is_some()
+                || !crate::printable(label)
+            {
+                return Err("Use 1 to 80 printable characters without surrounding spaces for each group name.".into());
+            }
+        }
+        Ok(())
+    }
+}
 
 #[derive(Deserialize)]
 struct Document {
@@ -22,15 +55,24 @@ struct Document {
 struct Settings {
     layout: Option<Spanned<String>>,
     order: Option<Spanned<Vec<String>>>,
+    hidden: Option<Spanned<Vec<String>>>,
+    groups: Option<Spanned<BTreeMap<String, String>>>,
 }
 
 fn parse(text: &str) -> Result<Document, String> {
     if text.len() > 65_536 {
         return Err("Keep hug.layout.toml at most 64 KiB.".into());
     }
-    toml::from_str(text).map_err(|_| {
-        "Check hug.layout.toml. Use a layout string and an order array of strings.".into()
-    })
+    let document: Document = toml::from_str(text).map_err(|_| {
+        "Check hug.layout.toml. Use a layout string, order and hidden arrays, and a groups table."
+    })?;
+    for section in document.project.iter().chain(document.packages.values()) {
+        let settings = section.get_ref();
+        if settings.hidden.is_some() || settings.groups.is_some() {
+            return Err("Use hidden and groups only in module settings.".into());
+        }
+    }
+    Ok(document)
 }
 
 /// Return the settings ID for a project-relative package path with `/` separators.
@@ -111,6 +153,21 @@ fn public_id(scope: &str, id: &str) -> bool {
 }
 
 impl Settings {
+    fn organization(&self) -> Organization {
+        Organization {
+            hidden: self
+                .hidden
+                .as_ref()
+                .map(|v| v.get_ref().clone())
+                .unwrap_or_default(),
+            groups: self
+                .groups
+                .as_ref()
+                .map(|v| v.get_ref().clone())
+                .unwrap_or_default(),
+        }
+    }
+
     fn layout(&self) -> Option<&str> {
         self.layout.as_ref().map(|item| item.get_ref().as_str())
     }
@@ -121,7 +178,7 @@ impl Settings {
             .map_or(&[], |item| item.get_ref().as_slice())
     }
 
-    fn check(&self, scope: &str) -> Result<(), String> {
+    fn check(&self, scope: &str) -> Result<Organization, String> {
         if !matches!(
             self.layout(),
             None | Some("auto" | "stack" | "grid" | "sidebar")
@@ -134,7 +191,9 @@ impl Settings {
                 return Err(invalid(position));
             }
         }
-        Ok(())
+        let organization = self.organization();
+        organization.check(scope)?;
+        Ok(organization)
     }
 }
 
@@ -162,6 +221,22 @@ pub fn scope_preferences(text: &str, scope: &str) -> Result<(Option<String>, Vec
 pub struct Origins {
     pub layout: Option<String>,
     pub order: Vec<String>,
+    pub organization: Organization,
+}
+
+/// Read explicit module choices. Resolve against current source before displaying
+/// or using identities, since the settings alone cannot establish eligibility.
+pub fn organization(text: &str, scope: &str) -> Result<Organization, String> {
+    check_scope(scope)?;
+    if !scope.ends_with(".py") {
+        return Err("Select a Python module.".into());
+    }
+    let result = parse(text)?
+        .section(scope)
+        .map(|s| s.get_ref().organization())
+        .unwrap_or_default();
+    result.check(scope)?;
+    Ok(result)
 }
 
 pub fn project_with_settings(symbols: &[Symbol], text: &str) -> Result<Model, String> {
@@ -233,7 +308,18 @@ pub fn resolve_model(
             continue;
         };
         let settings = section.get_ref();
-        settings.check(&current)?;
+        let org = settings.check(&current)?;
+        if current.ends_with(".py") {
+            if org
+                .hidden
+                .iter()
+                .chain(org.groups.keys())
+                .any(|id| !eligible.contains_key(id))
+            {
+                return Err("Check hidden and groups. Select eligible functions in this module or reset these settings.".into());
+            }
+            origins.organization = org;
+        }
         if let Some(value) = settings.layout() {
             origins.layout = Some(current.clone());
             layout = value;
@@ -258,14 +344,29 @@ pub fn resolve_model(
             origins.order.push(current);
         }
     }
-    model.entries = entries.into_iter().map(|(_, entry)| entry).collect();
-    if scope != "project" && model.entries.is_empty() {
+    if scope != "project" && entries.is_empty() {
         return Err("Select a scope with public functions.".into());
     }
+    if layout == "auto" && !origins.organization.hidden.is_empty() {
+        let hidden = origins
+            .organization
+            .hidden
+            .iter()
+            .filter_map(|id| eligible.get(id))
+            .collect::<BTreeSet<_>>();
+        let visible = entries
+            .iter()
+            .filter(|(i, _)| !hidden.contains(i))
+            .map(|(_, entry)| entry.clone())
+            .collect::<Vec<_>>();
+        layout = automatic_layout(&visible);
+    }
+    model.entries = entries.into_iter().map(|(_, entry)| entry).collect();
     model.layout = if layout == "auto" {
-        automatic_layout(&model.entries).into()
+        automatic_layout(&model.entries)
     } else {
-        layout.into()
-    };
+        layout
+    }
+    .into();
     Ok((model, origins))
 }
