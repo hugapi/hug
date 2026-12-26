@@ -132,6 +132,30 @@ Subclasses match. A successful assertion reports `PASS` and exits with 0.
 A mismatch reports `FAIL` and exits with 1. A refused selection or worker
 setup error exits with 2.
 
+## Include examples in offline documentation
+
+With the same quote project, review the sample inputs, labels and
+expectations before including them in your site.
+
+```sh
+hug inspect quote --examples
+hug docs . --examples --build site
+```
+
+Open `site/reference/file/quote/index.html`. The Examples section shows
+the call `quote(weight=10, international=True)` and its **expected**
+result of 45. Hug builds the site without importing the project or
+running the example. Use `hug docs . --examples --no-open` to preview
+edits at the local URL. If a companion goes stale the preview keeps
+the last good page and a new export stops before writing the site.
+
+The flag covers **all public references in the selected modules**.
+Check every example before sharing the output. Use `[tool.hug.docs]`
+in `pyproject.toml` to narrow the module list. The added example
+sections stay out of the search index. Even without `--examples`,
+ordinary docstrings and guides, including any doctest transcripts
+you put there, remain part of the documentation and its search index.
+
 ## Share one request in OpenAPI
 
 Using `file.py` from the quote example, review the inputs before starting

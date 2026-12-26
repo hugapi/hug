@@ -323,7 +323,7 @@ pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
     })
 }
 
-pub(super) fn pages(root: &Path, config: &Config) -> Result<Vec<Page>, String> {
+pub(super) fn pages(root: &Path, config: &Config, examples: bool) -> Result<Vec<Page>, String> {
     let markdown = if present(root, "README.md")? {
         read(root, "README.md")?
     } else {
@@ -339,7 +339,14 @@ pub(super) fn pages(root: &Path, config: &Config) -> Result<Vec<Page>, String> {
         ));
     }
     for symbol in symbols(root, config)? {
-        pages.push(reference(root, symbol)?);
+        let cases = examples
+            .then(|| super::examples::render(&symbol))
+            .transpose()?;
+        let mut page = reference(root, symbol)?;
+        if let Some(cases) = cases {
+            page.reference.push_str(&cases);
+        }
+        pages.push(page);
     }
     Ok(pages)
 }

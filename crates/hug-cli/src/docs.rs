@@ -1,4 +1,5 @@
 //! Build the complete offline site before previewing it or touching a destination.
+mod examples;
 pub(super) mod manual;
 mod markdown;
 mod project;
@@ -104,11 +105,11 @@ pub fn explain(root: &Path) -> Result<String, String> {
     ))
 }
 
-pub fn build(root: &Path) -> Result<Files, String> {
+pub fn build(root: &Path, examples: bool) -> Result<Files, String> {
     let root = root.canonicalize().map_err(|e| e.to_string())?;
     let config = project::config(&root)?;
     let project = config.title.as_deref().unwrap_or("Project documentation");
-    let pages = project::pages(&root, &config)?;
+    let pages = project::pages(&root, &config, examples)?;
     render(Some(&root), project, pages)
 }
 

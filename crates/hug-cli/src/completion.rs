@@ -160,7 +160,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         ("start", Some(_)) => add("--origin --socket"),
         ("test", Some(_)) => add("--interfaces --example"),
         ("docs", Some("--manual")) => add("--build --no-open"),
-        ("docs", Some(".")) => add("--build --explain --no-open"),
+        ("docs", Some(".")) => add("--build --examples --explain --no-open"),
         ("ui" | "web" | "design", _) => {
             let ui = command != "design";
             let browser = command == "web";

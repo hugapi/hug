@@ -58,6 +58,8 @@ proxy must terminate HTTPS, preserve Host and enforce the intended access policy
 Open hug studio for a public function, a Python file or the current project.
 Native is the default with hug[native,studio]. Use hug design --web TARGET for a browser.
 Pass a module such as calendar to browse a library in a compatible studio.
+Use --library MODULE.FUNCTION [--library-root DIRECTORY] for a read-only
+library selection even when a local project function matches.
 --no-open selects web and prints the URL without opening it.
 The editor runs in the selected Python environment without importing the app."
         }
@@ -86,8 +88,9 @@ Review with hug inspect TARGET --examples. No request is sent."
         "docs" => {
             "Usage: hug docs TARGET
        hug docs --manual [--no-open | --build OUTPUT]
-       hug docs DIRECTORY [--no-open | --explain | --build OUTPUT]
+       hug docs DIRECTORY [--examples] [--no-open | --explain | --build OUTPUT]
 Print Markdown for one function or preview a project without importing it.
+Use --examples only to include reviewed public examples in your project site.
 Read the offline Hug guides with hug docs --manual. No project needed.
 Try hug docs . --build site to export into a new directory."
         }
