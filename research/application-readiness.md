@@ -63,8 +63,9 @@ recommending production use.
   Measure first success, later changes, recovery and whether reviewers spot
   permission changes. Separate installation and deployment clocks.
 - **Write capacity (315).** The [HTML trial](../benchmarks/board_html.md)
-  scheduled writes 20 ms apart. None overlapped. Increase offered load on
-  a dedicated runner until overlap is observed. Record client headroom,
+  scheduled writes 20 ms apart. The later [overlap check](../benchmarks/board_overlap.md#what-can-another-reader-see-between-commits)
+  observed concurrent writers and verified committed reads and restart.
+  Repeat the capacity comparison on a dedicated runner. Record client headroom,
   queue delay, tail latency, refusals and committed rows for each candidate.
 
 The original reproduction, storage and documentation checks used Linux x86-64, CPython 3.12 and wheel SHA-256

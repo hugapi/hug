@@ -49,12 +49,44 @@ On Btrfs median exit took 15.595 ms of a 16.004 ms median callback, with
 medians were 0.007 and 0.062 ms. This control excludes HTTP and concurrent
 lock waits. Only the aggregate control results were retained.
 
-Next, measure writer lock acquisition and commit separately under load.
-Check whether bounded admission improves tail latency while keeping the
-same durability and explicit handling of failed submissions. Compare HTML
-verification on a separate client core before inferring server capacity.
-Keep the disk path in release trials. These short shared-host runs establish
-neither a throughput ceiling nor power-loss recovery.
+The [commit study](storage_commit.md) separates lock acquisition and
+transaction exit. The [mixed storage trial](storage_http.md) observed
+partly committed bursts in a separate overload application. Keep the disk
+path in release trials and measure HTML verification on a separate client
+core before inferring capacity.
+
+## What can another reader see between commits?
+
+The [installed board check](board_overlap_check.py) passed three times on
+tmpfs and three times on Btrfs with CPython 3.12.16 and the Linux x86-64
+3.0.0a2 wheel with SHA-256
+`42d3b4874177d4259b642ef18edb78d6d3a9d030030e1b0f9f3e96ca73fa2a6a`.
+Run from the checkout using an environment with just the installed Hug wheel.
+Choose a writable `TMPDIR` on the filesystem of interest.
+
+```sh
+python -IB benchmarks/board_overlap_check.py -v
+```
+
+A disposable copy of the example uses a SQLite connection subclass to pause
+after each of two inserts inside the normal transaction. The requests use
+separate form sessions on the installed `hug dev` server. A fresh reader
+checks both the whole page and the independent table at each step.
+
+| Transaction state | Visible messages, newest first |
+|---|---|
+| Post 1 committed, post 2 inserted, post 3 entered `BEGIN IMMEDIATE` | 1 |
+| Post 2 committed, post 3 inserted | 2, 1 |
+| Both submissions confirmed | 3, 2, 1 |
+| Original board restarted without the probe | 3, 2, 1 |
+
+SQLite trace and insert markers control the sequence. Timeouts bound
+failures. All submissions returned 303 and each sender saw one confirmation
+with only their own email. Reader responses contained no sender email.
+After shutdown a read-only SQLite connection verified every email and
+message pair exactly once. The requests overlap and the commits serialize.
+This local correctness test leaves throughput, comparative load, and
+power-loss recovery open.
 
 ## Repeat the trial
 
