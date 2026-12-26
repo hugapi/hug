@@ -520,6 +520,254 @@ class Adaptive(Project):
         self.assertFalse(list(self.project.rglob("imported")))
         self.assertEqual(list(self.project.rglob("*.toml")), [settings])
 
+    def test_module_groups_visibility_and_review_are_one_transaction(self):
+        source = self.shipping + (
+            b"\ndef calculate_tax(value: int): return value + 2\n"
+            b"def calculate_postage(size: int): return size + 1\n"
+        )
+        self.source.write_bytes(source)
+        settings = self.project / "hug.layout.toml"
+        p = self.start(width=360)
+        scope = p.locator("#overview-scope")
+        arrange = p.locator("#project-layout")
+        dialog = self.modal
+        form = dialog.get_by_label("Form order")
+        group = dialog.get_by_label("Group label")
+        shown = dialog.get_by_role("checkbox", name="Show in this module")
+        review = dialog.get_by_role("button", name="Review layout")
+        save = dialog.get_by_role("button", name="Save layout")
+        arrange.press("Enter")
+        expect(group).to_have_count(0)
+        p.keyboard.press("Escape")
+        scope.select_option("file.py")
+        expect(arrange).to_have_text("Module layout")
+        arrange.press("Enter")
+        dialog.get_by_label("Layout", exact=True).select_option("stack")
+        group.fill("Delivery & tracking")
+        form.press("ArrowDown")
+        expect(group).to_have_value("")
+        form.press("ArrowDown")
+        group.fill("Finance")
+        shown.press("Space")
+        expect(shown).not_to_be_checked()
+        form.press("Alt+ArrowDown")
+        expect(group).to_have_value("Finance")
+        expect(shown).not_to_be_checked()
+        form.press("ArrowUp")
+        group.fill("Delivery & tracking")
+        review.press("Enter")
+        expect(dialog.get_by_role("list", name="Hidden forms")).to_contain_text(
+            "calculate_tax"
+        )
+        expect(dialog.locator(".layout-sample li")).to_have_text(
+            [
+                f"Delivery & tracking · {NAME} · file.py",
+                "Delivery & tracking · calculate_postage · file.py",
+                "Other tools · calculate_express · file.py",
+            ]
+        )
+        expect(dialog.get_by_role("region", name="Proposed changes")).to_contain_text(
+            "hug.layout.toml"
+        )
+        self.assertFalse(settings.exists())
+        dialog.get_by_role("button", name="Back to layout").press("Enter")
+        expect(group).to_have_value("Delivery & tracking")
+        expect(form.locator("option").last).to_contain_text("Hidden")
+        review.press("Enter")
+        save.press("Enter")
+        expect(dialog).to_be_hidden()
+        expect(scope).to_have_value("file.py")
+        expect(p.locator("#overview-list.stack .overview-group")).to_have_text(
+            ["Delivery & tracking", "Other tools"]
+        )
+        expect(self.cards.locator("h3 code")).to_have_text(
+            [NAME, "calculate_postage", "calculate_express"]
+        )
+        expect(self.overview.locator(".overview-hidden")).to_contain_text(
+            "1 form hidden"
+        )
+        saved = settings.read_bytes()
+        module = tomllib.loads(saved.decode())["modules"]["file.py"]
+        self.assertEqual(module["layout"], "stack")
+        self.assertEqual(module["hidden"], ["file.py:calculate_tax"])
+        self.assertEqual(module["groups"]["file.py:calculate_tax"], "Finance")
+        self.assertEqual(module["order"][-1], "file.py:calculate_tax")
+        changes = [r for r in self.requests if r["op"] == "adaptive_layout"]
+        self.assertEqual(changes[-1], {**changes[-2], "digest": changes[-1]["digest"]})
+        self.assertEqual(
+            changes[-1]["organization"],
+            {"hidden": module["hidden"], "groups": module["groups"]},
+        )
+        for action in ("Undo layout", "Redo layout"):
+            p.locator("#layout-history").click()
+            dialog.get_by_role("button", name=action, exact=True).click()
+            expect(dialog).to_be_hidden()
+            expect(self.cards).to_have_count(4 if action == "Undo layout" else 3)
+        self.assertEqual(settings.read_bytes(), saved)
+        arrange.click()
+        form.select_option(index=3)
+        expect(group).to_have_value("Finance")
+        expect(shown).not_to_be_checked()
+        dialog.get_by_role("button", name="Show all forms").press("Enter")
+        expect(shown).to_be_focused()
+        expect(shown).to_be_checked()
+        review.press("Enter")
+        expect(dialog.locator(".layout-sample")).to_contain_text(
+            "Finance · calculate_tax"
+        )
+        save.press("Enter")
+        expect(dialog).to_be_hidden()
+        expect(self.cards).to_have_count(4)
+        expect(self.overview.locator(".overview-hidden")).to_have_count(0)
+        arrange.click()
+        dialog.get_by_role("button", name="Reset module").click()
+        save.click()
+        expect(dialog).to_be_hidden()
+        expect(self.overview.locator(".overview-group")).to_have_count(0)
+        expect(self.cards.locator("h3 code")).to_have_text(
+            [NAME, "calculate_express", "calculate_tax", "calculate_postage"]
+        )
+        self.assertEqual(self.source.read_bytes(), source)
+        self.assertCountEqual(self.project.iterdir(), [settings, self.source])
+
+    def test_hidden_module_tools_are_excluded_from_preview_and_run_review(self):
+        settings = self.project / "hug.layout.toml"
+        original = (
+            b'[modules."file.py"]\nhidden = ["file.py:calculate_express"]\n'
+            b'groups = {"file.py:calculate_shipping" = "Delivery"}\n'
+        )
+        settings.write_bytes(original)
+        for path in ("file.py", "."):
+            p = self.start(path)
+            expect(p.locator("#overview-list.single")).to_be_visible()
+            expect(self.cards.locator("h3 code")).to_have_text([NAME])
+            expect(self.preview(0).locator("h1")).to_be_visible()
+            self.assertEqual(
+                [r["target"] for r in self.requests if r["op"] == "open"], [0]
+            )
+            if path == "file.py":
+                expect(p.locator("#project-layout")).to_be_hidden()
+            p.get_by_role("button", name="Run browser").click()
+            expect(self.modal.get_by_role("listitem")).to_have_text([NAME])
+            p.keyboard.press("Escape")
+            expect(self.modal).to_be_hidden()
+            self.assertEqual(settings.read_bytes(), original)
+        p.locator("#overview-scope").select_option("file.py")
+        p.get_by_role("button", name="Module layout").press("Enter")
+        shown = self.modal.get_by_role("checkbox", name="Show in this module")
+        expect(shown).to_be_checked()
+        expect(shown).to_be_disabled()
+        self.modal.get_by_label("Form order").press("ArrowDown")
+        expect(shown).not_to_be_checked()
+        expect(shown).to_be_enabled()
+        shown.press("Space")
+        p.keyboard.press("Escape")
+        self.assertEqual(settings.read_bytes(), original)
+        self.assertCountEqual(self.project.iterdir(), [settings, self.source])
+
+    def test_module_sidebar_group_search_and_escaped_repeated_labels(self):
+        settings = self.project / "hug.layout.toml"
+        self.source.write_bytes(
+            self.shipping + b"\ndef maximum(cap: int): return cap\n"
+        )
+        original = (
+            b'[modules."file.py"]\nlayout="sidebar"\n'
+            b'groups={"file.py:calculate_shipping"="Other tools",'
+            b'"file.py:maximum"="<small>Caps</small>"}\n'
+        )
+        settings.write_bytes(original)
+        p = self.start()
+        tree = p.locator(".overview-tree")
+        expect(tree.locator("summary")).to_have_text(
+            ["file.py", "Other tools", "Other tools +", "<small>Caps</small>"]
+        )
+        expect(tree.locator("small")).to_have_count(0)
+        search = self.overview.get_by_role("searchbox")
+        search.fill("caps")
+        expect(tree.locator("button")).to_have_text(["maximum"])
+        search.press("Enter")
+        expect(self.preview(0).locator("h1")).to_have_text("Maximum")
+        p.locator("#overview-scope").select_option("file.py")
+        p.get_by_role("button", name="Module layout").click()
+        self.modal.get_by_label("Layout", exact=True).select_option("grid")
+        self.modal.get_by_role("button", name="Review layout").click()
+        expect(self.modal.get_by_role("button", name="Save layout")).to_be_visible()
+        request = [r for r in self.requests if r["op"] == "adaptive_layout"][-1]
+        self.assertNotIn("organization", request)
+        p.keyboard.press("Escape")
+        self.assertEqual(settings.read_bytes(), original)
+        self.assertCountEqual(self.project.iterdir(), [settings, self.source])
+
+    def test_all_hidden_file_can_be_restored_without_opening_a_handler(self):
+        settings = self.project / "hug.layout.toml"
+        settings.write_bytes(
+            b'[modules."file.py"]\nlayout="sidebar"\n'
+            b'hidden=["file.py:calculate_shipping","file.py:calculate_express"]\n'
+        )
+        p = self.start()
+        expect(self.overview.locator(".overview-hidden")).to_contain_text(
+            "2 forms hidden"
+        )
+        expect(self.cards).to_have_count(0)
+        expect(p.locator("#module-web")).to_be_hidden()
+        self.assertNotIn("open", [r["op"] for r in self.requests])
+        p.locator("#overview-scope").select_option("file.py")
+        p.get_by_role("button", name="Module layout").press("Enter")
+        self.modal.get_by_role("checkbox", name="Show in this module").press("Space")
+        self.modal.get_by_role("button", name="Review layout").press("Enter")
+        self.modal.get_by_role("button", name="Save layout").press("Enter")
+        expect(self.modal).to_be_hidden()
+        expect(self.preview(0).locator("h1")).to_have_text("Calculate Shipping")
+        expect(p.locator("#module-web")).to_be_visible()
+        self.assertCountEqual(self.project.iterdir(), [settings, self.source])
+
+    def test_module_reset_after_rename_clears_stale_order_groups_and_visibility(self):
+        module = "dispatch/rates.py"
+        source = self.scoped_project() / "rates.py"
+        settings = self.project / "hug.layout.toml"
+        original = (
+            b"[modules.'dispatch/rates.py']\n"
+            b"order = ['dispatch/rates.py:calculate_express'] # first\n"
+            b"hidden = ['dispatch/rates.py:calculate_express'] # hidden\n"
+            b"groups = {'dispatch/rates.py:calculate_express' = 'Old'} # group\n"
+        )
+        settings.write_bytes(original)
+        p = self.start()
+        scope = p.locator("#overview-scope")
+        scope.select_option(module)
+        expect(self.overview.locator(".overview-hidden")).to_contain_text(
+            "1 form hidden"
+        )
+        renamed = self.shipping.replace(b"calculate_express", b"calculate_priority")
+        source.write_bytes(renamed)
+        p.locator("#project").press("Enter")
+        self.modal.get_by_role("button", name="Refresh list").press("Enter")
+        expect(self.modal).to_contain_text("calculate_priority")
+        p.keyboard.press("Escape")
+        scope.select_option(module)
+        warning = p.locator("#overview-warning")
+        expect(warning).to_contain_text("hug.layout.toml")
+        expect(warning).not_to_contain_text("calculate_express")
+        expect(p.locator("#module-web")).to_be_hidden()
+        p.get_by_role("button", name="Module layout").press("Enter")
+        self.modal.get_by_role("button", name="Reset module").press("Enter")
+        diff = self.modal.get_by_role("region", name="Proposed changes")
+        for line in ("order = []", "hidden = []", "groups = {}"):
+            expect(diff).to_contain_text(line)
+        self.assertEqual(settings.read_bytes(), original)
+        self.modal.get_by_role("button", name="Save layout").press("Enter")
+        expect(self.modal).to_be_hidden()
+        expect(scope).to_have_value(module)
+        expect(warning).to_be_hidden()
+        expect(self.cards.locator("h3 code")).to_have_text([NAME, "calculate_priority"])
+        expect(p.locator("#module-web")).to_be_visible()
+        self.assertEqual(
+            settings.read_bytes(),
+            b"[modules.'dispatch/rates.py']\norder = [] # first\nhidden = [] # hidden\ngroups = {} # group\n",
+        )
+        self.assertEqual(source.read_bytes(), renamed)
+        self.assertFalse(list(self.project.rglob("imported")))
+
     def test_module_run_reviews_both_surfaces_and_refuses_changed_package(self):
         folder = self.scoped_project()
         p = self.start(width=360)

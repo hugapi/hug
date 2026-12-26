@@ -1803,3 +1803,32 @@ fieldset input[type="checkbox"],
   border-radius: 8px;
   background: var(--light);
 }
+.overview-group,
+.overview-hidden {
+  grid-column: 1/-1;
+}
+.overview-group {
+  font-size: 19px;
+  color: var(--primary);
+  border-bottom: 1px solid #c6d8e9;
+  padding-bottom: 8px;
+}
+.overview-hidden {
+  color: var(--muted);
+  font-size: 13px;
+}
+.layout-options {
+  background: var(--light);
+  padding: 8px 14px 14px;
+}
+.layout-options legend {
+  font-weight: 600;
+}
+.layout-options .layout-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.layout-options .layout-moves {
+  justify-content: space-between;
+  margin: 8px 0;
+}

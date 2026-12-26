@@ -63,6 +63,7 @@ title = "Delivery time"
 """
 HEADER = b"# preserve this comment\r\n[other]\r\nname = 'Parcel desk'\r\n"
 EXPECTED = {
+    "grouped": ["Parcel total", "Parcel cost"],
     "sidebar": ["Parcel total", "Delivery time", "Parcel cost"],
     "stack": ["Delivery time", "Parcel cost", "Parcel total"],
 }
@@ -248,7 +249,9 @@ def browser(layout):
         page.goto(url)
         if PICKER:
             page = web_picker(page, expect)
-        group = page.locator(f'.hug-adaptive[data-layout="{layout}"]')
+        grouped = layout == "grouped"
+        mode = "sidebar" if grouped else layout
+        group = page.locator(f'.hug-adaptive[data-layout="{mode}"]')
         expect(group.locator("form[data-hug-form] > h2")).to_have_text(EXPECTED[layout])
         total = page.get_by_role("form", name="Sum", exact=True)
         total.get_by_label("Number1").fill("12")
@@ -256,8 +259,11 @@ def browser(layout):
         total.get_by_label("Number2").press("Enter")
         expect(total.locator("[data-success] pre")).to_have_text("20")
         nav = page.get_by_role("navigation", name="Functions")
-        if layout == "sidebar":
+        if mode == "sidebar":
             expect(nav.get_by_role("button")).to_have_text(EXPECTED[layout])
+            if grouped:
+                expect(nav.locator("h2")).to_have_text(["Billing", "Other tools"])
+                expect(group.get_by_text("Delivery time", exact=True)).to_have_count(0)
             nav.get_by_role("button", name="Parcel cost").press("Enter")
         cost = page.get_by_role("form", name="Quote", exact=True)
         cost.get_by_label("Weight").fill("10")
@@ -268,7 +274,7 @@ def browser(layout):
         cost.get_by_label("International").check()
         quote.press("Space")
         expect(cost.locator("[data-success] pre")).to_have_text("45.0")
-        if layout == "sidebar":
+        if mode == "sidebar":
             nav.get_by_role("button", name="Parcel total").press("Enter")
         expect(total.locator("[data-success] pre")).to_have_text("20")
         expect(total.get_by_label("Number2")).to_have_value("8")
@@ -340,7 +346,9 @@ class RoundTrip(unittest.TestCase):
                     self.assertTrue(verified.exists(), result.stderr)
                     self.assertEqual(
                         verified.read_text(encoding="utf-8").split("|"),
-                        EXPECTED[layout],
+                        ["Billing", "Parcel total", "Other tools", "Parcel cost"]
+                        if layout == "grouped"
+                        else EXPECTED[layout],
                     )
                     verified.unlink()
                 else:
@@ -402,8 +410,45 @@ class RoundTrip(unittest.TestCase):
     def module(self, layout, origin, order, names):
         view = self.view(MODULE)
         self.assertEqual(view["layout"], layout)
-        self.assertEqual(view["origins"], {"layout": origin, "order": order})
+        self.assertEqual(
+            view["origins"],
+            {
+                "layout": origin,
+                "order": order,
+                "organization": {"groups": {}, "hidden": []},
+            },
+        )
         self.assertEqual([e["name"] for e in view["entries"]], names)
+
+    def test_saved_groups_hide_delivery_and_preserve_both_results(self):
+        with self.editor() as self.url:
+            entries = self.view(MODULE)["entries"]
+            ids = {e["name"]: e["target"] for e in entries}
+            params = {
+                "scope": MODULE,
+                "layout": "sidebar",
+                "order": [ids[SUM]],
+                "organization": {
+                    "hidden": [f"{MODULE}:{DAYS}"],
+                    "groups": {f"{MODULE}:{SUM}": "Billing"},
+                },
+            }
+            review = api(self.url, "adaptive_layout", **params)
+            self.assertEqual(self.layout.read_bytes(), HEADER)
+            api(self.url, "adaptive_layout", digest=review["digest"], **params)
+        with self.editor() as self.url:
+            opened = self.view(MODULE)
+            self.assertEqual(opened["sections"], review["adaptive"]["sections"])
+            self.assertEqual(
+                opened["sections"],
+                [
+                    {"label": "Billing", "names": [SUM]},
+                    {"label": "Other tools", "names": [QUOTE]},
+                ],
+            )
+            self.assertEqual({e["name"] for e in opened["entries"]}, {SUM, QUOTE, DAYS})
+            self.assertFalse(self.marker.exists())
+        self.run_apps("grouped")
 
     def test_scopes_conflict_and_trusted_launch(self):
         with self.editor() as self.url:

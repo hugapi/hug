@@ -55,7 +55,10 @@ export function formOverview({ adaptive, targets, recovery }, scoped = false) {
   if (
     recovery?.length ||
     (!["grid", "stack", "sidebar"].includes(adaptive?.layout) &&
-      !(scoped && adaptive?.layout === "single"))
+      !(
+        adaptive?.layout === "single" &&
+        (scoped || adaptive.origins?.organization?.hidden?.length)
+      ))
   )
     return;
   const entries = adaptive.entries;
@@ -72,6 +75,49 @@ export function formOverview({ adaptive, targets, recovery }, scoped = false) {
   )
     return;
   return adaptive;
+}
+
+// Settings IDs use / on every host. A saved module can be projected in
+// several scopes. Only its own Module layout dialog can change these IDs.
+function identity(entry) {
+  return entry.file.replaceAll("\\", "/") + ":" + entry.name;
+}
+
+// Run checks membership independently of how sections are presented.
+export function visibleEntries(plan) {
+  const hidden = new Set(plan.origins?.organization?.hidden);
+  return hidden.size
+    ? plan.entries.filter(
+        (entry) => !entry.eligible || !hidden.has(identity(entry)),
+      )
+    : plan.entries;
+}
+
+// The service supplies module sections in the order shared with both apps.
+// Preserve the full inventory in the settings dialog for later restoration.
+function presented(plan) {
+  const visible = visibleEntries(plan);
+  const excluded = new Set(plan.origins?.organization?.hidden);
+  const hidden = excluded.size
+    ? plan.entries.filter(
+        (entry) => entry.eligible && excluded.has(identity(entry)),
+      )
+    : [];
+  if (!plan.sections?.some((section) => section.label))
+    return { entries: visible, hidden };
+  const forms = new Map(
+    visible
+      .filter((entry) => entry.eligible)
+      .map((entry) => [entry.name, entry]),
+  );
+  const entries = [];
+  for (const { label, names } of plan.sections)
+    for (const name of names) {
+      const entry = forms.get(name);
+      if (entry) entries.push({ ...entry, group: label });
+    }
+  for (const entry of visible) if (!entry.eligible) entries.push(entry);
+  return { entries, hidden };
 }
 
 // Both design surfaces map the exact same synthetic leaf controls. A file
@@ -248,7 +294,9 @@ function hierarchy(list, entries, current, visit, state, cancelOpening) {
   const help = el(
     "p",
     "note",
-    "Search files, names, signatures and documentation.",
+    entries[0].group != null
+      ? "Search groups, files, names, signatures and documentation."
+      : "Search files, names, signatures and documentation.",
   );
   help.id = "search-help";
   const tree = el("div", "overview-tree");
@@ -270,7 +318,13 @@ function hierarchy(list, entries, current, visit, state, cancelOpening) {
 
   const index = entries.map((entry) => ({
     entry,
-    text: [entry.file, entry.name, entry.signature, entry.doc]
+    text: [
+      entry.file,
+      entry.name,
+      entry.signature,
+      entry.doc,
+      entry.group ?? "",
+    ]
       .join(" ")
       .toLowerCase(),
   }));
@@ -281,10 +335,13 @@ function hierarchy(list, entries, current, visit, state, cancelOpening) {
   let dispose, branches, selected;
   const paths = (entry) => {
     let key = "";
-    return entry.file.split(/[\\/]/).map((name) => {
+    const result = entry.file.split(/[\\/]/).map((name) => {
       key = key ? key + "/" + name : name;
       return { key, name };
     });
+    if (entry.group != null)
+      result.push({ key: key + "\0" + entry.group, name: entry.group });
+    return result;
   };
   const reveal = (entry) => {
     for (const { key } of paths(entry)) expanded.add(key);
@@ -434,22 +491,36 @@ export function renderOverview(
 ) {
   list.replaceChildren();
   list.className = "overview-forms " + plan.layout;
-  let dispose;
-  if (plan.layout === "sidebar")
-    dispose = hierarchy(
-      list,
-      plan.entries,
-      current,
-      visit,
-      state,
-      cancelOpening,
+  const { entries, hidden } = presented(plan);
+  if (hidden.length) {
+    const restore = !plan.editable
+      ? "Open the project folder and choose this module to restore forms."
+      : plan.scope.endsWith(".py")
+        ? "Restore forms in Module layout."
+        : "Choose the module under Show to restore forms in Module layout.";
+    list.append(
+      el(
+        "p",
+        "overview-hidden",
+        hidden.length +
+          (hidden.length === 1 ? " form hidden. " : " forms hidden. ") +
+          restore,
+      ),
     );
+  }
+  let dispose;
+  if (plan.layout === "sidebar" && entries.some((entry) => entry.eligible))
+    dispose = hierarchy(list, entries, current, visit, state, cancelOpening);
   else {
     const deferred =
-      plan.entries.filter((e) => e.eligible).length > 4 ? new Map() : null;
-    const cards = plan.entries.map((entry) =>
-      renderEntry(list, entry, current, visit, deferred),
-    );
+      entries.filter((e) => e.eligible).length > 4 ? new Map() : null;
+    const cards = entries.map((entry, index) => {
+      if (entry.group !== entries[index - 1]?.group)
+        list.append(
+          el("h2", "overview-group", entry.group ?? "Open separately"),
+        );
+      return renderEntry(list, entry, current, visit, deferred);
+    });
     let observer;
     if (deferred) {
       observer = new IntersectionObserver(
@@ -472,6 +543,108 @@ export function renderOverview(
   };
 }
 
+// Work on a draft keyed by stable function IDs, independent of the
+// current selection or order. Leaving review to edit preserves this draft.
+function moduleOptions(plan, list, forms) {
+  const original = plan.origins?.organization ?? {};
+  const groups = new Map(Object.entries(original.groups ?? {}));
+  const hidden = new Set(original.hidden);
+  const options = new Map();
+  for (const [i, form] of forms.entries()) options.set(list.options[i], form);
+
+  const panel = el("fieldset", "layout-options");
+  const title = el("legend");
+  const label = el("label", "layout-group", "Group label");
+  const group = el("input");
+  group.placeholder = "Ungrouped";
+  label.append(group);
+  const shown = el("input");
+  shown.type = "checkbox";
+  const visibility = el("label");
+  visibility.append(shown, "Show in this module");
+  const restore = button(
+    "Show all forms",
+    () => {
+      hidden.clear();
+      for (const option of options.keys()) describe(option);
+      refresh();
+      shown.focus();
+    },
+    "secondary",
+  );
+  const actions = el("div", "layout-moves");
+  actions.append(visibility, restore);
+  const help = el("p", "note");
+  panel.append(title, label, actions, help);
+
+  function describe(option) {
+    const entry = options.get(option);
+    const key = identity(entry);
+    option.text =
+      entry.name +
+      (groups.has(key) ? " · " + groups.get(key) : "") +
+      (hidden.has(key) ? " · Hidden" : "");
+  }
+  for (const option of options.keys()) describe(option);
+  function refresh() {
+    const entry = options.get(list.selectedOptions[0]);
+    panel.hidden = !entry;
+    if (!entry) return;
+    const key = identity(entry);
+    title.textContent = entry.name;
+    group.value = groups.get(key) ?? "";
+    shown.checked = !hidden.has(key);
+    shown.disabled = shown.checked && hidden.size === forms.length - 1;
+    restore.disabled = !hidden.size;
+    help.textContent =
+      (shown.disabled || hidden.size === forms.length
+        ? "Keep at least one form visible. "
+        : "") +
+      "Forms sharing a label appear together. The first visible form sets the group’s position. Hiding affects this module’s preview and app. Python access is unchanged.";
+  }
+  group.oninput = () => {
+    const option = list.selectedOptions[0];
+    const key = identity(options.get(option));
+    if (group.value) groups.set(key, group.value);
+    else groups.delete(key);
+    describe(option);
+  };
+  shown.onchange = () => {
+    const option = list.selectedOptions[0];
+    const key = identity(options.get(option));
+    if (shown.checked) hidden.delete(key);
+    else hidden.add(key);
+    describe(option);
+    refresh();
+  };
+  // A stale setting triggers an automatic projection with no old IDs.
+  // Explicit reset must still clear the module’s order, groups and hidden
+  // list together. Otherwise each stale ID can block the other repairs.
+  const configured = Boolean(
+    plan.warning ||
+    original.hidden?.length ||
+    Object.keys(original.groups ?? {}).length,
+  );
+  function changes(reset) {
+    if (reset) return configured ? { hidden: [], groups: {} } : null;
+    const sameVisibility =
+      hidden.size === (original.hidden?.length ?? 0) &&
+      (original.hidden ?? []).every((key) => hidden.has(key));
+    if (
+      !sameVisibility ||
+      forms.some(
+        (entry) =>
+          groups.get(identity(entry)) !== original.groups?.[identity(entry)],
+      )
+    )
+      return {
+        hidden: sameVisibility ? (original.hidden ?? []) : [...hidden],
+        groups: Object.fromEntries(groups),
+      };
+  }
+  return { panel, refresh, changes, configured };
+}
+
 // Project preferences are a separate, reviewed transaction. Neither changing
 // a select nor moving a row can write settings or start a form.
 export function projectLayout(plan, history, ui) {
@@ -492,6 +665,9 @@ export function projectLayout(plan, history, ui) {
   const name = (e) => e.name + " · " + e.file;
   for (const entry of forms)
     list.add(new Option(name(entry), String(entry.target)));
+  const organization = plan.scope?.endsWith(".py")
+    ? moduleOptions(plan, list, forms)
+    : null;
   const move = (delta) => {
     const from = list.selectedIndex;
     const to = from + delta;
@@ -515,7 +691,14 @@ export function projectLayout(plan, history, ui) {
     up.disabled = i <= 0;
     down.disabled = i < 0 || i === forms.length - 1;
     selected.textContent =
-      i < 0 ? "" : i + 1 + " of " + forms.length + " · " + list.options[i].text;
+      i < 0
+        ? ""
+        : i +
+          1 +
+          " of " +
+          forms.length +
+          (organization ? "" : " · " + list.options[i].text);
+    organization?.refresh();
   }
   list.onchange = refresh;
   list.onkeydown = (event) => {
@@ -527,6 +710,7 @@ export function projectLayout(plan, history, ui) {
   refresh();
   function edit() {
     const moves = el("div", "layout-moves");
+    if (organization) moves.append(selected);
     moves.append(up, down);
     if (plan.order.length)
       moves.append(
@@ -536,33 +720,41 @@ export function projectLayout(plan, history, ui) {
           "secondary",
         ),
       );
+    const introduction = [];
+    if (local)
+      introduction.push(
+        el("p", "", plan.scope + " · " + origins(plan)),
+        el(
+          "p",
+          "note",
+          organization && plan.warning
+            ? "Reset module to clear layout, order and groups and restore hidden forms. Review the changes to hug.layout.toml before saving."
+            : (organization
+                ? "Review changes to hug.layout.toml before saving. "
+                : "") +
+                "Inherit uses the parent layout. Automatic chooses a layout for these forms.",
+        ),
+      );
+    if (!organization)
+      introduction.push(
+        el(
+          "p",
+          "",
+          "Save the arrangement in hug.layout.toml. This changes presentation only. Python and access rules stay unchanged.",
+        ),
+      );
     dialog(
       heading,
-      ...(local
-        ? [
-            el("p", "", plan.scope + " · " + origins(plan)),
-            el(
-              "p",
-              "note",
-              "Inherit uses the parent layout. Automatic chooses a layout for only these forms.",
-            ),
-          ]
-        : []),
-      el(
-        "p",
-        "",
-        "Save the arrangement in hug.layout.toml. This changes presentation only. Python and access rules stay unchanged.",
-      ),
+      ...introduction,
       el("h3", "", "Layout"),
       layout,
       el("h3", "", "Form order"),
       list,
-      selected,
-      moves,
+      ...(organization ? [moves, organization.panel] : [selected, moves]),
     );
     const reset = button(
-      "Reset layout and order",
-      () => review({ layout: local ? "inherit" : "auto", order: [] }),
+      organization?.configured ? "Reset module" : "Reset layout and order",
+      () => review({ layout: local ? "inherit" : "auto", order: [] }, true),
       "secondary",
       "reset",
     );
@@ -578,9 +770,13 @@ export function projectLayout(plan, history, ui) {
     );
     layout.focus();
   }
-  async function review(change) {
+  async function review(change, reset = false) {
     const op = history ? "adaptive_undo" : "adaptive_layout";
-    if (local && !history) change = { ...change, scope: plan.scope };
+    if (local && !history) {
+      change = { ...change, scope: plan.scope };
+      const draft = organization?.changes(reset);
+      if (draft) change.organization = draft;
+    }
     const label =
       history === "undo"
         ? "Undo layout"
@@ -610,16 +806,33 @@ export function projectLayout(plan, history, ui) {
           parts.push(el("p", "", plan.scope + " · " + origins(adaptive)));
         const view = el("ol", "layout-sample " + adaptive.layout);
         view.setAttribute("aria-label", "Proposed form order");
-        for (const entry of adaptive.entries)
-          if (entry.eligible) view.append(el("li", "", name(entry)));
+        const { entries, hidden } = presented(adaptive);
+        for (const entry of entries)
+          if (entry.eligible)
+            view.append(
+              el(
+                "li",
+                "",
+                (entry.group ? entry.group + " · " : "") + name(entry),
+              ),
+            );
         parts.push(
           el(
             "h3",
             "",
-            layouts[adaptive.layout] + " · " + view.children.length + " forms",
+            layouts[adaptive.layout] +
+              " · " +
+              view.children.length +
+              (view.children.length === 1 ? " form" : " forms"),
           ),
           view,
         );
+        if (hidden.length) {
+          const omitted = el("ul");
+          omitted.setAttribute("aria-label", "Hidden forms");
+          for (const entry of hidden) omitted.append(el("li", "", name(entry)));
+          parts.push(el("h3", "", "Hidden forms"), omitted);
+        }
       }
       const confirmation = el(
         "p",

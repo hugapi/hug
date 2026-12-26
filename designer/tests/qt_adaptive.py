@@ -468,7 +468,7 @@ class Adaptive(unittest.TestCase):
         self.assertEqual(w.overview.scope, "app.py")
         self.assertEqual(len(w.targets), 2)
 
-    def module_review(self, surface):
+    def module_review(self, surface, expected=None):
         from PySide6.QtWidgets import QDialogButtonBox, QPlainTextEdit
 
         w = self.window
@@ -492,7 +492,9 @@ class Adaptive(unittest.TestCase):
         self.assertTrue(functions.isReadOnly())
         self.assertEqual(
             functions.toPlainText().splitlines(),
-            ["calculate_shipping", "estimate_delivery"],
+            expected
+            if expected is not None
+            else ["calculate_shipping", "estimate_delivery"],
         )
         start = d.buttons.button(QDialogButtonBox.StandardButton.Save)
         self.assertFalse(start.isEnabled())
@@ -615,6 +617,208 @@ class Adaptive(unittest.TestCase):
         self.assertEqual(w.overview.plan["order"], [1, 0])
         self.assertEqual([card.target for card in w.overview.cards], [1, 0, 2])
         self.assertNotIn("app.py:days", (self.root / "hug.layout.toml").read_text())
+
+    def layout_editor(self):
+        view = self.window.overview
+        view.settings.setFocus()
+        QTest.keyClick(view.settings, KEY.Key_Return)
+        dialog = self.app.activeModalWidget()
+        self.wait(dialog.isActiveWindow)
+        return dialog
+
+    def test_keyboard_hide_last_visible_guard_and_restore_with_retained_group(self):
+        w = self.launch()
+        settings = self.root / "hug.layout.toml"
+        root = self.layout_editor()
+        self.assertFalse(hasattr(root, "shown"))
+        root.reject()
+        self.navigate("app.py")
+        d = self.layout_editor()
+        d.listing.setFocus()
+        QTest.keyClick(d.listing, KEY.Key_Tab)
+        self.assertTrue(d.shown.hasFocus())
+        self.assertIn("calculate_shipping", d.shown.accessibleName())
+        QTest.keyClick(d.shown, KEY.Key_Space)
+        QTest.keyClick(d.shown, KEY.Key_Tab)
+        self.assertTrue(d.group.hasFocus())
+        QTest.keyClicks(d.group, "Rates")
+        self.assertIn("Hidden", d.listing.item(0).text())
+        d.listing.setFocus()
+        QTest.keyClick(d.listing, KEY.Key_Down)
+        self.assertFalse(d.shown.isEnabled())
+        self.assertEqual(d.group.text(), "")
+        d.propose.click()
+        self.wait(d.ack.isEnabled)
+        self.assertFalse(settings.exists())
+        self.assertIn('hidden = ["app.py:calculate_shipping"]', d.diff.toPlainText())
+        self.assertIn("Rates", d.diff.toPlainText())
+        shown, hidden = d.summary.toPlainText().split("Hidden from")
+        self.assertIn("estimate_delivery", shown)
+        self.assertNotIn("calculate_shipping", shown)
+        self.assertIn("calculate_shipping", hidden)
+        d.back()
+        d.listing.setCurrentRow(0)
+        self.assertEqual(d.group.text(), "Rates")
+        d.propose.click()
+        self.approve(d)
+        saved = settings.read_bytes()
+        for scope in ("app.py", "project"):
+            self.assertEqual(w.overview.scope, scope)
+            self.assertEqual(w.overview.plan["layout"], "single")
+            self.assertEqual([c.target for c in w.overview.cards], [1])
+            self.assertEqual(len(w.targets), 2)
+            dialog, _ = self.module_review("web", ["estimate_delivery"])
+            QTest.keyClick(dialog, KEY.Key_Escape)
+            self.wait(lambda: not w.runner.busy)
+            self.assertIsNone(w.runner.process)
+            self.navigate("project" if scope == "app.py" else "app.py")
+        d = self.layout_editor()
+        self.assertFalse(d.shown.isChecked())
+        self.assertEqual(d.group.text(), "Rates")
+        d.shown.click()
+        d.propose.click()
+        self.approve(d)
+        self.assertEqual([c.target for c in w.overview.cards], [0, 1])
+        self.assertEqual(w.overview.headings[0].text(), "Rates")
+        w.overview.history.click()
+        self.approve(self.app.activeModalWidget())
+        self.assertEqual(settings.read_bytes(), saved)
+        self.assertEqual([c.target for c in w.overview.cards], [1])
+        self.assertEqual(self.source.read_bytes(), SHIPPING + DELIVERY)
+
+    def test_grouped_order_grid_and_sidebar_use_only_visible_forms(self):
+        with self.source.open("ab") as f:
+            for name in ("days", "route", "region"):
+                f.write(f"\ndef {name}(n: int): return n\n".encode())
+        w = self.launch()
+        self.navigate("app.py")
+        d = self.layout_editor()
+        d.layout_choice.setCurrentText("Grid")
+        for index in (1, 3):
+            d.listing.setCurrentRow(index)
+            QTest.keyClicks(d.group, "Other tools")
+        d.listing.setCurrentRow(4)
+        d.shown.click()
+        d.listing.setCurrentRow(1)
+        d.up.click()
+        self.assertEqual(d.group.text(), "Other tools")
+        d.propose.click()
+        self.wait(d.ack.isEnabled)
+        self.assertEqual(d.payload["order"], [1, 0])
+        self.assertIn("Other tools +", d.summary.toPlainText())
+        self.approve(d)
+        view = w.overview
+        self.assertEqual([c.target for c in view.cards], [1, 3, 0, 2])
+        self.assertEqual(
+            [h.text() for h in view.headings.values()], ["Other tools", "Other tools +"]
+        )
+        self.assertEqual(view.columns, 2)
+        self.assertLess(view.cards[1].y(), view.headings[0].y())
+        d = self.layout_editor()
+        d.layout_choice.setCurrentText("Sidebar")
+        d.propose.click()
+        self.assertNotIn("organization", d.payload)
+        self.approve(d)
+        nav = w.overview.nav
+        self.assertEqual(list(nav.items), [1, 3, 0, 2])
+        self.assertEqual(nav.items[0].parent().text(0), "Other tools +")
+        self.assertEqual(nav.items[3].parent().text(0), "Other tools")
+        QTest.keyClick(nav.search, KEY.Key_Return)
+        for key, expected in ((KEY.Key_End, 2), (KEY.Key_Home, 1)):
+            QTest.keyClick(nav.tree, key)
+            self.assertIs(nav.tree.currentItem(), nav.items[expected])
+            self.wait(lambda: not w.pending)
+            self.assertEqual(w.overview.cards[0].target, expected)
+        QTest.keyClick(nav.tree, KEY.Key_Left)
+        self.assertIs(nav.tree.currentItem(), nav.items[1].parent())
+        QTest.keyClick(nav.tree, KEY.Key_Return)
+        self.assertFalse(nav.items[1].parent().isExpanded())
+        QTest.keyClick(nav.tree, KEY.Key_Home)
+        self.assertIs(nav.tree.currentItem(), nav.items[0])
+        nav.search.setText("region")
+        self.assertFalse(w.overview.cards)
+        nav.search.setText("route")
+        QTest.keyClick(nav.tree, KEY.Key_Home)
+        self.assertIs(nav.tree.currentItem(), nav.items[3])
+        self.wait(lambda: not w.pending)
+        self.assertIn("Other tools › route", w.overview.notice.text())
+        self.assertEqual(w.overview.cards[0].target, 3)
+
+    def test_manual_all_hidden_repair_and_stale_reset(self):
+        settings = self.root / "hug.layout.toml"
+        settings.write_text(
+            '# Keep this\n[modules."app.py"]\n'
+            'hidden = ["app.py:calculate_shipping","app.py:estimate_delivery"]\n'
+            'groups = { "app.py:estimate_delivery" = "Rates" }\n'
+        )
+        w = self.launch()
+        view = self.navigate("app.py")
+        self.assertFalse(view.cards)
+        self.assertIsNone(view.run_scope)
+        d = self.layout_editor()
+        self.assertEqual(d.listing.count(), 2)
+        self.assertTrue(d.shown.isEnabled())
+        d.shown.click()
+        self.assertFalse(d.shown.isEnabled())
+        d.propose.click()
+        self.approve(d)
+        self.assertEqual([c.target for c in w.overview.cards], [0])
+        d = self.layout_editor()
+        d.reset()
+        d.propose.click()
+        self.wait(d.ack.isEnabled)
+        self.assertEqual(d.payload["organization"], {"hidden": [], "groups": {}})
+        external = settings.read_bytes() + b"# Another editor\n"
+        settings.write_bytes(external)
+        d.ack.click()
+        d.save.click()
+        self.wait(lambda: not d.busy)
+        self.assertFalse(d.save.isEnabled())
+        self.assertTrue(d.status.text())
+        self.assertEqual(settings.read_bytes(), external)
+        d.reject()
+
+    def test_file_organization_read_only(self):
+        (self.root / "hug.layout.toml").write_text(
+            '[modules."app.py"]\nhidden = ["app.py:calculate_shipping"]\n'
+            'groups = { "app.py:estimate_delivery" = "Logistics" }\n'
+        )
+        w = self.launch("--source", source_argument(self.source))
+        self.assertFalse(hasattr(w.overview, "settings"))
+        self.assertEqual([c.target for c in w.overview.cards], [1])
+        self.assertEqual(w.overview.headings[1].text(), "Logistics")
+
+    def test_reset_repairs_renamed_member_order_visibility_and_group_together(self):
+        settings = self.root / "hug.layout.toml"
+        original = (
+            b'# Keep this\n[modules."app.py"]\nlayout = "grid"\n'
+            b'order = ["app.py:calculate_shipping"]\n'
+            b'hidden = ["app.py:calculate_shipping"]\n'
+            b'groups = { "app.py:calculate_shipping" = "Rates" }\n'
+        )
+        settings.write_bytes(original)
+        renamed = SHIPPING.replace(b"calculate_shipping", b"shipping_rate") + DELIVERY
+        self.source.write_bytes(renamed)
+        w = self.launch()
+        view = self.navigate("app.py")
+        self.assertTrue(view.plan["warning"])
+        self.assertIsNone(view.run_scope)
+        d = self.layout_editor()
+        d.reset()
+        d.propose.click()
+        self.wait(lambda: not d.busy)
+        self.assertTrue(d.ack.isEnabled(), d.status.text())
+        self.assertEqual(d.payload["organization"], {"groups": {}, "hidden": []})
+        self.assertEqual(d.payload["order"], [])
+        self.assertEqual(settings.read_bytes(), original)
+        self.assertIn("shipping_rate", d.summary.toPlainText())
+        self.assertIn("calculate_shipping", d.diff.toPlainText())
+        self.approve(d)
+        self.assertFalse(w.overview.plan["warning"])
+        self.assertEqual(len(w.overview.cards), 2)
+        self.assertTrue(settings.read_bytes().startswith(b"# Keep this\n"))
+        self.assertNotIn("calculate_shipping", settings.read_text())
+        self.assertEqual(self.source.read_bytes(), renamed)
 
     def test_narrow_keyboard_run_review_and_return_focus(self):
         from PySide6.QtGui import QAccessible

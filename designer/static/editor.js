@@ -35,6 +35,7 @@ import {
   projectLayout,
   renderOverview,
   showScopes,
+  visibleEntries,
 } from "./overview.js";
 const frame = $("preview");
 let targets = [],
@@ -2306,7 +2307,10 @@ $("source").onclick = () => {
 };
 let running = null;
 function runLabel() {
-  const runnable = overviewPlan?.run_scope && !running;
+  const runnable =
+    overviewPlan?.run_scope &&
+    !running &&
+    visibleEntries(overviewPlan).some((entry) => entry.eligible);
   $("module-native").hidden = $("module-web").hidden = !runnable;
   $("module-running").hidden = !running;
 
@@ -2495,7 +2499,9 @@ async function reviewModule(plan, surface) {
     const info = await api("adaptive_run_review", { scope, surface });
     if (!active()) return;
     const expected = new Set(
-      plan.entries.filter((entry) => entry.eligible).map((entry) => entry.name),
+      visibleEntries(plan)
+        .filter((entry) => entry.eligible)
+        .map((entry) => entry.name),
     );
     if (
       info.kind !== surface ||

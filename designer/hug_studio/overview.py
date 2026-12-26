@@ -44,6 +44,30 @@ def origins(plan):
     )
 
 
+def form_key(entry):
+    return entry["file"].replace("\\", "/") + ":" + entry["name"]
+
+
+def organized(plan):
+    """Follow the renderer's sections without changing the editable source order."""
+    organization = (plan.get("origins") or {}).get("organization") or {}
+    hidden = set(organization.get("hidden", ()))
+    visible, excluded = [], []
+    for entry in plan["entries"]:
+        (excluded if form_key(entry) in hidden else visible).append(entry)
+    titles = {}
+    if sections := plan.get("sections"):
+        labels = {
+            name: section["label"] for section in sections for name in section["names"]
+        }
+        rank = {name: i for i, name in enumerate(labels)}
+        visible.sort(key=lambda e: rank.get(e["name"], len(rank)))
+        for entry in visible:
+            if title := labels.get(entry["name"]):
+                titles[entry["target"]] = title
+    return visible, titles, excluded
+
+
 class _Card(QFrame):
     """Keep the rendered form disabled. Only the editor handles take focus."""
 
@@ -125,9 +149,10 @@ class _Card(QFrame):
 class _Navigation(QWidget):
     """Filter the static catalog. Opening a branch never opens a function."""
 
-    def __init__(self, entries, preview):
+    def __init__(self, entries, preview, titles):
         super().__init__()
         self.preview = preview
+        self.grouped = bool(titles)
         self.search = QLineEdit()
         self.search.setClearButtonEnabled(True)
         self.search.setPlaceholderText("Search functions and files")
@@ -158,12 +183,18 @@ class _Navigation(QWidget):
                 if branch not in self.branches:
                     self.branches[branch] = QTreeWidgetItem(parent, [part])
                 parent = self.branches[branch]
+            group = titles.get(target, "")
+            if group:
+                branch = (path, group)
+                if branch not in self.branches:
+                    self.branches[branch] = QTreeWidgetItem(parent, [group])
+                parent = self.branches[branch]
             item = QTreeWidgetItem(parent, [entry["name"]])
             item.setData(0, Qt.UserRole, target)
             item.setData(0, Qt.AccessibleTextRole, f"{entry['name']} · {path}")
             self.items[target] = item
             self.terms[target] = " ".join(
-                (path, entry["name"], entry["signature"], entry["doc"])
+                (path, group, entry["name"], entry["signature"], entry["doc"])
             ).casefold()
         self.tree.expandAll()
         for leaf in self.items.values():
@@ -207,6 +238,19 @@ class _Navigation(QWidget):
 
     def eventFilter(self, watched, event):
         if (
+            self.grouped
+            and event.type() == QEvent.KeyPress
+            and event.modifiers() == Qt.NoModifier
+            and event.key() in (Qt.Key_Home, Qt.Key_End)
+        ):
+            items = self.items.values()
+            for item in items if event.key() == Qt.Key_Home else reversed(items):
+                # Filtered items and descendants of collapsed branches have no row.
+                if not self.tree.visualItemRect(item).isEmpty():
+                    self.tree.setCurrentItem(item)
+                    self.tree.scrollToItem(item)
+                    return True
+        if (
             event.type() == QEvent.KeyPress
             and event.key() in (Qt.Key_Return, Qt.Key_Enter)
             and (item := self.tree.currentItem())
@@ -227,7 +271,8 @@ class Overview(QScrollArea):
         self.studio = window
         self.plan = plan
         self.scope = plan.get("scope", "project")
-        self.forms = [e for e in plan["entries"] if e["eligible"]]
+        visible, self.titles, hidden = organized(plan)
+        self.forms = [e for e in visible if e["eligible"]]
         self.setAccessibleName("Form overview")
         self.setFrameShape(QFrame.NoFrame)
         self.setFocusPolicy(Qt.NoFocus)
@@ -267,7 +312,17 @@ class Overview(QScrollArea):
             outer.addWidget(self.origin)
         self.tools = QHBoxLayout()
         self.edit_buttons = []
-        if plan.get("editable") and len(self.forms) >= 2:
+        if hidden:
+            module = hidden[0]["file"].replace("\\", "/")
+            restore = (
+                "Use Edit layout to restore hidden forms."
+                if plan.get("editable") and self.scope == module
+                else f"Select {module} and choose Edit layout to restore forms."
+                if plan.get("editable")
+                else "Open the project and edit the module layout to restore forms."
+            )
+            outer.addWidget(_label(f"{len(hidden)} hidden. {restore}", "origin"))
+        if plan.get("editable") and sum(e["eligible"] for e in plan["entries"]) >= 2:
             self.settings = QPushButton(
                 "Project layout" if self.scope == "project" else "Edit layout"
             )
@@ -311,6 +366,7 @@ class Overview(QScrollArea):
             self.groups.currentIndexChanged.connect(self.update_tools)
         self.columns = 0
         self.cards = []
+        self.headings = {}
         self.serial = 0
         self.grid = QGridLayout()
         self.grid.setSpacing(16)
@@ -318,7 +374,7 @@ class Overview(QScrollArea):
         self.nav = None
         self.panes = QHBoxLayout()
         if plan["layout"] == "sidebar":
-            self.nav = _Navigation(plan["entries"], self.preview)
+            self.nav = _Navigation(visible, self.preview, self.titles)
             self.panes.addWidget(self.nav, 1)
             self.reveal = QTimer(self, singleShot=True)
             self.reveal.timeout.connect(self.reveal_row)
@@ -347,7 +403,7 @@ class Overview(QScrollArea):
         self.panes.addLayout(content, 2)
         outer.addLayout(self.panes)
         if not self.nav:
-            excluded = len(plan["entries"]) - len(self.forms)
+            excluded = len(visible) - len(self.forms)
             if excluded:
                 outer.addWidget(
                     _label(
@@ -395,6 +451,7 @@ class Overview(QScrollArea):
 
     def matches(self, data, surface):
         names = data.get("functions")
+        sections = self.plan.get("sections")
         return (
             self.studio.stack.currentWidget() is self
             and data.get("file") == self.run_scope
@@ -403,6 +460,11 @@ class Overview(QScrollArea):
             and isinstance(names, list)
             and all(isinstance(name, str) for name in names)
             and sorted(names) == sorted(entry["name"] for entry in self.forms)
+            and (
+                sections is None
+                or sorted(names)
+                == sorted(name for section in sections for name in section["names"])
+            )
         )
 
     def add_groups(self, outer, options):
@@ -444,6 +506,9 @@ class Overview(QScrollArea):
         d.open()
 
     def focus_target(self, target, key):
+        if not self.forms:
+            self.notice.setText("No visible forms. Review the module layout.")
+            return
         index = next((i for i, e in enumerate(self.forms) if e["target"] == target), 0)
         if self.nav:
             self.nav.tree.setCurrentItem(self.nav.items[self.forms[index]["target"]])
@@ -480,19 +545,21 @@ class Overview(QScrollArea):
                 # Keyboard activation may arrive before this row’s preview.
                 self.selected.emit(entry["target"], "@form", "")
             return
-        self.notice.setText(
-            " › ".join([*entry["file"].replace("\\", "/").split("/"), entry["name"]])
-        )
+        parts = entry["file"].replace("\\", "/").split("/")
+        if title := self.titles.get(entry["target"]):
+            parts.append(title)
+        self.notice.setText(" › ".join([*parts, entry["name"]]))
         self.render([entry])
 
     def render(self, entries, focus=None):
         self.serial += 1
         serial = self.serial
-        for card in self.cards:
+        for card in (*self.cards, *self.headings.values()):
             self.grid.removeWidget(card)
             card.hide()
             card.deleteLater()
         self.cards.clear()
+        self.headings.clear()
         self.columns = 0
         docs = {}
 
@@ -502,6 +569,7 @@ class Overview(QScrollArea):
             docs[target] = (doc, error)
             if len(docs) != len(entries):
                 return
+            previous = None
             for entry in entries:
                 doc, error = docs[entry["target"]]
                 revision = doc["revision"] if doc else ""
@@ -509,10 +577,14 @@ class Overview(QScrollArea):
                 def select(target, key, *, revision=revision):
                     self.selected.emit(target, key, revision)
 
+                group = self.titles.get(entry["target"])
+                if group and not self.nav and group != previous:
+                    self.headings[entry["target"]] = _label(group, "group")
+                previous = group
                 self.cards.append(_Card(entry, doc, error, select))
             self.columns = 0
             self._arrange()
-            for card in self.cards:
+            for card in (*self.cards, *self.headings.values()):
                 card.show()
             self.widget().layout().activate()
             if focus:
@@ -550,8 +622,18 @@ class Overview(QScrollArea):
         )
         if columns != self.columns:
             self.columns = columns
-            for i, card in enumerate(self.cards):
-                self.grid.addWidget(card, i // columns, i % columns)
+            row = column = 0
+            for card in self.cards:
+                if heading := self.headings.get(card.target):
+                    if column:
+                        row += 1
+                        column = 0
+                    self.grid.addWidget(heading, row, 0, 1, columns)
+                    row += 1
+                self.grid.addWidget(card, row, column)
+                column = (column + 1) % columns
+                if not column:
+                    row += 1
             self.grid.setColumnStretch(0, 1)
             self.grid.setColumnStretch(1, columns - 1)
 
@@ -563,6 +645,7 @@ class Overview(QScrollArea):
 _STYLE = """
 QWidget#overview {background:#f2f7fc}
 QLabel#title {color:#143856; font-size:25px; font-weight:650}
+QLabel#group {color:#143856; font-size:18px; font-weight:650}
 QLabel#intro, QLabel#origin {color:#385772; font-size:14px}
 QLabel#origin {font-weight:600}
 QFrame#formCard {background:white; border:1px solid #bdd1e5; border-radius:10px; color:#17324b}

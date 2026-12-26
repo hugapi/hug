@@ -1,12 +1,13 @@
 """Review a project layout preference without importing the project."""
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QSignalBlocker, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QPlainTextEdit,
     QPushButton,
@@ -15,7 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .overview import _label, origins
+from .overview import _label, form_key, organized, origins
 
 
 def _identities(plan):
@@ -26,6 +27,26 @@ def _identities(plan):
     }
 
 
+def _summary(plan):
+    names = _identities(plan)
+    visible, titles, hidden = organized(plan)
+    lines = [f"{plan['scope']} · {plan['layout']}    ·    {origins(plan)}"]
+    previous = None
+    for entry in visible:
+        target = entry["target"]
+        if target not in names:
+            continue
+        title = titles.get(target)
+        if title and title != previous:
+            lines.append(f"\nGroup · {title}")
+        previous = title
+        lines.append(names[target])
+    if hidden:
+        lines.append("\nHidden from the module overview and Run")
+        lines.extend(names[entry["target"]] for entry in hidden)
+    return "\n".join(lines)
+
+
 class Settings(QDialog):
     def __init__(self, studio, plan, history):
         super().__init__(studio)
@@ -33,10 +54,16 @@ class Settings(QDialog):
         self.request = studio.request
         self.scope = plan.get("scope", "project")
         self.child = self.scope != "project"
+        self.module = any(
+            item["scope"] == self.scope and item["kind"] == "module"
+            for item in plan.get("scopes", ())
+        )
         self.history = plan["history"] if history else None
         self.setWindowTitle(
             self.history.capitalize() + " layout"
             if history
+            else "Module layout"
+            if self.module
             else "Group layout"
             if self.child
             else "Project layout"
@@ -125,6 +152,8 @@ class Settings(QDialog):
         self.listing.setAccessibleName("Function order")
         self.listing.addItems(list(self.names.values()))
         column.addWidget(self.listing)
+        if self.module:
+            self.build_organization(plan, column)
         actions = QHBoxLayout()
         self.up = QPushButton("Move up")
         self.down = QPushButton("Move down")
@@ -141,7 +170,11 @@ class Settings(QDialog):
         column.addLayout(actions)
         buttons = QHBoxLayout()
         reset = QPushButton(
-            "Reset to parent settings" if self.child else "Reset layout and order"
+            "Reset module and show all"
+            if self.module
+            else "Reset to parent settings"
+            if self.child
+            else "Reset layout and order"
         )
         reset.clicked.connect(self.reset)
         cancel = QPushButton("Cancel")
@@ -152,26 +185,106 @@ class Settings(QDialog):
             buttons.addWidget(b)
         column.addLayout(buttons)
 
+    def build_organization(self, plan, column):
+        self.keys = {e["target"]: form_key(e) for e in plan["entries"] if e["eligible"]}
+        self.original = (plan.get("origins") or {}).get("organization") or {}
+        self.warning = plan.get("warning")
+        self.repair = False
+        if self.warning:
+            self.status.setText(self.warning)
+        self.hidden = set(self.original.get("hidden", ()))
+        self.groups = dict(self.original.get("groups") or {})
+        row = QHBoxLayout()
+        self.shown = QCheckBox("Show this form")
+        self.shown.clicked.connect(self.organize)
+        row.addWidget(self.shown)
+        self.group = QLineEdit()
+        self.group.setPlaceholderText("Leave blank for no group")
+        self.group.textEdited.connect(self.organize)
+        label = QLabel("&Group")
+        label.setBuddy(self.group)
+        row.addWidget(label)
+        row.addWidget(self.group, 1)
+        column.addLayout(row)
+        column.addWidget(
+            _label(
+                "Matching group names keep forms together in order of first appearance. "
+                "Keep at least one form visible. Hiding affects this module’s overview and Run. "
+                "It does not restrict access."
+            )
+        )
+        for index in range(len(self.ids)):
+            self.describe(index)
+
+    def describe(self, index):
+        target = self.ids[index]
+        key = self.keys[target]
+        text = self.names[target]
+        if group := self.groups.get(key):
+            text += " · " + group
+        if key in self.hidden:
+            text = "Hidden · " + text
+        self.listing.item(index).setText(text)
+
+    def organize(self):
+        row = self.listing.currentRow()
+        key = self.keys[self.ids[row]]
+        if self.shown.isChecked():
+            self.hidden.discard(key)
+        else:
+            self.hidden.add(key)
+        if text := self.group.text():
+            self.groups[key] = text
+        else:
+            self.groups.pop(key, None)
+        self.describe(row)
+        self.visibility(key)
+
+    def visibility(self, key):
+        last = key not in self.hidden and len(self.hidden) >= len(self.ids) - 1
+        self.shown.setEnabled(not last)
+        self.shown.setAccessibleName(f"{self.shown.text()} · {key}")
+        self.shown.setAccessibleDescription(
+            "Keep at least one form visible." if last else ""
+        )
+
     def changed(self, index):
         self.up.setEnabled(index > 0)
         self.down.setEnabled(0 <= index < len(self.ids) - 1)
+        if self.module and index >= 0:
+            key = self.keys[self.ids[index]]
+            self.shown.setChecked(key not in self.hidden)
+            self.visibility(key)
+            self.group.setAccessibleName("Group · " + key)
+            self.group.setText(self.groups.get(key, ""))
 
     def move(self, step):
         i = self.listing.currentRow()
         j = i + step
         self.ids.insert(j, self.ids.pop(i))
-        self.listing.insertItem(j, self.listing.takeItem(i))
-        self.listing.setCurrentRow(j)
+        with QSignalBlocker(self.listing):
+            self.listing.insertItem(j, self.listing.takeItem(i))
+            self.listing.setCurrentRow(j)
+        self.changed(j)
         self.order = self.ids[: max(len(self.order), i + 1, j + 1)]
         self.listing.setFocus()
 
     def discovery(self):
         self.order = []
-        self.listing.clear()
+        if not self.module:
+            self.listing.clear()
         self.status.setText("Review the layout to see the resulting order.")
 
     def reset(self):
         self.layout_choice.setCurrentIndex(0)
+        if self.module:
+            # A stale projection omits the original groups and hidden names.
+            self.repair = bool(self.warning)
+            self.hidden.clear()
+            self.groups.clear()
+            for index in range(len(self.ids)):
+                self.describe(index)
+            self.changed(self.listing.currentRow())
         self.discovery()
 
     def back(self):
@@ -190,6 +303,15 @@ class Settings(QDialog):
                 "layout": self.layout_choice.currentData(),
                 "order": self.order,
             }
+            if self.module and (
+                self.repair
+                or self.groups != self.original.get("groups", {})
+                or self.hidden != set(self.original.get("hidden", ()))
+            ):
+                self.payload["organization"] = {
+                    "hidden": sorted(self.hidden),
+                    "groups": dict(self.groups),
+                }
         self.ask(self.payload)
 
     def commit(self):
@@ -222,10 +344,7 @@ class Settings(QDialog):
                         "The selected group changed. Refresh the project before editing."
                     )
                     return
-                self.summary.setPlainText(
-                    f"{self.scope} · {plan['layout']}    ·    {origins(plan)}\n"
-                    + "\n".join(_identities(plan).values())
-                )
+                self.summary.setPlainText(_summary(plan))
                 self.steps.setCurrentIndex(1)
             self.digest = data["digest"]
             self.diff.setPlainText(data["diff"])

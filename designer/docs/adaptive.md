@@ -51,6 +51,31 @@ authority to change the parent layout. Existing authored pages take
 priority over generated previews. A private name, unresolved input or
 provider requirement cannot be made runnable by reordering it.
 
+## Group forms and hide a tool
+
+In either editor open the project folder and select the northern module.
+Edit its layout, select Calculate shipping and give it the group name
+**Shipping**. Select Sum and give it the group name **Arithmetic**.
+Move Sum first. Review the two groups and the exact TOML changes before
+saving. A single review can include the group names, order and layout.
+
+Clear the checkbox for Sum, review and save again. Its group stays on
+disk. Sum disappears from the generated module and its Run list. Select
+the module in the layout editor and check the box again to restore Sum.
+At least one form must remain visible. To see how new tools fit, add a
+third public function with typed inputs in Python and refresh. It joins
+the ungrouped tools. The first visible member determines each group's
+position.
+
+**Hiding a tool does not restrict access.** Someone can still use its
+explicit name, for example `hug ui delivery/north/tools.py:sum`. Running
+the module still imports Python. Keep access checks in your application.
+
+If a Python rename leaves old names in the module settings, use the
+module reset and review exactly what will be removed. This resets the
+local layout, order, visibility and groups together. Other modules and
+the function's field presentation remain separate.
+
 ## Run just the reviewed module
 
 Select a saved module in the overview. **Run desktop** and **Run browser**
