@@ -55,14 +55,35 @@ jobs:
           rustc -Vv
           python -m pip install --only-binary=:all: packaging==26.4 build==1.6.1 setuptools==84.2.1 setuptools-rust==1.14.0 wheel==0.48.0
       - name: Build and verify each host wheel through its own source archive
+        id: build
         run: |
           for source in previous candidate; do
             (
               cd "$source"
+              export SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
               python -I -m build --no-isolation
-              python -IB tools/check_wheel.py dist
+              python -IB tools/check_wheel.py dist --receipt receipt.json
+              echo "$source=$(cat receipt.json)" >> "$GITHUB_OUTPUT"
             )
           done
       - name: Check both crossed interpreters, SQLite continuity and rollback
         working-directory: candidate
         run: python -IB tools/check_upgrade.py --protocol-upgrade ../previous/dist/*.whl dist/*.whl
+
+      - name: Check both distributions against their clean installation receipts
+        env:
+          PREVIOUS: ${{ steps.build.outputs.previous }}
+          CANDIDATE: ${{ steps.build.outputs.candidate }}
+        run: |
+          python -IB - <<'PYTHON'
+          import json, os, runpy
+          from pathlib import Path
+
+          verify = runpy.run_path("candidate/tools/check_wheel.py")["verify_unchanged"]
+          for source in ("previous", "candidate"):
+              receipt = json.loads(os.environ[source.upper()])
+              verify(Path(source) / "dist", receipt)
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                  print("### " + source, file=summary)
+                  print("```json", json.dumps(receipt, indent=2), "```", sep="\n", file=summary)
+          PYTHON
