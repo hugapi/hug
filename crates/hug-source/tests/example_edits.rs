@@ -1,6 +1,6 @@
 use hug_source::{
     example_catalog,
-    example_edits::{plan, Draft, Edit},
+    example_edits::{plan, rename_input, rename_inputs, repairable, Draft, Edit},
     symbols_from_text,
     ExampleExpectation::*,
     ExampleValue::*,
@@ -228,4 +228,106 @@ fn drafts_preserve_input_only_and_exception_cases_without_overwriting_an_id() {
             .expectation,
         Raises("ValueError".into())
     );
+}
+
+#[test]
+fn rename_only_missing_inputs_and_keep_cases_and_metadata_intact() {
+    let t = symbol("def quote(mass: float, scale: float = 1.0): pass");
+    let cases = CASE.replace(
+        "]}",
+        r#",{"id":"other","inputs":{"mass":3},"expectation":{"kind":"input"}}]}"#,
+    );
+    let r = repairable(&t, &cases).unwrap();
+    assert_eq!(r.id, "parcel");
+    assert_eq!(r.previous, ["weight"]);
+    assert_eq!(r.missing, ["mass"]);
+    for (id, old, new) in [
+        ("Parcel", "weight", "mass"),
+        ("parcel", "other", "mass"),
+        ("parcel", "weight", "scale"),
+        ("other", "weight", "mass"),
+    ] {
+        assert!(rename_input(&t, &cases, id, old, new).is_err());
+    }
+    let result = rename_input(&t, &cases, "parcel", "weight", "mass").unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&result).unwrap(),
+        serde_json::from_str::<serde_json::Value>(&cases.replace("weight", "mass")).unwrap()
+    );
+    assert!(repairable(&t, &result).is_none());
+    let collision = cases.replace("mass\":3", "mass\":2");
+    assert!(rename_input(&t, &collision, "parcel", "weight", "mass").is_err());
+}
+
+#[test]
+fn require_explicit_complete_type_compatible_mapping_with_no_overwrites() {
+    let t = symbol("def quote(zone: str, *, mass: float, count: int, units: str='kg'): pass");
+    let cases = CASE.replace("\"weight\":2", r#""area":"UK","weight":2,"count":3"#);
+    let r = repairable(&t, &cases).unwrap();
+    assert_eq!(r.previous, ["area", "weight"]);
+    assert_eq!(r.missing, ["zone", "mass"]);
+    assert!(rename_input(&t, &cases, &r.id, "area", "zone").is_err());
+    for (a, b) in [
+        ("mass", "zone"),
+        ("zone", "zone"),
+        ("zone", "count"),
+        ("units", "mass"),
+    ] {
+        let changes = [("area".into(), a.into()), ("weight".into(), b.into())].into();
+        assert!(rename_inputs(&t, &cases, &r.id, &changes).is_err());
+    }
+    let changes = [
+        ("area".into(), "zone".into()),
+        ("weight".into(), "mass".into()),
+    ]
+    .into();
+    let result = rename_inputs(&t, &cases, &r.id, &changes).unwrap();
+    let cat = example_catalog(&t, Some(&result));
+    assert!(cat.issues.is_empty());
+    assert_eq!(
+        cat.cases[0].example.inputs,
+        [
+            ("zone".into(), Text("UK".into())),
+            ("mass".into(), Int(2)),
+            ("count".into(), Int(3))
+        ]
+        .into()
+    );
+    assert!(repairable(&t, &cases.replace("\"count\":3", "\"count\":false")).is_none());
+}
+
+#[test]
+fn never_disclose_names_for_unsafe_ambiguous_or_non_rename_repairs() {
+    for params in [
+        "mass: str",
+        "mass: int, /",
+        "mass: int = 1",
+        "secret: int",
+        "mass: int, _actor: str",
+        "weight: int, mass: int",
+    ] {
+        let t = symbol(&format!("def quote({params}): pass"));
+        assert!(repairable(&t, CASE).is_none(), "{params}");
+    }
+    let t = symbol("def quote(mass: int): pass");
+    for raw in [
+        CASE.replace("weight", "api_key"),
+        CASE.replace("weight", "_hidden"),
+        CASE.replace("Parcel", "Bearer CANARY"),
+        CASE.replace("2.5", r#""/home/CANARY""#),
+        CASE.replace(
+            "]}",
+            r#",{"id":"other","inputs":{"count":3},"expectation":{"kind":"input"}}]}"#,
+        ),
+        CASE.replace("2}", r#"2,"weight":2}"#),
+        " ".repeat(65537),
+    ] {
+        assert!(repairable(&t, &raw).is_none());
+        assert!(!rename_input(&t, &raw, "parcel", "weight", "mass")
+            .unwrap_err()
+            .contains("CANARY"));
+    }
+    let python =
+        symbol("import hug\n@hug.example(mass=4).named('Parcel')\ndef quote(mass: int): pass");
+    assert!(repairable(&python, CASE).is_none());
 }

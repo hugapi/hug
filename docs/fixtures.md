@@ -132,6 +132,14 @@ Subclasses match. A successful assertion reports `PASS` and exits with 0.
 A mismatch reports `FAIL` and exits with 1. A refused selection or worker
 setup error exits with 2.
 
+If `quote(weight: float)` becomes `quote(mass: float)`, keep the case ID
+and expectation. Change just the input key from `weight` to `mass` and run
+`hug test quote --example zero` again. Tools can ask
+`hug_source::example_edits::repairable` for stale and missing names when one
+safe case needs a rename. Choose the correspondence explicitly. The order
+of the two lists has no meaning. `rename_input` and `rename_inputs` validate
+the complete mapping and return proposed file text for review without writing it.
+
 ## Include examples in offline documentation
 
 With the same quote project, review the sample inputs, labels and

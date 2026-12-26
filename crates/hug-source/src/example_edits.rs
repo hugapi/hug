@@ -1,6 +1,6 @@
 //! A proposed companion file, never an instruction to write one.
 //! Callers review the exact diff and recheck both source and companion before saving.
-use super::{example_catalog, unique, Companion, Entry};
+use super::{accepts, example_catalog, unique, Companion, Entry};
 use crate::{hide_default, ExampleExpectation, ExampleValue, Symbol};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -131,12 +131,112 @@ pub fn plan(target: &Symbol, existing: Option<&str>, edit: Edit) -> Result<Optio
             }
         }
     }
-    review(target, &data, None)?;
-    let mut candidate = serde_json::to_string_pretty(&data).map_err(|_| INVALID)?;
+    candidate(target, &data).map(Some)
+}
+
+fn candidate(target: &Symbol, data: &Companion) -> Result<String, String> {
+    review(target, data, None)?;
+    let mut candidate = serde_json::to_string_pretty(data).map_err(|_| INVALID)?;
     candidate.push('\n');
     // In particular, a typed nonfinite float would serialize as JSON null.
-    if Companion::parse(&candidate).as_ref() != Some(&data) {
+    if Companion::parse(&candidate).as_ref() != Some(data) {
         return Err("Use finite, representable scalar values in a companion up to 64 KiB.".into());
     }
-    Ok(Some(candidate))
+    Ok(candidate)
+}
+
+/// Names only. The lists are independent, never a suggested pairing.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct Repair {
+    pub id: String,
+    pub previous: Vec<String>,
+    pub missing: Vec<String>,
+}
+
+fn stale(target: &Symbol, data: &Companion) -> Option<(usize, Repair)> {
+    let index = data.cases.iter().position(|case| !case.valid(target))?;
+    let case = &data.cases[index];
+    review(target, data, Some(&case.id)).ok()?;
+    let previous: Vec<_> = case
+        .inputs
+        .keys()
+        .filter(|name| !target.fields.iter().any(|f| f.name == **name))
+        .cloned()
+        .collect();
+    let mut missing = Vec::new();
+    for field in &target.fields {
+        let value = case.inputs.get(&field.name);
+        if value.is_none() && !field.required {
+            continue;
+        }
+        if !matches!(field.binding, "positional_or_keyword" | "keyword_only") {
+            return None;
+        }
+        match value {
+            Some(v) if !accepts(field, v) => return None,
+            Some(_) => {}
+            None if previous.iter().any(|key| accepts(field, &case.inputs[key])) => {
+                missing.push(field.name.clone());
+            }
+            None => return None,
+        }
+    }
+    if previous.is_empty() || previous.len() != missing.len() {
+        return None;
+    }
+    Some((
+        index,
+        Repair {
+            id: case.id.clone(),
+            previous,
+            missing,
+        },
+    ))
+}
+
+/// Identify one stale companion case. No values are returned. Previous names
+/// are sorted and missing required fields follow the current signature.
+pub fn repairable(target: &Symbol, existing: &str) -> Option<Repair> {
+    stale(target, &Companion::parse(existing)?).map(|(_, repair)| repair)
+}
+
+/// Move one input to an explicitly chosen new name, preserving its value.
+pub fn rename_input(
+    target: &Symbol,
+    existing: &str,
+    id: &str,
+    old: &str,
+    new: &str,
+) -> Result<String, String> {
+    rename_inputs(
+        target,
+        existing,
+        id,
+        &BTreeMap::from([(old.into(), new.into())]),
+    )
+}
+
+/// Move every stale key in one case at once. Return a complete proposed
+/// companion only after the same checks as a replacement via plan.
+pub fn rename_inputs(
+    target: &Symbol,
+    existing: &str,
+    id: &str,
+    names: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    const ERROR: &str = "Match each stale input to a distinct missing required field.";
+    let mut data = Companion::parse(existing).ok_or(INVALID)?;
+    let (index, repair) = stale(target, &data).ok_or(ERROR)?;
+    if id != repair.id || !names.keys().eq(&repair.previous) {
+        return Err(ERROR.into());
+    }
+    let inputs = &mut data.cases[index].inputs;
+    for (old, new) in names {
+        if !repair.missing.contains(new) || inputs.contains_key(new) {
+            return Err(ERROR.into());
+        }
+        let value = inputs.remove(old).ok_or(ERROR)?;
+        inputs.insert(new.clone(), value);
+    }
+    candidate(target, &data)
 }
