@@ -180,21 +180,17 @@ own walkthrough remain separate checks.
    with Qt, stale-worker refusal, manual parity and clean removal. Repeat
    after Linux wheel repair. Reject accidental same-name replacements and
    flag missing or skipped platform evidence.
-2. **Automate a round trip across both Studio interfaces.** Extend the
-   [pair verification](../tools/verify_pair.py) with a separate trusted
-   authoring exercise. Create a board in each editor, reopen in the other,
-   change and review one binding, reject a stale save, restore and undo.
-   Compare the resulting Python and behavior. Run without Studio installed,
-   verify a saved post and private email projection, and check that preview
-   never ran the handler. Keep the stale-pair refusal tests.
-3. **Measure whether unrelated work keeps moving.** Mix a controlled
-   10 ms async wait with cheap shipping calls under scheduled load, then
-   repeat with slow and disconnected [stream consumers](../benchmarks/streams.md).
-   Preserve intended send times, correct replies, refusals, skipped work,
-   CPU and process-tree memory through cooldown. Require reconciled counts,
-   released streams and no automatic write retries. Report the first load
-   that breaks the [latency budgets](../benchmarks/release-review.md) and
-   separately identify any client saturation.
+2. **Repeat the [cross-editor board exercise](authoring/roundtrip.md) on the chosen pair.**
+   Both directions passed with offscreen Qt and all three Linux browser
+   engines. The other editor refused a stale change, reopened the external
+   edit and preserved it through disconnect and undo. The saved board
+   remained usable with only Hug installed. Keep a trusted run separate
+   from [inert preview verification](../tools/verify_pair.py).
+3. **Repeat the [mixed-load trials](../benchmarks/mixed.md) on the chosen build.**
+   Confirm progress under delayed calls and slow stream readers. Check
+   scheduled sends against actual dispatch before attributing any late
+   responses to the server. The [multi-client comparison](../benchmarks/multi_client.md)
+   found high sensitivity to client scheduling.
 
 The [owner walkthrough](usability/owner.md), human review, screen-reader
 observations and authorized deployment remain separate release gates.

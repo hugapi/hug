@@ -42,8 +42,8 @@ in HOPE 300, 301, 315 and 316. Never represent targets as results.
 2. **Complete the shared input model.** Expand explicit null handling and
    structured records, improve parity of inspection with runtime adapters,
    and test the generated interfaces on realistic edits.
-3. **Measure review and usability.** Run the shipping and board tasks with
-   people working from local help. Record failures and follow-up changes.
+3. **Measure review and usability.** Use the solo shipping and board
+   tasks with local help. Record failures and follow-up changes.
    Collect layout and editor demand evidence before widening tooling.
 4. **Prepare release evidence.** Resolve accessibility and dependency audit
    findings, test instrumented overhead and sustained load, verify distinct
