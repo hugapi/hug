@@ -150,6 +150,10 @@ colliding names, an import sentinel and a protected page before sign-off.
 
 ## Flutter preview
 
+The [verified bundle](research/flutter-preview.md) is
+`flutter-549a75c2297307e8`. It is installed alongside the original runtime.
+No install command or SDK is required to try it.
+
 In a **new** terminal run `~/Projects/hug-beta/start`. Check for the
 Flutter preview in the welcome text. The private launcher enables these
 commands for the paired Linux installation. Try them one at a time.
