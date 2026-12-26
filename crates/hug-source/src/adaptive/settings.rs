@@ -219,6 +219,8 @@ pub fn scope_preferences(text: &str, scope: &str) -> Result<(Option<String>, Vec
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Origins {
+    /// Why the resolved layout was chosen. Contains no source text or paths.
+    pub layout_reason: String,
     pub layout: Option<String>,
     pub order: Vec<String>,
     pub organization: Organization,
@@ -347,26 +349,27 @@ pub fn resolve_model(
     if scope != "project" && entries.is_empty() {
         return Err("Select a scope with public functions.".into());
     }
-    if layout == "auto" && !origins.organization.hidden.is_empty() {
-        let hidden = origins
-            .organization
-            .hidden
-            .iter()
-            .filter_map(|id| eligible.get(id))
-            .collect::<BTreeSet<_>>();
-        let visible = entries
+    let hidden = origins
+        .organization
+        .hidden
+        .iter()
+        .filter_map(|id| eligible.get(id))
+        .collect::<BTreeSet<_>>();
+    let (automatic, visible) = automatic_layout(
+        entries
             .iter()
             .filter(|(i, _)| !hidden.contains(i))
-            .map(|(_, entry)| entry.clone())
-            .collect::<Vec<_>>();
-        layout = automatic_layout(&visible);
-    }
+            .map(|(_, entry)| entry),
+    );
     model.entries = entries.into_iter().map(|(_, entry)| entry).collect();
-    model.layout = if layout == "auto" {
-        automatic_layout(&model.entries)
-    } else {
-        layout
-    }
-    .into();
+    model.layout = if layout == "auto" { automatic } else { layout }.into();
+    origins.layout_reason = match (visible, model.layout.as_str()) {
+        (0, _) => "No visible tools.".into(),
+        (1, _) => "One tool opens as a single form.".into(),
+        (_, choice) if layout != "auto" => format!("Set by hug.layout.toml to {choice}."),
+        (_, "grid") => "Grid. These tools have short forms.".into(),
+        (_, "sidebar") => format!("Sidebar. Search across {visible} tools."),
+        _ => "Stack. A longer form or description needs more room.".into(),
+    };
     Ok((model, origins))
 }
