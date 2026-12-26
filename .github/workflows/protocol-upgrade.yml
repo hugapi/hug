@@ -1,4 +1,4 @@
-name: Upgrade worker protocol 26 to 27 and roll back
+name: Upgrade worker protocol 27 to 28 and roll back
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   protocol-upgrade:
-    name: Protocol 26 round trip on ${{ matrix.os }} with Python ${{ matrix.python }}
+    name: Protocol 27 round trip on ${{ matrix.os }} with Python ${{ matrix.python }}
     strategy:
       fail-fast: false
       matrix:
@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: 70157f9e8bf908bcd3c269dd57e47e44a82a3684
+          ref: 437f40d8bda8c4229cb95f437754e039d49290f4
           path: previous
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -98,7 +98,7 @@ jobs:
           from pathlib import Path
 
           verify = runpy.run_path("candidate/tools/check_wheel.py")["verify_unchanged"]
-          for source, tag in (("previous", "26"), ("candidate", "27")):
+          for source, tag in (("previous", "27"), ("candidate", "28")):
               receipt = json.loads(os.environ[source.upper()])
               if not receipt["protocol"].endswith("+protocol." + tag):
                   raise SystemExit(f"Unexpected protocol for {source}")

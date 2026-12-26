@@ -27,7 +27,7 @@ except ImportError:
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
 _VERSION = "3.0.0-alpha.2"
-_PROTOCOL = "27"
+_PROTOCOL = "28"
 
 
 def _handshake(tag):
@@ -383,6 +383,10 @@ def main():
             print(f"{filename}:{metadata['line']}: {exc}", file=sys.stderr)
             return 2
         print(f"Script requirements verified with {sys.executable}", file=sys.stderr)
+    if action == "example":
+        from ._test_example import run
+
+        return run(Path(filename), name, _load, _select)
     if action == "interfaces":
         from ._fixtures import run
 
@@ -440,7 +444,14 @@ def _application(
     pages_only = action == "web-pages"
     if pages_only:
         action = "dev"
-    desktop = action == "desktop"
+    browsing = action == "library-browser"
+    library = action in ("library-web", "library-desktop")
+    desktop = browsing or action in ("desktop", "library-desktop")
+    if library:
+        import json
+
+        selection = json.loads(os.environ.pop("HUG_INTERNAL_LIBRARY"))
+        action = "ui"
     if desktop:
         try:
             from . import _desktop
@@ -475,7 +486,26 @@ def _application(
     try:
         if profile:
             before_import = perf_counter_ns()
-        target = _load(Path(filename))
+        if browsing:
+            from . import _library_desktop
+
+            return _library_desktop.launch(
+                Path(os.environ.pop("HUG_INTERNAL_CLI")), Path(filename), name, args[0]
+            )
+        if library:
+            from ._library import resolve
+
+            root = Path(filename)
+            if selection["kind"] == "project":
+                _use_live_source(root)
+                sys.path.insert(0, str(root))
+            function = resolve(
+                root, name, types=selection["types"], origin=selection["origin"]
+            )
+            selected = [(function, None)]
+            target = None
+        else:
+            target = _load(Path(filename))
         if profile:
             elapsed = perf_counter_ns() - before_import
             print(f"hug profile startup import={elapsed // 1000}us", file=sys.stderr)
@@ -556,7 +586,7 @@ def _application(
                     hint + 'Add a root @hug.page("/") or choose a single function with '
                     f"hug web{flags} FILE.py:FUNCTION."
                 )
-        else:
+        elif not library:
             selected = _select(target, action, name)
         site = prepare_site(target) if action in ("runtime", "dev") else None
         if action == "test":
@@ -664,8 +694,12 @@ def _application(
         binding, plan = plans[0]
         if action == "ui":
             try:
-                settings = _native.presentation(
-                    Path(filename), name, [field[0] for field in plan[3]]
+                settings = (
+                    "{}"
+                    if library
+                    else _native.presentation(
+                        Path(filename), name, [field[0] for field in plan[3]]
+                    )
                 )
                 cases = ()
                 if drafts:

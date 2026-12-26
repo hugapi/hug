@@ -74,6 +74,23 @@ class DesignerLaunchTests(unittest.TestCase):
         )
         (self.root / "hug_studio.py").write_text(trap)
 
+    def test_library_identity_is_explicit_without_importing(self):
+        (self.root / "parcel").mkdir()
+        (self.root / "parcel" / "__init__.py").write_text("from .rates import quote")
+        (self.root / "parcel" / "rates.py").write_text(self.source.read_text())
+        for args, host in [((), "--native"), (("--web",), "--web")]:
+            with self.subTest(host=host):
+                actual = json.loads(self.launch(*args, "parcel.quote").stdout)
+                self.assertEqual(actual[0], "--project")
+                self.assertEqual(Path(actual[1]).resolve(), self.root.resolve())
+                self.assertEqual(
+                    actual[2:5], ["--library", "parcel.quote", "--library-root"]
+                )
+                self.assertEqual(Path(actual[5]).resolve(), self.root.resolve())
+                self.assertEqual(actual[6:9], ["--library-kind", "project", "--hug"])
+                self.assertEqual(actual[10:], ["--hug-protocol", TAG, host])
+        self.launch("parcel.missing", code=2)
+
     def launch(self, *args, code=0):
         result = subprocess.run(
             [HUG, "design", *args],
