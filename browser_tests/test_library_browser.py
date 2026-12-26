@@ -23,7 +23,7 @@ else:
 
 
 @contextmanager
-def library_browser(target):
+def library_browser(target, *, project=None):
     binary = shutil.which("hug")
     if not binary:
         raise RuntimeError(
@@ -33,7 +33,7 @@ def library_browser(target):
         out, err = Path(folder) / "url", Path(folder) / "errors"
         with server_process(
             [binary, "web", "--no-open", target],
-            cwd=folder,
+            cwd=project or folder,
             output=out,
             errors=err,
         ) as process:
