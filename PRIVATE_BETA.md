@@ -42,15 +42,21 @@ studio 7859bf1f, protocol 28. Automated checks are separate from Timothy's trial
 - [x] Update from studio 10f314f9, rollback and switch forward. Preserve edits
   and a running process during a failed update in a disposable copy.
 - [x] Launch both app surfaces from both studio hosts. Verify shipping prices.
-- [ ] Verify standalone board changes, validation, access denial and recovery.
-- [ ] Browse calendar, colorsys, statistics and math without imports. Run and
-  reuse selected functions deliberately. Explain unsupported inputs.
-- [ ] From blank, create pages, drag components, add typed functions, jump
+- [x] Verify [board edits and validation](research/beta-apps.md), including
+  persistence, focus and pagination. The guarded library exercise separately
+  verified denial and session expiry.
+- [x] Exercise [four standard library calls](research/beta-libraries.md), static
+  browsing, explicit trust and generated application reuse. Numeric sequences
+  still need an adapter. Verify new guidance on the next pair.
+- [x] Start blank, create typed functions and pages, review both files and
+  reopen. Implement a placeholder and verify the new 20.5 quote.
+- [ ] Drag components, jump
   to source, see changes, wire a form to a table and change site styling.
   Review Python, save, reopen and verify exact undo and conflict recovery.
   Resolve the narrow-window first-save Run failure.
-- [ ] Load examples inertly, compare a reviewed expectation with an explicit
-  run, introduce a mismatch and capture a regression with review.
+- [x] Check [named quotes](research/beta-quotes.md) against a deliberate mismatch,
+  including stale review refusal, explicit disclosure and recovery.
+- [ ] Confirm inert example loads and reviewed regression capture in both editors.
 - [ ] Record owner feedback separately. No external recruitment.
 
 Studio tracks detailed runs in designer/research/acceptance/private-beta.md
