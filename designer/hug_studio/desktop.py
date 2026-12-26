@@ -104,18 +104,31 @@ class SourceReview(QDialog):
         self.buttons = QDialogButtonBox(BUTTON.Save | BUTTON.Cancel)
 
     def focusNextPrevChild(self, forward):
-        # The platform can reorder buttons on show or change their focus
-        # policies on enable. Follow the current visible order.
-        if self.focusWidget() is self.approve:
-            previous = self.approve
-            for button in sorted(
-                self.buttons.buttons(),
-                key=lambda b: b.x(),
-                reverse=self.buttons.isRightToLeft(),
-            ):
-                button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-                QWidget.setTabOrder(previous, button)
-                previous = button
+        # macOS can skip enabled buttons even after setTabOrder. Traverse
+        # the visible action row directly, delegating the rest to Qt.
+        current = self.focusWidget()
+        actions = sorted(
+            (b for b in self.buttons.buttons() if b.isEnabled() and b.isVisible()),
+            key=lambda b: b.x(),
+            reverse=self.buttons.isRightToLeft(),
+        )
+        chain = [self.approve, *actions]
+        preview = self.findChild(PagePreviews)
+        if preview is not None:
+            for handle in preview.canvas.findChildren(QPushButton, "canvasLayer"):
+                if handle.isChecked() and handle.isVisible() and handle.isEnabled():
+                    chain.append(handle)
+                    break
+        if current in chain:
+            index = chain.index(current) + (1 if forward else -1)
+            if 0 <= index < len(chain):
+                reason = (
+                    Qt.FocusReason.TabFocusReason
+                    if forward
+                    else Qt.FocusReason.BacktabFocusReason
+                )
+                chain[index].setFocus(reason)
+                return True
         return super().focusNextPrevChild(forward)
 
 
