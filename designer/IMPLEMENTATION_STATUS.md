@@ -629,3 +629,12 @@ exited cleanly without a traceback or project changes on a clean form.
 Both hosted macOS jobs for `76d4be0b` failed on Return in the project
 chooser. Explicit Return handling passed a local regression with the tree
 activation signal disconnected. Hosted verification remains necessary.
+
+The Linux pair built with studio at `f650391b` and the desktop43 core
+wheel (SHA-256 prefixes `3eb31770` and `f3e4405b`) passed 220 installed
+checks in 25 suites. The chooser regression exercised Return and keypad
+Enter without tree activation. Native section extraction covered review,
+stale files and undo. All 130 studio Rust tests, Clippy, formatting,
+Ruff and JavaScript lint passed. The separate two-hour protocol 26
+[desktop](benchmarks/qt_retention.md) and [web](benchmarks/retention.md)
+runs used earlier wheels. The desktop idle control was interrupted.

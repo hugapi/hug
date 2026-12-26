@@ -129,3 +129,26 @@ idle budget as expected.
 | --- | --- |
 | hug 3.0.0a2 | `a2cf83e9b31c50d49034edef9245b4c8263ae427b0a4ae473d5ae8e8c2c47369` |
 | hug-studio 0.1.0a1 | `c3ba08150a364679aead5dbf449d2c0462abc9ef927cec535292817430ab839c` |
+
+## Two-hour edit session on 25 December 2026
+
+The 200-field edit command above completed all 120 cycles in 7,200.37 s
+with the same wheels, offscreen environment and affinity as the short
+checks. Other work shared those cores, including the [web run](retention.md).
+These are observations from one machine. The first idle-only run ended
+after cycle 71 without a completion marker and is excluded.
+
+| Idle snapshot | Baseline | 60 minutes | 120 minutes |
+| --- | ---: | ---: | ---: |
+| Qt PSS, MiB | 73.06 | 84.03 | 84.00 |
+| Qt anonymous PSS, MiB | 66.14 | 66.68 | 66.68 |
+| Rust PSS, MiB | 5.34 | 8.90 | 8.90 |
+| Rust anonymous PSS, MiB | 1.77 | 1.80 | 1.80 |
+| Qt descriptors | 12 | 8 | 8 |
+| Rust descriptors | 9 | 9 | 9 |
+
+All 121 idle observations had 1,094 widgets. The edit took 108.0 ms
+at the median and 111.6 ms at the nearest-rank 95th percentile.
+The smallest remaining cycle budget was 59.79 s. Changes in shared
+file mappings can affect PSS. A single session cannot establish a
+long-term memory bound.

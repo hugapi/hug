@@ -211,3 +211,25 @@ private JSON Lines streams separate.
 | Main report | `c726016f5d4518e9732ac2e1ec6eefbc7b640c54d69d23dd6a7d1ac686cc4555` |
 | Aggregate observer | `0d82312cba116755f6f9f2c8731619227cf832bf05b8834e7528f783b79b5c46` |
 | Role observer | `0cb183bd9755f29eb87ee9179e7a9315bc5cf1a1feed86a5eedf0ede0003a177` |
+
+## Protocol 26 repeat on 25 December 2026
+
+The 200-field command above completed all 120 cycles on shared Linux
+x86-64, CPython 3.12.16, Playwright 1.66.1 and Chromium 161.0.8219.4.
+The wheels were hug `d6255f74` and hug studio `c3ba0815`. Affinity
+was 0, 1, 16 and 17, overlapping the [native session](qt_retention.md)
+and local builds. The runs use different drivers and core builds.
+Do not infer relative renderer performance from these samples.
+
+| After forced collection | Baseline | 60 minutes | 120 minutes |
+| --- | ---: | ---: | ---: |
+| Chromium summed RSS, MiB | 529.64 | 597.78 | 645.70 |
+| Editor RSS, MiB | 11.30 | 11.65 | 11.32 |
+| JavaScript heap, MiB | 2.92 | 3.42 | 3.44 |
+| Nodes | 4,615 | 4,618 | 4,618 |
+
+All 25 collected snapshots reported 3 documents and 1,677 listeners.
+Editing took 115.5 ms at the median and 127.9 ms at the nearest-rank
+95th percentile. No cycle overran. Chromium summed RSS grew by about
+116 MiB despite little second-hour heap growth. Summing RSS counts
+shared pages repeatedly. The source of the growth remains unresolved.
