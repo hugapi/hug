@@ -1,6 +1,5 @@
 """One placement on a saved page. The shell owns review, revision and save."""
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -10,29 +9,19 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QListWidget,
-    QListWidgetItem,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
-from .new_page import _note, _row
+from .new_page import _note, _number, _row
+from .success_choices import SuccessChoices
 
 
 def _walk(node, path):
     yield path, node
     for index, child in enumerate(node["children"]):
         yield from _walk(child, [*path, index])
-
-
-def _number(value, maximum):
-    # Polling accepts a full u32, including values beyond a QSpinBox's range.
-    digits = value.strip().lstrip("0")
-    if digits.isascii() and digits.isdecimal() and len(digits) <= 10:
-        number = int(digits)
-        if 1 <= number <= maximum:
-            return number
-    return None
 
 
 def options_for(parent, doc, key):
@@ -135,22 +124,13 @@ class FormSuccess(_Options):
         self.focused = focused
         form = QFormLayout()
         self.box.addLayout(form)
-        self.clear = _row(form, "&Clear after success", QListWidget())
-        self.clear.setMaximumHeight(128)
-        self.focus = _row(form, "&Focus after success", QComboBox())
-        self.focus.setSizeAdjustPolicy(
-            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        self.success = SuccessChoices(self, mnemonics=True)
+        self.success.set_writer(
+            {"success_inputs": names}, cleared=cleared, focused=focused
         )
-        self.focus.addItem("No explicit focus", None)
-        for name in names:
-            item = QListWidgetItem(name, self.clear)
-            item.setCheckState(
-                Qt.CheckState.Checked if name in cleared else Qt.CheckState.Unchecked
-            )
-            self.focus.addItem(name, name)
-        self.clear.setCurrentRow(0)
-        if focused:
-            self.focus.setCurrentText(focused)
+        form.addRow(self.success)
+        self.clear = self.success.clear
+        self.focus = self.success.focus
         text = "Clearing inputs after success leaves stored data and browser autofill history intact."
         if len(names) != len(node["fields"]):
             text += " Review nested or unresolved inputs in Python."
@@ -158,24 +138,15 @@ class FormSuccess(_Options):
         self.notice.setText(text)
         form.addRow(self.notice)
         self.finish("Review success settings")
-        self.clear.itemChanged.connect(self.changed)
-        self.focus.currentIndexChanged.connect(self.changed)
+        self.success.changed.connect(self.changed)
         self.changed()
 
     def operation(self):
-        selected = [
-            self.clear.item(i).text()
-            for i in range(self.clear.count())
-            if self.clear.item(i).checkState() == Qt.CheckState.Checked
-        ]
-        # Preserve the source order of retained inputs, even on focus-only edits.
-        ordered = [n for n in self.cleared if n in selected]
-        ordered.extend(n for n in selected if n not in self.cleared)
         return {
             "kind": "set_form_success",
             "path": self.path,
-            "clear_on_success": ordered,
-            "focus_on_success": self.focus.currentData(),
+            "clear_on_success": self.success.clear_names(),
+            "focus_on_success": self.success.focus_name(),
         }
 
     def changed(self):

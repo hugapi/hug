@@ -119,6 +119,7 @@ class Installer(unittest.TestCase):
                 "desktop",
                 "canvas",
                 "new_page",
+                "success_choices",
                 "sample_output",
                 "layer_clipboard",
                 "home",

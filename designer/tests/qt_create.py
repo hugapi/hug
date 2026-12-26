@@ -27,6 +27,7 @@ from hug_studio.session import Session, StudioError
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import qt_desktop
 from test_actor_runtime import AUTH, LINE, PROVIDER, PUBLIC, SCOPED
+from test_board_creation_runtime import ACTIONS
 
 KEY = Qt.Key
 BIN = Path(sysconfig.get_path("scripts"))
@@ -203,6 +204,14 @@ class Creation(unittest.TestCase):
         d.writer.setCurrentText("save · tasks.py")
         d.reader.setCurrentText("summary · tasks.py")
         d.columns.setText("text")
+        d.poll.setText("30")
+        d.page_size.setValue(5)
+        d.link.setChecked(True)
+        d.access.setCurrentIndex(1)
+        self.assertEqual(d.poll.text(), "")
+        self.assertEqual(d.page_size.value(), 20)
+        self.assertFalse(d.link.isChecked())
+        d.access.setCurrentIndex(2)
         d.link.setChecked(True)
         for phrase in (
             "identify in auth.py",
@@ -347,6 +356,12 @@ def about(*, _actor):
         self.assertTrue(d.writer.hasFocus())
         QTest.keyClick(d.writer, KEY.Key_Down)
         QTest.keyClick(d.writer, KEY.Key_Tab)
+        self.assertTrue(d.success.clear.hasFocus())
+        self.assertEqual(d.success.clear_names(), [])
+        QTest.keyClick(d.success.clear, KEY.Key_Tab)
+        self.assertTrue(d.success.focus.hasFocus())
+        self.assertIsNone(d.success.focus_name())
+        QTest.keyClick(d.success.focus, KEY.Key_Tab)
         self.assertTrue(d.reader.hasFocus())
         QTest.keyClick(d.reader, KEY.Key_Down)
         self.assertFalse(d.preview.isEnabled())
@@ -359,6 +374,12 @@ def about(*, _actor):
         QTest.keyClick(d.columns, KEY.Key_Tab)
         self.assertTrue(d.add.hasFocus())
         QTest.keyClick(d.add, KEY.Key_Tab)
+        self.assertTrue(d.page_size.hasFocus())
+        self.assertEqual(d.page_size.value(), 20)
+        QTest.keyClick(d.page_size, KEY.Key_Tab)
+        self.assertTrue(d.poll.hasFocus())
+        self.assertEqual(d.poll.text(), "")
+        QTest.keyClick(d.poll, KEY.Key_Tab)
         self.assertTrue(d.link.hasFocus())
         QTest.keyClick(d.link, KEY.Key_Space)
         for detail in (
@@ -388,6 +409,55 @@ def about(*, _actor):
         )
         self.assertEqual(list(root.iterdir()), [root / "posts.py"])
         self.assertEqual((root / "posts.py").read_bytes(), MARKER + source)
+
+    def test_ordered_filters_and_polling_follow_the_reviewed_table(self):
+        root, session, d = self.project(
+            ACTIONS.replace(b", *, _actor: str", b"").replace(b"_actor: str, ", b"")
+        )
+        d.writer.setCurrentText("post · posts.py")
+        d.reader.setCurrentText("messages · posts.py")
+        d.columns.setText("subject, text")
+        d.text.setText("For visitors")
+        self.assertEqual(d.payload()["filters"], [])
+        filters = d.visitor_filters
+        filters.setFocus()
+        for key in (KEY.Key_End, KEY.Key_Space, KEY.Key_Home, KEY.Key_Space):
+            QTest.keyClick(filters, key)
+        original = d.payload()
+        self.assertEqual(
+            original["filters"], [{"path": [3], "names": ["status", "topic"]}]
+        )
+        self.assertIn("status, topic", d.preview.accessibleDescription())
+        QTest.keyClick(filters, KEY.Key_Space)
+        self.assertEqual(d.payload()["filters"][0]["names"], ["status"])
+        self.assertEqual(original["filters"][0]["names"], ["status", "topic"])
+        QTest.keyClick(filters, KEY.Key_Space)
+        for value in ("0", "-1", "1.5", "1_0", "２", "4294967296", "9" * 100):
+            d.poll.setText(value)
+            self.assertFalse(d.preview.isEnabled())
+            with self.assertRaisesRegex(ValueError, "seconds"):
+                d.payload()
+        for value in ("1", "4294967295", ""):
+            d.poll.setText(value)
+            self.assertTrue(d.preview.isEnabled())
+            self.assertEqual(
+                d.payload()["intent"]["root"]["children"][-1]["refresh_every"],
+                int(value) if value else None,
+            )
+        for instructions in ("For visitors", ""):
+            d.text.setText(instructions)
+            payload = d.payload()
+            self.assertEqual(payload["filters"][0]["path"], [3 if instructions else 2])
+            review = session.request("create", mode="review", **payload)
+            table = review["page"]["root"]["children"][-1]
+            self.assertEqual(
+                [(f["name"], f["default"]) for f in table["preview_filters"]],
+                [("status", "open"), ("topic", "all")],
+            )
+        d.reader.setCurrentIndex(0)
+        d.reader.setCurrentText("messages · posts.py")
+        self.assertEqual(d.payload()["filters"], [])
+        self.assertEqual([p.name for p in root.iterdir()], ["posts.py"])
 
     def test_scope_and_changing_roles(self):
         item = {

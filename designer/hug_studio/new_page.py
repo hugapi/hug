@@ -2,7 +2,7 @@
 
 from keyword import iskeyword
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -12,12 +12,27 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMenu,
     QPushButton,
     QScrollArea,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
+
+from .success_choices import SuccessChoices
+
+
+def _number(value, maximum):
+    # Polling accepts a full u32, including values beyond a QSpinBox's range.
+    digits = value.strip().lstrip("0")
+    if digits.isascii() and digits.isdecimal() and len(digits) <= 10:
+        number = int(digits)
+        if 1 <= number <= maximum:
+            return number
+    return None
 
 
 def _public(name):
@@ -127,6 +142,8 @@ class NewPage(QDialog):
         self.access.addItem("Public · no provider", "public")
         providers = {a["target"]: a for a in actors}
         self.writer = _row(form, "Form &action", QComboBox())
+        self.success = SuccessChoices()
+        form.addRow(self.success)
         self.reader = _row(form, "Ta&ble reader", QComboBox())
         self.writer.addItem("No form")
         self.reader.addItem("No table")
@@ -175,6 +192,19 @@ class NewPage(QDialog):
         label = QLabel("Public &columns")
         label.setBuddy(self.columns)
         form.addRow(label, controls)
+        self.page_size = _row(form, "Rows per page", QSpinBox())
+        self.page_size.setRange(1, 100)
+        self.poll = _row(form, "Refresh interval in seconds", QLineEdit())
+        self.poll.setPlaceholderText("Leave blank to turn off polling")
+        self.poll.setAccessibleDescription(
+            "Optional. Polling repeats the read while the page is visible."
+        )
+        self.visitor_filters = _row(form, "Visitor filters", QListWidget())
+        self.visitor_filters.setAccessibleDescription(
+            "Press Space to offer filters in the order you check them. Choices and defaults will be public."
+        )
+        self._filter_order = []
+        self.form = form
         self.link = QCheckBox("Refresh the table after a successful &submission")
         form.addRow(self.link)
 
@@ -203,7 +233,11 @@ class NewPage(QDialog):
             t["name"] for t in targets if t["file"] == existing and not t.get("removed")
         }
         self._choices = {}
-        self.access.currentIndexChanged.connect(self._writer_changed)
+        self.success.changed.connect(self._update)
+        self.page_size.valueChanged.connect(self._update)
+        self.poll.textChanged.connect(self._update)
+        self.visitor_filters.itemChanged.connect(self._filter_changed)
+        self.access.currentIndexChanged.connect(self._reader_changed)
         self.reader.currentIndexChanged.connect(self._reader_changed)
         self.writer.currentIndexChanged.connect(self._writer_changed)
         self.link.toggled.connect(self._update)
@@ -216,6 +250,33 @@ class NewPage(QDialog):
     def _reader_changed(self):
         # Revisit a reader without applying its public columns to a different one.
         reader = self.reader.currentData()
+        # A different reader or provider requires a new decision about
+        # repeated reads and public filters. Never carry these over.
+        for field in (self.page_size, self.poll):
+            self.form.setRowVisible(field, bool(reader))
+        with (
+            QSignalBlocker(self.page_size),
+            QSignalBlocker(self.poll),
+            QSignalBlocker(self.visitor_filters),
+        ):
+            self.page_size.setValue(20)
+            self.poll.clear()
+            self._filter_order.clear()
+            self.visitor_filters.clear()
+            for name in (reader or {}).get("filters", []):
+                if _public(name):
+                    item = QListWidgetItem(name, self.visitor_filters)
+                    item.setToolTip(name)
+                    item.setCheckState(Qt.CheckState.Unchecked)
+            if count := self.visitor_filters.count():
+                self.visitor_filters.setFixedHeight(
+                    min(count, 4) * self.visitor_filters.sizeHintForRow(0)
+                    + 2 * self.visitor_filters.frameWidth()
+                )
+            self.visitor_filters.setCurrentRow(0)
+        self.form.setRowVisible(
+            self.visitor_filters, bool(self.visitor_filters.count())
+        )
         self.columns.setEnabled(bool(reader))
         self.columns.setText(self._choices.get(self.reader.currentIndex(), ""))
         menu = self.add.menu()
@@ -235,11 +296,24 @@ class NewPage(QDialog):
 
     def _writer_changed(self):
         # Never silently transfer a success connection to a different function.
+        self.success.set_writer(self.writer.currentData())
         self.link.setChecked(False)
         self.link.setEnabled(
             bool(self.writer.currentData() and self.reader.currentData())
         )
         self._update()
+
+    def _filter_changed(self, item):
+        name = item.text()
+        if item.checkState() == Qt.CheckState.Checked:
+            if name not in self._filter_order:
+                self._filter_order.append(name)
+        elif name in self._filter_order:
+            self._filter_order.remove(name)
+        self._update()
+
+    def _interval(self):
+        return _number(self.poll.text(), 4294967295)
 
     def _names(self):
         return [part.strip() for part in self.columns.text().split(",")]
@@ -284,6 +358,8 @@ class NewPage(QDialog):
             columns = self._names()
             if not all(map(_public, columns)) or len(set(columns)) != len(columns):
                 return "Enter distinct public column names separated by commas."
+            if self.poll.text().strip() and not self._interval():
+                return "Enter 1 to 4294967295 whole seconds or leave the refresh interval blank."
         return ""
 
     def _update(self):
@@ -309,6 +385,10 @@ class NewPage(QDialog):
             lines.append(
                 f"Submitting calls {writer['name']}({fields}). Review its effects in Python."
             )
+            if cleared := self.success.clear_names():
+                lines.append(f"Clear {', '.join(cleared)} after success.")
+            if focused := self.success.focus_name():
+                lines.append(f"Focus {focused} after success.")
         if reader:
             self._choices[self.reader.currentIndex()] = self.columns.text()
             names = self._names()
@@ -322,6 +402,17 @@ class NewPage(QDialog):
             lines.append(
                 f"The table calls {reader['name']} {when}. Check access to every row."
             )
+            size = self.page_size.value()
+            lines.append(
+                f"Show up to {size} {'row' if size == 1 else 'rows'} per page."
+            )
+            if seconds := self._interval():
+                interval = "second" if seconds == 1 else f"{seconds} seconds"
+                lines.append(f"Repeat the read every {interval} while visible.")
+            if selected := self._filter_order:
+                lines.append(
+                    f"Visitors can filter by {', '.join(selected)}. Choices and defaults are public. Check URL visibility before sharing."
+                )
             if all(map(_public, names)):
                 lines.append(
                     f"Visitors admitted to the page can read {', '.join(names)}."
@@ -355,19 +446,22 @@ class NewPage(QDialog):
                     "target": {"path": writer["file"], "name": writer["name"]},
                     "binding": binding,
                     "button": None,
-                    "clear_on_success": [],
-                    "focus_on_success": None,
+                    "clear_on_success": self.success.clear_names(),
+                    "focus_on_success": self.success.focus_name(),
                 }
             )
+        filters = []
         if reader:
+            if selected := self._filter_order:
+                filters.append({"path": [len(children)], "names": selected.copy()})
             children.append(
                 {
                     "kind": "table",
                     "target": {"path": reader["file"], "name": reader["name"]},
                     "columns": self._names(),
-                    "page_size": 20,
+                    "page_size": self.page_size.value(),
                     "refresh_on": binding if self.link.isChecked() else None,
-                    "refresh_every": None,
+                    "refresh_every": self._interval(),
                 }
             )
         payload = {
@@ -376,7 +470,7 @@ class NewPage(QDialog):
                 **page,
                 "root": {"kind": "column", "children": children},
             },
-            "filters": [],
+            "filters": filters,
         }
         if actor := self._provider():
             payload["actor"] = actor

@@ -6,13 +6,19 @@ creates a page with a heading, description, form and table. Its review
 shows the linked refresh and the lack of a provider. The exercise
 requires acknowledgement before creating app.py.
 
+Two workflows reach the same Python behavior. In the first, the native
+editor sets the clear and focus choices and one-row page size before
+the initial review. In the second, it saves the defaults first.
 The browser editor API then changes the form to clear and focus only
 the message on success. It sets the table to one post per page without
 polling. Each change first tries an unacknowledged save and checks the
 original bytes. A new desktop session verifies the saved connection.
 The original workspace has no SQLite database or import marker.
 
-The runtime study uses a separate trusted copy. It removes the inspection
+Both paths check the exact saved bytes independently. The first save
+uses a multiline form call and the incremental edits keep the original
+single line. The exercise compares their Python syntax trees and runs
+each saved file in a separate trusted copy. It removes the inspection
 tripwire, seeds two posts through the CLI, and serves the exact generated
 page with `hug ui --web --no-open app.py`. For the offscreen process only,
 it appends the framework's [desktop observer](../../../tests/test_desktop_coexistence.py)
@@ -35,6 +41,10 @@ On Linux, studio `c6d8ef01` and hug `906714e5` (development wheel SHA-256
 prefixes, protocol 25) passed this exercise with Qt offscreen and each of
 Chromium, Firefox and WebKit. All three also passed on the protocol 26
 development pair `c3ba0815` and `a2cf83e9`.
+The two workflows both passed with studio `9abb8927` and hug `5236e857`
+(wheel SHA-256 prefixes, protocol 26) on Linux with Qt 6.11.2 offscreen
+and each of Chromium, Firefox and WebKit.
+
 This checks interleaved use. It does not
 measure simultaneous transaction contention, human task time or a
 deployed site. The browser editor changes use its API. Live browser

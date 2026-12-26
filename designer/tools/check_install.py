@@ -90,6 +90,7 @@ def verify_editor(wheel):
                 "desktop",
                 "canvas",
                 "new_page",
+                "success_choices",
                 "sample_output",
                 "layer_clipboard",
                 "home",

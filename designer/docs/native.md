@@ -55,6 +55,32 @@ with field order separately. Review the TOML diff and switch to the form
 preview before saving. If the project opened with invalid settings, the
 editor has no verified old field list and will ask you to check the file.
 
+## Connect a form and a table in one save
+
+Start with a module containing the [board functions](../../examples/board/board.py)
+through `recent_posts`, before the page decorator. In that directory run
+`hug design` and choose **New page**. For a local trial use fictional data.
+
+1. Enter **Post board** as the heading. Check the new filename, route and access.
+2. Select `create_post` as the form action. Under **Clear after success**,
+   check only `text`. Set **Focus after success** to `text` to keep the
+   address in place while preparing another message.
+3. Pick `recent_posts` as the table reader. Add `created` and `text` in
+   that order. Keep 20 rows per page. Check **Refresh the table after a
+   successful submission**.
+4. For updates from other visitors, enter 30 seconds. Leaving the interval
+   blank turns polling off. Changing the reader or page access resets the
+   interval, page size, visitor filters and refresh connection.
+5. Choose **Preview page**. Confirm that the address stays out of the
+   table and check which functions run when a visitor submits or refreshes.
+   Review the Python before saving. With the default filename, run
+   `hug ui app.py` or `hug ui --web app.py` to try the saved board.
+
+If a reader offers visitor filters, use Space to check them in display
+order. Uncheck and recheck one to move it to the end. Its choices and
+default will be visible to visitors. Browser selections can appear in
+URLs. Keep private values out of filter choices.
+
 ## Change a saved page
 
 Open the whole Python file to work on links between its pages. To add

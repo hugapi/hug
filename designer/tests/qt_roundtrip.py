@@ -86,7 +86,7 @@ class Board(unittest.TestCase):
             reader["properties"]["refresh_on"]["value"], writer["binding"] + ".success"
         )
 
-    def create(self, root):
+    def create(self, root, *, configure=None):
         with self.native("--project", str(root)) as w:
             # The initial project picker runs its own modal event loop.
             timer = QTimer(w)
@@ -111,6 +111,8 @@ class Board(unittest.TestCase):
             form.reader.setCurrentText("recent_posts · posts.py")
             form.columns.setText("created, text")
             QTest.keyClick(form.link, Qt.Key.Key_Space)
+            if configure is not None:
+                configure(form)
             form.preview.click()
             self.wait(lambda: self.app.activeModalWidget() is not None)
             dialog = self.app.activeModalWidget()

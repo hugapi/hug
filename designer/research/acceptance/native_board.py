@@ -20,6 +20,16 @@ SUCCESS = qt.CREATED.replace(
 FINAL = SUCCESS.replace(b"page_size=20", b"page_size=1")
 
 
+FIRST_SAVE = qt.CREATED.replace(
+    b"hug.form(create_post)",
+    b"""hug.form(
+        create_post,
+        clear_on_success=["text"],
+        focus_on_success="text",
+    )""",
+).replace(b"page_size=20", b"page_size=1")
+
+
 class Board(unittest.TestCase):
     native = qt.Board.native
     linked = qt.Board.linked
@@ -40,11 +50,28 @@ class Board(unittest.TestCase):
         api(url, "manage", acknowledged=True, **commit)
         self.assertEqual(self.source.read_bytes(), expected)
 
-    def test_interleaved(self):
+    def test_first_save(self):
+        def configure(form):
+            form.success.clear.setCurrentRow(1)
+            self.assertEqual(form.success.clear.currentItem().text(), "text")
+            qt.QTest.keyClick(form.success.clear, qt.Qt.Key.Key_Space)
+            form.success.focus.setCurrentText("text")
+            form.page_size.setValue(1)
+            self.assertFalse(form.poll.text())
+
+        root = self.prepare()
+        self.create(root, configure=configure)
+        self.assertEqual(ast.dump(ast.parse(FIRST_SAVE)), ast.dump(ast.parse(FINAL)))
+        self.exercise(root, FIRST_SAVE)
+
+    def prepare(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.source = root / "app.py"
-        posts = root / "posts.py"
-        posts.write_bytes(qt.POSTS)
+        (root / "posts.py").write_bytes(qt.POSTS)
+        return root
+
+    def test_interleaved(self):
+        root = self.prepare()
         self.create(root)
         self.assertEqual(self.source.read_bytes(), qt.CREATED)
         with server(
@@ -77,6 +104,11 @@ class Board(unittest.TestCase):
                 },
                 FINAL,
             )
+        self.exercise(root, FINAL)
+
+    def exercise(self, root, expected):
+        posts = root / "posts.py"
+        self.assertEqual(self.source.read_bytes(), expected)
         with self.native(
             "--source", source_argument(self.source), "--function", "home"
         ) as w:
@@ -96,7 +128,7 @@ class Board(unittest.TestCase):
             for node in ast.parse(script).body
             if isinstance(node, ast.FunctionDef) and node.name == "_drive"
         )
-        (live / "app.py").write_bytes(FINAL)
+        (live / "app.py").write_bytes(self.source.read_bytes())
         for seed in ("First seed", "Second seed"):
             subprocess.run(
                 [HUG, "run", "posts.py:create_post", "seed@example.org", seed],
@@ -110,7 +142,7 @@ class Board(unittest.TestCase):
         ) as url:
             # The native process alone uses a test entry point with the observer.
             (live / "instrumented.py").write_text(
-                FINAL.decode()
+                self.source.read_text()
                 + "\n"
                 + ast.get_source_segment(script, driver)
                 + '\n_app = _drive(".")\n'
@@ -128,7 +160,7 @@ class Board(unittest.TestCase):
                 check=True,
                 timeout=55,
             )
-        self.assertEqual(self.source.read_bytes(), FINAL)
+        self.assertEqual(self.source.read_bytes(), expected)
         self.assertEqual(posts.read_bytes(), qt.POSTS)
 
 

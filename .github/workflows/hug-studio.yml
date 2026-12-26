@@ -41,6 +41,12 @@ jobs:
       CARGO_BUILD_JOBS: "2"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        # The renderer embeds CSS and JavaScript verbatim. Match the Git
+        # blobs used by the studio archive even on Windows runners.
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: "false"
         with:
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -112,6 +118,8 @@ jobs:
           python -IB designer/tests/qt_sample_output.py -v
           python -IB designer/tests/qt_compare.py -v
           python -IB designer/tests/qt_create.py -v
+          python -IB designer/tests/qt_success_choices.py -v
+          python -IB designer/tests/qt_board_creation.py -v
           python -IB designer/tests/qt_roundtrip.py -v
           python -IB designer/tests/qt_function.py -v
           python -IB designer/tests/qt_recovery.py -v
