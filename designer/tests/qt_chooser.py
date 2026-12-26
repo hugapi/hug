@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtGui import QAccessible
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QPushButton
 
@@ -18,6 +19,7 @@ from hug_studio.session import Session, StudioError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import qt_desktop
+from qt_project_tree import REGISTRATIONS
 from test_rescan_runtime import ADDED, PAGE
 from test_runtime import HUG, NAME, SUFFIX, TRIPWIRE, protocol_args, source_argument
 
@@ -40,7 +42,7 @@ class Selection(unittest.TestCase):
         self.source.write_bytes(TRIPWIRE)
         self.requests = []
 
-    def project(self, *, single=False):
+    def project(self, *, single=False, deferred=False):
         scope = (
             ["--source", source_argument(self.source), "--function", NAME]
             if single
@@ -53,6 +55,8 @@ class Selection(unittest.TestCase):
                 native=True,
             )
         )
+        if deferred:
+            self.assertTrue(self.session.request("project_tree", module="")["deferred"])
         self.targets = self.session.request("project")["targets"]
 
     def dialog(self, *, active=None, dirty=False, delayed=False, cleanup=True):
@@ -89,6 +93,7 @@ class Selection(unittest.TestCase):
         active = next(i for i, t in enumerate(self.targets) if t["name"] == NAME)
         copy = deepcopy(self.targets)
         d = self.dialog(active=active)
+        self.assertFalse(d.registration.isVisible())
         self.assertEqual(d.selected, active)
         d.listing.clearSelection()
         self.assertFalse(d.open_button.isEnabled())
@@ -113,6 +118,123 @@ class Selection(unittest.TestCase):
         self.assertEqual(d.targets[d.selected]["file"], "earlier.py")
         self.assertEqual(d.targets, copy)
         self.assertFalse(self.requests)
+
+    def test_registration_keyboard_combines_search_and_restores_selection(self):
+        self.source.write_bytes(REGISTRATIONS)
+        self.project()
+        active = next(i for i, t in enumerate(self.targets) if t["name"] == "plain")
+        d = self.dialog(active=active)
+        menu = d.registration
+        self.assertTrue(menu.isVisible())
+        interface = QAccessible.queryAccessibleInterface(menu)
+        self.assertIn(
+            "Registration",
+            [item.text(QAccessible.Text.Name) for item, _ in interface.relations()],
+        )
+        self.assertIn(
+            "direct registrations", interface.text(QAccessible.Text.Description)
+        )
+        self.assertEqual(menu.currentText(), "All entries")
+        QTest.keyClick(d.search, KEY.Key_Tab)
+        self.assertTrue(menu.hasFocus())
+        QTest.keyClick(menu, KEY.Key_Down)
+        self.assertEqual(menu.currentText(), "Direct registrations")
+        self.assertIn("4 of 5", d.status.text())
+        for surface, name in (
+            ("CLI", "estimate"),
+            ("GET", "estimate"),
+            ("PAGE", "home"),
+            ("POST", "submit"),
+            ("STREAM", "changes"),
+            ("UI", "estimate"),
+        ):
+            QTest.keyClick(menu, KEY.Key_Down)
+            self.assertEqual(menu.currentText(), surface)
+            self.assertIn("1 of 5", d.status.text())
+            self.assertEqual(d.targets[d.selected]["name"], name)
+        QTest.keyClick(menu, KEY.Key_Backtab)
+        self.assertTrue(d.search.hasFocus())
+        QTest.keyClicks(d.search, "plain")
+        self.assertIsNone(d.selected)
+        QTest.keyClick(d.search, KEY.Key_Return)
+        self.assertTrue(d.isVisible())
+        d.search.clear()
+        self.assertEqual(d.targets[d.selected]["name"], "estimate")
+        QTest.keyClick(d.search, KEY.Key_Tab)
+        QTest.keyClick(menu, KEY.Key_Home)
+        self.assertEqual(d.selected, active)
+        QTest.keyClick(menu, KEY.Key_Tab)
+        self.assertTrue(d.listing.hasFocus())
+        QTest.keyClick(d.listing, KEY.Key_Return)
+        self.assertEqual(d.result(), QDialog.DialogCode.Accepted)
+        self.assertEqual(d.selected, active)
+        self.assertFalse(self.requests)
+        self.assertEqual(set(self.root.iterdir()), {self.source})
+
+    def test_registration_rescan_does_not_redirect_on_failure_removal_or_change(self):
+        self.project()
+        d = self.dialog(active=0, dirty=True)
+        self.other.write_bytes(REGISTRATIONS)
+        d.refresh.click()
+        menu = d.registration
+        self.assertTrue(menu.isVisible())
+        d.search.setText("earlier")
+        menu.setCurrentText("GET")
+        chosen = d.selected
+        self.assertEqual(d.targets[chosen]["name"], "estimate")
+        self.other.write_bytes(b"def broken(")
+        d.refresh.click()
+        self.assertFalse(menu.isEnabled())
+        self.assertIsNone(d.selected)
+        self.other.write_bytes(REGISTRATIONS.replace(b"weight", b"mass"))
+        d.refresh.click()
+        self.assertTrue(menu.isEnabled())
+        self.assertEqual(menu.currentText(), "GET")
+        self.assertEqual(d.search.text(), "earlier")
+        self.assertEqual(d.selected, chosen)
+        self.assertIn("Updated", d.preview.text())
+        # Still the same function and file, but its GET registration is gone.
+        self.other.write_bytes(REGISTRATIONS.replace(b"@hug.get", b"@hug.put"))
+        d.refresh.click()
+        self.assertEqual(menu.currentText(), "All entries")
+        self.assertIn("no longer available", d.status.text())
+        self.assertIsNone(d.selected)
+        QTest.keyClick(d.search, KEY.Key_Return)
+        self.assertTrue(d.isVisible())
+        menu.setCurrentText("Direct registrations")
+        self.assertIsNotNone(d.selected)
+        self.other.unlink()
+        d.refresh.click()
+        self.assertFalse(menu.isVisible())
+        self.assertFalse(menu.title.isVisible())
+        self.assertIsNone(d.selected)
+        self.assertFalse(d.open_button.isEnabled())
+        self.assertIn("draft", d.status.text())
+        self.assertEqual(set(self.root.iterdir()), {self.source})
+
+    def test_full_discovery_preserves_identity_when_a_registration_moves(self):
+        for index in range(256):
+            (self.root / f"entry{index}.py").write_text("# No functions\n")
+        self.source.write_bytes(REGISTRATIONS)
+        self.project(deferred=True)
+        d = self.dialog()
+        d.registration.setCurrentText("GET")
+        selected = d.selected
+        self.assertEqual(d.targets[selected]["name"], "estimate")
+        get = b'@hug.get("/estimate-get")\n'
+        self.source.write_bytes(
+            REGISTRATIONS.replace(get, b"").replace(b"def plain", get + b"def plain")
+        )
+        d.refresh.click()
+        self.assertEqual(d.registration.currentText(), "GET")
+        self.assertIn("1 of 5", d.status.text())
+        self.assertIsNone(d.selected)
+        QTest.keyClick(d.search, KEY.Key_Return)
+        self.assertTrue(d.isVisible())
+        self.source.write_bytes(REGISTRATIONS)
+        d.refresh.click()
+        self.assertEqual(d.selected, selected)
+        self.assertFalse((self.root / "imported").exists())
 
     def test_return_without_platform_tree_activation(self):
         self.project()

@@ -13,6 +13,30 @@ const kinds = {
   ambiguous: "Ambiguous",
 };
 
+export function setRegistrationChoices(registration, surfaces) {
+  const previous = registration.value;
+  registration.setAttribute("aria-label", "Registration");
+  registration.replaceChildren();
+  if (surfaces.size) {
+    registration.add(new Option("All entries", ""));
+    registration.add(new Option("Direct registrations", "*"));
+    for (const surface of Array.from(surfaces).sort())
+      registration.add(new Option(surface.toUpperCase(), surface));
+  }
+  if (
+    (previous && surfaces.has(previous)) ||
+    (previous === "*" && surfaces.size)
+  )
+    registration.value = previous;
+  registration.hidden = !surfaces.size;
+}
+
+export function matchesRegistration(group, surfaces) {
+  return (
+    !group || (group === "*" ? surfaces.length > 0 : surfaces.includes(group))
+  );
+}
+
 function registrations(call) {
   return call.evidence === "source" ? (call.authored_surfaces ?? []) : [];
 }
@@ -92,7 +116,6 @@ export function browseProject(initial, edit) {
   );
   help.id = "browser-help";
   const registration = el("select");
-  registration.setAttribute("aria-label", "Registration");
   bar.append(filter, search, registration);
   const results = el("div", "browser-results");
   const paging = el("div", "browser-paging");
@@ -256,12 +279,7 @@ export function browseProject(initial, edit) {
     const rows = found
       ? found.matches
       : [...view.modules, ...view.callables].filter((item) => {
-          const group = registration.value;
-          const surfaces = registrations(item);
-          if (
-            group &&
-            !(group === "*" ? surfaces.length : surfaces.includes(group))
-          )
+          if (!matchesRegistration(registration.value, registrations(item)))
             return false;
           return (
             !query ||
@@ -352,13 +370,8 @@ export function browseProject(initial, edit) {
         ? prefix + view.module.slice(prefix.length).split(".")[0]
         : undefined;
     const surfaces = new Set(next.callables.flatMap(registrations));
-    registration.replaceChildren();
-    if (surfaces.size) {
-      registration.add(new Option("All entries", ""));
-      registration.add(new Option("Direct registrations", "*"));
-      for (const surface of Array.from(surfaces).sort())
-        registration.add(new Option(surface.toUpperCase(), surface));
-    }
+    registration.value = "";
+    setRegistrationChoices(registration, surfaces);
     view = next;
     found = undefined;
     offset = 0;

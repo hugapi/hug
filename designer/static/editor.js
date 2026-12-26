@@ -29,7 +29,12 @@ import * as compose from "./compose.js";
 import { $, el, icon, button, row } from "./controls.js";
 import { inspectPage, layers } from "./layout.js";
 import { api } from "./api.js";
-import { browseProject, resolveChoice } from "./project_tree.js";
+import {
+  browseProject,
+  resolveChoice,
+  matchesRegistration,
+  setRegistrationChoices,
+} from "./project_tree.js";
 import {
   formOverview,
   markForm,
@@ -4160,6 +4165,14 @@ function project({ reviewRecovery = false, warning } = {}) {
   input.setAttribute("aria-label", input.placeholder);
   input.type = "search";
   const bar = el("div", "project-filter");
+  const registration = el("select");
+  function syncRegistration() {
+    const groups = new Set();
+    for (const item of targets)
+      if (!item.removed)
+        for (const surface of item.surfaces ?? []) groups.add(surface);
+    setRegistrationChoices(registration, groups);
+  }
   const summary = el("p", "note");
   summary.setAttribute("role", "status");
   const changes = new Map();
@@ -4231,6 +4244,7 @@ function project({ reviewRecovery = false, warning } = {}) {
             " No pending saves found. Review your changes before retrying.";
         buttons.replaceChildren();
         newActions(buttons);
+        syncRegistration();
         render();
       } catch (error) {
         summary.className = "warning";
@@ -4246,7 +4260,8 @@ function project({ reviewRecovery = false, warning } = {}) {
     "secondary",
     "reset",
   );
-  bar.append(input, refresh);
+  syncRegistration();
+  bar.append(input, refresh, registration);
   summary.textContent =
     "Refresh after adding, renaming or removing Python functions in your editor.";
   if (warning) {
@@ -4266,7 +4281,8 @@ function project({ reviewRecovery = false, warning } = {}) {
     let shown = 0;
     targets.forEach(
       ({ name, file, line, surfaces = [], removed = false }, i) => {
-        if (removed) return;
+        if (removed || !matchesRegistration(registration.value, surfaces))
+          return;
         if (
           !(name + " " + file + " " + surfaces.join(" "))
             .toLowerCase()
@@ -4318,6 +4334,7 @@ function project({ reviewRecovery = false, warning } = {}) {
       );
   };
   input.oninput = render;
+  registration.onchange = render;
   render();
   if (reviewRecovery && !recovery.hidden)
     recovery.querySelector("summary").focus();

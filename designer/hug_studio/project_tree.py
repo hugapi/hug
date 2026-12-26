@@ -1,7 +1,7 @@
 """Browse public Python source one module at a time before opening the editor."""
 
 from PySide6.QtCore import QEvent, QSignalBlocker, Qt
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import (
     QBoxLayout,
     QComboBox,
@@ -43,6 +43,44 @@ def _direct(view, item):
 
 def _registrations(view, item):
     return item.get("authored_surfaces", ()) if _direct(view, item) else ()
+
+
+class Registration(QComboBox):
+    """The same direct registration choices in a module or the full project."""
+
+    def __init__(self, layout, scope):
+        super().__init__()
+        self.setAccessibleName("Registration")
+        self.setAccessibleDescription(f"Filter this {scope} by direct registrations.")
+        self.title = label("&Registration")
+        self.title.setBuddy(self)
+        row = QHBoxLayout()
+        row.addWidget(self.title)
+        row.addWidget(self, 1)
+        layout.addLayout(row)
+
+    def fill(self, surfaces, selected=None):
+        with QSignalBlocker(self):
+            self.clear()
+            if surfaces:
+                self.addItem("All entries")
+                self.addItem("Direct registrations", "direct")
+                for surface in sorted(surfaces):
+                    self.addItem(surface.upper(), surface)
+                if selected and self.findData(selected) >= 0:
+                    self.setCurrentIndex(self.findData(selected))
+
+    def display(self, enabled=True):
+        visible = enabled and self.count() > 0
+        self.setVisible(visible)
+        self.title.setVisible(visible)
+        return self.currentData() if visible else None
+
+    @staticmethod
+    def matches(selected, surfaces):
+        return not selected or (
+            bool(surfaces) if selected == "direct" else selected in surfaces
+        )
 
 
 def _source(view, item):
@@ -111,18 +149,8 @@ class ProjectTree(QWidget):
         self.search.clicked.connect(self.find)
         bar.addWidget(self.search)
         layout.addLayout(bar)
-        registration = QHBoxLayout()
-        self.registration = QComboBox()
-        self.registration.setAccessibleName("Registration")
-        self.registration.setAccessibleDescription(
-            "Filter this module by direct registrations."
-        )
+        self.registration = Registration(layout, "module")
         self.registration.currentIndexChanged.connect(self.populate)
-        self.registration_label = label("&Registration")
-        self.registration_label.setBuddy(self.registration)
-        registration.addWidget(self.registration_label)
-        registration.addWidget(self.registration, 1)
-        layout.addLayout(registration)
         self.status = _label("", "origin")
         layout.addWidget(self.status)
         self.panes = QHBoxLayout()
@@ -224,13 +252,7 @@ class ProjectTree(QWidget):
             for item in self.data["callables"]
             for surface in _registrations(self.data, item)
         }
-        with QSignalBlocker(self.registration):
-            self.registration.clear()
-            if surfaces:
-                self.registration.addItem("All entries")
-                self.registration.addItem("Direct registrations", "direct")
-                for surface in sorted(surfaces):
-                    self.registration.addItem(surface.upper(), surface)
+        self.registration.fill(surfaces)
         self.matches = None
         with QSignalBlocker(self.filter):
             self.filter.clear()
@@ -299,10 +321,7 @@ class ProjectTree(QWidget):
         words = self.filter.text().casefold().split()
         self.search.setEnabled(bool(words))
         searching = self.matches is not None
-        show_registration = not searching and self.registration.count() > 0
-        self.registration.setVisible(show_registration)
-        self.registration_label.setVisible(show_registration)
-        selected = self.registration.currentData() if show_registration else None
+        selected = self.registration.display(not searching)
         self.up.setText("Back" if searching else "Up")
         self.up.setEnabled(searching or bool(self.data["module"]))
         entries = (
@@ -314,9 +333,7 @@ class ProjectTree(QWidget):
         captions = []
         for item in entries:
             surfaces = _registrations(self.data, item)
-            if selected and (
-                not surfaces or (selected != "direct" and selected not in surfaces)
-            ):
+            if not Registration.matches(selected, surfaces):
                 continue
             name = item["name"]
             if searching:
@@ -389,20 +406,29 @@ class ProjectTree(QWidget):
         else:
             button = "Edit function"
             enabled = bool(_source(self.data, item))
-            lines = [
-                heading + "." + item["name"] + (item.get("signature") or ""),
-                item.get("doc"),
-                f"Defined by {item['origin']} · {item['evidence']}",
-            ]
+            # Keep the way forward visible even above a long signature or docstring.
+            lines = []
             if surfaces := _registrations(self.data, item):
-                lines.append("Direct registrations · " + ", ".join(surfaces).upper())
                 lines.append(
-                    "Read-only here. Choose Edit project to inspect the registered application and its access rules."
+                    "Read-only here. Choose Edit project to inspect access rules."
                 )
-            elif enabled:
+                lines.append("Direct registrations · " + ", ".join(surfaces).upper())
+            elif not enabled:
+                kind = {"alias": "alias", "reexport": "re-export"}.get(
+                    item["evidence"], "here"
+                )
+                lines.append(
+                    f"Read-only {kind}. Browse its definition or choose Edit project."
+                )
+            lines.extend(
+                [
+                    heading + "." + item["name"] + (item.get("signature") or ""),
+                    f"Defined by {item['origin']} · {item['evidence']}",
+                    item.get("doc"),
+                ]
+            )
+            if enabled:
                 lines.append("Editing checks eligibility in the full project.")
-            else:
-                lines.append("Browse its source definition or choose Edit project.")
         if self.matches is None:
             lines.extend(self.data.get("warnings", ()))
         self.details.setPlainText("\n\n".join(line for line in lines if line))
@@ -423,9 +449,11 @@ class ProjectTree(QWidget):
             self.expand(identity)
 
     def enter(self):
-        if self.matches is None and "evidence" in (self.current() or {}):
-            if self.open.isEnabled():
-                self.open.setFocus()
+        if not self.open.isEnabled():
+            self.details.moveCursor(QTextCursor.Start)
+            self.details.setFocus()
+        elif self.matches is None and "evidence" in (self.current() or {}):
+            self.open.setFocus()
         else:
             self.activate()
 

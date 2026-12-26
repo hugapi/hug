@@ -371,6 +371,47 @@ class ProjectTree(unittest.TestCase):
         self.assertFalse(b.open.isEnabled())
         self.assertFalse(self.window.ready)
 
+    def test_enter_shows_read_only_guidance_above_long_documentation(self):
+        self.source.write_bytes(
+            REGISTRATIONS.replace(
+                b"    return weight * 3",
+                b'    """'
+                + b"Detailed guidance. " * 30
+                + b'"""\n    return weight * 3',
+            )
+        )
+        b = self.launch()
+        self.window.resize(320, 690)
+        self.browse("cargo")
+        self.browse("rates")
+        self.wait(lambda: b.width() <= 320)
+        before = self.api.call_count
+        for name, key, notice in (
+            ("estimate", KEY.Key_Return, "Direct registrations"),
+            ("alias", KEY.Key_Enter, "Read-only alias"),
+        ):
+            with self.subTest(name=name):
+                b.filter.setFocus()
+                b.filter.setText(name)
+                self.keys(KEY.Key_Return)
+                self.assertTrue(b.results.hasFocus())
+                self.assertEqual(b.current()["name"], name)
+                self.assertFalse(b.open.isEnabled())
+                self.keys(key)
+                self.assertTrue(b.details.hasFocus())
+                self.assertIn(notice, b.details.toPlainText())
+                guidance = b.details.document().find("Edit project")
+                self.assertFalse(guidance.isNull())
+                self.assertTrue(
+                    b.details.viewport().rect().contains(b.details.cursorRect(guidance))
+                )
+                self.keys(KEY.Key_Backtab)
+                self.assertTrue(b.results.hasFocus())
+                self.assertEqual(b.current()["name"], name)
+        self.assertEqual(self.api.call_count, before)
+        self.assertFalse(self.window.ready)
+        self.chooser.assert_not_called()
+
     def test_direct_registration_filters_and_read_only_search_hit(self):
         self.source.write_bytes(REGISTRATIONS)
         b = self.launch()
@@ -443,6 +484,7 @@ class ProjectTree(unittest.TestCase):
         self.assertFalse(b.registration.isVisible())
         b.filter.setText("quick")
         self.assertIn("reexport", b.details.toPlainText())
+        self.assertIn("Read-only re-export", b.details.toPlainText())
         self.assertNotIn("CLI", b.details.toPlainText())
         self.assertFalse(b.open.isEnabled())
         b.filter.setText("days")
@@ -454,6 +496,7 @@ class ProjectTree(unittest.TestCase):
         (self.root / "conflict" / "__init__.py").touch()
         b = self.launch()
         self.browse("conflict")
+        self.assertTrue(b.details.hasFocus())
         self.assertFalse(b.open.isEnabled())
         self.assertIn("Edit project", b.details.toPlainText())
         self.assertTrue(b.project.isEnabled())

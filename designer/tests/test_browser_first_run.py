@@ -49,6 +49,57 @@ class FirstRun(unittest.TestCase):
             yield page
             self.assertEqual(errors, [])
 
+    def test_project_registration_filter_tracks_refresh_without_imports(self):
+        file = self.project / "tools.py"
+        module = """from pathlib import Path
+Path(__file__).with_name("imported").touch()
+import hug
+
+@hug.page("/")
+def home(): return hug.heading("Welcome")
+
+def get_receipt(number: int): return number
+"""
+        file.write_text(
+            module
+            + """
+@hug.get("/receipts")
+def list_receipts(): return []
+""",
+            encoding="utf-8",
+        )
+        with self.launch() as p:
+            p.set_viewport_size({"width": 360, "height": 620})
+            dialog = p.get_by_role("dialog")
+            combo = dialog.get_by_role("combobox", name="Registration")
+            rows = dialog.locator(".project-results")
+            combo.select_option(label="GET")
+            expect(rows.locator("button")).to_have_count(1)
+            expect(rows).to_contain_text("list_receipts")
+            expect(rows).not_to_contain_text("get_receipt")
+            refresh = dialog.get_by_role("button", name="Refresh list")
+            file.write_text(
+                module
+                + """
+@hug.get("/stock")
+def list_stock(): return []
+""",
+                encoding="utf-8",
+            )
+            refresh.press("Enter")
+            expect(rows).to_contain_text("list_stock")
+            expect(combo).to_have_value("get")
+            file.write_text(module, encoding="utf-8")
+            refresh.press("Enter")
+            expect(combo).to_have_value("")
+            expect(rows).to_contain_text("get_receipt")
+            expect(rows).not_to_contain_text("list_stock")
+            combo.select_option(label="Direct registrations")
+            expect(rows.locator("button")).to_have_count(1)
+            expect(rows).to_contain_text("home")
+            self.assertTrue(dialog.evaluate("el => el.scrollWidth <= el.clientWidth"))
+        self.assertEqual(list(self.project.iterdir()), [file])
+
     def test_blank_project_offers_both_paths_without_a_tab_tour(self):
         with self.launch() as p:
             intro = p.locator("#empty")

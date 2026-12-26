@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from .new_page import _note
+from .project_tree import Registration
 from .recovery import _display
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -103,6 +104,10 @@ class Chooser(QDialog):
         QShortcut(QKeySequence.StandardKey.Refresh, self, self._scan)
         bar.addWidget(self.refresh)
         layout.addLayout(bar)
+        self.registration = Registration(layout, "project")
+        self.registration.currentIndexChanged.connect(
+            lambda: self._filter(self.search.text())
+        )
         self.status = _note()
         layout.addWidget(self.status)
         self.listing = QTreeWidget()
@@ -133,7 +138,8 @@ class Chooser(QDialog):
                 button.clicked.connect(lambda _checked, result=code: self.done(result))
                 self._create.append(button)
         layout.addWidget(buttons)
-        QWidget.setTabOrder(self.search, self.listing)
+        QWidget.setTabOrder(self.search, self.registration)
+        QWidget.setTabOrder(self.registration, self.listing)
         QWidget.setTabOrder(self.listing, self.refresh)
         QWidget.setTabOrder(self.refresh, self.open_button)
         self.search.textChanged.connect(self._filter)
@@ -184,6 +190,7 @@ class Chooser(QDialog):
         self._pending = None
 
     def _populate(self, changes):
+        surfaces = set()
         with QSignalBlocker(self.listing):
             self._items.clear()
             self.listing.clear()
@@ -192,6 +199,7 @@ class Chooser(QDialog):
                     continue
                 name = _display(target["name"])
                 file = _display(target["file"])
+                surfaces.update(target["surfaces"])
                 kind = ", ".join(target["surfaces"]) or "Function"
                 state = []
                 if i == self.active:
@@ -204,17 +212,23 @@ class Chooser(QDialog):
                 )
                 item.setData(0, ROLE, i)
                 self._items[i] = (item, (name + " " + file).casefold())
-        self._filter(self.search.text(), restore=True)
+        previous = self.registration.currentData()
+        self.registration.fill(surfaces, previous)
+        current = self.registration.display()
+        self._filter(self.search.text(), restore=True, lost=current != previous)
 
-    def _filter(self, text, *, restore=False):
+    def _filter(self, text, *, restore=False, lost=False):
         if not self._usable:
             return
         query = text.strip().casefold()
+        selected = self.registration.currentData()
         first = chosen = None
         count = 0
         with QSignalBlocker(self.listing):
             for i, (item, key) in self._items.items():
-                match = query in key
+                match = query in key and Registration.matches(
+                    selected, self.targets[i]["surfaces"]
+                )
                 item.setHidden(not match)
                 if match:
                     count += 1
@@ -222,11 +236,15 @@ class Chooser(QDialog):
                         first = item
                     if i == self.preferred:
                         chosen = item
-            # A rename or removal must never select a different function.
-            if chosen is None and (not restore or self.preferred is None):
+            # A lost filter must not silently broaden what Return will open.
+            if lost:
+                chosen = None
+            elif chosen is None and (not restore or self.preferred is None):
                 chosen = first
             self.listing.setCurrentItem(chosen)
         lines = [f"{count} of {len(self._items)} · {self._summary}"]
+        if lost:
+            lines.append("That registration is no longer available. Choose an entry.")
         if self.active is not None and self.active not in self._items:
             lines.append("The open item is no longer in the project list.")
         if self.dirty:
@@ -259,7 +277,7 @@ class Chooser(QDialog):
 
     def _enable(self, usable):
         self._usable = usable
-        for control in (self.search, self.listing, *self._create):
+        for control in (self.search, self.registration, self.listing, *self._create):
             control.setEnabled(usable)
         self.open_button.setEnabled(usable and self.selected is not None)
 
