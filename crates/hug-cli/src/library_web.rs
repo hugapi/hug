@@ -1,4 +1,4 @@
-//! Read-only module browser. Resolve child names only from the selected package.
+//! Import-free browser with an explicit trust action. Resolve child names only from the selected package.
 use crate::{docs::escape, library::Selection, preview};
 use axum::{
     extract::State,
@@ -10,11 +10,118 @@ use axum::{
 use hug_source::library;
 use std::{fmt::Write, sync::Arc};
 
+mod process;
+use axum::{extract::DefaultBodyLimit, response::IntoResponse, routing::post, Form};
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::Mutex;
+
+struct Browser {
+    host: String,
+    selected: Selection,
+    reviews: Mutex<VecDeque<(String, Review)>>,
+    running: tokio::sync::Mutex<Option<process::Running>>,
+}
+struct Review {
+    target: String,
+    origin: String,
+    revision: Arc<String>,
+}
+fn trusted(headers: &HeaderMap, host: &str, post: bool) -> bool {
+    headers.get("host").and_then(|v| v.to_str().ok()) == Some(host)
+        && match headers.get("origin") {
+            Some(value) => value == format!("http://{host}").as_str(),
+            None => !post,
+        }
+}
+async fn open_form(
+    State(data): State<Arc<Browser>>,
+    headers: HeaderMap,
+    Form(fields): Form<Vec<(String, String)>>,
+) -> Result<impl IntoResponse, (StatusCode, &'static str)> {
+    let denied = (
+        StatusCode::FORBIDDEN,
+        "Review this function again in the library.",
+    );
+    let stale = (
+        StatusCode::CONFLICT,
+        "The library changed. Restart the browser and review the new source.",
+    );
+    let invalid = (StatusCode::BAD_REQUEST, "Choose one scalar type per input.");
+    if !trusted(&headers, &data.host, true) {
+        return Err(denied);
+    }
+    let mut token = None;
+    let mut types = BTreeMap::new();
+    let mut insert = |key: &str, ty: &str| {
+        if key.is_empty()
+            || !matches!(ty, "int" | "float" | "str" | "bool")
+            || types.insert(key.to_owned(), ty.to_owned()).is_some()
+        {
+            return Err(invalid);
+        }
+        Ok(())
+    };
+    for (name, value) in fields {
+        if name == "review" && token.is_none() {
+            token = Some(value);
+        } else if let Some(key) = name.strip_prefix("type.") {
+            if !value.is_empty() {
+                insert(key, &value)?;
+            }
+        } else if name == "types" {
+            for pair in value.split_whitespace() {
+                let (k, t) = pair.split_once('=').ok_or(invalid)?;
+                insert(k, t)?;
+            }
+        } else {
+            return Err(denied);
+        }
+    }
+    let review = {
+        let mut list = data.reviews.lock().map_err(|_| denied)?;
+        let id = token.ok_or(denied)?;
+        let index = list.iter().position(|(key, _)| key == &id).ok_or(denied)?;
+        list.remove(index).ok_or(denied)?.1
+    };
+    let mut slot = data
+        .running
+        .try_lock()
+        .map_err(|_| (StatusCode::CONFLICT, "Another form is starting."))?;
+    let chosen =
+        crate::library::locate(data.selected.root.clone(), &review.target).map_err(|_| stale)?;
+    if serde_json::to_string(&chosen.catalog.revisions).map_err(|_| stale)? != *review.revision
+        || !chosen
+            .catalog
+            .callables
+            .iter()
+            .any(|c| Some(&c.name) == chosen.function.as_ref() && c.origin == review.origin)
+    {
+        return Err(stale);
+    }
+    let command = crate::library::worker(&chosen, false, true, true, &types).map_err(|_| denied)?;
+    let failed=(StatusCode::UNPROCESSABLE_ENTITY,"Could not open a form. Review the live signature and scalar types, then reload the library.");
+    let session = tokio::task::spawn_blocking(move || process::start(command))
+        .await
+        .map_err(|_| failed)?
+        .map_err(|_| failed)?;
+    let url = format!("http://127.0.0.1:{}/", session.port);
+    *slot = Some(session);
+    Ok(([("cache-control","no-store"),("referrer-policy","same-origin"),("content-security-policy","default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")],
+    Html(format!(r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Form ready</title><style>{STYLE}</style><main><h1>Form ready</h1><p>Imported {}. Nothing has been submitted.</p><a href="{url}">Open the form</a></main></html>"#,escape(&chosen.target)))))
+}
+
 pub fn show(selected: Selection, open: bool) -> Result<u8, String> {
     preview::serve(open, |host| {
         Router::new()
+            .route("/open", post(open_form))
+            .layer(DefaultBodyLimit::max(8192))
             .fallback(get(page))
-            .with_state(Arc::new((host, selected)))
+            .with_state(Arc::new(Browser {
+                host,
+                selected,
+                reviews: Mutex::default(),
+                running: Default::default(),
+            }))
     })?;
     Ok(0)
 }
@@ -22,21 +129,17 @@ const STYLE: &str = r#"
 *{box-sizing:border-box}body{margin:0;background:#f3f7fc;color:#182f46;font:1rem/1.5 system-ui}
 main{max-width:60rem;margin:auto;padding:2rem 1rem}h1{margin:0 0 1rem;overflow-wrap:anywhere}
 a{color:#225e98} summary{cursor:pointer}a:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid #146fc2;outline-offset:3px}
-input{display:block;width:100%;font:inherit;border:1px solid #506780;border-radius:.5rem;padding:.65rem;margin:.3rem 0 1rem}
+button{background:#225e98;color:white;cursor:pointer}select,button{font:inherit;padding:.55rem;border:1px solid #506780;border-radius:.5rem;margin:.5rem}button:focus-visible,select:focus-visible{outline:3px solid #146fc2;outline-offset:3px}label{display:block}input{display:block;width:100%;font:inherit;border:1px solid #506780;border-radius:.5rem;padding:.65rem;margin:.3rem 0 1rem}
 article{padding:1rem 1.2rem;margin:.7rem 0;border-radius:.7rem;border:1px solid #cfdfee;background:white;overflow-wrap:anywhere}
 p{margin:.4rem 0}code{font-size:1rem}small{color:#506780}pre{white-space:pre-wrap;background:#e9f3fd;padding:1rem}
 "#;
 async fn page(
-    State(data): State<Arc<(String, Selection)>>,
+    State(data): State<Arc<Browser>>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Result<impl axum::response::IntoResponse, StatusCode> {
-    let (host, selected) = &*data;
-    if headers.get("host").and_then(|v| v.to_str().ok()) != Some(host.as_str())
-        || headers
-            .get("origin")
-            .is_some_and(|v| v != format!("http://{host}").as_str())
-    {
+    let selected = &data.selected;
+    if !trusted(&headers, &data.host, false) {
         return Err(StatusCode::FORBIDDEN);
     }
     let mut current = &selected.catalog;
@@ -65,6 +168,15 @@ async fn page(
         html.push_str(r#"<a href="/">Back to the first module</a>"#);
     }
     write!(html,r#"<form method="get"><label>Filter this module<input type="search" name="q" maxlength="100" value="{}"></label><button>Search</button></form>"#,escape(&q)).unwrap();
+    write!(
+        html,
+        "<small>Search root · {}</small>",
+        escape(&selected.root.path.display().to_string())
+    )
+    .unwrap();
+    let revision = Arc::new(
+        serde_json::to_string(&current.revisions).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
+    );
     let mut count = 0;
     for module in &current.modules {
         if module.name.to_lowercase().contains(&q) {
@@ -78,11 +190,20 @@ async fn page(
             count += 1;
         }
     }
+    let mut shown = 0;
     for call in &current.callables {
         if !(call.name.to_lowercase().contains(&q) || call.doc.to_lowercase().contains(&q)) {
             continue;
         }
         count += 1;
+        if shown >= 100 && selected.function.as_ref() != Some(&call.name) {
+            if shown == 100 {
+                html.push_str("<p>Showing the first 100 functions. Search this module to narrow the list.</p>");
+            }
+            shown += 1;
+            continue;
+        }
+        shown += 1;
         let open = if selected.function.as_ref() == Some(&call.name)
             && current.module == selected.catalog.module
         {
@@ -91,23 +212,64 @@ async fn page(
             ""
         };
         write!(html,r#"<article><details{open}><summary><code>{}{}</code></summary><p>{}</p><small>Origin · {} · {}</small>"#,escape(&call.name),escape(call.signature.as_deref().unwrap_or("(unknown)")),escape(&call.doc),escape(&call.origin),call.evidence).unwrap();
+        if call.symbol.as_ref().is_some_and(|s| {
+            s.requires_private_input
+                || !s.authored_surfaces.is_empty()
+                || s.fields.iter().any(|f| hug_source::hide_default(&f.name))
+        }) {
+            html.push_str("<p>Use the application's own interface for protected or sensitive inputs.</p></details></article>");
+            continue;
+        }
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let token = format!("{:032x}", u128::from_le_bytes(bytes));
+        let target = format!("{}.{}", current.module, call.name);
+        {
+            let mut list = data
+                .reviews
+                .lock()
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            if list.len() >= 1024 {
+                list.pop_front();
+            }
+            list.push_back((
+                token.clone(),
+                Review {
+                    target: target.clone(),
+                    origin: call.origin.clone(),
+                    revision: revision.clone(),
+                },
+            ));
+        }
+        write!(html,r#"<form method="post" action="/open" target="_blank" rel="noopener"><input type="hidden" name="review" value="{token}"><h2>{}</h2>"#,escape(&target)).unwrap();
         if let Some(symbol) = call.symbol.as_deref() {
             for field in &symbol.fields {
-                write!(
-                    html,
-                    "<p>{} · {}</p>",
-                    escape(&field.name),
-                    escape(
-                        field
-                            .annotation
-                            .as_deref()
-                            .unwrap_or("Choose an input type")
+                let key = escape(&field.name);
+                if let Some(ty) = field.annotation.as_deref() {
+                    write!(html, "<p>{key} · {}</p>", escape(ty)).unwrap();
+                    continue;
+                }
+                for hint in call.suggestions.iter().filter(|s| s.name == field.name) {
+                    write!(
+                        html,
+                        "<p>Suggestion for {key} · {} · {}{}</p>",
+                        escape(hint.annotation),
+                        escape(hint.reason),
+                        if hint.conflict {
+                            " (conflicting evidence)"
+                        } else {
+                            ""
+                        }
                     )
-                )
-                .unwrap();
+                    .unwrap();
+                }
+                let required = if field.required { " required" } else { "" };
+                write!(html,r#"<label>Type for {key}<select name="type.{key}"{required}><option value="">Choose or use default</option><option>int</option><option>float</option><option>str</option><option>bool</option></select></label>"#).unwrap();
             }
+        } else {
+            html.push_str(r#"<label>Unverified inputs · enter types separated by spaces<input name="types" placeholder="x=float"></label>"#);
         }
-        write!(html,"<p>Review the library before importing it. For each untyped input add a type such as <code>--type year=int</code>.</p><pre>hug web {}.{} --trust-library</pre></details></article>",name,escape(&call.name)).unwrap();
+        html.push_str(r#"<p>Importing runs library code on this computer. A new form replaces any form opened from this browser. Finish any work there first.</p><button>Trust and open form in a new tab</button></form></details></article>"#);
     }
     if count == 0 {
         html.push_str(

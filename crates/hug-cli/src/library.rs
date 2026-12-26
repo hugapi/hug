@@ -46,7 +46,7 @@ impl Selection {
     }
 }
 
-fn locate(root: Root, target: &str) -> Result<Selection, String> {
+pub(super) fn locate(root: Root, target: &str) -> Result<Selection, String> {
     let (catalog, function) = match library::browse(&root.path, target) {
         Ok(catalog) => (catalog, None),
         Err(reason) => {
@@ -175,6 +175,17 @@ pub fn launch(
     if !trust && !desktop {
         return crate::library_web::show(selected, !no_open);
     }
+    let command = worker(&selected, desktop, no_open, trust, types)?;
+    crate::launch(command, std::iter::empty())
+}
+
+pub(super) fn worker(
+    selected: &Selection,
+    desktop: bool,
+    no_open: bool,
+    trust: bool,
+    types: &std::collections::BTreeMap<String, String>,
+) -> Result<std::process::Command, String> {
     let mode = if !trust {
         "library-browser"
     } else if desktop {
@@ -221,5 +232,5 @@ pub fn launch(
             command.arg("--no-open");
         }
     }
-    crate::launch(command, std::iter::empty())
+    Ok(command)
 }

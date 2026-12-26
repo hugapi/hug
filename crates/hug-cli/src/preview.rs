@@ -136,6 +136,9 @@ pub(super) fn serve(open: bool, build: impl FnOnce(String) -> Router) -> Result<
         .build()
         .map_err(|e| e.to_string())?
         .block_on(async move {
+            #[cfg(unix)]
+            let mut terminate =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
             let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
             let host = listener.local_addr()?.to_string();
             let url = format!("http://{host}/");
@@ -146,7 +149,13 @@ pub(super) fn serve(open: bool, build: impl FnOnce(String) -> Router) -> Result<
                 hug_launch::open_local(listener.local_addr()?.port());
             }
             axum::serve(listener, router)
-                .with_graceful_shutdown(async {
+                .with_graceful_shutdown(async move {
+                    #[cfg(unix)]
+                    tokio::select! {
+                        _ = terminate.recv() => {},
+                        _ = tokio::signal::ctrl_c() => {},
+                    }
+                    #[cfg(not(unix))]
                     let _ = tokio::signal::ctrl_c().await;
                 })
                 .await

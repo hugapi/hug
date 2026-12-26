@@ -10,6 +10,7 @@ experimental-lsp = []
 
 [dependencies]
 axum = "0.8"
+getrandom = "0.3"
 percent-encoding = "2"
 tokio = { version="1", features=["rt","signal","time","macros","net","io-util"] }
 pulldown-cmark = { version="0.13", default-features=false, features=["html"] }
@@ -31,6 +32,3 @@ rustix = { version = "1", features = ["process"] }
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 tokio = { version = "1", features = ["sync"] }
-
-[target.'cfg(windows)'.dependencies]
-getrandom = "0.3"
