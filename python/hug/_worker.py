@@ -455,6 +455,7 @@ def _application(
     browsing = action == "library-browser"
     library = action in ("library-web", "library-desktop")
     desktop = browsing or action in ("desktop", "library-desktop")
+    activate = None
     if library:
         import json
 
@@ -506,6 +507,10 @@ def _application(
         if library:
             from ._library import resolve
 
+            if desktop and os.environ.pop("HUG_INTERNAL_NATIVE_OPEN", None) == "1":
+                from ._library_desktop import reserve_launch
+
+                activate = reserve_launch()
             root = Path(filename)
             if selection["kind"] == "project":
                 _use_live_source(root)
@@ -612,6 +617,15 @@ def _application(
         if action == "runtime":
             print(f"Worker lifespans: {len(registered(target))}")
             return _inspect(selected)
+    except ImportError:
+        if proxy is not None:
+            raise
+        print(
+            "HUG-IMPORT-001: Check installed dependencies and the selected Python "
+            "environment (HUG_PYTHON). Use hug check FILE.py --runtime for import diagnostics.",
+            file=sys.stderr,
+        )
+        return 2
     except (ValueError, TypeError, AttributeError, NameError) as exc:
         if proxy is not None:
             raise
@@ -725,7 +739,9 @@ def _application(
 
                     cases = json.loads(drafts)
                 if desktop:
-                    return _desktop.launch(plan, settings, examples=cases)
+                    return _desktop.launch(
+                        plan, settings, examples=cases, activate=activate
+                    )
                 if cases:
                     settings = json.dumps(dict(json.loads(settings), examples=cases))
             except ValueError as exc:

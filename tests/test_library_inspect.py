@@ -39,6 +39,15 @@ class LibraryInspection(unittest.TestCase):
     def library(self, *args, expected=0):
         return self.child([HUG, "library", *args], expected)
 
+    def test_import_error_never_echoes_exception_or_source(self):
+        (self.root / "app.py").write_text(
+            "import hug\nraise ImportError('private-canary')\n"
+            "@hug.page('/')\ndef home(): return hug.text('Hi')\n"
+        )
+        self.assertEqual(
+            self.child([HUG, "web", "--no-open", "app.py"], expected=2), ""
+        )
+
     def test_check_the_exact_review_before_import(self):
         module = self.root / "fees.py"
         module.write_text(
