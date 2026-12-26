@@ -120,6 +120,15 @@ class SourceExercises(unittest.TestCase):
             "tools/check_upgrade.py",
             "tests/test_packaging_sdist.py",
             "tests/test_generated_insert.py",
+            "tests/test_runtime.py",
+            "browser_tests/test_library_browser.py",
+            "browser_tests/test_shipping.py",
+            "browser_tests/test_accessibility.py",
+            "browser_tests/test_unstyled.py",
+            "browser_tests/test_tracker.py",
+            "browser_tests/dev_server.py",
+            "benchmarks/adaptive_discovery.py",
+            "benchmarks/library.py",
             "benchmarks/board.py",
             "benchmarks/compare.py",
             "benchmarks/http.py",
@@ -140,9 +149,12 @@ class SourceExercises(unittest.TestCase):
             "benchmarks/html_control.html",
             "benchmarks/html-requirements.txt",
             "tools/check_docs.py",
+            "tools/check_wheel.py",
             "tools/compare_wheels.py",
             "tools/check_proxy.py",
             "tools/check_interruption.py",
+            "research/adaptive-web.py",
+            "research/numeric-entry.py",
             "research/authoring/demo.hug.toml",
             "research/board-example/post.json",
             "research/usability/score.py",
@@ -152,11 +164,81 @@ class SourceExercises(unittest.TestCase):
             path.parent.mkdir(exist_ok=True, parents=True)
             path.write_bytes(b"original")
 
-    def build(self, omit=None):
+    def build(self, omit=None, *, extra=()):
         with tarfile.open(self.archive, "w:gz") as bundle:
             for name in self.files:
                 if name != omit:
                     bundle.add(self.root / name, f"hug-3.0.0a2/{name}")
+            for name, kind in extra:
+                member = tarfile.TarInfo(name)
+                member.type = kind
+                if member.islnk() or member.issym():
+                    member.linkname = "hug-3.0.0a2/Cargo.toml"
+                bundle.addfile(member)
+
+    def test_setuptools_metadata_and_directories_are_allowed(self):
+        root = "hug-3.0.0a2"
+        egg = f"{root}/python/hug.egg-info"
+        self.build(
+            extra=[
+                (root, tarfile.DIRTYPE),
+                (f"{root}/python", tarfile.DIRTYPE),
+                (egg, tarfile.DIRTYPE),
+                (f"{root}/PKG-INFO", tarfile.REGTYPE),
+                (f"{egg}/PKG-INFO", tarfile.REGTYPE),
+                (f"{egg}/SOURCES.txt", tarfile.REGTYPE),
+                (f"{egg}/dependency_links.txt", tarfile.REGTYPE),
+                (f"{egg}/requires.txt", tarfile.REGTYPE),
+                (f"{egg}/top_level.txt", tarfile.REGTYPE),
+            ]
+        )
+        VERIFY(self.archive, self.root)
+
+    def test_reject_unexpected_paths_even_inside_metadata(self):
+        for name in (
+            "hug-3.0.0a2/python/hug/extra.py",
+            "hug-3.0.0a2/benchmarks/results/local.json",
+            "hug-3.0.0a2/python/hug.egg-info/extra.txt",
+            "hug-3.0.0a2/other/PKG-INFO",
+            "other/PKG-INFO",
+        ):
+            with self.subTest(name=name):
+                self.build(extra=[(name, tarfile.REGTYPE)])
+                with self.assertRaises(ValueError):
+                    VERIFY(self.archive, self.root)
+
+    def test_duplicate_archive_names_are_rejected_even_when_identical(self):
+        for name, kind in (("PKG-INFO", tarfile.REGTYPE), ("python", tarfile.DIRTYPE)):
+            with self.subTest(name=name):
+                self.build(extra=[(f"hug-3.0.0a2/{name}", kind)] * 2)
+                with self.assertRaises(ValueError):
+                    VERIFY(self.archive, self.root)
+        self.files.append("Cargo.toml")
+        self.build()
+        with self.assertRaises(ValueError):
+            VERIFY(self.archive, self.root)
+
+    def test_reject_unsafe_directories_and_nonregular_metadata(self):
+        for name in (
+            "/hug-3.0.0a2/python",
+            "hug-3.0.0a2/../other",
+            "hug-3.0.0a2/python\\hug",
+            "other",
+        ):
+            with self.subTest(name=name):
+                self.build(extra=[(name, tarfile.DIRTYPE)])
+                with self.assertRaises(ValueError):
+                    VERIFY(self.archive, self.root)
+        for kind in (
+            tarfile.SYMTYPE,
+            tarfile.LNKTYPE,
+            tarfile.FIFOTYPE,
+            tarfile.CHRTYPE,
+        ):
+            with self.subTest(kind=kind):
+                self.build(extra=[("hug-3.0.0a2/PKG-INFO", kind)])
+                with self.assertRaises(ValueError):
+                    VERIFY(self.archive, self.root)
 
     def test_missing_workspace_and_exercise_inputs(self):
         for name in self.files:

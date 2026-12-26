@@ -19,6 +19,7 @@ fi
 # Stage only build inputs. Never relabel the checkout or mount credentials.
 cp -R --parents Cargo.toml Cargo.lock MANIFEST.in LICENSE THIRD_PARTY_NOTICES.txt README.md pyproject.toml setup.cfg setup.py \
     crates python/hug docs examples research tests/test_*.py benchmarks/*.py \
+    browser_tests/{test_library_browser,test_shipping,test_accessibility,test_unstyled,test_tracker,dev_server}.py \
     benchmarks/html_control.html benchmarks/html-requirements.txt \
     tools/check_wheel.py tools/check_upgrade.py tools/verify_pair.py tools/check_docs.py tools/check_proxy.py tools/check_interruption.py tools/compare_wheels.py \
     tools/beta/*.py tools/beta/*.bash \

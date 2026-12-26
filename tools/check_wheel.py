@@ -330,6 +330,28 @@ def sdist_sources(checkout: Path) -> set[Path]:
         for path in checkout.glob(pattern)
         if path.is_file() and "__pycache__" not in path.parts
     }
+    # Exercise drivers import selected browser helpers. Check their inputs
+    # independently of the build manifest.
+    for exercise, dependencies in {
+        "adaptive-web.py": (
+            "benchmarks/adaptive_discovery.py",
+            "benchmarks/library.py",
+            "browser_tests/test_library_browser.py",
+        ),
+        "numeric-entry.py": (
+            "browser_tests/test_accessibility.py",
+            "browser_tests/test_unstyled.py",
+            "browser_tests/test_tracker.py",
+            "browser_tests/dev_server.py",
+        ),
+    }.items():
+        if (checkout / "research" / exercise).is_file():
+            for name in (
+                *dependencies,
+                "browser_tests/test_shipping.py",
+                "tests/test_runtime.py",
+            ):
+                expected.add(checkout / name)
     # Some tests import a driver at collection time. Older releases did not
     # ship these tests, even when they had standalone benchmark scripts.
     if (checkout / "tests/test_packaging_sdist.py").is_file():
@@ -378,15 +400,45 @@ def sdist_sources(checkout: Path) -> set[Path]:
 
 def verify_sdist(archive: Path, checkout: Path = ROOT):
     """Compare the expected regular files without extracting or importing them."""
+    root = archive.name.removesuffix(".tar.gz")
+    expected = {
+        f"{root}/{path.relative_to(checkout).as_posix()}": path
+        for path in sdist_sources(checkout)
+    }
+    generated = {f"{root}/PKG-INFO"} | {
+        f"{root}/python/hug.egg-info/{name}"
+        for name in (
+            "PKG-INFO",
+            "SOURCES.txt",
+            "dependency_links.txt",
+            "requires.txt",
+            "top_level.txt",
+        )
+    }
     with tarfile.open(archive, "r:gz") as source:
-        for path in sorted(sdist_sources(checkout)):
-            name = path.relative_to(checkout).as_posix()
-            try:
-                member = source.getmember(
-                    f"{archive.name.removesuffix('.tar.gz')}/{name}"
-                )
-            except KeyError:
-                raise ValueError(f"Missing source archive file: {name}") from None
+        members = {}
+        for member in source:
+            name = member.name
+            if name in members:
+                raise ValueError(f"Duplicate source archive member: {name}")
+            members[name] = member
+            parts = name.split("/")
+            if (
+                parts[0] != root
+                or any(part in ("", ".", "..") for part in parts)
+                or "\\" in name
+                or ":" in name
+            ):
+                raise ValueError(f"Invalid source archive path: {name}")
+            if member.isdir():
+                continue
+            if not member.isfile() or (name not in expected and name not in generated):
+                raise ValueError(f"Unexpected source archive member: {name}")
+        for name, path in sorted(expected.items()):
+            if name not in members:
+                raise ValueError(f"Missing source archive file: {name}")
+            member = members[name]
+            name = name.removeprefix(root + "/")
             if not member.isfile() or not path.is_file():
                 raise ValueError(f"Source archive differs from checkout: {name}")
             actual = source.extractfile(member).read()

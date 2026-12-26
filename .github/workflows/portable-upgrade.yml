@@ -82,7 +82,7 @@ jobs:
           (cd ../previous && python -IB tools/check_wheel.py dist)
           if [[ "$RUNNER_OS" == macOS ]]; then
             # Independently check the final Mach-O slices and tags.
-            (cd ../previous && python -IB tools/build_wheel.py dist)
+            (cd ../previous && python -IB tools/build_wheel.py dist/*.whl)
           fi
           python -IB tools/check_wheel.py dist
           python -IB tools/check_upgrade.py ../previous/dist/*.whl dist/*.whl
