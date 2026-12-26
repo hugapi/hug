@@ -166,3 +166,24 @@ pub fn sections(model: &Model, organization: &settings::Organization) -> Vec<Sec
     }
     sections
 }
+
+/// Browse one project level, applying directory exclusions to re-exports too.
+pub fn browse(root: &std::path::Path, module: &str) -> Result<crate::library::Catalog, String> {
+    crate::library::browse_in(&roots::directory(root)?, module, true)
+}
+
+/// Stop as soon as the ordinary discovery inventory would exceed the limit.
+/// No source parsing or imports are needed for this decision.
+pub fn has_many(root: &std::path::Path, limit: usize) -> Result<bool, String> {
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut count = 0;
+    crate::visit_files(&roots::directory(root)?, |_| {
+        count += 1;
+        if count > limit {
+            Break(())
+        } else {
+            Continue(())
+        }
+    })?;
+    Ok(count > limit)
+}

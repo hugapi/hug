@@ -37,16 +37,7 @@ pub fn search(root: &Path, query: &str) -> Result<SearchResults, String> {
 
 impl SearchResults {
     fn visit(&mut self, parent: &Files, prefix: &str, query: &str) -> Result<(), String> {
-        for (name, files) in parent.list(None)? {
-            if files.directory.as_ref().is_some_and(|dir| {
-                matches!(name.as_str(), "build" | "dist" | "node_modules")
-                    || !dir
-                        .join("pyvenv.cfg")
-                        .symlink_metadata()
-                        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-            }) {
-                continue;
-            }
+        for (name, files) in parent.list(None, true)? {
             let module = files.describe(format!("{prefix}{name}"));
             if module.kind == "ambiguous" || !valid_module(&module.name) {
                 self.skipped += 1;
@@ -85,12 +76,12 @@ impl SearchResults {
         let suffix = if package { "/__init__.py" } else { ".py" };
         let relative = module.replace('.', "/") + suffix;
         let path_match = relative.to_lowercase().contains(query);
-        for call in source_callables(path, module, package)? {
+        for (name, call) in source_callables(path, module, package)? {
             let Some(signature) = &call.signature else {
                 continue;
             };
             if !path_match
-                && ![&call.origin, signature, &call.doc]
+                && ![&format!("{module}.{name}"), signature, &call.doc]
                     .iter()
                     .any(|part| part.to_lowercase().contains(query))
             {
@@ -102,7 +93,7 @@ impl SearchResults {
             }
             self.matches.push(SearchMatch {
                 module: module.to_owned(),
-                name: call.name.clone(),
+                name,
                 signature: signature.clone(),
                 doc: call.doc.clone(),
             });

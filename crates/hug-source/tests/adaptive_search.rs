@@ -159,3 +159,30 @@ fn never_follows_linked_directories_sources_or_initializers() {
     assert_eq!(result.skipped, 1);
     assert!(search(&root.path().join("folder"), "linked").is_err());
 }
+
+#[test]
+fn local_aliases_match_exported_spellings_without_duplicating_definitions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = "def quote(weight: int): return weight\nshipping = quote\n";
+    let root = tmp.path();
+    write(root, "shipping.py", src);
+    let result = search(root, "weight").unwrap();
+    assert_eq!(
+        result
+            .matches
+            .iter()
+            .map(|m| m.name.as_str())
+            .collect::<Vec<_>>(),
+        ["quote", "shipping"]
+    );
+    write(
+        root,
+        "shipping.py",
+        &format!("{src}__all__ = ['shipping']\n"),
+    );
+    assert!(search(root, "quote").unwrap().matches.is_empty());
+    assert_eq!(
+        search(root, "shipping.shipping").unwrap().matches[0].name,
+        "shipping"
+    );
+}
