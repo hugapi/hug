@@ -55,8 +55,6 @@ fn exclusion(symbol: &Symbol) -> Option<&'static str> {
 /// for review, without copying documentation, values or private diagnostics.
 pub fn project(symbols: &[Symbol]) -> Model {
     let mut entries = Vec::new();
-    let mut forms = 0;
-    let mut compact = true;
     for symbol in symbols {
         if !symbol.public
             || symbol.name.starts_with('_')
@@ -71,11 +69,9 @@ pub fn project(symbols: &[Symbol]) -> Model {
         let reason = exclusion(symbol).map(str::to_owned);
         let mut cost = 0;
         if reason.is_none() {
-            forms += 1;
             for field in &symbol.fields {
                 cost += usize::from(field.rows.unwrap_or(1)) + usize::from(field.nullable());
             }
-            compact &= cost <= 4;
         }
         entries.push(Entry {
             path: symbol.path.clone(),
@@ -85,16 +81,20 @@ pub fn project(symbols: &[Symbol]) -> Model {
             cost,
         });
     }
+    Model {
+        layout: automatic_layout(&entries).into(),
+        entries,
+    }
+}
+
+fn automatic_layout(entries: &[Entry]) -> &'static str {
+    let forms = entries.iter().filter(|entry| entry.eligible);
     // Keep one task focused, show short tools together, and give longer
     // forms the full width. More than two pairs deserve navigation.
-    let layout = match forms {
+    match forms.clone().count() {
         1 => "single",
-        2..=4 if compact => "grid",
+        2..=4 if forms.clone().all(|entry| entry.cost <= 4) => "grid",
         5.. => "sidebar",
         _ => "stack",
-    };
-    Model {
-        layout: layout.into(),
-        entries,
     }
 }

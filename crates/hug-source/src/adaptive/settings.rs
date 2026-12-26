@@ -1,13 +1,20 @@
-//! Project preferences change presentation only. A saved identity cannot make
-//! an excluded function eligible or hide a newly discovered public tool.
-use super::{project, Model, Symbol};
-use serde::Deserialize;
-use std::collections::BTreeMap;
+//! Layout and order never grant access. Scope identities are project-relative,
+//! including when editing preferences for a nested package or module.
+use super::{automatic_layout, project, Model, Symbol};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 use toml::Spanned;
+
+mod edit;
+pub use edit::{plan, plan_scope};
 
 #[derive(Deserialize)]
 struct Document {
     project: Option<Spanned<Settings>>,
+    #[serde(default)]
+    modules: BTreeMap<String, Spanned<Settings>>,
+    #[serde(default)]
+    packages: BTreeMap<String, Spanned<Settings>>,
 }
 
 #[derive(Default, Deserialize)]
@@ -22,169 +29,220 @@ fn parse(text: &str) -> Result<Document, String> {
         return Err("Keep hug.layout.toml at most 64 KiB.".into());
     }
     toml::from_str(text).map_err(|_| {
-        "Check hug.layout.toml. Use [project] with a layout string and an order array of strings.".into()
+        "Check hug.layout.toml. Use a layout string and an order array of strings.".into()
     })
 }
 
-impl Settings {
-    fn layout(&self) -> &str {
-        self.layout
-            .as_ref()
-            .map(Spanned::get_ref)
-            .map_or("auto", String::as_str)
+fn check_scope(scope: &str) -> Result<(), String> {
+    if scope.contains(['\\', ':'])
+        || !crate::printable(scope)
+        || scope.split('/').any(|part| matches!(part, "" | "." | ".."))
+    {
+        return Err("Choose project or a project-relative path with / separators.".into());
     }
+    Ok(())
+}
 
-    fn order(&self) -> &[String] {
-        self.order
-            .as_ref()
-            .map(Spanned::get_ref)
-            .map_or(&[], Vec::as_slice)
+fn includes(scope: &str, path: &str) -> bool {
+    scope == "project"
+        || if scope.ends_with(".py") {
+            scope == path
+        } else {
+            path.strip_prefix(scope)
+                .is_some_and(|rest| rest.starts_with('/'))
+        }
+}
+
+impl Document {
+    fn section(&self, scope: &str) -> Option<&Spanned<Settings>> {
+        match scope {
+            "project" => self.project.as_ref(),
+            path if path.ends_with(".py") => self.modules.get(path),
+            path => self.packages.get(path),
+        }
     }
 }
 
 fn invalid(position: usize) -> String {
     format!(
-        "Check [project].order item {}. Use each eligible file.py:name once or reset the order.",
+        "Check layout order item {}. Use each eligible file.py:name once or reset the order.",
         position + 1
     )
 }
 
-fn public_id(id: &str) -> bool {
+fn public_id(scope: &str, id: &str) -> bool {
+    use icu_properties::{
+        props::{XidContinue, XidStart},
+        CodePointSetData,
+    };
     let Some((path, name)) = id.split_once(':') else {
         return false;
     };
     path.ends_with(".py")
-        && !path.contains('\\')
-        && crate::printable(id)
-        && !path
-            .split('/')
-            .any(|segment| matches!(segment, "" | "." | ".."))
-        && name.starts_with(char::is_alphabetic)
-        && name.chars().all(|c| c == '_' || c.is_alphanumeric())
+        && check_scope(path).is_ok()
+        && includes(scope, path)
+        && name.starts_with(|c| CodePointSetData::new::<XidStart>().contains(c))
+        && name
+            .chars()
+            .all(|c| CodePointSetData::new::<XidContinue>().contains(c))
 }
 
-/// Read explicit public identifiers only. Validate against the same revision
-/// using project_with_settings before displaying or using the saved choices.
+impl Settings {
+    fn layout(&self) -> Option<&str> {
+        self.layout.as_ref().map(|item| item.get_ref().as_str())
+    }
+
+    fn order(&self) -> &[String] {
+        self.order
+            .as_ref()
+            .map_or(&[], |item| item.get_ref().as_slice())
+    }
+
+    fn check(&self, scope: &str) -> Result<(), String> {
+        if !matches!(
+            self.layout(),
+            None | Some("auto" | "stack" | "grid" | "sidebar")
+        ) {
+            return Err("Choose auto, grid, stack or sidebar for layout.".into());
+        }
+        let mut seen = BTreeSet::new();
+        for (position, id) in self.order().iter().enumerate() {
+            if !public_id(scope, id) || !seen.insert(id) {
+                return Err(invalid(position));
+            }
+        }
+        Ok(())
+    }
+}
+
 pub fn preferences(text: &str) -> Result<(Option<String>, Vec<String>), String> {
-    let Some(settings) = parse(text)?.project.map(Spanned::into_inner) else {
+    scope_preferences(text, "project")
+}
+
+/// Explicit selections only. Check the workspace with scoped_with_settings
+/// before displaying saved identities. In children auto overrides inheritance.
+pub fn scope_preferences(text: &str, scope: &str) -> Result<(Option<String>, Vec<String>), String> {
+    check_scope(scope)?;
+    let document = parse(text)?;
+    let Some(section) = document.section(scope) else {
         return Ok((None, vec![]));
     };
-    let layout = match settings.layout() {
-        "auto" => None,
-        layout @ ("grid" | "stack" | "sidebar") => Some(layout.to_owned()),
-        _ => return Err("Choose auto, grid, stack or sidebar for [project].layout.".into()),
-    };
-    let order = settings.order.map(Spanned::into_inner).unwrap_or_default();
-    let mut seen = std::collections::BTreeSet::new();
-    for (position, id) in order.iter().enumerate() {
-        if !public_id(id) || !seen.insert(id) {
-            return Err(invalid(position));
-        }
-    }
-    Ok((layout, order))
+    let settings = section.get_ref();
+    settings.check(scope)?;
+    let layout = settings
+        .layout()
+        .filter(|l| scope != "project" || *l != "auto");
+    Ok((layout.map(str::to_owned), settings.order().to_vec()))
 }
 
-/// Pin the requested eligible prefix and keep discovery order for everything else.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Origins {
+    pub layout: Option<String>,
+    pub order: Vec<String>,
+}
+
 pub fn project_with_settings(symbols: &[Symbol], text: &str) -> Result<Model, String> {
-    let (layout, order) = preferences(text)?;
+    scoped_with_settings(symbols, text, "project")
+}
+
+pub fn scoped_with_settings(symbols: &[Symbol], text: &str, scope: &str) -> Result<Model, String> {
+    resolve(symbols, text, scope, false).map(|(model, _)| model)
+}
+
+/// Explicit-file launch sees only this module. Ignore sibling order entries
+/// rather than loading other files just to recheck their names.
+pub fn module_with_settings(symbols: &[Symbol], text: &str, path: &str) -> Result<Model, String> {
+    if !path.ends_with(".py") {
+        return Err("Select a Python module.".into());
+    }
+    resolve(symbols, text, path, true).map(|(model, _)| model)
+}
+
+pub fn explain(symbols: &[Symbol], text: &str, scope: &str) -> Result<Origins, String> {
+    resolve(symbols, text, scope, false).map(|(_, origins)| origins)
+}
+
+fn resolve(
+    symbols: &[Symbol],
+    text: &str,
+    scope: &str,
+    module_only: bool,
+) -> Result<(Model, Origins), String> {
+    check_scope(scope)?;
+    let document = parse(text)?;
     let mut model = project(symbols);
-    if let Some(layout) = layout {
-        model.layout = layout;
-    }
-    if order.is_empty() {
-        return Ok(model);
-    }
     let mut eligible = BTreeMap::new();
     for (index, entry) in model.entries.iter().enumerate().filter(|(_, e)| e.eligible) {
         let Some(path) = entry.path.to_str() else {
             continue;
         };
-        let identity = format!(
+        let id = format!(
             "{}:{}",
             path.replace(std::path::MAIN_SEPARATOR, "/"),
             entry.name
         );
-        if eligible.insert(identity, index).is_some() {
+        if eligible.insert(id, index).is_some() {
             return Err("The project has duplicate function identities.".into());
         }
     }
-    let mut rank = vec![usize::MAX; model.entries.len()];
-    for (position, id) in order.iter().enumerate() {
-        let index = eligible.remove(id).ok_or_else(|| invalid(position))?;
-        rank[index] = position;
-    }
-    let mut ranked: Vec<_> = rank.into_iter().zip(model.entries).collect();
-    ranked.sort_by_key(|(position, _)| *position);
-    model.entries = ranked.into_iter().map(|(_, entry)| entry).collect();
-    Ok(model)
-}
-
-/// Return candidate TOML only. Reset existing preferences in place to retain
-/// comments and preserve unrelated tables. Verify the resulting projection.
-pub fn plan(
-    symbols: &[Symbol],
-    text: &str,
-    layout: Option<&str>,
-    order: &[String],
-) -> Result<String, String> {
-    let document = parse(text)?;
-    let defaults = Settings::default();
-    let old = document
-        .project
-        .as_ref()
-        .map(Spanned::get_ref)
-        .unwrap_or(&defaults);
-    let layout = layout.unwrap_or("auto");
-    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let mut edits = Vec::new();
-    let mut missing = String::new();
-    let mut set = |key: &str, span: Option<std::ops::Range<usize>>, value: String| {
-        if let Some(range) = span {
-            edits.push((range, value));
-        } else {
-            missing.push_str(&format!("{key} = {value}{newline}"));
+    let mut origins = Origins::default();
+    let mut layout = "auto";
+    let mut entries: Vec<_> = model
+        .entries
+        .into_iter()
+        .enumerate()
+        .filter(|(_, entry)| {
+            scope == "project"
+                || entry.path.to_str().is_some_and(|path| {
+                    includes(scope, &path.replace(std::path::MAIN_SEPARATOR, "/"))
+                })
+        })
+        .collect();
+    let parents = scope
+        .match_indices('/')
+        .map(|(i, _)| &scope[..i])
+        .filter(|s| *s != "project");
+    let scopes = std::iter::once("project")
+        .chain(parents)
+        .chain((scope != "project").then_some(scope));
+    for current in scopes {
+        let Some(section) = document.section(current) else {
+            continue;
+        };
+        let settings = section.get_ref();
+        settings.check(current)?;
+        if let Some(value) = settings.layout() {
+            origins.layout = Some(current.into());
+            layout = value;
         }
+        if settings.order().is_empty() {
+            continue;
+        }
+        let mut rank = BTreeMap::new();
+        for (position, id) in settings.order().iter().enumerate() {
+            let (path, _) = id.split_once(':').expect("checked identity");
+            if module_only && scope != path {
+                continue;
+            }
+            let index = eligible.get(id).ok_or_else(|| invalid(position))?;
+            if includes(scope, path) {
+                rank.insert(*index, position);
+            }
+        }
+        if !rank.is_empty() {
+            // Stable sort pins this scope's prefix and retains inherited order.
+            entries.sort_by_cached_key(|(i, _)| rank.get(i).copied().unwrap_or(usize::MAX));
+            origins.order.push(current.into());
+        }
+    }
+    model.entries = entries.into_iter().map(|(_, entry)| entry).collect();
+    if scope != "project" && model.entries.is_empty() {
+        return Err("Select a scope with public functions.".into());
+    }
+    model.layout = if layout == "auto" {
+        automatic_layout(&model.entries).into()
+    } else {
+        layout.into()
     };
-    if old.layout() != layout {
-        set(
-            "layout",
-            old.layout.as_ref().map(Spanned::span),
-            serde_json::to_string(layout).unwrap(),
-        );
-    }
-    if old.order() != order {
-        let span = old.order.as_ref().map(Spanned::span);
-        if span.clone().is_some_and(|range| text[range].contains('#')) {
-            return Err(
-                "Edit [project].order manually to preserve comments inside the list.".into(),
-            );
-        }
-        set("order", span, serde_json::to_string(order).unwrap());
-    }
-    let mut candidate = text.to_owned();
-    edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
-    for (range, value) in edits {
-        candidate.replace_range(range, &value);
-    }
-    if !missing.is_empty() {
-        if let Some(section) = document.project {
-            let header = section.span();
-            if !text[header.clone()].starts_with('[') {
-                return Err("Use a [project] table before adding layout preferences.".into());
-            }
-            if let Some(end) = text[header.end..].find('\n') {
-                candidate.insert_str(header.end + end + 1, &missing);
-            } else {
-                candidate.push_str(newline);
-                candidate.push_str(&missing);
-            }
-        } else {
-            if !candidate.is_empty() && !candidate.ends_with('\n') {
-                candidate.push_str(newline);
-            }
-            candidate.push_str(&format!("[project]{newline}{missing}"));
-        }
-    }
-    project_with_settings(symbols, &candidate)?;
-    Ok(candidate)
+    Ok((model, origins))
 }
