@@ -93,3 +93,4 @@ moderator.json
 # Local workshop data and disposable membership files.
 /examples/workshop/**/*.sqlite3*
 /examples/workshop/**/sessions.json
+/examples/foundation/*.sqlite3*

@@ -9,6 +9,7 @@ Early development branch. Build from this checkout using the
 do not include these commands.
 
 Run `hug docs --manual` to browse the installed guides offline.
+Start with [five minutes from a blank folder](docs/offline-trial.md) for a working form, a rule and a persistent practice journal.
 
 Save this as `file.py` in an empty directory.
 

@@ -1,24 +1,177 @@
-# Start offline in a blank folder
+# Five minutes from a blank folder
 
-In the private beta terminal, run `cd ../blank` from shipping.
-If you already have work there, create a fresh folder instead.
-Use fictional data. Run `hug docs --manual` for local help and press
-Ctrl+C to return to the prompt.
+Open `hug docs --manual` in another terminal. Work in an empty directory.
+Save each version as `file.py`. Close the window or stop a server with
+Ctrl+C before changing code. Run only trusted files. Inspection and
+preview work without importing them.
 
-1. Save one [typed function](1.-first-steps.md#add-an-option) in `file.py`.
-   Import `Literal` from `typing` for choices. Use an empty string default
-   for optional text. Run `hug list` to check what Hug found.
-2. Run `hug ui file.py` for the desktop or `hug web file.py` for the browser.
-   After edits, close the window or stop the server with Ctrl+C, run
-   `hug check --strict file.py` and launch again.
-3. For saved history, see the [board source](2.-message-board.md#board-source).
-   It records UTC time on save, stores rows in local SQLite and connects
-   `hug.table` to the form's success event on a page at `/`.
-   To [correct one record](2.-message-board.md#correct-a-saved-record),
-   pass its ID, observed revision and the fields to change. Review the
-   latest row before resolving a conflict.
-4. Decide [what clears and where focus returns](form-success.md).
-   Try an invalid entry, correct it and check that exactly one row appears.
+## One input
 
-Add another choice. Reopen from the same folder in the other interface
-and check that earlier entries still appear.
+```python
+def ticket(activity):
+    return f"Practice · {activity}"
+```
+
+Run `hug ui ticket`, then `hug web ticket`. Enter `007`. Selecting this
+ordinary function by name passes all three characters as text. Add a
+type to join automatic layout.
+
+## Two tools
+
+```python
+from typing import Literal
+
+
+def ticket(activity: Literal["Sketch", "Read"], minutes: int = 10):
+    return f"{activity} · {minutes} minutes"
+
+
+def hours(minutes: int):
+    return minutes / 60
+```
+
+Run `hug ui .` or `hug web .`. Try the choices and convert 90 minutes.
+Open `hug design .` or `hug design --web .`. Select ticket, change the
+Minutes label, review the diff and save. Close studio and reopen the
+app. Reset the override in studio to restore the default.
+See [presentation settings](presentation.md).
+
+## Add a rule and a case
+
+Keep hours if you like. Replace ticket and its imports with this version.
+
+```python
+from typing import Annotated, Literal
+
+import hug
+
+Positive = Annotated[int, hug.Range(ge=1)]
+
+
+@hug.example(activity="Read", minutes=15).named("Quarter").returns("Read · 15 minutes")
+def ticket(activity: Literal["Sketch", "Read"], minutes: Positive = 10):
+    return f"{activity} · {minutes} minutes"
+```
+
+Run `hug inspect ticket --examples`, then `hug test ticket --example Quarter`.
+Try `hug run ticket Read --minutes 0`. The adapter refuses zero before
+calling ticket. Direct Python calls keep ordinary Python semantics.
+See [bounds and guarantees](invariants.md).
+
+## A journal that remembers
+
+Start in another empty folder. In the private beta you can also open
+`$HUG_BETA_HOME/projects/foundation/practice` for an editable copy.
+Save this as `file.py` and run `hug ui file.py`. Use fictional entries.
+
+```python
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+
+import hug
+
+Positive = Annotated[int, hug.Range(ge=1)]
+
+
+@dataclass
+class Session:
+    recorded: datetime
+    activity: str
+    minutes: int
+    note: str
+
+
+sessions = hug.store.sqlite("practice.sqlite3").collection("sessions", Session)
+
+
+def record(activity: Literal["Sketch", "Read"], minutes: Positive = 10, note: str = ""):
+    """Save a practice session."""
+    entry = sessions.add(Session(datetime.now(UTC), activity, minutes, note))
+    return f"Saved entry {entry}."
+
+
+def correct(entry: Positive, revision: Positive, minutes: Positive):
+    """Use the entry and revision shown below."""
+    try:
+        sessions.update(entry, revision, minutes=minutes)
+        return f"Updated entry {entry}."
+    except hug.store.Conflict:
+        raise hug.InputError(
+            "revision", "Check the latest entry and revision."
+        ) from None
+
+
+def _row(item):
+    event = item.record
+    return {
+        "entry": item.id,
+        "revision": item.revision,
+        "activity": event.activity,
+        "minutes": event.minutes,
+        "note": event.note,
+        "time": event.recorded.astimezone().strftime("%b %d %H:%M"),
+    }
+
+
+def recent(cursor=None, limit=5):
+    return sessions.snapshots(cursor, limit).map(_row)
+
+
+@hug.page("/")
+def practice():
+    add = hug.form(record, clear_on_success=["note"])
+    edit = hug.form(correct)
+    return hug.column(
+        hug.heading("Practice journal"),
+        hug.row(add, edit),
+        hug.table(
+            recent,
+            columns=["entry", "revision", "time", "activity", "minutes", "note"],
+            page_size=5,
+            refresh_on=(add.success, edit.success),
+        ),
+    )
+```
+
+1. Record 10 minutes of Sketch with a note. The table refreshes after
+   saving. The note clears. Try zero and verify the draft survives.
+2. Use the entry and revision shown to correct 10 to 15. The same row
+   remains. Reuse the old revision to see a conflict. Reopen and compare
+   the latest row before deciding to submit again.
+3. Close the app. Run `hug web file.py` from the same directory. Add
+   `"Write"` to the choices, restart and check history. The stored field
+   is a string so changing the choices keeps the schema.
+
+## Keep these operations handy
+
+| Python | What it does |
+| --- | --- |
+| `db = hug.store.sqlite("practice.sqlite3")` | Choose a file relative to the working directory. Keep it outside published assets. |
+| `db.collection("sessions", Session)` | Bind a record schema. Back up before changing it. |
+| `db.backup("before.sqlite3")` | Write a separate backup to a new destination. |
+| `sessions.add(record)` | Insert and return the ID. |
+| `sessions.recent(cursor, limit)` | Read newest insertions first. |
+| `sessions.snapshots(cursor, limit)` | Also get each ID and revision. |
+| `page.map(_row)` | Transform only the loaded page and retain its next cursor. |
+| `sessions.update(entry, revision, minutes=15)` | Change one observed version. A conflict leaves stored data alone. |
+| `hug.form`, `hug.table` | Choose actions and visible columns. Link success to a fresh read with `refresh_on`. |
+
+Store UTC timestamps and display local time. If a read fails after saving,
+refresh the view. Repeating the write can create a duplicate. A form rule
+cannot protect a direct store call. See [storage and correction](2.-message-board.md#correct-a-saved-record)
+and [success behavior](form-success.md).
+
+## When something goes wrong
+
+- No form? Try `hug list` and select a name. Use `file.py:function`
+  for duplicates. Check `hug inspect ticket` for an unresolved annotation.
+- History empty? Check your working directory and database filename.
+- In the paired Linux trial, try `hug ui --flutter file.py` or
+  `hug web --flutter file.py`. Flutter supports a subset of controls.
+  Use the ordinary commands for the full editor. Android experiments
+  and iPhone builds are separate. This journal runs locally on one
+  computer and provides no device synchronization.
+
+See the [command reference](commands.md), [first steps](1.-first-steps.md),
+[message board](2.-message-board.md) and [troubleshooting](troubleshooting.md).

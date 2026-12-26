@@ -43,22 +43,20 @@ def correct(entry: Positive, revision: Positive, new_quantity: Positive):
     return f"Corrected entry {entry}."
 
 
+def _row(item):
+    event = item.record
+    return {
+        "entry": item.id,
+        "revision": item.revision,
+        "local_time": event.occurred.astimezone().strftime("%b %d · %H:%M %Z"),
+        "task": event.task,
+        "quantity": event.quantity,
+        "note": event.note,
+    }
+
+
 def recent(cursor=None, limit=5):
-    page = entries.snapshots(cursor=cursor, limit=limit)
-    rows = []
-    for item in page.items:
-        event = item.record
-        rows.append(
-            {
-                "entry": item.id,
-                "revision": item.revision,
-                "local_time": event.occurred.astimezone().strftime("%b %d · %H:%M %Z"),
-                "task": event.task,
-                "quantity": event.quantity,
-                "note": event.note,
-            }
-        )
-    return hug.Page(rows, page.next_cursor)
+    return entries.snapshots(cursor, limit).map(_row)
 
 
 @hug.page("/")

@@ -238,7 +238,7 @@ class _Collection(Generic[_T]):
         page = self.snapshots(
             cursor, limit, where=where, between=between, oldest_first=oldest_first
         )
-        return Page([item.record for item in page.items], page.next_cursor)
+        return page.map(lambda item: item.record)
 
     def snapshots(
         self,

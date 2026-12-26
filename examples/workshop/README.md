@@ -42,7 +42,7 @@ counts the optional second file by itself.
 | bounded | 1 | 0 | 6 | Require a positive quantity and specify an expected result |
 | remember | 1 | 1 | 24 | Replace the ticket with a dataclass, timestamps, optional note and explicit SQLite insert |
 | history | 3 | 1 | 38 | Compose a page, choose visible columns, page size and refresh after saving |
-| journal | 4 | 1 | 70 | Show IDs and revisions, format local time, limit edits to quantity and refresh after either action |
+| journal | 4 | 1 | 66 | Show IDs and revisions, format local time, limit edits to quantity and refresh after either action |
 | journal/review.py | 1 | 0 | 29 | Reuse the collection, filter a day and sum across pages |
 
 Try **007** in the first form. Inspect the next layout without imports.

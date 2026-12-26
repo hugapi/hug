@@ -9,6 +9,7 @@ from typing import Generic, TypeVar
 from ._signatures import shape
 
 T = TypeVar("T")
+U = TypeVar("U")
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +18,10 @@ class Page(Generic[T]):
 
     items: Sequence[T]
     next_cursor: str | None = None
+
+    def map(self, project: Callable[[T], U]) -> "Page[U]":
+        """Transform this page in order and keep its continuation. No further reads."""
+        return Page(tuple(map(project, self.items)), self.next_cursor)
 
     def __post_init__(self) -> None:
         if not isinstance(self.items, Sequence) or isinstance(self.items, (str, bytes)):

@@ -17,13 +17,10 @@ def finish():
 
 
 def recent(cursor=None, limit=5):
-    page = pieces.recent(cursor, limit)
-    return hug.Page(
-        [
-            {"finished": item.recorded.astimezone().strftime("%b %d · %H:%M:%S %Z")}
-            for item in page.items
-        ],
-        page.next_cursor,
+    return pieces.recent(cursor, limit).map(
+        lambda item: {
+            "finished": item.recorded.astimezone().strftime("%b %d · %H:%M:%S %Z")
+        }
     )
 
 
