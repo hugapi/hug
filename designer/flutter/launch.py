@@ -16,7 +16,7 @@ SCRIPTS = Path(sysconfig.get_path("scripts"))
 CLI = SCRIPTS / "hug"
 EDITOR = SCRIPTS / "hug-studio"
 PREFIX = b"hug:1 "
-ALLOWED = {"project", "open", "rescan", "preview", "review", "save", "status"}
+ALLOWED = {"project", "open", "rescan", "preview", "review", "save", "status", "stub"}
 
 
 def check_tools():
@@ -74,9 +74,10 @@ def session_args(target):
 
 
 class Forms:
-    """Limit the experimental host to presentation edits. No runtime actions."""
+    """Allow only presentation changes and explicit placeholder creation. No runtime actions."""
 
-    def __init__(self, session):
+    def __init__(self, session, *, directory=False):
+        self.directory = directory
         self.session = session
         self.opened = set()
 
@@ -93,6 +94,7 @@ class Forms:
             if op == "rescan":
                 self.opened.clear()
             return {
+                "can_create": self.directory,
                 "targets": [
                     {
                         "target": i,
@@ -102,7 +104,25 @@ class Forms:
                     }
                     for i, item in enumerate(result["targets"])
                     if not item.get("removed")
-                ]
+                ],
+            }
+        if op == "stub":
+            keys = {"mode", "signature"}
+            if payload.get("mode") == "save":
+                keys.update(("digest", "acknowledged"))
+                if payload.get("acknowledged") is not True or not payload.get("digest"):
+                    raise StudioError(
+                        "Review the exact Python before creating a function."
+                    )
+            elif payload.get("mode") != "review":
+                raise StudioError("Review the new function before saving.")
+            if not self.directory or payload.keys() != keys:
+                raise StudioError("Create a single function from a project directory.")
+            result = self.session.request(op, **payload)
+            return {
+                key: result[key]
+                for key in ("target", "body_line", "review", "source", "diff", "digest")
+                if key in result
             }
         target = payload.get("target")
         if type(target) is not int or (op != "open" and target not in self.opened):
@@ -121,7 +141,34 @@ class Forms:
                 raise StudioError(
                     "Open this target with hug design for authored pages, registrations or repairs."
                 )
+            if (
+                result.get("warnings")
+                or result.get("preview_rows")
+                or any(
+                    (field.get("control") or "").removeprefix("nullable_")
+                    not in ("text", "email", "number", "integer", "checkbox", "select")
+                    or "." in field["name"]
+                    or field["name"].startswith("_")
+                    or result["overrides"]
+                    .get("fields", {})
+                    .get(field["name"], {})
+                    .get("rows")
+                    is not None
+                    for field in result["fields"]
+                )
+            ):
+                raise StudioError(
+                    "This Flutter preview supports ordinary scalar inputs and text choices. "
+                    "Use hug design . for other controls or source diagnostics."
+                )
             self.opened.add(target)
+            result["fields"] = [
+                {
+                    key: field[key]
+                    for key in ("control", "name", "required", "type", "choices")
+                }
+                for field in result["fields"]
+            ]
             return {
                 key: result[key]
                 for key in (
@@ -190,8 +237,9 @@ def main():
         parser.error("--no-open requires --web.")
     try:
         check_tools()
-        with Session(EDITOR, session_args(args.target), native=True) as session:
-            forms = Forms(session)
+        arguments = session_args(args.target)
+        with Session(EDITOR, arguments, native=True) as session:
+            forms = Forms(session, directory=arguments[0] == "--project")
             forms.request("project")
             if args.web:
                 # Only the trusted bundle may supply the loopback host.

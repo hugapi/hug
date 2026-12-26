@@ -9,14 +9,15 @@ List<String> orderOf(Data doc, Data draft) =>
 String? inputKind(Data field) {
   final control = field['control'];
   if (control is! String) return null;
-  return switch (control) {
+  return switch (control.replaceFirst(RegExp(r'^nullable_'), '')) {
     'number' =>
       (field['type'] ?? '').toString().startsWith('int') ? 'int' : 'float',
     'integer' => 'int',
     'text' || 'email' => 'str',
     'checkbox' => 'bool',
     'select'
-        when (field['choices'] as List).isNotEmpty || field['type'] == 'bool' =>
+        when (field['choices'] as List).isNotEmpty ||
+            (field['type'] == 'bool' || field['type'] == 'bool | None') =>
       'choice',
     _ => null,
   };
@@ -33,13 +34,19 @@ Data projection(Data doc, Data draft) {
   for (final name in orderOf(doc, draft)) {
     final field = byName[name]!;
     final kind = inputKind(field);
+    final nullable = field['control']?.startsWith('nullable_') == true;
     final props = draft['fields']?[name];
     final inferred = defaults['fields'][name];
-    final choices = kind == 'choice' && field['type'] == 'bool'
+    final choices =
+        kind == 'choice' &&
+            (field['type'] == 'bool' || field['type'] == 'bool | None')
         ? ['true', 'false']
         : (field['choices'] as List).cast<String>();
     final selected = doc['preview_choices']?[name] ?? 0;
-    if (kind == null || props?['rows'] != null || name.startsWith('_')) {
+    if (kind == null ||
+        props?['rows'] != null ||
+        name.startsWith('_') ||
+        name.contains('.')) {
       throw const FormatException(
         'Open this form with hug design to preview all its controls.',
       );
@@ -50,13 +57,16 @@ Data projection(Data doc, Data draft) {
       'hint': props?['hint'] ?? inferred['hint']['value'],
       'kind': kind,
       'required': field['required'],
+      'nullable': nullable,
       'choices': choices,
-      'default': switch (kind) {
-        'bool' => false,
-        'choice' => choices[selected],
-        'int' || 'float' => 10,
-        _ => 'Example',
-      },
+      'default': nullable && field['required'] == false
+          ? null
+          : switch (kind) {
+              'bool' => false,
+              'choice' => choices[selected],
+              'int' || 'float' => 10,
+              _ => 'Example',
+            },
     });
   }
   return {

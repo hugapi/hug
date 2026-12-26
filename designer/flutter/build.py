@@ -94,6 +94,7 @@ def build(project, output, controls, platform):
     if (HERE / "test").is_dir():
         shutil.copytree(HERE / "test", project / "test", dirs_exist_ok=True)
         if any((project / "test").rglob("*_test.dart")):
+            flutter("analyze", "--no-pub", "lib", "test")
             flutter("test", "--no-pub")
 
     if platform in ("linux", "both"):

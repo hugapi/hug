@@ -283,6 +283,73 @@ class WebHost(unittest.TestCase):
         self.assertNotIn("private", self.api("open", expected=500))
         self.assertEqual(self.pipe.request.call_count, 2)
 
+    def test_create_only_a_reviewed_function_in_a_directory(self):
+        project = self.root / "empty"
+        project.mkdir()
+        scripts = Path(sysconfig.get_path("scripts"))
+        session = self.enterContext(
+            Session(
+                scripts / "hug-studio",
+                [
+                    "--project",
+                    str(project),
+                    "--hug",
+                    str(scripts / "hug"),
+                    "--hug-protocol",
+                    PROTOCOL_TAG,
+                ],
+                native=True,
+            )
+        )
+        signature = {
+            "path": "tools.py",
+            "name": "distance",
+            "fields": [
+                {
+                    "name": "steps",
+                    "kind": "int",
+                    "nullable": False,
+                    "initial": {"kind": "required"},
+                }
+            ],
+            "result": "float",
+        }
+        self.server.session = Forms(session)
+        self.api("stub", expected=409, signature=signature, mode="review")
+        self.server.session = Forms(session, directory=True)
+        self.assertTrue(self.api("project")["can_create"])
+        self.api("stub", expected=409, signature=signature, mode="review", page={})
+        plan = self.api("stub", signature=signature, mode="review")
+        self.assertIn("raise NotImplementedError", plan["diff"])
+        self.assertFalse(list(project.iterdir()))
+        save = {"mode": "save", "signature": signature, "digest": plan["digest"]}
+        self.api("stub", expected=409, **save)
+        source = project / "tools.py"
+        source.write_text("# external edit\n")
+        self.api("stub", expected=409, **save, acknowledged=True)
+        self.assertEqual(source.read_text(), "# external edit\n")
+        source.unlink()
+        plan = self.api("stub", signature=signature, mode="review")
+        saved = self.api(
+            "stub",
+            signature=signature,
+            mode="save",
+            digest=plan["digest"],
+            acknowledged=True,
+        )
+        self.assertEqual(source.read_text(), plan["source"])
+        doc = self.api("open", target=saved["target"])
+        self.assertEqual(doc["name"], "distance")
+        self.assertNotIn("default", doc["fields"][0])
+        source.write_text("def distance(steps: str | None = None): pass\n")
+        self.api("rescan")
+        nullable = self.api("open", target=saved["target"])
+        self.assertEqual(nullable["fields"][0]["control"], "nullable_text")
+        source.write_text("def distance(steps: list[str]): pass\n")
+        self.api("rescan")
+        self.assertIn("scalar", self.api("open", target=saved["target"], expected=409))
+        self.api("review", target=saved["target"], expected=409)
+
     def test_real_forms_review_conflict_save_and_reopen_without_import(self):
         project = self.root / "project"
         project.mkdir()

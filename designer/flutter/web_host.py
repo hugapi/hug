@@ -12,7 +12,7 @@ from threading import BoundedSemaphore, Lock
 from hug_studio.session import Session, StudioError
 
 _LIMIT = 256 * 1024
-_OPS = {"project", "open", "preview", "review", "save", "status", "rescan"}
+_OPS = {"project", "open", "preview", "review", "save", "status", "rescan", "stub"}
 _POLICY = (
     "default-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'none'; "
     "script-src 'self' 'wasm-unsafe-eval'; worker-src 'none'; style-src 'self' 'unsafe-inline'; "

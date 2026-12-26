@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'controls.dart';
+import 'new_function.dart';
 import 'projection.dart';
 import 'pipe.dart' if (dart.library.js_interop) 'browser.dart' as bridge;
 
@@ -12,11 +13,11 @@ const blue = Color(0xff245c90);
 const ink = Color(0xff153b60);
 const muted = Color(0xff46627a);
 const line = Color(0xffd0dfed);
-late final SemanticsHandle _semantics;
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  _semantics = SemanticsBinding.instance.ensureSemantics();
+  final semantics = SemanticsBinding.instance.ensureSemantics();
+  AppLifecycleListener(onDetach: semantics.dispose);
   runApp(Studio(request: bridge.request));
 }
 
@@ -67,6 +68,7 @@ class _EditorState extends State<Editor> {
   String? notice;
   int generation = 0;
   bool busy = false;
+  bool canCreate = false;
   bool get dirty =>
       doc != null && jsonEncode(draft) != jsonEncode(doc!['overrides']);
 
@@ -146,8 +148,25 @@ class _EditorState extends State<Editor> {
         ))
       return;
     if (!mounted) return;
+    await open(target: target, refresh: refresh);
+  });
+
+  Future<void> create() async {
+    if (busy || !canCreate || dirty) return;
+    final id = await newFunction(context, call);
+    if (id == null || !mounted) return;
+    await protect(() async {
+      selected = id;
+      await open();
+      notice =
+          'Created ${doc!['name']}. Replace raise NotImplementedError in ${targets.firstWhere((t) => t['target'] == id)['file']} with your Python, then refresh.';
+    });
+  }
+
+  Future<void> open({int? target, bool refresh = false}) async {
     if (target == null) {
       final result = await call({'op': refresh ? 'rescan' : 'project'});
+      canCreate = result['can_create'] == true;
       targets = (result['targets'] as List).cast<Data>();
       if (!targets.any((t) => t['target'] == selected)) {
         final available = targets.where((t) => (t['surfaces'] as List).isEmpty);
@@ -161,7 +180,7 @@ class _EditorState extends State<Editor> {
     final result = await call({'op': 'open', 'target': selected});
     projection(result, result['overrides']);
     install(result);
-  });
+  }
 
   void change(String? path, void Function(Data) edit) {
     if (busy) return;
@@ -261,6 +280,7 @@ class _EditorState extends State<Editor> {
       key: ValueKey('$generation/$path'),
       initialValue: value ?? fallback,
       readOnly: busy,
+      autofillHints: null,
       decoration: InputDecoration(
         labelText: label,
         suffixIcon: value == null
@@ -433,6 +453,18 @@ class _EditorState extends State<Editor> {
     final actions = Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        if (canCreate && targets.isNotEmpty)
+          Tooltip(
+            excludeFromSemantics: true,
+            message: dirty
+                ? 'Review or undo edits before creating another function.'
+                : 'Create a typed Python function',
+            child: TextButton.icon(
+              onPressed: busy || dirty ? null : create,
+              icon: const Icon(Icons.add),
+              label: const Text('New function'),
+            ),
+          ),
         IconButton(
           tooltip: 'Refresh from disk',
           onPressed: busy ? null : () => load(refresh: true),
@@ -574,7 +606,7 @@ class _EditorState extends State<Editor> {
                         children: [canvas(), settings()],
                       ),
                     )
-                else if (!busy && problem == null)
+                else if (!busy && targets.isEmpty)
                   Padding(
                     padding: const EdgeInsets.all(24),
                     child: panel(
@@ -584,8 +616,15 @@ class _EditorState extends State<Editor> {
                         children: [
                           heading('Start with a Python function'),
                           const Text(
-                            'Add a Python file here, then refresh. Use hug design . to create a typed function or a page from scratch.',
+                            'Create a typed function here or add a Python file and refresh. For a full page with forms and tables, use hug design .',
                           ),
+                          if (canCreate)
+                            FilledButton.icon(
+                              onPressed: create,
+                              label: const Text('New function'),
+                              icon: const Icon(Icons.add),
+                            ),
+                          const Text('Or try this in file.py'),
                           const SelectableText(
                             'def double(amount: int) -> int:\n    return amount * 2',
                             style: TextStyle(
