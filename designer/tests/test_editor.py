@@ -11,7 +11,16 @@ from playwright.sync_api import expect, sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_layout_runtime import BOARD, expected_board
 from test_repair_runtime import RENAMED, SAVED
-from test_runtime import EXAMPLES, HUG, NAME, RUNTIME, TRIPWIRE, Project, server
+from test_runtime import (
+    BOUNDED_SOURCE,
+    EXAMPLES,
+    HUG,
+    NAME,
+    RUNTIME,
+    TRIPWIRE,
+    Project,
+    server,
+)
 
 
 class Editor(Project):
@@ -64,6 +73,22 @@ class Editor(Project):
         self.page.get_by_role("button", name="Save changes").click()
         expect(self.page.get_by_role("dialog")).not_to_be_visible()
         expect(self.page.locator("#status")).to_have_text("Saved")
+
+    def test_bounded_controls(self):
+        self.source.write_bytes(BOUNDED_SOURCE)
+        self.start("home")
+        for name, mode in (
+            ("weight", "decimal"),
+            ("note", ""),
+            ("copies", "numeric"),
+            ("title", ""),
+        ):
+            field = self.preview.locator(f'input[name="{name}"]')
+            expect(field).to_have_attribute("type", "text")
+            expect(field).to_have_js_property("inputMode", mode)
+            expect(field).to_have_attribute("tabindex", "-1")
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+        self.assertEqual(self.source.read_bytes(), BOUNDED_SOURCE)
 
     def test_studio_artwork(self):
         for name in ("icon.png", "logo.png"):

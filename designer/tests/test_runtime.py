@@ -24,6 +24,17 @@ HUG = SCRIPTS / f"hug{SUFFIX}"
 DIRECT = os.getenv("GUIBUILDER_BIN")
 RUNTIME = os.getenv("GUIBUILDER_HUG_ONLY_PYTHON", sys.executable)
 NAME = "calculate_shipping"
+BOUNDED_SOURCE = b"""from pathlib import Path
+from typing import Annotated
+import hug
+
+Path(__file__).with_name("imported").touch()
+Weight = Annotated[float, hug.Range(ge=0)]
+Note = Annotated[str, hug.Length(min=1, max=32)]
+
+def home(weight: Weight, note: Note, copies: Annotated[int, hug.Range(gt=0)], title: Annotated[str, hug.Length(max=20)]):
+    Path(__file__).with_name("called").touch()
+"""
 EDIT = {
     "button": "Get quote",
     "order": ["international", "weight"],

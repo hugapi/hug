@@ -27,7 +27,7 @@ from hug_studio.session import Session, StudioError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import qt_desktop
-from test_runtime import CHOICE_SOURCE
+from test_runtime import BOUNDED_SOURCE, CHOICE_SOURCE
 
 KEY = Qt.Key
 BIN = Path(sysconfig.get_path("scripts"))
@@ -132,6 +132,17 @@ class StudioCase(unittest.TestCase):
 
 
 class Options(StudioCase):
+    def test_bounded_controls(self):
+        w = self.examples(BOUNDED_SOURCE)
+        self.assertEqual(
+            [field["control"] for field in self.doc["fields"]],
+            ["number", "text", "number", "text"],
+        )
+        for name in ("weight", "note", "copies", "title"):
+            field = w.canvas.findChild(QLineEdit, name)
+            self.assertIsNotNone(field, name)
+            self.assertFalse(field.isEnabled())
+
     def dialog(self, key):
         d = options_for(None, self.doc, key)
         self.assertIsNotNone(d)
