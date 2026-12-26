@@ -34,6 +34,48 @@ to change. Python checks computed settings when the page builds.
 
 To let visitors narrow the rows, choose [explicit reader filters](table-filters.md).
 
+## Reuse a paged reader
+
+A reader accepting `cursor` and `limit` can return `hug.Page` or an existing
+object with stored `items` and `next_cursor` attributes. Here the table uses
+the library's own batch type. The reader decides which rows are visible.
+
+```python
+from dataclasses import dataclass
+import hug
+
+@dataclass
+class Book:
+    title: str
+    _shelf: str
+
+@dataclass(slots=True)
+class Batch:
+    items: list[Book]
+    next_cursor: str | None
+
+def books(*, cursor, limit) -> Batch:
+    if cursor is None:
+        return Batch([Book("The Odyssey", "A1")], "second")
+    if cursor == "second":
+        return Batch([Book("The Histories", "B2")], None)
+    raise ValueError("Invalid cursor")
+
+@hug.page("/")
+def library():
+    return hug.table(books, columns=["title"], page_size=1)
+```
+
+Return a plain list or tuple of at most `limit` items. Use nonempty text
+for a continuation and `None` for the final batch. The table never consumes
+an iterator or calls a property to obtain these values. For a typed
+dataclass batch, declare `items` as `list[Book]` or `tuple[Book, ...]` so the
+table can check columns even on an empty page. Only the declared public row
+fields pass through. An unannotated reader uses each row's runtime shape.
+
+This adapter applies only to tables. A JSON endpoint declaring
+`-> hug.Page[Book]` still has to return a real `hug.Page`.
+
 ## Propose this edit from an editor
 
 The Rust authoring API takes a snapshot of the project's Python sources.

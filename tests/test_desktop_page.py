@@ -69,6 +69,22 @@ class DesktopPage(unittest.TestCase):
         widget.show()
         return widget
 
+    def test_existing_page_adapter_uses_declared_columns_and_continuation(self):
+        from test_table_adapters import library
+
+        (self.root / "shelves.py").write_text(library(), encoding="utf-8")
+        window = self.show(self.load("shelves").library)
+        table = window.findChild(self.qt.QTableWidget, "books")
+        older = window.findChild(self.qt.QPushButton, "books.older")
+        self.until(lambda: table.rowCount() == 1 and older.isEnabled())
+        self.assertEqual(table.columnCount(), 1)
+        self.assertEqual(table.item(0, 0).text(), "The Odyssey")
+        older.click()
+        self.until(
+            lambda: table.item(0, 0) and table.item(0, 0).text() == "The Histories"
+        )
+        self.assertFalse(older.isEnabled())
+
     def exercise_board(self, *, generated):
         shutil.copy(BOARD, self.root)
         board = self.load("board")
