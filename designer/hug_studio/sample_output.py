@@ -14,6 +14,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .example_edit import ExampleEdit
+
 _EXAMPLE = "Example result"
 _NOTE = "Preview only. This text is never saved. No application code runs."
 _KIND = {
@@ -41,6 +43,8 @@ class Examples(QWidget):
         self.pending = None
         self.cases = []
         self.issues = []
+        self.token = self.token_target = None
+        self.redo = False
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
         caption = QLabel("Source examples", objectName="caption")
@@ -65,21 +69,61 @@ class Examples(QWidget):
         buttons.addWidget(self.load)
         buttons.addWidget(self.clear)
         box.addLayout(buttons)
+        commands = QHBoxLayout()
+        self.new = QPushButton("New example")
+        self.edit = QPushButton("Edit")
+        self.remove = QPushButton("Delete")
+        self.reverse = QPushButton()
+        for button in self.new, self.edit, self.remove:
+            button.clicked.connect(self.change)
+            commands.addWidget(button)
+        self.edit.setAccessibleName("Edit selected companion example")
+        self.remove.setAccessibleName("Delete selected companion example")
+        self.reverse.clicked.connect(self.change)
+        box.addLayout(commands)
+        box.addWidget(self.reverse)
         self.choice.currentIndexChanged.connect(self.reset)
         self.load.clicked.connect(self.request)
         self.clear.clicked.connect(self.reset)
         self.install({})
+
+    def change(self):
+        self.pending = None
+        if self.sender() is self.new:
+            ExampleEdit(self, "create", {})
+        elif self.sender() is self.reverse:
+            ExampleEdit(self, "undo", {})
+        else:
+            action = "replace" if self.sender() is self.edit else "remove"
+            ExampleEdit(self, action, self.cases[self.choice.currentIndex()])
 
     def install(self, doc):
         self.inputs = self.pending = None
         self.studio.sample.expected = None
         self.cases = doc.get("examples", [])
         self.issues = doc.get("example_issues", [])
-        self.setVisible(bool(self.cases or self.issues) and not doc.get("page"))
+        self.editable = doc.get("example_editable", False)
+        self.setVisible(
+            bool(self.cases or self.issues or self.editable) and not doc.get("page")
+        )
+        self.new.setVisible(self.editable)
+        self.reverse.setText(
+            "Redo example change" if self.redo else "Undo example change"
+        )
+        self.reverse.setVisible(
+            bool(
+                self.editable and self.token and self.token_target == self.studio.target
+            )
+        )
+        self.details.setVisible(bool(self.cases or self.issues))
+        for button in self.choice, self.load, self.clear:
+            button.setVisible(bool(self.cases))
         self.choice.blockSignals(True)
         self.choice.clear()
         for index, case in enumerate(self.cases, 1):
-            self.choice.addItem(case.get("name") or f"Example {index}")
+            self.choice.addItem(
+                case.get("name") or case.get("case_id") or f"Example {index}"
+            )
         self.choice.blockSignals(False)
         self.choice.setEnabled(bool(self.cases))
         self.load.setEnabled(bool(self.cases))
@@ -87,6 +131,15 @@ class Examples(QWidget):
 
     def describe(self):
         self.clear.setEnabled(self.inputs is not None)
+        companion = bool(
+            self.editable
+            and self.cases
+            and self.cases[self.choice.currentIndex()].get("case_id")
+        )
+        self.edit.setVisible(companion)
+        self.remove.setVisible(companion)
+        self.new.setText("New" if companion else "New example")
+        self.new.setAccessibleName("New example")
         lines = []
         if self.cases:
             case = self.cases[self.choice.currentIndex()]

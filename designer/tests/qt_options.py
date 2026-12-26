@@ -77,7 +77,7 @@ def home():
 """
 
 
-class Options(unittest.TestCase):
+class StudioCase(unittest.TestCase):
     wait = qt_desktop.Desktop.wait
 
     @classmethod
@@ -121,6 +121,17 @@ class Options(unittest.TestCase):
             {p.name: p.read_bytes() for p in self.root.iterdir()}, self.files
         )
 
+    def examples(self, source):
+        self.project(source)
+        w = self.window = Studio(self.session)
+        self.addCleanup(qt_desktop.Desktop.retire, w)
+        w.watch.stop()
+        w.show()
+        self.wait(lambda: w.draft and w.selection and not w.pending)
+        return w
+
+
+class Options(StudioCase):
     def dialog(self, key):
         d = options_for(None, self.doc, key)
         self.assertIsNotNone(d)
@@ -145,15 +156,6 @@ class Options(unittest.TestCase):
         if "auth.py" in self.files:
             self.assertIn("identify", str(result["review"]))
         return result["diff"]
-
-    def examples(self, source):
-        self.project(source)
-        w = self.window = Studio(self.session)
-        self.addCleanup(qt_desktop.Desktop.retire, w)
-        w.watch.stop()
-        w.show()
-        self.wait(lambda: w.draft and w.selection and not w.pending)
-        return w
 
     def load_example(self, name):
         w = self.window
@@ -275,6 +277,7 @@ def home(note: str):
         self.assertIn(self.doc["example_issues"][0], w.examples.details.toPlainText())
         self.assertNotIn("PRIVATE_STALE", str(self.doc))
         self.assertFalse(w.examples.load.isEnabled())
+        self.assertFalse(w.examples.new.isVisible())
         self.assertEqual(w.examples.choice.count(), 0)
 
     def test_literal_expectations_are_distinct(self):
@@ -307,7 +310,8 @@ Path(__file__).with_name("imported").touch()
 def home(weight: float):
     raise AssertionError("no execution")
 """)
-        self.assertFalse(w.examples.isVisible())
+        self.assertFalse(w.examples.choice.isVisible())
+        self.assertTrue(w.examples.new.isVisible())
         revision = w.draft.opened["revision"]
         path = self.root / "app.home.examples.json"
         data = (
@@ -317,7 +321,7 @@ def home(weight: float):
         self.files[path.name] = data
         path.write_bytes(data)
         w.poll()
-        self.wait(lambda: not w.pending and w.examples.isVisible())
+        self.wait(lambda: not w.pending and w.examples.choice.isVisible())
         self.assertIn(path.name, w.examples.details.toPlainText())
         self.assertIn("Inputs only", self.load_example("Trial"))
         self.assertEqual(w.canvas.findChild(QLineEdit, "weight").text(), "5")
@@ -339,7 +343,8 @@ def home(weight: float):
         w.poll()
         self.wait(lambda: not w.pending)
         self.assertIsNone(w.examples.inputs)
-        self.assertFalse(w.examples.isVisible())
+        self.assertFalse(w.examples.choice.isVisible())
+        self.assertTrue(w.examples.new.isVisible())
         self.assertEqual(
             w.canvas.findChild(QPlainTextEdit, "result").toPlainText(), "Local"
         )
