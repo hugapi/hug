@@ -1,11 +1,11 @@
 # Delivery gates
 
 Follow [hug's pinned proposals](../ROADMAP.md), especially
-[HOPE 313](https://github.com/hugapi/HOPE/blob/9a5ca121071827754cb523ebb5a4a743b76d0d01/all/HOPE-313--Visual-Interface-Authoring.md).
-[HOPE 326](https://github.com/hugapi/HOPE/blob/9a5ca121071827754cb523ebb5a4a743b76d0d01/all/HOPE-326--Native-and-Web-Interfaces.md)
+[HOPE 313](https://github.com/hugapi/HOPE/blob/ba9b69a26ed6e31479e8eb91d9bd5351785d0ce7/all/HOPE-313--Visual-Interface-Authoring.md).
+[HOPE 326](https://github.com/hugapi/HOPE/blob/ba9b69a26ed6e31479e8eb91d9bd5351785d0ce7/all/HOPE-326--Native-and-Web-Interfaces.md)
 requires evidence from both desktop and browser for each applicable gate.
 Native is the default for `hug design` and `hug ui`. Check the default
-with Qt installed and absent, explicit `--web`, and URL-only `--no-open`.
+with Qt installed and absent, `hug design --web`, `hug web`, and URL-only `--no-open`.
 A missing desktop dependency must give instructions without opening a browser.
 These gates belong to hug studio. hug tracks its own gates. Work can
 overlap. A gate needs evidence for the whole outcome, including failure
@@ -25,3 +25,10 @@ cases. [Status](IMPLEMENTATION_STATUS.md) lists verified slices.
 The [backlog](BACKLOG.md) tracks work in progress. Record proposed
 changes to shared behavior with the hug maintainers first. Document
 explicitly agreed deferrals separately from open work.
+
+[HOPE 327](https://github.com/hugapi/HOPE/blob/ba9b69a26ed6e31479e8eb91d9bd5351785d0ce7/all/HOPE-327--First-Class-Examples.md)
+adds examples to the ordinary function and professional editing gates.
+Verify named inputs, synthetic states, independent expectations and actual
+results in both hosts. Exercise companion review, repair, recovery and
+the transition from a stub to tested Python. Check privacy, inert loading
+and deliberate adapter execution separately.

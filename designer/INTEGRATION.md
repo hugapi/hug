@@ -1,8 +1,37 @@
 # hug studio and hug
 
-[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/9a5ca121071827754cb523ebb5a4a743b76d0d01/all) · [Evidence](IMPLEMENTATION_STATUS.md)
+[hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/ba9b69a26ed6e31479e8eb91d9bd5351785d0ce7/all) · [Evidence](IMPLEMENTATION_STATUS.md)
 
 ## Native and web interfaces
+
+### Independent app and editor commands, protocol 27
+
+[Run guide](docs/run.md) · [Upgrade rehearsal](tools/paired-upgrade.md)
+
+| Linux x86-64 build | Wheel SHA-256 |
+| --- | --- |
+| hug `d59518ad` | `8e70776e76a696a6edf0fc8a1286a9bcb5a422e8d5a29c4bab4b3db34b6069bf` |
+| hug studio `6c1ff656` | `6c7922b95706a0bc203ef23a66e1d8578843f4facf93ded18c08f8edeaac798c` |
+
+The [native](tests/test_native_run_runtime.py) and [web](tests/test_run_runtime.py)
+checks ran shipping and composed pages across hosts. Switching surfaces
+invalidated approval. A reviewed non-root page opened at the exact address
+and the page server left an unrelated API unavailable. Qt menu tests
+substituted the external browser opener and ran real app processes.
+
+The installed pair passed 222 Qt checks, 14 native launch checks,
+10 web run checks and five rescan checks. Chromium passed 83 editor,
+five image and nine signature tests. Five focused browser checks passed
+in each of Chromium, Firefox and WebKit without Qt. A separate driver
+used those browsers with the CPython 3.15 desktop installation. Each
+opened the native sign-in dialog at `/review`, left the provider
+untouched and stopped the child. Qt 6.11.2 ran offscreen. The browser
+driver and offline install checks used CPython 3.12.
+
+Upgrade from the protocol 26 pair (`910554c0` and `40d29825`), reinstall,
+rollback, recovery and removal passed. The rehearsal refused 26 crossed
+or untagged launches. The private walkthrough packer also verified the
+inert shipping preview and refusal of POST.
 
 ### Control values and displayed labels
 
