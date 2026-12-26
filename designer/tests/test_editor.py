@@ -761,7 +761,7 @@ def convert(png: Annotated[bytes, hug.File(max_bytes=24000, accept="image/png")]
         expect(p.locator("#palette-list")).to_contain_text("No matching components.")
         self.assertEqual(self.source.read_bytes(), content)
 
-    def test_create_filtered_reader_by_keyboard(self):
+    def draft_filtered_reader(self):
         from test_table_runtime import LIBRARY
 
         self.source.write_bytes(LIBRARY)
@@ -779,6 +779,31 @@ def convert(png: Annotated[bytes, hug.File(max_bytes=24000, accept="image/png")]
         choice = p.get_by_role("checkbox", name="category")
         expect(choice).not_to_be_checked()
         choice.press("Space")
+        return p
+
+    def test_refresh_remembers_unavailable_filter_until_unchecked(self):
+        p = self.draft_filtered_reader()
+        updated = self.source.read_bytes().replace(b"category", b"genre")
+        self.source.write_bytes(updated)
+        p.locator("#project").click()
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_role("button", name="Refresh list").press("Enter")
+        expect(dialog.get_by_role("status")).to_contain_text("1 updated")
+        p.keyboard.press("Escape")
+        retired = p.get_by_role("checkbox", name="category (unavailable)")
+        expect(retired).to_be_checked()
+        retired.uncheck()
+        expect(retired).to_be_disabled()
+        p.get_by_role("checkbox", name="genre").check()
+        self.review()
+        diff = p.locator("#body pre")
+        expect(diff).to_contain_text("genre")
+        expect(diff).not_to_contain_text("category")
+        self.assertEqual(self.source.read_bytes(), updated)
+        self.assertFalse((self.project / "app.py").exists())
+
+    def test_create_filtered_reader_by_keyboard(self):
+        p = self.draft_filtered_reader()
         self.review()
         expect(p.locator("#body pre")).to_contain_text("filters=")
         expect(p.get_by_role("dialog")).to_contain_text("Visitors")
@@ -1275,6 +1300,99 @@ def shelf(section: str):
             "Package weight",
         )
         self.assertFalse((self.project / "imported").exists())
+
+    def refresh_shipping_draft(self, source, change):
+        self.start(".")
+        p = self.page
+        p.locator("#new").click()
+        p.get_by_role("button", name="Create draft").click()
+        p.get_by_role("button", name="Add form · calculate_shipping in file.py").click()
+        p.locator("#prop-button").fill("Estimate")
+        expect(self.preview.locator(".outline .submit-caption")).to_have_text(
+            "Estimate"
+        )
+        props = p.locator("#properties")
+        props.get_by_role("checkbox", name="weight").check()
+        props.get_by_label("Focus on success").select_option("international")
+        self.source.write_bytes(source)
+        p.locator("#project").click()
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_role("button", name="Refresh list").press("Enter")
+        expect(dialog.get_by_role("status")).to_contain_text(change)
+        p.keyboard.press("Escape")
+        expect(dialog).to_be_hidden()
+        return p
+
+    def test_refresh_draft_updates_inputs_without_reselecting_the_form(self):
+        source = self.original.replace(b"False):", b"False, express: bool = False):")
+        p = self.refresh_shipping_draft(source, "1 updated")
+        props = p.locator("#properties")
+        expect(p.locator("#prop-button")).to_have_value("Estimate")
+        expect(
+            props.get_by_text("weight, international, express", exact=True)
+        ).to_be_visible()
+        expect(props.get_by_role("checkbox", name="weight")).to_be_checked()
+        expect(props.get_by_label("Focus on success")).to_have_value("international")
+        props.get_by_role("checkbox", name="express").check()
+        props.get_by_label("Focus on success").select_option("express")
+        self.review()
+        diff = p.locator("#body pre")
+        expect(diff).to_contain_text('button="Estimate"')
+        expect(diff).to_contain_text('clear_on_success=["weight", "express"]')
+        expect(diff).to_contain_text('focus_on_success="express"')
+        self.assertEqual(self.source.read_bytes(), source)
+        self.assertFalse((self.project / "app.py").exists())
+
+    def test_refresh_preserves_unavailable_success_choices_until_removed(self):
+        source = self.original.replace(b"weight", b"mass").replace(
+            b"international", b"overseas"
+        )
+        p = self.refresh_shipping_draft(source, "1 updated")
+        props = p.locator("#properties")
+        missing = props.get_by_role("checkbox", name="weight (unavailable)")
+        focus = props.get_by_label("Focus on success")
+        expect(missing).to_be_checked()
+        expect(focus.locator("option:checked")).to_have_text(
+            "international (unavailable)"
+        )
+        props.get_by_role("checkbox", name="mass").check()
+        expect(missing).to_be_checked()
+        missing.uncheck()
+        expect(missing).to_be_disabled()
+        focus.select_option("overseas")
+        self.review()
+        diff = p.locator("#body pre")
+        expect(diff).to_contain_text('clear_on_success=["mass"]')
+        expect(diff).to_contain_text('focus_on_success="overseas"')
+        self.assertEqual(self.source.read_bytes(), source)
+        self.assertFalse((self.project / "app.py").exists())
+
+    def test_refresh_draft_keeps_missing_form_until_explicit_replacement(self):
+        source = self.original.replace(b"calculate_shipping", b"shipping_quote")
+        p = self.refresh_shipping_draft(source, "1 removed")
+        tree = p.locator("#tree")
+        tree.get_by_role("button", name="Welcome").click()
+        tree.locator('[data-key="0.1"]').click()
+        warning = p.locator("#properties").get_by_role("alert")
+        expect(warning).to_contain_text("unavailable")
+        expect(warning).to_contain_text("calculate_shipping")
+        expect(
+            p.get_by_role("button", name="Add form · calculate_shipping in file.py")
+        ).to_have_count(0)
+        add = p.get_by_role("button", name="Add form · shipping_quote in file.py")
+        expect(add).to_be_visible()
+        p.locator("#properties").get_by_role(
+            "button", name="Remove", exact=True
+        ).click()
+        expect(tree.locator('[data-key="0.1"]')).to_have_count(0)
+        add.click()
+        expect(tree).to_contain_text("shipping_quote")
+        self.review()
+        diff = p.locator("#body pre")
+        expect(diff).to_contain_text("hug.form(shipping_quote")
+        expect(diff).not_to_contain_text("calculate_shipping")
+        self.assertEqual(self.source.read_bytes(), source)
+        self.assertFalse((self.project / "app.py").exists())
 
     def test_refresh_empty_project_and_choose_new_page(self):
         self.source.write_bytes(b"# Work in progress\n")

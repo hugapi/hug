@@ -2002,6 +2002,15 @@ function repairPanel() {
   controls();
 }
 
+function draftPalette() {
+  compose.palette(
+    catalog(),
+    insert,
+    null,
+    model.site_routes,
+    model.asset_prefixes,
+  );
+}
 function apply(next, keepHistory = false) {
   clearTimeout(timer);
   epoch++;
@@ -2033,14 +2042,7 @@ function apply(next, keepHistory = false) {
     : "Insert";
   $("manage").hidden = !model.page || model.create === true;
   $("discard").hidden = !model.create;
-  if (model.create)
-    compose.palette(
-      catalog(),
-      insert,
-      null,
-      model.site_routes,
-      model.asset_prefixes,
-    );
+  if (model.create) draftPalette();
   else if (sections?.length) compose.palette([], insert, sections);
   group = null;
   frame.title = model.page ? "Page layout preview" : "Synthetic form preview";
@@ -2948,6 +2950,11 @@ function project({ reviewRecovery = false } = {}) {
           }
         });
         targets = result.targets;
+        if (model?.create) {
+          draftPalette();
+          inspector();
+          redraw(false);
+        }
         summary.textContent =
           added + " added · " + updated + " updated · " + removed + " removed";
         if (targets[target]?.removed) {

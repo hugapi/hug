@@ -36,19 +36,24 @@ export function choices(panel, available, current, change) {
       ? "Display order · " + names.join(", ")
       : "No filters selected. The reader uses its defaults.";
   }
-  for (const item of available) {
+  const missing = current.filter(
+    (name) => !available.some((item) => (item.name ?? item) === name),
+  );
+  for (const item of [...available, ...missing]) {
     const label = el("label");
     const name = typeof item === "string" ? item : item.name;
+    const unavailable = missing.includes(name);
     const box = el("input");
     box.type = "checkbox";
     box.checked = names.includes(name);
     box.onchange = () => {
+      if (unavailable) box.disabled = true;
       if (box.checked) names.push(name);
       else names.splice(names.indexOf(name), 1);
       describe();
       change([...names]);
     };
-    label.append(box, name);
+    label.append(box, unavailable ? name + " (unavailable)" : name);
     list.append(label);
     if (item.choices)
       list.append(

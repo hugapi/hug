@@ -203,6 +203,10 @@ export function makeComponent(kind, intent, fn, columns) {
   return { kind, children: [{ kind: "text", text: "New text" }] };
 }
 
+function selectable(fn) {
+  return !fn.standalone_only && !fn.surfaces.length && !/[\\/]/.test(fn.file);
+}
+
 export function palette(
   catalog,
   insert,
@@ -277,9 +281,7 @@ export function palette(
         route.route + (route.guarded ? " · Guarded page link" : " · Page link"),
         route,
       );
-    const available = catalog.filter(
-      (f) => !f.standalone_only && !f.surfaces.length && !/[\\/]/.test(f.file),
-    );
+    const available = catalog.filter(selectable);
     for (const fn of available) {
       add("form", fn.name, fn.file + " · Form", fn);
       if (reader(fn)) add("table", fn.name, fn.file + " · Table", fn);
@@ -468,10 +470,28 @@ export function properties({
       [1, 2, 3, 4, 5, 6].map((n) => [n, "Heading " + n]),
       Number,
     );
-  if (node.kind === "form") {
-    const fn = catalog.find(
-      (f) => f.name === node.target.name && f.file === node.target.path,
+  // Refresh can retire a function without changing the user's draft.
+  // Match the original file and name only. Keep structural actions available.
+  const fn =
+    node.target &&
+    catalog.find(
+      (f) =>
+        f.name === node.target.name &&
+        f.file === node.target.path &&
+        selectable(f),
     );
+  if (node.target && (!fn || (node.kind === "table" && !reader(fn)))) {
+    const warning = el(
+      "p",
+      "warning",
+      node.target.name +
+        " in " +
+        node.target.path +
+        " is unavailable. Restore the function and refresh the list, or remove this layer and add another.",
+    );
+    warning.setAttribute("role", "alert");
+    basic.append(warning);
+  } else if (node.kind === "form") {
     const fields = fn.success_inputs ?? fn.fields;
     edit(
       "button",
@@ -484,17 +504,24 @@ export function properties({
       row("Binding", node.binding),
       row("Inputs", fn.fields.join(", ") || "None"),
     );
-    if (fields.length) {
+    const missing = node.clear_on_success.filter(
+      (name) => !fields.includes(name),
+    );
+    const focus = node.focus_on_success;
+    const missingFocus = focus && !fields.includes(focus);
+    if (fields.length || missing.length || missingFocus) {
       const clear = el("fieldset");
       clear.append(el("legend", "", "Clear on success"));
       const boxes = [];
-      for (const name of fields) {
+      for (const name of [...fields, ...missing]) {
+        const unavailable = missing.includes(name);
         const c = el("input");
         c.type = "checkbox";
         c.value = name;
         c.checked = node.clear_on_success.includes(name);
         boxes.push(c);
         c.onchange = () => {
+          if (unavailable) c.disabled = true;
           update(
             "clear_on_success",
             boxes.filter((b) => b.checked).map((b) => b.value),
@@ -502,25 +529,27 @@ export function properties({
           finish();
         };
         const l = el("label");
-        l.append(c, document.createTextNode(name));
+        l.append(
+          c,
+          document.createTextNode(unavailable ? name + " (unavailable)" : name),
+        );
         clear.append(l);
       }
       basic.append(clear);
-      edit(
+      const options = [["", "No target"], ...fields.map((k) => [k, k])];
+      if (missingFocus) options.push([focus, focus + " (unavailable)"]);
+      const select = edit(
         "focus_on_success",
         "Focus on success",
-        node.focus_on_success,
-        [["", "No target"], ...fields.map((k) => [k, k])],
+        focus,
+        options,
         (v) => v || null,
       );
+      if (missingFocus) select.options[select.length - 1].disabled = true;
     }
-  }
-  if (node.kind === "table") {
-    const fn = catalog.find(
-      (f) => f.name === node.target.name && f.file === node.target.path,
-    );
-    if (fn?.filters?.length)
-      choices(basic, fn.filters, node.filters ?? [], (names) => {
+  } else if (node.kind === "table") {
+    if (fn.filters?.length || node.filters?.length)
+      choices(basic, fn.filters ?? [], node.filters ?? [], (names) => {
         update("filters", names);
         finish();
       });

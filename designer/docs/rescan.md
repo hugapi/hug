@@ -30,6 +30,20 @@ with disk. If you want to open a different entry, keep a copy of any
 work you need before discarding the draft. Other tabs may still show
 their old lists. Refresh each one as needed.
 
+## Refresh while building a new page
+
+In a browser page draft, **Refresh list** updates Insert and Properties
+without losing the selected form's caption or success settings. Check
+the new public inputs before saving. If Python no longer supplies an input
+or filter, its checked box stays visible with **unavailable** beside its
+name. Uncheck it and choose its replacement. For missing focus targets,
+choose a current field or **No target**.
+
+A renamed function remains on the page under its old name. Restore it in
+Python and refresh, or remove the layer and add the intended replacement.
+Review connections and permissions before saving. A refresh never
+redirects a submission to a different function.
+
 ## Which functions can appear?
 
 | Launch | Refresh includes |
