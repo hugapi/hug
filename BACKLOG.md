@@ -1,5 +1,7 @@
 # Hug 3 engineering queue
 
+Start with the [integrated baseline and next three tasks](FOUNDATION.md).
+
 [Roadmap](ROADMAP.md) defines release gates. [Status](IMPLEMENTATION_STATUS.md)
 maps evidence to proposals. This file records independent work in flight
 and what to pick up next. Update assignments at handoff. Use one writer per

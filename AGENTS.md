@@ -1,6 +1,7 @@
 # Working on Hug 3
 
-Read ROADMAP.md and IMPLEMENTATION_STATUS.md before changing a milestone.
+Start with FOUNDATION.md. Before changing a milestone, read the relevant
+sections of ROADMAP.md and IMPLEMENTATION_STATUS.md.
 Use accepted HOPEs at the revision linked there. Record design decisions
 and keep evidence current. This is a greenfield Rust framework for ordinary
 Python functions. No dependency on Hug 2 behavior.

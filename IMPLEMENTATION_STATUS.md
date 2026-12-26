@@ -2,6 +2,17 @@
 
 The current priority is [private beta 1](PRIVATE_BETA.md). Production gates remain open.
 
+**26 December 2026 · [Foundation](FOUNDATION.md).** Linux core 5d325709
+and studio b7a20553, protocol 28, Flutter 2d5062306556acc5. Rust workspace
+588 tests, studio 163, installed selection 54, Flutter bridge 24 and two
+studio bounds tests passed. Chromium at 375px retained a rejected draft,
+saved, refreshed and corrected a row, then refused a stale correction.
+WebKit reopened the same SQLite file with one row at revision 2.
+Flutter Chromium refused negative shipping before invocation and accepted
+zero. Desktop Flutter exercised greeting, shipping and a persistent board.
+The paired update and rollback preserved a scratch edit and the SDK.
+No phone, deployment, timed human or full Flutter journal claim.
+
 **26 December 2026 · Independent execution.** Core ce4d314b, Studio
 c04b15d5 and protocol 28. Start with the [guide](MORNING.md) or
 [acceptance evidence](research/execution.md). Draft HOPE-9999 at

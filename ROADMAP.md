@@ -1,5 +1,7 @@
 # Hug 3 delivery plan
 
+Start with the [integrated baseline and next three tasks](FOUNDATION.md).
+
 The current priority is [private beta 1](PRIVATE_BETA.md). Production gates remain open.
 
 [Accepted HOPEs at 13d2c97](https://github.com/hugapi/HOPE/tree/13d2c97bbaf8aa5552a8af559daecbe52b7ae777/all)

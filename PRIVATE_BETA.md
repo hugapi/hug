@@ -3,12 +3,15 @@
 For [independent execution](MORNING.md), open a fresh beta terminal and
 type `hug-execution`. The separate worker and Lambda ZIP builder work
 offline. See [private deployment](DEPLOYMENT.md) before using AWS.
-Use `start status` to check core ce4d314b and flutter-2d5062306556acc5.
+Check `start status` for [foundation](FOUNDATION.md) core 5d325709,
+studio b7a20553 and flutter-2d5062306556acc5. In a fresh shell try
+`cd "$HUG_BETA_HOME/projects/foundation/practice"` and `hug ui .`.
+See the [offline lessons](docs/offline-trial.md).
 
 For the [overnight workshop](examples/workshop/MORNING.md), type `hug-morning` in a fresh
 shell. The [examples](examples/workshop/README.md) include a blank folder.
-The workshop uses experimental core features. Edit bounded forms in Python
-until Studio can resolve Range and Length.
+The workshop uses experimental core features. Qt and web studio preview literal Range
+and Length fields. Edit the rules in Python.
 
 The [Flutter preview](#flutter-preview) is an optional part of the private launcher.
 The Linux owner preview opens in your own copy of shipping. Run
@@ -171,7 +174,10 @@ because builds may have identical filenames.
 For a new directory only, pass --init once. Stage later pairs with
 
 ```bash
-python3.12 -IB tools/beta/stage.py ~/Projects/hug-beta REPORT WHEELHOUSE QT_WHEELS
+python3.12 -IB tools/beta/stage.py --aws-sdk SDK_WHEELS ~/Projects/hug-beta REPORT WHEELHOUSE QT_WHEELS
+python3.12 -IB tools/beta/install_preview.py ~/Projects/hug-beta STUDIO_BUNDLE --next-sha256 PENDING_SHA --verified-sha256 TESTED_MANIFEST_SHA
+~/Projects/hug-beta/start update
+~/Projects/hug-beta/start status
 ```
 
 Launcher and smoke scripts are installed once. Version pin or launcher changes
