@@ -58,3 +58,16 @@ Hug 3.0.0a2 wheel SHA-256
 The ten other shipping and composed recovery checks passed on each engine.
 The final direct-typing probe passed on Chromium and Firefox and produced
 one expected failure on WebKit. No engine skips the probe.
+
+## Would a link to the label solve this?
+
+On the 1b32536c wheel the installed WebKit shipping checks still passed
+with the single expected failure. I also tried a reduced page with an
+unrelated input between the summary link and the field. With scripts
+disabled, targeting the label, a wrapping label or a short description
+immediately before the field lost immediate typing in **all three**
+engines. Adding `tabindex="-1"` focused the label or description, leaving
+the field unedited. With an ordinary label, Enter then Tab reached the
+field and accepted typing. Direct links accepted typing immediately in
+Chromium 161 and Firefox 162.0.1. Keep the direct target, summary focus
+and [keyboard fallback](../docs/accessibility.md) for WebKit 27.2.

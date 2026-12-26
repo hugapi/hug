@@ -10,13 +10,14 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | [Private beta 1](PRIVATE_BETA.md) | Maintain one verified local pair and integrate acceptance results |
-| Access | Installed apps | Replay native and browser shipping and board changes |
-| Parity | Update checks | Preserve projects and active sessions |
-| Numbers | Libraries | Verify four standard library examples and unsupported cases |
-| hug studio team | Both editors | Verify blank-to-app, review, recovery and example capture |
+| Lead | [Private beta 1](PRIVATE_BETA.md) and M7 | Keep the owner's active pair separate from platform and editor changes |
+| Access | Companion edits | Verify input-key-only repairs against desktop and browser studio |
+| Parity | Platform receipts | Compare one complete hosted matrix and rehearse refusals |
+| Numbers | Source evidence | Confirm placeholder and form identities after reopening without imports |
+| hug studio team | Both editors | Verify reopened drafts and literal choice labels |
 
-After private beta, resume soak tests, comparative benchmarks, platform certification and final release automation.
+Keep platform, soak, comparative benchmark and release automation work
+separate from beta updates. The owner is the only human participant.
 
 Next native gates include desktop accessibility on each platform,
 platform packaging, and replaying the [editor round trip](research/authoring/roundtrip.md) with candidate builds. Require
