@@ -145,6 +145,132 @@ class ProjectDesktop(unittest.TestCase):
         self.assertIn("other.estimate", project.review.toPlainText())
         self.assertFalse(list(self.root.rglob("*.imported")))
 
+    def test_filter_authored_interfaces_by_keyboard_without_invoking(self):
+        self.other.write_text(
+            """import hug
+from pathlib import Path
+marker = Path(__file__).with_suffix(".imported")
+marker.touch()
+def _identify(request): marker.touch()
+@hug.cli("quote")
+@hug.get("/quote")
+def quote(weight: int): return weight
+@hug.post("/reserve", provide={"_actor": _identify})
+def reserve(weight: int, _actor): marker.touch()
+@hug.stream("/events")
+def events(): yield 1
+@hug.ui("/edit")
+def edit(): pass
+@hug.page("/", provide={"_actor": _identify})
+def home(_actor): return hug.text("Welcome")
+""",
+            encoding="utf-8",
+        )
+        project = self.project
+        surface = project.surface
+        self.assertFalse(surface.isVisible())
+        self.browse("other")
+        self.assertTrue(surface.isVisible())
+        self.assertEqual(surface.currentText(), "All")
+        self.assertEqual(project.items.count(), 6)
+        surface.setFocus()
+        for interface, name in zip(
+            ("GET", "POST", "Stream", "Page", "UI", "CLI"),
+            ("quote", "reserve", "events", "home", "edit", "quote"),
+            strict=True,
+        ):
+            project.trust.setChecked(True)
+            self.test.keyClick(surface, self.key.Key_Down)
+            self.assertEqual(surface.currentText(), interface)
+            rows = [project.items.item(i) for i in range(project.items.count())]
+            self.assertEqual(
+                [r for r in rows if not r.isHidden()], [project.items.currentItem()]
+            )
+            detail = project.review.toPlainText()
+            self.assertIn(f"other.{name}", detail)
+            self.assertNotIn("_actor", detail)
+            self.assertNotIn("_identify", detail)
+            self.assertIn("access checks", detail)
+            self.assertFalse(project.trust.isChecked())
+            self.assertTrue(project.open_button.isVisible())
+            self.assertFalse(project.open_button.isEnabled())
+        self.assertIn("GET, CLI", detail)
+        project.search.setText("reserve")
+        self.assertIsNone(project.items.currentItem())
+        surface.setCurrentText("POST")
+        self.assertIn("other.reserve", project.review.toPlainText())
+        self.test.keyClick(surface, self.key.Key_Tab)
+        self.assertTrue(project.items.hasFocus())
+        self.test.keyClick(project.items, self.key.Key_Return)
+        self.assertTrue(project.review.hasFocus())
+        project.up.click()
+        self.wait(project.isEnabled)
+        self.assertFalse(surface.isVisible())
+        self.browse("other")
+        self.assertEqual(surface.currentText(), "All")
+        self.assertFalse(project.apps)
+        self.assertFalse(self.other.with_suffix(".imported").exists())
+
+    def test_accessible_interface_selection_requires_commit_and_resets_trust(self):
+        from PySide6.QtGui import QAccessible
+
+        self.addCleanup(QAccessible.setActive, QAccessible.isActive())
+        QAccessible.setActive(True)
+        self.other.write_text(
+            "import hug\n@hug.page('/')\ndef home(): return hug.text('Hello')\n"
+            "@hug.get('/check')\ndef check(): pass\n",
+            encoding="utf-8",
+        )
+        self.browse("other")
+        project = self.project
+        project.trust.setChecked(True)
+        self.assertTrue(project.open_button.isEnabled())
+        surface = project.surface
+        surface.setFocus()
+        combo = QAccessible.queryAccessibleInterface(surface)
+        for key in (self.key.Key_Escape, self.key.Key_Return):
+            actions = combo.actionInterface()
+            actions.doAction(actions.showMenuAction())
+            self.app.processEvents()
+            menu = combo.child(0)
+            get = menu.child(1)
+            self.assertEqual(get.text(QAccessible.Text.Name), "GET")
+            self.assertTrue(menu.selectionInterface().select(get))
+            self.app.processEvents()
+            self.assertEqual(surface.view().currentIndex().row(), 1)
+            self.assertEqual(surface.currentText(), "All")
+            self.assertTrue(project.trust.isChecked())
+            self.test.keyClick(surface.view(), key)
+            self.app.processEvents()
+            self.assertFalse(surface.view().isVisible())
+            committed = key == self.key.Key_Return
+            self.assertEqual(
+                combo.text(QAccessible.Text.Value), "GET" if committed else "All"
+            )
+            self.assertEqual(project.trust.isChecked(), not committed)
+            self.assertEqual(project.open_button.isEnabled(), not committed)
+        self.assertIn("other.check", project.review.toPlainText())
+        self.assertFalse(project.apps)
+
+    def test_registered_api_filter_does_not_enable_launch(self):
+        self.other.write_text(
+            "import hug\n@hug.get('/check')\ndef check(): pass\ndef helper(): pass\n",
+            encoding="utf-8",
+        )
+        self.browse("other")
+        project = self.project
+        self.assertEqual(project.surface.count(), 2)
+        project.surface.setCurrentText("GET")
+        self.assertIn("other.check", project.review.toPlainText())
+        self.assertFalse(project.trust.isVisible())
+        self.assertFalse(project.open_button.isVisible())
+        project.search.setText("helper")
+        self.assertIsNone(project.items.currentItem())
+        project.search_project.click()
+        self.wait(project.isEnabled)
+        self.assertFalse(project.surface.isVisible())
+        self.assertIn("other.helper", project.review.toPlainText())
+
     def test_changed_signature_or_body_requires_new_confirmation(self):
         self.browse("other")
         self.other.write_text(SOURCE.replace("1.25", "4.50"), encoding="utf-8")
@@ -190,6 +316,7 @@ groups = {"other.py:tax" = "Billing", "other.py:quote" = "Billing"}
         self.browse("other")
         project = self.project
         self.assertTrue(project.module_tools.isVisible())
+        self.assertIn("Set by hug.layout.toml", project.module_tools.toPlainText())
         self.assertEqual(
             project.module_tools.toPlainText().splitlines()[1:],
             ["Billing · tax, quote", "Other tools · discount"],

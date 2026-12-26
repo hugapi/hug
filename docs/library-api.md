@@ -60,6 +60,15 @@ When the project root is the current directory, `--project --json` can
 include `module_sections`. Each entry has a nullable `label` and ordered
 function `names`. These are the tools the generated module view will
 show. The source catalog can also list hidden or unsupported functions.
+`layout_reason` explains the layout in plain language. Avoid parsing that
+text to determine eligibility.
+
+On a direct public definition, `authored_surfaces` lists the interfaces
+recognized in source, such as `["get", "cli"]`. A function alias or
+re-export never inherits registration labels. Missing labels are
+inconclusive. A dynamic registration may still exist, and a declaration
+grants no permission to execute. The list contains no decorator arguments,
+route values or provider details.
 
 The native picker offers individual launch for local aliases marked
 `alias_form`. This requires explicit scalar annotations, concrete package

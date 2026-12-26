@@ -95,6 +95,7 @@ impl Selection {
 pub(super) struct ModuleOptions {
     pub launch: Option<(&'static str, hug_source::adaptive::ReviewedModule)>,
     pub sections: Vec<hug_source::adaptive::Section>,
+    pub layout_reason: Option<String>,
     aliases: bool,
 }
 
@@ -144,13 +145,13 @@ pub(super) fn module_options(root: &Path, module: &str) -> ModuleOptions {
             if symbols.is_empty() {
                 return options;
             }
-            let Ok((_, sections)) = crate::adaptive::tools(root, &review.path, &mut symbols, false)
-            else {
+            let Ok(tools) = crate::adaptive::tools(root, &review.path, &mut symbols, false) else {
                 return options;
             };
-            if !sections.is_empty() {
+            if !tools.sections.is_empty() {
                 options.launch = Some(("forms", review));
-                options.sections = sections;
+                options.sections = tools.sections;
+                options.layout_reason = Some(tools.reason);
             }
         }
     }
@@ -374,6 +375,14 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     let mut output = String::new();
     if json {
         let mut data = selection.describe(only)?;
+        if scoped {
+            for (index, call) in selection.catalog.callables.iter().enumerate() {
+                let surfaces = hug_source::adaptive::surfaces(call);
+                if !surfaces.is_empty() {
+                    data["callables"][index]["authored_surfaces"] = json!(surfaces);
+                }
+            }
+        }
         if root.is_some()
             && selection.function.is_none()
             && project
@@ -400,6 +409,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
                 }
                 if !options.sections.is_empty() {
                     data["module_sections"] = json!(options.sections);
+                    data["layout_reason"] = json!(options.layout_reason);
                 }
             }
             if let Some((kind, review)) = options.launch {

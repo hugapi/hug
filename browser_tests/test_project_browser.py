@@ -207,6 +207,130 @@ def double(value: int):
         self.assertNotIn("POST", actions)
         self.inert()
 
+    def test_local_interface_filter_combines_search_without_changing_trust(self):
+        (self.root / "desk.py").write_text("""
+import hug
+from pathlib import Path
+Path(__file__).with_name("unrelated").touch()
+
+@hug.get("/canary-read")
+@hug.post("/canary-save", provide={"_actor": canary_provider})
+def books(title: str, *, _actor): pass
+
+@hug.post("/canary-delete")
+def remove(title: str): pass
+
+@hug.stream("/canary-events")
+def events(): pass
+
+@hug.page("/")
+def index(): pass
+
+@hug.ui("/canary-ui")
+def tool(): pass
+
+@hug.cli("canary-command")
+def command(): pass
+
+def ordinary(): pass
+copy = books
+""")
+        (self.root / "proxy.py").write_text("from desk import books as listings\n")
+        page = self.page
+        methods = []
+        self.context.on("request", lambda r: methods.append(r.method))
+        page.reload()
+        self.follow("desk")
+        query = page.get_by_role("searchbox", name="Search this level")
+        picker = page.get_by_role("combobox", name="Local interface")
+        expect(picker.locator("option")).to_have_text(
+            ["All", "GET", "POST", "Stream", "Page", "UI", "CLI"]
+        )
+        items = page.locator("article summary")
+        expect(items.filter(has_text="books(")).to_contain_text("GET · POST")
+        expect(items.filter(has_text="copy(")).not_to_contain_text("GET")
+        self.assertNotIn("canary", page.content())
+        self.assertNotIn("_actor", page.content())
+        query.press("Tab")
+        expect(picker).to_be_focused()
+        page.keyboard.press("ArrowDown")
+        expect(picker).to_have_value("get")
+        page.keyboard.press("Tab")
+        expect(page.get_by_role("button", name="Search", exact=True)).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(items).to_have_count(1)
+        expect(items).to_contain_text("books(")
+        for key, names in (
+            ("post", ["books", "remove"]),
+            ("stream", ["events"]),
+            ("page", ["index"]),
+            ("ui", ["tool"]),
+            ("cli", ["command"]),
+        ):
+            picker.select_option(key)
+            query.press("Enter")
+            expect(picker).to_have_value(key)
+            expect(items).to_contain_text([f"{name}(" for name in names])
+            expect(items).to_have_count(len(names))
+            expect(page.locator("article form")).to_have_count(0)
+            expect(
+                page.get_by_role("button", name="Trust and open module")
+            ).to_have_count(1)
+        picker.select_option("post")
+        query.fill("remove")
+        query.press("Enter")
+        expect(items).to_have_count(1)
+        expect(items).to_contain_text("remove(")
+        expect(picker).to_have_value("post")
+        query.fill("ordinary")
+        query.press("Enter")
+        expect(page.get_by_text("No matching functions.", exact=False)).to_be_visible()
+        page.get_by_role("button", name="Search project").press("Enter")
+        expect(page.get_by_role("link", name="desk.ordinary")).to_be_visible()
+        self.follow("Return to the project")
+        self.follow("proxy")
+        expect(picker).to_have_count(0)
+        expect(items).not_to_contain_text("GET")
+        expect(page.locator("article form")).to_have_count(0)
+        self.assertNotIn("POST", methods)
+        self.inert()
+
+    def test_removed_interface_does_not_silently_show_other_tools(self):
+        page = self.page
+        methods = []
+        self.context.on("request", lambda request: methods.append(request.method))
+        source = self.root / "fees.py"
+        marker = (
+            'from pathlib import Path\nPath(__file__).with_name("unrelated").touch()\n'
+        )
+        source.write_text(marker + "import hug\n@hug.post('/save')\ndef save(): pass\n")
+        self.follow("fees")
+        picker = page.get_by_role("combobox", name="Local interface")
+        picker.select_option("post")
+        page.get_by_role("button", name="Search", exact=True).press("Enter")
+        expect(picker).to_have_value("post")
+        expect(page.locator("article")).to_contain_text("save(")
+        self.assertIn("surface=post", page.url)
+
+        for declaration in (
+            "import hug\n@hug.get('/latest')\ndef latest(): pass\n",
+            "def latest(value: int): return value\n",
+        ):
+            source.write_text(marker + declaration)
+            page.reload()
+            expect(
+                page.get_by_text("This interface is no longer available.")
+            ).to_be_visible()
+            expect(page.locator("article, form")).to_have_count(0)
+            self.inert()
+        page.goto(page.url.replace("surface=post", "surface=unknown-canary"))
+        self.assertNotIn("unknown-canary", page.content())
+        expect(page.locator("article, form")).to_have_count(0)
+        self.follow("Review the module again")
+        expect(page.locator("article")).to_contain_text("latest(")
+        self.assertNotIn("POST", methods)
+        self.inert()
+
     def test_project_search_opens_exact_late_hit_and_rechecks_source(self):
         page = self.page
         earlier = "".join(
@@ -427,6 +551,7 @@ groups = { "parcel/pricing.py:double" = "Rates", "parcel/pricing.py:triple" = "R
         self.follow("parcel")
         self.follow("parcel.pricing")
         tools = self.page.get_by_role("region", name="Tools that will open")
+        expect(tools).to_contain_text("Set by hug.layout.toml to stack.")
         expect(tools.get_by_role("heading", level=3)).to_have_text(
             ["Rates", "Other tools"]
         )

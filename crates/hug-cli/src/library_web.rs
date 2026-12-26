@@ -13,7 +13,7 @@ use std::{fmt::Write, sync::Arc};
 mod process;
 mod search;
 use axum::{extract::DefaultBodyLimit, response::IntoResponse, routing::post, Form};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Mutex;
 
 const SCALAR_HELP: &str = "<p>str passes one text value, even with commas. For a list of numbers, use a typed Python wrapper.</p>";
@@ -362,6 +362,9 @@ fn project_module(
         html.push_str("<p>This module opens its authored page.</p>");
     } else {
         html.push_str(r#"<section id="module-tools" aria-labelledby="tools-title"><h2 id="tools-title">Tools that will open</h2>"#);
+        if let Some(reason) = options.layout_reason.as_deref() {
+            write!(html, "<p>{}</p>", escape(reason)).unwrap();
+        }
         let mut count = 0;
         for section in options.sections {
             if let Some(label) = section.label {
@@ -410,6 +413,34 @@ fn breadcrumbs(html: &mut String, module: &str) {
     html.push_str("</nav>");
 }
 
+const INTERFACES: [(&str, &str); 6] = [
+    ("get", "GET"),
+    ("post", "POST"),
+    ("stream", "Stream"),
+    ("page", "Page"),
+    ("ui", "UI"),
+    ("cli", "CLI"),
+];
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct Filter {
+    q: String,
+    surface: String,
+}
+
+fn local_filter(html: &mut String, available: &BTreeSet<&str>, selected: &str) {
+    html.push_str(r#"<label>Local interface<select name="surface" aria-describedby="local-only"><option value="">All</option>"#);
+    for (key, label) in INTERFACES {
+        if !available.contains(key) {
+            continue;
+        }
+        let active = if selected == key { " selected" } else { "" };
+        write!(html, r#"<option value="{key}"{active}>{label}</option>"#).unwrap();
+    }
+    html.push_str(r#"</select></label><small id="local-only">Filters this level only. Search project checks all interfaces.</small>"#);
+}
+
 async fn page(
     State(data): State<Arc<Browser>>,
     headers: HeaderMap,
@@ -450,10 +481,9 @@ async fn page(
             .map_err(|_| StatusCode::NOT_FOUND)?;
         current = &child;
     }
-    let query = uri.query().and_then(|q| q.strip_prefix("q=")).unwrap_or("");
-    let q = percent_encoding::percent_decode_str(&query.replace('+', " "))
-        .decode_utf8_lossy()
-        .to_lowercase();
+    let axum::extract::Query(filter) =
+        axum::extract::Query::<Filter>::try_from_uri(&uri).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let q = filter.q.to_lowercase();
     let name = if project && current.module.is_empty() {
         "Project".to_owned()
     } else {
@@ -474,8 +504,23 @@ async fn page(
     );
     let mut pages = BTreeMap::new();
     let mut focused = None;
+    let mut available = BTreeSet::new();
+    let surface = (project && !filter.surface.is_empty()).then_some(filter.surface.as_str());
     if project {
         breadcrumbs(&mut html, &current.module);
+        available.extend(
+            current
+                .callables
+                .iter()
+                .flat_map(hug_source::adaptive::surfaces)
+                .copied(),
+        );
+        // A bookmarked filter can outlive a registration. Do not silently
+        // widen the selection or issue trust controls for a different app.
+        if surface.is_some_and(|key| !available.contains(key)) {
+            write!(html, r#"<p>This interface is no longer available. <a href="{}">Review the module again</a>.</p></main></html>"#, escape(uri.path())).unwrap();
+            return Ok((REVIEW_HEADERS, Html(html)));
+        }
         if let Some(name) = uri.query().and_then(|q| q.strip_prefix("function=")) {
             focused = current
                 .callables
@@ -513,7 +558,11 @@ async fn page(
     } else {
         "Filter this module"
     };
-    write!(html,r#"<form method="get"><label>{search}<input type="search" name="q" maxlength="128" value="{}"></label><button>Search</button>"#,escape(&q)).unwrap();
+    write!(html,r#"<form method="get"><label>{search}<input type="search" name="q" maxlength="128" value="{}"></label>"#,escape(&q)).unwrap();
+    if !available.is_empty() {
+        local_filter(&mut html, &available, &filter.surface);
+    }
+    html.push_str("<button>Search</button>");
     if project {
         html.push_str(r#"<button formaction="/search">Search project</button>"#);
     }
@@ -526,7 +575,7 @@ async fn page(
     .unwrap();
     let mut count = 0;
     for module in &current.modules {
-        if module.name.to_lowercase().contains(&q) {
+        if surface.is_none() && module.name.to_lowercase().contains(&q) {
             let label = escape(&module.name);
             if project && !matches!(module.kind, "namespace" | "package" | "source") {
                 write!(
@@ -555,6 +604,14 @@ async fn page(
         .iter()
         .filter(|call| focused.is_none_or(|hit| hit.name != call.name));
     for call in focused.into_iter().chain(others) {
+        let declared = if project {
+            hug_source::adaptive::surfaces(call)
+        } else {
+            &[]
+        };
+        if surface.is_some_and(|key| !declared.contains(&key)) {
+            continue;
+        }
         let target = format!("{}.{}", current.module, call.name);
         if ![&target, &call.origin, &call.doc]
             .iter()
@@ -583,7 +640,26 @@ async fn page(
         } else {
             ""
         };
-        write!(html,r#"<article><details{open}><summary><code>{}{}</code></summary><p>{}</p><small>Origin · {} · {}</small>"#,escape(&call.name),escape(call.signature.as_deref().unwrap_or("(unknown)")),escape(&call.doc),escape(&call.origin),call.evidence).unwrap();
+        write!(
+            html,
+            r#"<article><details{open}><summary><code>{}{}</code>"#,
+            escape(&call.name),
+            escape(call.signature.as_deref().unwrap_or("(unknown)"))
+        )
+        .unwrap();
+        for (key, label) in INTERFACES {
+            if declared.contains(&key) {
+                write!(html, "<small> · {label}</small>").unwrap();
+            }
+        }
+        write!(
+            html,
+            r#"</summary><p>{}</p><small>Origin · {} · {}</small>"#,
+            escape(&call.doc),
+            escape(&call.origin),
+            call.evidence
+        )
+        .unwrap();
         if authored
             || (project
                 && call
@@ -655,7 +731,9 @@ async fn page(
         }
         html.push_str(r#"<p>Importing runs library code on this computer. A new form replaces any form opened from this browser. Finish any work there first.</p><button>Trust and open form in a new tab</button></form></details></article>"#);
     }
-    if count == 0 && (!authored || !q.is_empty()) {
+    if count == 0 && surface.is_some() {
+        html.push_str("<p>No matching functions. Try another term or select All interfaces.</p>");
+    } else if count == 0 && (!authored || !q.is_empty()) {
         html.push_str(
             "<p>No matching public declarations. Compiled modules may need a matching stub.</p>",
         );
