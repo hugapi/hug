@@ -140,7 +140,7 @@ from pathlib import Path
 
 Path(__file__).with_name("imported").touch()
 
-def reserve(name: str, size: Literal["S", "M", "L"]="M", notify: bool=False, note: str="hidden-default"):
+def reserve(name: str, agree: bool, other: bool | None, flag_label: Literal["true", "false"]="false", size: Literal["S", "M", "L"]="M", notify: bool=False, note: str="hidden-default"):
     raise AssertionError("writer")
 
 def stock(*, category: Literal["All", "Books"]="Books", mode: Literal["All", "New"]="All"):
@@ -174,7 +174,13 @@ def home():
                 canvas.findChild(QComboBox, "filter.0.1.category").currentText(),
                 "Books",
             )
-            self.assertEqual(len(canvas.findChildren(QComboBox)), 2)
+            for name in ("agree", "other", "flag_label"):
+                choice = canvas.findChild(QComboBox, name)
+                self.assertEqual(choice.currentData(), "false", name)
+                self.assertEqual(
+                    choice.currentText(), "false" if name == "flag_label" else "No"
+                )
+            self.assertEqual(len(canvas.findChildren(QComboBox)), 5)
             self.assertEqual(canvas.findChild(QTableWidget).rowCount(), 0)
             for widget in (
                 canvas.findChildren(QPushButton)

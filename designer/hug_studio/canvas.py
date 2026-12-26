@@ -75,7 +75,7 @@ def _input(field, label, hint, rows, index):
             )
         else:
             item["boolean"] = True
-            item["default"] = "No"
+            item["default"] = "false"
     elif control in samples:
         item["default"] = samples[control]
     return item
