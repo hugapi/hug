@@ -1,0 +1,17 @@
+<section id="posts" aria-label="Posts" aria-live="polite">
+  {% if unavailable %}
+    <p>Posts are unavailable. <a href="">Retry</a></p>
+  {% else %}
+    <table>
+      <thead><tr><th>Created</th><th>Text</th></tr></thead>
+      <tbody>
+        {% for item in items %}
+          <tr><td>{{ item.created }}</td><td>{{ item.text }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if cursor %}<a href="/">Newest</a>{% endif %}
+    {% if next_cursor %}<a href="/?cursor={{ next_cursor }}">Older</a>{% endif %}
+    <a href="">Refresh</a>
+  {% endif %}
+</section>

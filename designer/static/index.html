@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>hug studio</title>
+    <link rel="icon" type="image/png" sizes="512x512" href="/icon.png" />
+    <link rel="apple-touch-icon" href="/icon.png" />
+    <link rel="stylesheet" href="/editor.css" />
+    <script type="module" src="/editor.js"></script>
+  </head>
+  <body>
+    <a href="#inspector" class="skip">Skip to properties</a>
+    <header class="top">
+      <h1 class="brand" title="embrace simplicity.">
+        <img src="/logo.png" width="36" height="36" alt="" />
+        <span>hug <span class="studio">studio</span></span>
+      </h1>
+      <button id="overview-button" class="secondary" hidden>
+        <i data-icon="table"></i>Overview
+      </button>
+      <div class="path">
+        <span id="file"></span><span class="sep">/</span>
+        <button
+          id="project"
+          aria-haspopup="dialog"
+          aria-labelledby="function project"
+          aria-label="Choose a function or page"
+        >
+          <span id="function">Open project</span><i data-icon="down"></i>
+        </button>
+      </div>
+      <div class="actions">
+        <span id="status" role="status"></span>
+        <button id="undo" title="Undo (Ctrl Z)" aria-label="Undo" disabled>
+          <i data-icon="undo"></i>
+        </button>
+        <button
+          id="redo"
+          title="Redo (Ctrl Shift Z)"
+          aria-label="Redo"
+          disabled
+        >
+          <i data-icon="redo"></i>
+        </button>
+        <button id="review" class="primary" disabled>
+          <i data-icon="diff"></i>Review<span class="wide"> changes</span>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section id="overview" hidden aria-labelledby="overview-title">
+        <div class="overview-heading">
+          <div>
+            <h2 id="overview-title">Forms overview</h2>
+            <p>
+              Select a field to edit it, or choose Edit form to start with the
+              title.
+            </p>
+          </div>
+          <div class="overview-actions">
+            <span><i data-icon="shield"></i>Sample values · Preview only</span>
+            <button
+              id="module-native"
+              class="secondary"
+              aria-haspopup="dialog"
+              hidden
+            >
+              <i data-icon="desktop"></i>Run desktop
+            </button>
+            <button
+              id="module-web"
+              class="secondary"
+              aria-haspopup="dialog"
+              hidden
+            >
+              <i data-icon="play"></i>Run browser
+            </button>
+            <button
+              id="module-running"
+              class="secondary"
+              aria-haspopup="dialog"
+              hidden
+            >
+              <i data-icon="stop"></i>Running · Stop
+            </button>
+            <button
+              id="layout-history"
+              class="secondary"
+              aria-haspopup="dialog"
+              hidden
+            ></button>
+            <button
+              id="project-layout"
+              class="secondary"
+              aria-haspopup="dialog"
+              hidden
+            >
+              <i data-icon="column"></i>Project layout
+            </button>
+          </div>
+        </div>
+        <div class="overview-scopes" hidden>
+          <label
+            >Show
+            <select
+              id="overview-scope"
+              aria-label="Show project, package or module"
+            ></select>
+          </label>
+          <button id="back-project" class="secondary" hidden>
+            Back to project
+          </button>
+          <p id="scope-origin" aria-live="polite"></p>
+        </div>
+        <p id="overview-warning" class="warning" role="alert" hidden></p>
+        <p id="overview-status" role="alert" hidden></p>
+        <div id="overview-list"></div>
+      </section>
+      <nav id="layers" aria-label="Layers">
+        <div class="panel-title">
+          <h2>Layers</h2>
+          <span id="count"></span>
+          <button id="new" title="Create a new page">
+            <i data-icon="plus"></i>New page
+          </button>
+        </div>
+        <label class="search"
+          ><i data-icon="search"></i
+          ><input
+            id="filter"
+            type="search"
+            aria-label="Search layers"
+            placeholder="Search layers"
+        /></label>
+        <div id="tree"></div>
+        <section id="palette" hidden aria-label="Insert components">
+          <div class="panel-title"><h2>Insert</h2></div>
+          <label class="search"
+            ><i data-icon="search"></i>
+            <input
+              id="palette-filter"
+              type="search"
+              aria-label="Search components"
+              placeholder="Search components"
+            />
+          </label>
+          <div id="palette-list"></div>
+        </section>
+        <div class="bottom">
+          <button id="manage" hidden>
+            <i data-icon="column"></i>Manage page<i data-icon="right"></i>
+          </button>
+          <button id="reverse" hidden>Undo page change</button>
+          <button id="discard" hidden>Discard draft</button>
+          <button id="saved-history" hidden>Undo page creation</button>
+          <button id="source" disabled>
+            <i data-icon="code"></i>View source details<i data-icon="right"></i>
+          </button>
+          <button id="checks" disabled aria-haspopup="dialog">
+            <i data-icon="shield"></i>Accessibility and behavior<i
+              data-icon="right"
+            ></i>
+          </button>
+          <button id="interfaces" hidden disabled aria-haspopup="dialog">
+            <i data-icon="table"></i>Check interfaces<i data-icon="right"></i>
+          </button>
+          <button id="guide" aria-haspopup="dialog">
+            <i data-icon="book"></i>Using hug studio<i data-icon="right"></i>
+          </button>
+          <button id="keys" aria-haspopup="dialog">
+            <i data-icon="keyboard"></i>Keyboard shortcuts<i
+              data-icon="right"
+            ></i>
+          </button>
+        </div>
+      </nav>
+      <section class="canvas" aria-label="Canvas">
+        <div class="tools">
+          <div class="switch">
+            <button id="design" aria-pressed="true">
+              <i data-icon="pointer"></i>Design
+            </button>
+            <button id="try" aria-pressed="false">
+              <i data-icon="play"></i>Preview
+            </button>
+          </div>
+          <div
+            id="sizes"
+            class="devices"
+            role="group"
+            aria-label="Preview width"
+          >
+            <button
+              aria-label="Responsive"
+              title="Responsive"
+              data-width="0"
+              aria-pressed="true"
+            >
+              <i data-icon="desktop"></i>
+            </button>
+            <button
+              aria-label="Tablet"
+              title="Tablet · 768 px"
+              data-width="768"
+              aria-pressed="false"
+            >
+              <i data-icon="tablet"></i>
+            </button>
+            <button
+              aria-label="Phone"
+              title="Phone · 375 px"
+              data-width="375"
+              aria-pressed="false"
+            >
+              <i data-icon="phone"></i>
+            </button>
+          </div>
+          <label class="zoom"
+            ><select id="zoom" aria-label="Zoom">
+              <option value="fit" selected>Fit</option>
+              <option value=".5">50%</option>
+              <option value=".75">75%</option>
+              <option value=".85">85%</option>
+              <option value="1">100%</option>
+              <option value="1.25">125%</option>
+              <option value="1.5">150%</option>
+            </select></label
+          >
+        </div>
+        <div id="notice" role="alert" hidden>
+          <span id="problem"></span><button id="compare">Compare</button>
+        </div>
+        <div
+          id="stage"
+          role="region"
+          aria-label="Scrollable preview"
+          tabindex="0"
+        >
+          <div id="framebox">
+            <iframe
+              id="preview"
+              title="hug synthetic form"
+              sandbox="allow-same-origin"
+              tabindex="-1"
+            ></iframe>
+          </div>
+          <div id="empty">
+            <h1>Opening hug studio…</h1>
+            <p></p>
+          </div>
+        </div>
+        <footer>
+          <span><i data-icon="shield"></i> Synthetic preview</span
+          ><button id="run" disabled><i data-icon="play"></i>Run locally</button
+          ><span id="size"></span>
+        </footer>
+      </section>
+      <aside id="inspector" tabindex="-1" aria-label="Inspector">
+        <div class="panel-title">
+          <h2>Properties</h2>
+          <button
+            id="reset"
+            disabled
+            title="Restore inferred properties"
+            aria-label="Restore inferred properties"
+          >
+            <i data-icon="reset"></i>
+          </button>
+        </div>
+        <div id="properties"></div>
+      </aside>
+    </main>
+    <dialog id="modal" aria-labelledby="title">
+      <div class="panel-title">
+        <h2 id="title"></h2>
+        <button id="close" aria-label="Close"><i data-icon="close"></i></button>
+      </div>
+      <div id="body"></div>
+      <div class="dialog-actions" id="buttons"></div>
+    </dialog>
+    <noscript
+      >hug studio needs JavaScript. Use hug web --preview for an inert preview
+      without scripts.</noscript
+    >
+  </body>
+</html>

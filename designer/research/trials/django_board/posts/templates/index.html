@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Board</title>
+  <style>
+    main { font: 1rem/1.5 system-ui; max-width: 48rem; margin: auto; overflow-wrap: anywhere }
+    label, input, textarea { display: block; box-sizing: border-box; width: 100% }
+    button, input, textarea { padding: .5rem; font: inherit }
+    form, table { margin-block: 1rem }
+    td { white-space: pre-wrap; vertical-align: top }
+    td, th, a { text-align: left; padding: .5rem }
+    .issue { color: #961331 }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Neighborhood board</h1>
+  {% if saved %}<p role="status">Saved.</p>{% endif %}
+  {% if form.errors %}
+    <section tabindex="-1" autofocus aria-labelledby="problem">
+      <h2 id="problem">Check your submission</h2>
+      {% for field in form %}{% if field.errors %}
+        <a href="#{{ field.id_for_label }}">{{ field.label }}</a>
+      {% endif %}{% endfor %}
+    </section>
+  {% endif %}
+  <form action="/" method="post" novalidate>
+    {% csrf_token %}
+    {% for field in form %}
+      {{ field.label_tag }} {{ field }}
+      <p id="{{ field.auto_id }}_error" class="issue" aria-live="polite">{{ field.errors.0 }}</p>
+    {% endfor %}
+    <button>Share a post</button>
+  </form>
+  <noscript><a href="/" target="_blank" rel="noopener">Check updates in a new tab</a></noscript>
+  <p role="alert" id="notice"></p>
+  {% include "rows.html" %}
+</main>
+<script>
+  const form = document.querySelector("form");
+  form.addEventListener("input", event => {
+    const field = event.target;
+    const issue = field.type === "email"
+      ? (!field.validity.valid ? "Enter an email address." : "")
+      : (!field.value.trim() ? "Enter a message." : "");
+    field.setAttribute("aria-invalid", String(Boolean(issue)));
+    field.setAttribute("aria-describedby", field.id + "_error");
+    document.getElementById(field.id + "_error").textContent = issue;
+  });
+
+  const notice = document.querySelector("#notice");
+  let generation = 0;
+  async function refresh(url, navigate) {
+    const id = ++generation;
+    try {
+      const response = await fetch(url, {headers: {"X-Board": "rows"}});
+      if (!response.ok) throw Error();
+      const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+      const rows = doc.getElementById("posts");
+      if (!rows) throw Error();
+      if (id !== generation) return;
+      document.querySelector("#posts").replaceWith(rows);
+      if (navigate) history.pushState(null, "", url);
+      notice.textContent = "";
+    } catch {
+      if (id === generation) notice.textContent = "Could not update posts. Use Refresh to try again.";
+    }
+  }
+  document.addEventListener("click", event => {
+    const link = event.target.closest("#posts a");
+    if (!link || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    refresh(link.href, link.href !== location.href);
+  });
+  addEventListener("popstate", () => refresh(location.href, false));
+  setInterval(() => refresh(location.href, false), 30000);
+</script>
+</body>
+</html>

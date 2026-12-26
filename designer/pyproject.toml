@@ -1,0 +1,33 @@
+[build-system]
+requires = [
+    "setuptools>=77",
+    "setuptools-rust>=1.12",
+    "wheel>=0.45; sys_platform == 'darwin'",
+]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hug-studio"
+version = "0.1.0a1"
+description = "hug studio, a local visual editor for hug 3"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.txt"]
+dependencies = ["hug==3.0.0a2"]
+
+[project.optional-dependencies]
+native = ["PySide6-Essentials>=6.8,<7"]
+
+[tool.setuptools]
+packages = ["hug_studio"]
+
+[tool.setuptools.package-data]
+hug_studio = ["icon.png", "logo.png"]
+
+[[tool.setuptools-rust.bins]]
+target = "hug-studio"
+path = "Cargo.toml"
+cargo-manifest-args = ["--locked"]
+
+[tool.ruff.lint]
+extend-select = ["I"]

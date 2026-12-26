@@ -1,0 +1,184 @@
+name: hug studio
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [codex/hug-3]
+    types: [opened, reopened, synchronize, converted_to_draft]
+    paths:
+      - .github/workflows/hug-studio.yml
+      - designer/**
+      - crates/hug-author/**
+      - crates/hug-cli/src/designer.rs
+      - crates/hug-render/**
+      - crates/hug-source/**
+      - tools/check_wheel.py
+      - tools/check_notices.py
+      - packaging/notices/**
+      - setup.py
+      - pyproject.toml
+      - Cargo.toml
+      - Cargo.lock
+
+permissions:
+  contents: read
+
+jobs:
+  installed:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.draft && github.head_ref == 'codex/hug-3-designer')
+    concurrency:
+      group: hug-studio-${{ github.ref }}-${{ matrix.os }}
+      cancel-in-progress: ${{ !startsWith(matrix.os, 'macos-') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-26-intel, macos-latest]
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.0"
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        # The renderer embeds CSS and JavaScript verbatim. Match the Git
+        # blobs used by the studio archive even on Windows runners.
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: "false"
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - name: Prepare the build environment
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+          python -m pip install --only-binary=:all: setuptools==84.2.1 setuptools-rust==1.14.0 wheel==0.48.0 packaging==26.4 build==1.6.1 ruff==0.17.8
+      - name: Check editor sources
+        if: runner.os == 'Linux'
+        working-directory: designer
+        run: |
+          cargo fmt --all --check
+          cargo fetch --locked
+          python -IB tools/studio_notices.py
+          cargo clippy --locked --all-targets -- -D warnings
+          ruff check .
+          ruff format --check .
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run check
+      - name: Test native editing and filesystem behavior
+        run: cargo test --locked --manifest-path designer/Cargo.toml
+      - name: Check backend suite discovery and native build flags
+        run: python -IB designer/tests/test_installer.py -v
+      - name: Check source package contents and reproducibility
+        run: python -IB -m unittest discover -s designer/tests -p test_source_package.py -v
+      - name: Check trial scoring on synthetic records
+        run: python -IB -m unittest discover -s designer/tests -p test_trials.py -v
+      - name: Build hug and stage the editor source archive from the tested commit
+        run: |
+          python -IB -m pip wheel --no-index --no-deps --no-build-isolation --no-cache-dir --wheel-dir designer/wheelhouse .
+          python -IB designer/tools/source.py HEAD --outdir designer/artifacts/source
+      - name: Build the editor wheel from its source archive
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/studio-target
+          CARGO_NET_OFFLINE: "true"
+        run: python -IB -m pip wheel --no-index --no-deps --no-build-isolation --no-cache-dir --pre --find-links designer/artifacts/source --no-binary=hug-studio --wheel-dir designer/wheelhouse hug-studio
+      - name: Verify separate offline installs, reinstall and remove the editor
+        run: python -IB designer/tools/check_install.py designer/wheelhouse
+      - name: Install shared libraries required by Qt on the headless runner
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libegl1 libgl1 libxkbcommon0 libdbus-1-3
+      - name: Create a private environment with sibling Python and hug executables
+        shell: python
+        run: |
+          import os
+          import venv
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"]) / "studio-runtime"
+          venv.create(root, with_pip=True)
+          with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as paths:
+              print(root / ("Scripts" if os.name == "nt" else "bin"), file=paths)
+      - name: Exercise the installed native editor with Qt Widgets
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -m pip install --no-index --only-binary=:all: --find-links designer/wheelhouse --pre hug-studio
+          python -m pip install --only-binary=:all: "PySide6-Essentials>=6.8,<7"
+          python -IB -c "from PySide6 import QtTest, QtWidgets"
+          python -IB designer/tests/test_studio_session.py -v
+          python -IB designer/tests/qt_canvas.py -v
+          python -IB designer/tests/qt_adaptive.py -v
+          python -IB designer/tests/qt_project_tree.py -v
+          python -IB designer/tests/qt_desktop.py -v
+          python -IB designer/tests/qt_workspace.py -v
+          python -IB designer/tests/qt_native_checks.py -v
+          python -IB designer/tests/qt_keyboard_help.py -v
+          python -IB designer/tests/qt_sample_output.py -v
+          python -IB designer/tests/qt_compare.py -v
+          python -IB designer/tests/qt_create.py -v
+          python -IB designer/tests/qt_success_choices.py -v
+          python -IB designer/tests/qt_board_creation.py -v
+          python -IB designer/tests/qt_roundtrip.py -v
+          python -IB designer/tests/qt_function.py -v
+          python -IB designer/tests/qt_recovery.py -v
+          python -IB designer/tests/qt_insert.py -v
+          python -IB designer/tests/qt_options.py -v
+          python -IB designer/tests/qt_library.py -v
+          python -IB designer/tests/qt_examples.py -v
+          python -IB designer/research/acceptance/interface_selection.py -v InterfaceSelection.test_native
+          python -IB designer/tests/qt_example_repair.py -v
+          python -IB designer/tests/qt_layer_settings.py -v
+          python -IB designer/tests/qt_site.py -v
+          python -IB designer/tests/qt_sections.py -v
+          python -IB designer/tests/qt_section_edit.py -v
+          python -IB designer/tests/qt_section_extract.py -v
+          python -IB designer/tests/qt_chooser.py -v
+          python -IB designer/tests/qt_repair.py -v
+          python -IB designer/tests/qt_presentation_repair.py -v
+          python -IB designer/tests/qt_page_lifecycle.py -v
+          python -IB designer/tests/qt_lifecycle_retention.py -v
+          python -IB designer/tests/qt_page_conflict.py -v
+          python -IB designer/tests/test_native_run_runtime.py -v
+      - name: Check the installed editor in Chromium
+        if: runner.os == 'Linux'
+        env:
+          HUG_AXE_JS: ${{ runner.temp }}/axe/node_modules/axe-core/axe.min.js
+        run: |
+          python -m pip install --no-index --only-binary=:all: --find-links designer/wheelhouse --pre hug-studio
+          python -m pip install --only-binary=:all: playwright==1.66.1
+          python -m playwright install --with-deps --only-shell chromium
+          npm install --prefix "$RUNNER_TEMP/axe" --ignore-scripts --no-audit --no-fund axe-core@4.10.3
+          python -IB designer/research/acceptance/interface_selection.py -v InterfaceSelection.test_browser
+          python -IB designer/tests/test_editor.py -v
+          python -IB designer/tests/test_adaptive_browser.py -v
+          python -IB designer/tests/test_browser_first_run.py -v
+          python -IB designer/tests/test_example_numbers_browser.py -v
+          python -IB designer/tests/test_library_browser.py -v
+          python -IB designer/tests/test_cut.py -v
+          python -IB designer/tests/test_accessibility_tree.py -v
+          python -IB designer/tests/test_images.py -v
+          python -IB designer/tests/test_studio.py -v
+          python -IB designer/tests/test_shared_action.py -v
+          python -IB designer/tests/test_table_section_browser.py -v
+          python -IB designer/tests/test_recovery_guide.py -v
+          python -IB designer/tests/test_table_browser.py -v
+          python -IB designer/tests/test_signature_runtime.py -v
+          python -IB designer/tests/test_watch.py -v
+          python -IB designer/benchmarks/browser.py --fields 2 --samples 1
+          python -IB designer/benchmarks/pages.py --nodes 20 --samples 1 > "$RUNNER_TEMP/board-smoke.json"
+          python -IB designer/benchmarks/startup.py --files 3 --samples 2
+          python -IB designer/benchmarks/session.py --files 3 --fields 2 --edits 2 --reloads 1 --every 2
+      - name: Maintain the native board and run the saved source with hug alone
+        if: runner.os == 'Linux'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -m venv "$RUNNER_TEMP/board-worker"
+          export GUIBUILDER_HUG_ONLY_PYTHON="$RUNNER_TEMP/board-worker/bin/python"
+          "$GUIBUILDER_HUG_ONLY_PYTHON" -m pip install --no-index --only-binary=:all: --find-links designer/wheelhouse --pre hug
+          export HUG_STUDIO_BROWSER_PYTHON="$(command -v python)"
+          python -IB designer/research/acceptance/native_maintenance.py -v

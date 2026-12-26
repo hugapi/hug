@@ -1,0 +1,144 @@
+# Arrange a project in hug studio
+
+Start with the [shipping example](../../examples/shipping/file.py) in a
+disposable directory. Add this second function to the same file.
+
+```python
+def sum(number1: int, number2: int) -> int:
+    """Adds 2 numbers together"""
+    return number1 + number2
+```
+
+Open the directory with `hug design .` or `hug design --web .`. Both forms
+use sample controls. Select Weight to change a label, or select the result
+to add guidance. Review and save the changes to `file.hug.toml`. Return to
+the overview to arrange the two forms. A named launch like
+`hug design file.py:sum` stays on the one function.
+
+The overview explains the layout choice. Short forms can share a grid.
+A longer form or description may lead to a stack. A grid can also appear
+as a single column in a narrow window. Compare the proposed layout and
+its explanation with the saved choice in the overview before saving.
+
+## Follow the layout through a package
+
+Imagine two files named `delivery/north/tools.py` and
+`delivery/south/tools.py` with the same calculator names. Start in the
+directory containing `delivery`. Open the project layout and choose a grid.
+Select `delivery/north` and choose a stack. Finally select the northern
+`tools.py`, choose a sidebar and move Sum first. Review each proposed order
+and its exact diff. After saving, the root `hug.layout.toml` might contain
+the following preferences.
+
+```toml
+[project]
+layout = "grid"
+
+[packages."delivery/north"]
+layout = "stack"
+
+[modules."delivery/north/tools.py"]
+layout = "sidebar"
+order = ["delivery/north/tools.py:sum","delivery/north/tools.py:calculate_shipping"]
+```
+
+A local **Automatic** layout asks hug to choose for this group. Inheriting
+the parent layout follows later parent edits. The displayed source tells
+you which setting applies. Order is independent. A local list places the
+named forms first, keeping inherited order for the rest. New forms can
+join without editing that list. Reset the local settings to follow the
+package again. Undo and redo each need their own review. An external
+change can invalidate that review, even in another Python file. Refresh
+the project and compare with disk before saving again.
+
+Open a directory to change shared settings. A file-only session has no
+authority to change the parent layout. Existing authored pages take
+priority over generated previews. A private name, unresolved input or
+provider requirement cannot be made runnable by reordering it.
+
+## Group forms and hide a tool
+
+In either editor open the project folder and select the northern module.
+Edit its layout, select Calculate shipping and give it the group name
+**Shipping**. Select Sum and give it the group name **Arithmetic**.
+Move Sum first. Review the two groups and the exact TOML changes before
+saving. A single review can include the group names, order and layout.
+
+Clear the checkbox for Sum, review and save again. Its group stays on
+disk. Sum disappears from the generated module and its Run list. Select
+the module in the layout editor and check the box again to restore Sum.
+At least one form must remain visible. To see how new tools fit, add a
+third public function with typed inputs in Python and refresh. It joins
+the ungrouped tools. The first visible member determines each group's
+position.
+
+**Hiding a tool does not restrict access.** Someone can still use its
+explicit name, for example `hug ui delivery/north/tools.py:sum`. Running
+the module still imports Python. Keep access checks in your application.
+
+If a Python rename leaves old names in the module settings, use the
+module reset and review exactly what will be removed. This resets the
+local layout, order, visibility and groups together. Other modules and
+the function's field presentation remain separate.
+
+## Run just the reviewed module
+
+Select a saved module in the overview. **Run desktop** and **Run browser**
+each show the file and the functions that will be available. Check the
+whole source and its dependencies before trusting the launch. Python can
+execute package initializers and imports before you submit a form. Imported
+code runs with your account's permissions. Canceling the review leaves
+Python unstarted. Use **Stop** before changing the shared layout.
+
+To try the result independently, close studio and run these commands
+separately from the project root.
+
+```sh
+hug ui delivery/north/tools.py
+hug web delivery/north/tools.py
+```
+
+Check that the sum of 12 and 8 remains 20 while the shipping price for 10
+changes from 12.5 to 45 with International selected. Try the other module
+and verify that it still uses the project layout.
+
+## Explore a large folder
+
+When a folder has more than 256 discoverable Python files, both editors
+start with **Browse project**. This threshold counts files, including
+package initializers, before parsing functions. Navigation reads one
+module at a time and may follow public re-exports. It does not import
+the Python project. Smaller folders open directly in the editor.
+
+* Select a module to see its definitions. Type in the filter to narrow
+  the current list. Inspect the full module path when names repeat.
+* If a module contains direct registrations, choose **Registration** to
+  see registered definitions or one kind such as GET or CLI. Aliases and
+  re-exports do not inherit these labels. A registration alone cannot
+  tell you who may use an interface. Choose **Edit project** to inspect
+  the authored application.
+* Choose **Search project** to search public names, paths, signatures
+  and doc summaries across modules. A search returns at most 100 hits.
+  Check the skipped count and narrow a broad query. Select a hit to
+  check the current module before editing. Search spans all registrations.
+  To return to the filtered list without opening a match, use **Back**
+  on desktop or **Back to module** on the web.
+* Use **Edit function** for an unambiguous definition or **Edit project**
+  for the full inventory. Editing first scans the project and checks the
+  selection again. An alias can point to another module. Follow the
+  displayed origin to edit the definition. Stubs and compiled modules
+  are not editable source.
+* A full scan can fail on an unrelated syntax error. The browser stays
+  available. Fix the indicated file and retry, or open a specific file
+  with `hug design path/to/file.py` for a separate, narrower session.
+
+After a successful full scan, the editor uses the regular inventory
+until you close the session. Refreshing that inventory checks the
+entire tree. When launched on a directory, studio checks for newly
+authored pages both before offering a module Run review and before
+starting the reviewed application. If a page appears, refresh the
+project and inspect that application. A file-only launch stays scoped
+to the selected file. Pending saves take priority over the browser. The
+[nested trial](../research/acceptance/adaptive-roundtrip.md) and
+[discovery measurements](../benchmarks/adaptive_discovery.md) describe
+the checks and remaining limits.

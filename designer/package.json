@@ -1,0 +1,15 @@
+{
+  "name": "hug-studio-checks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "prettier --check static && eslint static",
+    "format": "prettier --write static"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "eslint": "^10.0.0",
+    "globals": "^17.0.0",
+    "prettier": "^3.7.0"
+  }
+}

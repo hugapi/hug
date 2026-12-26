@@ -1,0 +1,302 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hug_studio_flutter/controls.dart';
+import 'package:hug_studio_flutter/main.dart' show Studio;
+import 'package:hug_studio_flutter/projection.dart' show Data, projection;
+import 'package:material_ui/material_ui.dart';
+
+const _diff = '+[calculate_shipping.fields.weight]\n+label = "Parcel mass"';
+const _labelChange = {
+  'fields': {
+    'weight': {'label': 'Parcel mass'},
+  },
+};
+
+class _Session {
+  final calls = <Data>[];
+  int reviews = 0;
+  bool stale = false;
+
+  Data shipping(Data overrides) => {
+    'name': 'calculate_shipping',
+    'revision': 'current',
+    'settings': 'rates.hug.toml',
+    'fields': [
+      <String, dynamic>{
+        'name': 'weight',
+        'control': 'number',
+        'type': 'float',
+        'required': true,
+        'choices': [],
+      },
+      {
+        'name': 'express',
+        'control': 'checkbox',
+        'type': 'bool',
+        'required': false,
+        'choices': [],
+      },
+    ],
+    'defaults': {
+      'button': {'value': 'Calculate Shipping'},
+      'order': {
+        'value': ['weight', 'express'],
+      },
+      'fields': {
+        for (final name in ['weight', 'express'])
+          name: {
+            'label': {'value': name == 'weight' ? 'Weight' : 'Express'},
+            'hint': {'value': null},
+          },
+      },
+    },
+    'overrides': overrides,
+  };
+
+  Future<Data> request(Data message) async {
+    calls.add(message);
+    if (message['op'] == 'save' && stale) {
+      return {'ok': false, 'error': 'Settings changed on disk.'};
+    }
+    final result = switch (message['op']) {
+      'project' => {
+        'targets': [
+          {
+            'target': 3,
+            'file': 'rates.py',
+            'name': 'calculate_shipping',
+            'surfaces': [],
+          },
+          {
+            'target': 5,
+            'file': 'rates.py',
+            'name': 'estimate_delivery',
+            'surfaces': [],
+          },
+        ],
+      },
+      'open' when message['target'] == 3 => shipping({}),
+      'review' => {'diff': _diff, 'digest': 'approval-${++reviews}'},
+      'save' => shipping(message['overrides']),
+      _ => throw StateError('Unexpected request ${message['op']}'),
+    };
+    return {'ok': true, 'result': result};
+  }
+
+  List<String> get operations => [
+    for (final call in calls) call['op'] as String,
+  ];
+}
+
+Finder _input(String label) => find.byWidgetPredicate(
+  (widget) => widget is TextField && widget.decoration?.labelText == label,
+);
+
+Future<_Session> _open(WidgetTester tester) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(1280, 920);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.resetPhysicalSize);
+  final session = _Session();
+  await tester.pumpWidget(Studio(request: session.request));
+  await tester.pumpAndSettle();
+  expect(session.operations, ['project', 'open']);
+  expect(find.byType(HugForm), findsOneWidget);
+  return session;
+}
+
+Future<void> _edit(WidgetTester tester, [String value = 'Parcel mass']) async {
+  await tester.enterText(_input('Label for weight'), value);
+  await tester.pumpAndSettle();
+  expect(_input('$value (required)'), findsOneWidget);
+}
+
+Future<void> _dialog(WidgetTester tester, Finder trigger, String title) async {
+  await tester.tap(trigger);
+  // The editor displays an indeterminate progress bar behind the modal.
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+  expect(find.text(title), findsOneWidget);
+}
+
+Future<void> _review(WidgetTester tester) async {
+  await _dialog(tester, find.text('Review changes'), 'Review rates.hug.toml');
+  expect(find.text(_diff), findsOneWidget);
+}
+
+void main() {
+  testWidgets('selected text displays its source reason and remains inert', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 920);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    const reason = 'Explicit selection passes raw text. Python type unknown.';
+    final session = _Session();
+    await tester.pumpWidget(
+      Studio(
+        request: (request) async {
+          final response = await session.request(request);
+          if (request['op'] == 'open') {
+            final field = response['result']['fields'][0] as Data;
+            field['type'] = null;
+            field['control'] = 'text';
+            field['reason'] = reason;
+          }
+          return response;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(reason), findsOneWidget);
+    expect(
+      tester.widget<TextField>(_input('Weight (required)')).enabled,
+      isFalse,
+    );
+    expect(session.operations, ['project', 'open']);
+  });
+  testWidgets(
+    'nullable text stays distinct from empty text in the inert form',
+    (tester) async {
+      final doc = _Session().shipping({});
+      doc['fields'][0] = {
+        'name': 'weight',
+        'control': 'nullable_text',
+        'type': 'str | None',
+        'required': false,
+        'choices': [],
+      };
+      final form = projection(doc, {});
+      expect(form['fields'][0]['default'], isNull);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HugForm(
+              form: form,
+              inert: true,
+              submit: (_) => throw StateError('inert'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final toggle = tester.widget<CheckboxListTile>(
+        find.widgetWithText(CheckboxListTile, 'Use null for Weight'),
+      );
+      expect(toggle.value, isTrue);
+      expect(toggle.onChanged, isNull);
+    },
+  );
+
+  testWidgets('preview shows synthetic values and cannot submit', (
+    tester,
+  ) async {
+    final session = await _open(tester);
+    final preview = find.byType(HugForm);
+    expect(tester.widget<HugForm>(preview).inert, isTrue);
+    final input = tester.widget<TextField>(_input('Weight (required)'));
+    expect(input.enabled, isFalse);
+    expect(input.controller!.text, '10');
+    final submit = find.descendant(
+      of: preview,
+      matching: find.byType(FilledButton),
+    );
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    expect(
+      tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).onChanged,
+      isNull,
+    );
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(session.operations, ['project', 'open']);
+  });
+
+  testWidgets('undo and redo change the draft and preview together', (
+    tester,
+  ) async {
+    final session = await _open(tester);
+    await _edit(tester, 'Parcel');
+    await _edit(tester);
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pumpAndSettle();
+    expect(_input('Weight (required)'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(_input('Label for weight')).controller!.text,
+      'Weight',
+    );
+    await tester.tap(find.byTooltip('Redo'));
+    await tester.pumpAndSettle();
+    expect(_input('Parcel mass (required)'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(_input('Label for weight')).controller!.text,
+      'Parcel mass',
+    );
+    expect(session.operations, ['project', 'open']);
+  });
+
+  testWidgets('cancelling a function switch restores the picker and draft', (
+    tester,
+  ) async {
+    final session = await _open(tester);
+    await _edit(tester);
+    final picker = find.byType(DropdownButton<int>);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    await _dialog(
+      tester,
+      find.textContaining('estimate_delivery').last,
+      'Discard the draft?',
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(tester.widget<DropdownButton<int>>(picker).value, 3);
+    expect(_input('Parcel mass (required)'), findsOneWidget);
+    expect(session.operations, ['project', 'open']);
+  });
+
+  testWidgets('cancel preserves edits and only a new approval can save', (
+    tester,
+  ) async {
+    final session = await _open(tester);
+    await _edit(tester);
+    await _review(tester);
+    expect(session.calls.last, {
+      'op': 'review',
+      'target': 3,
+      'revision': 'current',
+      'overrides': _labelChange,
+    });
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(session.operations, ['project', 'open', 'review']);
+    expect(_input('Parcel mass (required)'), findsOneWidget);
+    await _review(tester);
+    expect(session.calls.last, session.calls[2]);
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    expect(session.operations, ['project', 'open', 'review', 'review', 'save']);
+    expect(session.calls.last, {
+      'op': 'save',
+      'digest': 'approval-2',
+      'target': 3,
+      'revision': 'current',
+      'overrides': _labelChange,
+    });
+    expect(find.textContaining('Saved rates.hug.toml'), findsOneWidget);
+  });
+
+  testWidgets('a refused save leaves the draft visible without retrying', (
+    tester,
+  ) async {
+    final session = await _open(tester);
+    session.stale = true;
+    await _edit(tester);
+    await _review(tester);
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Settings changed on disk.'), findsOneWidget);
+    expect(_input('Parcel mass (required)'), findsOneWidget);
+    expect(session.operations, ['project', 'open', 'review', 'save']);
+  });
+}
