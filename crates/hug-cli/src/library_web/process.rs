@@ -3,7 +3,6 @@
 use std::{
     io::{self, BufRead, BufReader, Read},
     process::{Child, Command, Stdio},
-    sync::mpsc,
     thread,
     time::Duration,
 };
@@ -48,17 +47,39 @@ fn port(input: &mut impl BufRead, marker: &str) -> Option<u16> {
     (port != 0 && digits == port.to_string()).then_some(port)
 }
 
-pub(super) fn start(mut command: Command) -> Result<Running, String> {
+pub(super) async fn start(mut command: Command) -> Result<Running, String> {
     let mut random = [0; 16];
     getrandom::fill(&mut random).map_err(|_| FAILED)?;
     let marker = format!("{:032x}", u128::from_le_bytes(random));
     command
         .arg("--library-ready")
         .env("HUG_INTERNAL_LIBRARY_READY", &marker);
-    launch(command, marker, Duration::from_secs(10))
+    // The preview server drains pending requests on shutdown. Listen before
+    // spawning so that a blocked import cannot hold that drain open.
+    #[cfg(unix)]
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .map_err(|_| FAILED)?;
+    let stopping = async {
+        #[cfg(unix)]
+        tokio::select! {
+            _ = terminate.recv() => {},
+            _ = tokio::signal::ctrl_c() => {},
+        }
+        #[cfg(not(unix))]
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    tokio::select! {
+        biased;
+        _ = stopping => Err(FAILED.into()),
+        result = launch(command, marker, Duration::from_secs(10)) => result,
+    }
 }
 
-fn launch(mut command: Command, marker: String, timeout: Duration) -> Result<Running, String> {
+async fn launch(
+    mut command: Command,
+    marker: String,
+    timeout: Duration,
+) -> Result<Running, String> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -73,7 +94,7 @@ fn launch(mut command: Command, marker: String, timeout: Duration) -> Result<Run
     // Own the child before any fallible operation, including thread creation.
     let mut running = Running { port: 0, child };
     let stdout = running.child.stdout.take().ok_or(FAILED)?;
-    let (send, receive) = mpsc::channel();
+    let (send, receive) = tokio::sync::oneshot::channel();
     thread::Builder::new()
         .spawn(move || {
             let mut output = BufReader::new(stdout);
@@ -84,9 +105,11 @@ fn launch(mut command: Command, marker: String, timeout: Duration) -> Result<Run
             }
         })
         .map_err(|_| FAILED)?;
-    running.port = match receive.recv_timeout(timeout) {
-        Ok(Some(port)) if matches!(running.child.try_wait(), Ok(None)) => port,
-        Err(mpsc::RecvTimeoutError::Timeout) => return Err(TIMEOUT.into()),
+    // Keep ownership in this future. Dropping it stops and reaps the worker,
+    // including when the client disconnects before readiness.
+    running.port = match tokio::time::timeout(timeout, receive).await {
+        Ok(Ok(Some(port))) if matches!(running.child.try_wait(), Ok(None)) => port,
+        Err(_) => return Err(TIMEOUT.into()),
         _ => return Err(FAILED.into()),
     };
     Ok(running)
@@ -128,13 +151,14 @@ mod tests {
         command
     }
 
-    #[test]
+    #[tokio::test]
     #[cfg(unix)]
-    fn drop_reaps_the_worker() {
+    async fn drop_reaps_the_worker() {
         use rustix::process::{waitpid, Pid, WaitOptions};
         let running = start(fixture(
             "echo ${HUG_INTERNAL_LIBRARY_READY}http://127.0.0.1:12345/; exec /bin/sleep 30",
         ))
+        .await
         .unwrap();
         assert_eq!(running.port, 12345);
         let pid = Pid::from_child(&running.child);
@@ -145,19 +169,20 @@ mod tests {
         );
     }
 
-    #[test]
+    #[tokio::test]
     #[cfg(unix)]
-    fn startup_failures_are_bounded_and_private() {
+    async fn startup_failures_are_bounded_and_private() {
         for program in [
             "echo private-canary >&2; exit 1",
             "echo private-canary",
             "printf '%100s' x",
         ] {
-            assert_eq!(start(fixture(program)).err().as_deref(), Some(FAILED));
+            assert_eq!(start(fixture(program)).await.err().as_deref(), Some(FAILED));
         }
         let partial = fixture("printf http://127.0.0.1:80/; exec /bin/sleep 30");
         assert_eq!(
             launch(partial, "mark".into(), Duration::from_millis(100))
+                .await
                 .err()
                 .as_deref(),
             Some(TIMEOUT)

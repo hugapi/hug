@@ -100,10 +100,7 @@ async fn open_form(
     }
     let command = crate::library::worker(&chosen, false, true, true, &types).map_err(|_| denied)?;
     let failed=(StatusCode::UNPROCESSABLE_ENTITY,"Could not open a form. Review the live signature and scalar types, then reload the library.");
-    let session = tokio::task::spawn_blocking(move || process::start(command))
-        .await
-        .map_err(|_| failed)?
-        .map_err(|_| failed)?;
+    let session = process::start(command).await.map_err(|_| failed)?;
     let url = format!("http://127.0.0.1:{}/", session.port);
     *slot = Some(session);
     Ok(([("cache-control","no-store"),("referrer-policy","same-origin"),("content-security-policy","default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")],
