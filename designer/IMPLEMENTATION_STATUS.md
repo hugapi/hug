@@ -620,3 +620,12 @@ stale-source refusal, responsive panes, connection navigation, insertion
 and comparison. Qt ran offscreen. The Rust suite passed 130 tests. This
 sample preceded the adjustment to cancel a simultaneous pointer drag on
 Escape. It does not establish physical keyboard or screen reader behavior.
+
+In the subsequent Linux development pair `b447343e` and `37ffa437`,
+209 installed checks passed, including five sample output cases, narrow
+palette scrolling and canceling an interrupt with a dirty draft. Three
+additional Unix process-group interrupts against the installed CLI each
+exited cleanly without a traceback or project changes on a clean form.
+Both hosted macOS jobs for `76d4be0b` failed on Return in the project
+chooser. Explicit Return handling passed a local regression with the tree
+activation signal disconnected. Hosted verification remains necessary.

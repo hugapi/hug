@@ -69,6 +69,7 @@ class SourcePackage(unittest.TestCase):
                     "desktop",
                     "canvas",
                     "new_page",
+                    "sample_output",
                     "layer_clipboard",
                     "home",
                     "workspace",

@@ -6,22 +6,35 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QPlainTextEdit,
+    QScrollArea,
+)
 
+from hug_studio.chooser import Chooser
+from hug_studio.desktop import Studio
 from hug_studio.insert import InsertDialog
 from hug_studio.session import Session, StudioError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qt_desktop
 from qt_create import BIN, BOARD, CLI, MARKER, SUFFIX
-from test_insert_runtime import APP, AUTH, FORM, TABLE, TASKS, WITH_FORM
+from test_insert_runtime import APP, AUTH, FORM, TABLE, TASKS, WITH_FORM, WITH_TABLE
 from test_runtime import protocol_args
 
 KEY = Qt.Key
 
 
 class Insertion(unittest.TestCase):
+    wait = qt_desktop.Desktop.wait
+
     @classmethod
     def setUpClass(cls):
         if os.getenv("QT_QPA_PLATFORM") != "offscreen":
@@ -70,6 +83,204 @@ class Insertion(unittest.TestCase):
             target=self.index,
             revision=self.doc["revision"],
         )
+
+    def palette(self, d, text=""):
+        focus = self.app.focusWidget()
+        self.assertTrue(d.isAncestorOf(focus))
+        QTest.keySequence(focus, QKeySequence(QKeySequence.StandardKey.Find))
+        self.app.processEvents()
+        p = self.app.activeModalWidget()
+        self.assertIsNot(p, d)
+        self.assertIsNotNone(p)
+        self.assertTrue(p.search.hasFocus())
+        self.assertEqual(p.search.accessibleName(), "Search components and functions")
+        self.assertFalse(p.use.isEnabled())
+        QTest.keyClicks(p.search, text)
+        return p
+
+    def pick(self, p, expected, focus):
+        self.assertFalse(p.use.isEnabled())
+        QTest.keyClick(p.search, KEY.Key_Down)
+        self.assertTrue(p.results.hasFocus())
+        self.assertEqual(p.results.currentItem().text(), expected)
+        QTest.keyClick(p.results, KEY.Key_Return)
+        self.app.processEvents()
+        self.assertTrue(focus.hasFocus())
+
+    def test_search_narrows_roles_and_retains_placement_and_prior_draft_on_escape(self):
+        self.project()
+        d = self.dialog("0.1.0")
+        p = self.palette(d, "heaD")
+        self.pick(p, "Heading", d.text)
+        QTest.keyClicks(d.text, "Shipping")
+        before = d.operation()
+        self.assertEqual(before["parent"], [1])
+        p = self.palette(d, "table create_post")
+        self.assertFalse(p.results.count())
+        self.assertIn("No matches", p.search.accessibleDescription())
+        QTest.keyClick(p.search, KEY.Key_Return)
+        self.assertTrue(p.search.hasFocus())
+        p.search.clear()
+        QTest.keyClicks(p.search, "POSTS.py recent")
+        self.assertEqual(p.results.count(), 2)
+        QTest.keyClick(p.search, KEY.Key_Return)
+        self.assertTrue(p.results.hasFocus())
+        QTest.keyClick(p.results, KEY.Key_Escape)
+        self.app.processEvents()
+        self.assertTrue(d.text.hasFocus())
+        self.assertEqual(d.operation(), before)
+        self.pick(
+            self.palette(d, "POSTS.py form create"),
+            "Form action · create_post · posts.py",
+            d.binding,
+        )
+        self.assertEqual(d.operation()["index"], 1)
+        self.assertEqual(d.operation()["parent"], [1])
+        self.assertIn("from posts import create_post", self.review(d)["diff"])
+        self.pick(
+            self.palette(d, "save form"), "Form action · save · tasks.py", d.binding
+        )
+        self.assertIn("No access provider", d.summary.text())
+        with self.assertRaises(StudioError):
+            self.review(d)
+
+    def test_visible_choices_follow_scope_and_explain_missing_sources(self):
+        self.project()
+        self.targets = []
+        d = self.dialog(site_routes=[])
+        p = self.palette(d, "image")
+        for query, reason in [
+            ("image", "asset mount"),
+            ("page link", "destination page"),
+            ("form", "project folder"),
+        ]:
+            p.search.setText(query)
+            self.assertEqual(p.results.count(), 0)
+            self.assertIn(reason, p.search.accessibleDescription())
+        QTest.keyClick(p.search, KEY.Key_Escape)
+        self.app.processEvents()
+        self.assertTrue(d.kind.hasFocus())
+
+    def test_narrow_palette_scrolls_to_the_chosen_property(self):
+        self.project("home")
+        d = self.dialog()
+        d.resize(340, 290)
+        for query, title, field in [
+            ("form save", "Form action · save · tasks.py", d.binding),
+            ("table mine", "Table reader · mine · tasks.py", d.columns),
+        ]:
+            p = self.palette(d, query)
+            p.resize(320, 280)
+            self.pick(p, title, field)
+            viewport = d.findChild(QScrollArea).viewport()
+            center = field.mapTo(viewport, field.rect().center())
+            self.assertIs(viewport.childAt(center), field)
+
+    def test_search_large_catalog_preserves_module_and_role(self):
+        self.project("home", WITH_FORM)
+        self.targets.extend(
+            {"file": f"desk_{i:03}.py", "name": "save", "fields": ["item"]}
+            for i in range(1000)
+        )
+        d = self.dialog()
+        p = self.palette(d, "identify")
+        self.assertFalse(p.results.count())
+        p.search.clear()
+        QTest.keyClicks(p.search, "save")
+        self.assertEqual(p.results.count(), 1001)
+        QTest.keyClicks(p.search, " desk_999")
+        self.pick(p, "Form action · save · desk_999.py", d.binding)
+        self.assertEqual(d.target.currentData()["file"], "desk_999.py")
+        self.assertFalse(d.repeat.isChecked())
+        self.assertFalse(d.review.isEnabled())
+        self.pick(
+            self.palette(d, "save tasks"), "Form action · save · tasks.py", d.binding
+        )
+        self.assertFalse(d.review.isEnabled())
+        QTest.keyClick(d.repeat, KEY.Key_Space)
+        self.assertIn('key="save"', self.review(d)["diff"])
+
+    def test_native_guarded_palette_keyboard_to_review_and_explicit_save(self):
+        self.project("home", WITH_FORM)
+        w = self.window = Studio(self.session)
+        self.addCleanup(qt_desktop.Desktop.retire, w)
+        timer = QTimer(w)
+
+        def choose():
+            page = self.app.activeModalWidget()
+            if isinstance(page, Chooser):
+                timer.stop()
+                page.search.setText("home")
+                if page.selected == self.index:
+                    page.accept()
+                else:
+                    page.reject()
+
+        timer.timeout.connect(choose)
+        timer.start(15)
+        w.show()
+        self.wait(lambda: w.draft and not w.pending)
+        w.activateWindow()
+        w.tree.setCurrentItem(w.rows["0.1"])
+        w.tree.setFocus()
+        self.wait(w.tree.hasFocus)
+        QTest.keySequence(w.tree, QKeySequence("Ctrl+I"))
+        self.wait(lambda: isinstance(self.app.activeModalWidget(), InsertDialog))
+        d = self.app.activeModalWidget()
+        self.wait(d.kind.hasFocus)
+        self.pick(
+            self.palette(d, "table mine"), "Table reader · mine · tasks.py", d.columns
+        )
+        self.assertFalse(d.review.isEnabled())
+        self.assertEqual(d.columns.text(), "")
+        self.assertIsNone(d.refresh.currentData())
+        QTest.keyClicks(d.columns, "text")
+        QTest.keyClick(d.columns, KEY.Key_Tab)
+        self.assertTrue(d.rows.hasFocus())
+        d.rows.selectAll()
+        QTest.keyClicks(d.rows, "10")
+        QTest.keyClick(d.rows, KEY.Key_Tab)
+        self.assertTrue(d.refresh.hasFocus())
+        QTest.keyClick(d.refresh, KEY.Key_Down)
+        self.assertEqual(d.operation()["component"], TABLE | {"refresh_every": None})
+        QTest.keyClick(d.refresh, KEY.Key_Tab)
+        self.assertTrue(d.review.hasFocus())
+        QTest.keyClick(d.review, KEY.Key_Return)
+        self.wait(lambda: not w.pending and self.app.activeModalWidget())
+        review = self.app.activeModalWidget()
+        self.assertIsNot(review, d, d.review_error.text())
+        notes = {
+            area.accessibleName(): area.toPlainText()
+            for area in review.findChildren(QPlainTextEdit)
+        }
+        self.assertIn("auth.identify", notes["Access and effects"])
+        self.assertIn("tasks.mine", notes["Access and effects"])
+        self.assertIn("refresh_on=editor.success", notes["Python changes"])
+        save = review.findChild(QDialogButtonBox).button(
+            QDialogButtonBox.StandardButton.Save
+        )
+        self.assertFalse(save.isEnabled())
+        self.unchanged()
+        consent = review.findChild(QCheckBox)
+        for _ in range(2):
+            self.assertIsNotNone(self.app.focusWidget())
+            QTest.keyClick(self.app.focusWidget(), KEY.Key_Tab)
+        self.assertTrue(consent.hasFocus())
+        QTest.keyClick(consent, KEY.Key_Space)
+        self.assertTrue(save.isEnabled())
+        self.unchanged()
+        for _ in range(2):
+            self.assertIsNotNone(self.app.focusWidget())
+            QTest.keyClick(self.app.focusWidget(), KEY.Key_Tab)
+            if save.hasFocus():
+                break
+        self.assertTrue(save.hasFocus())
+        QTest.keyClick(save, KEY.Key_Space)
+        self.wait(lambda: not w.saving and not w.pending and not w.loading)
+        self.before["app.py"] = WITH_TABLE
+        self.unchanged()
+        self.assertEqual(w.nodes["0.2"]["fields"], ["text"])
+        self.assertEqual(w.draft.opened["actor"]["name"], "identify")
 
     def test_nested_keyboard_placement_and_display_components(self):
         self.project()
@@ -280,6 +491,7 @@ def home():
         )
         d = self.dialog()
         self.assertFalse(d.kind.isEnabled())
+        self.assertFalse(d.browse.isEnabled())
         self.assertTrue(d.summary.isHidden())
         d.text.setText("Example")
         self.assertFalse(d.review.isEnabled())

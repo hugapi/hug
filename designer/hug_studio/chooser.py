@@ -1,6 +1,6 @@
 """Select a stable target from the editor's project catalog."""
 
-from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtCore import QEvent, QSignalBlocker, Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDialog,
@@ -139,6 +139,7 @@ class Chooser(QDialog):
         self.listing.currentItemChanged.connect(self._changed)
         self.listing.itemSelectionChanged.connect(self._changed)
         self.listing.itemActivated.connect(self.accept)
+        self.listing.installEventFilter(self)
         self.finished.connect(self._closed)
         self._populate({})
         self.search.setFocus()
@@ -155,6 +156,18 @@ class Chooser(QDialog):
     def accept(self):
         if self.selected is not None:
             super().accept()
+
+    def eventFilter(self, watched, event):
+        # macOS trees can consume Return without emitting itemActivated.
+        if (
+            event.type() == QEvent.Type.KeyPress
+            and watched is self.listing
+            and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+            and not (event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier)
+        ):
+            self.accept()
+            return True
+        return super().eventFilter(watched, event)
 
     def keyPressEvent(self, event):
         if (

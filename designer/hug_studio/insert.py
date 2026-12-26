@@ -2,7 +2,8 @@
 
 import re
 
-from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtCore import QEvent, QSignalBlocker, Qt
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -10,6 +11,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFormLayout,
     QLineEdit,
+    QListWidget,
     QMenu,
     QPushButton,
     QScrollArea,
@@ -52,6 +54,95 @@ def _candidate(t):
     )
 
 
+class _Palette(QDialog):
+    """Find an existing choice. Only accepting a row changes the insertion dialog."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("Find a component or function")
+        self.resize(560, 400)
+        self.entries = list(parent._entries())
+        layout = QVBoxLayout(self)
+        self.search = QLineEdit()
+        self.search.setAccessibleName("Search components and functions")
+        self.search.setPlaceholderText("Try heading, table or a function or file name")
+        self.search.setClearButtonEnabled(True)
+        self.search.installEventFilter(self)
+        layout.addWidget(self.search)
+        self.status = _note()
+        layout.addWidget(self.status)
+        self.results = QListWidget()
+        self.results.setAccessibleName("Matching components and functions")
+        self.results.setUniformItemSizes(True)
+        layout.addWidget(self.results)
+        note = _note()
+        note.setText(
+            "Choose a candidate to configure it. Check its source and permissions during review."
+        )
+        layout.addWidget(note)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        self.use = buttons.addButton(
+            "Use selection", QDialogButtonBox.ButtonRole.AcceptRole
+        )
+        for button in buttons.buttons():
+            button.setAutoDefault(False)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.search.textChanged.connect(self._filter)
+        self.results.itemSelectionChanged.connect(self._changed)
+        self.results.itemActivated.connect(self.accept)
+        self._filter("")
+        self.search.setFocus()
+
+    def _filter(self, text):
+        words = text.casefold().split()
+        self.matches = [
+            e for e in self.entries if all(w in e[0].casefold() for w in words)
+        ]
+        self.results.clear()
+        self.results.addItems([title for title, _, _ in self.matches])
+        self.use.setEnabled(False)
+        if self.matches:
+            message = f"{len(self.matches)} of {len(self.entries)} · Down to browse, Enter to choose."
+        elif "image" in words and not self.parent().doc.get("asset_prefixes"):
+            message = "No matches. Images need a declared asset mount."
+        elif "link" in words and not self.parent().doc.get("site_routes"):
+            message = "No matches. Links need a verified destination page."
+        elif not self.parent().targets:
+            message = "No matches. Open a project folder with public functions beside this page."
+        elif ("table" in words or "reader" in words) and not any(
+            kind == "table" for _, kind, _ in self.entries
+        ):
+            message = "No matches. A table reader can take only cursor, limit and declared filters."
+        else:
+            message = "No matches. Try fewer words or look for shared sections in the Page menu."
+        self.status.setText(message)
+        self.search.setAccessibleDescription(message)
+        self.results.setAccessibleDescription(message)
+
+    def eventFilter(self, watched, event):
+        if (
+            watched is self.search
+            and event.type() == QEvent.Type.KeyPress
+            and event.key() in (Qt.Key.Key_Down, Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        ):
+            if self.matches:
+                self.results.setFocus()
+                self.results.setCurrentRow(0)
+            return True
+        return super().eventFilter(watched, event)
+
+    def _changed(self):
+        self.use.setEnabled(bool(self.results.selectedItems()))
+
+    def accept(self):
+        current = self.results.currentItem()
+        if current and current.isSelected():
+            _, self.kind, self.index = self.matches[self.results.currentRow()]
+            super().accept()
+
+
 class InsertDialog(QDialog):
     """Collect an explicit choice. The installed editor verifies the proposal."""
 
@@ -81,7 +172,7 @@ class InsertDialog(QDialog):
             self.used.update((node.get("target"), node.get("binding")))
 
         box = QVBoxLayout(self)
-        scroll = QScrollArea()
+        self.scroll = scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -96,6 +187,12 @@ class InsertDialog(QDialog):
         title.setObjectName("heading")
         title.setText(f"{doc.get('name', '')} · {doc.get('settings', '')}")
         form.addRow(title)
+        find = QKeySequence(QKeySequence.StandardKey.Find)
+        keys = find.toString(QKeySequence.SequenceFormat.NativeText)
+        self.browse = QPushButton(f"Find a component or function…  {keys}")
+        QShortcut(find, self.browse, self._browse)
+        self.browse.clicked.connect(self._browse)
+        form.addRow(self.browse)
         self.kind = _row(form, "&Component", _combo())
         for kind in ("text", "heading", "row", "column", "form", "table"):
             self.kind.addItem(kind.title(), kind)
@@ -198,6 +295,57 @@ class InsertDialog(QDialog):
         else:
             self.kind.setFocus()
 
+    def _functions(self, kind):
+        for target in self.targets:
+            if kind == "form" or set(target["fields"]) <= {
+                "cursor",
+                "limit",
+                *target.get("filters", []),
+            }:
+                yield target
+
+    def _entries(self):
+        # Match the exact order of the two combo boxes, including the
+        # function placeholder. A public name can occur in several modules.
+        for i in range(self.kind.count()):
+            kind = self.kind.itemData(i)
+            if kind in ("form", "table"):
+                role = "Form action" if kind == "form" else "Table reader"
+                for index, target in enumerate(self._functions(kind), 1):
+                    yield f"{role} · {target['name']} · {target['file']}", kind, index
+            else:
+                yield self.kind.itemText(i), kind, None
+
+    def _browse(self):
+        if self.blocked:
+            return
+        self.previous = self.focusWidget()
+        self.palette = _Palette(self)
+        self.palette.finished.connect(self._picked)
+        self.palette.open()
+
+    def _picked(self, result):
+        palette, self.palette = self.palette, None
+        palette.deleteLater()
+        self.activateWindow()
+        if not result:
+            (self.previous or self.kind).setFocus()
+            return
+        kind, index = palette.kind, palette.index
+        self.kind.setCurrentIndex(self.kind.findData(kind))
+        if index is not None:
+            self.target.setCurrentIndex(index)
+        field = {"form": self.binding, "table": self.columns, "image": self.mount}.get(
+            kind, self.text
+        )
+        field.setFocus()
+        # Changing roles can resize both the form and its validation note.
+        self.layout().activate()
+        self.form.activate()
+        self.scroll.ensureWidgetVisible(field)
+        if isinstance(field, QLineEdit):
+            field.selectAll()
+
     def _place(self):
         group = self.group.currentData()
         node = self.nodes[group]
@@ -247,13 +395,8 @@ class InsertDialog(QDialog):
                     if kind == "form"
                     else "Choose a table reader"
                 )
-                for t in self.targets:
-                    if kind == "form" or set(t["fields"]) <= {
-                        "cursor",
-                        "limit",
-                        *t.get("filters", []),
-                    }:
-                        self.target.addItem(f"{t['name']} · {t['file']}", t)
+                for t in self._functions(kind):
+                    self.target.addItem(f"{t['name']} · {t['file']}", t)
         self._choose()
 
     def _choose(self):

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import signal
+from contextlib import contextmanager
 from functools import partial
 
 from PySide6.QtCore import (
@@ -39,6 +41,7 @@ from PySide6.QtWidgets import (
 from .canvas import Canvas, PagePreviews
 from .home import Commands, Welcome
 from .layer_clipboard import LayerClipboard
+from .sample_output import SampleOutput
 from .session import Draft, Session, StudioError
 from .workspace import Workspace
 
@@ -512,6 +515,7 @@ class Studio(QMainWindow):
         self.fix_settings.clicked.connect(self.repair_settings)
         layout.addWidget(self.fix_settings)
         self.canvas = Canvas(movable=True)
+        self.sample = SampleOutput(self.canvas)
         self.canvas.place.connect(self.place)
         self.canvas.selected.connect(self.select)
         self.inspector = QScrollArea()
@@ -1063,6 +1067,7 @@ class Studio(QMainWindow):
                     self.rows.clear()
                     self.inspector.setWidget(QWidget())
                     self.canvas.clear_view()
+                    self.sample.clear()
                     self.stack.setCurrentWidget(self.welcome)
                     self.toolbar.hide()
                     self.welcome.ready(any(not t.get("removed") for t in self.targets))
@@ -1273,6 +1278,8 @@ class Studio(QMainWindow):
         self.request("open", {"target": target}, opened)
 
     def install(self, doc, *, target=None):
+        if target is not None:
+            self.sample.clear()
         if target is not None and target != self.target:
             self.previous = None
             self.target = target
@@ -1386,6 +1393,8 @@ class Studio(QMainWindow):
                 )
             self.canvas.show()
             self.canvas.show_model(doc, data, self.projected, self.selection)
+            if not self.nodes:
+                self.sample.render()
             self.tree.setCurrentItem(self.rows[self.selection])
         else:
             self.canvas.clear_view()
@@ -1520,6 +1529,7 @@ class Studio(QMainWindow):
                 ],
                 data.get("wrap_result"),
             )
+            self.sample.add_to(layout)
         else:
             field = next(f for f in doc["fields"] if f["name"] == key)
             defaults = doc["defaults"]["fields"][key]
@@ -1638,6 +1648,8 @@ class Studio(QMainWindow):
                 self.canvas.show_model(
                     self.draft.opened, self.draft.overrides, data, self.selection
                 )
+                if not self.nodes:
+                    self.sample.render()
                 for key, item in self.rows.items():
                     if self.nodes:
                         node = data["page"]["root"]
@@ -1816,10 +1828,37 @@ class Studio(QMainWindow):
         event.accept()
 
 
+@contextmanager
+def terminal_close(window):
+    """Route Ctrl+C through the same checks as closing the main window."""
+    requested = False
+
+    def interrupt(*_):
+        nonlocal requested
+        requested = True
+
+    def check():
+        nonlocal requested
+        if requested:
+            requested = False
+            window.close()
+
+    timer = QTimer()
+    timer.timeout.connect(check)
+    previous = signal.signal(signal.SIGINT, interrupt)
+    try:
+        timer.start(200)
+        yield
+    finally:
+        signal.signal(signal.SIGINT, previous)
+        timer.stop()
+
+
 def run(binary, args):
     app = QApplication(["hug studio"])
     app.setApplicationName("hug studio")
     with Session(binary, args, native=True) as session:
         window = Studio(session)
-        window.show()
-        return app.exec()
+        with terminal_close(window):
+            window.show()
+            return app.exec()

@@ -807,6 +807,35 @@ class Desktop(unittest.TestCase):
         self.review("wrap_result = false")
         self.assertIn("rows = 6", self.path.with_suffix(".hug.toml").read_text())
 
+    def test_interrupt_uses_close_checks_and_preserves_canceled_draft(self):
+        import signal
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QMessageBox
+
+        from hug_studio.desktop import terminal_close
+
+        w = self.open("shipping/file.py", "calculate_shipping")
+        self.type_text("label", "Parcel mass")
+        previous = signal.getsignal(signal.SIGINT)
+        with (
+            terminal_close(w),
+            patch.object(
+                QMessageBox, "question", return_value=QMessageBox.StandardButton.Cancel
+            ) as prompt,
+        ):
+            signal.raise_signal(signal.SIGINT)
+            self.wait(lambda: prompt.called)
+            self.assertTrue(w.isVisible())
+            self.assertTrue(w.draft.dirty)
+            self.assertEqual(w.rows["weight"].text(0), "Parcel mass")
+            self.assertFalse(self.path.with_suffix(".hug.toml").exists())
+            w.undo_action.trigger()
+            self.wait(lambda: not w.draft.dirty)
+            signal.raise_signal(signal.SIGINT)
+            self.wait(lambda: not w.isVisible())
+        self.assertIs(signal.getsignal(signal.SIGINT), previous)
+
     def test_shipping(self):
         w = self.open("shipping/file.py", "calculate_shipping")
         self.assertEqual(w.selection, "weight")

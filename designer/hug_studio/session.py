@@ -1,6 +1,7 @@
 """Synchronous access to the installed hug studio editor, without a listener."""
 
 import json
+import os
 import subprocess
 from collections import deque
 from contextlib import suppress
@@ -39,6 +40,14 @@ class Session:
         self._may_run = False
         self._clean_exit = False
         try:
+            # Terminal interrupts belong to Qt. Keep the pipe alive while
+            # the user decides whether to discard a draft or stop a run.
+            group = {}
+            if native:
+                if os.name == "nt":
+                    group["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+                else:
+                    group["start_new_session"] = True
             self._child = subprocess.Popen(
                 [
                     str(binary),
@@ -48,6 +57,7 @@ class Session:
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
+                **group,
             )
         except (OSError, ValueError):
             raise StudioError(_LAUNCH) from None

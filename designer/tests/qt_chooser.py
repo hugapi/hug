@@ -114,6 +114,22 @@ class Selection(unittest.TestCase):
         self.assertEqual(d.targets, copy)
         self.assertFalse(self.requests)
 
+    def test_return_without_platform_tree_activation(self):
+        self.project()
+        for key in (KEY.Key_Return, KEY.Key_Enter):
+            with self.subTest(key=key):
+                d = self.dialog(active=0)
+                d.listing.setFocus()
+                d.listing.itemActivated.disconnect(d.accept)
+                d.listing.clearSelection()
+                QTest.keyClick(d.listing, key)
+                self.assertTrue(d.isVisible())
+                d.listing.currentItem().setSelected(True)
+                QTest.keyClick(d.listing, key)
+                self.assertEqual(d.result(), QDialog.DialogCode.Accepted)
+                self.assertEqual(d.selected, 0)
+        self.assertFalse(self.requests)
+
     def test_refresh_while_editing_preserves_the_current_draft_and_undo(self):
         self.project()
         w = self.window = Studio(self.session)

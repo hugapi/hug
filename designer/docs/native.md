@@ -214,3 +214,12 @@ another page clears it. An external edit invalidates the reviewed source.
 
 See [comparing disk and draft settings](native-comparison.md) for conflicts
 and reopening changed files.
+
+### Previewing, inserting and closing
+
+Use [Sample output](native-samples.md) to test wrapping with local text.
+On a saved page, [search components](palette-native.md) by role or source
+file. To close the native editor, close its window. On Unix, Ctrl+C in the
+launching terminal requests the same checks. A pending save or open dialog
+can block closure. Finish or cancel the current operation and close again.
+Canceling a discard prompt leaves the draft open.
