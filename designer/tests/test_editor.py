@@ -791,11 +791,230 @@ def annotate(note: str, accepted: bool, count: int | None = None):
         self.assertEqual(self.source.read_bytes(), SHIPPING)
         self.assertCountEqual(self.project.iterdir(), [self.source, companion])
 
+    def approve_example(self, action="Save example"):
+        dialog = self.page.get_by_role("dialog")
+        diff = dialog.get_by_role("region", name="Proposed changes")
+        expect(diff).to_contain_text(".examples.json")
+        commit = dialog.get_by_role("button", name=action, exact=True)
+        expect(commit).to_be_disabled()
+        dialog.get_by_role("checkbox", name="I checked the change").check()
+        commit.click()
+        expect(dialog).to_be_hidden()
+
+    def test_review_capture_edit_delete_and_reverse_companion_example(self):
+        import json
+
+        from test_examples_runtime import SHIPPING, ZERO
+
+        self.source.write_bytes(SHIPPING)
+        companion = self.source.with_suffix(".calculate_shipping.examples.json")
+        self.start()
+        p = self.page
+        p.locator("#prop-label").fill("Unsaved parcel weight")
+        weight = self.preview.get_by_role("textbox", name="Unsaved parcel weight")
+        expect(weight).to_be_visible()
+        p.locator("#try").click()
+        weight.fill("0")
+        actions = p.locator("#properties")
+        dialog = p.get_by_role("dialog")
+        edit = actions.get_by_role("button", name="Edit example")
+        remove = actions.get_by_role("button", name="Delete example")
+        expect(edit).to_have_count(0)
+        expect(remove).to_have_count(0)
+        actions.get_by_role("button", name="New example").press("Enter")
+        case_id = dialog.get_by_label("Example ID")
+        name = dialog.get_by_label("Example name")
+        expect(case_id).to_be_focused()
+        p.set_viewport_size({"width": 320, "height": 740})
+        self.assertTrue(dialog.evaluate("node=>node.scrollWidth<=node.clientWidth"))
+        case_id.fill("zero")
+        name.fill("Empty parcel")
+        dialog.get_by_role("button", name="Use preview inputs").click()
+        expect(dialog.get_by_label("weight · float")).to_have_value("0")
+        expect(dialog.get_by_label("international input")).to_have_value("value")
+        outcome = dialog.get_by_label("Expected outcome")
+        expect(outcome).to_have_value("")
+        review = dialog.get_by_role("button", name="Review example")
+        review.click()
+        expect(dialog.get_by_role("alert")).to_contain_text("expected outcome")
+        outcome.select_option("number")
+        result = dialog.get_by_role("textbox", name="Expected value")
+        result.fill("0")
+        with p.expect_response(
+            lambda r: (
+                r.url.endswith("/api")
+                and r.request.post_data_json["op"] == "examplechange"
+            )
+        ) as response:
+            review.click()
+        diff = dialog.get_by_role("region", name="Proposed changes")
+        expect(diff).to_contain_text(companion.name)
+        self.assertEqual(diff.inner_text(), response.value.json()["diff"].rstrip("\n"))
+        self.assertTrue(dialog.evaluate("node=>node.scrollWidth<=node.clientWidth"))
+        p.set_viewport_size({"width": 1440, "height": 940})
+        expect(diff).to_contain_text('"international": false')
+        self.assertFalse(companion.exists())
+        dialog.get_by_role("button", name="Back to inputs").click()
+        expect(result).to_have_value("0")
+        expect(name).to_have_value("Empty parcel")
+        review.click()
+        self.approve_example()
+        first = companion.read_bytes()
+        self.assertEqual(json.loads(first), {"version": 1, "cases": [ZERO]})
+        expect(weight).to_have_value("0")
+        edit.click()
+        expect(case_id).not_to_be_editable()
+        expect(case_id).to_have_value("zero")
+        expect(result).to_have_value("0")
+        name.fill("Zero weight")
+        review.click()
+        expect(diff).to_contain_text("Zero weight")
+        self.assertEqual(companion.read_bytes(), first)
+        self.approve_example()
+        second = companion.read_bytes()
+        self.assertEqual(json.loads(second)["cases"], [ZERO | {"name": "Zero weight"}])
+        remove.click()
+        expect(dialog).to_contain_text("removes the companion file")
+        self.assertEqual(companion.read_bytes(), second)
+        self.approve_example("Delete example")
+        self.assertFalse(companion.exists())
+        for action, expected in (("Undo", second), ("Redo", None)):
+            label = action + " example change"
+            actions.get_by_role("button", name=label).click()
+            expect(diff).to_contain_text("Zero weight")
+            self.approve_example(label)
+            self.assertEqual(
+                companion.read_bytes() if companion.exists() else None, expected
+            )
+        p.locator("#design").click()
+        expect(p.locator("#prop-label")).to_have_value("Unsaved parcel weight")
+        expect(p.locator("#undo")).to_be_enabled()
+        p.locator("#undo").click()
+        expect(p.locator("#prop-label")).to_have_value("Weight")
+        self.assertEqual(self.source.read_bytes(), SHIPPING)
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
+    def test_companion_authors_scalar_values_without_guessing_defaults(self):
+        import json
+
+        source = b"""from pathlib import Path
+from typing import Literal
+Path("imported").touch()
+
+def pair(note: str, active: bool, urgent: bool | None, count: int | None = None, label: Literal["true", "false"] = "true"):
+    Path("called").touch()
+"""
+        self.source.write_bytes(source)
+        companion = self.source.with_suffix(".pair.examples.json")
+        self.start("pair")
+        p = self.page
+        p.locator("#try").click()
+        p.get_by_role("button", name="New example").click()
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_label("Example ID").fill("empty")
+        dialog.get_by_label("active · bool").select_option(label="false")
+        expect(dialog.get_by_label("urgent input")).to_have_value("value")
+        dialog.get_by_label("urgent input").select_option("null")
+        expect(dialog.get_by_label("count input")).to_have_value("omit")
+        dialog.get_by_label("count input").select_option("null")
+        outcome = dialog.get_by_label("Expected outcome")
+        outcome.select_option("text")
+        review = dialog.get_by_role("button", name="Review example")
+        review.click()
+        self.approve_example()
+        case = json.loads(companion.read_text())["cases"][0]
+        self.assertEqual(
+            case["inputs"], {"note": "", "active": False, "urgent": None, "count": None}
+        )
+        self.assertEqual(case["expectation"], {"kind": "returns", "value": ""})
+        edit = p.get_by_role("button", name="Edit example")
+        edit.click()
+        expect(dialog.get_by_label("count input")).to_have_value("null")
+        expect(dialog.get_by_label("label input")).to_have_value("omit")
+        dialog.get_by_label("count input").select_option("value")
+        dialog.get_by_label("count · int").fill("0")
+        dialog.get_by_label("label input").select_option("value")
+        dialog.get_by_label("label · Literal").select_option(label="false")
+        for kind, expected in (
+            ("boolean", {"kind": "returns", "value": False}),
+            ("null", {"kind": "returns", "value": None}),
+            ("raises", {"kind": "raises", "value": "ValueError"}),
+            ("input", {"kind": "input"}),
+        ):
+            outcome.select_option(kind)
+            if kind == "boolean":
+                dialog.get_by_role("combobox", name="Expected value").select_option(
+                    label="false"
+                )
+            elif kind == "raises":
+                dialog.get_by_label("Exception type").fill("ValueError")
+            review.click()
+            self.approve_example()
+            case = json.loads(companion.read_text())["cases"][0]
+            self.assertEqual(case["expectation"], expected)
+            self.assertEqual(
+                case["inputs"],
+                {
+                    "note": "",
+                    "active": False,
+                    "urgent": None,
+                    "count": 0,
+                    "label": "false",
+                },
+            )
+            if kind != "input":
+                edit.click()
+        self.assertEqual(self.source.read_bytes(), source)
+        self.assertCountEqual(self.project.iterdir(), [self.source, companion])
+
+    def test_companion_review_rejects_unsafe_numbers_duplicates_and_stale_save(self):
+        import json
+
+        from test_examples_runtime import SHIPPING, ZERO
+
+        self.source.write_bytes(SHIPPING)
+        companion = self.source.with_suffix(".calculate_shipping.examples.json")
+        self.start()
+        p = self.page
+        p.locator("#try").click()
+        p.get_by_role("button", name="New example").click()
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_label("Example ID").fill("zero")
+        dialog.get_by_label("Expected outcome").select_option("input")
+        field = dialog.get_by_label("weight · float")
+        review = dialog.get_by_role("button", name="Review example")
+        alert = dialog.get_by_role("alert")
+        for value in ("", "1,25", "1e999", "1e-999", "9007199254740993"):
+            field.fill(value)
+            review.click()
+            expect(alert).to_contain_text("finite number")
+            expect(field).to_have_value(value)
+        field.fill("10")
+        review.click()
+        expect(alert).to_contain_text("distinct")
+        expect(field).to_have_value("10")
+        field.fill("0")
+        review.click()
+        expect(dialog.get_by_role("region", name="Proposed changes")).to_be_visible()
+        self.assertFalse(companion.exists())
+        companion.write_text(json.dumps({"version": 1, "cases": [ZERO]}))
+        previous = companion.read_bytes()
+        dialog.get_by_role("checkbox").check()
+        dialog.get_by_role("button", name="Save example").click()
+        expect(alert).to_contain_text("changed")
+        self.assertEqual(companion.read_bytes(), previous)
+        dialog.get_by_role("button", name="Back to inputs").click()
+        expect(field).to_have_value("0")
+        p.keyboard.press("Escape")
+        self.assertEqual(self.source.read_bytes(), SHIPPING)
+        self.assertCountEqual(self.project.iterdir(), [self.source, companion])
+
     def test_synthetic_examples_do_not_validate_submit_or_persist(self):
         self.source.write_bytes(TRIPWIRE)
         self.start()
         p = self.page
         p.locator("#try").click()
+        expect(p.get_by_role("button", name="New example")).to_have_count(0)
         state = p.get_by_role("combobox", name="Preview state")
         weight = self.preview.get_by_role("textbox", name="Weight")
         weight.clear()

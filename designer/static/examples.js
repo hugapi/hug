@@ -245,15 +245,289 @@ function showExpectation(doc, { entry, text, omitted }) {
   };
 }
 
+// An example is a separate JSON draft. No input values leave this dialog
+// until Review, and the preview never supplies an expected result.
+function entryText(panel, title, multiline = false) {
+  const group = el("label", "prop-heading", title);
+  const input = el(multiline ? "textarea" : "input");
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  if (multiline) input.rows = 2;
+  group.append(input);
+  panel.append(group);
+  return input;
+}
+
+function invalid(control, message) {
+  control.focus();
+  throw Error(message);
+}
+
+function scalarEditor(panel, title, type, choices = []) {
+  if (type === "boolean" || choices.length) {
+    const values = choices.length ? choices : [true, false];
+    const input = select(panel, title, [
+      ["", "Choose a value"],
+      ...values.map((value, i) => [
+        String(i),
+        value === "" ? "(empty text)" : String(value),
+      ]),
+    ]);
+    return {
+      set(value) {
+        input.selectedIndex = values.indexOf(value) + 1;
+      },
+      read() {
+        if (input.selectedIndex < 1)
+          invalid(input, "Choose a value for " + title + ".");
+        return values[input.selectedIndex - 1];
+      },
+    };
+  }
+  const input = entryText(panel, title, type === "text");
+  if (type === "text") input.placeholder = "Leave blank for empty text";
+  const whole = type === "integer";
+  if (type === "number" || whole)
+    input.inputMode = whole ? "numeric" : "decimal";
+  return {
+    set(value) {
+      input.value = String(value);
+    },
+    read() {
+      const text = input.value;
+      if (type === "text") return text;
+      if (type === "raises") {
+        if (!/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/.test(text))
+          invalid(
+            input,
+            "Enter an exception type such as ValueError, without a message.",
+          );
+        return text;
+      }
+      const format = whole
+        ? /^[+-]?\d+$/
+        : /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+      const value = Number(text);
+      if (
+        !format.test(text) ||
+        !Number.isFinite(value) ||
+        (Number.isInteger(value) && !Number.isSafeInteger(value)) ||
+        (value === 0 && /[1-9]/.test(text.split(/[eE]/)[0]))
+      )
+        invalid(
+          input,
+          "Check " +
+            title +
+            ". Enter " +
+            (whole
+              ? "an exact integer."
+              : "a finite number with a decimal point if needed."),
+        );
+      return value;
+    },
+  };
+}
+
+function inputEditor(panel, field) {
+  const nullable = field.control.startsWith("nullable_");
+  const kind = field.control.replace(/^nullable_/, "");
+  const options = [["value", "Supply a value"]];
+  if (!field.required) options.unshift(["omit", "Omit this input"]);
+  if (nullable) options.push(["null", "Supply None"]);
+  const mode =
+    options.length > 1 ? select(panel, field.name + " input", options) : null;
+  const slot = el("div");
+  panel.append(slot);
+  const type =
+    kind === "number"
+      ? field.type.startsWith("int")
+        ? "integer"
+        : "number"
+      : kind === "checkbox" || kind === "select"
+        ? "boolean"
+        : "text";
+  const control = scalarEditor(
+    slot,
+    field.name + " · " + field.type,
+    type,
+    field.choices,
+  );
+  if (mode)
+    mode.onchange = () => {
+      slot.hidden = mode.value !== "value";
+    };
+  return {
+    set(value) {
+      if (mode) {
+        mode.value =
+          value === undefined && !field.required
+            ? "omit"
+            : value === null
+              ? "null"
+              : "value";
+        mode.onchange();
+      }
+      if (value !== undefined && value !== null) control.set(value);
+    },
+    read() {
+      if (mode?.value === "omit") return undefined;
+      return mode?.value === "null" ? null : control.read();
+    },
+  };
+}
+
+function expectationEditor(panel, initial) {
+  const kind = select(panel, "Expected outcome", [
+    ["", "Choose an outcome"],
+    ["input", "Inputs only"],
+    ["number", "Return a number"],
+    ["text", "Return text"],
+    ["boolean", "Return a boolean"],
+    ["null", "Return None"],
+    ["raises", "Raise an exception"],
+  ]);
+  const controls = new Map();
+  for (const type of ["number", "text", "boolean", "raises"]) {
+    const slot = el("div");
+    panel.append(slot);
+    const control = scalarEditor(
+      slot,
+      type === "raises" ? "Exception type" : "Expected value",
+      type,
+    );
+    controls.set(type, { slot, control });
+  }
+  kind.onchange = () => {
+    for (const [type, { slot }] of controls) slot.hidden = kind.value !== type;
+  };
+  if (initial) {
+    kind.value =
+      initial.kind !== "returns"
+        ? initial.kind
+        : initial.value === null
+          ? "null"
+          : typeof initial.value === "string"
+            ? "text"
+            : typeof initial.value;
+    controls.get(kind.value)?.control.set(initial.value);
+  }
+  kind.onchange();
+  return () => {
+    if (!kind.value)
+      invalid(kind, "Choose the expected outcome or select Inputs only.");
+    if (kind.value === "input") return { kind: "input" };
+    const value =
+      kind.value === "null" ? null : controls.get(kind.value).control.read();
+    return { kind: kind.value === "raises" ? "raises" : "returns", value };
+  };
+}
+
+export function exampleEditor(fields, entry, initial, capture) {
+  const panel = el("div", "manage preview-options");
+  panel.append(
+    el(
+      "p",
+      "note",
+      "Use public sample values only. The companion file can be shared with this project. Python examples stay in Python.",
+    ),
+  );
+  const id = entryText(panel, "Example ID");
+  id.value = entry?.case_id ?? "";
+  id.readOnly = Boolean(entry);
+  id.placeholder = "letters, digits, _ or -";
+  const name = entryText(panel, "Example name (optional)");
+  name.value = entry?.name ?? "";
+  const inputs = new Map();
+  const fieldsPanel = el("div", "manage");
+  const assign = (values) => {
+    for (const [key, control] of inputs)
+      control.set(Object.hasOwn(values, key) ? values[key] : undefined);
+  };
+  if (!initial && fields.length && capture) {
+    const copy = button(
+      "Use preview inputs",
+      () => {
+        assign(capture());
+        copy.disabled = true;
+      },
+      "secondary",
+    );
+    fieldsPanel.oninput = () => {
+      copy.disabled = true;
+    };
+    panel.append(
+      copy,
+      el(
+        "p",
+        "note",
+        "Copies the values shown, including samples. Check each input and omit any optional values you don't want to share.",
+      ),
+    );
+  }
+  panel.append(fieldsPanel);
+  for (const field of fields)
+    inputs.set(field.name, inputEditor(fieldsPanel, field));
+  assign(initial?.inputs ?? {});
+  panel.append(
+    el("h3", "", "Expectation"),
+    el(
+      "p",
+      "note",
+      "Enter an independent expectation. Saving never runs this function.",
+    ),
+  );
+  const expected = expectationEditor(panel, initial?.expectation);
+  return {
+    panel,
+    focus: entry ? name : id,
+    edit() {
+      if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id.value))
+        invalid(
+          id,
+          "Choose an example ID of 1 to 80 letters, digits, underscores or hyphens.",
+        );
+      const values = Object.create(null);
+      for (const [key, control] of inputs) {
+        const value = control.read();
+        if (value !== undefined) values[key] = value;
+      }
+      const draft = {
+        name: name.value || null,
+        inputs: values,
+        expectation: expected(),
+      };
+      return entry
+        ? { kind: "replace", selection: entry.id, case: draft }
+        : { kind: "create", id: id.value, case: draft };
+    },
+  };
+}
+
 function sourcePicker(panel, source, applied) {
   const { examples, issues } = source;
-  if (!examples.length && !issues.length) return;
-  const box = el("div", "block preview-options");
+  if (!examples.length && !issues.length && !source.editable) return;
+  const box = el("div", "block preview-options source-examples");
   box.append(el("h3", "", "Source examples"));
   panel.append(box);
   if (issues.length) {
     box.append(el("p", "note", "Unavailable examples"));
     for (const issue of issues) box.append(el("p", "warning", issue));
+  }
+  const actions = el("div", "manage");
+  if (source.editable) {
+    actions.append(
+      button("New example", () => source.change("create"), "secondary", "plus"),
+    );
+    if (source.reverse)
+      actions.append(
+        button(
+          (source.reverse.redo ? "Redo" : "Undo") + " example change",
+          () => source.change("undo"),
+          "secondary",
+          source.reverse.redo ? "redo" : "undo",
+        ),
+      );
+    box.append(actions);
   }
   if (!examples.length) return;
   const picker = select(
@@ -261,7 +535,12 @@ function sourcePicker(panel, source, applied) {
     "Source example",
     examples.map((entry) => [entry.id, entry.name]),
   );
-  if (source.loaded()) picker.value = source.loaded().entry.id;
+  const active =
+    source.loaded()?.entry ??
+    (source.reverse &&
+      examples.find((c) => c.case_id === source.reverse.caseId));
+  if (active) picker.value = active.id;
+  const companion = el("div", "manage");
   const origin = el("p", "note");
   const status = el("p", "note");
   status.setAttribute("role", "status");
@@ -308,6 +587,22 @@ function sourcePicker(panel, source, applied) {
   }
   function describe() {
     const entry = item();
+    companion.replaceChildren();
+    companion.hidden = !source.editable || !entry.case_id;
+    if (!companion.hidden) {
+      companion.append(
+        button(
+          "Edit example",
+          () => source.change("replace", entry),
+          "secondary",
+        ),
+        button(
+          "Delete example",
+          () => source.change("remove", entry),
+          "secondary",
+        ),
+      );
+    }
     origin.textContent =
       entry.source +
       (entry.line ? " · line " + entry.line : "") +
@@ -324,7 +619,7 @@ function sourcePicker(panel, source, applied) {
     }
     describe();
   };
-  box.append(origin, load, clear, status);
+  box.append(origin, load, clear, status, companion);
   describe();
   return update;
 }

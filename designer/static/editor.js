@@ -8,7 +8,12 @@ import {
   publicColumns,
   repairField,
 } from "./insert.js";
-import { clearExample, fillExample, illustrate } from "./examples.js";
+import {
+  clearExample,
+  exampleEditor,
+  fillExample,
+  illustrate,
+} from "./examples.js";
 import { suggestPage } from "./suggest.js";
 import { inspectPreview } from "./checks.js";
 import { tableFilters, planDraft } from "./filters.js";
@@ -1108,14 +1113,278 @@ function confirmExample() {
   });
 }
 
+// Example history is one reviewed file change, independent of presentation
+// undo. A token belongs to one target, source and companion snapshot.
+let exampleUndo;
+
+function previewValues() {
+  const nodes = new Map(
+    [...frame.contentDocument.querySelectorAll(".preview-fields [name]")].map(
+      (n) => [n.name, n],
+    ),
+  );
+  const values = Object.create(null);
+  for (const field of model.fields) {
+    const key = field.name;
+    const node = nodes.get(key);
+    if (!node || loadedExample?.omitted.includes(key)) continue;
+    if (nodes.get("_hug_null." + key)?.checked) values[key] = null;
+    else if (node.type === "checkbox") values[key] = node.checked;
+    else if (node.tagName === "SELECT" && !field.choices?.length) {
+      if (node.selectedIndex >= 0) values[key] = node.value === "true";
+    } else values[key] = node.value;
+  }
+  return values;
+}
+
+async function authorExample(kind, selected) {
+  if (saving || !model?.example_editable) return;
+  if (conflict) {
+    dialog(
+      "Check files on disk",
+      el(
+        "p",
+        "",
+        "The source or examples changed. Resolve the file changes before editing examples.",
+      ),
+    );
+    buttons.append(button("Back to design", close, "secondary"));
+    return;
+  }
+  const current = model;
+  const base = { target, revision: current.revision };
+  const entry =
+    selected && current.examples.find((item) => item.id === selected.id);
+  const reverse = kind === "undo";
+  const action = reverse
+    ? (exampleUndo.redo ? "Redo" : "Undo") + " example change"
+    : kind === "remove"
+      ? "Delete example"
+      : "Save example";
+  const ready = (node) =>
+    modal.open &&
+    node.isConnected &&
+    current === model &&
+    target === base.target;
+  const waiting = el("p", "", "Checking example…");
+  dialog("Companion example", waiting);
+  // Don't retain example values in a hidden dialog after cancellation.
+  modal.addEventListener(
+    "close",
+    () => {
+      if (!modal.open) {
+        body.replaceChildren();
+        buttons.replaceChildren();
+      }
+    },
+    { once: true },
+  );
+  let form;
+  function edit() {
+    dialog(
+      entry ? "Edit example" : "New example",
+      row("Function", current.name),
+      form.panel,
+    );
+    const review = button(
+      "Review example",
+      () => {
+        try {
+          check(form.edit());
+        } catch (e) {
+          failure(e.message);
+        }
+      },
+      "primary",
+      "diff",
+    );
+    buttons.append(button("Cancel", close, "secondary"), review);
+    form.focus.focus();
+  }
+
+  async function check(change) {
+    const op = reverse ? "exampleundo" : "examplechange";
+    const payload = reverse
+      ? { target, token: exampleUndo.token }
+      : { ...base, example_revision: current.example_revision, edit: change };
+    const back = button(
+      form ? "Back to inputs" : "Cancel",
+      form ? edit : close,
+      "secondary",
+    );
+    dialog("Review example change", waiting);
+    buttons.append(back);
+    back.focus();
+    try {
+      if (reverse) {
+        const status = await api("status", { target: base.target });
+        if (!ready(back)) return;
+        if (
+          status.revision !== base.revision ||
+          status.example_revision !== current.example_revision
+        )
+          throw Error(
+            "The source or examples changed. Reopen this function before reviewing an undo.",
+          );
+      }
+      const result = await api(op, payload);
+      if (!ready(back)) return;
+      const summary = el("div", "change-summary");
+      summary.append(
+        row("Function", current.name),
+        el(
+          "p",
+          "",
+          result.delete
+            ? "This removes the companion file."
+            : "Only the companion file changes.",
+        ),
+        el("p", "note", result.review),
+        el(
+          "p",
+          "note",
+          "No code runs. Check the authored expectation independently.",
+        ),
+      );
+      body.replaceChildren(
+        el("h3", "", result.file),
+        showDiff(result.diff),
+        summary,
+      );
+      const consent = el("label", "ack");
+      const acknowledge = el("input");
+      acknowledge.type = "checkbox";
+      consent.append(
+        acknowledge,
+        "I checked the change, including the inputs and expectation. These values are safe to share.",
+      );
+      summary.append(consent);
+      const save = button(
+        action,
+        async () => {
+          if (!acknowledge.checked || saving || !ready(back)) return;
+          saving =
+            save.disabled =
+            back.disabled =
+            acknowledge.disabled =
+            $("close").disabled =
+              true;
+          let saved;
+          try {
+            saved = await api(op, {
+              ...payload,
+              digest: result.digest,
+              acknowledged: true,
+            });
+            const fresh = await api("open", { target: base.target });
+            if (
+              !ready(back) ||
+              fresh.revision !== base.revision ||
+              !saved.reverse
+            )
+              throw Error();
+            const caseId = reverse
+              ? exampleUndo.caseId
+              : (entry?.case_id ?? change.id);
+            exampleUndo = {
+              target,
+              revision: fresh.revision,
+              companion: fresh.example_revision,
+              token: saved.reverse,
+              caseId,
+              redo: reverse && !exampleUndo.redo,
+            };
+            // Keep the presentation draft, manual samples, selection and undo
+            // stack. Only values from an obsolete case become invalid.
+            if (loadedExample) sourceExamples().clear();
+            model = fresh;
+            close();
+            inspector();
+            notice();
+            $("status").textContent = dirty()
+              ? "Example saved · Unsaved design"
+              : "Example saved";
+            (
+              $("properties").querySelector(".source-examples select") ??
+              $("properties").querySelector(".source-examples button")
+            )?.focus();
+          } catch (e) {
+            if (saved) {
+              close();
+              notice(
+                "The example file changed. Reopen this function to check the saved version.",
+                true,
+              );
+            } else
+              failure(
+                e.message + " Check the files on disk before reviewing again.",
+              );
+          } finally {
+            saving = $("close").disabled = back.disabled = false;
+          }
+        },
+        "primary",
+      );
+      save.disabled = true;
+      acknowledge.onchange = () => {
+        save.disabled = !acknowledge.checked;
+      };
+      buttons.append(save);
+      if (document.activeElement === back) acknowledge.focus();
+    } catch (e) {
+      if (ready(back)) {
+        if (form) edit();
+        else waiting.remove();
+        failure(e.message);
+      }
+    }
+  }
+
+  if (reverse) return check();
+  if (kind === "remove") return check({ kind, selection: entry.id });
+  try {
+    const data = entry
+      ? await api("examplepreview", { ...base, id: entry.id })
+      : null;
+    if (!ready(waiting)) return;
+    form = exampleEditor(
+      current.fields,
+      entry,
+      data,
+      previewLoaded && shownDraft === draft ? previewValues : null,
+    );
+    edit();
+  } catch (e) {
+    if (ready(waiting)) {
+      waiting.remove();
+      failure(e.message);
+    }
+  }
+}
+
 function sourceExamples() {
   const current = model;
   const id = target;
   return {
+    editable:
+      current.example_editable &&
+      current.fields.every((f) =>
+        /^(?:nullable_)?(?:number|text|select|checkbox|email|textarea)$/.test(
+          f.control,
+        ),
+      ),
+    change: authorExample,
+    reverse:
+      exampleUndo?.target === id &&
+      exampleUndo.revision === current.revision &&
+      exampleUndo.companion === current.example_revision
+        ? exampleUndo
+        : null,
     examples: (current.examples ?? []).map((entry, index) => ({
       ...entry,
       name:
         entry.name ||
+        entry.case_id ||
         (entry.line
           ? entry.source + " · line " + entry.line
           : "Example " + (index + 1)),
