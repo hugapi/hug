@@ -257,9 +257,9 @@ pub fn browse(root: &Path, module: &str) -> Result<Catalog, String> {
             }
             callables.push(call);
         } else {
-            search
-                .warnings
-                .push(format!("Could not verify {module}.{name} from this root."));
+            search.warnings.push(format!(
+                "Could not verify {module}.{name} as a public function."
+            ));
         }
     }
     Ok(Catalog {

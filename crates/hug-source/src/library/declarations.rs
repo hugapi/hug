@@ -2,7 +2,10 @@
 //! recursive package scans.
 use super::{files, Callable};
 use crate::symbols_from_text;
-use ruff_python_ast::{Expr, Stmt};
+use ruff_python_ast::{
+    visitor::source_order::{self, SourceOrderVisitor},
+    Alias, Expr, Identifier, Stmt,
+};
 use ruff_text_size::Ranged;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -47,6 +50,7 @@ pub(super) fn read(path: &Path, module: &str, package: bool, stub: bool) -> Resu
     // ordinary functions. Keep literal membership, but do not require that
     // every *other* exported name have a corresponding source declaration.
     let mut exports = None;
+    let mut export_offset = None;
     let mut variants = BTreeMap::<String, Vec<String>>::new();
     // Work backwards so eliding an overload or literal __all__ declaration
     // cannot change the byte offsets still to be examined.
@@ -91,6 +95,7 @@ pub(super) fn read(path: &Path, module: &str, package: bool, stub: bool) -> Resu
                 return Err(error.into());
             }
         }
+        export_offset = Some(stmt.start());
         if exports.replace(names).is_some() {
             return Err(error.into());
         }
@@ -101,6 +106,7 @@ pub(super) fn read(path: &Path, module: &str, package: bool, stub: bool) -> Resu
         .into_iter()
         .map(|s| (s.name.clone(), s))
         .collect::<BTreeMap<_, _>>();
+    let mut wildcard = None;
     let mut names = Names::new();
     for stmt in body {
         match stmt {
@@ -149,7 +155,16 @@ pub(super) fn read(path: &Path, module: &str, package: bool, stub: bool) -> Resu
                 for alias in &import.names {
                     let local = alias.asname.as_ref().unwrap_or(&alias.name).as_str();
                     if local == "*" {
-                        return Err(error.into());
+                        // A star import can replace earlier bindings, even
+                        // __all__. Only a later literal list can bound it.
+                        if wildcard.is_some()
+                            || export_offset.is_none_or(|line| line <= stmt.start())
+                        {
+                            return Err("Cannot resolve wildcard imports without a later literal __all__ and a single source.".into());
+                        }
+                        names.clear();
+                        wildcard = Some(target.clone().ok_or(error)?);
+                        continue;
                     }
                     names.remove(local);
                     if let Some(target) = &target {
@@ -208,12 +223,38 @@ pub(super) fn read(path: &Path, module: &str, package: bool, stub: bool) -> Resu
             _ => {}
         }
     }
+    if let (Some(target), Some(public)) = (wildcard, &exports) {
+        let mut mentioned = Mentioned::default();
+        mentioned.visit_body(body);
+        if mentioned.stars != 1 {
+            return Err("Multiple wildcard imports can replace the selected function.".into());
+        }
+        if files::validate(&target).is_ok() {
+            for name in public.difference(&mentioned.names) {
+                if files::public(name) {
+                    names.insert(
+                        name.to_string(),
+                        Binding::Import(target.clone(), name.to_string()),
+                    );
+                }
+            }
+        }
+    }
     names.retain(|name, _| {
         files::public(name)
             && exports
                 .as_ref()
                 .is_none_or(|set| set.contains(name.as_str()))
     });
+    if let Some(public) = exports.filter(|_| names.is_empty()) {
+        let classes: BTreeSet<_> = body
+            .iter()
+            .filter_map(|stmt| stmt.as_class_def_stmt().map(|class| class.name.as_str()))
+            .collect();
+        if !public.is_empty() && public.is_subset(&classes) {
+            return Err("Only classes are exported. Select a module with public functions or write a wrapper.".into());
+        }
+    }
     Ok(names)
 }
 
@@ -221,4 +262,39 @@ fn elide(text: &mut String, stmt: &Stmt) {
     let range = stmt.start().to_usize()..stmt.end().to_usize();
     let lines = text[range.clone()].bytes().filter(|b| *b == b'\n').count();
     text.replace_range(range, &format!("pass{}", "\n".repeat(lines)));
+}
+
+// A name in a literal export list is a candidate for a single wildcard
+// re-export only when nothing else at module scope could supply its value.
+#[derive(Default)]
+struct Mentioned<'a> {
+    names: BTreeSet<&'a str>,
+    stars: usize,
+}
+impl<'a> SourceOrderVisitor<'a> for Mentioned<'a> {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        match stmt {
+            Stmt::FunctionDef(f) => self.visit_identifier(&f.name),
+            Stmt::ClassDef(c) => self.visit_identifier(&c.name),
+            _ => source_order::walk_stmt(self, stmt),
+        }
+    }
+    fn visit_alias(&mut self, alias: &'a Alias) {
+        if alias.name.as_str() == "*" {
+            self.stars += 1;
+        } else {
+            let local = alias.asname.as_ref().unwrap_or(&alias.name);
+            self.names
+                .insert(local.split('.').next().unwrap_or_default());
+        }
+    }
+    fn visit_identifier(&mut self, id: &'a Identifier) {
+        self.names.insert(id.as_str());
+    }
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        if let Expr::Name(n) = expr {
+            self.names.insert(n.id.as_str());
+        }
+        source_order::walk_expr(self, expr);
+    }
 }
