@@ -172,7 +172,8 @@ mod tests {
         assert_eq!(native["fields"][1]["control"], "checkbox");
         assert_eq!(native["overrides"], json!({}));
         let html = view["html"].as_str().unwrap();
-        assert!(html.contains("type=\"number\"") && html.contains("type=\"checkbox\""));
+        assert!(html.contains(r#"type="text" inputmode="decimal""#));
+        assert!(html.contains(r#"type="checkbox""#));
         assert!(!html.contains("<form"));
     }
     #[test]
