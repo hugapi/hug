@@ -640,6 +640,7 @@ fn parameter(
     };
     fields.push(StaticField {
         name: name.into(),
+        raw_text_eligible: required && ty.is_none() && !redact && !name.contains('.'),
         literal_default,
         inferred_from_default: inferred && kind.is_some(),
         annotation: kind,

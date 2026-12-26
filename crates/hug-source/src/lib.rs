@@ -143,6 +143,9 @@ pub struct StaticField {
     #[serde(skip)]
     file_hint: bool,
     pub control: Option<&'static str>,
+    /// Exact syntax evidence. An opaque annotation can also appear as a null type.
+    #[serde(skip)]
+    raw_text_eligible: bool,
     /// Text rules are independent of the widget. Absence is not proof of plain text.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub validation: Option<&'static str>,
@@ -172,7 +175,35 @@ fn printable(value: &str) -> bool {
         .all(|c| c == ' ' || !excluded.contains(categories.get(c)))
 }
 
+/// Only for an explicitly chosen local function. Keep discovery, automatic
+/// layout, example eligibility and Python type evidence unchanged.
+pub fn selected_text(symbol: &Symbol) -> Symbol {
+    let mut selected = symbol.clone();
+    if selected.public
+        && selected.library_bindable
+        && selected.placeholder_line.is_none()
+        && selected.evidence == "source"
+        && selected.path.extension().is_some_and(|ext| ext == "py")
+        && selected.warnings.is_empty()
+        && selected.authored_surfaces.is_empty()
+        && !selected.requires_private_input
+    {
+        for field in &mut selected.fields {
+            if field.raw_text_eligible && field.control.is_none() {
+                field.control = Some("text");
+                field.reason = "Explicit selection passes raw text. Python type unknown.".into();
+            }
+        }
+    }
+    selected
+}
+
 impl StaticField {
+    /// Raw text selected by the caller, without a declared Python type.
+    pub fn is_selected_text(&self) -> bool {
+        self.raw_text_eligible && self.control == Some("text")
+    }
+
     /// Explicit selection intent, including a declaration we cannot validate.
     pub fn has_file_hint(&self) -> bool {
         self.file_hint

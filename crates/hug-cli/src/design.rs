@@ -39,12 +39,19 @@ pub fn explain(symbol: &Symbol) -> Result<Value, String> {
     ))
 }
 
-fn render(symbol: &Symbol) -> Result<String, String> {
+fn render(symbol: &Symbol, named: bool) -> Result<String, String> {
+    let projected;
+    let symbol = if named {
+        projected = hug_source::selected_text(symbol);
+        &projected
+    } else {
+        symbol
+    };
     let (_, presentation) = settings(symbol)?;
     hug_render::preview::render(symbol, &presentation)
 }
 
-fn refresh(original: &Symbol) -> Result<String, String> {
+fn refresh(original: &Symbol, named: bool) -> Result<String, String> {
     let path = &original.path;
     if !path.is_file() || path.canonicalize().as_ref().ok() != Some(path) {
         return Err("Restore the original Python file and refresh.".into());
@@ -53,7 +60,7 @@ fn refresh(original: &Symbol) -> Result<String, String> {
         .into_iter()
         .find(|s| s.name == original.name)
         .ok_or("Restore the selected public function and refresh.")?;
-    render(&next)
+    render(&next, named)
 }
 
 pub fn print_settings(symbol: &Symbol) -> Result<(), String> {
@@ -103,6 +110,7 @@ update its entry in <code>order</code> and its field table in the sibling
 async fn page(
     host: String,
     symbol: Arc<Symbol>,
+    named: bool,
     headers: HeaderMap,
 ) -> Result<impl axum::response::IntoResponse, StatusCode> {
     if !headers.get_all(header::HOST).iter().eq([host.as_str()])
@@ -114,7 +122,7 @@ async fn page(
     {
         return Err(StatusCode::FORBIDDEN);
     }
-    let rendered = tokio::task::spawn_blocking(move || refresh(&symbol))
+    let rendered = tokio::task::spawn_blocking(move || refresh(&symbol, named))
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let (status, html) = match rendered {
@@ -134,11 +142,14 @@ async fn page(
     ))
 }
 
-pub fn preview(symbol: Symbol, open: bool) -> Result<u8, String> {
-    render(&symbol)?;
+pub fn preview(symbol: Symbol, open: bool, named: bool) -> Result<u8, String> {
+    render(&symbol, named)?;
     let original = Arc::new(symbol);
     preview::serve(open, |host| {
-        Router::new().route("/", get(move |headers| page(host, original, headers)))
+        Router::new().route(
+            "/",
+            get(move |headers| page(host, original, named, headers)),
+        )
     })?;
     Ok(0)
 }
@@ -172,12 +183,12 @@ mod tests {
         assert_eq!(report["wrap_result"]["value"], false);
         assert_eq!(report["fields"]["text"]["rows"]["value"], 8);
         assert_eq!(report["fields"]["text"]["rows"]["source"], "file.hug.toml");
-        let preview = render(&original).unwrap();
+        let preview = render(&original, true).unwrap();
         assert!(preview.contains(r#"<textarea rows="8""#));
         assert!(preview.contains(r#"<pre id="hug-result" class="unwrapped""#));
         let changed = resolve("float");
         let error = explain(&changed).unwrap_err();
         assert!(error.contains("[convert.fields.text] rows"));
-        assert_eq!(render(&changed).unwrap_err(), error);
+        assert_eq!(render(&changed, true).unwrap_err(), error);
     }
 }

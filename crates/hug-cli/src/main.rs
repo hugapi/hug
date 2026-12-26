@@ -592,8 +592,21 @@ fn dispatch() -> Result<u8, String> {
         })?,
     };
     let label = location(&root, &s);
+    let named = target != "." && !target.ends_with(".py");
     if preview_only {
-        return design::preview(s, !no_open);
+        return design::preview(s, !no_open, named);
+    }
+    // Named form selection is an adapter choice. Keep the canonical
+    // signature, type comparisons and example eligibility unchanged.
+    let mut text = Vec::new();
+    if named && (ui || action == "inspect" && against.is_none()) {
+        let selected = source::selected_text(&s);
+        for field in selected.fields.iter().filter(|f| f.is_selected_text()) {
+            text.push(field.name.clone());
+            if !json {
+                eprintln!("{}: {}", field.name, field.reason);
+            }
+        }
     }
     if json || against.is_some() {
         let mut output = serde_json::to_value(&s).map_err(|e| e.to_string())?;
@@ -606,12 +619,15 @@ fn dispatch() -> Result<u8, String> {
             // A computed limit still signals file selection. Expose no expression or value.
             output["unresolved_file_hint"] = true.into();
         }
+        if !text.is_empty() {
+            output["selected_text"] = serde_json::json!(text);
+        }
         if examples {
             output["examples"] =
                 serde_json::to_value(source::read_examples(&s)?).map_err(|e| e.to_string())?;
         }
         if presentation {
-            output["presentation"] = design::explain(&s)?;
+            output["presentation"] = design::explain(&source::selected_text(&s))?;
         }
         output["target"] = label.into();
         output["version"] = 1.into();
@@ -649,7 +665,7 @@ fn dispatch() -> Result<u8, String> {
             println!("\n{}\nUse hug web --preview without importing. Run the live form only with trusted code.\n", docs::FILE_GUIDANCE);
         }
         if presentation {
-            design::print_settings(&s)?;
+            design::print_settings(&source::selected_text(&s))?;
         }
         if let Some(fields) = &s.output_fields {
             println!("\nPublic record fields before interface selection");
@@ -717,6 +733,9 @@ fn dispatch() -> Result<u8, String> {
     }
     if ui {
         form_examples(&mut cmd, &s)?;
+        if !text.is_empty() {
+            cmd.env("HUG_INTERNAL_SELECTED_TEXT", text.join(","));
+        }
     }
     if !s.warnings.is_empty() && matches!(mode, "run" | "ui" | "serve" | "desktop") {
         // Carry only public input shape across the worker boundary.
@@ -894,6 +913,7 @@ fn command(
     cmd.env_remove("HUG_INTERNAL_CLI");
     cmd.env_remove("HUG_INTERNAL_STARTED");
     cmd.env_remove("HUG_INTERNAL_SIGNATURE");
+    cmd.env_remove("HUG_INTERNAL_SELECTED_TEXT");
     cmd.env_remove("HUG_INTERNAL_EXAMPLES");
     cmd.env_remove("HUG_INTERNAL_LIBRARY");
     if action == "profile" {

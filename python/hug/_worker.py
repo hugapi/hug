@@ -105,6 +105,33 @@ def _load(path: Path):
     return module
 
 
+def selected_signature(function, names):
+    """Bind only explicitly selected bare inputs as text, without editing Python."""
+    signature = resolved_signature(function)
+    if not names:
+        return signature
+    bare = {
+        p.name
+        for p in signature.parameters.values()
+        if p.annotation is p.empty and p.default is p.empty
+    }
+    if (
+        bare != set(names)
+        or any(name.startswith("_") or _hide_default(name) for name in names)
+        or hasattr(function, "__signature__")
+        or hasattr(function, "__wrapped__")
+    ):
+        raise ValueError(
+            "The selected text inputs changed. Check the function and reopen."
+        )
+    return signature.replace(
+        parameters=[
+            p.replace(annotation=str) if p.name in bare else p
+            for p in signature.parameters.values()
+        ]
+    )
+
+
 def _fields(signature, overrides, converters=None, records=None):
     empty = inspect.Parameter.empty
     for name, param in signature.parameters.items():
@@ -449,6 +476,10 @@ def _application(
 ):
     if action in ("run", "command") and args == ["-h"]:
         args = ["--help"]
+    raw_text = os.environ.pop("HUG_INTERNAL_SELECTED_TEXT", "")
+    text_names = (
+        raw_text.split(",") if raw_text and action in ("ui", "desktop") and name else ()
+    )
     implicit = action in ("implicit-web", "implicit-desktop")
     if implicit:
         action = "ui" if action == "implicit-web" else "desktop"
@@ -679,7 +710,9 @@ def _application(
                 )
                 for function, registration in selected:
                     if id(function) not in signatures:
-                        signatures[id(function)] = resolved_signature(function)
+                        signatures[id(function)] = selected_signature(
+                            function, text_names if registration is None else ()
+                        )
                     plan = _handler(
                         function,
                         signatures[id(function)],
