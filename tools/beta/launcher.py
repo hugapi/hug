@@ -110,6 +110,7 @@ def environment(slot):
         not in {
             "PYTHONPATH",
             "PYTHONHOME",
+            "HUG_FLUTTER_PREVIEW",
             "BASH_ENV",
             "ENV",
             "PROMPT_COMMAND",
@@ -227,6 +228,27 @@ def switch(action):
         )
 
 
+def preview_for(slot):
+    # A renderer is bound to its tested pair. Old shells keep their path.
+    selection = HOME / "flutter.json"
+    if not selection.exists():
+        return None
+    try:
+        preview = read(selection)
+        if preview["pair"] != digest(slot / "pair.json"):
+            return None
+        if not re.fullmatch("flutter-[a-zA-Z0-9_-]+", preview["bundle"]):
+            return None
+        root = HOME / preview["bundle"]
+        if root.is_symlink() or not root.is_dir():
+            return None
+        regular(root / "dispatch.py")
+        regular(root / "preview.bash")
+        return root
+    except (OSError, KeyError, ValueError, TypeError):
+        return None
+
+
 def main(args):
     os.umask(0o077)
     if args in (["update"], ["rollback"]):
@@ -240,6 +262,7 @@ def main(args):
     slot = HOME / "versions" / state["current"]
     report = read(slot / "pair.json")
     version = describe(report)
+    preview = preview_for(slot)
     if args == ["status"]:
         print("Active", version)
         if state["previous"]:
@@ -250,11 +273,31 @@ def main(args):
         available = read(HOME / "next.json")
         if available != report:
             print("Available", describe(available))
+        if preview:
+            print("Flutter preview", preview.name)
         print("Projects", HOME / "projects")
         return
     env = environment(slot)
     env["HUG_BETA_VERSION"] = version
+    if preview:
+        env["HUG_FLUTTER_PREVIEW"] = str(preview)
     if args:
+        if (
+            args[0] == "hug"
+            and args[1:2] in (["ui"], ["web"], ["design"])
+            and (
+                args[2:3] == ["--flutter"]
+                or args[1:4] == ["design", "--web", "--flutter"]
+            )
+        ):
+            if not preview:
+                raise ValueError(
+                    "Flutter preview unavailable for this pair. Check start status."
+                )
+            python = str(slot / "bin/python")
+            os.execve(
+                python, [python, "-IB", str(preview / "dispatch.py"), *args[1:]], env
+            )
         executable = slot / "bin" / args[0]
         os.execve(executable, [str(executable), *args[1:]], env)
     projects = HOME / "projects"
@@ -265,7 +308,13 @@ def main(args):
     env["INPUTRC"] = "/dev/null"
     os.execve(
         "/bin/bash",
-        ["bash", "--noprofile", "--rcfile", str(HOME / "shell.bash"), "-i"],
+        [
+            "bash",
+            "--noprofile",
+            "--rcfile",
+            str(preview / "preview.bash" if preview else HOME / "shell.bash"),
+            "-i",
+        ],
         env,
     )
 
