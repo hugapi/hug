@@ -163,6 +163,39 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(p.returncode, code, p.stderr)
         return p
 
+    def test_help_does_not_call_a_positional_writer(self):
+        self.script.write_text(
+            """from pathlib import Path
+
+def publish(title: str, dry_run: bool = False, api_key: int = 120987):
+    Path("called").touch()
+    return title
+"""
+        )
+        (self.root / "app.py").write_text(
+            "import hug\nfrom file import publish\nhug.cli()(publish)\n"
+        )
+        for target in (("publish",), ("app.py", "publish")):
+            with self.subTest(target=target):
+                short = self.cli(*target, "-h")
+                self.assertIn("--dry-run", short.stdout)
+                self.assertIn("(default false)", short.stdout)
+                self.assertNotIn("120987", short.stdout)
+                self.assertFalse(short.stderr)
+                self.assertEqual(short.stdout, self.cli(*target, "--help").stdout)
+                for args in (
+                    ("-h", "--dry-run"),
+                    ("--dry-run", "-h"),
+                    ("text", "--help"),
+                ):
+                    error = self.cli(*target, *args, code=2)
+                    self.assertFalse(error.stdout)
+                    self.assertIn("alone for help", error.stderr)
+                marker = self.root / "called"
+                self.assertFalse(marker.exists())
+                self.assertEqual(self.cli(*target, "--", "-h").stdout, "-h\n")
+                marker.unlink()
+
     def test_missing_cli_value_cannot_consume_a_switch_and_call_the_writer(self):
         self.script.write_text(
             """from pathlib import Path

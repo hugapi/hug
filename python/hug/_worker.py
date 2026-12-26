@@ -406,6 +406,8 @@ def main():
 
 
 def _application(filename, name, action, args, profile, proxy, source=None):
+    if action in ("run", "command") and args == ["-h"]:
+        args = ["--help"]
     pages_only = action == "web-pages"
     if pages_only:
         action = "dev"

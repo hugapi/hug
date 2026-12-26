@@ -120,8 +120,9 @@ Inspect all changes even on success. See [runtime review rules](runtime-diff.md)
 
 ## hug run
 
-`hug run TARGET [ARG ...]` executes the function. Ask for help after the
-target to see its generated arguments. These calls print 12.5 and 45.0.
+`hug run TARGET [ARG ...]` executes the function. Pass `-h` or `--help`
+alone after the target to see its arguments without calling it. Mixing
+help with arguments is a usage error. The last two calls print 12.5 and 45.0.
 
 ```sh
 hug run calculate_shipping --help
