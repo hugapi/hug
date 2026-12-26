@@ -1,0 +1,303 @@
+//! Inspect one explicit Python search root. No interpreter, .pth processing,
+//! import hooks, extension loading, or implicit environment selection.
+mod declarations;
+mod environment;
+pub use environment::{roots, Root};
+mod files;
+mod inference;
+pub use inference::Suggestion;
+
+use crate::Symbol;
+use declarations::{Binding, Names};
+use files::Files;
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::rc::Rc;
+use std::sync::Arc;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Catalog {
+    pub module: String,
+    pub selected: Option<Module>,
+    pub modules: Vec<Module>,
+    pub callables: Vec<Callable>,
+    pub warnings: Vec<String>,
+    pub revisions: Vec<Revision>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Module {
+    pub name: String,
+    pub kind: &'static str,
+    pub stub: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Callable {
+    pub name: String,
+    pub origin: String,
+    pub evidence: &'static str,
+    pub signature: Option<String>,
+    pub doc: String,
+    pub stub_signature: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub overloads: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub suggestions: Vec<Suggestion>,
+    #[serde(skip)]
+    pub symbol: Option<Arc<Symbol>>,
+    #[serde(skip)]
+    pub stub: Option<Arc<Symbol>>,
+}
+
+impl Callable {
+    fn match_stub(&mut self, stub: &Callable) -> Option<&'static str> {
+        if !stub.overloads.is_empty() {
+            self.overloads.clone_from(&stub.overloads);
+            return None;
+        }
+        let (source, typed) = (self.symbol.as_ref()?, stub.symbol.as_ref()?);
+        fn shape(field: &crate::StaticField) -> (&str, &str, bool) {
+            (&field.name, field.binding, field.required)
+        }
+        if source.requires_private_input != typed.requires_private_input
+            || source.is_async != typed.is_async
+            || !source
+                .fields
+                .iter()
+                .map(shape)
+                .eq(typed.fields.iter().map(shape))
+        {
+            return Some("has a different stub signature. Using source only.");
+        }
+        let mut conflict = false;
+        for (field, stub_field) in source.fields.iter().zip(&typed.fields) {
+            let Some(annotation) = stub_field.annotation.as_deref() else {
+                continue;
+            };
+            conflict |= field
+                .annotation
+                .as_deref()
+                .is_some_and(|ty| ty != annotation);
+            for hint in self.suggestions.iter_mut().filter(|h| h.name == field.name) {
+                hint.conflict |= annotation.trim_end_matches(" | None") != hint.annotation;
+            }
+        }
+        self.stub_signature.clone_from(&stub.signature);
+        self.stub.clone_from(&stub.symbol);
+        conflict.then_some("has conflicting annotations. Source declarations take precedence.")
+    }
+}
+
+/// Freshness hints only. Never authorize execution from these fields.
+#[derive(Clone, Debug, Serialize)]
+pub struct Revision {
+    pub module: String,
+    pub kind: &'static str,
+    pub bytes: u64,
+    pub modified_ns: Option<u128>,
+}
+
+struct Search<'a> {
+    root: &'a Path,
+    cache: BTreeMap<String, Names>,
+    warnings: Vec<String>,
+    revisions: Vec<Revision>,
+}
+
+impl Search<'_> {
+    fn new(root: &Path) -> Search<'_> {
+        Search {
+            root,
+            cache: BTreeMap::new(),
+            warnings: vec![],
+            revisions: vec![],
+        }
+    }
+
+    fn declarations(&mut self, module: &str, files: &Files) -> Result<(), String> {
+        if self.cache.len() >= 32 {
+            return Err("Too many linked modules. Inspect a more specific module.".into());
+        }
+        let mut names = Names::new();
+        for (kind, path) in [
+            ("compiled", &files.compiled),
+            ("source", &files.source),
+            ("stub", &files.stub),
+        ] {
+            let Some(path) = path else {
+                continue;
+            };
+            let meta = path
+                .symlink_metadata()
+                .map_err(|_| "A library file disappeared. Refresh the catalog.")?;
+            if !meta.is_file() {
+                return Err("Select ordinary library files without links.".into());
+            }
+            self.revisions.push(Revision {
+                module: module.to_owned(),
+                kind,
+                bytes: meta.len(),
+                modified_ns: meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_nanos()),
+            });
+            if kind == "compiled" {
+                continue;
+            }
+            if meta.len() > 2 * 1024 * 1024 {
+                self.warnings.push(format!(
+                    "{module} {kind} exceeds the 2 MiB inspection limit."
+                ));
+                continue;
+            }
+            let stub = kind == "stub";
+            let entries = match declarations::read(path, module, files.directory.is_some(), stub) {
+                Ok(entries) => entries,
+                Err(error) => {
+                    self.warnings.push(format!("{module} {kind}: {error}"));
+                    continue;
+                }
+            };
+            if !stub || files.source.is_none() {
+                names = entries;
+                continue;
+            }
+            for (name, entry) in entries {
+                let (Some(Binding::Function(source)), Binding::Function(stub)) =
+                    (names.get_mut(&name), entry)
+                else {
+                    continue;
+                };
+                if let Some(warning) = Rc::make_mut(source).match_stub(&stub) {
+                    self.warnings.push(format!("{module}.{name} {warning}"));
+                }
+            }
+        }
+        self.cache.insert(module.to_owned(), names);
+        Ok(())
+    }
+
+    fn lookup(&mut self, module: &str, name: &str, depth: usize) -> Option<Callable> {
+        if depth > 8 {
+            return None;
+        }
+        if !self.cache.contains_key(module) {
+            if self.cache.len() >= 32 {
+                return None;
+            }
+            if let Ok(files) = Files::select(self.root, module) {
+                self.declarations(module, &files).ok()?;
+            } else {
+                self.cache.insert(module.to_owned(), Names::new());
+            }
+        }
+        match self.cache.get(module)?.get(name)?.clone() {
+            Binding::Function(f) => {
+                let mut result = (*f).clone();
+                if result.name != name {
+                    result.name = name.into();
+                    result.evidence = "alias";
+                }
+                Some(result)
+            }
+            Binding::Import(target, original) => {
+                let mut result = self.lookup(&target, &original, depth + 1)?;
+                result.name = name.into();
+                result.evidence = "reexport";
+                Some(result)
+            }
+        }
+    }
+}
+
+/// The empty module lists only immediate children. Opening a package reads
+/// its own declarations and referenced exports, never the bodies of siblings.
+pub fn browse(root: &Path, module: &str) -> Result<Catalog, String> {
+    let files = Files::select(root, module)?;
+    let modules = files
+        .list(None)?
+        .into_iter()
+        .map(|(name, files)| {
+            files.describe(if module.is_empty() {
+                name
+            } else {
+                format!("{module}.{name}")
+            })
+        })
+        .collect();
+    let mut search = Search::new(root);
+    search.declarations(module, &files)?;
+    let names = search.cache[module].keys().cloned().collect::<Vec<_>>();
+    let mut callables = Vec::new();
+    // Bound repeated display data even if thousands of names alias one
+    // declaration. Full source descriptions remain shared.
+    let mut display_bytes = 0;
+    for name in names {
+        if let Some(call) = search.lookup(module, &name, 0) {
+            display_bytes += call.signature.as_ref().map_or(0, String::len)
+                + call.stub_signature.as_ref().map_or(0, String::len)
+                + call.overloads.iter().map(String::len).sum::<usize>()
+                + call
+                    .suggestions
+                    .iter()
+                    .map(|h| h.name.len() + 128)
+                    .sum::<usize>()
+                + call.doc.len()
+                + call.origin.len()
+                + call.name.len();
+            if display_bytes > 8 * 1024 * 1024 {
+                search
+                    .warnings
+                    .push("Partial listing. Select a qualified name for details.".into());
+                break;
+            }
+            callables.push(call);
+        } else {
+            search
+                .warnings
+                .push(format!("Could not verify {module}.{name} from this root."));
+        }
+    }
+    Ok(Catalog {
+        module: module.into(),
+        selected: (!module.is_empty()).then(|| files.describe(module.into())),
+        modules,
+        callables,
+        warnings: search.warnings,
+        revisions: search.revisions,
+    })
+}
+
+/// A requested member of an opaque extension is an explicit *unverified*
+/// target. Never populate a browsing list from guesses about a binary.
+pub fn resolve(root: &Path, target: &str) -> Result<Callable, String> {
+    files::validate(target)?;
+    let (module, name) = target
+        .rsplit_once('.')
+        .ok_or("Choose a dotted module and callable.")?;
+    let files = Files::select(root, module)?;
+    let mut search = Search::new(root);
+    search.declarations(module, &files)?;
+    if let Some(call) = search.lookup(module, name, 0) {
+        return Ok(call);
+    }
+    if files.compiled.is_some() && files.stub.is_none() {
+        return Ok(Callable {
+            name: name.into(),
+            origin: target.into(),
+            evidence: "unverified",
+            signature: None,
+            doc: String::new(),
+            stub_signature: None,
+            overloads: vec![],
+            suggestions: vec![],
+            symbol: None,
+            stub: None,
+        });
+    }
+    Err("No public callable declaration found for this target.".into())
+}

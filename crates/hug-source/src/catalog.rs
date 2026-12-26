@@ -11,6 +11,9 @@ use std::{
     fmt, fs,
     io::{ErrorKind, Read},
 };
+#[path = "example_edits.rs"]
+pub mod example_edits;
+
 pub const EXAMPLE_LIMIT: usize = 65536;
 #[derive(Serialize)]
 pub struct ExampleCatalog {
@@ -24,16 +27,17 @@ pub struct ExampleCase {
     #[serde(flatten)]
     pub example: Example,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Companion {
     version: u8,
     cases: Vec<Entry>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Entry {
     id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
     #[serde(deserialize_with = "unique")]
     inputs: BTreeMap<String, ExampleValue>,
@@ -60,8 +64,17 @@ fn unique<'de, D: Deserializer<'de>>(
     }
     decoder.deserialize_map(Inputs)
 }
+impl Companion {
+    fn parse(text: &str) -> Option<Self> {
+        (text.len() <= EXAMPLE_LIMIT)
+            .then(|| serde_json::from_str::<Self>(text).ok())
+            .flatten()
+            .filter(|data| data.version == 1)
+    }
+}
+
 impl Entry {
-    fn valid(&self, target: &Symbol) -> bool {
+    fn safe(&self) -> bool {
         !self.id.is_empty()
             && shareable(&self.id)
             && safe_case(self.name.as_deref(), &self.inputs, &self.expectation)
@@ -82,6 +95,10 @@ impl Entry {
                 }
                 _ => true,
             }
+    }
+
+    fn valid(&self, target: &Symbol) -> bool {
+        self.safe()
             && self.inputs.iter().all(|(key, value)| {
                 target.fields.iter().any(|f| {
                     &f.name == key
@@ -124,11 +141,7 @@ pub fn example_catalog(target: &Symbol, companion: Option<&str>) -> ExampleCatal
     let Some(text) = companion else {
         return catalog;
     };
-    let Some(data) = (text.len() <= EXAMPLE_LIMIT)
-        .then(|| serde_json::from_str::<Companion>(text).ok())
-        .flatten()
-        .filter(|data| data.version == 1)
-    else {
+    let Some(data) = Companion::parse(text) else {
         catalog
             .issues
             .push("Check the version 1 examples file, unique keys and 64 KiB limit.".into());
