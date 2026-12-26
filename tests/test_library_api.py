@@ -141,6 +141,80 @@ class LibraryAPI(unittest.TestCase):
             library.browse("calendar")
         self.assertNotIn("private-canary", str(error.exception))
 
+    def test_project_catalog_applies_exclusions_to_children_and_aliases(self):
+        package = Path("parcels")
+        package.mkdir()
+        (package / "__init__.py").write_text(
+            'from pathlib import Path\nPath("imported").touch()\n'
+            "from .rates import price as quote\n"
+            "from .build.rates import price as old\n"
+            "__all__ = ['quote', 'old']\n"
+        )
+        (package / "rates.py").write_text("def price(weight: int): return weight\n")
+        for name in ("build", "dist", "node_modules", "environment"):
+            folder = package / name
+            folder.mkdir()
+            (folder / "rates.py").write_text("def price(cached_value): pass\n")
+        (package / "environment/pyvenv.cfg").touch()
+
+        flags = ["--project", "--root", ".", "--json"]
+        report = json.loads(
+            subprocess.check_output([self.exe, "library", "parcels", *flags])
+        )
+        self.assertEqual([m["name"] for m in report["modules"]], ["parcels.rates"])
+        (entry,) = report["callables"]
+        self.assertEqual(entry["name"], "quote")
+        self.assertEqual(entry["origin"], "parcels.rates.price")
+        self.assertNotIn("cached_value", json.dumps(report))
+        selected = json.loads(
+            subprocess.check_output([self.exe, "library", "parcels.rates", *flags])
+        )
+        self.assertIsNone(selected["function"])
+        self.assertRegex(selected["module_review"], r"^[0-9a-f]{16}$")
+        ordinary = library.browse("parcels", root=".")
+        self.assertEqual({c["name"] for c in ordinary["callables"]}, {"old", "quote"})
+        for target in (
+            "parcels.build.rates",
+            "parcels.environment.rates",
+            "parcels.quote",
+        ):
+            with self.subTest(target=target):
+                result = subprocess.run(
+                    [self.exe, "library", target, *flags],
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertFalse(result.stdout)
+        self.assertFalse(Path("imported").exists())
+
+    def test_project_catalog_requires_explicit_root_and_source_only_mode(self):
+        Path("rates.py").write_text(
+            'from pathlib import Path\nPath("imported").touch()\n'
+            "def price(weight): return weight\n"
+        )
+        for flags in (
+            (),
+            ("--root", ".", "--only"),
+            ("--root", ".", "--inspect"),
+            ("--root", ".", "--trust-library"),
+            ("--root", ".", "--trust-library", "--inspect"),
+            ("--root", ".", "--builtin"),
+            ("--root", ".", "--library-review", "unused"),
+        ):
+            with self.subTest(flags=flags):
+                result = subprocess.run(
+                    [self.exe, "library", "rates.price", "--project", "--json", *flags],
+                    env=dict(os.environ, HUG_PYTHON=sys.executable),
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("--project --root", result.stderr)
+                self.assertFalse(Path("imported").exists())
+
     def test_search_is_import_free_and_keeps_module_identity(self):
         for region in ("west", "east"):
             folder = self.root / "parcel" / region

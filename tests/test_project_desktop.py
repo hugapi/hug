@@ -2,6 +2,7 @@
 
 import importlib.util
 import os
+import subprocess
 import sys
 import sysconfig
 import tempfile
@@ -231,6 +232,67 @@ class ProjectDesktop(unittest.TestCase):
             self.assertFalse(project.open_button.isEnabled())
             self.assertFalse(project.apps)
             self.assertFalse(list(self.root.rglob("*.imported")))
+
+    def test_search_explains_how_to_open_the_only_exported_alias(self):
+        self.other.write_text(
+            SOURCE + "\n__all__ = ['quote']\n",
+            encoding="utf-8",
+        )
+        project = self.project
+        project.search.setText("other.quote")
+        project.search_project.click()
+        self.wait(project.isEnabled)
+        self.assertEqual(project.items.count(), 1)
+        self.assertEqual(project.items.currentItem().function, "quote")
+        self.test.keyClick(project.items, self.key.Key_Return)
+        self.wait(project.isEnabled)
+        self.assertEqual(project.module, "other")
+        self.assertEqual(project.items.count(), 1)
+        self.assertIn("other.quote", project.items.currentItem().text())
+        detail = project.review.toPlainText()
+        self.assertIn("alias (other.estimate)", detail)
+        self.assertIn("only if you trust", detail)
+        command = "hug ui other.quote --library-root . --trust-library"
+        self.assertIn(command, detail.splitlines())
+        self.assertIn("Browse only", project.status.text())
+        self.assertFalse(project.trust.isVisible())
+        self.assertFalse(project.open_button.isVisible())
+        self.assertFalse(list(self.root.rglob("*.imported")))
+
+        self.other.with_suffix(".close").touch()
+        subprocess.run(
+            [HUG, *command.split()[1:]], cwd=self.root, check=True, timeout=15
+        )
+        self.assertEqual(self.other.with_suffix(".draft").read_text(), "12")
+        self.assertFalse(self.other.with_suffix(".called").exists())
+
+    def test_project_never_browses_excluded_directories_through_reexports(self):
+        package = self.root / "parcel"
+        initializer = package / "__init__.py"
+        for name in ("build", "dist", "node_modules", "environment"):
+            folder = package / name
+            folder.mkdir()
+            if name == "environment":
+                (folder / "pyvenv.cfg").touch()
+            (folder / "__init__.py").write_text(
+                "from pathlib import Path\nPath('excluded.imported').touch()\n"
+                "def excluded_tool(x: int):\n    '''Excluded source marker.'''\n    return x\n",
+                encoding="utf-8",
+            )
+            with initializer.open("a", encoding="utf-8") as imports:
+                imports.write(f"from .{name} import excluded_tool as via_{name}\n")
+        self.browse("parcel")
+        project = self.project
+        self.assertEqual(
+            [m["name"] for m in project.catalog["modules"]], ["parcel.local"]
+        )
+        self.assertEqual([c["name"] for c in project.catalog["callables"]], ["ship"])
+        self.assertNotIn("Excluded source marker", str(project.catalog))
+        project.search.setText("excluded_tool")
+        project.search_project.click()
+        self.wait(project.isEnabled)
+        self.assertEqual(project.items.count(), 0)
+        self.assertFalse(list(self.root.rglob("*.imported")))
 
     def test_project_search_limits_are_visible(self):
         project = self.project

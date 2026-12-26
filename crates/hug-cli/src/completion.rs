@@ -38,9 +38,23 @@ const BASH: &str = r#"_hug_complete() {
                 done ;;
             library)
                 context+=("${COMP_WORDS[2]}")
-                if [[ ${COMP_WORDS[2]} == --search ]] && (( COMP_CWORD > 3 )); then
+                local i=3
+                if [[ ${COMP_WORDS[2]} == --search ]]; then
+                    (( COMP_CWORD > 3 )) || return 0
                     context+=(query)
-                fi ;;
+                    i=4
+                fi
+                for (( ; i<COMP_CWORD; i++ )); do
+                    case ${COMP_WORDS[i]} in
+                        --root)
+                            (( i+1 < COMP_CWORD )) || return 0
+                            context+=(--root directory)
+                            i=$((i+1)) ;;
+                        --project|--json|--only|--inspect|--trust-library|--builtin|--trust-interpreter)
+                            context+=("${COMP_WORDS[i]}") ;;
+                        *) return 0 ;;
+                    esac
+                done ;;
             *) context+=("${COMP_WORDS[2]}") ;;
         esac
     fi
@@ -172,7 +186,37 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
             [flag] if flag == "--json" => add("--trust-interpreter"),
             _ => {}
         },
-        ("library", Some(_)) => add("--json --root --only --inspect --trust-library --builtin"),
+        ("library", Some(_)) => {
+            let args = &context[2..];
+            let has = |flag: &str| args.iter().any(|arg| arg == flag);
+            if args.last().is_some_and(|arg| arg == "--root") {
+                return out;
+            }
+            if !has("--json") {
+                add("--json");
+            }
+            if !has("--root") && !has("--builtin") {
+                add("--root");
+            }
+            if !has("--project") && !has("--only") {
+                if !has("--inspect")
+                    && !has("--trust-library")
+                    && !has("--builtin")
+                    && !has("--library-review")
+                {
+                    add("--project --only");
+                }
+                if !has("--inspect") {
+                    add("--inspect");
+                }
+                if !has("--trust-library") {
+                    add("--trust-library");
+                }
+                if !has("--root") && !has("--builtin") {
+                    add("--builtin");
+                }
+            }
+        }
         ("profile", Some(_)) => add("--export"),
         ("start", Some(_)) => add("--origin --socket"),
         ("test", Some(_)) if context.get(2).is_some_and(|arg| arg == "--example") => {

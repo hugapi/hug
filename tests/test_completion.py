@@ -42,6 +42,22 @@ class LaunchCompletion(unittest.TestCase):
             self.complete(*args, "--trust-interpreter", "--json", "--"), []
         )
 
+    def test_library_project_mode_only_offers_source_options(self):
+        args = ("library", "parcels")
+        self.assertIn("--project", self.complete(*args, "--"))
+        self.assertEqual(self.complete(*args, "--project", "--"), ["--json", "--root"])
+        self.assertEqual(
+            self.complete(*args, "--root", "src", "--project", "--"), ["--json"]
+        )
+        self.assertEqual(
+            self.complete(*args, "--project", "--root", "src", "--json", "--"), []
+        )
+        for flag in ("--trust-library", "--inspect", "--only", "--builtin"):
+            self.assertNotIn("--project", self.complete(*args, flag, "--"))
+        self.assertIn(
+            "MODULE --project --root DIRECTORY", self.cli("library", "--help").stdout
+        )
+
     def test_fixture_review_completion(self):
         args = ("test", "desk.py:review", "--interfaces")
         self.assertEqual(self.complete(*args, "--"), ["--case", "--plan"])
@@ -233,6 +249,9 @@ _hug_complete
 COMP_WORDS=(hug ui --page /private --sign-in de)
 COMP_CWORD=5
 _hug_complete
+COMP_WORDS=(hug library parcels --root /private --project --)
+COMP_CWORD=6
+_hug_complete
 """,
             ],
             cwd=self.root,
@@ -257,6 +276,14 @@ _hug_complete
                 "/",
                 "--sign-in",
                 "de",
+                "completion",
+                "--",
+                "library",
+                "parcels",
+                "--root",
+                "directory",
+                "--project",
+                "--",
             ],
         )
 

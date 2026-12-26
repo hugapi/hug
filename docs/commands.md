@@ -300,8 +300,9 @@ their existing access rules. It does not enable API routes or development
 reload. A browser start page cannot be combined with `--sign-in` or
 `--preview`.
 
-Try `hug ui .` or `hug web .` in a trusted directory containing one plain
-Python module. Add this function to the shipping example.
+Add this function to the shipping example in `file.py`. Run `hug ui file.py`
+or `hug web file.py` to open both tools. If this is the only module in the
+directory, `hug ui .` or `hug web .` works too.
 
 ```python
 def sum(number1: int, number2: int) -> int:
@@ -333,6 +334,11 @@ application.
 
 ### Browse a project
 
+Private beta core `ab02a697` supports browsing one level at a time and
+the layout and order settings below. **Search project**, `hug library --search`,
+`groups` and `hidden` require a later build. Use `hug docs --manual` to
+read the guide bundled with your install.
+
 With multiple files or nested modules, `hug ui .` and `hug web .` open
 a source browser. Open the directory **above** a package. Browse into
 a module, search the current level and review its source details.
@@ -345,7 +351,8 @@ Only trust a module if you trust its imports, including package initializers.
 Opening it runs Python. Keep the original window or tab open while
 using another module to preserve your drafts.
 
-For example, move your disposable shipping example into `tools/shipping.py`.
+For example, start in an empty project directory, create a `tools`
+directory and copy the two-function `file.py` above to `tools/shipping.py`.
 Save this in `hug.layout.toml` at the project root and open
 `hug web tools/shipping.py` from there to skip browsing.
 
@@ -375,9 +382,10 @@ hidden = []
 The first visible member determines where each group appears. New
 ungrouped tools appear together. Try changing `hidden` to
 `["tools/shipping.py:sum"]` to leave only the shipping calculator.
-Remove that name to restore Sum to its group. Hiding a tool affects
-the generated view only. People can still find it and select it by
-name. Use explicit access checks for protected actions.
+Set `hidden = []` to restore every tool. Hiding affects the generated
+view only. People can still find Sum and run `hug ui tools/shipping.py:sum`.
+Use explicit access checks for protected actions. When renaming a
+function, update its entries in `order`, `groups` and `hidden` together.
 
 Reviewed launches check the file, package initializers and layout again
 before starting. Refresh and review if they changed. The check doesn't

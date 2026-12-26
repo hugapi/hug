@@ -114,6 +114,16 @@ pub(super) fn module_capability(
     Ok(("forms", review))
 }
 
+pub(super) fn project_module(root: Root, target: &str) -> Result<Selection, String> {
+    let catalog = hug_source::adaptive::browse(&root.path, target)?;
+    Ok(Selection {
+        root,
+        target: target.to_owned(),
+        catalog,
+        function: None,
+    })
+}
+
 pub(super) fn locate(root: Root, target: &str) -> Result<Selection, String> {
     let (catalog, function) = match library::browse(&root.path, target) {
         Ok(catalog) => (catalog, None),
@@ -211,6 +221,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     };
     let mut root = None;
     let mut json = false;
+    let mut scoped = false;
     let mut only = false;
     let mut review = None;
     let (mut inspect, mut trust, mut builtin) = (false, false, false);
@@ -220,6 +231,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
             "--trust-library" if !trust => trust = true,
             "--builtin" if !builtin => builtin = true,
             "--library-review" if review.is_none() => review = Some(args.next().ok_or(usage)?),
+            "--project" if !scoped => scoped = true,
             "--only" if !only => only = true,
             "--json" if !json => json = true,
             "--root" if root.is_none() => root = Some(PathBuf::from(args.next().ok_or(usage)?)),
@@ -227,6 +239,20 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
         }
     }
     let project = env::current_dir().map_err(|e| e.to_string())?;
+    if scoped
+        && (query.is_some()
+            || builtin
+            || inspect
+            || trust
+            || only
+            || review.is_some()
+            || root.is_none())
+    {
+        return Err(
+            "Use hug library MODULE --project --root DIRECTORY [--json] to browse local source."
+                .into(),
+        );
+    }
     if let Some(query) = query {
         if builtin || inspect || trust || only || review.is_some() {
             return Err(
@@ -262,7 +288,13 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
         &project,
         &target,
         root.as_deref(),
-        if only { focused } else { locate },
+        if scoped {
+            project_module
+        } else if only {
+            focused
+        } else {
+            locate
+        },
     )?;
     let mut output = String::new();
     if json {
