@@ -274,7 +274,9 @@ class Insertion(unittest.TestCase):
             QTest.keyClick(self.app.focusWidget(), KEY.Key_Tab)
             if save.hasFocus():
                 break
-        self.assertTrue(save.hasFocus())
+        self.assertTrue(
+            save.hasFocus(), f"Focus after consent: {self.app.focusWidget()!r}"
+        )
         QTest.keyClick(save, KEY.Key_Space)
         self.wait(lambda: not w.saving and not w.pending and not w.loading)
         self.before["app.py"] = WITH_TABLE

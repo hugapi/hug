@@ -1207,6 +1207,16 @@ class Studio(QMainWindow):
             approve.toggled.connect(save.setEnabled)
             layout.addWidget(buttons)
             buttons.button(BUTTON.Cancel).setDefault(True)
+            # Save starts disabled. Keep it in the keyboard path when consent
+            # enables it, following the platform's actual button layout.
+            previous = approve
+            order = buttons.layout()
+            for index in range(order.count()):
+                button = order.itemAt(index).widget()
+                if isinstance(button, QPushButton):
+                    button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+                    QWidget.setTabOrder(previous, button)
+                    previous = button
             details.widget(0).setFocus()
 
             def decision(result):
