@@ -128,6 +128,7 @@ class Adaptive(unittest.TestCase):
                     view["origins"],
                     {
                         "layout": "project",
+                        "layout_reason": "Set by hug.layout.toml to stack.",
                         "order": ["project"],
                         "organization": {"groups": {}, "hidden": []},
                     },
@@ -259,6 +260,7 @@ class Adaptive(unittest.TestCase):
                 module["origins"],
                 {
                     "layout": "project",
+                    "layout_reason": "Set by hug.layout.toml to stack.",
                     "order": ["project"],
                     "organization": {"groups": {}, "hidden": []},
                 },
@@ -271,6 +273,7 @@ class Adaptive(unittest.TestCase):
                 inherited["origins"],
                 {
                     "layout": "east",
+                    "layout_reason": "Set by hug.layout.toml to sidebar.",
                     "order": ["project", "east"],
                     "organization": {"groups": {}, "hidden": []},
                 },
