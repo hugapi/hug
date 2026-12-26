@@ -266,7 +266,9 @@ def nullable(browser, command, folder):
     def submit(notes, urgent):
         click(page, "Describe")
         expect(
-            page.get_by_text(f"Notes {notes!r} and urgent {urgent!r}", exact=True)
+            page.get_by_role(
+                "group", name=f"Notes {notes!r} and urgent {urgent!r}", exact=True
+            )
         ).to_be_attached()
 
     with session(browser, command, folder, "describe") as (page, actions):

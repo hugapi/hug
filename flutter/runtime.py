@@ -36,12 +36,18 @@ class Session:
     def __init__(self):
         self.forms = {}
         self.tables = {}
+        self.cursors = {}
         self.lock = threading.Lock()
 
     def form(self, key, plan, settings, clear=(), focus=None, *, selected_text=()):
         prepared, name, doc, fields = plan
         controls = []
         for field, kind, choices, default, _, nullable, required in fields:
+            rule_hint = None
+            if kind in ("range_int", "range_float", "length_str"):
+                from hug._invariants import control
+
+                kind, choices, rule_hint = control(kind, choices)
             if kind not in (
                 "str",
                 "int",
@@ -49,6 +55,9 @@ class Session:
                 "bool",
                 "nonempty",
                 "email",
+                "date",
+                "time",
+                "datetime",
             ):
                 raise Unsupported(
                     "Use a simple scalar or Literal for this Flutter preview."
@@ -57,6 +66,8 @@ class Session:
                 kind, choices = "str", ["true", "false"]
             options = settings.get("fields", {}).get(field, {})
             hint = options.get("hint")
+            if rule_hint:
+                hint = f"{rule_hint} {hint}" if hint else rule_hint
             if field in selected_text:
                 note = "Python type unknown. Passes text exactly as entered."
                 hint = f"{note} {hint}" if hint else note
@@ -130,14 +141,31 @@ class Session:
         if message == {"action": "open"}:
             return {"root": self.root}
         key = message["id"]
-        if message == {"action": "read", "id": key}:
+        if message["action"] == "read" and message.keys() <= {"action", "id", "page"}:
             read, columns, limit = self.tables[key]
-            page = read(None, limit, {})
-            return {
+            # Keep application cursors private. A page reference belongs to
+            # this placement and session. Unknown or expired pages fail closed.
+            cursor = None
+            if "page" in message:
+                ref = (key, message["page"])
+                cursor = self.cursors.pop(ref)
+                self.cursors[ref] = cursor
+            page = read(cursor, limit, {})
+            reply = {
                 "rows": [
                     [str(row[column]) for column in columns] for row in page["items"]
                 ]
             }
+            if (following := page.get("next_cursor")) is not None:
+                if not isinstance(following, str) or len(following.encode()) > 4096:
+                    raise ValueError
+                # A paused client can always return to the first page.
+                if len(self.cursors) >= 64:
+                    del self.cursors[next(iter(self.cursors))]
+                handle = secrets.token_hex(16)
+                self.cursors[key, handle] = following
+                reply["next"] = handle
+            return reply
         if message["action"] != "submit" or set(message) != {"action", "id", "values"}:
             raise ValueError
         prepared, nullable, selected_text = self.forms[key]
@@ -318,7 +346,16 @@ def select(target):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
             and eligible(node)
         }
-    controls = {"text", "email", "number", "checkbox", "select"}
+    controls = {
+        "text",
+        "email",
+        "number",
+        "checkbox",
+        "select",
+        "date",
+        "time",
+        "datetime-local",
+    }
     names = [
         item["name"]
         for item in items
@@ -467,6 +504,7 @@ def web(session, no_open):
                 or self.headers.get_all("Origin") != [origin]
                 or self.headers.get_content_type() != "application/json"
                 or self.headers.get("Transfer-Encoding") is not None
+                or len(self.headers.get_all("X-Hug-Session", [])) != 1
                 or not hmac.compare_digest(
                     self.headers.get("X-Hug-Session", "").encode(), token.encode()
                 )

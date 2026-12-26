@@ -150,7 +150,10 @@ class _HugFormState extends State<HugForm> {
       } else if (reply['result'] is String) {
         _result = reply['result'];
         for (final name in widget.form['clear_on_success'] ?? const []) {
-          _text[name]?.clear();
+          final field = _fields.firstWhere((field) => field['name'] == name);
+          final numeric = field['kind'] == 'int' || field['kind'] == 'float';
+          if (numeric && field['default'] != null) _nulls.remove(name);
+          _text[name]?.text = numeric ? field['default']?.toString() ?? '' : '';
           // A fresh editable semantics node also clears the browser draft.
           _resets[name] = (_resets[name] ?? 0) + 1;
           if (_values[name] is bool) {
@@ -212,6 +215,55 @@ class _HugFormState extends State<HugForm> {
     );
   }
 
+  Future<void> _pick(String name, String kind) async {
+    final generation = _generation;
+    final original = _text[name]!.text;
+    final parts = original.split('T');
+    final now = DateTime.now();
+    String two(int value) => value.toString().padLeft(2, '0');
+    String date(DateTime value) =>
+        "${value.year.toString().padLeft(4, '0')}-${two(value.month)}-${two(value.day)}";
+    String result = '';
+    if (kind != 'time') {
+      final initial = DateTime.tryParse(parts.first);
+      final day = await showDatePicker(
+        context: context,
+        initialDate:
+            initial != null && initial.year > 0 && date(initial) == parts.first
+            ? initial
+            : now,
+        firstDate: DateTime(1),
+        lastDate: DateTime(9999, 12, 31),
+      );
+      if (day == null || !mounted || generation != _generation) return;
+      result = date(day);
+    }
+    if (kind != 'date') {
+      final time = parts.last;
+      final parsed = RegExp(
+        r'^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d(?:\.\d{1,3})?)?$',
+      ).firstMatch(time);
+      final initial = parsed == null
+          ? TimeOfDay.fromDateTime(now)
+          : TimeOfDay(
+              hour: int.parse(parsed[1]!),
+              minute: int.parse(parsed[2]!),
+            );
+      final answer = await showTimePicker(
+        context: context,
+        initialTime: initial,
+      );
+      if (answer == null || !mounted || generation != _generation) return;
+      if (kind == 'datetime') result += 'T';
+      result += parsed != null && answer == initial
+          ? time
+          : '${two(answer.hour)}:${two(answer.minute)}';
+    }
+    if (!_enabled || _text[name]!.text != original) return;
+    _text[name]!.text = result;
+    _edit(name, result);
+  }
+
   Widget _input(
     Map<String, dynamic> field,
     String name,
@@ -240,7 +292,23 @@ class _HugFormState extends State<HugForm> {
         onChanged: enabled ? (value) => _edit(name, value!) : null,
       );
     }
+    final format = switch (kind) {
+      'date' => 'YYYY-MM-DD',
+      'time' => 'HH:MM',
+      'datetime' => 'YYYY-MM-DDTHH:MM',
+      _ => null,
+    };
     final decoration = InputDecoration(
+      hintText: format,
+      suffixIcon: format == null
+          ? null
+          : IconButton(
+              tooltip: 'Choose $label',
+              icon: Icon(
+                kind == 'time' ? Icons.schedule : Icons.calendar_today,
+              ),
+              onPressed: enabled ? () => _pick(name, kind) : null,
+            ),
       labelText: field['required'] == true ? '$label (required)' : label,
       helperText: hint,
       helperMaxLines: 5,
@@ -304,6 +372,7 @@ class _HugFormState extends State<HugForm> {
           if (description != null && description.isNotEmpty) Text(description),
           for (final field in _fields) _control(field),
           FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
             onPressed: _enabled ? _submit : null,
             child: Text(_busy ? 'Submitting…' : widget.form['button'] ?? title),
           ),
