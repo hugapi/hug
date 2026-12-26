@@ -105,7 +105,7 @@ fn sources(node: &Component, names: &mut BTreeSet<(String, String)>) {
     }
 }
 
-fn diff(tx: &Transaction) -> Result<String, String> {
+pub(super) fn diff(tx: &Transaction) -> Result<String, String> {
     let mut result = String::new();
     for change in tx.changes() {
         let before = std::str::from_utf8(change.before.as_deref().unwrap_or_default())

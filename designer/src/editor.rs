@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use similar::TextDiff;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+mod adaptive;
 mod creation;
 mod examples;
 mod filters;
@@ -29,6 +30,16 @@ const MISSING: &str =
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Action {
+    #[serde(rename = "adaptive_layout")]
+    AdaptiveLayout {
+        layout: String,
+        order: Vec<usize>,
+        digest: Option<String>,
+    },
+    #[serde(rename = "adaptive_undo")]
+    AdaptiveUndo {
+        digest: Option<String>,
+    },
     Library {
         module: Option<String>,
     },
@@ -218,6 +229,8 @@ pub enum Action {
 pub struct Project {
     root: PathBuf,
     scope: rescan::Scope,
+    overview: Mutex<Option<adaptive::Overview>>,
+    arrangement: Mutex<adaptive::State>,
     targets: Mutex<Vec<Arc<Target>>>,
     history: Mutex<Option<creation::History>>,
     reversal: Mutex<Option<reversal::Reversal>>,
@@ -293,15 +306,19 @@ impl Project {
         let root = path
             .canonicalize()
             .map_err(|_| "Select a readable project directory.")?;
-        let targets = hug_source::discover(&root)?
+        let mut symbols = hug_source::discover(&root)?;
+        symbols.retain(|s| s.public && s.path.starts_with(&root));
+        let overview = adaptive::Overview::build(&root, &mut symbols);
+        let targets = symbols
             .into_iter()
-            .filter(|s| s.public && s.path.starts_with(&root))
             .map(|s| Arc::new(Target::from(s)))
             .collect();
         Ok(Self {
             scope: rescan::Scope::Directory,
+            overview: Mutex::new(overview),
             root,
             targets: Mutex::new(targets),
+            arrangement: Mutex::default(),
             history: Mutex::default(),
             reversal: Mutex::default(),
             example_undo: Mutex::default(),
@@ -320,15 +337,19 @@ impl Project {
         if path.canonicalize().as_deref().ok() != Some(path) {
             return Err(MISSING.into());
         }
-        let targets = hug_source::discover_file(&root, path)?
+        let mut symbols = hug_source::discover_file(&root, path)?;
+        symbols.retain(|s| s.public && s.path == path);
+        let overview = adaptive::Overview::build(&root, &mut symbols);
+        let targets = symbols
             .into_iter()
-            .filter(|s| s.public && s.path == path)
             .map(|s| Arc::new(Target::from(s)))
             .collect();
         Ok(Self {
             scope: rescan::Scope::File(path.into()),
+            overview: Mutex::new(overview),
             root,
             targets: Mutex::new(targets),
+            arrangement: Mutex::default(),
             history: Mutex::default(),
             reversal: Mutex::default(),
             example_undo: Mutex::default(),
@@ -347,8 +368,10 @@ impl Project {
         let symbol = find(path, name)?;
         Ok(Self {
             scope: rescan::Scope::Function(path.into(), name.into()),
+            overview: Mutex::default(),
             root,
             targets: Mutex::new(vec![Arc::new(symbol.into())]),
+            arrangement: Mutex::default(),
             history: Mutex::default(),
             reversal: Mutex::default(),
             example_undo: Mutex::default(),
@@ -554,6 +577,18 @@ impl Project {
             | Action::LibraryReview { .. }
             | Action::LibraryRun { .. } => {
                 return Err("Start hug design with a library name.".into())
+            }
+            Action::AdaptiveLayout {
+                layout,
+                order,
+                digest,
+            } => {
+                let _guard = grouped()?;
+                return self.arrange(&layout, &order, digest);
+            }
+            Action::AdaptiveUndo { digest } => {
+                let _guard = grouped()?;
+                return self.reverse_arrangement(digest);
             }
             Action::Project => return self.catalog(false),
             Action::Rescan {} | Action::Actors => {

@@ -34,15 +34,17 @@ class Commands(QToolBar):
         self.overflow = self.addWidget(self.more)
         self.overflow.setVisible(False)
 
-    def bind(self, *actions):
+    def bind(self, *actions, first=False):
         for action in actions:
             button = QToolButton()
             button.setDefaultAction(action)
             button.setToolButtonStyle(Qt.ToolButtonTextOnly)
             if action.text() == "Run app":
                 button.setObjectName("run")
-            wrapper = self.insertWidget(self.overflow, button)
-            self.buttons.append((button, wrapper))
+            index = 0 if first else len(self.buttons)
+            before = self.buttons[0][1] if first else self.overflow
+            wrapper = self.insertWidget(before, button)
+            self.buttons.insert(index, (button, wrapper))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

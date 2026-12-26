@@ -111,6 +111,7 @@ jobs:
           python -IB -c "from PySide6 import QtTest, QtWidgets"
           python -IB designer/tests/test_studio_session.py -v
           python -IB designer/tests/qt_canvas.py -v
+          python -IB designer/tests/qt_adaptive.py -v
           python -IB designer/tests/qt_desktop.py -v
           python -IB designer/tests/qt_workspace.py -v
           python -IB designer/tests/qt_native_checks.py -v
@@ -152,6 +153,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/axe" --ignore-scripts --no-audit --no-fund axe-core@4.10.3
           python -IB designer/research/acceptance/interface_selection.py -v InterfaceSelection.test_browser
           python -IB designer/tests/test_editor.py -v
+          python -IB designer/tests/test_adaptive_browser.py -v
           python -IB designer/tests/test_browser_first_run.py -v
           python -IB designer/tests/test_example_numbers_browser.py -v
           python -IB designer/tests/test_library_browser.py -v

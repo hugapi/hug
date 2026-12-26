@@ -38,6 +38,9 @@
           /></svg
         ><span>hug <span class="studio">studio</span></span>
       </h1>
+      <button id="overview-button" class="secondary" hidden>
+        <i data-icon="table"></i>Overview
+      </button>
       <div class="path">
         <span id="file"></span><span class="sep">/</span>
         <button
@@ -67,6 +70,39 @@
       </div>
     </header>
     <main>
+      <section id="overview" hidden aria-labelledby="overview-title">
+        <div class="overview-heading">
+          <div>
+            <h2 id="overview-title">Forms overview</h2>
+            <p>
+              Select a field to edit it, or choose Edit form to start with the
+              title.
+            </p>
+          </div>
+          <div class="overview-actions">
+            <span
+              ><i data-icon="shield"></i>Sample values · No Python runs</span
+            >
+            <button
+              id="layout-history"
+              class="secondary"
+              aria-haspopup="dialog"
+              hidden
+            ></button>
+            <button
+              id="project-layout"
+              class="secondary"
+              aria-haspopup="dialog"
+              hidden
+            >
+              <i data-icon="column"></i>Project layout
+            </button>
+          </div>
+        </div>
+        <p id="overview-warning" class="warning" role="alert" hidden></p>
+        <p id="overview-status" role="alert" hidden></p>
+        <div id="overview-list"></div>
+      </section>
       <nav id="layers" aria-label="Layers">
         <div class="panel-title">
           <h2>Layers</h2>

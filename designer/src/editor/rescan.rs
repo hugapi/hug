@@ -88,7 +88,12 @@ impl Project {
                 .iter()
                 .map(|t| (Arc::clone(t), t.removed.load(Ordering::Relaxed)))
                 .collect();
-            let symbols = self.scope.scan(&self.root, &previous)?;
+            let mut symbols = self.scope.scan(&self.root, &previous)?;
+            let overview = if matches!(self.scope, Scope::Function(..)) {
+                None
+            } else {
+                super::adaptive::Overview::build(&self.root, &mut symbols)
+            };
             let fresh: BTreeMap<_, _> = symbols
                 .iter()
                 .enumerate()
@@ -166,6 +171,7 @@ impl Project {
                     baseline: Arc::default(),
                 });
             }
+            *self.overview.lock().map_err(|_| STALE)? = overview;
             *slots = next;
             slots
         } else {
@@ -188,6 +194,22 @@ impl Project {
             })
             .collect::<Result<_, &str>>()?;
         let mut response = json!({"version":1,"targets":items,"recovery":recovery});
+        if recovery.is_empty() {
+            if let Some(mut model) = self
+                .overview
+                .lock()
+                .map_err(|_| STALE)?
+                .as_ref()
+                .and_then(|plan| plan.describe(&self.root, &targets))
+            {
+                let state = self.arrangement.lock().map_err(|_| STALE)?;
+                model["history"] = json!(state.history());
+                if !self.scope.recursive() {
+                    model["editable"] = json!(false);
+                }
+                response["adaptive"] = model;
+            }
+        }
         if refresh {
             added.sort_unstable();
             updated.sort_unstable();

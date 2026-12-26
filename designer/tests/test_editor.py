@@ -1216,7 +1216,7 @@ def pair(note: str, active: bool, urgent: bool | None, count: int | None = None,
         dialog.get_by_label("count input").select_option("value")
         dialog.get_by_label("count · int").fill("0")
         dialog.get_by_label("label input").select_option("value")
-        dialog.get_by_label("label · Literal").select_option(label="false")
+        dialog.get_by_label("label · Literal").select_option(label='"false"')
         for kind, expected in (
             ("boolean", {"kind": "returns", "value": False}),
             ("null", {"kind": "returns", "value": None}),
@@ -2171,6 +2171,7 @@ def convert(png: Annotated[bytes, hug.File(max_bytes=24000, accept="image/png")]
         self.start(".")
         p = self.page
         dialog = p.get_by_role("dialog")
+        p.locator("#project").click()
         dialog.get_by_role("button", name="New page").click()
         p.get_by_role("button", name="Create draft").click()
         p.get_by_role("button", name="Add form · create_post in file.py").click()
@@ -2265,6 +2266,7 @@ def convert(png: Annotated[bytes, hug.File(max_bytes=24000, accept="image/png")]
         app = self.project / "app.py"
         self.start(".")
         p = self.page
+        p.locator("#project").click()
         p.get_by_role("dialog").get_by_role("button", name="New page").click()
         p.locator("#new-heading").fill("Neighborhood board")
         p.get_by_role("button", name="Create draft").click()
@@ -2769,6 +2771,7 @@ def shelf(section: str):
         (self.project / "other.py").write_text("def add(n: int): return n + 2\n")
         self.start(".")
         p = self.page
+        p.locator("#project").click()
         p.get_by_role("searchbox", name="Search files and functions").fill("other")
         p.locator(".target").click()
         expect(p.locator("#prop-label")).to_have_value("N")
@@ -3438,6 +3441,7 @@ def home():
         self.start(".")
         p = self.page
         dialog = p.get_by_role("dialog")
+        p.locator("#project").click()
         dialog.get_by_role("button", name="Start from functions").click()
         suggest = dialog.get_by_role("button", name="Suggest layout")
         expect(suggest).to_be_disabled()

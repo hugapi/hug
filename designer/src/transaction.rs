@@ -44,6 +44,161 @@ pub struct Change {
 
 pub type Dependency = (PathBuf, Option<Vec<u8>>);
 
+pub(crate) const LAYOUT: &str = "hug.layout.toml";
+const LAYOUT_LIMIT: usize = 64 * 1024;
+const PROJECT_LIMIT: usize = 16 * 1024 * 1024;
+const LAYOUT_TEXT: &str = "Use UTF-8 hug.layout.toml no larger than 64 KiB.";
+const PROJECT_TEXT: &str =
+    "Choose a smaller project with UTF-8 paths and at most 16 MiB of UTF-8 source and settings.";
+
+// Read through a checked parent and a single basename. Projection never
+// creates files, acquires a writer lock or follows a source/settings link.
+fn read_text(
+    dir: &Directory,
+    name: &Path,
+    remaining: &mut usize,
+    message: &str,
+) -> Result<Option<(Vec<u8>, Identity)>, String> {
+    let file = match dir.read(name) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(UNSAFE.into()),
+    };
+    let meta = file.metadata().map_err(|_| UNSAFE)?;
+    if !meta.is_file() {
+        return Err(UNSAFE.into());
+    }
+    let tag = identify(&meta, false)?;
+    let size = usize::try_from(meta.len()).map_err(|_| message)?;
+    *remaining = remaining.checked_sub(size).ok_or(message)?;
+    let mut data = Vec::with_capacity(size);
+    file.take(meta.len() + 1)
+        .read_to_end(&mut data)
+        .map_err(|_| STALE)?;
+    if data.len() != size {
+        return Err(STALE.into());
+    }
+    std::str::from_utf8(&data).map_err(|_| message)?;
+    Ok(Some((data, tag)))
+}
+
+pub(crate) fn read_layout(root: &Path) -> Result<Option<Vec<u8>>, String> {
+    let dir = Directory::open(root).map_err(|_| UNSAFE)?;
+    let mut remaining = LAYOUT_LIMIT;
+    Ok(read_text(&dir, Path::new(LAYOUT), &mut remaining, LAYOUT_TEXT)?.map(|(data, _)| data))
+}
+
+/// Use these exact bytes for import-free projection, including modules
+/// without public symbols. Only a directory launch may opt into this scan.
+pub(crate) fn layout_sources(root: &Path) -> Result<Vec<Dependency>, String> {
+    let mut files = Vec::new();
+    LayoutInputs::scan(root, &BTreeSet::new(), |file| {
+        files.push(file);
+        Ok(())
+    })?;
+    files.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    Ok(files)
+}
+
+// The inverse retains file names and a seal, never whole project sources.
+// Every lookup is derived from directory entries, never from a request.
+struct LayoutInputs {
+    settings: BTreeSet<PathBuf>,
+    folders: BTreeSet<PathBuf>,
+    stamp: [u8; 32],
+}
+
+impl LayoutInputs {
+    fn capture(root: &Path, files: Vec<Dependency>) -> Result<Self, String> {
+        let count = files.len();
+        let mut reviewed: std::collections::BTreeMap<_, _> = files.into_iter().collect();
+        if count == 0 || count != reviewed.len() {
+            return Err(STALE.into());
+        }
+        let settings = reviewed
+            .keys()
+            .filter(|path| path.extension().is_some_and(|e| e == "toml"))
+            .cloned()
+            .collect();
+        let mut folders = BTreeSet::new();
+        let stamp = Self::scan(root, &settings, |(path, data)| {
+            if reviewed.remove(&path) != Some(data) {
+                return Err(STALE.into());
+            }
+            if let Some(folder) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                folders.insert(folder.to_owned());
+            }
+            Ok(())
+        })?;
+        if !reviewed.is_empty() {
+            return Err(STALE.into());
+        }
+        Ok(Self {
+            settings,
+            folders,
+            stamp,
+        })
+    }
+
+    fn scan(
+        root: &Path,
+        settings: &BTreeSet<PathBuf>,
+        mut visit: impl FnMut(Dependency) -> Result<(), String>,
+    ) -> Result<[u8; 32], String> {
+        let mut remaining = PROJECT_LIMIT;
+        let mut hash = Sha256::new();
+        let mut paths = vec![PathBuf::new()];
+        while let Some(prefix) = paths.pop() {
+            let dir = Directory::open(&root.join(&prefix)).map_err(|_| UNSAFE)?;
+            let parent = dir.identity()?;
+            let mut entries = dir.entries(true, true).map_err(|_| UNSAFE)?;
+            entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+            for (name, entry) in entries {
+                let path = prefix.join(name);
+                match entry {
+                    Entry::Project => paths.push(path),
+                    // Only the root can contain our active publication.
+                    Entry::Group | Entry::Stage if !prefix.as_os_str().is_empty() => {
+                        return Err(RECOVERY.into())
+                    }
+                    Entry::Group | Entry::Stage => (),
+                    Entry::Module => {
+                        let companion = path.with_extension("hug.toml");
+                        for file in std::iter::once(path)
+                            .chain(settings.contains(&companion).then_some(companion))
+                        {
+                            let key = file.to_str().ok_or(PROJECT_TEXT)?.as_bytes();
+                            hash.update((key.len() as u64).to_le_bytes());
+                            hash.update(key);
+                            hash.update(parent);
+                            let basename = Path::new(file.file_name().ok_or(UNSAFE)?);
+                            let input = read_text(&dir, basename, &mut remaining, PROJECT_TEXT)?;
+                            let data = match input {
+                                Some((bytes, tag)) => {
+                                    hash.update([1]);
+                                    hash.update(tag.bytes);
+                                    hash.update((bytes.len() as u64).to_le_bytes());
+                                    hash.update(&bytes);
+                                    Some(bytes)
+                                }
+                                None if file.extension().is_some_and(|e| e == "py") => {
+                                    return Err(STALE.into())
+                                }
+                                None => {
+                                    hash.update([0]);
+                                    None
+                                }
+                            };
+                            visit((file, data))?;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(hash.finalize().into())
+    }
+}
+
 pub struct Transaction {
     root: PathBuf,
     changes: Vec<Change>,
@@ -52,6 +207,7 @@ pub struct Transaction {
     original: Vec<Option<Identity>>,
     digest: String,
     modules: Option<ModuleNames>,
+    layout: Option<LayoutInputs>,
 }
 
 /// The inspected modules and their possible import names. An ordinary page
@@ -189,7 +345,36 @@ impl Transaction {
         Self::review(root, vec![change], vec![(module.to_owned(), Some(source))])
     }
 
-    // Only the two constructors above validate or derive project filenames.
+    /// The caller validates both TOML semantics and the selected project.
+    /// Include all layout_sources and any field companions used in review.
+    /// This can change exactly one root file, never Python or field overrides.
+    pub(crate) fn layout(
+        root: &Path,
+        before: Option<Vec<u8>>,
+        after: Option<Vec<u8>>,
+        dependencies: Vec<Dependency>,
+    ) -> Result<Self, String> {
+        if before == after {
+            return Err("There are no project layout changes to save.".into());
+        }
+        for data in [before.as_deref(), after.as_deref()].into_iter().flatten() {
+            if data.len() > LAYOUT_LIMIT || std::str::from_utf8(data).is_err() {
+                return Err(LAYOUT_TEXT.into());
+            }
+        }
+        let change = Change {
+            path: LAYOUT.into(),
+            before,
+            after,
+        };
+        let mut transaction = Self::review(root, vec![change], vec![])?;
+        transaction.layout = Some(LayoutInputs::capture(root, dependencies)?);
+        let dir = Directory::open(root).map_err(|_| UNSAFE)?;
+        transaction.digest = transaction.seal(&dir)?;
+        Ok(transaction)
+    }
+
+    // Only the constructors above validate or derive project filenames.
     fn review(
         root: &Path,
         changes: Vec<Change>,
@@ -211,6 +396,7 @@ impl Transaction {
             executable,
             digest: String::new(),
             modules: None,
+            layout: None,
         };
         transaction.digest = transaction.seal(&dir)?;
         Ok(transaction)
@@ -224,6 +410,11 @@ impl Transaction {
     }
 
     fn verify_modules(&self, dir: &Directory) -> Result<(), String> {
+        if let Some(inputs) = &self.layout {
+            if LayoutInputs::scan(&self.root, &inputs.settings, |_| Ok(()))? != inputs.stamp {
+                return Err(STALE.into());
+            }
+        }
         if let Some(modules) = &self.modules {
             dir.verify_modules(modules).map_err(|_| STALE)?;
         }
@@ -266,6 +457,10 @@ impl Transaction {
         hash.update(b"GuiBuilder group 1");
         add(&mut hash, self.root.as_os_str().as_encoded_bytes());
         hash.update(dir.identity()?);
+        if let Some(inputs) = &self.layout {
+            hash.update(b"project layout");
+            hash.update(inputs.stamp);
+        }
         for (i, change) in self.changes.iter().enumerate() {
             hash.update([b'C', u8::from(self.executable[i])]);
             add(&mut hash, change.path.as_os_str().as_encoded_bytes());
@@ -320,6 +515,15 @@ impl Transaction {
     ) -> Result<(), String> {
         let dir = Directory::open(&self.root).map_err(|_| UNSAFE)?;
         let _lock = dir.lock().map_err(|_| BUSY)?;
+        // Nested source writers use their own directory locks. Acquire the
+        // reviewed set in path order without blocking or writing to sources.
+        let mut locks = Vec::new();
+        if let Some(inputs) = &self.layout {
+            for path in &inputs.folders {
+                let parent = Directory::open(&self.root.join(path)).map_err(|_| STALE)?;
+                locks.push(parent.lock().map_err(|_| BUSY)?);
+            }
+        }
         dir.require_clear()?;
         if self.seal(&dir)? != self.digest {
             return Err(STALE.into());
@@ -534,10 +738,11 @@ pub fn pending(root: &Path, recursive: bool) -> Result<Vec<String>, String> {
     let mut paths = vec![PathBuf::new()];
     while let Some(prefix) = paths.pop() {
         let dir = Directory::open(&root.join(&prefix)).map_err(|_| UNSAFE)?;
-        for (name, entry) in dir.entries(recursive).map_err(|_| UNSAFE)? {
+        for (name, entry) in dir.entries(recursive, false).map_err(|_| UNSAFE)? {
             let path = prefix.join(name);
             match entry {
                 Entry::Project => paths.push(path),
+                Entry::Module => (),
                 Entry::Group | Entry::Stage => names.push(path.to_string_lossy().into_owned()),
             }
         }
@@ -549,6 +754,7 @@ pub fn pending(root: &Path, recursive: bool) -> Result<Vec<String>, String> {
 #[derive(PartialEq, Eq)]
 enum Entry {
     Project,
+    Module,
     Group,
     Stage,
 }
@@ -577,7 +783,7 @@ fn candidate(name: &OsStr, recursive: bool) -> Option<Entry> {
 
 impl Directory {
     fn require_clear(&self) -> Result<(), String> {
-        if self.entries(false).map_err(|_| UNSAFE)?.is_empty() {
+        if self.entries(false, false).map_err(|_| UNSAFE)?.is_empty() {
             Ok(())
         } else {
             Err(RECOVERY.into())
@@ -737,7 +943,11 @@ mod platform {
             Ok(())
         }
 
-        pub(super) fn entries(&self, recursive: bool) -> io::Result<Vec<(OsString, Entry)>> {
+        pub(super) fn entries(
+            &self,
+            recursive: bool,
+            modules: bool,
+        ) -> io::Result<Vec<(OsString, Entry)>> {
             use rustix::fs::{statat, FileType};
             use std::os::unix::ffi::OsStrExt;
             let mut names = Vec::new();
@@ -753,6 +963,14 @@ mod platform {
                     ),
                     kind => kind,
                 };
+                if modules
+                    && entry_kind == Entry::Project
+                    && kind == FileType::RegularFile
+                    && Path::new(name).extension().is_some_and(|e| e == "py")
+                {
+                    names.push((name.to_owned(), Entry::Module));
+                    continue;
+                }
                 let expected = if entry_kind == Entry::Stage {
                     FileType::RegularFile
                 } else {
@@ -943,7 +1161,11 @@ mod platform {
             Ok(())
         }
 
-        pub(super) fn entries(&self, recursive: bool) -> io::Result<Vec<(OsString, Entry)>> {
+        pub(super) fn entries(
+            &self,
+            recursive: bool,
+            modules: bool,
+        ) -> io::Result<Vec<(OsString, Entry)>> {
             let mut names = Vec::new();
             for entry in fs::read_dir(&self.0)? {
                 let entry = entry?;
@@ -952,6 +1174,15 @@ mod platform {
                     continue;
                 };
                 let kind = entry.file_type()?;
+                if modules
+                    && entry_kind == Entry::Project
+                    && kind.is_file()
+                    && Path::new(&name).extension().is_some_and(|e| e == "py")
+                    && regular(&fs::symlink_metadata(entry.path())?).is_ok()
+                {
+                    names.push((name, Entry::Module));
+                    continue;
+                }
                 let expected = if entry_kind == Entry::Stage {
                     kind.is_file()
                 } else {
@@ -1052,6 +1283,270 @@ mod tests {
         let root = dir.path().canonicalize().unwrap();
         fs::write(root.join("quote.py"), OLD).unwrap();
         (dir, root)
+    }
+
+    const FIRST_LAYOUT: &[u8] = b"# keep\r\n[project]\r\nlayout = 'tabs'\r\n";
+    const NEXT_LAYOUT: &[u8] = b"# keep\r\n[project]\r\nlayout = 'stack'\r\n";
+
+    fn layout(root: &Path, after: Option<&[u8]>) -> Transaction {
+        Transaction::layout(
+            root,
+            read_layout(root).unwrap(),
+            after.map(<[u8]>::to_vec),
+            layout_sources(root).unwrap(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn layout_projection_respects_discovery_and_includes_unexported_modules() {
+        let (_dir, root) = project();
+        for folder in [
+            "nested",
+            "nested/more",
+            "nested/.hidden",
+            "nested/build",
+            "dist",
+            "venv",
+            "__pycache__",
+            "node_modules",
+        ] {
+            fs::create_dir(root.join(folder)).unwrap();
+            fs::write(root.join(folder).join("quote.py"), OLD).unwrap();
+        }
+        fs::write(root.join("venv/pyvenv.cfg"), b"").unwrap();
+        fs::write(root.join(".private.py"), OLD).unwrap();
+        fs::write(root.join("nested/helper.py"), b"VALUE = 1\n").unwrap();
+        fs::write(root.join("nested/hug.layout.toml"), b"unrelated").unwrap();
+        let before = fs::read_dir(&root).unwrap().count();
+        assert_eq!(read_layout(&root).unwrap(), None);
+        let inputs = layout_sources(&root).unwrap();
+        let modules = inputs
+            .iter()
+            .map(|(path, _)| path.as_path())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            modules,
+            [
+                "nested/helper.py",
+                "nested/more/quote.py",
+                "nested/quote.py",
+                "quote.py"
+            ]
+            .map(Path::new)
+        );
+        let symbols = hug_source::discover(&root).unwrap();
+        assert_eq!(symbols.len(), 3);
+        assert!(symbols
+            .iter()
+            .all(|s| modules.contains(&s.path.strip_prefix(&root).unwrap())));
+        let review = layout(&root, Some(FIRST_LAYOUT));
+        assert_eq!(review.changes().len(), 1);
+        assert_eq!(review.changes()[0].path, Path::new("hug.layout.toml"));
+        assert_eq!(review.digest(), layout(&root, Some(FIRST_LAYOUT)).digest());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), before);
+        review.commit().unwrap();
+        assert_eq!(
+            fs::read(root.join("nested/hug.layout.toml")).unwrap(),
+            b"unrelated"
+        );
+        assert_eq!(layout_sources(&root).unwrap(), inputs);
+    }
+
+    #[test]
+    fn layout_create_edit_delete_and_inverse_preserve_exact_bytes() {
+        let (_dir, root) = project();
+        fs::write(root.join("quote.hug.toml"), b"# field settings").unwrap();
+        let create = layout(&root, Some(FIRST_LAYOUT));
+        let mut inverse = create.commit().unwrap();
+        assert_eq!(read_layout(&root).unwrap().as_deref(), Some(FIRST_LAYOUT));
+        inverse.commit_in_place().unwrap();
+        assert_eq!(read_layout(&root).unwrap(), None);
+        inverse.commit_in_place().unwrap();
+        let inverse = layout(&root, Some(NEXT_LAYOUT)).commit().unwrap();
+        assert_eq!(read_layout(&root).unwrap().as_deref(), Some(NEXT_LAYOUT));
+        inverse.commit().unwrap();
+        assert_eq!(read_layout(&root).unwrap().as_deref(), Some(FIRST_LAYOUT));
+        let inverse = layout(&root, None).commit().unwrap();
+        assert_eq!(read_layout(&root).unwrap(), None);
+        inverse.commit().unwrap();
+        assert_eq!(read_layout(&root).unwrap().as_deref(), Some(FIRST_LAYOUT));
+        assert_eq!(fs::read(root.join("quote.py")).unwrap(), OLD);
+        assert_eq!(
+            fs::read(root.join("quote.hug.toml")).unwrap(),
+            b"# field settings"
+        );
+        assert!(pending(&root, true).unwrap().is_empty());
+    }
+
+    #[test]
+    fn layout_rejects_unreviewed_paths_missing_sources_and_invalid_text() {
+        let (_dir, root) = project();
+        let review = |files| Transaction::layout(&root, None, Some(FIRST_LAYOUT.to_vec()), files);
+        assert!(review(vec![]).is_err());
+        for extra in [
+            "quote.py",
+            "../quote.py",
+            "hug.layout.toml",
+            "x.toml",
+            "extra.py",
+            "nested/quote.py",
+        ] {
+            let mut files = layout_sources(&root).unwrap();
+            files.push((extra.into(), None));
+            assert!(review(files).is_err(), "{extra}");
+        }
+        assert!(
+            Transaction::prepare(&root, vec![edit(LAYOUT, None, Some(FIRST_LAYOUT))], vec![])
+                .is_err()
+        );
+        let files = layout_sources(&root).unwrap();
+        assert!(Transaction::layout(&root, None, None, files.clone()).is_err());
+        let path = root.join(LAYOUT);
+        for invalid in [vec![0xff], vec![b' '; LAYOUT_LIMIT + 1]] {
+            assert!(
+                Transaction::layout(&root, None, Some(invalid.clone()), files.clone()).is_err()
+            );
+            fs::write(&path, &invalid).unwrap();
+            assert!(read_layout(&root).is_err());
+            assert!(
+                Transaction::layout(&root, Some(invalid.clone()), None, files.clone()).is_err()
+            );
+            assert_eq!(fs::read(&path).unwrap(), invalid);
+            fs::remove_file(&path).unwrap();
+        }
+        fs::write(&path, vec![b' '; LAYOUT_LIMIT]).unwrap();
+        assert_eq!(read_layout(&root).unwrap().unwrap().len(), LAYOUT_LIMIT);
+        fs::write(root.join("nested.py"), [0xff]).unwrap();
+        assert!(layout_sources(&root).is_err());
+        File::create(root.join("nested.py"))
+            .unwrap()
+            .set_len(PROJECT_LIMIT as u64)
+            .unwrap();
+        assert!(layout_sources(&root).is_err());
+    }
+
+    #[test]
+    fn layout_requires_current_nested_membership_and_companions_on_save_and_undo() {
+        for undo in [false, true] {
+            for external in [
+                "nested/quote.py",
+                "nested/helper.py",
+                "other/new.py",
+                "new.py",
+                "nested/quote.hug.toml",
+                "nested/pyvenv.cfg",
+                LAYOUT,
+            ] {
+                let (_dir, root) = project();
+                fs::create_dir(root.join("nested")).unwrap();
+                fs::create_dir(root.join("other")).unwrap();
+                fs::write(root.join("nested/quote.py"), OLD).unwrap();
+                let mut files = layout_sources(&root).unwrap();
+                files.push(("nested/quote.hug.toml".into(), None));
+                let op =
+                    Transaction::layout(&root, None, Some(FIRST_LAYOUT.to_vec()), files).unwrap();
+                let op = if undo { op.commit().unwrap() } else { op };
+                fs::write(root.join(external), NEW).unwrap();
+                assert!(op.verify_current().is_err(), "{external} undo={undo}");
+                assert!(op.commit().is_err(), "{external} undo={undo}");
+                assert_eq!(fs::read(root.join(external)).unwrap(), NEW);
+                if external != LAYOUT {
+                    assert_eq!(
+                        read_layout(&root).unwrap().as_deref(),
+                        undo.then_some(FIRST_LAYOUT)
+                    );
+                }
+                assert!(pending(&root, true).unwrap().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn layout_retries_after_child_lock_or_pending_save_clears() {
+        let (_dir, root) = project();
+        let nested = root.join("nested");
+        fs::create_dir(&nested).unwrap();
+        fs::write(nested.join("nested.py"), OLD).unwrap();
+        let mut inverse = layout(&root, Some(FIRST_LAYOUT)).commit().unwrap();
+        let dir = Directory::open(&nested).unwrap();
+        let lock = dir.lock().unwrap();
+        assert_eq!(inverse.commit_in_place().unwrap_err(), BUSY);
+        drop(lock);
+        let marker = nested.join(".guibuilder-0123456789abcdef0123456789abcdef.tmp");
+        fs::write(&marker, b"unfinished").unwrap();
+        assert_eq!(inverse.commit_in_place().unwrap_err(), RECOVERY);
+        assert_eq!(read_layout(&root).unwrap().as_deref(), Some(FIRST_LAYOUT));
+        assert_eq!(fs::read(&marker).unwrap(), b"unfinished");
+        fs::remove_file(&marker).unwrap();
+        inverse.verify_current().unwrap();
+        inverse.commit_in_place().unwrap();
+        assert_eq!(read_layout(&root).unwrap(), None);
+    }
+
+    #[test]
+    fn layout_change_during_publication_rolls_back_only_the_layout() {
+        for index in [0, 1] {
+            let (_dir, root) = project();
+            let folder = root.join("nested");
+            fs::create_dir(&folder).unwrap();
+            fs::write(folder.join("nested.py"), OLD).unwrap();
+            fs::write(root.join(LAYOUT), FIRST_LAYOUT).unwrap();
+            let result = layout(&root, Some(NEXT_LAYOUT)).commit_with(|at| {
+                if index == at {
+                    assert!(Directory::open(&folder).unwrap().lock().is_err());
+                    fs::write(folder.join("extra.py"), NEW).unwrap();
+                }
+                Ok(())
+            });
+            assert!(result.is_err());
+            assert_eq!(read_layout(&root).unwrap().as_deref(), Some(FIRST_LAYOUT));
+            assert_eq!(fs::read(folder.join("extra.py")).unwrap(), NEW);
+            assert!(pending(&root, true).unwrap().is_empty());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn layout_denies_identical_replacements_and_linked_inputs() {
+        use std::os::unix::fs::symlink;
+        let (_dir, root) = project();
+        let (_other, outside) = project();
+        symlink(&outside, root.join("linked")).unwrap();
+        symlink(outside.join("quote.py"), root.join("link.py")).unwrap();
+        assert_eq!(layout_sources(&root).unwrap().len(), 1);
+        symlink(outside.join("quote.py"), root.join(LAYOUT)).unwrap();
+        assert!(read_layout(&root).is_err());
+        assert!(Transaction::layout(
+            &root,
+            Some(OLD.to_vec()),
+            Some(FIRST_LAYOUT.to_vec()),
+            layout_sources(&root).unwrap()
+        )
+        .is_err());
+        fs::remove_file(root.join(LAYOUT)).unwrap();
+        let folder = root.join("nested");
+        fs::create_dir(&folder).unwrap();
+        let source = folder.join("quote.py");
+        fs::write(&source, OLD).unwrap();
+        let mut review = layout(&root, Some(FIRST_LAYOUT));
+        let distinct = layout(&root, Some(FIRST_LAYOUT)).commit_with(|at| {
+            if at == 1 {
+                fs::rename(&source, folder.join("prior")).unwrap();
+                fs::write(&source, OLD).unwrap();
+            }
+            Ok(())
+        });
+        assert!(distinct.is_err());
+        assert_ne!(review.digest(), layout(&root, Some(FIRST_LAYOUT)).digest());
+        assert!(review.commit_in_place().is_err());
+        let operation = layout(&root, Some(FIRST_LAYOUT));
+        fs::rename(&folder, root.join(".prior")).unwrap();
+        symlink(&outside, &folder).unwrap();
+        assert!(operation.commit().is_err());
+        assert_eq!(read_layout(&root).unwrap(), None);
+        assert_eq!(fs::read(outside.join("quote.py")).unwrap(), OLD);
+        assert!(pending(&root, true).unwrap().is_empty());
     }
 
     const EXAMPLES: &str = "quote.quote.examples.json";

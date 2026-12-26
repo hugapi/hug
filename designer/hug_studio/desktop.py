@@ -518,6 +518,7 @@ class Studio(QMainWindow):
         self.previous = None
         self.projected = {}
         self.target = None
+        self.overview = None
         self.selection = None
         self.targets = []
         self.created = None
@@ -571,6 +572,13 @@ class Studio(QMainWindow):
 
         keys = QKeySequence.StandardKey
         self.choose_action = action(file, "Open", keys.Open, self.choose)
+        self.overview_action = action(
+            file,
+            "Overview",
+            "Alt+Home",
+            lambda: self.refresh_choices("rescan", self.show_overview),
+        )
+        self.overview_action.setVisible(False)
         self.new_action = action(file, "New page", keys.New, self.new_page)
         self.function_action = action(
             file, "New function", "Ctrl+Shift+N", self.new_function
@@ -737,6 +745,9 @@ class Studio(QMainWindow):
         clean = idle and not self.conflict and not (self.draft and self.draft.dirty)
         self.runner.update(clean)
         clean = clean and not self.runner.process and not self.runner.busy
+        self.overview_action.setEnabled(clean and self.overview is not None)
+        if self.overview:
+            self.overview.setEnabled(idle)
         self.new_action.setEnabled(clean)
         self.function_action.setEnabled(clean)
         self.source_action.setEnabled(
@@ -807,11 +818,70 @@ class Studio(QMainWindow):
         if len(self.targets) == 1:
             self.load(0)
         elif self.targets:
-            self.choose()
+            self.show_overview(data)
         else:
             self.message(
                 "Choose New function or New page to start. Use Open to refresh the project."
             )
+
+    def clear_target(self):
+        self.generation += 1
+        self.preview_timer.stop()
+        self.target = self.draft = self.previous = None
+        self.selection = None
+        self.projected = {}
+        self.nodes = {}
+        self.tree.clear()
+        self.rows.clear()
+        self.search.clear()
+        self.inspector.setWidget(QWidget())
+        self.canvas.clear_view()
+        self.sample.clear()
+        self.examples.install({})
+
+    def show_overview(self, data):
+        from .overview import Overview
+
+        plan = data.get("adaptive") or {}
+        targets = [e["target"] for e in plan.get("entries", ()) if e["eligible"]]
+        if plan.get("layout") not in ("grid", "stack") or len(targets) < 2:
+            self.choose()
+            return
+        self.loading = True
+        self.generation += 1
+        token = self.generation
+        self.controls()
+        self.message("Reading form previews…")
+        documents = {}
+
+        def opened(target, doc, error):
+            documents[target] = (doc, error)
+            if len(documents) != len(targets) or token != self.generation:
+                return
+            self.loading = False
+            if not self.isVisible():
+                return
+            if self.overview:
+                self.stack.removeWidget(self.overview)
+                self.overview.deleteLater()
+            else:
+                self.overview_action.setVisible(True)
+                self.toolbar.bind(self.overview_action, first=True)
+            target, key = self.target, self.selection
+            if self.draft:
+                self.clear_target()
+            self.overview = Overview(self, plan, documents)
+            self.overview.selected.connect(self.load)
+            self.stack.addWidget(self.overview)
+            self.stack.setCurrentWidget(self.overview)
+            self.toolbar.hide()
+            self.setWindowTitle("Form overview — hug studio")
+            self.controls()
+            self.overview.focus_target(target, key)
+            self.message("Tab between fields. Press Enter to edit.")
+
+        for target in targets:
+            self.request("open", {"target": target}, partial(opened, target))
 
     def discard_ok(self):
         return (
@@ -1302,19 +1372,7 @@ class Studio(QMainWindow):
                     return
                 self.targets = project["targets"]
                 if removed:
-                    self.generation += 1
-                    self.preview_timer.stop()
-                    self.target = self.draft = self.previous = None
-                    self.selection = None
-                    self.projected = {}
-                    self.nodes.clear()
-                    self.tree.clear()
-                    self.rows.clear()
-                    self.search.clear()
-                    self.inspector.setWidget(QWidget())
-                    self.canvas.clear_view()
-                    self.sample.clear()
-                    self.examples.install({})
+                    self.clear_target()
                     self.stack.setCurrentWidget(self.welcome)
                     self.toolbar.hide()
                     self.welcome.ready(any(not t.get("removed") for t in self.targets))
@@ -1502,7 +1560,7 @@ class Studio(QMainWindow):
         if self.discard_ok():
             self.load(self.target)
 
-    def load(self, target):
+    def load(self, target, field=None):
         self.loading = True
         self.controls()
         self.generation += 1
@@ -1523,6 +1581,13 @@ class Studio(QMainWindow):
                 self.message(error)
                 return
             self.install(data, target=target)
+            if field in self.rows and self.editable():
+                self.select(field)
+                editor = self.inspector.widget().findChild(QLineEdit)
+                if editor:
+                    self.workspace.reveal(editor)
+                    editor.setFocus()
+                    editor.selectAll()
 
         self.request("open", {"target": target}, opened)
 
@@ -2039,6 +2104,7 @@ class Studio(QMainWindow):
     def poll(self):
         if (
             self.pending
+            or self.loading
             or self.saving
             or not self.draft
             or QApplication.activeModalWidget()

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
 )
 
 from hug_studio.canvas import PagePreviews
-from hug_studio.chooser import Chooser
 from hug_studio.desktop import Studio
 from hug_studio.new_page import NewPage
 
@@ -72,22 +71,10 @@ class BoardCreation(unittest.TestCase):
         (root / "board.py").write_bytes(POSTS)
         w = self.window = Studio(qt_create.Creation.session(self, root))
         self.addCleanup(qt_desktop.Desktop.retire, w)
-        timer = QTimer(w)
-
-        # The project chooser runs a nested event loop before the editor opens.
-        def choose():
-            picker = self.app.activeModalWidget()
-            if isinstance(picker, Chooser):
-                timer.stop()
-                for button in picker.findChildren(QPushButton):
-                    if button.text() == "New page":
-                        QTest.keyClick(button, KEY.Key_Space)
-                        return
-                picker.reject()
-
-        timer.timeout.connect(choose)
-        timer.start(10)
         w.show()
+        self.wait(lambda: w.overview and not w.pending)
+        self.assertIsNone(self.app.activeModalWidget())
+        QTest.keyClick(w, KEY.Key_N, Qt.ControlModifier)
         self.wait(lambda: isinstance(self.app.activeModalWidget(), NewPage))
         return self.app.activeModalWidget()
 

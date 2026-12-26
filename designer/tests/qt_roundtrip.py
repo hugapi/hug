@@ -86,7 +86,7 @@ class Board(unittest.TestCase):
         )
 
     def new_page(self, w):
-        # The initial project picker runs its own modal event loop.
+        # Open remains a separate, keyboard-accessible route from the overview.
         timer = QTimer(w)
         deadline = time.monotonic() + 5
 
@@ -115,6 +115,11 @@ class Board(unittest.TestCase):
 
         timer.timeout.connect(start)
         timer.start(15)
+        self.wait(
+            lambda: w.overview or isinstance(self.app.activeModalWidget(), NewPage)
+        )
+        if w.overview:
+            w.choose_action.trigger()
         self.wait(
             lambda: (
                 isinstance(self.app.activeModalWidget(), NewPage)

@@ -29,6 +29,12 @@ import * as compose from "./compose.js";
 import { $, el, icon, button, row } from "./controls.js";
 import { inspectPage, layers } from "./layout.js";
 import { api } from "./api.js";
+import {
+  formOverview,
+  markForm,
+  projectLayout,
+  renderOverview,
+} from "./overview.js";
 const frame = $("preview");
 let targets = [],
   target,
@@ -2081,22 +2087,7 @@ function display(nextHtml) {
       for (const node of d.querySelectorAll("[data-hug-node]"))
         node.dataset.key = node.dataset.hugNode;
     } else {
-      d.querySelector("header").dataset.key = "@form";
-      d.querySelector(".result").dataset.key = "@result";
-      // Standalone previews support one disabled, deliberately unnamed file
-      // input. Map its layer without including it in the value cache below.
-      const upload = model.fields?.find((item) => item.file);
-      // A record fieldset can contain nested records. Only its leaf
-      // controls own input names and presentation settings.
-      for (const node of fields.querySelectorAll(
-        ":is(.preview-fields, fieldset.record) > :not(fieldset.record, legend)",
-      )) {
-        const input = node.querySelector("[name]");
-        if (input) node.dataset.key = input.name;
-        else if (upload && node.querySelector('input[type="file"]:disabled'))
-          node.dataset.key = upload.name;
-        else if (node.tagName === "BUTTON") node.dataset.key = "@button";
-      }
+      markForm(d, fields, model);
       for (const input of fields.querySelectorAll("[name]")) {
         const attr = previewProperty(input);
         if (preserved.has(input.id)) input[attr] = preserved.get(input.id);
@@ -2314,6 +2305,10 @@ $("source").onclick = () => {
 };
 let running = null;
 function runLabel() {
+  $("overview-button").disabled = Boolean(saving || arranging || running);
+  $("overview-button").title = running
+    ? "Stop the app before returning to the overview"
+    : "Return to forms overview";
   const b = $("run");
   const routeOnly = model?.source_only && !model.surfaces?.includes("ui");
   b.disabled =
@@ -2759,7 +2754,7 @@ async function review() {
           });
           if (model.create) {
             const attached = Boolean(model.attachment);
-            targets = (await api("project")).targets;
+            rememberCatalog(await api("project"));
             await open(saved.target);
             if (target !== saved.target)
               throw Error(
@@ -2900,6 +2895,7 @@ function draftPalette() {
   );
 }
 function apply(next, keepHistory = false) {
+  leaveOverview();
   clearTimeout(timer);
   epoch++;
   if (
@@ -3012,19 +3008,35 @@ function focusTarget() {
       : selectedRow();
   destination?.focus();
 }
-async function open(id) {
+async function open(id, overviewSelection) {
   const request = ++epoch;
   try {
     const next = await api("open", { target: id });
-    if (request !== epoch) return;
+    if (request !== epoch || (overviewSelection && modal.open)) return;
     target = id;
     resetPreviewInputs();
     selection = null;
     close();
     apply(next);
+    if (overviewSelection) {
+      const { key, revision } = overviewSelection;
+      if (!model.source_only && !model.repair && !model.page) {
+        if (revision && revision !== model.revision) {
+          choose("@form");
+          notice("The form changed. Choose a field from the updated preview.");
+        } else if (key.startsWith("@") || field(key)) choose(key);
+      }
+      focusTarget();
+      if (field(selection)) $("prop-label")?.focus();
+    }
   } catch (e) {
     if (request !== epoch) return;
-    if (modal.open) failure(e.message);
+    if (overviewSelection && !$("overview").hidden) {
+      const error = $("overview-status");
+      error.hidden = false;
+      error.textContent = e.message;
+      error.scrollIntoView({ block: "nearest" });
+    } else if (modal.open) failure(e.message);
     else {
       empty("Can’t preview this form", e.message);
       $("empty").append(button("Try again", () => open(id), "secondary"));
@@ -3110,7 +3122,7 @@ function pageActions() {
   };
 }
 function acceptCatalog(result) {
-  targets = result.targets;
+  rememberCatalog(result);
   recoveryNotice(result.recovery);
   if (!pendingSaves.length) return true;
   failure("Resolve pending saves before editing the page.");
@@ -3228,7 +3240,7 @@ async function reviewOperation(
             acknowledged: true,
           });
           reversalButton(saved);
-          targets = (await api("project")).targets;
+          rememberCatalog(await api("project"));
           if (saved.target === null) {
             if (token?.startsWith("stub-")) {
               clearSelection(
@@ -3285,6 +3297,7 @@ async function reviewOperation(
   }
 }
 function clearSelection(title, text) {
+  leaveOverview();
   clearExample();
   repaintExample = undefined;
   resetPreviewInputs();
@@ -3761,7 +3774,7 @@ function newFunction() {
           acknowledged: true,
         });
         reversalButton(result);
-        targets = (await api("project")).targets;
+        rememberCatalog(await api("project"));
         await open(result.target);
         if (target !== result.target)
           throw Error(
@@ -3808,7 +3821,116 @@ function newActions(panel, first = false) {
   return create;
 }
 
+let overviewPlan, disposeOverview;
+const navigation = {};
+function rememberCatalog(result) {
+  targets = result.targets;
+  overviewPlan = formOverview(result);
+  $("overview-button").hidden = !overviewPlan;
+}
+function leaveOverview() {
+  if (!disposeOverview) return;
+  disposeOverview();
+  disposeOverview = null;
+  document.body.classList.remove("browsing");
+  $("overview").hidden = true;
+}
+function showOverview() {
+  const current = target;
+  clearSelection("Choose a form", "Open a form to edit its presentation.");
+  trying = false;
+  $("try").setAttribute("aria-pressed", "false");
+  $("design").setAttribute("aria-pressed", "true");
+  document.body.classList.add("browsing");
+  $("function").textContent = "Browse project";
+  $("overview").hidden = false;
+  $("overview-status").hidden = true;
+  $("overview-status").textContent = "";
+  const { editable, history, warning } = overviewPlan;
+  $("overview-warning").hidden = !warning;
+  $("overview-warning").textContent = warning ?? "";
+  $("project-layout").hidden = !editable;
+  $("layout-history").hidden = !editable || !history;
+  $("layout-history").textContent =
+    history === "redo" ? "Redo layout" : "Undo layout";
+  document.title = "Forms overview — hug studio";
+  disposeOverview = renderOverview(
+    $("overview-list"),
+    overviewPlan,
+    current,
+    (id, key = "@form", revision) => open(id, { key, revision }),
+    navigation,
+    () => epoch++,
+  );
+}
+function arrangeProject(history) {
+  const plan = overviewPlan;
+  if (!plan?.editable || saving || $("overview").hidden) return;
+  epoch++;
+  projectLayout(plan, history, {
+    dialog,
+    buttons,
+    close,
+    showDiff,
+    failure,
+    lock(value) {
+      saving = value;
+      $("close").disabled = value;
+    },
+    async reload() {
+      const result = await api("rescan");
+      if (result.version !== 1)
+        throw Error("Reopen hug studio with a matching version of hug.");
+      rememberCatalog(result);
+      recoveryNotice(result.recovery);
+      close();
+      if (overviewPlan) {
+        showOverview();
+        $("project-layout").focus();
+      } else {
+        clearSelection(
+          "Project updated",
+          "Choose a function or page to inspect it.",
+        );
+        project();
+      }
+    },
+  });
+}
+$("project-layout").onclick = () => arrangeProject(null);
+$("layout-history").onclick = () => arrangeProject(overviewPlan.history);
+
+$("overview-button").onclick = () => {
+  if (!overviewPlan || saving || arranging || running) return;
+  if (!dirty()) return showOverview();
+  dialog(
+    "Unsaved changes",
+    el(
+      "p",
+      "",
+      "Discard your edits to " +
+        model.name +
+        " before returning to the overview?",
+    ),
+  );
+  const keep = button("Keep editing", close, "secondary");
+  buttons.append(
+    keep,
+    button(
+      "Discard and return",
+      () => {
+        close();
+        showOverview();
+      },
+      "secondary",
+    ),
+    button("Review changes", review, "primary", "diff"),
+  );
+  keep.focus();
+};
+
 function project({ reviewRecovery = false } = {}) {
+  if (!$("overview").hidden) epoch++;
   const recovery = el("section", "recovery");
   const updateRecovery = (expanded) => {
     showRecovery(recovery, expanded);
@@ -3857,7 +3979,16 @@ function project({ reviewRecovery = false } = {}) {
             changes.set(id, "Updated");
           }
         });
-        targets = result.targets;
+        const inOverview = !$("overview").hidden;
+        rememberCatalog(result);
+        if (inOverview) {
+          if (overviewPlan) showOverview();
+          else
+            clearSelection(
+              "Project updated",
+              "Choose a function or page to inspect it.",
+            );
+        }
         if (model?.create) {
           draftPalette();
           inspector();
@@ -4416,7 +4547,7 @@ try {
   const data = await api("project");
   if (data.version !== 1)
     throw Error("Reopen hug studio with a matching version of hug.");
-  targets = data.targets;
+  rememberCatalog(data);
   const visible = catalog();
   if (receipt.target != null) historyButton(receipt.target, !receipt.removing);
   if (receipt.error) {
@@ -4430,6 +4561,8 @@ try {
   }
   recoveryNotice(data.recovery);
   if (visible.length === 1) await open(visible[0].id);
+  else if (overviewPlan && !receipt.error && receipt.target == null)
+    showOverview();
   else if (visible.length) {
     empty(
       "Choose a function or page",
