@@ -1,8 +1,18 @@
 """Optional Qt Widgets adapter. Import only for an explicit native interface."""
 
 import json
+from functools import partial
 
-from PySide6.QtCore import QEvent, QObject, Qt, QThreadPool, QTimer, Signal, Slot
+from PySide6.QtCore import (
+    QEvent,
+    QObject,
+    QSignalBlocker,
+    Qt,
+    QThreadPool,
+    QTimer,
+    Signal,
+    Slot,
+)
 from PySide6.QtGui import (
     QAccessible,
     QAccessibleAnnouncementEvent,
@@ -113,6 +123,8 @@ def _describe(name, doc, fields, settings):
             rows = int(choices[0])
             choices = []
         metadata = {}
+        if kind in ("email", "nonempty", "nonempty_textarea"):
+            metadata["live_check"] = True
         if kind == "file":
             control = "file"
             metadata = {"max_bytes": int(choices[0]), "accept": choices[1] or None}
@@ -444,6 +456,32 @@ def form_widget(
             return nulls[key]
         return controls[key]
 
+    def check(key, *_):
+        # Bind just this edit locally. Never read other drafts, pick up files
+        # or call application code. The full submission is still authoritative.
+        control = controls[key]
+        reply = validate({key: _value(control)})
+        message = reply.get("errors", {}).get(key)
+        errors[key].setText(message or "")
+        errors[key].setVisible(bool(message))
+        control.setAccessibleDescription(message or descriptions[key])
+        if status.text() == "Check your submission." and all(
+            error.isHidden() for error in errors.values()
+        ):
+            status.clear()
+
+    if validate is not None:
+        for field in description["fields"]:
+            if field.get("live_check"):
+                key = field["name"]
+                control = controls[key]
+                signal = (
+                    control.textEdited
+                    if isinstance(control, QLineEdit)
+                    else control.textChanged
+                )
+                signal.connect(partial(check, key))
+
     def finish(reply):
         form.setProperty("hugPending", False)
         form.setEnabled(True)
@@ -487,6 +525,10 @@ def form_widget(
                 control.setCurrentIndex(-1)
             elif isinstance(control, QCheckBox):
                 control.setChecked(False)
+            elif isinstance(control, QPlainTextEdit):
+                # A successful reset is untouched, even for required text.
+                with QSignalBlocker(control):
+                    control.clear()
             else:
                 control.clear()
         if focus_on_success:
@@ -632,7 +674,7 @@ def action_widget(
         heading_level=2,
         submit=plan.submit,
         confirm=confirm,
-        validate=lambda values: plan.submit(values, validate_only=True),
+        validate=partial(plan.submit, validate_only=True),
         clear_on_success=clear_on_success,
         focus_on_success=focus_on_success,
         on_success=on_success,
@@ -681,7 +723,13 @@ def launch(plan, settings):
 
     prepared = _native.desktop_form(plan)
     description = _describe(*plan[1:], json.loads(settings))
-    return _show(lambda: form_widget(description, submit=prepared.submit))
+    return _show(
+        lambda: form_widget(
+            description,
+            submit=prepared.submit,
+            validate=partial(prepared.submit, validate_only=True),
+        )
+    )
 
 
 def launch_protected(root, bindings, site, await_result, *, images=None):
