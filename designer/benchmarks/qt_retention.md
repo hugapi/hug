@@ -152,3 +152,25 @@ at the median and 111.6 ms at the nearest-rank 95th percentile.
 The smallest remaining cycle budget was 59.79 s. Changes in shared
 file mappings can affect PSS. A single session cannot establish a
 long-term memory bound.
+
+## Two-hour idle control on 25 December 2026
+
+The repeat idle-only run with the same protocol 26 wheels completed
+120 one-minute cycles in 7,200.39 s. The benchmark recorded a completion
+marker, 6,545 status checks and no edits. The process shared the host
+with other work. The smallest remaining cycle budget was 59.99 s.
+
+| Idle snapshot | Baseline | 60 minutes | 120 minutes |
+| --- | ---: | ---: | ---: |
+| Qt PSS, MiB | 82.67 | 82.69 | 82.75 |
+| Qt anonymous PSS, MiB | 66.18 | 66.27 | 66.27 |
+| Rust PSS, MiB | 8.46 | 8.46 | 8.02 |
+| Rust anonymous PSS, MiB | 1.77 | 1.77 | 1.77 |
+| Qt descriptors | 12 | 8 | 8 |
+| Rust descriptors | 9 | 9 | 9 |
+
+All 121 observations had 1,094 widgets. Qt anonymous PSS grew by 92 KiB
+during the first hour and held steady between the two hourly snapshots.
+The baseline shared mappings differed from the edit run. These are two
+single sessions on the older pair. They do not establish a memory bound
+for the current build.
