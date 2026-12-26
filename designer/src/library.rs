@@ -3,7 +3,10 @@
 use hug_source::library::{self, Callable};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 const ROOT: &str = "Choose an existing library directory without links.";
 const SCOPE: &str = "Choose a public module in the selected package.";
@@ -57,6 +60,10 @@ impl Library {
     }
 
     pub fn catalog(&self, module: Option<&str>) -> Result<Value, String> {
+        self.projection(module).map(|(json, _)| json)
+    }
+
+    fn projection(&self, module: Option<&str>) -> Result<(Value, library::Catalog), String> {
         let top = self.module.split('.').next().unwrap();
         let initial = module.is_none();
         let module = module.unwrap_or(&self.module);
@@ -128,8 +135,104 @@ impl Library {
         serde_json::to_writer(&mut hash, &result).map_err(|_| ROOT)?;
         result["revision"] = json!(format!("{:x}", hash.finalize()));
         result["selected"] = json!(selected.filter(|_| initial).map(|s| &s.name));
-        Ok(result)
+        Ok((result, catalog))
     }
+
+    pub fn plan(
+        &self,
+        module: &str,
+        name: &str,
+        revision: &str,
+        types: &BTreeMap<String, String>,
+    ) -> Result<Plan, String> {
+        let (view, catalog) = self.projection(Some(module))?;
+        if view["revision"] != revision
+            || !view["callables"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|c| c["name"] == name))
+        {
+            return Err(
+                "Library changed. Refresh the module and review this function again.".into(),
+            );
+        }
+        let call = catalog
+            .callables
+            .iter()
+            .find(|c| c.name == name)
+            .ok_or(SCOPE)?;
+        let target = format!("{module}.{name}");
+        if catalog.modules.iter().any(|child| child.name == target) {
+            return Err("A module also has this name. Choose an unambiguous function.".into());
+        }
+        let scalar = |value: &str| matches!(value, "str" | "bool" | "int" | "float");
+        if types.len() > 128
+            || types.iter().any(|(key, value)| {
+                key.len() > 128
+                    || !key.starts_with(|c: char| c.is_ascii_alphabetic())
+                    || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    || hug_source::hide_default(key)
+                    || !scalar(value)
+            })
+        {
+            return Err("Choose public input names and supported scalar types.".into());
+        }
+        if let Some(symbol) = call.symbol.as_ref() {
+            if symbol.requires_private_input || !symbol.authored_surfaces.is_empty() {
+                return Err("Use the registered application to preserve its access rules.".into());
+            }
+            if types
+                .keys()
+                .any(|key| !symbol.fields.iter().any(|field| field.name == *key))
+            {
+                return Err("Choose only inputs in the selected signature.".into());
+            }
+            for field in &symbol.fields {
+                if matches!(field.binding, "var_positional" | "var_keyword") {
+                    return Err("Select a function with named scalar inputs. Variadic inputs cannot be projected.".into());
+                }
+                if hug_source::hide_default(&field.name) || field.has_file_hint() {
+                    return Err(
+                        "Use an application with explicit handling for sensitive inputs and files."
+                            .into(),
+                    );
+                }
+                let declared = field
+                    .annotation
+                    .as_deref()
+                    .filter(|_| !field.inferred_from_default && symbol.evidence != "stub");
+                let user = types.get(&field.name).map(String::as_str);
+                if declared.is_some_and(|d| !scalar(d) || user.is_some_and(|u| u != d)) {
+                    return Err(
+                        "The declared input type must be preserved. Select a scalar function."
+                            .into(),
+                    );
+                }
+                if declared.is_none() && user.is_none() && !field.inferred_from_default {
+                    return Err(format!(
+                        "Choose an explicit scalar type for {} before running.",
+                        field.name
+                    ));
+                }
+            }
+        }
+        let receipt = library::review(&self.root, &self.kind, &target, call, &catalog)?;
+        Ok(Plan {
+            root: self.root.clone(),
+            receipt,
+            target,
+            origin: call.origin.clone(),
+            kind: self.kind.clone(),
+        })
+    }
+}
+
+#[derive(PartialEq)]
+pub(crate) struct Plan {
+    pub root: PathBuf,
+    pub receipt: String,
+    pub target: String,
+    pub origin: String,
+    pub kind: String,
 }
 
 // A doc summary or a public Literal can itself quote a local path. Hide
@@ -155,10 +258,8 @@ fn describe(module: &str, call: &Callable) -> Value {
         }
         // StaticField.annotation contains both declarations and types
         // inferred from literal defaults. Keep that distinction on screen.
-        let from_default =
-            |field: &hug_source::StaticField| field.reason.ends_with(" inferred from default");
         for (index, field) in symbol.fields.iter().enumerate() {
-            let inferred = from_default(field);
+            let inferred = field.inferred_from_default;
             let ty = field.annotation.as_deref().and_then(display);
             let stub = if symbol.evidence == "stub" {
                 Some(field)
@@ -171,7 +272,7 @@ fn describe(module: &str, call: &Callable) -> Value {
                 "inferred_type": ty.filter(|_| inferred),
                 "default": field.default.as_deref().and_then(display),
                 "control": field.control, "reason": display(&field.reason),
-                "stub_type": stub.filter(|f| !from_default(f))
+                "stub_type": stub.filter(|f| !f.inferred_from_default)
                     .and_then(|f| f.annotation.as_deref()).and_then(display),
             }));
         }

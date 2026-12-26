@@ -105,7 +105,7 @@ class InstalledLibrary(unittest.TestCase):
             {"op": "library", "module": target.split(".")[0] + ".missing_sibling"},
             {"op": "library", "module": "../escape"},
             {"op": "project"},
-            {"op": "runstatus"},
+            {"op": "rescan"},
         ]
         with (
             patch.dict(os.environ, self.env, clear=True),

@@ -47,7 +47,27 @@ impl Workspace {
         action: Action,
         runner: &std::sync::Mutex<run::Runner>,
     ) -> Result<serde_json::Value, String> {
+        let control = || {
+            runner
+                .try_lock()
+                .map_err(|_| "An application operation is in progress.")
+        };
         match (self, action) {
+            (
+                Self::Library(lib),
+                Action::LibraryReview {
+                    module,
+                    name,
+                    revision,
+                    surface,
+                    types,
+                },
+            ) => control()?.review_library(lib, module, name, revision, surface, types),
+            (Self::Library(lib), Action::LibraryRun { approval, trust }) => {
+                control()?.run_library(lib, &approval, trust)
+            }
+            (Self::Library(_), Action::RunStatus) => control()?.status(),
+            (Self::Library(_), Action::Stop { id }) => control()?.stop(&id),
             (Self::Library(lib), Action::Library { module }) => lib.catalog(module.as_deref()),
             (Self::Library(_), _) => Err("Open a project to edit or run an application.".into()),
             (Self::Project(project), action) => project.handle(action, runner),
@@ -252,9 +272,6 @@ async fn run() -> Result<(), String> {
                     .iter()
                     .all(|path| Path::new(path).is_absolute()) =>
         {
-            if kind == "project" && Path::new(project) != Path::new(root) {
-                return Err("Choose a library inside the selected project.".into());
-            }
             Workspace::Library(library::Library::open(Path::new(root), kind, target)?)
         }
         [a, directory, h, hug]

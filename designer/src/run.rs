@@ -1,6 +1,7 @@
 //! Explicitly trusted local runs. Neither a draft nor an opened project
 //! authorizes an import. The browser never supplies a path or an argument.
 mod examples;
+mod libraries;
 mod native;
 
 use crate::{pages, storage::Snapshot};
@@ -88,24 +89,20 @@ impl Review {
     }
 
     fn command(&self, hug: &Path) -> Result<Command, String> {
-        let (hug, python) = installation(hug)?;
-        let mut cmd = Command::new(hug);
         let file = self
             .source
             .file_name()
             .and_then(|s| s.to_str())
             .ok_or(STALE)?;
-        cmd.current_dir(self.source.parent().ok_or(STALE)?)
-            .env_clear()
-            .env("HUG_PYTHON", python)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+        let mut cmd = child_command(
+            hug,
+            self.source.parent().ok_or(STALE)?,
+            self.kind == "native",
+        )?;
         if self.kind == "example" {
             cmd.arg("test").arg(format!("./{file}:{}", self.name));
         } else if self.kind == "native" {
-            native::display(&mut cmd)?;
-            cmd.stdout(Stdio::null()).arg("ui");
+            cmd.arg("ui");
             if self.page {
                 let route = self.route.as_deref().ok_or(STALE)?;
                 if route != "/" {
@@ -132,24 +129,40 @@ impl Review {
             };
             cmd.arg(target);
         }
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            let root = system_root()?;
-            if self.kind == "native" {
-                // PySide6 prepends its DLL directory to an existing PATH on
-                // Windows. Start from System32 only, never the project or caller.
-                cmd.env("PATH", root.join("System32"));
-            }
-            cmd.env("SystemRoot", root).creation_flags(0x200); // CREATE_NEW_PROCESS_GROUP
-        }
         Ok(cmd)
     }
+}
+
+fn child_command(hug: &Path, directory: &Path, desktop: bool) -> Result<Command, String> {
+    let (hug, python) = installation(hug)?;
+    let mut cmd = Command::new(hug);
+    cmd.current_dir(directory)
+        .env_clear()
+        .env("HUG_PYTHON", python)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    if desktop {
+        native::display(&mut cmd)?;
+        cmd.stdout(Stdio::null());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let root = system_root()?;
+        if desktop {
+            // PySide6 prepends its DLL directory to an existing PATH on
+            // Windows. Start from System32 only, never the project or caller.
+            cmd.env("PATH", root.join("System32"));
+        }
+        cmd.env("SystemRoot", root).creation_flags(0x200); // CREATE_NEW_PROCESS_GROUP
+    }
+    Ok(cmd)
 }
 
 // Never look up hug or Python on PATH or trust an interpreter override from
@@ -188,8 +201,7 @@ struct Running {
 
 impl Running {
     fn launch(review: Review, hug: &Path) -> Result<Self, String> {
-        let mut cmd = review.command(hug)?;
-        let id = nonce()?;
+        let cmd = review.command(hug)?;
         if version(
             &review.source,
             &Snapshot::read(&review.source)?,
@@ -198,7 +210,17 @@ impl Running {
         {
             return Err(STALE.into());
         }
-        let start_error = if review.kind == "native" {
+        Self::spawn(cmd, review.describe(), review.kind, review.route)
+    }
+
+    fn spawn(
+        mut cmd: Command,
+        details: Value,
+        kind: &str,
+        route: Option<String>,
+    ) -> Result<Self, String> {
+        let id = nonce()?;
+        let start_error = if kind == "native" {
             native::FAILED
         } else {
             START
@@ -206,21 +228,21 @@ impl Running {
         let mut run = Self {
             id,
             child: cmd.spawn().map_err(|_| start_error)?,
-            details: review.describe(),
+            details,
         };
         run.details["running"] = json!(true);
         run.details["id"] = json!(run.id);
         // Native launch has no address or readiness message. Track process
         // lifetime only. The next status poll reports a failed startup.
-        if review.kind == "native" {
+        if kind == "native" {
             return Ok(run);
         }
         let output = run.child.stdout.take().ok_or(START)?;
         let (tx, rx) = mpsc::sync_channel(1);
         // hug web reports the selected page, while hug dev reports its root.
         // Accept only that exact path. Never navigate to arbitrary app output.
-        let expected = if review.kind == "web" {
-            review.route.as_deref().unwrap_or("/")
+        let expected = if kind == "web" {
+            route.as_deref().unwrap_or("/")
         } else {
             "/"
         }
@@ -244,7 +266,7 @@ impl Running {
         if !run.live()? {
             return Err(START.into());
         }
-        if let Some(route) = review.route.filter(|_| review.kind == "dev") {
+        if let Some(route) = route.filter(|_| kind == "dev") {
             url.push_str(&route[1..]);
         }
         run.details["url"] = json!(url);
@@ -318,6 +340,7 @@ pub struct Runner {
     review: Option<Review>,
     example: Option<(Review, String)>,
     running: Option<Running>,
+    library: Option<Box<libraries::Approval>>,
 }
 
 impl Runner {
@@ -328,6 +351,7 @@ impl Runner {
             review: None,
             example: None,
             running: None,
+            library: None,
         }
     }
 
