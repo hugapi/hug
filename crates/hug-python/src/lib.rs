@@ -242,7 +242,7 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
                     _ => {
                         return Err(PyValueError::new_err(format!(
                             "Unsupported type for {name}"
-                        )))
+                        )));
                     }
                 };
                 let default = if nullable && !required && default.is_none() {
@@ -362,7 +362,7 @@ fn dev(
         .into_iter()
         .map(
             |(kind, path, handler, timeout_ms, title, button, form_identity)| {
-                let mut app = compile(py, handler)?;
+                let mut app = compile_for(py, &kind, handler)?;
                 app.plan.validate_route(&path).map_err(PlanError::new_err)?;
                 app.form_identity = form_identity;
                 app.presentation = hug_render::Presentation::registered(title, button);
@@ -431,10 +431,18 @@ fn apply_presentation(app: &mut App, settings: Option<&str>) -> Result<(), Strin
     Ok(())
 }
 
+fn compile_for(py: Python<'_>, kind: &str, handler: Handler) -> PyResult<App> {
+    let app = compile(py, handler)?;
+    if kind == "ui" {
+        hug_render::validate_web_form(&app.plan).map_err(PlanError::new_err)?;
+    }
+    Ok(app)
+}
+
 #[pyfunction]
 #[pyo3(signature = (handler, settings=None))]
 fn fixture_ui(py: Python<'_>, handler: Handler, settings: Option<&str>) -> PyResult<web::Client> {
-    let mut app = compile(py, handler)?;
+    let mut app = compile_for(py, "ui", handler)?;
     apply_presentation(&mut app, settings).map_err(PyValueError::new_err)?;
     Ok(web::Client::new(app, false)?)
 }
@@ -444,7 +452,8 @@ struct PreparedForm(std::sync::Arc<App>);
 
 #[pyfunction]
 fn prepare_form(py: Python<'_>, handler: Handler) -> PyResult<PreparedForm> {
-    Ok(PreparedForm(std::sync::Arc::new(compile(py, handler)?)))
+    let app = compile_for(py, "ui", handler)?;
+    Ok(PreparedForm(std::sync::Arc::new(app)))
 }
 
 #[pyfunction]
@@ -484,7 +493,7 @@ fn execute(
     settings: Option<&str>,
     visible_defaults: Vec<String>,
 ) -> PyResult<u8> {
-    let mut app = compile(py, handler)?;
+    let mut app = compile_for(py, action, handler)?;
     match action {
         "run" => {
             if let Err(error) = app.plan.check_flags() {
@@ -507,7 +516,25 @@ fn execute(
                             format!("Text (must be {})", Kind::NONEMPTY_REQUIREMENT)
                         }
                         Kind::Strings => "TEXT (repeat for each item)".to_owned(),
-                        Kind::Choices(values) => format!("{{{}}}", values.join(",")),
+                        Kind::Choices(values) => {
+                            let labels: Vec<_> = values
+                                .iter()
+                                .map(|choice| {
+                                    if choice.is_empty()
+                                        || choice.chars().any(|c| {
+                                            c.is_control()
+                                                || c.is_whitespace()
+                                                || matches!(c, ',' | '{' | '}' | '"')
+                                        })
+                                    {
+                                        format!("{choice:?}")
+                                    } else {
+                                        choice.clone()
+                                    }
+                                })
+                                .collect();
+                            format!("{{{}}}", labels.join(","))
+                        }
                         Kind::Boolean if field.default.is_some() => {
                             format!("/ --no-{}", field.name.replace('_', "-"))
                         }

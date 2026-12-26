@@ -21,7 +21,7 @@ VIEWPORT = {"width": 1024, "height": 900}
 
 def sample(root, page):
     form = page.locator("form")
-    weight = page.get_by_role("spinbutton", name="Weight")
+    weight = page.get_by_role("textbox", name="Weight")
     international = page.get_by_role("checkbox", name="International")
     action = page.get_by_role("button", name="Calculate Shipping")
     answer = page.get_by_role("region", name="Result").locator("pre")

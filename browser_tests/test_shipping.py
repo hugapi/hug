@@ -57,6 +57,71 @@ def ui_server(folder, *options, target="calculate_shipping"):
 
 
 class ShippingBrowserTests(unittest.TestCase):
+    def test_keyboard_keeps_invalid_numbers_until_the_user_corrects_them(self):
+        # A browser number spinner can drop the comma from 1,25 and send 125.
+        # Use real keystrokes, and count entries into the application itself.
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            sync_playwright() as playwright,
+            launch_browser(playwright) as browser,
+        ):
+            root = Path(folder)
+            shutil.copy(PROJECT / "examples/shipping/file.py", root)
+            (root / "app.py").write_text(
+                """from pathlib import Path
+import hug
+from file import calculate_shipping
+
+def quote(weight: float, boxes: int):
+    with Path("calls").open("a") as log:
+        print(weight, boxes, file=log)
+    return calculate_shipping(weight) * boxes
+
+@hug.page("/")
+def home():
+    return hug.form(quote)
+""",
+                encoding="utf-8",
+            )
+            log = root / "calls"
+            for enhanced in (False, True):
+                options = ("--web",) if enhanced else ()
+                target = "app.py" if enhanced else "app.py:quote"
+                with (
+                    self.subTest(enhanced=enhanced),
+                    ui_server(root, *options, target=target) as url,
+                ):
+                    log.unlink(missing_ok=True)
+                    page = browser.new_page(java_script_enabled=enhanced)
+                    page.goto(url)
+                    weight = page.get_by_role("textbox", name="Weight")
+                    boxes = page.get_by_role("textbox", name="Boxes")
+                    expect(weight).to_have_attribute("inputmode", "decimal")
+                    expect(boxes).to_have_attribute("inputmode", "numeric")
+                    weight.press_sequentially("1,25")
+                    page.keyboard.press("Tab")
+                    page.keyboard.type("1k2")
+                    with page.expect_response(
+                        lambda response: response.request.method == "POST"
+                    ) as post:
+                        page.keyboard.press("Enter")
+                    self.assertEqual(post.value.status, 400)
+                    expect(weight).to_have_attribute("data-code", "invalid_float")
+                    expect(boxes).to_have_attribute("data-code", "invalid_integer")
+                    expect(weight).to_have_value("1,25")
+                    expect(boxes).to_have_value("1k2")
+                    expect(weight).to_have_accessible_description(
+                        "Weight must be a finite number. Use a decimal point, for example 1.25."
+                    )
+                    self.assertFalse(log.exists())
+                    for control, value in ((weight, "+2.5"), (boxes, "2")):
+                        control.press("ControlOrMeta+a")
+                        page.keyboard.type(value)
+                    page.keyboard.press("Enter")
+                    expect(page.locator("form pre, #hug-result")).to_have_text("6.25")
+                    self.assertEqual(log.read_text().splitlines(), ["2.5 2"])
+                    page.close()
+
     def test_tab_past_the_error_link_to_edit_weight(self):
         # First steps uses ordinary Tab order, including in WebKit.
         with (
@@ -107,7 +172,6 @@ class ShippingBrowserTests(unittest.TestCase):
                 summary = page.locator("#hug-errors")
                 expect(summary).to_be_focused()
                 expect(weight).to_have_accessible_description("Weight is required.")
-                # A failed numeric submission switches to a text field.
                 page.keyboard.press("Tab")
                 page.keyboard.press("Tab")
                 expect(weight).to_be_focused()
@@ -121,7 +185,7 @@ class ShippingBrowserTests(unittest.TestCase):
                 expect(weight).to_be_focused()
                 expect(weight).to_have_value("10x")
                 expect(weight).to_have_accessible_description(
-                    "Weight must be a finite number."
+                    "Weight must be a finite number. Use a decimal point, for example 1.25."
                 )
                 page.keyboard.press("Shift+Tab")
                 expect(link).to_be_focused()
@@ -294,7 +358,7 @@ class SyntheticPreviewTests(unittest.TestCase):
                             page.keyboard.press("Tab")
                             expect(page.get_by_role("checkbox")).to_be_focused()
                             page.keyboard.press("Tab")
-                            weight = page.get_by_role("spinbutton")
+                            weight = page.get_by_role("textbox", name="Weight")
                             expect(weight).to_be_focused()
                             expect(weight).to_have_value("10")
                             weight.fill("17")

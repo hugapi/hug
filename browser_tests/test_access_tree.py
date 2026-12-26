@@ -132,7 +132,7 @@ class AccessTreeTests(unittest.TestCase):
             if NATIVE:
                 subprocess.run(reader("start"), check=True, timeout=10)
             else:
-                field = node(tree(page), "spinbutton", "Weight")
+                field = node(tree(page), "textbox", "Weight")
                 self.assertTrue(field["focused"] and field["required"])
                 self.assertEqual(field["invalid"], "false")
             page.keyboard.press("Enter")

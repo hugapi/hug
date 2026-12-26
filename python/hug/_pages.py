@@ -7,12 +7,49 @@ from types import FunctionType
 from typing import Annotated, Literal, get_args, get_origin
 
 from ._components import Page, flatten_with_events, stable_function
-from ._projection import compile_result
+from ._projection import _public_hints, _read, compile_result
 from ._signatures import signature as resolved_signature
 
 
 class HTML(str):
     """Markup deliberately supplied by the site author."""
+
+
+def _page_shape(annotation):
+    """Use a declared adapter's item type without projecting its other fields."""
+    while get_origin(annotation) is Annotated:
+        annotation = get_args(annotation)[0]
+    if (
+        annotation is Page
+        or not isinstance(annotation, type)
+        or not is_dataclass(annotation)
+    ):
+        return annotation
+    hints = dict(_public_hints(annotation, "result", {"items"}))
+    items = hints.get("items")
+    args = get_args(items)
+    if not args and items in (list, tuple):
+        return Page
+    if (get_origin(items) is list and len(args) == 1) or (
+        get_origin(items) is tuple and len(args) == 2 and args[1] is Ellipsis
+    ):
+        return Page[args[0]]
+    raise ValueError("Declare table adapter items as list[Row] or tuple[Row, ...]")
+
+
+def _bounded_page(value, limit):
+    if type(value) is Page:
+        if len(value.items) > limit:
+            raise ValueError("Expected a bounded Page")
+        return value
+    # Read stored data only. Never exhaust an iterator or follow a property.
+    items = _read(value, "items", "result.items")
+    cursor = _read(value, "next_cursor", "result.next_cursor")
+    if type(items) not in (tuple, list) or len(items) > limit:
+        raise ValueError("Expected a bounded Page")
+    if cursor is not None and type(cursor) is not str:
+        raise ValueError("Expected a text cursor or None")
+    return Page(items, cursor)
 
 
 def _declared_columns(annotation):
@@ -211,7 +248,10 @@ def describe(
         if actor:
             inputs["_actor"] = None
         signature.bind(**inputs)
-        project = compile_result(signature.return_annotation)
+        result = signature.return_annotation
+        if paged:
+            result = _page_shape(result)
+        project = compile_result(result)
 
         def read(cursor, limit, selections, **scope):
             for name, value in selections.items():
@@ -220,9 +260,7 @@ def describe(
                 scope[name] = value
             if paged:
                 value = call(function, cursor=cursor, limit=limit, **scope)
-                if not isinstance(value, Page) or len(value.items) > limit:
-                    raise ValueError("Expected a bounded Page")
-                return project(value)
+                return project(_bounded_page(value, limit))
             if cursor is not None and (
                 not cursor.isascii()
                 or not cursor.isdecimal()
@@ -240,7 +278,7 @@ def describe(
                 "next_cursor": str(end) if end < len(values) else None,
             }
 
-        declared = _declared_columns(signature.return_annotation)
+        declared = _declared_columns(result)
         return read, declared, actor, filters
 
     cached_action = lru_cache(maxsize=256)(action)

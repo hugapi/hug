@@ -658,7 +658,7 @@ def _application(filename, name, action, args, profile, proxy, source=None):
             "run" if action == "command" else action,
             plan,
             args,
-            bool(binding and binding.output == "json"),
+            bool(binding and binding.cli_output == "json"),
             settings,
             [field[0] for field in plan[3] if not _hide_default(field[0])]
             if args == ["--help"]
@@ -756,6 +756,8 @@ def _inspect(selected):
                     if name in entry.defaults:
                         state += " (CLI override)"
                     print(f"    {name}   {label}   {state}")
+            if entry.kind == "cli":
+                print(f"    CLI output: {entry.cli_output}")
             if entry.title is not None:
                 print(f"    Title: {entry.title}")
             if entry.button is not None:
@@ -975,6 +977,25 @@ def _adapter(
             except Busy as error:
                 refuse(error)
             return project(value)
+
+    if binding and binding.kind == "cli" and callable(binding.output):
+        # A formatter can fail after a write. Never report this as a refusal.
+        def formatted(**kwargs):
+            public = invoke(**kwargs)
+            try:
+                text = await_result(binding.output(public))
+                if type(text) is not str:
+                    raise TypeError
+                text.encode("utf-8")
+            except KeyboardInterrupt:
+                raise
+            except BaseException:  # noqa: BLE001 - a write may already have succeeded
+                raise ProjectionError(
+                    "CLI formatter failed. Return Unicode text. Check the outcome before running again."
+                ) from None
+            return text
+
+        return formatted, binding.name, inspect.getdoc(function) or "", fields
 
     name = binding.name if binding and binding.kind == "cli" else function.__name__
     return invoke, name, inspect.getdoc(function) or "", fields

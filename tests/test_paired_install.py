@@ -50,6 +50,12 @@ class PairedInstall(unittest.TestCase):
         valid = {"name": "calculate_shipping", "html": inputs + button}
         for change in (
             {"name": "another_function"},
+            {"html": (inputs + button).replace('type="number"', 'type="text"')},
+            {
+                "html": (inputs + button).replace(
+                    'type="number"', 'type="text" inputmode="numeric"'
+                )
+            },
             {"html": '<input name="weight">'},
             {"html": f"<FORM>{inputs}{button}</FORM>"},
             {"html": inputs},
@@ -61,8 +67,11 @@ class PairedInstall(unittest.TestCase):
             response.read.return_value = json.dumps(valid | change)
             with self.assertRaisesRegex(RuntimeError, "inert"):
                 preview(target)
-        response.read.return_value = json.dumps(valid)
-        preview(target)
+        for numeric in ('type="number"', 'type="text" inputmode="decimal"'):
+            response.read.return_value = json.dumps(
+                valid | {"html": (inputs + button).replace('type="number"', numeric)}
+            )
+            preview(target)
 
     def test_kit_contains_only_the_verified_pair_and_disposable_sources(self):
         from hashlib import sha256

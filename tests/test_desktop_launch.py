@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_runtime import HUG
+from test_runtime import HUG, server_process
 
 QT = importlib.util.find_spec("PySide6") is not None
 
@@ -22,26 +22,28 @@ class DesktopLaunch(unittest.TestCase):
         )
 
     def refuse(self, *args, platform="offscreen"):
-        env = dict(os.environ, HUG_PYTHON=sys.executable)
+        env = dict(
+            os.environ, HUG_PYTHON=sys.executable, QT_LOGGING_RULES="qt.qpa.plugin=true"
+        )
         if platform is None:
             for key in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM"):
                 env.pop(key, None)
         else:
             env["QT_QPA_PLATFORM"] = platform
-        response = subprocess.run(
-            [HUG, "ui", *args],
-            env=env,
-            cwd=self.root,
-            timeout=10,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        self.assertEqual(response.returncode, 2, response)
+        # The Windows CLI waits for a worker. If that worker is stuck in a
+        # native dialog, killing just the CLI leaves captured pipes open.
+        output = self.root / "stdout"
+        errors = self.root / "stderr"
+        with server_process(
+            [HUG, "ui", *args], cwd=self.root, env=env, output=output, errors=errors
+        ) as child:
+            code = child.wait(timeout=10)
+        stderr = errors.read_text(encoding="utf-8")
+        self.assertEqual(code, 2, stderr)
         self.assertFalse((self.root / "called").exists())
-        self.assertNotIn("Traceback", response.stderr)
-        self.assertNotIn("http://", response.stdout)
-        return response.stderr
+        self.assertNotIn("Traceback", stderr)
+        self.assertNotIn("http://", output.read_text(encoding="utf-8"))
+        return stderr
 
     def test_conflicts_precede_import(self):
         for option in ("--web", "--preview", "--native", "--no-open"):
@@ -93,7 +95,9 @@ def quote(x: int):
         result = subprocess.run(
             [HUG, "ui", "quote"],
             env=dict(
-                os.environ, HUG_PYTHON=sys.executable, QT_QPA_PLATFORM="offscreen"
+                os.environ,
+                HUG_PYTHON=sys.executable,
+                QT_QPA_PLATFORM="missing-platform;offscreen",
             ),
             cwd=self.root,
             timeout=10,

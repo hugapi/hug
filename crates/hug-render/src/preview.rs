@@ -125,6 +125,7 @@ pub fn render(symbol: &Symbol, presentation: &Presentation) -> Result<String, St
         doc: symbol.docstring.clone(),
         fields,
     };
+    crate::validate_web_form(&plan)?;
     Ok(crate::preview_form(&plan, &values, presentation))
 }
 

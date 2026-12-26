@@ -35,3 +35,25 @@ with a string such as `@hug.cli(defaults={"speed": "next-day"})`.
 This support covers runtime inputs. Return a member's `.value` or `.name`
 when you want string output. Static inspection leaves user-defined enum
 types unresolved and never imports the module to discover their choices.
+
+## Offer line endings in a browser
+
+Browsers normalize line breaks when submitting forms. A choice containing
+a carriage return (CR) or line feed (LF) could arrive as a different value.
+Hug refuses these choices in web forms, including those declared with
+`Literal`. Use names for the options and translate them in Python.
+
+```python
+from typing import Literal
+
+
+def join_lines(first: str, second: str, ending: Literal["lf", "crlf"] = "lf"):
+    separator = "\r\n" if ending == "crlf" else "\n"
+    return first + separator + second
+```
+
+The restriction applies to browser choices. Ordinary multiline text,
+CLI arguments, native controls and JSON keep their existing behavior.
+For a literal space or tab, the form shows `(space)` or `(\t)` and
+submits the original character. A numeric suffix distinguishes a generated
+caption from a choice with the same name.

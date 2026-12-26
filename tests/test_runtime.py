@@ -163,6 +163,99 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(p.returncode, code, p.stderr)
         return p
 
+    def test_format_only_the_successful_public_result(self):
+        source = """from dataclasses import dataclass
+from pathlib import Path
+import hug
+
+@dataclass
+class Receipt:
+    amount: int
+    _note: str
+
+def record(event):
+    with Path("calls").open("a") as log:
+        print(event, file=log)
+
+async def summary(result):
+    record("format")
+    assert result == {"amount": 7}
+    return "Saved " + str(result["amount"])
+
+@hug.cli(output=summary)
+@hug.get("/receipt")
+async def submit(amount: int) -> Receipt:
+    record("submit")
+    return Receipt(amount, "private-note")
+"""
+        self.script.write_text(source)
+        log = self.root / "calls"
+        self.cli("file.py", "submit", "-h")
+        self.cli("file.py", "submit", "bad", code=2)
+        for flags in ([], ["--json"]):
+            result = subprocess.run(
+                [HUG, "inspect", "--runtime", "file.py", *flags],
+                cwd=self.root,
+                env=dict(os.environ, HUG_PYTHON=sys.executable),
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=10,
+            )
+            if flags:
+                bindings = json.loads(result.stdout)["bindings"]
+                self.assertEqual(
+                    {b["kind"]: b.get("cli_output") for b in bindings},
+                    {"cli": "custom", "get": None},
+                )
+            else:
+                self.assertEqual(result.stdout.count("CLI output: custom"), 1)
+        self.assertFalse(log.exists())
+        self.assertEqual(self.cli("file.py", "submit", "7").stdout, "Saved 7\n")
+        self.assertEqual(log.read_text().splitlines(), ["submit", "format"])
+        for body in (
+            "raise hug.Busy()",
+            "raise SystemExit(0)",
+            "raise SystemExit(75)",
+            'raise SystemExit("private-note")',
+            'import asyncio; raise asyncio.CancelledError("private-note")',
+            'raise hug.InputError("amount","private-note")',
+            'raise RuntimeError("private-note")',
+            "return 42",
+            r'return "\ud800"',
+        ):
+            with self.subTest(body=body):
+                log.write_text("")
+                self.script.write_text(
+                    source.replace("async def summary", "def summary").replace(
+                        'return "Saved " + str(result["amount"])', body
+                    )
+                )
+                result = self.cli("file.py", "submit", "7", code=1)
+                self.assertEqual(result.stdout, "")
+                self.assertNotIn("private-note", result.stderr)
+                self.assertIn("Check the outcome", result.stderr)
+                self.assertEqual(log.read_text().splitlines(), ["submit", "format"])
+
+        log.write_text("")
+        self.script.write_text(
+            source.replace("summary(result)", "summary(result, extra)")
+        )
+        result = self.cli("file.py", "submit", "7", code=2)
+        self.assertIn("formatter", result.stderr)
+        self.assertFalse(log.read_text())
+
+    def test_command_choice_help_shows_invisible_characters(self):
+        self.script.write_text(
+            r"""from typing import Literal
+def split(separator: Literal["", " ", "\t", "\n", ",", "other"]):
+    return len(separator)
+"""
+        )
+        help_text = self.cli("split", "-h").stdout
+        self.assertIn(r'separator {""," ","\t","\n",",",other}', help_text)
+        self.assertEqual(self.cli("split", "\t").stdout, "1\n")
+
     def test_help_does_not_call_a_positional_writer(self):
         self.script.write_text(
             """from pathlib import Path

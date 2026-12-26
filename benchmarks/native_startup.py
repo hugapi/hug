@@ -33,7 +33,7 @@ def schedule(repeat=None):
         QPushButton,
     )
 
-    app = QApplication([])
+    app = QApplication.instance() or QApplication([])
     timer = QTimer(app)
     timer.setTimerType(Qt.TimerType.PreciseTimer)
     beats, calls = [], []
@@ -107,9 +107,10 @@ def project(root, slow):
     return script
 
 
-def sample(root, env, slow, *, cli=CLI, explicit=True):
+def sample(root, env, slow, *, cli=CLI, explicit=True, started=None):
     command = [cli, "ui", *(["--native"] if explicit else []), "calculate_shipping"]
-    started = perf_counter_ns()
+    if started is None:
+        started = perf_counter_ns()
     child = subprocess.run(
         command,
         cwd=root,

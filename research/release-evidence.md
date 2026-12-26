@@ -1,11 +1,42 @@
 # M6 and M7 release evidence
 
-**Hold the release candidate.** The latest Linux rehearsal used the
+**Hold the release candidate.** The earlier full Linux rehearsal used the
 development build at `36f9d8ac`. A local install with Qt and browser
 support passed 939 of 1,014 checks with 75 skips. The [rebuild record](../packaging/reproducibility.md#protocol-26-with-shared-empty-and-warm-cargo-targets)
 identifies the source, binary and manual by digest. The repaired
 manylinux build at `79c44494` passed 21 checks on each of CPython
 3.11 through 3.15, with the same manual and its own wheel digest.
+
+## From a fresh install to a working board
+
+The [portable check](https://github.com/hugapi/hug/actions/runs/51880828349)
+passed for `af06f3cd`. The separate local Linux x86-64 wheel from that
+revision had SHA-256
+`5236e85740cdcb0b8da481fe0c7b6412b3c29f1eb738e4d67d4fe0b536b9c727`.
+It passed all 138 desktop and 14 native fixture cases across the Linux
+base, Qt and optional dependency environments, including two coexistence
+cases with Chromium. CPython 3.15.2 passed protocol upgrade and rollback
+with the same file. The [first result](../benchmarks/empty_project.md)
+and [editor round trip](authoring/roundtrip.md#recheck-with-the-reproduced-editor)
+use this wheel. Neither is a human trial.
+
+The subsequent Linux desktop64 wheel, SHA-256
+`7b157c75f01c7226a3938e92ee6393ed91f2cab807a1a92a63c45a5e898bd635`,
+passed 987 of 1,054 installed checks with 67 skips. Tests included
+shipping receipts, adapter pagination, the protocol 25 rollback
+and kit creation. The first run with desktop63 caught three mismatches
+when the Python annotation for CLI output changed during testing.
+Rebuilding and checking the exact files resolved those errors. The
+desktop64 SDK passed mypy checks for all four CI examples. A 320-pixel
+offline Chromium scan of all 72 manual pages found no overflow or
+axe-core 4.10.3 violations. The desktop64 manual predates the separate
+desktop and web keyboard instructions.
+
+The desktop63 browser run exercised 112 cases in each engine.
+Chromium skipped 10, Firefox 13 and WebKit 12. WebKit still had one
+[expected failure](webkit-fragments.md). All other cases passed.
+The workspace passed 436 Rust tests and the Python extension passed 23.
+No production candidate has been selected.
 
 ## Protocol 26 verification on Linux
 
@@ -180,21 +211,17 @@ own walkthrough remain separate checks.
    with Qt, stale-worker refusal, manual parity and clean removal. Repeat
    after Linux wheel repair. Reject accidental same-name replacements and
    flag missing or skipped platform evidence.
-2. **Automate a round trip across both Studio interfaces.** Extend the
-   [pair verification](../tools/verify_pair.py) with a separate trusted
-   authoring exercise. Create a board in each editor, reopen in the other,
-   change and review one binding, reject a stale save, restore and undo.
-   Compare the resulting Python and behavior. Run without Studio installed,
-   verify a saved post and private email projection, and check that preview
-   never ran the handler. Keep the stale-pair refusal tests.
-3. **Measure whether unrelated work keeps moving.** Mix a controlled
-   10 ms async wait with cheap shipping calls under scheduled load, then
-   repeat with slow and disconnected [stream consumers](../benchmarks/streams.md).
-   Preserve intended send times, correct replies, refusals, skipped work,
-   CPU and process-tree memory through cooldown. Require reconciled counts,
-   released streams and no automatic write retries. Report the first load
-   that breaks the [latency budgets](../benchmarks/release-review.md) and
-   separately identify any client saturation.
+2. **Repeat the [cross-editor board exercise](authoring/roundtrip.md) on the chosen pair.**
+   Both directions passed with offscreen Qt and all three Linux browser
+   engines. The other editor refused a stale change, reopened the external
+   edit and preserved it through disconnect and undo. The saved board
+   remained usable with only Hug installed. Keep a trusted run separate
+   from [inert preview verification](../tools/verify_pair.py).
+3. **Repeat the [mixed-load trials](../benchmarks/mixed.md) on the chosen build.**
+   Confirm progress under delayed calls and slow stream readers. Check
+   scheduled sends against actual dispatch before attributing any late
+   responses to the server. The [multi-client comparison](../benchmarks/multi_client.md)
+   found high sensitivity to client scheduling.
 
 The [owner walkthrough](usability/owner.md), human review, screen-reader
 observations and authorized deployment remain separate release gates.

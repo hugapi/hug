@@ -234,6 +234,58 @@ def report(*, _actor) -> str:
                 )
                 self.assertEqual([c["kind"] for c in report["changes"]], ["unknown"])
 
+    def test_cli_output_mode_changes_without_calling_or_identifying_formatters(self):
+        source = """
+from pathlib import Path
+import hug
+
+def _private_format(value):
+    Path("called").touch()
+    return "private-marker"
+
+@hug.get("/summary")
+@hug.cli()
+def summary() -> str:
+    Path("called").touch()
+    return "Published"
+"""
+        auto = self.export(source)
+        encoded = self.export(source.replace("cli()", 'cli(output="json")'))
+        custom = self.export(source.replace("cli()", "cli(output=_private_format)"))
+        for snapshot, mode in [(auto, "auto"), (encoded, "json"), (custom, "custom")]:
+            command, route = snapshot["bindings"]
+            self.assertEqual(command["cli_output"], mode)
+            self.assertNotIn("cli_output", route)
+            self.assertNotIn("_private_format", json.dumps(snapshot))
+            self.assertNotIn("private-marker", json.dumps(snapshot))
+        self.assertEqual(self.compare(auto, auto)["changes"], [])
+        (change,) = self.compare(auto, encoded, status=1)["changes"]
+        self.assertEqual(change["binding"], {"kind": "cli", "name": "summary"})
+        self.assertEqual(change["kind"], "cli_output")
+        self.assertIn("from auto to json", change["message"])
+        (opaque,) = self.compare(custom, custom, status=1)["changes"]
+        self.assertEqual(opaque["kind"], "unknown")
+        self.assertIn("formatter", opaque["message"])
+        for before, after in [(custom, auto), (encoded, custom)]:
+            changes = self.compare(before, after, status=1)["changes"]
+            self.assertEqual({c["kind"] for c in changes}, {"cli_output", "unknown"})
+
+    def test_missing_and_invalid_cli_output_evidence(self):
+        current = self.export("import hug\n@hug.cli()\ndef summary() -> str: ...")
+        (command,) = current["bindings"]
+        legacy = current | {"bindings": [command.copy()]}
+        del legacy["bindings"][0]["cli_output"]
+        for before, after in [(legacy, current), (current, legacy), (legacy, legacy)]:
+            (gap,) = self.compare(before, after, status=1)["changes"]
+            self.assertEqual(gap["kind"], "unknown")
+            self.assertIn("CLI output mode missing", gap["message"])
+        for bad in [
+            {"cli_output": None},
+            {"cli_output": "private-marker"},
+            {"kind": "get", "name": "/summary"},
+        ]:
+            self.compare(current, current | {"bindings": [command | bad]}, status=2)
+
     def test_input_changes_and_redaction(self):
         source = """
 import hug

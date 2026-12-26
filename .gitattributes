@@ -1,0 +1,6 @@
+# Keep embedded pages and previews identical to a source archive on every host.
+crates/hug-render/src/*.css text eol=lf
+crates/hug-render/src/*.js text eol=lf
+crates/hug-cli/src/docs/*.css text eol=lf
+crates/hug-cli/src/docs/*.js text eol=lf
+docs/**/*.md text eol=lf

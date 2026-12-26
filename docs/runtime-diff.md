@@ -93,6 +93,24 @@ provider and handler code and test real requests, including refusals.
 Without providers, changes inside a handler can still alter access
 without a difference in the report.
 
+## Check what a shell script receives
+
+Changing `@hug.cli()` to `@hug.cli(output="json")` on a function returning
+the string `Published` adds quotes to the command's output. Both versions
+still declare `-> str`. The runtime snapshot records `cli_output` on each
+command so that `hug diff --strict` can flag the change.
+
+```text
+CLI summary: CLI output mode changed from auto to json
+```
+
+The modes are `auto`, `json` and `custom`. A mode change requires review.
+Inspection never calls a custom formatter or saves its identity. Even
+when both modes are `custom`, the comparison reports unknown behavior.
+Test the actual command output before updating a script. Earlier command
+snapshots without a mode also require review. Re-export both revisions
+to compare their modes.
+
 ## Review an approval change
 
 The expense review fixture in `research/review/baseline.py.txt` has a

@@ -4,6 +4,7 @@ import gzip
 import json
 import runpy
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -13,7 +14,8 @@ HERE = Path(__file__).resolve().parent
 with patch.object(
     sys, "path", [item for item in sys.path if Path(item).resolve() != HERE]
 ):
-    quote = runpy.run_path(str(HERE / "empty_project.py"))["quote"]
+    driver = runpy.run_path(str(HERE / "empty_project.py"))
+    quote = driver["quote"]
 FORM = (
     '<input name="_hug_csrf" value="ticket"><input name="weight">'
     '<input name="international"><button>Calculate Shipping</button>'
@@ -21,6 +23,29 @@ FORM = (
 
 
 class FirstResultTests(unittest.TestCase):
+    def test_pair_order_and_web_only_default_without_installing(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        wheel = root / "hug.whl"
+        wheel.touch()
+        qt = root / "qt"
+        qt.mkdir()
+        for name in ("pyside6_essentials", "shiboken6"):
+            (qt / f"{name}-6.whl").touch()
+        for args, order in [
+            ([], [None, None]),
+            (["--native-wheelhouse", str(qt)], [None, qt, qt, None]),
+        ]:
+            sample = Mock(return_value={"total": 1})
+            with (
+                patch.object(
+                    sys, "argv", ["driver", str(wheel), "--samples", "2", *args]
+                ),
+                patch.dict(quote.__globals__, sample=sample),
+                patch("builtins.print"),
+            ):
+                driver["main"]()
+            self.assertEqual([call.args[2] for call in sample.call_args_list], order)
+
     def test_missing_session_or_control_fails_before_submission(self):
         for response in [
             (200, None, FORM),
@@ -50,6 +75,27 @@ class FirstResultTests(unittest.TestCase):
         self.assertEqual(send.call_args.args[1]["_hug_csrf"], "ticket")
         self.assertEqual(send.call_args.kwargs["Cookie"], "id=one")
 
+    def test_default_qt_probe_checks_result_before_accepting_timing(self):
+        sample = driver["NATIVE"]["sample"]
+        row = {
+            "ready": 13,
+            "submit": 14,
+            "done": 15,
+            "result": "45.0",
+            "visible": True,
+            "beats": [],
+            "calls": [],
+        }
+        with patch("subprocess.run") as run:
+            run.return_value.stdout = json.dumps(row)
+            result = sample(".", {}, False, cli="hug", explicit=False, started=10)
+            self.assertEqual(run.call_args.args[0], ["hug", "ui", "calculate_shipping"])
+            self.assertEqual((result["ready"], result["done"]), (3, 5))
+            for invalid in [{"done": 13}, {"visible": False}, {"result": "12.5"}]:
+                run.return_value.stdout = json.dumps(row | invalid)
+                with self.assertRaisesRegex(RuntimeError, "Invalid native interaction"):
+                    sample(".", {}, False, cli="hug", explicit=False, started=10)
+
     def test_frozen_trial_keeps_every_stage_and_launch(self):
         report = json.loads(
             gzip.decompress(
@@ -57,13 +103,33 @@ class FirstResultTests(unittest.TestCase):
             )
         )
         data = report["empty-project"]
-        rows = data["samples_ns"]
-        self.assertEqual(len(rows), 100)
         self.assertFalse(data["smoke"])
         self.assertEqual(
             data["sha256"], report["reload"]["environment"]["wheel_sha256"]
         )
+        self.check_samples(data)
+
+    def test_clean_install_pairs_keep_independent_stage_clocks(self):
+        path = HERE / "results/linux-empty-project-af06f3cd.json.gz"
+        data = json.loads(gzip.decompress(path.read_bytes()))
+        self.assertFalse(data["smoke"])
+        self.assertEqual(
+            data["sha256"],
+            "5236e85740cdcb0b8da481fe0c7b6412b3c29f1eb738e4d67d4fe0b536b9c727",
+        )
+        self.assertEqual(data["inputs_sha256"][data["wheel"]], data["sha256"])
+        self.assertEqual(len(data["load_1m"]), 100)
+        self.assertEqual(
+            data["order"], "web first on odd pairs, native first on even pairs"
+        )
+        self.check_samples(data)
+        self.check_samples(data["native"])
+
+    def check_samples(self, data):
+        rows = data["samples_ns"]
+        self.assertEqual(len(rows), 100)
         for row in rows:
+            self.assertGreater(min(row.values()), 0)
             self.assertGreater(row["launch_result"], row["launch_form"])
             self.assertEqual(
                 row["total"],

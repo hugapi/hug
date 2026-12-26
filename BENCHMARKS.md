@@ -9,6 +9,20 @@ a microbenchmark. No comparative claims until equivalent workloads pass.
 
 ## Linux release-mode review
 
+The [invalid weight trial](benchmarks/invalid_weight.md) counts handler entries
+independently for rejected and accepted JSON bodies at a fixed arrival rate.
+
+The [empty project trial](benchmarks/empty_project.md) at `af06f3cd`
+measured 100 fresh environments for each interface. With warm filesystem
+caches and offline wheels, the p95 through a checked international quote
+was 1,001.81 ms for default offscreen Qt and 392.03 ms for web HTML.
+Neither time includes writing code or human interaction.
+
+The [profile comparison](benchmarks/profile.md) includes a web worker
+without reload. Local profiling added 6.425 microseconds to the paired
+median p50 across twelve blocks. Reporting positions took longer.
+The trial cannot establish the cost under saturation.
+
 The [frozen review](benchmarks/release-review.md) covers nine local targets
 on revision `4aed4f11`. At 1,000 requests per second on one worker the median
 trial p99 was 0.218 ms for JSON and 0.252 ms for forms. This fixed rate does

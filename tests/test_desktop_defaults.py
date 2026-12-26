@@ -16,6 +16,10 @@ import hug
 from hug import _native, _worker
 
 
+def choose(separator: Literal["(empty)", "", "(empty) 2", "Choose an option"] = ""):
+    return f"[{separator}]"
+
+
 class Delivery(Enum):
     WALK = "on foot"
     VAN = "van & driver"
@@ -212,13 +216,100 @@ class DesktopDefaults(unittest.TestCase):
             calls.append((separator, suffix))
 
         html = self.render(split)
-        self.assertIn('<option value="" selected></option>', html)
+        self.assertIn('<option value="" selected>(empty)</option>', html)
         separator = self.window.findChild(self.qt.QComboBox, "separator")
         suffix = self.window.findChild(self.qt.QComboBox, "suffix")
         self.assertEqual(separator.currentIndex(), -1)
         self.assertEqual(suffix.currentIndex(), 0)
         self.submit_both({"suffix": ""}, valid=False)
         self.assertEqual(calls, [])
-        separator.setCurrentIndex(0)
+        from PySide6.QtCore import Qt
+
+        self.test.keyClick(separator, Qt.Key.Key_Home)
+        self.assertEqual(separator.currentText(), "(empty)")
+        self.assertEqual(separator.currentData(), "")
         self.submit_both({"separator": "", "suffix": ""})
         self.assertEqual(calls, [("", "")] * 2)
+
+    def test_generated_labels_are_distinct_from_literal_options(self):
+        from PySide6.QtCore import Qt
+
+        from hug import _desktop_page
+
+        html = self.render(choose, fields={"separator": {"label": "Join with"}})
+        self.assertIn('<option value="" selected>(empty) 3</option>', html)
+        box = self.window.findChild(self.qt.QComboBox, "separator")
+        self.assertEqual(box.accessibleName(), "Join with")
+        self.assertEqual(box.placeholderText(), "Choose an option 2")
+        self.assertEqual(box.currentText(), "(empty) 3")
+        self.assertEqual(box.currentData(), "")
+
+        page = _desktop_page.prepare_page(
+            lambda: hug.form(choose), lambda result: result
+        )
+        live = _desktop_page.render_page(page)
+        self.addCleanup(live.deleteLater)
+        self.addCleanup(live.close)
+        live.show()
+        box = live.findChild(self.qt.QComboBox, "separator")
+        self.assertEqual(box.currentIndex(), 1)
+        self.assertEqual(box.currentText(), "(empty) 3")
+        button = live.findChild(self.qt.QPushButton, "submit")
+        result = live.findChild(self.qt.QPlainTextEdit, "result")
+        for key, text in [(Qt.Key.Key_Home, "[(empty)]"), (Qt.Key.Key_Down, "[]")]:
+            self.test.keyClick(box, key)
+            button.click()
+            deadline = time.monotonic() + 4
+            while not button.isEnabled() and time.monotonic() < deadline:
+                self.test.qWait(5)
+            self.assertTrue(button.isEnabled())
+            self.assertEqual(result.toPlainText(), text)
+
+    def test_separator_captions_preserve_keyboard_choices_and_optional_default(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QAccessible
+
+        calls = []
+
+        def split(
+            separator: Literal[" ", "  ", "\t", "\u00a0", " \t", "(space)", r"(\t)"]
+            | None = "  ",
+        ):
+            calls.append(separator)
+
+        html = self.render(split)
+        self.assertIn('<option value="  " selected>(2 spaces)</option>', html)
+        box = self.window.findChild(self.qt.QComboBox, "separator")
+        self.assertEqual(box.currentText(), "(2 spaces)")
+        box.setFocus()
+        self.test.keyClick(box, Qt.Key.Key_Home)
+        for value, caption in [
+            (" ", "(space) 2"),
+            ("  ", "(2 spaces)"),
+            ("\t", r"(\t) 2"),
+            ("\u00a0", r"(\u00a0)"),
+            (" \t", r"(\u0020\t)"),
+            ("(space)", "(space)"),
+            (r"(\t)", r"(\t)"),
+        ]:
+            with self.subTest(value=value):
+                self.assertEqual(box.currentText(), caption)
+                self.assertEqual(box.currentData(), value)
+                interface = QAccessible.queryAccessibleInterface(box)
+                self.assertEqual(interface.text(QAccessible.Text.Value), caption)
+                self.submit_both({"separator": value})
+                self.assertEqual(calls[-2:], [value, value])
+                self.test.keyClick(box, Qt.Key.Key_Down)
+
+    def test_inert_page_keeps_raw_choice_and_empty_default(self):
+        choices = ["(empty)", ""]
+        form = self.desktop._describe(
+            "choose", "", [("separator", "str", choices, "", None, False, False)], {}
+        )
+        widget = self.desktop.page_widget({"kind": "form", "form": form})
+        self.addCleanup(widget.deleteLater)
+        box = widget.findChild(self.qt.QComboBox, "separator")
+        self.assertFalse(box.isEnabled())
+        self.assertEqual(box.currentText(), "(empty) 2")
+        self.assertEqual(box.currentData(), "")
+        self.assertEqual(form["fields"][0]["choices"], ["(empty)", ""])

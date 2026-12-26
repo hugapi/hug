@@ -45,6 +45,22 @@ fragment refresh counts only the selected table. A denial can leave
 earlier reads in the counts even though the page was withheld. Stages
 group by route and method without recording table keys or row values.
 
+On a component page, `form_binding` measures conversion of submitted
+fields inside `page`. Editing a list or rejecting a stale session before
+conversion skips this stage. A conversion error stops before the action.
+Each completed action call contributes one of these stages inside `page`,
+including the work to project its result.
+
+- `form_success` means the action returned successfully.
+- `form_rejected` means the application returned an input correction.
+- `form_busy` means the application explicitly refused the operation.
+- `form_denied` means the action refused access.
+- `form_failed` covers other action errors, including projection failures.
+
+These timings stop before session updates and rendering. They group
+all forms on the route. A successful callback cannot confirm that the
+client received its response. A failure can follow an actual write.
+
 A protected standalone form checks its account before showing the form
 or accepting a submission. The `identity` stage measures that check,
 including interpreter attachment. A successful POST has two admissions,

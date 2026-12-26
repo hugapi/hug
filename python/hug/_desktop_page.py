@@ -99,6 +99,10 @@ class _Table(QGroupBox):
         self.rows.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.Stretch
         )
+        # Let Qt reflow wrapped messages as the stretched columns change width.
+        self.rows.verticalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.ResizeToContents
+        )
         self.rows.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.rows.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.rows.setAlternatingRowColors(True)
@@ -299,7 +303,6 @@ class _Table(QGroupBox):
         for i, cells in enumerate(rows):
             for j, value in enumerate(cells):
                 self.rows.setItem(i, j, QTableWidgetItem(value))
-        self.rows.resizeRowsToContents()
 
 
 def build_page(factory, await_result, *, session=None, images=None):

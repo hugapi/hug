@@ -268,6 +268,30 @@ class Choice(QComboBox):
         return doc.toPlainText()
 
 
+def _choice_caption(base, labels):
+    """Keep generated labels distinct from real choices, even after HTML spacing."""
+    caption = base
+    number = 1
+    while caption in labels:
+        number += 1
+        caption = f"{base} {number}"
+    return caption
+
+
+def _choice_label(value, labels):
+    if not value:
+        return _choice_caption("(empty)", labels)
+    if not value.isspace():
+        return value
+    if not value.strip(" "):
+        base = "(space)" if len(value) == 1 else f"({len(value)} spaces)"
+    else:
+        escapes = {"\t": r"\t", "\n": r"\n", "\r": r"\r"}
+        text = "".join(escapes.get(ch, f"\\u{ord(ch):04x}") for ch in value)
+        base = f"({text})"
+    return _choice_caption(base, labels)
+
+
 def _control(field):
     kind = field["control"]
     default = field.get("default")
@@ -277,13 +301,16 @@ def _control(field):
         widget.setChecked(default is True)
     elif kind == "select":
         widget = Choice()
-        widget.setPlaceholderText("Choose an option")
+        choices = field.get("choices", [])
+        labels = {" ".join(value.split()) for value in choices}
+        widget.setPlaceholderText(_choice_caption("Choose an option", labels))
         if field.get("boolean"):
             widget.addItem("Yes", "true")
             widget.addItem("No", "false")
         else:
-            widget.addItems(field.get("choices", []))
-        widget.setCurrentIndex(-1 if default is None else widget.findText(initial))
+            for value in choices:
+                widget.addItem(_choice_label(value, labels), value)
+        widget.setCurrentIndex(-1 if default is None else widget.findData(initial))
     elif kind in ("strings", "repeatable_text", "nullable_repeatable_text"):
         widget = StringList(field.get("label") or _title(field["name"]), default or [])
     elif kind == "textarea":
@@ -332,7 +359,7 @@ def _value(control):
     if isinstance(control, QComboBox):
         if control.currentIndex() < 0:
             return None
-        return control.currentData() or control.currentText()
+        return control.currentData()
     if isinstance(control, QPlainTextEdit):
         return control.document().toRawText().replace("\u2029", "\n")
     return control.text()
@@ -694,8 +721,24 @@ def initialize(recovery):
 
     failure = f"Cannot open a desktop window. Check the display and Qt platform plugin. {recovery}\n".encode()
 
+    # Without an attached console, Windows Qt can display a modal dialog
+    # before qFatal. Leave explicit fallback plugin lists to Qt.
+    single_platform = os.name == "nt" and ";" not in os.environ.get(
+        "QT_QPA_PLATFORM", ""
+    )
+
     def startup_message(level, context, message):
-        if level == QtMsgType.QtFatalMsg:
+        missing_platform = (
+            single_platform
+            and context.category == "qt.qpa.plugin"
+            and message.startswith(
+                (
+                    "Could not find the Qt platform plugin",
+                    "Could not load the Qt platform plugin",
+                )
+            )
+        )
+        if level == QtMsgType.QtFatalMsg or missing_platform:
             # Returning from Qt's fatal handler aborts the process. No user
             # code, event loop or application lifespan has started yet.
             try:

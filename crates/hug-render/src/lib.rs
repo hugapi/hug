@@ -15,6 +15,24 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Write};
 
+/// Browsers normalize line breaks when parsing and submitting option values.
+/// Distinct Python choices could silently select the same application action.
+pub fn validate_web_form(plan: &Plan) -> Result<(), String> {
+    for field in &plan.fields {
+        let Kind::Choices(choices) = &field.kind else {
+            continue;
+        };
+        if choices.iter().any(|value| value.contains(['\r', '\n'])) {
+            return Err(format!(
+                "{}: web form choices cannot contain CR or LF. Use names such as \
+                 'lf' and 'crlf' and map them to line endings in Python.",
+                field.name
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Presentation changes never mutate the binding plan or Python signature.
 #[derive(Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -550,7 +568,11 @@ fn control(
     let hint = presentation
         .fields
         .get(&field.name)
-        .and_then(|c| c.hint.as_deref());
+        .and_then(|c| c.hint.as_deref())
+        .or_else(|| {
+            (state.codes.get(&field.name) == Some(&"invalid_float"))
+                .then_some("Use a decimal point, for example 1.25.")
+        });
     let file = matches!(field.kind, Kind::File { .. });
     let value = if file {
         Cow::Borrowed("")
@@ -711,6 +733,10 @@ fn control(
                 write!(html, "<select {attrs}>").unwrap();
                 // Browsers select the first enabled option by default. A
                 // required field needs an explicit choice, especially Yes/No.
+                let choices = match control {
+                    Kind::Choices(choices) => choices.as_slice(),
+                    _ => &[],
+                };
                 let current = (!value.is_empty()
                     || state.values.contains_key(&field.name)
                     || field.default.as_ref().is_some_and(|d| !d.is_null()))
@@ -721,15 +747,16 @@ fn control(
                     } else {
                         ""
                     };
+                    let prompt = choice_caption("Choose an option", choices);
                     write!(
                         html,
-                        r#"<option value="" disabled{selected}>Choose an option</option>"#
+                        r#"<option value="" disabled{selected}>{prompt}</option>"#
                     )
                     .unwrap();
                 }
                 if let Kind::Choices(choices) = &field.kind {
                     for choice in choices {
-                        option(html, choice, choice, current);
+                        option(html, choice, &choice_label(choice, choices), current);
                     }
                 } else {
                     option(html, "true", "Yes", current);
@@ -738,17 +765,16 @@ fn control(
                 html.push_str("</select>");
             }
             kind => {
-                // A number input silently erases malformed values. Use text
-                // during correction to preserve exactly what was entered.
+                // A number input can silently turn "1,25" into "125" before
+                // the first submit. Hint the keyboard and bind the actual text.
                 let input = match (kind, error) {
                     (Kind::Date, None) => r#"type="date""#,
                     (Kind::Time, None) => r#"type="time" step="0.001""#,
                     (Kind::DateTime, None) => r#"type="datetime-local" step="0.001""#,
                     (Kind::Email, _) => r#"type="email" autocomplete="email" data-check="email""#,
                     (Kind::NonEmpty, _) => r#"type="text" data-check="nonempty""#,
-                    (Kind::Integer, None) => r#"type="number" step="1""#,
-                    (Kind::Float, None) => r#"type="number" step="any""#,
-                    (Kind::Integer | Kind::Float, Some(_)) => r#"type="text" inputmode="decimal""#,
+                    (Kind::Integer, _) => r#"type="text" inputmode="numeric""#,
+                    (Kind::Float, _) => r#"type="text" inputmode="decimal""#,
                     _ => r#"type="text""#,
                 };
                 write!(
@@ -783,6 +809,45 @@ fn control(
         .unwrap();
     }
     html.push_str("</div>");
+}
+
+// Match the desktop captions, including collisions after HTML collapses spaces.
+fn choice_label<'a>(value: &'a str, choices: &[String]) -> Cow<'a, str> {
+    if !value.trim().is_empty() {
+        return Cow::Borrowed(value);
+    }
+    let base = match value {
+        "" => "(empty)".to_owned(),
+        " " => "(space)".to_owned(),
+        _ if value.bytes().all(|b| b == b' ') => format!("({} spaces)", value.len()),
+        _ => {
+            let mut label = String::from("(");
+            for ch in value.chars() {
+                match ch {
+                    '\t' => label.push_str("\\t"),
+                    '\n' => label.push_str("\\n"),
+                    '\r' => label.push_str("\\r"),
+                    _ => write!(label, "\\u{:04x}", ch as u32).unwrap(),
+                }
+            }
+            label.push(')');
+            label
+        }
+    };
+    Cow::Owned(choice_caption(&base, choices))
+}
+
+fn choice_caption(base: &str, choices: &[String]) -> String {
+    let mut caption = base.to_owned();
+    let mut number = 1;
+    while choices
+        .iter()
+        .any(|choice| choice.split_whitespace().eq(caption.split_whitespace()))
+    {
+        number += 1;
+        caption = format!("{base} {number}");
+    }
+    caption
 }
 
 fn option(html: &mut String, value: &str, text: &str, current: Option<&str>) {

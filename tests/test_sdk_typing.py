@@ -57,6 +57,30 @@ from dataclasses import dataclass
 class Note:
     text: str
 
+@dataclass(slots=True)
+class Batch:
+    items: list[Note]
+    next_cursor: str | None
+
+def history(*, cursor: str | None, limit: int) -> Batch:
+    return Batch([], None)
+
+hug.table(history, columns=["text"])
+
+async def receipt(value: int) -> str:
+    return f"Saved {value}"
+
+@hug.cli(output=receipt)
+def count() -> int:
+    return 1
+
+assert_type(count(), int)
+hug.cli(output=lambda value: str(value))
+hug.cli(output="json")
+hug.cli(output="yaml")  # type: ignore[arg-type]
+hug.cli(output=lambda: "empty")  # type: ignore[arg-type,misc]
+hug.cli(output=lambda value: 1)  # type: ignore[arg-type,return-value]
+
 notes = hug.store.memory().collection("notes", Note)
 assert_type(notes.recent(), hug.Page[Note])
 notes.add("typo")  # type: ignore[arg-type]
