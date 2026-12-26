@@ -18,10 +18,7 @@ pub struct Selection {
 
 impl Selection {
     pub fn kind(&self) -> &'static str {
-        match self.root.kind {
-            "compiled" | "standard" => "stdlib",
-            other => other,
-        }
+        self.root.kind()
     }
 
     pub fn verify(&self, expected: &str) -> Result<(), String> {
@@ -177,12 +174,14 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     let mut root = None;
     let mut json = false;
     let mut only = false;
+    let mut review = None;
     let (mut inspect, mut trust, mut builtin) = (false, false, false);
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--inspect" if !inspect => inspect = true,
             "--trust-library" if !trust => trust = true,
             "--builtin" if !builtin => builtin = true,
+            "--library-review" if review.is_none() => review = Some(args.next().ok_or(usage)?),
             "--only" if !only => only = true,
             "--json" if !json => json = true,
             "--root" if root.is_none() => root = Some(PathBuf::from(args.next().ok_or(usage)?)),
@@ -190,11 +189,21 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
         }
     }
     let project = env::current_dir().map_err(|e| e.to_string())?;
+    if review.is_some() && (root.is_none() || !inspect || !trust || builtin) {
+        return Err("Use --library-review with --root DIRECTORY --inspect --trust-library.".into());
+    }
     if inspect || trust || builtin {
         if !inspect || !trust || only || (builtin && root.is_some()) {
             return Err("Use hug library MODULE.FUNCTION --inspect --trust-library [--json]. This imports the library.".into());
         }
-        return inspect_live(&project, &target, root.as_deref(), builtin, json);
+        return inspect_live(
+            &project,
+            &target,
+            root.as_deref(),
+            builtin,
+            json,
+            review.as_deref(),
+        );
     }
     if only && !target.contains('.') {
         return Err("Use --only with a qualified function such as calendar.isleap.".into());
@@ -370,14 +379,26 @@ fn inspect_live(
     root: Option<&Path>,
     builtin: bool,
     json: bool,
+    review: Option<&str>,
 ) -> Result<u8, String> {
     let selection;
     let (path, kind, origin) = if builtin {
         builtin_name(target)?;
         (Path::new("."), "builtin", target)
     } else {
-        selection = select_using(project, target, root, focused)?;
-        let call = &selection.catalog.callables[0];
+        selection = if let Some(expected) = review {
+            let current = select(project, target, root)?;
+            current.verify(expected)?;
+            current
+        } else {
+            select_using(project, target, root, focused)?
+        };
+        let call = selection
+            .catalog
+            .callables
+            .iter()
+            .find(|c| Some(&c.name) == selection.function.as_ref())
+            .ok_or("Choose one qualified function for inspection.")?;
         if call.symbol.as_ref().is_some_and(|s| {
             s.requires_private_input
                 || !s.authored_surfaces.is_empty()

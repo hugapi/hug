@@ -106,3 +106,11 @@ library root and catalog revision that produced it. Check those again
 before saving or running. If anything changed, request a fresh review.
 The receipt alone cannot distinguish two installations with the same name.
 The editor must never repeat an import just because a file was opened.
+
+To check the origin before inspection, use `hug library MODULE.FUNCTION
+--root DIRECTORY --json` and keep the selected entry's `review` value.
+Pass the same target and directory with `--inspect --trust-library
+--library-review ID`. Hug compares that value with a fresh catalog before
+starting the worker. This catches changed origins and stale selections.
+The identifier grants no permission and cannot prevent concurrent writes
+during import.

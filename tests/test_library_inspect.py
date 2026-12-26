@@ -39,6 +39,35 @@ class LibraryInspection(unittest.TestCase):
     def library(self, *args, expected=0):
         return self.child([HUG, "library", *args], expected)
 
+    def test_check_the_exact_review_before_import(self):
+        module = self.root / "fees.py"
+        module.write_text(
+            "from pathlib import Path\nPath('seen').touch()\n"
+            "def first(password): return password\n"
+            "def quote(n): return n * 2\n"
+        )
+        target = "fees.quote"
+        root = ("--root", str(self.root))
+        catalog = json.loads(self.library(target, *root, "--json"))
+        entry = next(c for c in catalog["callables"] if c["name"] == "quote")
+        review = ("--library-review", entry["review"])
+        for flags in [
+            review,
+            (*review, *TRUST),
+            (*root, *review),
+            (*root, *review, *TRUST, *review),
+        ]:
+            self.library(target, *flags, expected=2)
+        marker = self.root / "seen"
+        self.assertFalse(marker.exists())
+        receipt = json.loads(self.library(target, *root, *review, *TRUST))
+        self.assertEqual(receipt["fields"][0]["name"], "n")
+        self.assertTrue(marker.exists())
+        marker.unlink()
+        module.write_text(module.read_text().replace("* 2", "* 3"))
+        self.library(target, *root, *review, *TRUST, expected=2)
+        self.assertFalse(marker.exists())
+
     def test_import_requires_separate_consent_and_never_calls(self):
         pkg = self.root / "rates"
         pkg.mkdir()

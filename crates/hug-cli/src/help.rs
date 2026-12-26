@@ -7,7 +7,7 @@ search root or use the working directory and selected Python environment.
 Try hug library calendar or hug library colorsys.rgb_to_hsv --json.
 Use --only on a qualified name for a focused lookup without sibling or review data.
 For a trusted module use hug library MODULE.FUNCTION --inspect --trust-library
-[--root DIRECTORY | --builtin] [--json]. This imports Python without calling
+[--root DIRECTORY [--library-review ID] | --builtin] [--json]. This imports Python without calling
 the function. --builtin currently selects math.sqrt on interpreters that embed math.",
         "run" => {
             "Usage: hug run TARGET [ARG ...]

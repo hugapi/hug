@@ -9,6 +9,16 @@ pub struct Root {
     pub path: PathBuf,
 }
 
+impl Root {
+    /// Public origin category shared by catalog review, workers and editors.
+    pub fn kind(&self) -> &'static str {
+        match self.kind {
+            "compiled" | "standard" => "stdlib",
+            other => other,
+        }
+    }
+}
+
 const UNSUPPORTED: &str = "Cannot determine this Python's library directories without execution. Choose an ordinary CPython installation or virtual environment.";
 
 fn version(text: &str) -> Option<&str> {
