@@ -135,6 +135,7 @@ class LibraryKeyboard(unittest.TestCase):
         self.press(key.Key_Down)
         self.assertEqual(choice.currentText(), "int")
         self.assertIn("Type for weight", self.description())
+        self.assertIn("str passes one text value", self.description())
         self.press(key.Key_Tab, browser.trust)
         self.assertIn("tools.estimate", self.description())
         self.assertIn("top-level code", self.description())
@@ -222,6 +223,7 @@ class LibraryKeyboard(unittest.TestCase):
         self.assertFalse(browser.trust.isEnabled())
         key = self.key
         self.press(key.Key_Tab, browser.inputs["x"])
+        self.assertIn("typed Python wrapper", self.description())
         for _ in range(3):
             self.press(key.Key_Down)
         self.assertEqual(browser.types(), {"x": "float"})

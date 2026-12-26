@@ -1,5 +1,7 @@
 # Implementation status
 
+The current priority is [private beta 1](PRIVATE_BETA.md). Production gates remain open.
+
 Source of truth for the specifications is [HOPE at aca0939](https://github.com/hugapi/HOPE/tree/aca0939db4749d6d6b4dcbba3293431a2f2a147f/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
@@ -93,6 +95,8 @@ for platform scope and the builds used.
 | 324 | M5 editor | Unsaved buffers, stale versions, Unicode offsets, CLI parity, language server evidence |
 | 325 | M5 applications | Two-way page creation, registration, connection review, trusted local run, management and recovery |
 | 326 | M4–7 native and web | Prove shared descriptions, validation, authorization, editing, desktop accessibility, launch and packaging for applications and studio. |
+| 327 | M2–5 [examples](#327--first-class-examples) | Reuse reviewed cases in forms, documentation and tests. Verify recovery when signatures and results change. |
+| 328 | M1–5 [libraries](#328--using-existing-python-libraries) | Browse a project, dependency or standard library without importing it. Recheck the selected origin and inputs before use. |
 
 ## Evidence log
 

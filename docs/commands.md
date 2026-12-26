@@ -81,7 +81,9 @@ live signature check, use `hug library math.sqrt --inspect --trust-library`.
 This imports code and reports argument names and declared scalar types.
 If the selected interpreter embeds `math`, add `--builtin`. On those builds
 you can then use `hug web math.sqrt --builtin --trust-library --type x=float`.
-The built-in path currently supports only `math.sqrt`.
+The built-in path supports public `math` functions with inspectable scalar inputs.
+To check whether CPython embeds `math`, run `hug library --builtins --trust-interpreter`
+after reviewing the selected interpreter. This prints names without inspecting members.
 
 Use `--root DIRECTORY` to choose the directory containing the module or
 package. The default search includes the project and the selected Python
@@ -136,15 +138,19 @@ call the registered handlers. See the registered timer example below.
 
 ## hug check
 
-`hug check [--strict] [--json] [--stdin | --runtime] FILE.py` checks one
+`hug check [--strict] [--json] [--stdin | --runtime | --examples] FILE.py` checks one
 file. Source checks cover syntax, exports and recognizable declarations.
 `--stdin` reads a UTF-8 buffer up to 16 MiB and treats the filename as a
 label. `--runtime` loads saved code and checks its live bindings. Choose one
 input mode. Errors exit 1. With `--strict`, unresolved findings also exit 1.
+Use `--examples` on a saved file to check its public functions' companion
+examples after a signature edit. This reads example data without importing
+the application or testing its answers.
 
 ```sh
 hug check file.py
 hug check --strict --json file.py
+hug check --examples file.py
 ```
 
 For editors, see [unsaved buffers and the optional language server](editor.md).

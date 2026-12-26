@@ -1,5 +1,7 @@
 # Hug 3 delivery plan
 
+The current priority is [private beta 1](PRIVATE_BETA.md). Production gates remain open.
+
 [Accepted HOPEs at aca0939](https://github.com/hugapi/HOPE/tree/aca0939db4749d6d6b4dcbba3293431a2f2a147f/all)
 define the scope. [Implementation status](IMPLEMENTATION_STATUS.md) tracks evidence.
 The [engineering queue](BACKLOG.md) records parallel ownership and next work.

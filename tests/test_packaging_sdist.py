@@ -76,6 +76,8 @@ class SourceExercises(unittest.TestCase):
             "THIRD_PARTY_NOTICES.txt",
             "tools/check_notices.py",
             "tools/check_reproducibility.py",
+            "tools/beta/smoke.py",
+            "tools/beta/shell.bash",
             "packaging/notices/ruff-LICENSE",
             "packaging/owner-guide.md",
             "Cargo.lock",
@@ -131,6 +133,7 @@ class SourceExercises(unittest.TestCase):
             "tools/check_proxy.py",
             "tools/check_interruption.py",
             "research/authoring/demo.hug.toml",
+            "research/board-example/post.json",
             "research/usability/score.py",
         ]
         for name in self.files:

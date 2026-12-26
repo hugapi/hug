@@ -28,7 +28,8 @@ mod records;
 mod script;
 mod surfaces;
 pub use checks::{
-    analyze_editor, analyze_editor_workspace, check, check_text, Diagnostic, EditorAnalysis, Span,
+    analyze_editor, analyze_editor_workspace, check, check_text, check_with_examples, Diagnostic,
+    EditorAnalysis, Span,
 };
 pub use hover::FieldHover;
 pub use imports::local_imports;
@@ -92,11 +93,30 @@ fn select_text(
     path: &Path,
     text: &str,
     local: bool,
+    wanted: impl FnMut(&str) -> bool,
+    classes: Option<&mut Vec<crate::ClassDeclaration>>,
+) -> Result<Vec<Symbol>, String> {
+    let (parsed, script) = parse_source(path, text)?;
+    select_body(
+        path,
+        text,
+        &parsed.syntax().body,
+        script,
+        local,
+        wanted,
+        classes,
+    )
+}
+
+fn select_body(
+    path: &Path,
+    text: &str,
+    body: &[Stmt],
+    script: Option<ScriptMetadata>,
+    local: bool,
     mut wanted: impl FnMut(&str) -> bool,
     mut classes: Option<&mut Vec<crate::ClassDeclaration>>,
 ) -> Result<Vec<Symbol>, String> {
-    let (parsed, script) = parse_source(path, text)?;
-    let body = &parsed.syntax().body;
     let exports =
         exports::read(body).map_err(|err| format!("{}: {}", path.display(), err.reason))?;
     // A file picker must never offer two different line numbers that would

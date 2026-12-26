@@ -57,6 +57,46 @@ class StaticCliTests(unittest.TestCase):
             self.assertTrue(result.stderr)
         return result
 
+    def test_run_points_missing_public_modules_to_import_free_discovery(self):
+        for target in ("calendar.isleap", "missing.nested.function"):
+            with self.subTest(target=target):
+                error = self.cli("run", target, "private-argument", status=2).stderr
+                self.assertIn("No local module", error)
+                self.assertEqual(
+                    error.splitlines()[-1].strip(), f"hug library {target} --only"
+                )
+                self.assertNotIn("--trust-library", error)
+                self.assertNotIn("private-argument", error)
+        self.assertIn("hug library MODULE.FUNCTION", self.cli("run", "--help").stdout)
+
+    def test_library_hint_does_not_override_local_or_private_diagnostics(self):
+        for target in (
+            "calculate_shiping",
+            "file.calculate_shiping",
+            "file.py:missing",
+            "unknown._private",
+            "_private.public",
+            "unknown.bad;name",
+        ):
+            with self.subTest(target=target):
+                error = self.cli("run", target, status=2).stderr
+                self.assertNotIn("hug library", error)
+        self.assertNotIn(
+            "hug library", self.cli("inspect", "calendar.isleap", status=2).stderr
+        )
+
+    def test_collection_input_explains_how_to_adapt_the_library(self):
+        result = self.cli(
+            "web",
+            "statistics.mean",
+            "--trust-library",
+            "--type",
+            "data=list[float]",
+            status=2,
+        )
+        self.assertIn("local Python function", result.stderr)
+        self.assertIn("sequence", result.stderr)
+
     def test_inspect_shows_the_python_signature_and_controls(self):
         output = self.cli("inspect", "calculate_shipping").stdout
         self.assertIn("file.py:calculate_shipping", output)
@@ -187,6 +227,18 @@ def report(
                     error.index("other.py:calculate_shipping"),
                 )
         self.cli("inspect", "other.py:calculate_shipping")
+
+    def test_empty_directory_suggests_creation_without_opening_studio(self):
+        self.file.unlink()
+        for action in ("ui", "web"):
+            with self.subTest(action=action):
+                error = self.cli(action, ".", status=2).stderr
+                self.assertIn("No public functions found", error)
+                self.assertIn("hug studio", error)
+                self.assertEqual(
+                    error.splitlines()[-2:], ["  hug design .", "  hug design --web ."]
+                )
+                self.assertEqual(list(self.root.iterdir()), [])
 
     def test_module_exports_and_private_helpers(self):
         self.file.write_text(

@@ -158,6 +158,15 @@ as `file.quote.examples.json`.
 }
 ```
 
+Check the saved examples offline with `hug check --examples file.py`.
+Add `--strict --json` for machine-readable diagnostics that also fail on
+unresolved source findings. Hug checks matching companions for the file's
+current public functions, including conflicts with Python examples. It
+doesn't import the module, run examples or scan for orphan files. An error
+points to the function and names its companion. Plain `hug check file.py`
+checks the Python declarations alone. Run the companion check separately
+from `--stdin` or `--runtime`.
+
 Run `hug test quote --example zero` or `hug test quote --example "Empty parcel"`.
 Both select the same assertion. A recognized literal doctest can also be
 selected by its inspected ID. If the signature has a `/`, Hug passes the

@@ -178,6 +178,7 @@ pub fn example_catalog(target: &Symbol, companion: Option<&str>) -> ExampleCatal
             .push("Check the version 1 examples file, unique keys and 64 KiB limit.".into());
         return catalog;
     };
+    let repair = example_edits::stale(target, &data);
     for (index, entry) in data.cases.into_iter().enumerate() {
         if !entry.valid(target)
             || catalog.cases.iter().any(|c| {
@@ -186,10 +187,17 @@ pub fn example_catalog(target: &Symbol, companion: Option<&str>) -> ExampleCatal
                     || entry.name.is_some() && c.example.name == entry.name
             })
         {
-            catalog.issues.push(format!(
-                "Companion case {}: check the signature, unique id, label and inputs.",
-                index + 1
-            ));
+            let guidance = match &repair {
+                Some((stale, fields)) if index == *stale => format!(
+                    "unknown inputs [{}], required inputs missing [{}]. Review the keys in the examples file and keep the expected result independent.",
+                    fields.previous.join(", "),
+                    fields.missing.join(", ")
+                ),
+                _ => "check the signature, unique id, label and inputs.".into(),
+            };
+            catalog
+                .issues
+                .push(format!("Companion case {}: {guidance}", index + 1));
             continue;
         }
         catalog.cases.push(ExampleCase {

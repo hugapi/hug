@@ -3,12 +3,13 @@ use hug_source::{self as source, ExampleExpectation, ExampleValue, Symbol};
 use serde_json::json;
 use std::{env, path::Path};
 
-const CHECK: &str = "Usage: hug check [--strict] [--json] [--stdin | --runtime] FILE.py
+const CHECK: &str = "Usage: hug check [--strict] [--json] [--stdin | --runtime | --examples] FILE.py
 Check syntax, exports, duplicate functions, discarded registrations, literal routes and hug.form fields.
 For imported functions use both calls, e.g. hug.ui(\"/calculator\")(calculate_shipping).
 Source checks recognize direct hug.<name> declarations without running Python.
 Saved files can check form fields against a directly imported sibling function.
 --stdin reads unsaved UTF-8 source (up to 16 MiB). FILE.py is a label only.
+--examples also validates saved companions for public functions without importing code.
 --runtime imports trusted code to check final registrations without invoking handlers.
 Exit 1 for errors, or for unresolved findings with --strict. Exit 2 for usage errors.";
 const LIST: &str = "Usage: hug list [--json] [FILE.py | .]
@@ -22,6 +23,7 @@ pub fn run(action: &str, args: impl Iterator<Item = String>) -> Result<u8, Strin
     let mut strict = false;
     let mut stdin = false;
     let mut runtime = false;
+    let mut examples = false;
     for arg in args {
         match arg.as_str() {
             "-h" | "--help" => {
@@ -32,6 +34,7 @@ pub fn run(action: &str, args: impl Iterator<Item = String>) -> Result<u8, Strin
             "--strict" if checking && !strict => strict = true,
             "--stdin" if checking && !stdin => stdin = true,
             "--runtime" if checking && !runtime => runtime = true,
+            "--examples" if checking && !examples => examples = true,
             "." if !checking && target.is_none() => target = Some(arg),
             file if target.is_none() && !file.starts_with('-') && file.ends_with(".py") => {
                 target = Some(arg)
@@ -41,6 +44,9 @@ pub fn run(action: &str, args: impl Iterator<Item = String>) -> Result<u8, Strin
     }
     if checking {
         let file = Path::new(target.as_deref().ok_or(CHECK)?);
+        if examples && (stdin || runtime) {
+            return Err("Use --examples on a saved file without --stdin or --runtime.".into());
+        }
         if runtime && stdin {
             return Err(
                 "Choose either --stdin or --runtime. Unsaved code cannot be imported.".into(),
@@ -51,10 +57,12 @@ pub fn run(action: &str, args: impl Iterator<Item = String>) -> Result<u8, Strin
         }
         let findings = if stdin {
             super::lsp::check_stdin(file)?
+        } else if examples {
+            source::check_with_examples(file)?
         } else {
             source::check(file)?
         };
-        report(findings, strict, json)
+        report(findings, strict, json, examples)
     } else {
         let root = env::current_dir()
             .and_then(|p| p.canonicalize())
@@ -122,12 +130,20 @@ pub fn list(root: &Path, target: &str, json: bool) -> Result<u8, String> {
     Ok(0)
 }
 
-fn report(findings: Vec<source::Diagnostic>, strict: bool, json: bool) -> Result<u8, String> {
+fn report(
+    findings: Vec<source::Diagnostic>,
+    strict: bool,
+    json: bool,
+    examples: bool,
+) -> Result<u8, String> {
     let failed = findings
         .iter()
         .any(|d| d.severity == "error" || (strict && d.severity == "unresolved"));
-    let scope =
-        "Checked source only. Imports, permissions and runtime registrations were not verified.";
+    let scope = if examples {
+        "Checked source and matching public example companions. No examples were run."
+    } else {
+        "Checked source only. Imports, permissions and runtime registrations were not verified."
+    };
     if json {
         println!(
             "{}",
@@ -189,7 +205,7 @@ pub(super) fn example_call(symbol: &Symbol, example: &source::Example) -> String
     format!("{}({args})", symbol.name)
 }
 
-fn command_word(value: &str) -> Option<String> {
+pub(super) fn command_word(value: &str) -> Option<String> {
     if !value
         .bytes()
         .all(|c| c.is_ascii_alphanumeric() || b"._-:/ ".contains(&c))

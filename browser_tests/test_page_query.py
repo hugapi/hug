@@ -40,11 +40,39 @@ class FilteredPage(DevServerTests):
                     parse_qs(urlsplit(page.url).query),
                     filters | {"cursor.history": ["old"]},
                 )
-                page.get_by_label("Note").fill("hello")
-                page.get_by_role("button", name="Send").click()
-                expect(page.locator("[data-success]")).to_contain_text("hello")
+                self.send(page)
                 expect(heading).to_be_visible()
                 page.get_by_role("link", name="Newest").click()
                 expect(page.get_by_role("table")).to_contain_text("recent")
                 self.assertEqual(parse_qs(urlsplit(page.url).query), filters)
                 page.close()
+
+    def send(self, page):
+        note = page.get_by_label("Note")
+        note.fill("hello")
+        expect(note).to_have_value("hello")
+        # A failed click, refused write and missing redirect receipt can
+        # all leave the same draft on screen. Trace only this exchange.
+        submitted = page.url
+        posts = []
+        responses = []
+
+        def record(request):
+            if request.method == "POST":
+                posts.append(request.url)
+
+        def observe(response):
+            request = response.request
+            if request.method == "POST" or request.redirected_from:
+                responses.append((request.method, response.status, response.url))
+
+        page.on("request", record)
+        page.on("response", observe)
+        page.get_by_role("button", name="Send").click()
+        try:
+            expect(page.locator("[data-success]")).to_contain_text("hello")
+        except AssertionError as error:
+            error.add_note(f"POSTs: {posts}, responses: {responses}")
+            raise
+        self.assertEqual(posts, [submitted])
+        self.assertEqual(responses, [("POST", 303, submitted), ("GET", 200, submitted)])

@@ -37,6 +37,14 @@ class CpuBenchmark(unittest.TestCase):
     def setUpClass(cls):
         cls.driver = runpy.run_path(str(SCRIPT))
 
+    def test_shared_environment_does_not_assume_profile_commands(self):
+        environment = self.driver["PROFILE"]["environment"]
+        self.assertEqual(environment()["commands"], {})
+        self.assertEqual(
+            environment(["profile"])["commands"],
+            {"profile": ["hug", "profile", "app.py"]},
+        )
+
     def test_independent_numeric_oracle_and_worker_identity(self):
         verify = self.driver["verify"]
         for n in [1, 17, 100, 50000]:

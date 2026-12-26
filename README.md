@@ -51,9 +51,36 @@ Each submission invokes the function. Do not use it for consequential writes.
 
 [Command reference](docs/commands.md) · [Troubleshooting](docs/troubleshooting.md)
 
-## Try the same function over HTTP
+## Start with code you already have
 
-Run `hug serve calculate_shipping`. Copy the printed loopback URL into a
+In an empty directory, try `hug ui calendar` or `hug web calendar`.
+Find `isleap`, review where the module came from and choose an integer
+for `year`. Loading the module can run Python, so check the origin before
+you approve the import. Submit 2024, then 2025. Expect True, then False.
+Use `hug library calendar.isleap` for a source-only look at the same
+function. See [using an existing library](docs/library-api.md).
+
+## Keep an example with the function
+
+The [shipping examples](https://github.com/hugapi/hug/tree/codex/hug-3/examples/quotes)
+record four cases, including a rejected negative weight. From that directory,
+run `hug inspect quote_shipping --examples` to read them. Open
+`hug ui quote_shipping` and load **International**. Check the inputs
+before submitting. The expected price stays independent of the actual
+result, so changing the rate can fail a test.
+
+```sh
+hug test quote_shipping --example International
+hug test quote_shipping --interfaces --plan
+```
+
+The first command runs one trusted assertion. The second previews which
+cases would run through each interface. Review the [fixture](docs/fixtures.md)
+before running the suite without `--plan`.
+
+## Try the calculator over HTTP
+
+Return to the original directory and run `hug serve calculate_shipping`. Copy the printed loopback URL into a
 second terminal, replacing the example port.
 
 ```sh
@@ -86,7 +113,8 @@ These commands run without a Python interpreter. Check reports syntax
 errors, duplicate definitions and export problems. It also recognizes
 direct Hug route and form declarations in source, even though authored
 apps are still in development. It cannot verify live permissions or imports.
-Strict mode fails on unresolved findings as well as errors.
+Strict mode fails on unresolved findings as well as errors. After renaming
+a parameter, add `--examples` to check saved example inputs too.
 
 ## Decide what a result exposes
 

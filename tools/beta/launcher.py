@@ -1,0 +1,284 @@
+#!/usr/bin/python3.12 -I
+"""Open one private Linux trial. Switch only future sessions to a verified pair."""
+
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HOME = Path(__file__).absolute().parent
+STATE = HOME / "active.json"
+
+
+def check_home(home, *, init=False):
+    if ".." in home.parts or any(
+        p.is_symlink() for p in (*reversed(home.parents), home)
+    ):
+        raise ValueError("Choose a beta directory without links or parent steps.")
+    if init:
+        return
+    info = home.stat()
+    if (
+        info.st_uid != os.getuid()
+        or info.st_mode & 0o077
+        or any(
+            path.is_symlink() or not path.is_dir()
+            for path in (home / "versions", home / "packages")
+        )
+    ):
+        raise ValueError("Choose an initialized private beta directory.")
+
+
+def regular(path):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Expected a regular file: {path.name}")
+    return path
+
+
+def read(path):
+    return json.loads(regular(path).read_bytes())
+
+
+def replace(path, data):
+    # A failed write, sync or rename only leaves the prior selection in place.
+    with tempfile.TemporaryDirectory(dir=path.parent) as scratch:
+        pending = Path(scratch) / path.name
+        with pending.open("xb") as file:
+            file.write(json.dumps(data, indent=2).encode())
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(pending, path)
+
+
+def digest(path):
+    with regular(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def describe(report):
+    ids = report["declared_commits"]
+    versions = {
+        name.split("-")[0]: name.split("-")[1] for name in report["previews"]["wheels"]
+    }
+    return (
+        f"hug {versions['hug']} ({ids['core'][:8]}) + "
+        f"hug studio {versions['hug_studio']} ({ids['studio'][:8]}) "
+        f"· {report['candidate']['protocol']}"
+    )
+
+
+def validate(report):
+    pair = report["previews"]
+    core = report["candidate"]
+    wheels = pair["wheels"]
+    if (
+        report["platform"] != "linux-x86_64"
+        or report["protocol_upgrade_and_rollback"] != "passed"
+        or pair["protocol"] != core["protocol"]
+        or pair["native"] != "ready"
+        or pair["web"] != "ready"
+        or not core["wheel"]["name"].startswith("hug-")
+        or wheels.get(core["wheel"]["name"]) != core["wheel"]["sha256"]
+        or len(wheels) != 4
+        or {name.partition("-")[0] for name in wheels}
+        != {"hug", "hug_studio", "pyside6_essentials", "shiboken6"}
+        or not all(
+            re.fullmatch(r"[A-Za-z0-9_.+-]+\.whl", name)
+            and re.fullmatch("[a-f0-9]{64}", sha)
+            for name, sha in wheels.items()
+        )
+        or not all(
+            re.fullmatch("[a-f0-9]{40}", report["declared_commits"][name])
+            for name in ("core", "studio")
+        )
+    ):
+        raise ValueError("Expected a verified Linux pair and both previews.")
+    return wheels
+
+
+def environment(slot):
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k
+        not in {
+            "PYTHONPATH",
+            "PYTHONHOME",
+            "BASH_ENV",
+            "ENV",
+            "PROMPT_COMMAND",
+            "VIRTUAL_ENV_PROMPT",
+        }
+        and not k.startswith(("HUG_INTERNAL_", "BASH_FUNC_"))
+    }
+    env.update(
+        VIRTUAL_ENV=str(slot),
+        HUG_PYTHON=str(slot / "bin/python"),
+        PATH=str(slot / "bin") + os.pathsep + env.get("PATH", os.defpath),
+        HUG_BETA_HOME=str(HOME),
+    )
+    if os.access("/usr/bin/code", os.X_OK) and not any(
+        key in env
+        for prefix in ("HUG_DESIGNER", "GUIBUILDER")
+        for key in (prefix + "_EDITOR", prefix + "_EDITOR_KIND")
+    ):
+        env.update(
+            HUG_DESIGNER_EDITOR="/usr/bin/code", HUG_DESIGNER_EDITOR_KIND="vscode"
+        )
+    return env
+
+
+def test(slot, tag, wheels=None):
+    with tempfile.TemporaryDirectory(dir=HOME) as scratch:
+        env = {
+            "HOME": scratch,
+            "PATH": os.defpath,
+            "LANG": "C.UTF-8",
+            "QT_QPA_PLATFORM": "offscreen",
+            "HUG_PYTHON": str(slot / "bin/python"),
+            "VIRTUAL_ENV": str(slot),
+            "TMPDIR": scratch,
+        }
+
+        def run(*args):
+            subprocess.run(args, cwd=scratch, env=env, check=True)
+
+        if wheels:
+            run(sys.executable, "-I", "-m", "venv", slot)
+            run(
+                slot / "bin/python",
+                "-I",
+                "-m",
+                "pip",
+                "--isolated",
+                "install",
+                "--quiet",
+                "--no-index",
+                "--no-deps",
+                "--only-binary=:all:",
+                *wheels,
+            )
+        env["PATH"] = str(slot / "bin") + os.pathsep + os.defpath
+        run(slot / "bin/python", "-I", "-m", "pip", "--isolated", "check")
+        run(slot / "bin/python", "-IB", HOME / "smoke.py", tag)
+
+
+def active():
+    state = read(STATE)
+    for name in (state["current"], state["previous"]):
+        if name is None and state["current"] is not None:
+            continue
+        if (
+            not re.fullmatch("pair-[a-zA-Z0-9_-]+", name)
+            or (HOME / "versions" / name).is_symlink()
+        ):
+            raise ValueError("Invalid version directory.")
+    return state
+
+
+def switch(action):
+    check_home(HOME)
+    lock_path = HOME / "switch.lock"
+    if lock_path.is_symlink() or STATE.is_symlink():
+        raise ValueError("Use ordinary beta state and lock files.")
+    with lock_path.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        state = active() if STATE.exists() else {}
+        current = state.get("current")
+        if action == "rollback":
+            previous = state.get("previous")
+            if not previous:
+                raise ValueError("No previous working pair is available.")
+            slot = HOME / "versions" / previous
+            report = read(slot / "pair.json")
+            validate(report)
+            test(slot, report["candidate"]["protocol"])
+        else:
+            report = read(HOME / "next.json")
+            wheels = []
+            for name, sha in validate(report).items():
+                path = HOME / "packages" / sha / name
+                if path.parent.is_symlink() or digest(path) != sha:
+                    raise ValueError(
+                        f"Checksum mismatch for {name}. Stage the pair again."
+                    )
+                wheels.append(path)
+            if current and read(HOME / "versions" / current / "pair.json") == report:
+                print("Already current.", describe(report))
+                return
+            print("Checking", describe(report), flush=True)
+            slot = Path(tempfile.mkdtemp(dir=HOME / "versions", prefix="pair-"))
+            try:
+                test(slot, report["candidate"]["protocol"], wheels)
+                replace(slot / "pair.json", report)
+            except BaseException:
+                shutil.rmtree(slot, ignore_errors=True)
+                raise
+        replace(STATE, {"current": slot.name, "previous": current})
+        print("Ready.", describe(report))
+        print(
+            f"Existing terminals keep their versions. Open {HOME}/start for this pair."
+        )
+
+
+def main(args):
+    os.umask(0o077)
+    if args in (["update"], ["rollback"]):
+        switch(args[0])
+        return
+    if args and args != ["status"] and args[0] not in ("hug", "python"):
+        print("Use start [status | update | rollback | hug ... | python ...].")
+        return 2
+    check_home(HOME)
+    state = active()
+    slot = HOME / "versions" / state["current"]
+    report = read(slot / "pair.json")
+    version = describe(report)
+    if args == ["status"]:
+        print("Active", version)
+        if state["previous"]:
+            print(
+                "Previous",
+                describe(read(HOME / "versions" / state["previous"] / "pair.json")),
+            )
+        available = read(HOME / "next.json")
+        if available != report:
+            print("Available", describe(available))
+        print("Projects", HOME / "projects")
+        return
+    env = environment(slot)
+    env["HUG_BETA_VERSION"] = version
+    if args:
+        executable = slot / "bin" / args[0]
+        os.execve(executable, [str(executable), *args[1:]], env)
+    projects = HOME / "projects"
+    if projects.is_symlink():
+        raise ValueError("Use a local projects directory.")
+    shipping = projects / "shipping"
+    os.chdir(shipping if not shipping.is_symlink() and shipping.is_dir() else projects)
+    env["INPUTRC"] = "/dev/null"
+    os.execve(
+        "/bin/bash",
+        ["bash", "--noprofile", "--rcfile", str(HOME / "shell.bash"), "-i"],
+        env,
+    )
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        subprocess.CalledProcessError,
+    ) as error:
+        print(f"Could not complete the requested action. {error}", file=sys.stderr)
+        sys.exit(1)

@@ -27,6 +27,9 @@ if [[ $* == *build-manylinux.sh* ]]; then
     for arg in "$@"; do
         if [[ $arg == *:/source:ro,Z ]]; then
             cmp packaging/owner-guide.md "${arg%:/source:ro,Z}/packaging/owner-guide.md"
+            for script in tools/beta/*.py tools/beta/*.bash; do
+                cmp "$script" "${arg%:/source:ro,Z}/$script"
+            done
             exit 0
         fi
     done

@@ -28,6 +28,10 @@ _PAIRS = (
     "Use each public name once, for example x=float, y=int. "
     "Choose str, int, float or bool."
 )
+_SCALAR_HELP = (
+    "str passes one text value, even with commas. "
+    "For a list of numbers, use a typed Python wrapper."
+)
 
 
 def reserve_launch():
@@ -478,6 +482,8 @@ class Browser(QWidget):
             self.fields.addRow(name, choice)
             self.inputs[name] = choice
             choice.currentIndexChanged.connect(self.changed)
+        if self.inputs:
+            self.fields.insertRow(0, label(_SCALAR_HELP))
         for control in self.inputs.values():
             QWidget.setTabOrder(previous, control)
             previous = control
@@ -520,10 +526,11 @@ class Browser(QWidget):
                 f"Opening {self.function} runs the module's top-level code."
             )
             # Qt exposes a selected combo's value as its accessible name.
-            for name, field in self.inputs.items():
-                field.setAccessibleDescription(
-                    _PAIRS if name is None else f"Type for {name}."
-                )
+            for index, (name, field) in enumerate(self.inputs.items()):
+                hint = _PAIRS if name is None else f"Type for {name}."
+                if index == 0:
+                    hint += f" {_SCALAR_HELP}"
+                field.setAccessibleDescription(hint)
         self.trust.setEnabled(ready)
         self.open_form.setEnabled(ready and self.trust.isChecked())
 

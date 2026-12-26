@@ -6,14 +6,18 @@ Inspect one public library module without importing it. Select an explicit
 search root or use the working directory and selected Python environment.
 Try hug library calendar or hug library colorsys.rgb_to_hsv --json.
 Use --only on a qualified name for a focused lookup without sibling or review data.
+Use hug library --builtins --trust-interpreter [--json] to start the selected
+CPython interpreter and list its built-in module names without importing them.
+This does not inspect functions or grant permission to run them.
 For a trusted module use hug library MODULE.FUNCTION --inspect --trust-library
 [--root DIRECTORY [--library-review ID] | --builtin] [--json]. This imports Python without calling
-the function. --builtin currently selects math.sqrt on interpreters that embed math.",
+the function. --builtin selects public functions in embedded math.",
         "run" => {
             "Usage: hug run TARGET [ARG ...]
        hug run FILE.py COMMAND [ARG ...]
-Run a trusted Python function or registered command once.
+Run a trusted local Python function or registered command once.
 Try hug run calculate_shipping 10 --international
+For library functions, try hug library MODULE.FUNCTION --only without importing code.
 Use hug run TARGET --help for the live options. This imports the module."
         }
         "inspect" => {

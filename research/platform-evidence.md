@@ -79,3 +79,46 @@ A green core run does not imply that it ran. Record each final wheel digest
 after any repair or signing step and verify those same bytes against one
 chosen source archive. The platform jobs record receipts without retaining
 their wheels for later distribution.
+
+## Manual follow-up at 3b507cb2
+
+[Run 51897652382](https://github.com/hugapi/hug/actions/runs/51897652382)
+built `3b507cb29e2cd045eeb46aef745735f9165df063`, including the README
+line-ending fix and three updated guides. Compare each manual against
+the **same revision**, since the guide changes also affect the digest.
+The local Linux wheel had SHA-256
+`f2bbaf69fb5efbf3d2ce3a6f04ef41363f64231b9376d194251156fed206be1e`.
+Its 78-file manual digest was
+`edfe8210bc682a82d34bae489e0b335bbc4d818c3f9ade4e073fce3382e82c9b`.
+The exported manual, a build from LF sources and a fresh checkout of
+the manual inputs with `core.autocrlf=true` agreed. The latter checkout
+used CRLF for the shipping module and LF for the README and guides.
+
+The [candidate verifier](../tools/check_candidate.py) compared the release,
+protocol and manual fields of the hosted receipts against the local
+receipt. The [native job](https://github.com/hugapi/hug/actions/runs/51897652382/job/160453460947)
+passed. The table separates matching receipts from installed test outcomes.
+
+| Platform | Manual | Installed tests | Wheel SHA-256 |
+| --- | --- | --- | --- |
+| [Linux 3.11](https://github.com/hugapi/hug/actions/runs/51897652382/job/160453461233) | Match | 1 failure | `c573ce118620ec1fcc644a41211c4a5c1a8c819ff0d317da79e07de2d4f8e146` |
+| [Linux 3.12](https://github.com/hugapi/hug/actions/runs/51897652382/job/160453461196) | Match | 1 failure | `6eab693f53d818562ee65e43e352237d77724ce4bbee979d771ae8e143ca1afa` |
+| [Linux 3.14](https://github.com/hugapi/hug/actions/runs/51897652382/job/160453461200) | Match | 1 failure | `c573ce118620ec1fcc644a41211c4a5c1a8c819ff0d317da79e07de2d4f8e146` |
+| [Windows x64 3.12](https://github.com/hugapi/hug/actions/runs/51897652382/job/160453461184) | Match | 1 failure | `e602c461e1edf08439391081937c248a79cc217de0102c8069230210fdc78ba8` |
+
+**Windows manual parity confirmed.** All four jobs passed the installed
+manual comparison, including the LF assertion. Their source archives
+still differed. Recompressing the local tar stream with zlib 1.3.2
+reproduced the hosted Linux digest. We did not establish the cause of
+the Windows archive difference. At 04:45 UTC on December 26, the
+[Intel Mac](https://github.com/hugapi/hug/actions/runs/51897652382/job/160453461248)
+was testing and the [Apple Silicon job](https://github.com/hugapi/hug/actions/runs/51897652382/job/160453461301)
+was queued.
+
+**Hold this build.** The [static CLI test](../tests/test_static_cli.py)
+expected a numeric control for an unannotated `key` parameter with an
+integer default. The source inspector left that control unresolved.
+The failure reproduced on the frozen local CLI. The same test passed
+on the later desktop111 CLI after [the type inference fix](https://github.com/hugapi/hug/commit/efb6400209a3db91e6f5ded7c1f8beb48e984689),
+which preserves default redaction. The Linux generated application,
+Qt and browser steps were skipped after the installed suite failed.

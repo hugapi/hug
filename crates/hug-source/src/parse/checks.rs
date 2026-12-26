@@ -105,6 +105,29 @@ impl<'a> Checks<'a> {
         });
     }
 
+    fn companion(&mut self, target: &crate::Symbol, range: TextRange) {
+        let issues = match crate::read_examples(target) {
+            Ok(catalog) => catalog.issues,
+            Err(issue) => vec![issue],
+        };
+        // Python declaration warnings already have their own spans. Keep
+        // eligibility errors, even for a decorator plus an invalid companion.
+        for correction in issues {
+            if target.warnings.contains(&correction) {
+                continue;
+            }
+            let reason = if !target.example_eligible && !target.examples.is_empty() {
+                format!("Cannot reuse examples for {}.", target.name)
+            } else {
+                let file = self
+                    .path
+                    .with_extension(format!("{}.examples.json", target.name));
+                format!("Cannot reuse examples from {}.", file.display())
+            };
+            self.report("HUG-EXAMPLE-003", "error", range, None, reason, correction);
+        }
+    }
+
     fn examples(&mut self, function: &StmtFunctionDef, trusted_hug: bool) {
         let doc = super::documentation(&function.body);
         if function.decorator_list.is_empty() && !doc.contains(">>> ") {
@@ -585,13 +608,32 @@ pub fn check(path: &Path) -> Result<Vec<Diagnostic>, String> {
         &source::read(path)?,
         None,
         siblings::Inputs::Disk,
+        false,
+    ))
+}
+
+/// Also validate companions of the selected file's public functions.
+/// Missing companions are optional. No scanning for unrelated files.
+pub fn check_with_examples(path: &Path) -> Result<Vec<Diagnostic>, String> {
+    Ok(analyze(
+        path,
+        &source::read(path)?,
+        None,
+        siblings::Inputs::Disk,
+        true,
     ))
 }
 
 /// Check a decoded Python document. The path is a diagnostic label only.
 /// This entry point never reads a file or evaluates project code.
 pub fn check_text(path: &Path, text: &str) -> Vec<Diagnostic> {
-    analyze(path, &normalize(text), None, siblings::Inputs::Isolated)
+    analyze(
+        path,
+        &normalize(text),
+        None,
+        siblings::Inputs::Isolated,
+        false,
+    )
 }
 
 /// Locations refer to this normalized text. The editor can convert byte
@@ -667,7 +709,7 @@ fn editor_analysis<'a>(
 ) -> EditorAnalysis<'a> {
     let text = normalize(text);
     let mut editor = EditorIndex::default();
-    let diagnostics = analyze(path, &text, Some(&mut editor), inputs);
+    let diagnostics = analyze(path, &text, Some(&mut editor), inputs, false);
     editor.resets.sort_by_key(|r| r.span.start);
     EditorAnalysis {
         text,
@@ -692,6 +734,7 @@ fn analyze(
     text: &str,
     editor: Option<&mut EditorIndex>,
     inputs: siblings::Inputs<'_>,
+    companions: bool,
 ) -> Vec<Diagnostic> {
     let parsed = ruff_python_parser::parse_module(text);
     let mut checks = Checks {
@@ -754,7 +797,7 @@ fn analyze(
         );
     }
     let mut columns = BTreeMap::new();
-    if let (Ok(exports), Ok(_)) = (exports, script) {
+    if let (Ok(exports), Ok(_)) = (exports, &script) {
         let check_columns = text.contains("columns") && text.contains("dataclass");
         let check_examples = text.contains("example") || text.contains(">>> ");
         if text.contains('{') || check_columns || check_examples {
@@ -853,6 +896,17 @@ fn analyze(
                             "Use hug.{kind}(...)(your_function) or put @hug.{kind}(...) above the function definition."
                         ),
                     );
+                }
+            }
+        }
+    }
+    if let (true, Ok(metadata)) = (companions, script) {
+        // Syntax, export, script and duplicate declaration failures already
+        // have source diagnostics. Never guess a target in an ambiguous file.
+        if let Ok(targets) = super::select_body(path, text, body, metadata, false, |_| true, None) {
+            for target in targets {
+                if let Some(function) = checks.functions.get(target.name.as_str()) {
+                    checks.companion(&target, function.name.range());
                 }
             }
         }

@@ -15,6 +15,8 @@ use axum::{extract::DefaultBodyLimit, response::IntoResponse, routing::post, For
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 
+const SCALAR_HELP: &str = "<p>str passes one text value, even with commas. For a list of numbers, use a typed Python wrapper.</p>";
+
 struct Browser {
     host: String,
     selected: Selection,
@@ -188,6 +190,9 @@ async fn submit(
                 if let Some(ty) = field.annotation.as_str() {
                     write!(html, "<p>Declared type · {ty}</p>").unwrap();
                 } else {
+                    if names.is_empty() {
+                        html.push_str(SCALAR_HELP);
+                    }
                     write!(html, r#"<label>Type for {key}<select name="type.{key}" required><option value="">Choose a type</option><option>int</option><option>float</option><option>str</option><option>bool</option></select></label>"#).unwrap();
                     names.push(field.name);
                 }
@@ -347,6 +352,9 @@ async fn page(
         }
         write!(html,r#"<form method="post" action="/open" target="_blank" rel="noopener"><input type="hidden" name="review" value="{token}"><h2>{}</h2>"#,escape(&target)).unwrap();
         if let Some(symbol) = call.symbol.as_deref() {
+            if symbol.fields.iter().any(|field| field.annotation.is_none()) {
+                html.push_str(SCALAR_HELP);
+            }
             for field in &symbol.fields {
                 let key = escape(&field.name);
                 if let Some(ty) = field.annotation.as_deref() {
@@ -371,6 +379,7 @@ async fn page(
                 write!(html,r#"<label>Type for {key}<select name="type.{key}"{required}><option value="">Choose or use default</option><option>int</option><option>float</option><option>str</option><option>bool</option></select></label>"#).unwrap();
             }
         } else {
+            html.push_str(SCALAR_HELP);
             html.push_str(r#"<label>Unverified inputs · enter types separated by spaces<input name="types" placeholder="x=float"></label>"#);
         }
         html.push_str(r#"<p>Importing runs library code on this computer. A new form replaces any form opened from this browser. Finish any work there first.</p><button>Trust and open form in a new tab</button></form></details></article>"#);

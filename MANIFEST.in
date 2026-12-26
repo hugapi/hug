@@ -2,6 +2,7 @@ include Cargo.toml Cargo.lock
 include tools/check_notices.py tools/check_reproducibility.py packaging/notices/ruff-LICENSE THIRD_PARTY_NOTICES.txt
 include tools/check_wheel.py tools/check_docs.py tools/check_proxy.py tools/check_interruption.py tools/compare_wheels.py
 include tools/check_upgrade.py tools/verify_pair.py
+include tools/beta/*.py tools/beta/*.bash
 include packaging/owner-guide.md
 include benchmarks/board.py benchmarks/compare.py benchmarks/http.py benchmarks/profile.py
 include benchmarks/editor.py benchmarks/editor_siblings.py
@@ -16,5 +17,6 @@ recursive-include docs *.md
 recursive-include examples *.hug.json *.hug.toml *.py *.html *.css *.md
 recursive-include research *.md *.py *.py.txt
 include research/authoring/*.hug.toml
+include research/board-example/post.json
 include research/usability/scores.csv
 global-exclude __pycache__ *.py[cod]

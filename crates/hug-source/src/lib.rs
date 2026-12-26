@@ -17,10 +17,10 @@ mod parse;
 mod source;
 pub use parse::{
     actor_provider, ambiguous_module, analyze_editor, analyze_editor_workspace, check, check_text,
-    has_page_declaration, hide_default, local_imports, pages, pages_from_text, pages_in_workspace,
-    pages_with_actor_in_workspace, script_metadata, stable_binding, symbols_from_text,
-    ActorControl, ActorPageLayout, ActorReference, ByteSpan, Diagnostic, EditorAnalysis,
-    FieldHover, LayoutNode, LayoutProperty, PageLayout, ScriptMetadata, Span,
+    check_with_examples, has_page_declaration, hide_default, local_imports, pages, pages_from_text,
+    pages_in_workspace, pages_with_actor_in_workspace, script_metadata, stable_binding,
+    symbols_from_text, ActorControl, ActorPageLayout, ActorReference, ByteSpan, Diagnostic,
+    EditorAnalysis, FieldHover, LayoutNode, LayoutProperty, PageLayout, ScriptMetadata, Span,
 };
 pub use parse::{
     control_section_catalog, table_section_catalog, FormSection, TableSection, TableSectionCatalog,

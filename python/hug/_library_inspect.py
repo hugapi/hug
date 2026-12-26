@@ -14,8 +14,9 @@ from . import _library
 def _builtin(target, origin):
     # Builtins have no reviewable .so or .pyd. Require the selected interpreter
     # itself to supply this member. Never fall through to a path-based import.
+    module_name, name = _library._selection(target)
     if (
-        target != "math.sqrt"
+        module_name != "math"
         or origin != target
         or "math" not in sys.builtin_module_names
     ):
@@ -31,11 +32,11 @@ def _builtin(target, origin):
         or module.__spec__.loader is not BuiltinImporter
     ):
         raise ValueError(_library._MISMATCH)
-    function = _library._member(module, "sqrt")
+    function = _library._member(module, name)
     if (
         not inspect.isbuiltin(function)
         or function.__self__ is not module
-        or function.__name__ != "sqrt"
+        or function.__name__ != name
         or function.__module__ != "math"
         or _library.bindings(module)
         or _library._registered(function)
@@ -46,7 +47,8 @@ def _builtin(target, origin):
 
 def resolve_builtin(target, *, types, origin):
     confirmed = _library._confirmed(types)
-    return _library._typed(_builtin(target, origin), "sqrt", confirmed)
+    function = _builtin(target, origin)
+    return _library._typed(function, function.__name__, confirmed)
 
 
 def _inspect(root, target, selection):

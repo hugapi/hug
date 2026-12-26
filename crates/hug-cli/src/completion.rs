@@ -155,6 +155,13 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         }
         ("inspect", Some("--runtime")) => {}
         ("inspect", Some(_)) => add("--json --presentation --against --examples"),
+        ("library", None) => add("--builtins"),
+        ("library", Some("--builtins")) => match &context[2..] {
+            [] => add("--trust-interpreter --json"),
+            [flag] if flag == "--trust-interpreter" => add("--json"),
+            [flag] if flag == "--json" => add("--trust-interpreter"),
+            _ => {}
+        },
         ("library", Some(_)) => add("--json --root --only --inspect --trust-library --builtin"),
         ("profile", Some(_)) => add("--export"),
         ("start", Some(_)) => add("--origin --socket"),
@@ -261,7 +268,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                 targets(root, &mut out, mode);
             }
         }
-        ("check", None) => add("--json --stdin --strict --runtime"),
+        ("check", None) => add("--examples --json --stdin --strict --runtime"),
         ("list", None) => add("--json"),
         ("diff", _) => add("--json --strict"),
         _ => {}
