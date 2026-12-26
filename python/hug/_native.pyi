@@ -86,4 +86,5 @@ def dev(
     proxy: object | None,
     site: object | None,
     browser: tuple[bool, str],
+    marker: str | None = None,
 ) -> None: ...

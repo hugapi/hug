@@ -449,13 +449,30 @@ def _application(
 ):
     if action in ("run", "command") and args == ["-h"]:
         args = ["--help"]
+    implicit = action in ("implicit-web", "implicit-desktop")
+    if implicit:
+        action = "ui" if action == "implicit-web" else "desktop"
+    marker = None
+    if action in ("ui", "adaptive-web", "web-pages") and args[-2:] == [
+        "--no-open",
+        "--library-ready",
+    ]:
+        args.pop()
+        marker = os.environ.pop("HUG_INTERNAL_LIBRARY_READY")
+        if action == "ui":
+            args.extend(["--library-ready", marker])
     pages_only = action == "web-pages"
     if pages_only:
         action = "dev"
+    project_browser = action == "project-browser"
     browsing = action == "library-browser"
     library = action in ("library-web", "library-desktop")
     adaptive = action in ("adaptive-web", "adaptive-desktop")
-    desktop = browsing or action in ("desktop", "library-desktop", "adaptive-desktop")
+    desktop = (
+        project_browser
+        or browsing
+        or action in ("desktop", "library-desktop", "adaptive-desktop")
+    )
     activate = None
     if library:
         import json
@@ -499,6 +516,12 @@ def _application(
     try:
         if profile:
             before_import = perf_counter_ns()
+        if project_browser:
+            from . import _project_desktop
+
+            return _project_desktop.launch(
+                Path(os.environ.pop("HUG_INTERNAL_CLI")), Path(filename)
+            )
         if browsing:
             from . import _library_desktop
 
@@ -533,7 +556,9 @@ def _application(
             if adaptive:
                 from . import _adaptive
 
-                return _adaptive.launch(Path(filename), target, args, name, desktop)
+                return _adaptive.launch(
+                    Path(filename), target, args, name, desktop, marker
+                )
         if profile:
             elapsed = perf_counter_ns() - before_import
             print(f"hug profile startup import={elapsed // 1000}us", file=sys.stderr)
@@ -614,6 +639,10 @@ def _application(
                     hint + 'Add a root @hug.page("/") or choose a single function with '
                     f"hug web{flags} FILE.py:FUNCTION."
                 )
+        elif implicit:
+            from . import _adaptive
+
+            selected = [(_adaptive.select(target, [name])[0], None)]
         elif not library:
             selected = _select(target, action, name)
         site = prepare_site(target) if action in ("runtime", "dev") else None
@@ -726,6 +755,7 @@ def _application(
                         pages_only and "--no-open" not in args,
                         name if pages_only and name else "/",
                     ),
+                    marker,
                 )
             return 0
         binding, plan = plans[0]

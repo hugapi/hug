@@ -1,0 +1,309 @@
+"""Browse one local directory at a time. Only Open module starts project code."""
+
+import json
+from pathlib import Path
+
+from PySide6.QtCore import QProcess, QTimer
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QHBoxLayout,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QPlainTextEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ._desktop import _show, label
+from ._library import _public
+
+
+class Project(QWidget):
+    def __init__(self, cli: Path, root: Path):
+        super().__init__()
+        if not cli.is_absolute() or not root.is_absolute():
+            raise ValueError("Choose a resolved Hug executable and project root.")
+        self.cli = cli
+        self.root = root
+        self.module = ""
+        self.catalog = None
+        self.apps = {}
+        self.setWindowTitle(root.name or "Project")
+        layout = QVBoxLayout(self)
+        layout.addWidget(label(str(root)))
+        row = QHBoxLayout()
+        layout.addLayout(row)
+        self.up = QPushButton("Up")
+        self.up.clicked.connect(self.parent_module)
+        row.addWidget(self.up)
+        self.path = label("Project", level=2)
+        row.addWidget(self.path, 1)
+        refresh = QPushButton("Refresh")
+        refresh.clicked.connect(lambda: self.fetch(self.module))
+        row.addWidget(refresh)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search this level")
+        self.search.setAccessibleName("Search this level")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self.filter)
+        self.search.returnPressed.connect(self.enter)
+        layout.addWidget(self.search)
+        self.items = QListWidget()
+        self.items.setAccessibleName("Modules and declarations")
+        self.items.currentItemChanged.connect(self.describe)
+        self.items.itemActivated.connect(self.enter)
+        layout.addWidget(self.items)
+        self.review = QPlainTextEdit()
+        self.review.setReadOnly(True)
+        self.review.setTabChangesFocus(True)
+        self.review.setAccessibleName("Source details")
+        self.review.setMaximumHeight(self.fontMetrics().height() * 7)
+        layout.addWidget(self.review)
+        self.imports = label("")
+        layout.addWidget(self.imports)
+        self.trust = QCheckBox("I trust this module and its imports")
+        self.trust.toggled.connect(self.buttons)
+        layout.addWidget(self.trust)
+        self.open_button = QPushButton("Open module")
+        self.open_button.clicked.connect(self.open_module)
+        layout.addWidget(self.open_button)
+        self.status = label("")
+        layout.addWidget(self.status)
+        self.running = label("")
+        layout.addWidget(self.running)
+
+        self.reader = self.process()
+        self.reader.finished.connect(self.received)
+        self.reader.errorOccurred.connect(self.read_error)
+        self.timeout = QTimer(self)
+        self.timeout.setSingleShot(True)
+        self.timeout.timeout.connect(self.reader.kill)
+        self.fetch("")
+
+    def process(self):
+        child = QProcess(self)
+        child.setProgram(str(self.cli))
+        child.setWorkingDirectory(str(self.root))
+        child.setStandardInputFile(QProcess.nullDevice())
+        child.setStandardErrorFile(QProcess.nullDevice())
+        return child
+
+    def fetch(self, module, *, verify=False):
+        if module and not all(_public(part) for part in module.split(".")):
+            return
+        self.trust.setChecked(False)
+        self.module = module
+        self.verifying = verify
+        self.setEnabled(False)
+        self.status.setText("Checking source…" if verify else "Reading source…")
+        self.reader.setArguments(
+            ["library", module, "--root", str(self.root), "--json"]
+        )
+        self.timeout.start(15000)
+        self.reader.start()
+
+    def read_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self.received(1, QProcess.ExitStatus.CrashExit)
+
+    def received(self, code, status):
+        self.timeout.stop()
+        self.setEnabled(True)
+        self.up.setEnabled(bool(self.module))
+        self.path.setText(self.module.replace(".", " / ") or "Project")
+        raw = bytes(self.reader.readAllStandardOutput())
+        try:
+            data = json.loads(raw)
+            if (
+                code
+                or status != QProcess.ExitStatus.NormalExit
+                or data["version"] != 1
+                or data["kind"] != "project"
+                or data["target"] != self.module
+                or data["module"] != self.module
+                or data["function"] is not None
+            ):
+                raise ValueError
+        except (ValueError, TypeError, KeyError):
+            self.catalog = None
+            self.items.clear()
+            self.review.clear()
+            self.imports.clear()
+            self.buttons()
+            self.status.setText("Cannot read this module. Refresh or go up.")
+            return
+        if self.verifying and data == self.catalog:
+            self.start_module()
+            return
+        self.catalog = data
+        parents = [
+            rev["module"].replace(".", "/") + "/__init__.py"
+            for rev in data["revisions"]
+            if rev["kind"] == "source" and self.module.startswith(rev["module"] + ".")
+        ]
+        self.imports.setText(
+            "Package initializers: " + ", ".join(parents) if parents else ""
+        )
+        self.search.clear()
+        self.items.clear()
+        self.review.clear()
+        for item in data["modules"]:
+            name = item["name"]
+            if item["kind"] in ("namespace", "package") and (
+                name.split(".")[-1] in ("build", "dist", "node_modules")
+                or (self.root.joinpath(*name.split(".")) / "pyvenv.cfg").is_file()
+            ):
+                continue
+            detail = f"{name} · {item['kind']}"
+            can_browse = item["kind"] in ("namespace", "package", "source")
+            hint = (
+                "Press Enter to browse."
+                if can_browse
+                else "No unambiguous Python source file."
+            )
+            self.add(detail, f"{detail}\n{hint}", name if can_browse else None)
+        if data.get("module_capability") == "page":
+            self.add(
+                "Authored application",
+                "Open this module to use its authored page and access checks.",
+                None,
+            )
+        for item in data["callables"]:
+            name = f"{self.module}.{item['name']}"
+            text = name + (item["signature"] or "")
+            if item["evidence"] != "source":
+                text += f" · {item['evidence']} ({item['origin']})"
+            unresolved = [f["name"] for f in item["fields"] if not f["control"]]
+            hint = "Unresolved controls: " + ", ".join(unresolved) if unresolved else ""
+            self.add(text, "\n".join(filter(None, (text, hint, item["doc"]))), None)
+        self.filter("")
+        note = "\n".join(data["warnings"])
+        if self.verifying:
+            note = "Source changed. Review it again."
+        elif (
+            not note
+            and (data["selected"] or {}).get("kind") == "source"
+            and not data.get("module_review")
+        ):
+            note = (
+                "Browse only. Select a module with an authored page or supported public "
+                "functions. Check the project root, package files and settings."
+            )
+        self.status.setText(
+            note
+            or "Browsing reads source only. Opening runs the module and its imports."
+        )
+        self.buttons()
+        self.search.setFocus()
+
+    def add(self, title, details, module):
+        item = QListWidgetItem(title)
+        item.details = details
+        item.module = module
+        self.items.addItem(item)
+
+    def filter(self, text):
+        self.trust.setChecked(False)
+        query = text.casefold()
+        first = None
+        for index in range(self.items.count()):
+            item = self.items.item(index)
+            item.setHidden(query not in item.details.casefold())
+            if not item.isHidden() and first is None:
+                first = item
+        self.items.setCurrentItem(first)
+        if first is None:
+            self.review.setPlainText("No matching public declarations.")
+        self.buttons()
+
+    def describe(self, current, _previous):
+        self.trust.setChecked(False)
+        self.review.setPlainText(current.details if current else "")
+
+    def enter(self):
+        item = self.items.currentItem()
+        if item and not item.isHidden() and item.module:
+            self.fetch(item.module)
+        elif item:
+            self.review.setFocus()
+
+    def parent_module(self):
+        self.fetch(self.module.rpartition(".")[0])
+
+    def buttons(self):
+        source = self.catalog and self.catalog["selected"]
+        available = bool(
+            source
+            and source["kind"] == "source"
+            and self.catalog.get("module_review")
+            and self.items.currentItem()
+            and self.catalog.get("module_capability") in ("page", "forms")
+        )
+        self.trust.setVisible(available)
+        self.open_button.setVisible(available)
+        if available:
+            self.open_button.setText(f"Open {self.filename()}")
+        self.trust.setEnabled(self.module not in self.apps)
+        self.open_button.setEnabled(
+            available and self.trust.isEnabled() and self.trust.isChecked()
+        )
+
+    def filename(self):
+        return self.module.replace(".", "/") + ".py"
+
+    def open_module(self):
+        if self.open_button.isEnabled() and self.trust.isChecked():
+            self.fetch(self.module, verify=True)
+
+    def start_module(self):
+        name = self.module
+        child = self.process()
+        child.setStandardOutputFile(QProcess.nullDevice())
+        child.setArguments(
+            ["ui", "--project-review", self.catalog["module_review"], self.filename()]
+        )
+        self.apps[name] = child
+        self.running_changed()
+        self.status.setText("Opening the selected file. Hug checks its live bindings.")
+        child.finished.connect(lambda code, status: self.closed(name, code, status))
+        child.errorOccurred.connect(lambda error: self.failed(name, error))
+        child.start()
+
+    def failed(self, name, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self.closed(name, 1, QProcess.ExitStatus.CrashExit)
+
+    def closed(self, name, code, status):
+        self.apps.pop(name).deleteLater()
+        self.running_changed()
+        if code or status != QProcess.ExitStatus.NormalExit:
+            self.status.setText(
+                f"Cannot open {name}. Check the module and its interfaces."
+            )
+        else:
+            self.status.setText(f"Closed {name}.")
+
+    def running_changed(self):
+        self.setProperty("hugPending", bool(self.apps))
+        self.running.setText(
+            "Close these tools before leaving the project: " + ", ".join(self.apps)
+            if self.apps
+            else ""
+        )
+        self.buttons()
+
+    def end_session(self):
+        # A completed read delivered during teardown cannot grant a launch.
+        self.verifying = False
+        self.timeout.stop()
+        if self.reader.state() != QProcess.ProcessState.NotRunning:
+            self.reader.kill()
+            self.reader.waitForFinished()
+        for child in tuple(self.apps.values()):
+            child.waitForFinished(-1)
+
+
+def launch(cli: Path, root: Path) -> int:
+    return _show(lambda: Project(cli, root))

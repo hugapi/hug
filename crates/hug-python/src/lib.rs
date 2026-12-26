@@ -349,6 +349,8 @@ fn prepare_site(
 }
 
 #[pyfunction]
+#[pyo3(signature=(routes,assets,profile,proxy,site,browser,marker=None))]
+#[allow(clippy::too_many_arguments)]
 fn dev(
     py: Python<'_>,
     routes: Vec<Route>,
@@ -357,6 +359,7 @@ fn dev(
     proxy: Option<PyRefMut<'_, Upstream>>,
     site: Option<PyRef<'_, PreparedSite>>,
     browser: (bool, String),
+    marker: Option<&str>,
 ) -> PyResult<()> {
     let profile = profile.map(|p| p.0.clone());
     let started = profile.is_some().then(std::time::Instant::now);
@@ -400,7 +403,7 @@ fn dev(
             ));
         }
     }
-    Ok(py.detach(move || web::listen(routes, false, browser, assets, profile, None))?)
+    Ok(py.detach(move || web::listen(routes, false, browser, assets, profile, marker))?)
 }
 
 #[pyfunction]

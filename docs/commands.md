@@ -331,6 +331,40 @@ the application. To choose a single function in either renderer use
 `file.py:calculate_shipping`. A source preview never starts the registered
 application.
 
+### Browse a project
+
+With multiple files or nested modules, `hug ui .` and `hug web .` open
+a source browser. Open the directory **above** a package. Browse into
+a module, search the current level and review its source details. Only
+trust a module if you trust its imports, including package initializers.
+Opening it runs Python. Keep the original window or tab open while
+using another module to preserve your drafts.
+
+For example, move your disposable shipping example into `tools/shipping.py`.
+Save this in `hug.layout.toml` at the project root and open
+`hug web tools/shipping.py` from there to skip browsing.
+
+```toml
+[project]
+layout = "grid"
+
+[packages.tools]
+layout = "stack"
+
+[modules."tools/shipping.py"]
+order = ["tools/shipping.py:sum"]
+```
+
+The shipping tools stack with Sum first. Set a module's layout to
+`"auto"` to choose by control size and count, or remove its layout to
+inherit again. Use slash-separated paths even on Windows. Ordering and
+layout never grant a function access or register an API route.
+
+Reviewed launches check the file, package initializers and layout again
+before starting. Refresh and review if they changed. The check doesn't
+lock files or verify external dependencies. The browser keeps at most
+eight open module workers. Stop the project with Ctrl+C to close them.
+
 Existing scripts can still use `hug ui --web` for `hug web`. On `hug ui`,
 `--preview` and `--no-open` select browser forms and conflict with
 `--native`. For example, `hug ui --no-open file.py` selects a function

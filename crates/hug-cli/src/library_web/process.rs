@@ -17,6 +17,12 @@ pub(super) struct Running {
     child: Child,
 }
 
+impl Running {
+    pub(super) fn is_running(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
         crate::library::worker::stop(&mut self.child);

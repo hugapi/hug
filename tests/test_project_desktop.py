@@ -1,0 +1,357 @@
+"""Browse source without imports and open only explicitly selected files."""
+
+import importlib.util
+import os
+import sys
+import sysconfig
+import tempfile
+import time
+import unittest
+import venv
+from pathlib import Path
+from unittest.mock import patch
+
+from test_runtime import HUG, server_process
+
+SOURCE = '''
+from pathlib import Path
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication, QLineEdit
+
+marker = Path(__file__).with_suffix(".imported")
+marker.touch()
+
+def estimate(weight: float):
+    """Calculate postage."""
+    marker.with_suffix(".called").touch()
+    return weight * 1.25
+
+quote = estimate
+
+def _watch():
+    app = QApplication.instance()
+    (window,) = [w for w in app.topLevelWidgets() if w.isVisible()]
+    draft = window.findChild(QLineEdit, "weight")
+    if not marker.with_suffix(".ready").exists():
+        draft.setText("12")
+        marker.with_suffix(".ready").touch()
+    if marker.with_suffix(".close").exists():
+        marker.with_suffix(".draft").write_text(draft.text())
+        app.quit()
+        return
+    QTimer.singleShot(25, _watch)
+
+QTimer.singleShot(10, _watch)
+QTimer.singleShot(12000, QApplication.instance().quit)
+'''
+
+
+@unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires hug[native]")
+class ProjectDesktop(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication
+
+        from hug._desktop_window import Window
+        from hug._project_desktop import Project
+
+        with patch.dict(os.environ, QT_QPA_PLATFORM="offscreen"):
+            cls.app = QApplication.instance() or QApplication([])
+        cls.test, cls.key = QTest, Qt.Key
+        cls.window_cls, cls.project_cls = Window, Project
+
+    def setUp(self):
+        self.enterContext(
+            patch.dict(
+                os.environ, QT_QPA_PLATFORM="offscreen", HUG_PYTHON=sys.executable
+            )
+        )
+        self.root = Path(
+            self.enterContext(tempfile.TemporaryDirectory(prefix="my tools "))
+        ).resolve()
+        package = self.root / "parcel"
+        package.mkdir()
+        (package / "__init__.py").write_text(
+            "from .local import estimate as ship\n", encoding="utf-8"
+        )
+        self.local = package / "local.py"
+        self.other = self.root / "other.py"
+        for path in (self.local, self.other, package / "_hidden.py"):
+            path.write_text(SOURCE, encoding="utf-8")
+        (self.root / "broken.py").write_text("def unfinished(", encoding="utf-8")
+        self.window = self.window_cls()
+        self.project = self.project_cls(HUG, self.root)
+        self.window.setWidgetResizable(True)
+        self.window.setWidget(self.project)
+        self.addCleanup(self.window.deleteLater)
+        self.addCleanup(self.window.close)
+        self.addCleanup(self.project.end_session)
+        self.addCleanup(self.release)
+        self.window.show()
+        self.wait(lambda: self.project.isEnabled())
+
+    def release(self):
+        for module in (self.local, self.other):
+            module.with_suffix(".close").touch()
+
+    def wait(self, ready):
+        deadline = time.monotonic() + 10
+        while not ready() and time.monotonic() < deadline:
+            self.test.qWait(10)
+        self.assertTrue(ready(), self.project.status.text())
+
+    def browse(self, term):
+        search = self.project.search
+        search.setFocus()
+        search.setText(term)
+        self.test.keyClick(search, self.key.Key_Return)
+        self.wait(lambda: self.project.isEnabled())
+
+    def confirm(self):
+        self.assertFalse(self.project.open_button.isEnabled())
+        self.project.trust.setFocus()
+        self.test.keyClick(self.project.trust, self.key.Key_Space)
+        self.assertTrue(self.project.open_button.isEnabled())
+        self.test.keyClick(self.project.open_button, self.key.Key_Space)
+        self.wait(lambda: self.project.isEnabled())
+
+    def test_keyboard_search_reexports_and_collisions_stay_source_only(self):
+        project = self.project
+        self.browse("parcel")
+        self.assertEqual(project.items.count(), 2)
+        project.search.setText("ship")
+        self.assertIn("reexport (parcel.local.estimate)", project.review.toPlainText())
+        self.assertFalse(project.trust.isVisible())
+        self.browse("parcel.local · source")
+        self.assertEqual(project.module, "parcel.local")
+        project.search.setText("postage")
+        self.assertIn("parcel.local.estimate", project.review.toPlainText())
+        project.search.setText("quote")
+        self.assertIn("alias (parcel.local.estimate)", project.review.toPlainText())
+        self.assertEqual(project.open_button.text(), "Open parcel/local.py")
+        project.trust.setChecked(True)
+        project.search.setText("not present")
+        self.assertFalse(project.open_button.isEnabled())
+        project.search.clear()
+        self.assertFalse(project.trust.isChecked())
+        for _ in range(2):
+            project.up.click()
+            self.wait(lambda: project.isEnabled())
+        self.browse("other")
+        self.assertIn("other.estimate", project.review.toPlainText())
+        self.assertFalse(list(self.root.rglob("*.imported")))
+
+    def test_changed_signature_or_body_requires_new_confirmation(self):
+        self.browse("other")
+        self.other.write_text(SOURCE.replace("1.25", "4.50"), encoding="utf-8")
+        self.confirm()
+        self.assertIn("changed", self.project.status.text())
+        self.assertFalse(self.project.trust.isChecked())
+        self.assertFalse(self.project.apps)
+        self.assertFalse(self.other.with_suffix(".imported").exists())
+
+    def test_changed_package_initializer_requires_review_before_import(self):
+        self.browse("parcel")
+        self.browse("parcel.local · source")
+        self.assertIn("parcel/__init__.py", self.project.imports.text())
+        initializer = self.local.parent / "__init__.py"
+        initializer.write_text(
+            "from pathlib import Path\nPath('parent.imported').touch()\n",
+            encoding="utf-8",
+        )
+        self.confirm()
+        self.assertIn("changed", self.project.status.text())
+        self.assertFalse(self.project.trust.isChecked())
+        self.assertFalse(list(self.root.rglob("*.imported")))
+
+    def test_presentation_change_after_recheck_blocks_child_import(self):
+        self.browse("other")
+        start = self.project.start_module
+
+        def edit_then_launch():
+            self.other.with_suffix(".hug.toml").write_text(
+                '[estimate]\ntitle = "New title"\n', encoding="utf-8"
+            )
+            start()
+
+        with patch.object(self.project, "start_module", edit_then_launch):
+            self.confirm()
+        self.wait(lambda: not self.project.apps)
+        self.assertIn("Cannot open other", self.project.status.text())
+        self.assertFalse(self.other.with_suffix(".imported").exists())
+
+    def test_unreviewable_root_still_allows_source_navigation(self):
+        (self.root / "__init__.py").write_text(
+            "raise AssertionError\n", encoding="utf-8"
+        )
+        self.browse("other")
+        self.assertIn("other.estimate", self.project.review.toPlainText())
+        self.assertFalse(self.project.open_button.isVisible())
+        self.assertFalse(self.project.trust.isVisible())
+
+    def test_broken_source_does_not_offer_launch(self):
+        self.browse("broken")
+        self.assertFalse(self.project.open_button.isVisible())
+        self.assertIn("could not be resolved", self.project.status.text())
+
+    def test_private_page_can_open_without_identifying_its_handler(self):
+        self.other.write_text(
+            '''
+from pathlib import Path
+import hug
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication
+
+__all__ = []
+marker = Path(__file__).with_suffix(".imported")
+marker.touch()
+
+@hug.page("/")
+def _private_dashboard():
+    """Hidden documentation."""
+    marker.with_suffix(".ready").touch()
+    return hug.heading("Library")
+
+QTimer.singleShot(500, QApplication.instance().quit)
+''',
+            encoding="utf-8",
+        )
+        self.browse("other")
+        project = self.project
+        self.assertEqual(project.catalog["module_capability"], "page")
+        self.assertEqual(project.catalog["callables"], [])
+        self.assertNotIn("_private_dashboard", str(project.catalog))
+        self.assertNotIn("Hidden documentation", str(project.catalog))
+        self.assertEqual(project.items.currentItem().text(), "Authored application")
+        self.assertTrue(project.trust.isVisible())
+        self.assertFalse(self.other.with_suffix(".imported").exists())
+        self.confirm()
+        self.wait(lambda: self.other.with_suffix(".ready").exists())
+        self.wait(lambda: not project.apps)
+        self.assertEqual(project.status.text(), "Closed other.")
+
+    def test_browse_only_modules_do_not_offer_trust_or_launch(self):
+        for source in (
+            "def untyped(data): return data",
+            "def unfinished(x: int): raise NotImplementedError",
+            "def guarded(x: int, *, _actor): return x",
+            "import hug\n@hug.cli()\ndef command(x: int): return x",
+            "def plain(x: int): return x\nimport hug\n@hug.cli()\ndef command(): ...",
+        ):
+            with self.subTest(source=source):
+                self.other.write_text(
+                    'from pathlib import Path\nPath("imported").touch()\n' + source,
+                    encoding="utf-8",
+                )
+                self.project.fetch("other")
+                self.wait(lambda: self.project.isEnabled())
+                self.assertEqual(
+                    self.project.catalog["module_capability"], "unavailable"
+                )
+                self.assertNotIn("module_review", self.project.catalog)
+                self.assertGreater(self.project.items.count(), 0)
+                self.assertFalse(self.project.open_button.isVisible())
+                self.assertFalse(self.project.trust.isVisible())
+                self.assertFalse((self.root / "imported").exists())
+
+    def test_failed_import_returns_to_source_without_leaking_exceptions(self):
+        self.other.write_text(
+            "raise RuntimeError('private failure')\n" + SOURCE, encoding="utf-8"
+        )
+        self.browse("other")
+        self.confirm()
+        self.wait(lambda: not self.project.apps)
+        self.assertIn("Cannot open other", self.project.status.text())
+        self.assertNotIn("private failure", self.project.status.text())
+        self.assertTrue(self.project.trust.isEnabled())
+        self.assertFalse(self.project.trust.isChecked())
+
+    def test_file_removed_between_browse_and_open_does_not_import_sibling(self):
+        self.browse("other")
+        self.other.unlink()
+        self.confirm()
+        self.assertFalse(self.project.apps)
+        self.assertFalse(self.project.trust.isVisible())
+        self.assertFalse(list(self.root.rglob("*.imported")))
+
+    def test_module_windows_retain_drafts_and_never_submit_on_navigation(self):
+        self.browse("other")
+        self.confirm()
+        self.wait(lambda: self.other.with_suffix(".ready").exists())
+        self.assertFalse(self.local.with_suffix(".imported").exists())
+        self.assertFalse(self.window.close())
+        self.project.up.click()
+        self.wait(lambda: self.project.isEnabled())
+        self.browse("parcel")
+        self.browse("parcel.local · source")
+        self.confirm()
+        self.wait(lambda: self.local.with_suffix(".ready").exists())
+        self.assertEqual(set(self.project.apps), {"parcel.local", "other"})
+        self.release()
+        self.wait(lambda: not self.project.apps)
+        for module in (self.local, self.other):
+            self.assertEqual(module.with_suffix(".draft").read_text(), "12")
+            self.assertFalse(module.with_suffix(".called").exists())
+        self.assertTrue(self.window.close())
+
+
+OBSERVER = """
+from pathlib import Path
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication
+
+app = QApplication([])
+
+def check():
+    for window in app.topLevelWidgets():
+        if window.isVisible():
+            browser = window.widget()
+            if browser.isEnabled() and browser.search.hasFocus() and browser.items.count() == 2:
+                Path('focused').touch()
+                app.quit()
+                return
+    QTimer.singleShot(25, check)
+
+QTimer.singleShot(25, check)
+QTimer.singleShot(5000, app.quit)
+"""
+
+
+@unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires hug[native]")
+class ProjectLaunch(unittest.TestCase):
+    def test_disconnected_cli_starts_focused_without_importing_local_json(self):
+        # Install the observer only in a temporary interpreter. Importing any
+        # project code to schedule a Qt callback would defeat this test.
+        temp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        root = temp / "tools"
+        root.mkdir()
+        for name in ("json", "other"):
+            (root / f"{name}.py").write_text(
+                "from pathlib import Path\nPath('imported').touch()\n"
+                "def quote(value: int): return value\n",
+                encoding="utf-8",
+            )
+        observer = temp / "observer"
+        venv.EnvBuilder(with_pip=False).create(observer)
+        paths = sysconfig.get_paths(
+            scheme="venv", vars={"base": str(observer), "platbase": str(observer)}
+        )
+        python = Path(paths["scripts"]) / (
+            "python.exe" if os.name == "nt" else "python"
+        )
+        libraries = [sysconfig.get_path(k) for k in ("purelib", "platlib")]
+        (Path(paths["purelib"]) / "sitecustomize.py").write_text(
+            f"import sys\nsys.path.extend({libraries!a})\n" + OBSERVER, encoding="utf-8"
+        )
+        with server_process(
+            [HUG, "ui", "."],
+            cwd=root,
+            env=dict(os.environ, HUG_PYTHON=str(python), QT_QPA_PLATFORM="offscreen"),
+            output=Path(os.devnull),
+            errors=temp / "errors",
+        ) as process:
+            self.assertEqual(process.wait(timeout=20), 0)
+        self.assertFalse((root / "imported").exists())
+        self.assertTrue((root / "focused").exists(), (temp / "errors").read_bytes())

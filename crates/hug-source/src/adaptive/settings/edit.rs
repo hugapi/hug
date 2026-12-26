@@ -1,4 +1,4 @@
-use super::{check_scope, parse, scoped_with_settings, Settings, Symbol};
+use super::{check_scope, package_path, parse, scoped_with_settings, Settings, Symbol};
 use toml::Spanned;
 
 pub fn plan(
@@ -19,7 +19,10 @@ fn header(scope: &str) -> String {
     } else {
         "packages"
     };
-    format!("[{group}.{}]", serde_json::to_string(scope).unwrap())
+    format!(
+        "[{group}.{}]",
+        serde_json::to_string(package_path(scope)).unwrap()
+    )
 }
 
 /// Return candidate TOML only. Reset existing preferences in place to retain

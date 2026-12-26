@@ -22,20 +22,15 @@ def _page(forms, layout, functions):
     return build, "tools", "Tools", []
 
 
-def launch(path, module, args, layout, desktop):
+def select(module, names):
     from . import _worker
 
     if (
         bindings(module)
         or "__hug_site__" in vars(module)
         or "__hug_assets__" in vars(module)
-        or layout not in ("stack", "grid", "sidebar")
     ):
         raise ValueError("Choose an authored interface or a plain module.")
-    no_open = args[-1:] == ["--no-open"]
-    names = args[:-1] if no_open else args
-    if len(names) < 2 or len(set(names)) != len(names):
-        raise ValueError("Select distinct public tools.")
     functions = []
     for name in names:
         function, _ = _worker._select(module, "ui", name)[0]
@@ -48,6 +43,20 @@ def launch(path, module, args, layout, desktop):
         ):
             raise ValueError("Check the public signatures before opening these tools.")
         functions.append(function)
+
+    return functions
+
+
+def launch(path, module, args, layout, desktop, marker):
+    from . import _worker
+
+    if layout not in ("stack", "grid", "sidebar"):
+        raise ValueError("Choose a supported layout.")
+    no_open = args[-1:] == ["--no-open"]
+    names = args[:-1] if no_open else args
+    if len(names) < 2 or len(set(names)) != len(names):
+        raise ValueError("Select distinct public tools.")
+    functions = select(module, names)
 
     def execute(await_result):
         forms = []
@@ -74,6 +83,7 @@ def launch(path, module, args, layout, desktop):
             None,
             None,
             (not no_open, "/"),
+            marker,
         )
         return 0
 
