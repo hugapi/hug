@@ -131,6 +131,15 @@ pub enum Action {
         #[serde(default)]
         acknowledged: bool,
     },
+    InterfaceTest {
+        target: usize,
+        revision: String,
+        approval: Option<String>,
+        case: Option<usize>,
+        adapter: Option<String>,
+        #[serde(default)]
+        trust: bool,
+    },
     ExampleTest {
         target: usize,
         revision: String,
@@ -616,6 +625,33 @@ impl Project {
             } => {
                 let _guard = grouped()?;
                 return self.undo_examples(target, &token, digest, acknowledged);
+            }
+            Action::InterfaceTest {
+                target,
+                revision,
+                approval,
+                case,
+                adapter,
+                trust,
+            } => {
+                let mut runner = grouped()?;
+                let t = self.target(target)?;
+                return match (approval, case, adapter, trust) {
+                    (None, None, None, false) => {
+                        runner.plan_interfaces(target, &t.source, &t.name, &revision)
+                    }
+                    (Some(token), case, adapter, trust) => runner.test_interface(
+                        target,
+                        &revision,
+                        &token,
+                        case,
+                        adapter.as_deref(),
+                        trust,
+                    ),
+                    _ => Err(
+                        "Review the saved interface cases and choose one declared check.".into(),
+                    ),
+                };
             }
             Action::ExampleTest {
                 target,

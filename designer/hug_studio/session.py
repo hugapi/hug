@@ -37,6 +37,7 @@ class Session:
         self._requests = Lock()
         self._state = Lock()
         self._phase = None
+        self._worker_grace = None
         self._may_run = False
         self._clean_exit = False
         try:
@@ -83,14 +84,25 @@ class Session:
             raise StudioError("The request exceeds 256 KiB. Reduce the draft size.")
 
         launch = op in ("run", "libraryrun")
-        testing = op == "exampletest" and payload.get("trust") is True
-        inspecting = op == "libraryinspect" and payload.get("trust") is True
+        # Allow Rust to stop the whole process group, including when the
+        # request was flushed but the writer has not yet released the pipe.
+        worker_grace = None
+        if op == "interfacetest":
+            worker_grace = 14  # plan only
+            if payload.get("trust") is True:
+                adapter = payload.get("adapter")
+                worker_grace = (
+                    84 if adapter == "browser" else 34 if adapter == "native" else 19
+                )
+        elif payload.get("trust") is True:
+            worker_grace = {"exampletest": 14, "libraryinspect": 19}.get(op)
         with self._requests:
             with self._state:
                 child = self._child
                 if child is None:
                     raise StudioError("This hug studio session is closed.")
-                self._phase = "sending_inspection" if inspecting else "sending"
+                self._phase = "sending"
+                self._worker_grace = worker_grace
                 if launch:
                     # A trusted launch can be under way before its first reply.
                     self._may_run = True
@@ -101,10 +113,6 @@ class Session:
                     if self._child is None:
                         raise StudioError(_DISCONNECTED)
                     self._phase = "starting" if launch else "reading"
-                    if testing:
-                        self._phase = "testing"
-                    elif inspecting:
-                        self._phase = "inspecting"
                 line = child.stdout.readline()
                 with self._state:
                     if self._child is None:
@@ -126,10 +134,11 @@ class Session:
             finally:
                 with self._state:
                     phase, self._phase = self._phase, None
+                    self._worker_grace = None
                     interrupted = self._child is None
                 if interrupted:
                     # Close handles held by this thread only once its I/O returns.
-                    if phase in ("sending", "sending_inspection"):
+                    if phase == "sending":
                         _close(child.stdin)
                     _close(child.stdout)
             # A partial reply can no longer be paired with a later request.
@@ -156,12 +165,8 @@ class Session:
             if child is None:
                 return self._clean_exit
             phase = self._phase
-            if phase in ("inspecting", "sending_inspection"):
-                # Allow the 15s inspection deadline and process group cleanup.
-                grace = 19
-            elif phase == "testing":
-                # A selected assertion has a 10s deadline and 3s for cleanup.
-                grace = 14
+            if self._worker_grace is not None:
+                grace = self._worker_grace
             elif self._may_run:
                 # Rust owns the application group. Let it finish startup
                 # (up to 8s) and its own graceful stop (up to 3s).
@@ -169,7 +174,7 @@ class Session:
 
         # Buffered pipe close waits on concurrent I/O. The sender will close
         # stdin after flushing, or unwind when the timeout kills the child.
-        if phase not in ("sending", "sending_inspection"):
+        if phase != "sending":
             _close(child.stdin)
         if phase is None:
             _close(child.stdout)

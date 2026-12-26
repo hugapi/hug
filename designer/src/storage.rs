@@ -211,34 +211,57 @@ impl Snapshot {
     }
 
     pub fn examples(&self, function: &str) -> Result<Option<String>, String> {
-        const UNSAFE: &str = "Use one regular, unlinked UTF-8 examples file up to 64 KiB.";
+        self.test_file(
+            function,
+            "examples",
+            "Use one regular, unlinked UTF-8 examples file up to 64 KiB.",
+        )
+    }
+
+    pub fn fixture(&self, function: &str) -> Result<String, String> {
+        self.test_file(
+            function,
+            "hug",
+            "Use one regular, unlinked UTF-8 interface fixture up to 64 KiB.",
+        )?
+        .ok_or_else(|| {
+            "Declare interface cases in FILE.FUNCTION.hug.json beside the saved Python file.".into()
+        })
+    }
+
+    fn test_file(
+        &self,
+        function: &str,
+        suffix: &str,
+        unsafe_file: &str,
+    ) -> Result<Option<String>, String> {
         if !hug_render::public_identifier(function) {
-            return Err(UNSAFE.into());
+            return Err(unsafe_file.into());
         }
         let path = self
             .source
-            .with_extension(format!("{function}.examples.json"));
+            .with_extension(format!("{function}.{suffix}.json"));
         #[cfg(unix)]
         let dir = &self.directory;
         #[cfg(not(unix))]
-        let dir = &platform::directory(&self.source).map_err(|_| UNSAFE)?;
+        let dir = &platform::directory(&self.source).map_err(|_| unsafe_file)?;
         let file = match platform::open(dir, &path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err(UNSAFE.into()),
+            Err(_) => return Err(unsafe_file.into()),
             Ok(file) => file,
         };
-        let meta = file.metadata().map_err(|_| UNSAFE)?;
+        let meta = file.metadata().map_err(|_| unsafe_file)?;
         if !meta.is_file() || meta.len() > hug_source::EXAMPLE_LIMIT as u64 {
-            return Err(UNSAFE.into());
+            return Err(unsafe_file.into());
         }
         #[cfg(unix)]
         if std::os::unix::fs::MetadataExt::nlink(&meta) != 1 {
-            return Err(UNSAFE.into());
+            return Err(unsafe_file.into());
         }
         let mut text = String::new();
         file.take(hug_source::EXAMPLE_LIMIT as u64 + 1)
             .read_to_string(&mut text)
-            .map_err(|_| UNSAFE)?;
+            .map_err(|_| unsafe_file)?;
         if text.len() as u64 != meta.len() {
             return Err(CHANGED.into());
         }

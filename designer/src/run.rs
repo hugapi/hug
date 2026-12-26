@@ -2,6 +2,7 @@
 //! authorizes an import. The browser never supplies a path or an argument.
 mod examples;
 mod inspection;
+mod interfaces;
 mod libraries;
 mod native;
 mod receipt;
@@ -352,6 +353,7 @@ pub struct Runner {
     hug: PathBuf,
     review: Option<Review>,
     example: Option<(Review, String)>,
+    interfaces: Option<interfaces::Approval>,
     running: Option<Running>,
     library: Option<Box<libraries::Approval>>,
     inspection: Option<inspection::Approval>,
@@ -365,6 +367,7 @@ impl Runner {
             hug: hug.to_owned(),
             review: None,
             example: None,
+            interfaces: None,
             running: None,
             library: None,
             inspection: None,
@@ -417,6 +420,7 @@ impl Runner {
         }
         self.review = None;
         self.example = None;
+        self.interfaces = None;
         installation(&self.hug)?;
         let snapshot = Snapshot::read(source)?;
         let file = source.file_name().and_then(|s| s.to_str()).ok_or(STALE)?;
@@ -521,6 +525,13 @@ impl Runner {
     // only while its exact target is continuously available. A running
     // process has its own id and remains stoppable after scope changes.
     pub fn retain_review(&mut self, visible: impl Fn(usize) -> bool) {
+        if self
+            .interfaces
+            .as_ref()
+            .is_some_and(|a| !visible(a.review.target))
+        {
+            self.interfaces = None;
+        }
         if self
             .example
             .as_ref()

@@ -195,6 +195,11 @@ class Transport(unittest.TestCase):
             session.close()
 
     def test_interrupt_cannot_wait_on_the_writer_or_unbounded_reap(self):
+        for operation in ("preview", "interfacetest", "libraryinspect"):
+            with self.subTest(operation=operation):
+                self.check_writer(operation)
+
+    def check_writer(self, operation):
         writing = Event()
         release = Event()
 
@@ -209,7 +214,7 @@ class Transport(unittest.TestCase):
             child.stdin.write.side_effect = write
             child.wait.side_effect = subprocess.TimeoutExpired("editor", 1)
             session = Session(BINARY, [])
-            request = pool.submit(session.request, "preview", title="Estimate")
+            request = pool.submit(session.request, operation, trust=True)
             try:
                 self.assertTrue(writing.wait(2))
                 self.assertFalse(session.interrupt())
@@ -227,7 +232,13 @@ class Transport(unittest.TestCase):
             child.stdout.close.assert_called_once()
 
     def test_trusted_run_in_progress_gets_a_chance_to_stop_before_kill(self):
-        for operation in ("run", "libraryrun", "exampletest", "libraryinspect"):
+        for operation in (
+            "run",
+            "libraryrun",
+            "exampletest",
+            "interfacetest",
+            "libraryinspect",
+        ):
             with self.subTest(operation=operation):
                 self.check_interrupt(operation)
 
@@ -247,7 +258,8 @@ class Transport(unittest.TestCase):
             child.stdin.close.side_effect = stopped.set
             child.wait.return_value = 0
             session = Session(BINARY, [])
-            request = pool.submit(session.request, operation, trust=True)
+            options = {"adapter": "browser"} if operation == "interfacetest" else {}
+            request = pool.submit(session.request, operation, trust=True, **options)
             self.assertTrue(reading.wait(2))
             self.assertTrue(session.interrupt())
             with self.assertRaisesRegex(StudioError, "Lost contact"):
@@ -255,7 +267,9 @@ class Transport(unittest.TestCase):
             child.wait.assert_called_once()
             self.assertGreater(
                 child.wait.call_args.kwargs["timeout"],
-                {"exampletest": 13, "libraryinspect": 18}.get(operation, 11),
+                {"exampletest": 13, "libraryinspect": 18, "interfacetest": 83}.get(
+                    operation, 11
+                ),
             )
             child.kill.assert_not_called()
             self.assertTrue(session.interrupt())

@@ -1,11 +1,13 @@
 """First-class examples at the installed studio boundary, with import tripwires."""
 
+import importlib.util
 import json
 import os
 import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_runtime import HUG, NAME, Project, api, server
@@ -460,6 +462,276 @@ class Examples(Project):
             self.assertTrue(self.catalog()["example_issues"])
             self.companion.unlink()
         self.assertFalse((self.project / "imported").exists())
+
+
+class Interfaces(Project):
+    """A single approval authorizes one declared wire check, never the suite."""
+
+    def setUp(self):
+        super().setUp()
+        # Interface workers use fresh directories. This absolute marker, still
+        # confined to our temporary project, also records imports in those copies.
+        self.events = self.project / "events"
+        log = f"with Path({str(self.events)!a}).open('a') as log: ".encode()
+        self.source.write_bytes(
+            SHIPPING.replace(
+                b'Path("imported").touch()', log + b'print("import", file=log)'
+            ).replace(
+                b'Path("called").touch()',
+                log + b"print(float(weight), international, file=log)",
+            )
+        )
+        self.fixture = self.source.with_suffix(f".{NAME}.hug.json")
+        self.open_studio()
+
+    def open_studio(self):
+        self.url = self.enterContext(
+            server(
+                self.project,
+                HUG,
+                "design",
+                "--web",
+                "--no-open",
+                NAME,
+                python=sys.executable,
+            )
+        )
+        self.target = {
+            "target": 0,
+            "revision": api(self.url, "open", target=0)["revision"],
+        }
+
+    def declare(self, *cases, **extra):
+        self.fixture.write_text(json.dumps({"version": 1, "cases": cases, **extra}))
+
+    def check(self, status=200, **selection):
+        result = api(
+            self.url, "interfacetest", status=status, **self.target, **selection
+        )
+        for private in (
+            "CANARY",
+            "International",
+            "invalid_float",
+            "98765.125",
+            "17342.75",
+        ):
+            self.assertNotIn(private, json.dumps(result))
+        return result
+
+    def approved(self, case=1, adapter="python", *, plan=None):
+        if plan is None:
+            plan = self.check()
+        return {
+            "case": case,
+            "adapter": adapter,
+            "approval": plan["approval"],
+            "trust": True,
+        }
+
+    def test_review_then_run_exactly_one_check_and_return_only_its_verdict(self):
+        self.declare(
+            {"example": "International", "adapters": ["http", "cli", "python"]},
+            {
+                "http": {"weight": "CANARY"},
+                "error": {"field": "weight", "code": "invalid_float"},
+            },
+            {"python": {"weight": 98765.125}, "expect": 17342.75},
+            docs="CANARY",
+        )
+        before = self.fixture.read_bytes()
+        plan = self.check()
+        self.assertTrue(plan["docs"])
+        self.assertFalse(plan["doctest"])
+        self.assertFalse(plan["presentation"])
+        self.assertEqual(
+            set(plan),
+            {"approval", "review", "cases", "docs", "doctest", "presentation"},
+        )
+        for warning in ("import", "reset", "external effects"):
+            self.assertIn(warning, plan["review"].lower())
+        self.assertEqual(
+            plan["cases"],
+            [
+                {
+                    "index": 1,
+                    "source": "example",
+                    "adapters": ["python", "cli", "http"],
+                    "expectation": "returns",
+                },
+                {
+                    "index": 2,
+                    "source": "explicit",
+                    "adapters": ["http"],
+                    "expectation": "error",
+                },
+                {
+                    "index": 3,
+                    "source": "explicit",
+                    "adapters": ["python"],
+                    "expectation": "returns",
+                },
+            ],
+        )
+        self.assertFalse(self.events.exists())
+        events = []
+        for case, adapter, passed, call in [
+            (1, "http", True, "10.0 True"),
+            (2, "http", True, None),  # field validation happens before the handler
+            (3, "python", False, "98765.125 False"),
+            (1, "cli", True, "10.0 True"),
+            (1, "python", True, "10.0 True"),
+        ]:
+            with self.subTest(case=case, adapter=adapter):
+                request = self.approved(case, adapter, plan=plan)
+                plan = None
+                self.assertEqual(
+                    self.check(**request),
+                    {"case": case, "adapter": adapter, "passed": passed},
+                )
+                self.check(409, **request)
+                events.append("import")
+                if call:
+                    events.append(call)
+                self.assertEqual(self.events.read_text().splitlines(), events)
+                self.assertEqual(self.fixture.read_bytes(), before)
+
+    def test_trust_and_choice_must_match_latest_plan_even_after_denial(self):
+        self.declare(
+            {"python": {"weight": 2}, "expect": 2.5},
+            {"http": {"weight": 2}, "expect": 2.5},
+        )
+        self.check(409, trust=True)
+        self.check(409, case=1, adapter="python", trust=True)
+        for denial in (
+            {"trust": False},
+            {"approval": "wrong"},
+            {"case": None},
+            {"adapter": None},
+            {"case": 0},
+            {"case": 3},
+            {"adapter": "http"},  # declared only for the other case
+            {"adapter": "docs"},
+        ):
+            with self.subTest(denial=denial):
+                allowed = self.approved()
+                self.check(409, **(allowed | denial))
+                self.check(409, **allowed)
+        first, replacement = self.approved(), self.approved()
+        self.assertNotEqual(first["approval"], replacement["approval"])
+        self.check(409, **first)
+        api(
+            self.url,
+            "run",
+            **self.target,
+            approval=self.check()["approval"],
+            trust=True,
+            status=409,
+        )
+        self.assertFalse(self.events.exists())
+
+    def test_same_metadata_does_not_authorize_changed_fixture_or_example(self):
+        companion = self.source.with_suffix(f".{NAME}.examples.json")
+
+        def expected(value):
+            case = ZERO | {"expectation": {"kind": "returns", "value": value}}
+            companion.write_text(json.dumps({"version": 1, "cases": [case]}))
+
+        named = {"example": "zero", "adapters": ["python"]}
+        explicit = {"python": {"weight": 1}, "expect": 1.25}
+        expected(0)
+        self.declare(named, explicit)
+        plan = self.check()
+        expected(98765.125)
+        stale = self.approved(plan=plan)
+        self.check(409, **stale)
+        expected(0)
+        self.check(409, **stale)  # restoring the old bytes cannot revive consent
+        expected(98765.125)
+        changed = self.check()
+        self.assertEqual(plan["cases"], changed["cases"])
+        self.declare(named, explicit | {"expect": 17342.75})
+        self.check(409, **self.approved(2, plan=changed))
+        fresh = self.check()
+        self.assertEqual(plan["cases"], fresh["cases"])
+        self.source.write_bytes(self.source.read_bytes() + b"\n# edited\n")
+        self.check(409, **self.approved(plan=fresh))
+        self.check(409)
+        self.assertFalse(self.events.exists())
+
+    def test_ui_wires_plan_without_optional_runtimes_and_bind_presentation(self):
+        self.settings.write_text(f'[{NAME}]\ntitle="CANARY"\n')
+        self.target["revision"] = api(self.url, "open", target=0)["revision"]
+        inputs = {"weight": "98765.125"}
+        self.declare(
+            {
+                "browser": inputs,
+                "native": inputs,
+                "python": {"weight": 1},
+                "expect": 1.25,
+            }
+        )
+        plan = self.check()
+        self.assertTrue(plan["presentation"])
+        self.assertTrue(plan["doctest"])
+        self.assertFalse(plan["docs"])
+        self.assertEqual(plan["cases"][0]["adapters"], ["python", "browser", "native"])
+        self.settings.write_bytes(b"")
+        self.check(409, **self.approved(plan=plan))
+        self.assertFalse(self.events.exists())
+
+        self.target["revision"] = api(self.url, "open", target=0)["revision"]
+        # The other declared adapters need no preparation for a Python check.
+        self.assertEqual(
+            self.check(**self.approved()),
+            {"case": 1, "adapter": "python", "passed": True},
+        )
+        self.assertEqual(self.events.read_text().splitlines(), ["import", "1.0 False"])
+
+    def test_relative_browser_cache_is_denied_before_import(self):
+        self.declare({"example": "International", "adapters": ["browser"]})
+        # Only the environment at studio launch controls browser selection.
+        with patch.dict(os.environ, PLAYWRIGHT_BROWSERS_PATH="project-cache"):
+            self.open_studio()
+        selected = self.approved(adapter="browser")
+        self.assertIn("absolute", self.check(409, **selected))
+        self.check(409, **selected)
+        self.assertFalse(self.events.exists())
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("PySide6"), "Requires PySide6 offscreen"
+    )
+    def test_native_selection_needs_no_browser_and_runs_only_once(self):
+        self.declare({"example": "International", "adapters": ["browser", "native"]})
+        selected = self.approved(adapter="native")
+        self.assertFalse(self.events.exists())
+        self.assertEqual(
+            self.check(**selected), {"case": 1, "adapter": "native", "passed": True}
+        )
+        self.check(409, **selected)
+        self.assertEqual(self.events.read_text().splitlines(), ["import", "10.0 True"])
+
+    @unittest.skipUnless(os.name == "posix", "Checks POSIX no-follow and link counts")
+    def test_linking_same_fixture_after_review_cancels_consent(self):
+        self.declare({"python": {"weight": 2}, "expect": 2.5})
+        other = self.fixture.with_suffix(".copy")
+        for link in (self.fixture.symlink_to, self.fixture.hardlink_to):
+            selection = self.approved()
+            self.fixture.rename(other)
+            link(other)
+            self.check(409, **selection)
+            self.check(409)
+            self.fixture.unlink()
+            other.rename(self.fixture)
+        self.assertFalse(self.events.exists())
+
+    def test_invalid_later_case_blocks_the_whole_plan_without_disclosure(self):
+        self.check(409)
+        self.declare(
+            {"python": {"weight": 1}, "expect": 1.25},
+            {"example": "CANARY", "adapters": ["cli"]},
+        )
+        self.check(409)
+        self.assertFalse(self.events.exists())
 
 
 if __name__ == "__main__":
