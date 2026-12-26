@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | HOPE 320 and 326 | Verify opt-in desktop fixtures with the same shipping cases as browser, CLI and HTTP. Check platform CI. |
-| Access | Qt fixture driver | Exercise real widgets, labels, keyboard submission, focus and corrections offscreen |
-| Parity | Rust correction projection | Preserve exact field codes and public errors across adapters |
-| Numbers | Independent installed checks | Enforce preflight, disposable cases, no implicit native requests and actionable failures |
+| Lead | HOPE 320 and 326 | Check installed fixtures on hosted platforms and repeat the paired editor workflow. |
+| Access | Native board | Clear stale errors during edits without invoking a provider or action |
+| Parity | CLI argument handling | Show help for -h and prevent unintended calls for mixed arguments |
+| Numbers | HTTP load generator | Compare one and two clients and account for every scheduled request |
 | hug studio team | Native workspace and browser editor | Share inert widgets, review, save, rollback, run and verify both interfaces |
 
 Next native gates include desktop accessibility on each platform,

@@ -26,7 +26,9 @@ lost part of a long selected filter caption at 320 pixels. The updated
 layout puts the label above its control. In the Linux offscreen trial at
 18 points, available width increased from 236 to 294 pixels with the Qt
 Windows style and 234 to 292 with Fusion. Both retained the full caption
-and the original value. Native Windows confirmation remains necessary.
+and the original value. The [Windows runner at c1f04aa4](https://github.com/hugapi/hug/actions/runs/51852843430/job/160309497434)
+then passed the installed suite including offscreen Qt. This does not
+establish high-DPI display behavior on a physical Windows desktop.
 
 The [mixed trial](../benchmarks/mixed.md) and [rising rates](../benchmarks/capacity.md)
 now provide local measurements. Repeat on release artifacts before claims
