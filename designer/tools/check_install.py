@@ -150,7 +150,6 @@ def verify_editor(wheel):
 
 
 def environment(directory, interpreter, *, capture_output=False):
-    # POSIX recorder fixtures need a resolved interpreter that fits a shebang.
     # Keep the installed commands and test projects in paths containing spaces.
     subprocess.run(
         [interpreter, "-I", "-m", "venv", "--without-pip", directory],

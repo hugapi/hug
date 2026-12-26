@@ -197,6 +197,14 @@ class Desktop(unittest.TestCase):
         self.assertIsNone(self.app.activeModalWidget())
         self.assertEqual(path.read_bytes(), revised)
         self.assertEqual(backup.read_bytes(), b"opaque data")
+        w.poll()
+        self.wait(lambda: not w.pending and "body_line" not in w.draft.opened)
+        self.assertNotIn("Implement", w.statusBar().currentMessage())
+        w.source_action.trigger()
+        self.wait(lambda: self.app.activeModalWidget() is not None)
+        source = self.app.activeModalWidget()
+        self.assertEqual(source.findChild(QLineEdit).text(), "actions.py:1")
+        source.reject()
 
     def test_function_and_page(self):
         from PySide6.QtWidgets import QCheckBox
@@ -217,6 +225,7 @@ class Desktop(unittest.TestCase):
         self.assertEqual(w.draft.opened["name"], "calculate_shipping")
         contents = {p.name: p.read_bytes() for p in root.iterdir()}
         self.assertEqual(set(contents), {"actions.py", "shipping.py"})
+        self.assertEqual(w.draft.opened["body_line"], 6)
         for removing in (True, False):
             w.reverse_function.trigger()
             self.wait(lambda: self.app.activeModalWidget() is not None)

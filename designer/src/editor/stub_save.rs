@@ -552,6 +552,35 @@ mod tests {
     }
 
     #[test]
+    fn handoff_tracks_the_reviewed_python_independently_of_presentation() {
+        let (_dir, project) = empty();
+        save(&project);
+        let initial = project.open_target(0).unwrap();
+        assert_eq!(initial["body_line"], 6);
+        fs::write(
+            project.root.join("actions.hug.toml"),
+            "[calculate_shipping]\nbutton='Estimate'\n",
+        )
+        .unwrap();
+        let styled = project.open_target(0).unwrap();
+        assert_ne!(initial["revision"], styled["revision"]);
+        assert_eq!(styled["body_line"], 6);
+        assert!(project
+            .unfinished_line(0, initial["revision"].as_str().unwrap())
+            .is_none());
+
+        // A similar placeholder in an author's edit is not a generated body.
+        fs::write(
+            project.root.join("actions.py"),
+            format!("# pending implementation\n{SOURCE}"),
+        )
+        .unwrap();
+        let changed = project.open_target(0).unwrap();
+        assert!(changed.get("body_line").is_none());
+        assert_eq!(changed["line"], 2);
+    }
+
+    #[test]
     fn implemented_body_new_consumer_or_companion_refuses_undo() {
         for (path, contents) in [
             (

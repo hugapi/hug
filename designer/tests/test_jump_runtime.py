@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import sys
 import tempfile
 import time
@@ -206,13 +207,15 @@ def calculate_shipping():
                 self.assertEqual(self.source.read_bytes(), TRIPWIRE)
                 self.assertFalse((self.tools / "unexpected").exists())
 
-    @unittest.skipUnless(os.name == "posix", "POSIX recorder with a shebang")
+    @unittest.skipUnless(os.name == "posix", "POSIX recorder")
     def test_only_explicit_jump_dispatches_exact_arguments(self):
-        python = Path(sys.executable).resolve()
-        if " " in str(python) or len(str(python)) > 110:
-            self.skipTest("Test interpreter does not fit a portable shebang.")
+        # A venv path can contain spaces or exceed the kernel's shebang limit.
+        # Only the disposable recorder uses a shell. Preserve each argument.
         self.program.write_text(
-            f"#!{python} -I\n"
+            f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I "$0.py" "$@"\n',
+            encoding="utf-8",
+        )
+        self.program.with_suffix(".py").write_text(
             "import json, os, sys\n"
             "from pathlib import Path\n"
             "out = Path(__file__).with_name('args.json')\n"

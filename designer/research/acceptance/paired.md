@@ -40,7 +40,7 @@ exercise with fictional stock and no orders, accounts or payment handling.
 ## Finish the calculation
 
 After redo, choose **Go to function**. The source location should read
-`pricing.py:4` for the definition. Close the dialog with Escape.
+`pricing.py:10` for the placeholder body. Close the dialog with Escape.
 In `pricing.py` replace the single `raise NotImplementedError` line with
 this body, retaining its indentation.
 
