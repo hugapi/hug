@@ -2,10 +2,12 @@
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -61,7 +63,60 @@ class Maintenance(Edits, Repair, unittest.TestCase):
         )
         self.assertEqual(observed["peer"], {6: "poll", 10: "manual"}.get(step))
         self.assertEqual({p.name: p.read_bytes() for p in root.glob("*.py")}, files)
-        print(json.dumps(observed), flush=True)
+        self.desktop_checkpoint(root, files, step, observed["count"])
+        print(
+            json.dumps(observed | {"native_count": observed["count"] + 1}), flush=True
+        )
+
+    def desktop_checkpoint(self, root, files, step, count):
+        # Fork the verified web checkpoint so native writes cannot seed the
+        # next browser case. The observer runs only in this disposable copy.
+        live = self.project(files)
+        with (
+            closing(sqlite3.connect(root / "board.sqlite3")) as source,
+            closing(sqlite3.connect(live / "board.sqlite3")) as dest,
+        ):
+            source.backup(dest)
+        worker = os.environ["GUIBUILDER_HUG_ONLY_PYTHON"]
+
+        def history():
+            raw = subprocess.check_output(
+                [
+                    Path(worker).with_name("hug" + SUFFIX),
+                    "run",
+                    "posts.py:recent_posts",
+                    "--limit",
+                    "50",
+                ],
+                cwd=live,
+                env=environment(worker),
+                timeout=10,
+            )
+            self.assertNotIn(b"@example.org", raw)
+            rows = json.loads(raw)["items"]
+            for row in rows:
+                self.assertEqual(set(row), {"text", "created"})
+            return [row["text"] for row in rows]
+
+        prior = history()
+        self.assertEqual(len(prior), count)
+        repair = str(step).startswith("repair")
+        number = int(str(step).removeprefix("repair"))
+        driver = (HERE / "native_maintenance_window.py").read_bytes()
+        (live / "expected.json").write_text(json.dumps(prior), encoding="utf-8")
+        call = f"\n_app = _observe({number}, {repair})\n"
+        (live / "instrumented.py").write_bytes(
+            files["app.py"] + b"\n" + driver + call.encode()
+        )
+        subprocess.run(
+            [HUG, "ui", "instrumented.py"],
+            cwd=live,
+            env=environment(sys.executable) | {"QT_QPA_PLATFORM": "offscreen"},
+            timeout=30,
+            check=True,
+        )
+        self.assertTrue((live / "finished").exists())
+        self.assertEqual(history(), [f"Native at {number} <b>literal</b>", *prior])
 
     def test_ten_changes_and_renames(self):
         worker = os.environ["GUIBUILDER_HUG_ONLY_PYTHON"]

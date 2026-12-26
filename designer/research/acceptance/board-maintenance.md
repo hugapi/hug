@@ -224,6 +224,26 @@ protocol 26), Qt 6.11.2 offscreen and Chromium. The timings are real
 browser waits. This is a scripted correctness test and supplies no
 human build time or deployment evidence.
 
+### Run each saved checkpoint on desktop
+
+The [Qt observer](native_maintenance_window.py) runs in a disposable copy
+of each browser checkpoint. The driver backs up SQLite after the web
+worker exits and adds the observer to a copy of the generated page module.
+It launches the default `hug ui` in the Qt environment. Only the test
+copy has this observer. The CLI reader runs in the hug-only environment
+before and after each desktop launch.
+
+On Linux with Qt 6.11.2 offscreen, Chromium and the source-archive
+wheels for studio `47e7da95` (`40d29825`) and hug `70157f9e`
+(`910554c0`), the desktop starts with 21, 22, 23 and 24 rows respectively.
+Each repair starts with one row. Each desktop submission adds exactly
+one public message after an invalid attempt. The checks cover both
+field errors and their accessible descriptions, correction focus,
+literal markup, success focus, the retained writer email, public column
+order and the full history. Paging through older posts and returning to
+the newest leaves the unsent draft intact. The next browser step uses
+the original database and never sees the test copy’s writes.
+
 From the checkout root, use a matched Qt editor environment, a browser
 environment with Playwright and Chromium, and the same hug wheel alone
 in the worker. The Qt and browser interpreters can be the same.
