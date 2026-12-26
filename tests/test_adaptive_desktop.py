@@ -431,6 +431,16 @@ class AdaptiveDesktop(unittest.TestCase):
                 self.window.resize(340, 300)
                 self.test.qWait(20)
                 self.submit(self.sum)
+                # Validation re-enables Submit before Qt lays out the errors
+                # and runs the queued scroll to the first invalid control.
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    if (
+                        self.first.hasFocus()
+                        and not self.first.visibleRegion().isEmpty()
+                    ):
+                        break
+                    self.test.qWait(5)
                 self.assertTrue(self.first.hasFocus())
                 self.assertFalse(self.first.visibleRegion().isEmpty())
                 for field in self.sum.findChildren(self.qt.QLineEdit):
