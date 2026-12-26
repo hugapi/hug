@@ -165,6 +165,7 @@ class Candidate(unittest.TestCase):
         manual = self.receipt["manual"]
         for key, value, message in (
             ("protocol", "different", "protocol differs"),
+            ("manual", manual | {"files": float(manual["files"])}, "nonempty manual"),
             ("manual", manual | {"files": 2}, "manual differs"),
             ("manual", manual | {"sha256": "a" * 64}, "manual differs"),
             (

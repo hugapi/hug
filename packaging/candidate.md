@@ -45,6 +45,22 @@ them from HEAD, a wheel filename or a protocol.
 
 ## Compare platforms
 
+The [platform workflow](../.github/workflows/hug3.yml) retains each successful
+job's verified JSON receipt for 14 days. Its final job compares all six
+receipts for one revision. To repeat this from that checkout, download the
+receipt artifacts into separate directories under `receipts`, keeping each
+artifact name as its directory name. Then run
+
+```sh
+GITHUB_SHA=$(git rev-parse HEAD) python -IB tools/check_matrix.py receipts
+```
+
+The check requires the expected release, ABI and platform per job,
+a consistent protocol and a matching exported manual. It permits
+source archive compression and binary differences. The files record
+test results and cannot authenticate the source of a separate binary.
+No wheels or source archives are uploaded by this step.
+
 Append `--platform-receipt windows.json --platform-receipt macos.json`
 to the candidate command to compare the original `check_wheel.py --receipt`
 records from other builds. Use the final wheels and the same core revision.
