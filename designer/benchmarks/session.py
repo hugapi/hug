@@ -17,7 +17,7 @@ from playwright.sync_api import Error, sync_playwright
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from browser import VIEWPORT, check_canvas, selected, time_step
+from browser import VIEWPORT, check_canvas, open_project_picker, selected, time_step
 from startup import (
     DESIGNER,
     HUG,
@@ -212,6 +212,21 @@ def exercise(browser, root, args):
         server(root, HUG, "design", ".", "--no-open", python=sys.executable) as url,
         browser.new_context(viewport=VIEWPORT) as context,
     ):
+        page = context.new_page()
+        page.set_default_timeout(15000)
+        page.on("request", observe)
+        page.on("pageerror", lambda _: errors.append("script error"))
+        page.goto(url.geturl())
+        initial = 0
+        if args.files > 1:
+            initial = open_project_picker(page)
+            page.get_by_role("searchbox", name="Search files and functions").fill(NAME)
+            page.get_by_role("dialog").get_by_role("button", name=NAME).click()
+        selected(page)
+        check_canvas(page, names)
+        if operations["project_tree"] != 1 or operations["open"] != initial + 1:
+            raise ValueError(f"Unexpected startup work {operations}.")
+        # Inspect the catalog only after the UI has naturally opened it.
         targets = api(url, "project")["targets"]
         matches = [t for t in targets if t["name"] == NAME]
         if (
@@ -220,16 +235,6 @@ def exercise(browser, root, args):
             or root / matches[0]["file"] != script
         ):
             raise ValueError("Incorrect project size or target.")
-        page = context.new_page()
-        page.set_default_timeout(15000)
-        page.on("request", observe)
-        page.on("pageerror", lambda _: errors.append("script error"))
-        page.goto(url.geturl())
-        if args.files > 1:
-            page.get_by_role("searchbox", name="Search files and functions").fill(NAME)
-            page.get_by_role("button", name=NAME).click()
-        selected(page)
-        check_canvas(page, names)
         sample = sampler(page)
         memory.append(sample("start", collect=True))
         start = perf_counter_ns()

@@ -16,7 +16,14 @@ from playwright.sync_api import Error, sync_playwright
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from browser import VIEWPORT, check_canvas, project, selected, time_step
+from browser import (
+    VIEWPORT,
+    check_canvas,
+    open_project_picker,
+    project,
+    selected,
+    time_step,
+)
 from session import sampler, wheel_hash
 from startup import DESIGNER, HUG, NAME, TESTS, fingerprint, generate, server
 
@@ -26,7 +33,10 @@ def emit(**row):
 
 
 def choose(page, name, names, *, start=False):
-    if not start:
+    if start:
+        if open_project_picker(page) != 1:
+            raise ValueError("Expected one active sidebar preview.")
+    else:
         page.locator("#project").click()
     page.get_by_role("searchbox", name="Search files and functions").fill(name)
     page.locator(".target").click()
@@ -104,7 +114,9 @@ def exercise(args, root, context):
                 or ops["preview"] != 4 * i
                 or ops["save"]
                 or ops["run"]
-                or ops["open"] != 1 + 3 * i
+                or ops["project_tree"] != 1 + i
+                # Each tab previews one form before selecting shipping.
+                or ops["open"] != 2 + 4 * i
             ):
                 raise ValueError(
                     f"Unexpected work, browser state or project change at cycle {i}."

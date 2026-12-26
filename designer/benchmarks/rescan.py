@@ -16,7 +16,7 @@ from playwright.sync_api import Error, sync_playwright
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from browser import VIEWPORT, check_canvas, selected, time_step
+from browser import VIEWPORT, check_canvas, open_project_picker, selected, time_step
 from session import sampler, wheel_hash
 from startup import (
     DESIGNER,
@@ -140,6 +140,7 @@ def trial(root, args, browser):
             root, HUG, "design", ".", "--no-open", python=sys.executable
         ) as url:
             page.goto(url.geturl())
+            previews = open_project_picker(page)
             page.wait_for_function(
                 "n=>document.querySelectorAll('dialog[open] .target').length===n",
                 arg=min(100, args.files),
@@ -183,7 +184,12 @@ def trial(root, args, browser):
                 )
     operations.pop("status", None)
     if errors or operations != Counter(
-        historyinfo=1, project=1, open=1, preview=1, rescan=4 * (args.cycles + warmup)
+        project_tree=1,
+        historyinfo=1,
+        project=1,
+        open=previews + 1,
+        preview=1,
+        rescan=4 * (args.cycles + warmup),
     ):
         raise ValueError("Unexpected browser work.")
     if fingerprint(root) != digest:

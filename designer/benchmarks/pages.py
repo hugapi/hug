@@ -243,7 +243,7 @@ def trial(browser, count):
     # Each draft operation replays the full edit list. The final two
     # requests review and save the same five edits.
     if requests != Counter(
-        historyinfo=2, project=2, open=2, preview=7, review=1, save=1
+        project_tree=2, historyinfo=2, project=2, open=2, preview=7, review=1, save=1
     ) or depths != [1, 2, 3, 4, 5, 4, 5, 5, 5]:
         raise ValueError("Unexpected number or depth of layout requests.")
     return row, memory

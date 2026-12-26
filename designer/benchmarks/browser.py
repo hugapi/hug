@@ -46,6 +46,31 @@ def time_step(row, step, start=None):
     row[step] = perf_counter_ns() - start
 
 
+def open_project_picker(page):
+    """Reach the full picker via the same controls as a project author."""
+    page.locator("#project-browser:visible, #overview:visible").first.wait_for()
+    if page.locator("#project-browser").is_visible():
+        page.get_by_role("button", name="Edit project").click()
+
+    # Count actual initial previews. Small fixtures show several forms,
+    # whereas a sidebar opens only its active form. Let each load finish
+    # before timing further navigation or checking the exact request count.
+    cards = page.locator("#overview article")
+    cards.first.wait_for()
+    initial = cards.count()
+    page.wait_for_function(
+        """n => {
+            const frames = document.querySelectorAll('#overview article iframe');
+            return frames.length === n && Array.from(frames).every(
+                f => f.contentDocument?.querySelector('button.edit-layer')
+            );
+        }""",
+        arg=initial,
+    )
+    page.locator("#project").click()
+    return initial
+
+
 def selected(page, label="Weight", first="weight"):
     # Wait for the actual iframe document, including an undo to the old label.
     page.wait_for_function(
@@ -183,7 +208,7 @@ def trial(browser, fields, drag_from):
                 raise ValueError("Expected exactly one saved label change.")
     operations.pop("status", None)  # Periodic disk checks depend on elapsed time.
     if operations != Counter(
-        historyinfo=2, project=2, open=2, preview=5, review=1, save=1
+        project_tree=2, historyinfo=2, project=2, open=2, preview=5, review=1, save=1
     ):
         raise ValueError(f"Unexpected API work {operations}")
     return row
