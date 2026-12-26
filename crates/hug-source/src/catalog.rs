@@ -1,0 +1,233 @@
+//! Explicit projection. Ordinary discovery never reads companions.
+use crate::{
+    examples::accepts, valid_link_label, Example, ExampleExpectation, ExampleValue, Symbol,
+};
+use serde::{
+    de::{Error, MapAccess, Visitor},
+    Deserialize, Deserializer, Serialize,
+};
+use std::{
+    collections::BTreeMap,
+    fmt, fs,
+    io::{ErrorKind, Read},
+};
+pub const EXAMPLE_LIMIT: usize = 65536;
+#[derive(Serialize)]
+pub struct ExampleCatalog {
+    pub version: u8,
+    pub cases: Vec<ExampleCase>,
+    pub issues: Vec<String>,
+}
+#[derive(Serialize)]
+pub struct ExampleCase {
+    pub id: String,
+    #[serde(flatten)]
+    pub example: Example,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Companion {
+    version: u8,
+    cases: Vec<Entry>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entry {
+    id: String,
+    name: Option<String>,
+    #[serde(deserialize_with = "unique")]
+    inputs: BTreeMap<String, ExampleValue>,
+    expectation: ExampleExpectation,
+}
+fn unique<'de, D: Deserializer<'de>>(
+    decoder: D,
+) -> Result<BTreeMap<String, ExampleValue>, D::Error> {
+    struct Inputs;
+    impl<'de> Visitor<'de> for Inputs {
+        type Value = BTreeMap<String, ExampleValue>;
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("unique named inputs")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut result = BTreeMap::new();
+            while let Some((key, value)) = map.next_entry()? {
+                if result.insert(key, value).is_some() {
+                    return Err(A::Error::custom("duplicate example input"));
+                }
+            }
+            Ok(result)
+        }
+    }
+    decoder.deserialize_map(Inputs)
+}
+impl Entry {
+    fn valid(&self, target: &Symbol) -> bool {
+        !self.id.is_empty()
+            && shareable(&self.id)
+            && safe_case(self.name.as_deref(), &self.inputs, &self.expectation)
+            && self.id.len() <= 80
+            && self
+                .id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+            && self
+                .name
+                .as_ref()
+                .is_none_or(|n| valid_link_label(n) && n.chars().count() <= 80 && n.trim() == n)
+            && match &self.expectation {
+                ExampleExpectation::Raises(n) => {
+                    n.len() <= 80
+                        && n.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                        && n.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+                }
+                _ => true,
+            }
+            && self.inputs.iter().all(|(key, value)| {
+                target.fields.iter().any(|f| {
+                    &f.name == key
+                        && matches!(f.binding, "positional_or_keyword" | "keyword_only")
+                        && accepts(f, value)
+                })
+            })
+            && target
+                .fields
+                .iter()
+                .all(|f| !f.required || self.inputs.contains_key(&f.name))
+    }
+}
+/// Validate an exact in-memory candidate without executing the target.
+pub fn example_catalog(target: &Symbol, companion: Option<&str>) -> ExampleCatalog {
+    let mut catalog = ExampleCatalog {
+        version: 1,
+        cases: vec![],
+        issues: target
+            .warnings
+            .iter()
+            .filter(|w| w.starts_with("Example at line "))
+            .cloned()
+            .collect(),
+    };
+    if !target.example_eligible {
+        if companion.is_some() || !target.examples.is_empty() {
+            catalog.issues.push(
+                "Choose a public function with supported, nonsensitive scalar inputs.".into(),
+            );
+        }
+        return catalog;
+    }
+    for example in &target.examples {
+        catalog.cases.push(ExampleCase {
+            id: format!("{}:{}", example.source, example.line),
+            example: example.clone(),
+        });
+    }
+    let Some(text) = companion else {
+        return catalog;
+    };
+    let Some(data) = (text.len() <= EXAMPLE_LIMIT)
+        .then(|| serde_json::from_str::<Companion>(text).ok())
+        .flatten()
+        .filter(|data| data.version == 1)
+    else {
+        catalog
+            .issues
+            .push("Check the version 1 examples file, unique keys and 64 KiB limit.".into());
+        return catalog;
+    };
+    for (index, entry) in data.cases.into_iter().enumerate() {
+        if !entry.valid(target)
+            || catalog.cases.iter().any(|c| {
+                c.id == entry.id
+                    || c.example.inputs == entry.inputs
+                    || entry.name.is_some() && c.example.name == entry.name
+            })
+        {
+            catalog.issues.push(format!(
+                "Companion case {}: check the signature, unique id, label and inputs.",
+                index + 1
+            ));
+            continue;
+        }
+        catalog.cases.push(ExampleCase {
+            id: entry.id,
+            example: Example {
+                source: "companion",
+                line: 0,
+                name: entry.name,
+                inputs: entry.inputs,
+                expectation: entry.expectation,
+            },
+        });
+    }
+    catalog
+}
+pub fn read_examples(target: &Symbol) -> Result<ExampleCatalog, String> {
+    let path = target
+        .path
+        .with_extension(format!("{}.examples.json", target.name));
+    let error = || {
+        format!(
+            "{}: use a regular UTF-8 examples file up to 64 KiB.",
+            path.display()
+        )
+    };
+    match fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(example_catalog(target, None)),
+        Ok(meta) if meta.is_file() && meta.len() <= EXAMPLE_LIMIT as u64 => {}
+        _ => return Err(error()),
+    }
+    let mut text = String::new();
+    fs::File::open(&path)
+        .and_then(|file| {
+            file.take(EXAMPLE_LIMIT as u64 + 1)
+                .read_to_string(&mut text)
+        })
+        .map_err(|_| error())?;
+    Ok(example_catalog(target, Some(&text)))
+}
+
+// A guard against accidental reuse. Authors still review which synthetic inputs to share.
+fn shareable(text: &str) -> bool {
+    let lower = text.trim().to_ascii_lowercase();
+    !lower.contains(['\\', '\0'])
+        && !lower.split_whitespace().any(|part| {
+            part.starts_with(['/', '~'])
+                || part.starts_with("./")
+                || part.starts_with("../")
+                || part.contains("://")
+                || part.as_bytes().get(1..3) == Some(b":/")
+        })
+        && ![
+            "bearer ",
+            "basic ",
+            "password=",
+            "password:",
+            "token=",
+            "token:",
+            "api_key=",
+            "api-key:",
+            "authorization:",
+            "-----begin ",
+            "ghp_",
+            "github_pat_",
+            "sk-live-",
+            "sk_live_",
+        ]
+        .iter()
+        .any(|p| lower.contains(p))
+}
+
+pub(crate) fn safe_case(
+    name: Option<&str>,
+    inputs: &BTreeMap<String, ExampleValue>,
+    expectation: &ExampleExpectation,
+) -> bool {
+    let safe = |v: &ExampleValue| !matches!(v,ExampleValue::Text(t) if !shareable(t));
+    name.is_none_or(shareable)
+        && inputs.values().all(safe)
+        && match expectation {
+            ExampleExpectation::Returns(value) => safe(value),
+            ExampleExpectation::Raises(name) => shareable(name),
+            ExampleExpectation::Unspecified => true,
+        }
+}

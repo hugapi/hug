@@ -9,8 +9,9 @@ Try hug run calculate_shipping 10 --international
 Use hug run TARGET --help for the live options. This imports the module."
         }
         "inspect" => {
-            "Usage: hug inspect TARGET [--json] [--presentation | --against FILE [--strict]]
+            "Usage: hug inspect TARGET [--json] [--examples] [--presentation | --against FILE [--strict]]
        hug inspect --runtime FILE.py [FUNCTION] [--json | --openapi]
+Use --examples to inspect public example inputs and expectations.
 Read saved source without importing it. Use . or FILE.py to list definitions.
 --runtime imports a trusted application to read registrations. --openapi
 exports its JSON routes. Neither option invokes handlers or providers."

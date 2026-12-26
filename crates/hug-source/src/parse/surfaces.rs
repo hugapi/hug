@@ -52,24 +52,10 @@ fn registrations<'a>(
     launch_only: bool,
 ) -> Surfaces<'a> {
     let mut result = Surfaces::new();
-    // Repeating a plain module import need not hide a previous registration.
-    // Every binding must still be accounted for by a direct top-level import.
-    let mut first = None;
-    let mut count = 0;
-    for (index, stmt) in body.iter().enumerate() {
-        let Stmt::Import(i) = stmt else { continue };
-        for alias in &i.names {
-            if alias.name.as_str() == "hug" && alias.asname.is_none() {
-                first.get_or_insert(index);
-                count += 1;
-            }
-        }
-    }
-    let Some(import) = first else { return result };
-    let names = bindings.get_or_insert_with(|| Names::collect(body));
-    if (names.dynamic && !launch_only) || !names.bound_exactly("hug", count) {
+    let Some(import) = hug_import(body, bindings, launch_only) else {
         return result;
-    }
+    };
+    let names = bindings.as_ref().expect("checked import bindings");
     for (index, stmt) in body.iter().enumerate() {
         match stmt {
             Stmt::FunctionDef(f) => {
@@ -101,4 +87,30 @@ fn registrations<'a>(
         }
     }
     result
+}
+
+pub(super) fn hug_import<'a>(
+    body: &'a [Stmt],
+    bindings: &mut Option<Names<'a>>,
+    launch_only: bool,
+) -> Option<usize> {
+    // Repeating a plain module import need not hide a previous registration.
+    // Every binding must still be accounted for by a direct top-level import.
+    let mut first = None;
+    let mut count = 0;
+    for (index, stmt) in body.iter().enumerate() {
+        let Stmt::Import(i) = stmt else { continue };
+        for alias in &i.names {
+            if alias.name.as_str() == "hug" && alias.asname.is_none() {
+                first.get_or_insert(index);
+                count += 1;
+            }
+        }
+    }
+    let import = first?;
+    let names = bindings.get_or_insert_with(|| Names::collect(body));
+    if (names.dynamic && !launch_only) || !names.bound_exactly("hug", count) {
+        return None;
+    }
+    Some(import)
 }
