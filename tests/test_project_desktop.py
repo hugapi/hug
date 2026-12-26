@@ -35,6 +35,7 @@ def _watch():
     draft = window.findChild(QLineEdit, "weight")
     if not marker.with_suffix(".ready").exists():
         draft.setText("12")
+        marker.with_suffix(".title").write_text(window.windowTitle(), encoding="utf-8")
         marker.with_suffix(".ready").touch()
     if marker.with_suffix(".close").exists():
         marker.with_suffix(".draft").write_text(draft.text())
@@ -153,6 +154,66 @@ class ProjectDesktop(unittest.TestCase):
         self.assertFalse(self.project.apps)
         self.assertFalse(self.other.with_suffix(".imported").exists())
 
+    def test_grouped_module_review_tracks_visible_order_and_settings_changes(self):
+        self.other.write_text(
+            """from pathlib import Path
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication, QListWidget
+
+Path("other.imported").touch()
+
+def quote(weight: int): return weight
+def add(a: int, b: int): return a + b
+def tax(amount: int): return amount
+def discount(amount: int): return amount
+def broken(x): return x
+
+def _ready():
+    app = QApplication.instance()
+    window = next(w for w in app.topLevelWidgets() if w.isVisible())
+    names = window.findChild(QListWidget)
+    Path("titles").write_text(",".join(names.item(i).text() for i in range(names.count())))
+    app.quit()
+
+QTimer.singleShot(50, _ready)
+""",
+            encoding="utf-8",
+        )
+        layout = self.root / "hug.layout.toml"
+        settings = """[modules."other.py"]
+layout = "sidebar"
+hidden = ["other.py:add"]
+order = ["other.py:tax"]
+groups = {"other.py:tax" = "Billing", "other.py:quote" = "Billing"}
+"""
+        layout.write_text(settings, encoding="utf-8")
+        self.browse("other")
+        project = self.project
+        self.assertTrue(project.module_tools.isVisible())
+        self.assertEqual(
+            project.module_tools.toPlainText().splitlines()[1:],
+            ["Billing · tax, quote", "Other tools · discount"],
+        )
+        self.assertIn("other.add", project.review.toPlainText())
+        self.assertIn("Not shown", project.review.toPlainText())
+        project.search.setText("quote")
+        self.assertNotIn("Not shown", project.review.toPlainText())
+        self.assertFalse(self.other.with_suffix(".imported").exists())
+        layout.write_text(settings.replace("Billing", "Pricing"), encoding="utf-8")
+        self.confirm()
+        self.assertIn("changed", project.status.text())
+        self.assertIn("Pricing · tax, quote", project.module_tools.toPlainText())
+        self.assertFalse(project.trust.isChecked())
+        self.assertFalse(self.other.with_suffix(".imported").exists())
+        self.confirm()
+        self.wait(lambda: not project.apps)
+        self.assertEqual(
+            (self.root / "titles").read_text(), "Pricing,Tax,Quote,Other tools,Discount"
+        )
+        project.up.click()
+        self.wait(project.isEnabled)
+        self.assertFalse(project.module_tools.isVisible())
+
     def test_changed_package_initializer_requires_review_before_import(self):
         self.browse("parcel")
         self.browse("parcel.local · source")
@@ -233,7 +294,7 @@ class ProjectDesktop(unittest.TestCase):
             self.assertFalse(project.apps)
             self.assertFalse(list(self.root.rglob("*.imported")))
 
-    def test_search_explains_how_to_open_the_only_exported_alias(self):
+    def test_search_opens_the_only_exported_alias_after_explicit_trust(self):
         self.other.write_text(
             SOURCE + "\n__all__ = ['quote']\n",
             encoding="utf-8",
@@ -254,17 +315,133 @@ class ProjectDesktop(unittest.TestCase):
         self.assertIn("only if you trust", detail)
         command = "hug ui other.quote --library-root . --trust-library"
         self.assertIn(command, detail.splitlines())
-        self.assertIn("Browse only", project.status.text())
-        self.assertFalse(project.trust.isVisible())
+        self.assertNotIn("Browse only", project.status.text())
+        self.assertTrue(project.trust.isVisible())
+        self.assertFalse(project.trust.isChecked())
         self.assertFalse(project.open_button.isVisible())
+        self.assertTrue(project.alias_button.isVisible())
+        self.assertEqual(project.alias_button.text(), "Open quote")
+        self.assertFalse(project.alias_button.isEnabled())
         self.assertFalse(list(self.root.rglob("*.imported")))
 
+        project.trust.setFocus()
+        self.test.keyClick(project.trust, self.key.Key_Space)
+        self.test.keyClick(project.trust, self.key.Key_Tab)
+        self.assertTrue(project.alias_button.hasFocus())
+        self.test.keyClick(project.alias_button, self.key.Key_Space)
+        self.wait(lambda: self.other.with_suffix(".ready").exists())
+        self.assertIn("other", project.apps)
+        self.assertEqual(
+            self.other.with_suffix(".title").read_text(encoding="utf-8"), "Quote"
+        )
+        self.assertFalse(project.trust.isChecked())
+        self.assertFalse(project.alias_button.isEnabled())
+        self.assertFalse(self.other.with_suffix(".called").exists())
         self.other.with_suffix(".close").touch()
+        self.wait(lambda: not project.apps)
+        self.assertEqual(self.other.with_suffix(".draft").read_text(), "12")
+        self.assertFalse(project.alias_button.isEnabled())
+        self.other.with_suffix(".ready").unlink()
         subprocess.run(
             [HUG, *command.split()[1:]], cwd=self.root, check=True, timeout=15
         )
         self.assertEqual(self.other.with_suffix(".draft").read_text(), "12")
         self.assertFalse(self.other.with_suffix(".called").exists())
+
+    def test_alias_is_separate_from_module_and_rechecks_selection(self):
+        self.browse("other")
+        project = self.project
+        self.assertFalse(project.alias_button.isVisible())
+        project.trust.setChecked(True)
+        project.items.setCurrentRow(1)
+        self.assertFalse(project.trust.isChecked())
+        self.assertTrue(project.alias_button.isVisible())
+        self.assertTrue(project.open_button.isVisible())
+        project.trust.setChecked(True)
+        self.other.write_text(SOURCE.replace("1.25", "4.50"), encoding="utf-8")
+        project.alias_button.click()
+        self.wait(project.isEnabled)
+        self.assertIn("changed", project.status.text())
+        self.assertFalse(project.apps)
+        self.assertFalse(project.trust.isChecked())
+        self.assertFalse(self.other.with_suffix(".imported").exists())
+        self.assertEqual(project.items.currentItem().alias, "quote")
+        project.trust.setChecked(True)
+        project.items.setCurrentRow(0)
+        self.assertFalse(project.alias_button.isVisible())
+        self.assertFalse(project.open_button.isEnabled())
+
+    def test_namespace_alias_explains_the_missing_package_without_offering_import(self):
+        folder = self.root / "desk"
+        folder.mkdir()
+        (folder / "rates.py").write_text(
+            SOURCE + "\n__all__ = ['quote']\n", encoding="utf-8"
+        )
+        self.project.fetch("desk.rates")
+        self.wait(self.project.isEnabled)
+        self.assertIn("__init__.py", self.project.review.toPlainText())
+        self.assertNotIn("--trust-library", self.project.review.toPlainText())
+        self.assertFalse(self.project.alias_button.isVisible())
+        self.assertFalse(self.project.trust.isVisible())
+        (folder / "__init__.py").touch()
+        self.project.fetch("desk.rates")
+        self.wait(self.project.isEnabled)
+        self.assertTrue(self.project.alias_button.isVisible())
+        self.assertFalse(self.project.trust.isChecked())
+        self.assertFalse(list(self.root.rglob("*.imported")))
+
+    def test_large_module_without_callable_reviews_keeps_module_action_separate(self):
+        self.other.write_text(
+            SOURCE + "".join(f"\ndef cost{i}(x: int): return x\n" for i in range(127)),
+            encoding="utf-8",
+        )
+        self.browse("other")
+        project = self.project
+        project.search.setText("other.quote")
+        self.assertIn("No individual launch review", project.review.toPlainText())
+        self.assertNotIn("--trust-library", project.review.toPlainText())
+        self.assertFalse(project.alias_button.isVisible())
+        self.assertTrue(project.open_button.isVisible())
+        project.trust.setChecked(True)
+        self.assertFalse(project.alias_button.isEnabled())
+        self.assertTrue(project.open_button.isEnabled())
+        self.assertFalse(list(self.root.rglob("*.imported")))
+
+    def test_alias_change_after_catalog_recheck_blocks_import(self):
+        self.browse("other")
+        project = self.project
+        project.items.setCurrentRow(1)
+        project.trust.setChecked(True)
+        start = project.start_module
+
+        def edit_then_launch():
+            self.other.write_text(SOURCE.replace("1.25", "4.50"), encoding="utf-8")
+            start()
+
+        with patch.object(project, "start_module", edit_then_launch):
+            project.alias_button.click()
+            self.wait(project.isEnabled)
+        self.wait(lambda: not project.apps)
+        self.assertIn("Cannot open other", project.status.text())
+        self.assertFalse(self.other.with_suffix(".imported").exists())
+
+    def test_alias_requires_a_reviewed_local_public_scalar_form(self):
+        for source in (
+            "def f(data): return data",
+            "def f(x: int, *, _actor): return x",
+            "def f(x: int): raise NotImplementedError",
+            "import hug\n@hug.cli()\ndef f(x: int): return x",
+            "from parcel.local import estimate as f",
+        ):
+            with self.subTest(source=source):
+                self.other.write_text(
+                    source + "\nquote = f\n__all__ = ['quote']\n", encoding="utf-8"
+                )
+                self.project.fetch("other")
+                self.wait(self.project.isEnabled)
+                self.assertFalse(self.project.alias_button.isVisible())
+                self.assertFalse(self.project.trust.isVisible())
+                self.assertFalse(list(self.root.rglob("*.imported")))
 
     def test_project_never_browses_excluded_directories_through_reexports(self):
         package = self.root / "parcel"

@@ -332,6 +332,7 @@ a{color:#225e98} summary{cursor:pointer}a:focus-visible,summary:focus-visible,in
 button{background:#225e98;color:white;cursor:pointer}select,button{font:inherit;padding:.55rem;border:1px solid #506780;border-radius:.5rem;margin:.5rem}button:focus-visible,select:focus-visible{outline:3px solid #146fc2;outline-offset:3px}label{display:block}input{display:block;width:100%;font:inherit;border:1px solid #506780;border-radius:.5rem;padding:.65rem;margin:.3rem 0 1rem}
 article{padding:1rem 1.2rem;margin:.7rem 0;border-radius:.7rem;border:1px solid #cfdfee;background:white;overflow-wrap:anywhere}
 main{overflow-wrap:anywhere}nav a{display:inline-block;padding:.5rem 0}p{margin:.4rem 0}code{font-size:1rem}small{color:#506780}pre{white-space:pre-wrap;background:#e9f3fd;padding:1rem}
+#module-tools h2{font-size:1.2rem;margin:1rem 0 .4rem}#module-tools h3{font-size:1rem;margin:.5rem 0 0}#module-tools ol{margin:.2rem 0 .5rem;padding-left:1.8rem}
 "#;
 /// Files are selected by catalog identity, never by joining an arbitrary URL.
 fn project_module(
@@ -351,13 +352,33 @@ fn project_module(
         );
         return Ok(());
     }
-    let Ok((kind, module)) =
-        crate::library::module_capability(&data.selected.root.path, &current.module)
-    else {
+    let options = crate::library::module_options(&data.selected.root.path, &current.module);
+    let Some((kind, module)) = options.launch else {
         html.push_str("<p>No application to open here. Choose a module with supported public functions or an authored page.</p>");
         return Ok(());
     };
     pages.insert(module.path, kind == "page");
+    if kind == "page" {
+        html.push_str("<p>This module opens its authored page.</p>");
+    } else {
+        html.push_str(r#"<section id="module-tools" aria-labelledby="tools-title"><h2 id="tools-title">Tools that will open</h2>"#);
+        let mut count = 0;
+        for section in options.sections {
+            if let Some(label) = section.label {
+                write!(html, "<h3>{}</h3>", escape(&label)).unwrap();
+            }
+            html.push_str("<ol>");
+            for name in section.names {
+                write!(html, "<li><code>{}</code></li>", escape(&name)).unwrap();
+                count += 1;
+            }
+            html.push_str("</ol>");
+        }
+        if count < current.callables.len() {
+            html.push_str("<p>This layout omits hidden tools, aliases, re-exports and unsupported functions.</p>");
+        }
+        html.push_str("</section>");
+    }
     let file = current.module.replace('.', "/");
     let token = data.issue(Review {
         step: Step::Module { catalog },

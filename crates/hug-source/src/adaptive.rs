@@ -40,7 +40,9 @@ pub struct Entry {
     pub cost: usize,
 }
 
-fn exclusion(symbol: &Symbol) -> Option<&'static str> {
+/// Assess the signature independently of how a public name was exported.
+/// The caller must separately verify the selected export and module registration.
+pub fn exclusion(symbol: &Symbol) -> Option<&'static str> {
     if !symbol.authored_surfaces.is_empty() {
         return Some("Already registered. Use the authored interface.");
     }

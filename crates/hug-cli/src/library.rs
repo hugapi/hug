@@ -17,6 +17,8 @@ pub struct Selection {
     pub catalog: Catalog,
 }
 
+const MAX_BROWSE_REVIEWS: usize = 128;
+
 impl Selection {
     pub fn kind(&self) -> &'static str {
         self.root.kind()
@@ -57,7 +59,7 @@ impl Selection {
             .zip(&self.catalog.callables)
         {
             if !only
-                && (self.catalog.callables.len() <= 128
+                && (self.catalog.callables.len() <= MAX_BROWSE_REVIEWS
                     || self.function.as_ref() == Some(&call.name))
             {
                 let target = format!("{}.{}", self.catalog.module, call.name);
@@ -87,31 +89,72 @@ impl Selection {
     }
 }
 
-/// Presentation hint only. A trusted launch must check the revision and
-/// live registrations again. Do not expose parser diagnostics or private names.
-pub(super) fn module_capability(
-    root: &Path,
-    module: &str,
-) -> Result<(&'static str, hug_source::adaptive::ReviewedModule), String> {
+/// A module and an alias can be launched independently. Neither is permission
+/// to import a project or to bypass the worker's live registration checks.
+#[derive(Default)]
+pub(super) struct ModuleOptions {
+    pub launch: Option<(&'static str, hug_source::adaptive::ReviewedModule)>,
+    pub sections: Vec<hug_source::adaptive::Section>,
+    aliases: bool,
+}
+
+// Python's trusted library resolver requires a concrete initializer for
+// each parent. Ordinary module launches also support namespace packages.
+fn concrete_parents(catalog: &Catalog) -> bool {
+    catalog.module.match_indices('.').all(|(end, _)| {
+        catalog
+            .revisions
+            .iter()
+            .any(|r| r.kind == "source" && r.module == catalog.module[..end])
+    })
+}
+
+impl ModuleOptions {
+    fn allows_alias(&self, call: &library::Callable) -> bool {
+        self.aliases
+            && call.evidence == "alias"
+            && call.symbol.as_deref().is_some_and(|s| {
+                hug_source::adaptive::exclusion(s).is_none()
+                    && s.fields.iter().all(|f| {
+                        matches!(
+                            f.annotation.as_deref(),
+                            Some("int" | "float" | "str" | "bool")
+                        ) && f.control.is_some()
+                            && !f.inferred_from_default
+                            && !hug_source::hide_default(&f.name)
+                    })
+            })
+    }
+}
+
+pub(super) fn module_options(root: &Path, module: &str) -> ModuleOptions {
     use hug_source::adaptive;
-    let unavailable = "Choose an eligible module or an authored page.";
-    let review = adaptive::review(root, module).map_err(|_| unavailable)?;
-    let (mut symbols, registration) =
-        adaptive::declarations(&review.path).map_err(|_| unavailable)?;
+    let mut options = ModuleOptions::default();
+    let Ok(review) = adaptive::review(root, module) else {
+        return options;
+    };
+    let Ok((mut symbols, registration)) = adaptive::declarations(&review.path) else {
+        return options;
+    };
     match registration {
-        adaptive::Registration::Page => return Ok(("page", review)),
-        adaptive::Registration::Other => return Err(unavailable.into()),
-        adaptive::Registration::Undeclared => {}
+        adaptive::Registration::Page => options.launch = Some(("page", review)),
+        adaptive::Registration::Other => (),
+        adaptive::Registration::Undeclared => {
+            options.aliases = true;
+            if symbols.is_empty() {
+                return options;
+            }
+            let Ok((_, sections)) = crate::adaptive::tools(root, &review.path, &mut symbols, false)
+            else {
+                return options;
+            };
+            if !sections.is_empty() {
+                options.launch = Some(("forms", review));
+                options.sections = sections;
+            }
+        }
     }
-    if symbols.is_empty() {
-        return Err(unavailable.into());
-    }
-    let (_, sections) =
-        crate::adaptive::tools(root, &review.path, &mut symbols, false).map_err(|_| unavailable)?;
-    if sections.is_empty() {
-        return Err(unavailable.into());
-    }
-    Ok(("forms", review))
+    options
 }
 
 pub(super) fn project_module(root: Root, target: &str) -> Result<Selection, String> {
@@ -122,6 +165,38 @@ pub(super) fn project_module(root: Root, target: &str) -> Result<Selection, Stri
         catalog,
         function: None,
     })
+}
+
+/// Recreate the same scoped selection that supplied the desktop review.
+/// Ordinary library lookup can follow unrelated exports into excluded trees.
+pub fn project_alias(project: &Path, root: &Path, target: &str) -> Result<Selection, String> {
+    let unavailable = "Refresh the project and select a reviewed local alias.";
+    let (module, name) = target.rsplit_once('.').ok_or(unavailable)?;
+    let mut selected = select_using(project, module, Some(root), project_module)?;
+    if selected.kind() != "project"
+        || !concrete_parents(&selected.catalog)
+        || selected.catalog.callables.len() > MAX_BROWSE_REVIEWS
+        || project.canonicalize().map_err(|_| unavailable)? != selected.root.path
+        || !selected
+            .catalog
+            .selected
+            .as_ref()
+            .is_some_and(|m| m.kind == "source")
+    {
+        return Err(unavailable.into());
+    }
+    let options = module_options(project, module);
+    if !selected
+        .catalog
+        .callables
+        .iter()
+        .any(|call| call.name == name && options.allows_alias(call))
+    {
+        return Err(unavailable.into());
+    }
+    selected.function = Some(name.to_owned());
+    selected.target = target.to_owned();
+    Ok(selected)
 }
 
 pub(super) fn locate(root: Root, target: &str) -> Result<Selection, String> {
@@ -310,12 +385,28 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
                 .as_ref()
                 .is_some_and(|m| m.kind == "source")
         {
-            match module_capability(&project, &selection.catalog.module) {
-                Ok((kind, review)) => {
-                    data["module_capability"] = json!(kind);
-                    data["module_review"] = json!(review.revision);
+            let options = module_options(&project, &selection.catalog.module);
+            if scoped && selection.kind() == "project" {
+                let alias_key = if concrete_parents(&selection.catalog) {
+                    "alias_form"
+                } else {
+                    "alias_requires_package"
+                };
+                for (index, call) in selection.catalog.callables.iter().enumerate() {
+                    let item = &mut data["callables"][index];
+                    if item["review"].is_string() && options.allows_alias(call) {
+                        item[alias_key] = json!(true);
+                    }
                 }
-                Err(_) => data["module_capability"] = json!("unavailable"),
+                if !options.sections.is_empty() {
+                    data["module_sections"] = json!(options.sections);
+                }
+            }
+            if let Some((kind, review)) = options.launch {
+                data["module_capability"] = json!(kind);
+                data["module_review"] = json!(review.revision);
+            } else {
+                data["module_capability"] = json!("unavailable");
             }
         }
         return write_output(&mut std::io::stdout().lock(), format_args!("{data}"));
