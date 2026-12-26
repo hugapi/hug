@@ -82,12 +82,15 @@ The three regression tests including the real pair passed on 3.12.
 The [protocol upgrade workflow](../.github/workflows/protocol-upgrade.yml)
 runs on a push to `codex/hug-3` changing that workflow, or manual dispatch
 where available. It builds
-[the protocol 22 baseline](https://github.com/hugapi/hug/commit/50bbe65e5f4890df7b7853c3ade0d2fb9547ee54)
-and the selected candidate in separate directories. The pinned checkout
-has no Studio dependency. Its CLI, adapter and native module all declare
-protocol 22. Both builds use their own source archives, native wheel
-checks, installed packaging tests and bundled manual. The candidate
-driver then tests that exact pair without installing extras.
+[the protocol 25 baseline](https://github.com/hugapi/hug/commit/fbe5a2c1d5c71d2324b181d34f3d4422fab54cee)
+and the selected protocol 26 candidate in separate directories. Both
+builds use their own source archives, native wheel checks, installed
+packaging tests and bundled manual. The candidate driver tests that
+exact pair without installing extras. A separate installation then tests
+native corrections and fixtures with the same candidate wheel and Qt.
+After rollback and native checks, both distributions
+must still match the hashes from the clean installs. The [combined
+rehearsal](../packaging/candidate.md) includes hug studio separately.
 
 | Host | CPython |
 | --- | --- |
