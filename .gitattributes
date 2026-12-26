@@ -5,3 +5,8 @@ crates/hug-cli/src/docs/*.css text eol=lf
 crates/hug-cli/src/docs/*.js text eol=lf
 /README.md text eol=lf
 docs/**/*.md text eol=lf
+
+# Preserve Linux interpreter lines and Bash syntax in archives built on Windows.
+tools/beta/launcher.py text eol=lf
+tools/beta/shell.bash text eol=lf
+packaging/*.sh text eol=lf
