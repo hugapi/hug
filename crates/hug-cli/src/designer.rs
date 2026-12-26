@@ -74,15 +74,23 @@ fn project_file(root: &Path, target: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
+pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     let mut target = None;
     let mut no_open = false;
     let mut native = None;
-    for arg in args {
+    let mut library = false;
+    let mut library_root = None;
+    while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => {
                 println!("{}", help::command("design"));
                 return Ok(0);
+            }
+            "--library" if !library => library = true,
+            "--library-root" if library_root.is_none() => {
+                library_root = Some(PathBuf::from(
+                    args.next().ok_or("Choose a library search directory.")?,
+                ));
             }
             "--web" | "--native" if native.is_none() => native = Some(arg == "--native"),
             "--no-open" if !no_open => no_open = true,
@@ -95,6 +103,12 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
     }
     let root = env::current_dir().map_err(|e| e.to_string())?;
     let selection = match target.as_deref() {
+        Some(name) if library || library_root.is_some() => Target::Library(Box::new(
+            crate::library::select(&root, name, library_root.as_deref())?,
+        )),
+        None if library || library_root.is_some() => {
+            return Err("Choose a library module or function.".into())
+        }
         None | Some(".") => Target::Project,
         Some(file) if file.ends_with(".py") => Target::File(project_file(&root, file)?),
         Some(name) => {

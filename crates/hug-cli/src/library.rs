@@ -22,6 +22,28 @@ impl Selection {
         }
     }
 
+    pub fn verify(&self, expected: &str) -> Result<(), String> {
+        let call = self
+            .catalog
+            .callables
+            .iter()
+            .find(|c| Some(&c.name) == self.function.as_ref())
+            .ok_or("Choose one qualified function for review.")?;
+        if library::review(
+            &self.root.path,
+            self.kind(),
+            &self.target,
+            call,
+            &self.catalog,
+        )? != expected
+        {
+            return Err(
+                "The library changed. Review the selected function again before importing.".into(),
+            );
+        }
+        Ok(())
+    }
+
     pub fn describe(&self) -> Result<Value, String> {
         let mut value = serde_json::to_value(&self.catalog).map_err(|e| e.to_string())?;
         value["version"] = json!(1);
@@ -34,8 +56,24 @@ impl Selection {
             .iter_mut()
             .zip(&self.catalog.callables)
         {
+            if self.catalog.callables.len() <= 128 || self.function.as_ref() == Some(&call.name) {
+                let target = format!("{}.{}", self.catalog.module, call.name);
+                if let Ok(id) =
+                    library::review(&self.root.path, self.kind(), &target, call, &self.catalog)
+                {
+                    entry["review"] = json!(id);
+                }
+            }
             if let Some(symbol) = call.symbol.as_deref() {
                 entry["fields"] = json!(symbol.fields);
+                for (item, field) in entry["fields"]
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .zip(&symbol.fields)
+                {
+                    item["inferred_from_default"] = json!(field.inferred_from_default);
+                }
                 entry["suggestions"] = json!(call.suggestions);
             } else {
                 entry["fields"] = json!([]);
@@ -101,7 +139,7 @@ pub fn select(project: &Path, target: &str, explicit: Option<&Path>) -> Result<S
     let first=matches.next().ok_or("No matching public module or callable. Check the selected interpreter or use hug library MODULE --root DIRECTORY.")?;
     if let Some(other) = matches.next() {
         return Err(format!(
-            "Ambiguous library origin in {} and {}. Choose --root DIRECTORY.",
+            "Ambiguous library origin in {} and {}. Choose --library-root DIRECTORY for forms or --root DIRECTORY for hug library.",
             first.root.path.display(),
             other.root.path.display()
         ));
