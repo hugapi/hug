@@ -711,6 +711,10 @@ fn control(
                 write!(html, "<select {attrs}>").unwrap();
                 // Browsers select the first enabled option by default. A
                 // required field needs an explicit choice, especially Yes/No.
+                let choices = match control {
+                    Kind::Choices(choices) => choices.as_slice(),
+                    _ => &[],
+                };
                 let current = (!value.is_empty()
                     || state.values.contains_key(&field.name)
                     || field.default.as_ref().is_some_and(|d| !d.is_null()))
@@ -721,15 +725,20 @@ fn control(
                     } else {
                         ""
                     };
+                    let prompt = choice_caption("Choose an option", choices);
                     write!(
                         html,
-                        r#"<option value="" disabled{selected}>Choose an option</option>"#
+                        r#"<option value="" disabled{selected}>{prompt}</option>"#
                     )
                     .unwrap();
                 }
                 if let Kind::Choices(choices) = &field.kind {
                     for choice in choices {
-                        option(html, choice, choice, current);
+                        if choice.is_empty() {
+                            option(html, choice, &choice_caption("(empty)", choices), current);
+                        } else {
+                            option(html, choice, choice, current);
+                        }
                     }
                 } else {
                     option(html, "true", "Yes", current);
@@ -783,6 +792,20 @@ fn control(
         .unwrap();
     }
     html.push_str("</div>");
+}
+
+// Match the desktop captions, including collisions after HTML collapses spaces.
+fn choice_caption(base: &'static str, choices: &[String]) -> Cow<'static, str> {
+    let mut caption = Cow::Borrowed(base);
+    let mut number = 1;
+    while choices
+        .iter()
+        .any(|choice| choice.split_whitespace().eq(caption.split_whitespace()))
+    {
+        number += 1;
+        caption = Cow::Owned(format!("{base} {number}"));
+    }
+    caption
 }
 
 fn option(html: &mut String, value: &str, text: &str, current: Option<&str>) {

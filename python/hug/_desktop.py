@@ -268,6 +268,16 @@ class Choice(QComboBox):
         return doc.toPlainText()
 
 
+def _choice_caption(base, labels):
+    """Keep generated labels distinct from real choices, even after HTML spacing."""
+    caption = base
+    number = 1
+    while caption in labels:
+        number += 1
+        caption = f"{base} {number}"
+    return caption
+
+
 def _control(field):
     kind = field["control"]
     default = field.get("default")
@@ -277,13 +287,16 @@ def _control(field):
         widget.setChecked(default is True)
     elif kind == "select":
         widget = Choice()
-        widget.setPlaceholderText("Choose an option")
+        choices = field.get("choices", [])
+        labels = {" ".join(value.split()) for value in choices}
+        widget.setPlaceholderText(_choice_caption("Choose an option", labels))
         if field.get("boolean"):
             widget.addItem("Yes", "true")
             widget.addItem("No", "false")
         else:
-            widget.addItems(field.get("choices", []))
-        widget.setCurrentIndex(-1 if default is None else widget.findText(initial))
+            for value in choices:
+                widget.addItem(value or _choice_caption("(empty)", labels), value)
+        widget.setCurrentIndex(-1 if default is None else widget.findData(initial))
     elif kind in ("strings", "repeatable_text", "nullable_repeatable_text"):
         widget = StringList(field.get("label") or _title(field["name"]), default or [])
     elif kind == "textarea":
@@ -332,7 +345,7 @@ def _value(control):
     if isinstance(control, QComboBox):
         if control.currentIndex() < 0:
             return None
-        return control.currentData() or control.currentText()
+        return control.currentData()
     if isinstance(control, QPlainTextEdit):
         return control.document().toRawText().replace("\u2029", "\n")
     return control.text()
