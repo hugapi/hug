@@ -11,13 +11,13 @@ Keep isolated build directories and environments for parallel verification.
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
 | Lead | Release evidence | Track the [frozen Linux trial](research/release-evidence.md), platform jobs and next build separately |
-| Access | Native startup | Verify broken display and missing backend diagnostics before project imports in launches and fixtures |
-| Parity | Cross-interface fixtures | Check public dotted paths, duplicate labels, empty choices and typed booleans with each engine |
-| Numbers | Profile evidence | Compare template and component measurement boundaries, failures and privacy |
+| Access | Shared inputs | Check conversion and recovery for shipping, CSV and image forms |
+| Parity | Release artifacts | Verify a single core wheel through rollback and both studio previews, recording exact digests |
+| Numbers | Performance | Measure invalid input corrections and count handler calls independently |
 | hug studio team | Native workspace and browser editor | Share inert widgets, review, save, rollback, run and verify both interfaces |
 
 Next native gates include desktop accessibility on each platform,
-platform packaging, and paired edit-to-run tests. Require
+platform packaging, and replaying the [editor round trip](research/authoring/roundtrip.md) with candidate builds. Require
 explicit support before enabling a composition. Keep unsupported pages closed.
 
 [Offline studio pairing](research/studio-pair26.md) and

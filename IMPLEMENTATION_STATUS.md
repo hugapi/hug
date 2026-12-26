@@ -24,6 +24,15 @@ across four adapters, [table outcomes](docs/profile.md), Qt startup before
 project import and [installed file verification](packaging/upgrade.md).
 These checks do not replace a candidate run.
 
+**Shared application behavior.** HOPEs 306 and 319 now cover
+[CLI formatters](docs/commands.md#format-a-command-result) and review
+of CLI output modes. HOPE 309 supports [paged adapters](docs/table-options.md#reuse-a-paged-reader)
+with stored attributes and bounded rows. HOPEs 305 and 326 distinguish
+blank choices and refuse [ambiguous web line endings](docs/enums.md).
+HOPE 323 now includes [component action outcomes](docs/profile.md).
+See [integrated evidence](research/release-evidence.md#from-a-fresh-install-to-a-working-board)
+for platform scope and the builds used.
+
 | HOPE | Gate and owner | Required evidence and documentation still owed |
 | --- | --- | --- |
 | 0, 1 | M0 process | Keep index and decisions in HOPE. Record substantive design changes before implementation. |
