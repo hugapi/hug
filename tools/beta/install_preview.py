@@ -15,7 +15,11 @@ APP = HERE.parents[1] / "flutter"
 LAUNCHER = HERE / "launcher.py"
 OLD = "b6364eebb6a7bd117e6aa8182ebcc0ef34a1e15c081926f93cbcf9acfe748d4f"
 FIRST_PREVIEW = "e02740c2a71e5926efa4093ec707812651e5f1fb8356c77c19a4fc319d01b331"
-BACKUPS = {OLD: "start.before-flutter", FIRST_PREVIEW: "start.before-paired-flutter"}
+BACKUPS = {
+    OLD: "start.before-flutter",
+    FIRST_PREVIEW: "start.before-paired-flutter",
+    "ca6ab19bcc4084c4098ea5b5e3cc0e0f4a3c87724257a89f6524c6b04e72b6a7": "start.before-aws-sdk",
+}
 TOOLS = runpy.run_path(str(LAUNCHER))
 digest = TOOLS["digest"]
 read = TOOLS["read"]

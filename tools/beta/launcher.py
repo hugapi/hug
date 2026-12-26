@@ -14,6 +14,17 @@ from pathlib import Path
 
 HOME = Path(__file__).absolute().parent
 STATE = HOME / "active.json"
+# Only an explicit SDK receipt extends the verified application and Studio pair.
+AWS_SDK = {
+    "awscrt-0.38.3-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl": "d20ca1fb90d56e20f31b2014f3339e895149e699cc09628e3159698eec2e1d08",
+    "boto3-1.45.8-py3-none-any.whl": "a431015e3ceb770c82c8742c43ab0371045576f36931ed9701698602d20dd974",
+    "botocore-1.45.8-py3-none-any.whl": "5f17347946d1d13293c2ffba1b8c3ea614adf7a1e55f15190db1325527f05464",
+    "jmespath-1.1.0-py3-none-any.whl": "a5663118de4908c91729bea0acadca56526eb2698e83de10cd116ae0f4e97c64",
+    "python_dateutil-4.0.0-py3-none-any.whl": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+    "s3transfer-0.19.5-py3-none-any.whl": "0b4f8516a5dda809eba31d0838da0222a267363f9d7666fb7f8e03aeed69790f",
+    "tzdata-2026.6-py2.py3-none-any.whl": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+    "urllib3-2.8.1-py3-none-any.whl": "12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435",
+}
 
 
 def check_home(home, *, init=False):
@@ -99,6 +110,10 @@ def validate(report):
         )
     ):
         raise ValueError("Expected a verified Linux pair and both previews.")
+    if "aws_sdk" in report:
+        if report["aws_sdk"] != AWS_SDK:
+            raise ValueError("Expected the exact pinned AWS SDK wheels.")
+        return wheels | AWS_SDK
     return wheels
 
 

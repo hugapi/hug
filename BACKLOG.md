@@ -6,6 +6,15 @@ and what to pick up next. Update assignments at handoff. Use one writer per
 area. The lead reviews diffs, runs integrated tests and pushes scoped commits.
 Keep isolated build directories and environments for parallel verification.
 
+## Independent execution
+
+Branch codex/execution builds on d97e8a18. The runtime lead owns
+the Rust binder, local destination, command integration and beta switch.
+The packaging, lifecycle and proposal owners cover the emulator,
+reviewed AWS plans, SDK checks and the interaction matrix. A separate
+mobile check exercises the existing renderer. The one authorized live
+trial is closed. Never reuse it as permission for another deployment.
+
 ## Owner trial
 
 The [overnight workshop](MORNING.md) is ready for independent trial.
@@ -65,6 +74,6 @@ reviews for reproductions. Never infer access from a provider count.
 ## Requires owner input
 
 The [owner walkthrough](research/usability/owner.md), manual
-screen-reader checks and an authorized provider deployment remain open.
+screen-reader checks and a production deployment assessment remain open.
 Keep preparatory work separate from outcomes. No release, public service,
 or material spending without authorization. Do not recruit participants.

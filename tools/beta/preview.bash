@@ -83,3 +83,11 @@ hug-morning() {
 if [[ -f "$HUG_BETA_HOME/projects/workshop/MORNING.md" ]]; then
     printf '\nType hug-morning for the workshop guide. Try cd ../workshop/journal && hug ui file.py\n'
 fi
+
+hug-execution() {
+    cat "$HUG_BETA_HOME/projects/execution/MORNING.md"
+}
+
+if [[ -f "$HUG_BETA_HOME/projects/execution/MORNING.md" ]]; then
+    printf '\nType hug-execution to try one function from several clients, or hug execution for syntax.\n'
+fi

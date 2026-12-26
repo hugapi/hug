@@ -27,7 +27,7 @@ def seed(home):
         raise ValueError("Choose the existing private beta with a projects folder.")
     source = ROOT / "examples/workshop"
     copies = {
-        "MORNING.md": ROOT / "MORNING.md",
+        "MORNING.md": source / "MORNING.md",
         "README.md": source / "README.md",
     }
     for folder, names in FILES.items():
