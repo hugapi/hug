@@ -499,7 +499,9 @@ def check(wheel: Path, *, forms: bool = False, receipt: Path | None = None):
         # interpreter has them installed. Older upgrade baselines lack this test.
         extras = ROOT / "tests/test_native_distribution.py"
         if extras.is_file():
+            env["HUG_TRIAL_WHEEL"] = str(wheel.resolve())
             run(python, "-I", extras, "--base-only", "-v")
+            del env["HUG_TRIAL_WHEEL"]
         # The macOS upgrade job also copies this checker into the pinned a1
         # checkout. verify_payload already required an exact version match.
         if not wheel.name.startswith("hug-3.0.0a1-"):
