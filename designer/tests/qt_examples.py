@@ -7,9 +7,16 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLineEdit, QPlainTextEdit
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+)
 
-from hug_studio.example_edit import ExampleEdit
+from hug_studio.example_edit import ExampleEdit, SampleInputs
 from hug_studio.sample_output import ExampleTest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -77,6 +84,139 @@ class Examples(qt_options.StudioCase):
         d.expected.kind.setCurrentText("Return number")
         d.expected.text.setText("0")
         return d
+
+    def samples(self, capture=False):
+        self.press(self.panel.capture if capture else self.panel.samples)
+        d = QApplication.activeModalWidget()
+        self.assertIsInstance(d, SampleInputs)
+        return d
+
+    def test_manual_preview_captures_only_checked_inputs_and_no_output(self):
+        w = self.open()
+        self.press(self.panel.load)
+        self.assertFalse(
+            self.panel.samples.isVisible() or self.panel.capture.isVisible()
+        )
+        self.press(self.panel.clear)
+        w.select("@result")
+        output = w.inspector.findChild(QPlainTextEdit, "sample-output")
+        output.setPlainText("UNRELATED_DISPLAY_TEXT")
+        d = self.samples()
+        self.assertTrue(
+            all(row.kind.currentData() == "omit" for row in d.rows.values())
+        )
+        self.press(d.next)
+        self.assertIn("at least one", d.problem.text())
+        d.rows["weight"].kind.setCurrentText("Number")
+        d.rows["weight"].text.setText("0")
+        d.rows["international"].kind.setCurrentText("False")
+        self.press(d.next)
+        self.assertEqual(w.canvas.findChild(QLineEdit, "weight").text(), "0")
+        self.assertFalse(w.canvas.findChild(QCheckBox, "international").isChecked())
+        self.assertFalse(w.canvas.findChild(QPushButton, "submit").isEnabled())
+        self.assertIn(
+            "Manual sample inputs", w.canvas.findChild(QLabel, "previewNote").text()
+        )
+        self.assertFalse(w.draft.dirty or w.draft.can_undo)
+        d = self.samples(capture=True)
+        self.assertTrue(all(not check.isChecked() for check in d.rows.values()))
+        self.press(d.next)
+        self.assertIn("at least one", d.problem.text())
+        self.press(d.rows["weight"])
+        self.press(d.next)
+        proposal = QApplication.activeModalWidget()
+        self.assertIsInstance(proposal, ExampleEdit)
+        self.assertEqual(proposal.inputs["weight"].text.text(), "0")
+        self.assertEqual(proposal.inputs["international"].kind.currentData(), "omit")
+        self.assertEqual(proposal.expected.kind.currentIndex(), -1)
+        self.assertEqual(proposal.expected.text.text(), "")
+        proposal.identifier.setText("zero")
+        self.press(proposal.review)
+        self.assertIn("Expectation", proposal.problem.text())
+        proposal.expected.kind.setCurrentText("Return number")
+        proposal.expected.text.setText("0")
+        self.press(proposal.review)
+        self.assertNotIn("UNRELATED_DISPLAY_TEXT", proposal.diff.toPlainText())
+        self.unchanged()
+        self.saved(
+            proposal,
+            {
+                "id": "zero",
+                "inputs": {"weight": 0},
+                "expectation": {"kind": "returns", "value": 0},
+            },
+        )
+        self.assertIsNone(self.panel.inputs)
+        self.assertFalse(self.panel.capture.isVisible())
+        self.assertEqual(output.toPlainText(), "UNRELATED_DISPLAY_TEXT")
+
+    def test_capture_omits_required_fields_until_explicit_and_cancel_keeps_samples(
+        self,
+    ):
+        w = self.open(b"""from pathlib import Path
+Path(__file__).with_name("imported").touch()
+
+def home(tag: str, note: str="Unselected source text", fee: float | None=10.0, rush: bool=True):
+    raise AssertionError
+""")
+        d = self.samples()
+        d.rows["tag"].kind.setCurrentText("Text")
+        d.rows["tag"].text.setText("EXCLUDED")
+        d.rows["note"].kind.setCurrentText("Text")
+        d.rows["fee"].kind.setCurrentText("Null")
+        d.rows["rush"].kind.setCurrentText("False")
+        self.press(d.next)
+        self.assertTrue(w.canvas.findChild(QCheckBox, "").isChecked())
+        d = self.samples(capture=True)
+        for key in ("note", "fee", "rush"):
+            self.press(d.rows[key])
+        self.press(d.next)
+        proposal = QApplication.activeModalWidget()
+        self.assertEqual(proposal.inputs["tag"].kind.currentIndex(), -1)
+        self.assertEqual(proposal.inputs["tag"].text.text(), "")
+        proposal.identifier.setText("manual")
+        proposal.expected.kind.setCurrentText("Return null")
+        self.press(proposal.review)
+        self.assertIn("tag", proposal.problem.text())
+        proposal.inputs["tag"].kind.setCurrentText("Text")
+        proposal.inputs["tag"].text.setText("approved")
+        self.press(proposal.review)
+        self.assertIn('"note": ""', proposal.diff.toPlainText())
+        self.assertIn('"rush": false', proposal.diff.toPlainText())
+        self.assertIn('"fee": null', proposal.diff.toPlainText())
+        self.assertNotIn("EXCLUDED", proposal.diff.toPlainText())
+        self.assertNotIn("Unselected source text", proposal.diff.toPlainText())
+        self.press(proposal.cancel)
+        d = self.samples()
+        self.assertEqual(d.rows["tag"].text.text(), "EXCLUDED")
+        QTest.keyClick(d, KEY.Key_Escape)
+        self.press(self.panel.clear)
+        self.assertIsNone(self.panel.inputs)
+        self.assertFalse(self.panel.capture.isVisible())
+        self.assertIs(w.focusWidget(), self.panel.samples)
+        self.unchanged()
+
+    def test_partial_sample_omits_placeholders_and_reloads_without_retaining_values(
+        self,
+    ):
+        w = self.open()
+        d = self.samples()
+        d.rows["international"].kind.setCurrentText("True")
+        self.press(d.next)
+        weight = w.canvas.findChild(QLineEdit, "weight")
+        self.assertEqual(weight.text(), "")
+        self.assertIn("Omitted", weight.accessibleDescription())
+        d = self.samples(capture=True)
+        self.assertEqual(list(d.rows), ["international"])
+        QTest.keyClick(d, KEY.Key_Escape)
+        w.reload()
+        self.wait(lambda: not w.pending)
+        self.assertIsNone(self.panel.inputs)
+        self.assertFalse(self.panel.capture.isVisible())
+        d = self.samples()
+        self.assertEqual(d.rows["international"].kind.currentData(), "omit")
+        QTest.keyClick(d, KEY.Key_Escape)
+        self.unchanged()
 
     def review_case(self, name):
         self.panel.choice.setCurrentText(name)

@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
     QLineEdit,
@@ -139,10 +140,117 @@ class Scalar(QWidget):
         raise ValueError("Choose an option.")
 
 
+def sample_fields(doc):
+    """Use the backend's eligibility and only its named, scalar field descriptions."""
+    if not doc.get("example_editable") or doc.get("page"):
+        return []
+    return [
+        field
+        for field in doc["fields"]
+        if field["binding"] in ("positional_or_keyword", "keyword_only")
+        and not field["name"].startswith("_")
+        and not field.get("file")
+        and (field.get("control") or "").removeprefix("nullable_")
+        in ("number", "text", "textarea", "select", "checkbox")
+        and (
+            field.get("choices")
+            or (field.get("type") or "").removesuffix(" | None") in (*_TYPES, "bool")
+        )
+    ]
+
+
+def _values(rows):
+    return {
+        name: value
+        for name, row in rows.items()
+        if (value := row.value()) is not _MISSING
+    }
+
+
+class SampleInputs(QDialog):
+    """Manual preview and opt-in capture never read rendered controls or results."""
+
+    def __init__(self, panel, capture):
+        super().__init__(panel.studio)
+        self.panel = panel
+        self.capture = capture
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setWindowTitle("Capture inputs" if capture else "Sample inputs")
+        self.resize(560, 400)
+        box = QVBoxLayout(self)
+        note = _note()
+        note.setText(
+            "Choose only invented inputs that are safe to share. The new example starts with no expectation."
+            if capture
+            else "Enter invented public values for a temporary preview. Omit any input, even a required one. Nothing runs or saves."
+        )
+        box.addWidget(note)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFocusPolicy(Qt.NoFocus)
+        controls = QWidget()
+        form = QFormLayout(controls)
+        form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
+        self.rows = {}
+        previous = self.previous = (
+            dict(panel.inputs) if panel.studio.sample.manual else {}
+        )
+        for field in panel.fields:
+            name = field["name"]
+            if capture:
+                if name not in previous:
+                    continue
+                check = self.rows[name] = QCheckBox(name)
+                value = QLineEdit(json.dumps(previous[name], ensure_ascii=False))
+                value.setReadOnly(True)
+                value.setCursorPosition(0)
+                value.setAccessibleName(name + " sample value")
+                form.addRow(check, value)
+            else:
+                # A partial preview starts blank, even for a required scalar.
+                row = self.rows[name] = Scalar(field | {"required": False})
+                if name in previous:
+                    row.set_value(previous[name])
+                form.addRow(name, row)
+        scroll.setWidget(controls)
+        box.addWidget(scroll)
+        self.problem = _note()
+        box.addWidget(self.problem)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.next = buttons.button(QDialogButtonBox.Ok)
+        self.next.setText("Propose example" if capture else "Preview inputs")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        box.addWidget(buttons)
+        self.open()
+
+    def accept(self):
+        if self.capture:
+            selected = {
+                name: self.previous[name]
+                for name, row in self.rows.items()
+                if row.isChecked()
+            }
+        else:
+            try:
+                selected = _values(self.rows)
+            except ValueError as error:
+                self.problem.setText(str(error))
+                return
+        if not selected:
+            self.problem.setText("Choose at least one input.")
+            return
+        super().accept()
+        if self.capture:
+            ExampleEdit(self.panel, "create", {}, captured=selected)
+        else:
+            self.panel.preview_inputs(selected)
+
+
 class ExampleEdit(QDialog):
     """The same modal holds the unsaved inputs and the immutable review."""
 
-    def __init__(self, panel, action, case):
+    def __init__(self, panel, action, case, *, captured=None):
         super().__init__(panel.studio)
         self.panel = panel
         self.studio = panel.studio
@@ -218,7 +326,7 @@ class ExampleEdit(QDialog):
             self.scroll.setWidget(panel)
             self.form()
         elif action == "create":
-            self.fields({})
+            self.fields({"inputs": captured} if captured else {})
         elif action == "replace":
             self.send(
                 "examplepreview",
@@ -262,6 +370,9 @@ class ExampleEdit(QDialog):
             form.addRow(key + (" (required)" if field["required"] else ""), row)
             if key in loaded.get("inputs", {}):
                 row.set_value(loaded["inputs"][key])
+            elif self.action == "create" and loaded and field["required"]:
+                # Do not silently insert an empty string or first choice.
+                row.kind.setCurrentIndex(-1)
         self.expected = Scalar()
         form.addRow("Expectation", self.expected)
         if expected := loaded.get("expectation"):
@@ -292,11 +403,7 @@ class ExampleEdit(QDialog):
             (self.name if self.identifier.isReadOnly() else self.identifier).setFocus()
 
     def draft(self):
-        values = {
-            name: value
-            for name, row in self.inputs.items()
-            if (value := row.value()) is not _MISSING
-        }
+        values = _values(self.inputs)
         kind = self.expected.kind.currentData()
         expectation = {"kind": "input"}
         if kind != "input":
@@ -430,7 +537,8 @@ class ExampleEdit(QDialog):
                 self.problem.setText(error)
                 self.approve.hide()
                 self.save.hide()
-                self.panel.reset()
+                if not self.studio.sample.manual:
+                    self.panel.reset()
                 if self.scroll.isVisible():
                     if self.action == "repair":
                         next(iter(self.moves.values())).setFocus()

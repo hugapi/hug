@@ -119,6 +119,23 @@ the companion file, or edit **Empty parcel** instead of adding it twice.
    deleting the companion. Review **Undo example change** to reverse the
    last save. Redo requires its own review. Presentation drafts stay separate.
 
+### Capture a desktop sample
+
+Clear any named example first. In Layers, open **Sample inputs…**,
+choose the fields to include and select **Preview inputs**. Choose
+**Capture inputs…**, check only the values you are comfortable sharing
+and select **Propose example**. Supply an independent expectation before
+reviewing the file. This copies temporary inputs only. It never reads a
+running application's fields, result or exception text.
+
+### Repair an input name
+
+If you renamed a Python parameter and studio can isolate one affected
+companion case, open **Repair example inputs**. Map the obsolete names
+to the corresponding new inputs. Review the diff and check that the
+expected result is still correct. Undo also checks the current Python
+and companion files. Resolve ambiguous cases in the original files.
+
 ## Check one saved expectation
 
 Select **International**. Choose **Review test…** on desktop or **Test

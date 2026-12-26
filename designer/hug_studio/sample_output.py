@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .example_edit import ExampleEdit
+from .example_edit import ExampleEdit, SampleInputs, sample_fields
 
 _EXAMPLE = "Example result"
 _NOTE = "Preview only. This text is never saved. No application code runs."
@@ -188,7 +188,15 @@ class Examples(QWidget):
         box.addLayout(buttons)
         self.test = QPushButton("Review test…")
         self.test.clicked.connect(self.review_test)
-        box.addWidget(self.test)
+        self.samples = QPushButton("Sample inputs…")
+        self.capture = QPushButton("Capture inputs…")
+        self.samples.clicked.connect(self.sample_dialog)
+        self.capture.clicked.connect(self.sample_dialog)
+        tests = QHBoxLayout()
+        tests.addWidget(self.test)
+        tests.addWidget(self.samples)
+        box.addLayout(tests)
+        box.addWidget(self.capture)
         commands = QHBoxLayout()
         self.repair = QPushButton("Repair example inputs")
         self.repair.clicked.connect(self.change)
@@ -210,8 +218,21 @@ class Examples(QWidget):
         self.clear.clicked.connect(self.reset)
         self.install({})
 
+    def sample_dialog(self):
+        if not self.fields or self.studio.sample.expected is not None:
+            return
+        self.pending = None
+        SampleInputs(self, self.sender() is self.capture)
+
+    def preview_inputs(self, selected):
+        self.inputs = selected
+        self.studio.sample.manual = True
+        self.describe()
+        self.studio.render_canvas()
+        self.capture.setFocus()
+
     def review_test(self):
-        if not self.cases:
+        if not self.cases or self.studio.sample.manual:
             return
         case = self.cases[self.choice.currentIndex()]
         if case["expectation"] in ("returns", "raises"):
@@ -233,6 +254,8 @@ class Examples(QWidget):
     def install(self, doc):
         self.inputs = self.pending = None
         self.studio.sample.expected = None
+        self.studio.sample.manual = False
+        self.fields = sample_fields(doc)
         self.cases = doc.get("examples", [])
         self.issues = doc.get("example_issues", [])
         self.editable = doc.get("example_editable", False)
@@ -240,7 +263,6 @@ class Examples(QWidget):
             bool(self.cases or self.issues or self.editable) and not doc.get("page")
         )
         self.repair.setVisible(bool(doc.get("example_repair")))
-        self.new.setVisible(self.editable)
         self.reverse.setText(
             "Redo example change" if self.redo else "Undo example change"
         )
@@ -251,9 +273,6 @@ class Examples(QWidget):
                 and self.token_target == self.studio.target
             )
         )
-        self.details.setVisible(bool(self.cases or self.issues))
-        for button in self.choice, self.load, self.clear, self.test:
-            button.setVisible(bool(self.cases))
         self.choice.blockSignals(True)
         self.choice.clear()
         for index, case in enumerate(self.cases, 1):
@@ -266,9 +285,24 @@ class Examples(QWidget):
         self.describe()
 
     def describe(self):
+        manual = self.studio.sample.manual
+        self.samples.setVisible(
+            bool(self.fields) and self.studio.sample.expected is None
+        )
+        self.samples.setText("Edit sample inputs…" if manual else "Sample inputs…")
+        self.capture.setVisible(manual)
+        self.new.setVisible(self.editable and not manual)
+        self.details.setVisible(bool(self.cases or self.issues or manual))
+        for button in self.choice, self.load, self.test:
+            button.setVisible(bool(self.cases) and not manual)
+        self.clear.setVisible(bool(self.cases) or manual)
+        self.clear.setAccessibleName(
+            "Clear sample inputs" if manual else "Clear example"
+        )
         self.clear.setEnabled(self.inputs is not None)
         companion = bool(
             self.editable
+            and not manual
             and self.cases
             and self.cases[self.choice.currentIndex()].get("case_id")
         )
@@ -278,7 +312,11 @@ class Examples(QWidget):
         self.new.setAccessibleName("New example")
         self.test.setEnabled(False)
         lines = []
-        if self.cases:
+        if manual:
+            lines.append(
+                "Manual sample · Not run. Capture selected inputs or clear to return to source examples."
+            )
+        elif self.cases:
             case = self.cases[self.choice.currentIndex()]
             self.test.setEnabled(case["expectation"] in ("returns", "raises"))
             target = self.studio.targets[self.studio.target]
@@ -300,16 +338,18 @@ class Examples(QWidget):
 
     def reset(self):
         self.pending = None
-        if self.clear.hasFocus():
-            self.load.setFocus()
+        return_focus = self.studio.focusWidget() is self.clear
         if self.inputs is not None:
             self.inputs = None
             self.studio.sample.expected = None
+            self.studio.sample.manual = False
             self.studio.render_canvas()
         self.describe()
+        if return_focus:
+            (self.load if self.cases else self.samples).setFocus()
 
     def request(self):
-        if self.pending or not self.cases:
+        if self.pending or not self.cases or self.studio.sample.manual:
             return
         w = self.studio
         case = self.cases[self.choice.currentIndex()]
@@ -353,6 +393,7 @@ class SampleOutput(QObject):
     def clear(self):
         self._text = ""
         self.expected = None
+        self.manual = False
 
     def add_to(self, layout):
         editor = QPlainTextEdit()
@@ -390,8 +431,9 @@ class SampleOutput(QObject):
         value = self._text or self.expected or _EXAMPLE
         note = self.canvas.widget().findChild(QLabel, "previewNote")
         if note:
-            if self.expected:
-                state = "Source example   ·   Not run"
+            if self.expected or self.manual:
+                origin = "Manual sample inputs" if self.manual else "Source example"
+                state = origin + "   ·   Not run"
                 if self._text:
                     state += "   ·   Showing manual sample output"
             else:

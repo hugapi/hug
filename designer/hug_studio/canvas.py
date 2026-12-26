@@ -107,7 +107,7 @@ def _form(opened, overrides, example_inputs=None):
                 value = "true" if value else "false"
             item["default"] = value
             if name not in example_inputs:
-                hint = "Omitted in this example."
+                hint = "Omitted from this preview."
             elif value is None:
                 hint = "Explicit null."
             elif value == "":
