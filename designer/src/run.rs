@@ -1,5 +1,6 @@
 //! Explicitly trusted local runs. Neither a draft nor an opened project
 //! authorizes an import. The browser never supplies a path or an argument.
+mod examples;
 mod native;
 
 use crate::{pages, storage::Snapshot};
@@ -100,7 +101,9 @@ impl Review {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        if self.kind == "native" {
+        if self.kind == "example" {
+            cmd.arg("test").arg(format!("./{file}:{}", self.name));
+        } else if self.kind == "native" {
             native::display(&mut cmd)?;
             cmd.stdout(Stdio::null()).arg("ui");
             if self.page {
@@ -313,6 +316,7 @@ pub struct Runner {
     default_surface: Surface,
     hug: PathBuf,
     review: Option<Review>,
+    example: Option<(Review, String)>,
     running: Option<Running>,
 }
 
@@ -322,6 +326,7 @@ impl Runner {
             default_surface: Surface::Web,
             hug: hug.to_owned(),
             review: None,
+            example: None,
             running: None,
         }
     }
@@ -359,6 +364,7 @@ impl Runner {
             return Err("Stop the current application before starting another.".into());
         }
         self.review = None;
+        self.example = None;
         installation(&self.hug)?;
         let snapshot = Snapshot::read(source)?;
         let file = source.file_name().and_then(|s| s.to_str()).ok_or(STALE)?;
@@ -457,7 +463,14 @@ impl Runner {
     // A refreshed catalog is shared by all tabs. Keep a pending approval
     // only while its exact target is continuously available. A running
     // process has its own id and remains stoppable after scope changes.
-    pub fn retain_review(&mut self, visible: impl FnOnce(usize) -> bool) {
+    pub fn retain_review(&mut self, visible: impl Fn(usize) -> bool) {
+        if self
+            .example
+            .as_ref()
+            .is_some_and(|(review, _)| !visible(review.target))
+        {
+            self.example = None;
+        }
         if self
             .review
             .as_ref()

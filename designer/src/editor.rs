@@ -108,6 +108,14 @@ pub enum Action {
         #[serde(default)]
         acknowledged: bool,
     },
+    ExampleTest {
+        target: usize,
+        revision: String,
+        id: String,
+        approval: Option<String>,
+        #[serde(default)]
+        trust: bool,
+    },
     ExamplePreview {
         target: usize,
         revision: String,
@@ -574,6 +582,26 @@ impl Project {
             } => {
                 let _guard = grouped()?;
                 return self.undo_examples(target, &token, digest, acknowledged);
+            }
+            Action::ExampleTest {
+                target,
+                revision,
+                id,
+                approval,
+                trust,
+            } => {
+                let mut runner = grouped()?;
+                let t = self.target(target)?;
+                let check = || examples::selected(&t, &revision, &id);
+                return match (approval, trust) {
+                    (None, false) => {
+                        runner.review_example(target, &t.source, &t.name, &revision, &id, check()?)
+                    }
+                    (Some(token), trust) => {
+                        runner.test_example(target, &revision, &id, &token, trust, check)
+                    }
+                    _ => Err("Review one example before running it.".into()),
+                };
             }
             Action::ExamplePreview {
                 target,

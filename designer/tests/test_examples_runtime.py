@@ -154,6 +154,59 @@ class Examples(Project):
             if status == 0:
                 self.source.write_bytes(source.replace(b"4.50", b"4.75"))
 
+    def test_review_single_assertion_and_refuse_stale_or_replayed_approval(self):
+        self.write(ZERO)
+        source = SHIPPING.replace(
+            b'Path("called").touch()',
+            b'with Path("called").open("a") as log: print(weight, international, file=log)',
+        )
+        self.source.write_bytes(source)
+        called = self.project / "called"
+
+        def select(index):
+            opened = self.catalog()
+            return {
+                "target": 0,
+                "revision": opened["revision"],
+                "id": opened["examples"][index]["id"],
+            }
+
+        def approval(request):
+            review = api(self.url, "exampletest", **request)
+            self.assertIn("disposable", review["review"])
+            return dict(**request, approval=review["approval"], trust=True)
+
+        api(self.url, "exampletest", status=409, **select(2))
+        denied = approval(select(0))
+        api(self.url, "exampletest", status=409, **(denied | {"trust": False}))
+        api(self.url, "exampletest", status=409, **denied)
+        crossed = approval(select(0))
+        api(
+            self.url,
+            "run",
+            status=409,
+            **{k: v for k, v in crossed.items() if k != "id"},
+        )
+        api(self.url, "exampletest", status=409, **(crossed | select(1)))
+        stale = approval(select(-1))
+        self.write(ZERO | {"name": "Renamed"})
+        api(self.url, "exampletest", status=409, **stale)
+        stale = approval(select(0))
+        self.source.write_bytes(source + b"\n")
+        api(self.url, "exampletest", status=409, **stale)
+        self.assertFalse((self.project / "imported").exists())
+        self.assertFalse(called.exists())
+        for index in (0, 1, 3, -1):
+            request = approval(select(index))
+            self.assertEqual(api(self.url, "exampletest", **request), {"passed": True})
+            api(self.url, "exampletest", status=409, **request)
+        self.assertEqual(len(called.read_text().splitlines()), 4)
+        self.source.write_bytes(source.replace(b"4.50", b"4.75"))
+        request = approval(select(0))
+        self.assertEqual(api(self.url, "exampletest", **request), {"passed": False})
+        self.assertEqual(len(called.read_text().splitlines()), 5)
+        self.assertEqual(self.load(self.catalog(), 0)["expectation"]["value"], 45)
+
     def test_same_id_changed_input_or_source_invalidates_selection(self):
         self.write(ZERO)
         opened = self.catalog()

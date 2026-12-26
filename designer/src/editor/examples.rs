@@ -106,6 +106,15 @@ pub(super) fn describe(result: &mut Value, symbol: &Symbol, snapshot: &Snapshot)
 }
 
 pub(super) fn load(target: &Target, revision: &str, id: &str) -> Result<Value, String> {
+    let case = selected(target, revision, id)?.example;
+    Ok(json!({"inputs":case.inputs,"expectation":case.expectation}))
+}
+
+pub(super) fn selected(
+    target: &Target,
+    revision: &str,
+    id: &str,
+) -> Result<hug_source::ExampleCase, String> {
     let snapshot = Snapshot::read(&target.source)?;
     if snapshot.revision() != revision {
         return Err(STALE.into());
@@ -126,16 +135,16 @@ pub(super) fn load(target: &Target, revision: &str, id: &str) -> Result<Value, S
         .cases
         .into_iter()
         .filter(|item| selection(&snapshot, text.as_deref(), &symbol.name, &item.id) == id);
-    let case = matches.next().ok_or(CHANGED)?.example;
+    let case = matches.next().ok_or(CHANGED)?;
     let after = Snapshot::read(&target.source)?;
     if matches.next().is_some()
-        || !exact(&case)
+        || !exact(&case.example)
         || after.revision() != revision
         || after.examples(&target.name)? != text
     {
         return Err(CHANGED.into());
     }
-    Ok(json!({"inputs":case.inputs,"expectation":case.expectation}))
+    Ok(case)
 }
 
 use crate::transaction::Transaction;
