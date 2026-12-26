@@ -125,7 +125,12 @@ class Adaptive(unittest.TestCase):
                 self.assertEqual(view["layout"], "stack")
                 self.assertEqual([item["target"] for item in view["entries"]], [1, 0])
                 self.assertEqual(
-                    view["origins"], {"layout": "project", "order": ["project"]}
+                    view["origins"],
+                    {
+                        "layout": "project",
+                        "order": ["project"],
+                        "organization": {"groups": {}, "hidden": []},
+                    },
                 )
                 self.assertEqual(view["order"], [1, 0] if scope == "." else [])
                 self.assertEqual(
@@ -251,14 +256,24 @@ class Adaptive(unittest.TestCase):
             self.assertEqual(module["preference"], "inherit")
             self.assertEqual(module["order"], [])
             self.assertEqual(
-                module["origins"], {"layout": "project", "order": ["project"]}
+                module["origins"],
+                {
+                    "layout": "project",
+                    "order": ["project"],
+                    "organization": {"groups": {}, "hidden": []},
+                },
             )
             self.assertEqual(module["entries"][0]["name"], "sum")
             first = module["entries"][1]["target"]
             change("east", "sidebar", [first])
             inherited = view(path)
             self.assertEqual(
-                inherited["origins"], {"layout": "east", "order": ["project", "east"]}
+                inherited["origins"],
+                {
+                    "layout": "east",
+                    "order": ["project", "east"],
+                    "organization": {"groups": {}, "hidden": []},
+                },
             )
             self.assertEqual(inherited["entries"][0]["target"], first)
             self.assertEqual(view("file.py")["layout"], "stack")

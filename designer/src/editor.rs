@@ -51,6 +51,7 @@ pub enum Action {
         scope: Option<String>,
         layout: String,
         order: Vec<usize>,
+        organization: Option<hug_source::adaptive::settings::Organization>,
         digest: Option<String>,
     },
     #[serde(rename = "adaptive_undo")]
@@ -623,6 +624,7 @@ impl Project {
                 scope,
                 layout,
                 order,
+                organization,
                 digest,
             } => {
                 let _guard = grouped()?;
@@ -630,6 +632,7 @@ impl Project {
                     scope.as_deref().unwrap_or("project"),
                     &layout,
                     &order,
+                    organization,
                     digest,
                 );
             }

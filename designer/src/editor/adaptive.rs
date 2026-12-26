@@ -196,7 +196,33 @@ impl Overview {
             let (model, origins) =
                 settings::resolve_model(self.model.clone(), text, scope, self.module.is_some())?;
             let (layout, order) = settings::scope_preferences(text, scope)?;
-            Ok::<_, String>((model, origins, layout, order))
+            let pinned = model
+                .entries
+                .iter()
+                .take(order.len())
+                .map(|item| {
+                    ids.get(&(item.path.as_path(), item.name.as_str()))
+                        .copied()
+                        .ok_or(STALE)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            // A one-file folder launches the module. Show its effective
+            // organization, keeping the parent's own editable order separate.
+            if !scope.ends_with(".py") {
+                if let Some(first) = model
+                    .entries
+                    .first()
+                    .filter(|first| model.entries.iter().all(|item| item.path == first.path))
+                {
+                    let file = slash(&first.path).ok_or(STALE)?;
+                    if settings::organization(text, &file)? != settings::Organization::default() {
+                        let (model, origins) =
+                            settings::resolve_model(self.model.clone(), text, &file, false)?;
+                        return Ok((model, origins, layout, pinned));
+                    }
+                }
+            }
+            Ok::<_, String>((model, origins, layout, pinned))
         };
         let mut warning = None;
         let (model, origins, preference, order) = match self
@@ -231,13 +257,11 @@ impl Overview {
             entries.push(json!({"target":id,"file":item.path.to_str().ok_or(STALE)?,"name":item.name,
                 "eligible":item.eligible,"reason":item.reason,"cost":item.cost,"signature":signature,"doc":doc}));
         }
-        let order = entries
-            .iter()
-            .take(order.len())
-            .map(|e| &e["target"])
-            .collect::<Vec<_>>();
+        let sections = (origins.organization != settings::Organization::default())
+            .then(|| adaptive::sections(&model, &origins.organization));
         let run_scope = model.entries.first().and_then(|first| {
             if count == 0
+                || sections.as_ref().is_some_and(Vec::is_empty)
                 || warning.is_some()
                 || model.entries.iter().any(|item| item.path != first.path)
                 || targets.iter().any(|t| {
@@ -260,6 +284,9 @@ impl Overview {
             "warning":warning, "scope":scope, "scope_revision":self.scope_revision, "origins":origins,
             "order":order, "editable":self.module.is_none() && count>=2, "run_scope":run_scope
         });
+        if let Some(sections) = sections {
+            view["sections"] = json!(sections);
+        }
         if scope_revision.is_none() {
             let scopes = self
                 .scopes
@@ -295,6 +322,7 @@ struct Review {
     token: String,
     layout: String,
     order: Vec<usize>,
+    organization: Option<settings::Organization>,
     tx: Transaction,
 }
 
@@ -314,7 +342,7 @@ impl Project {
         if !scope.ends_with(".py") || !selected.scopes.contains_key(scope) {
             return Err(MISSING.into());
         }
-        let (model, _) = settings::resolve_model(
+        let (model, origins) = settings::resolve_model(
             selected.model.clone(),
             selected.settings.as_deref().map_err(Clone::clone)?,
             scope,
@@ -325,12 +353,14 @@ impl Project {
             .filter(|t| !t.removed.load(Ordering::Relaxed))
             .map(|t| (t.source.as_path(), t.name.as_str()))
             .collect();
-        let mut names = Vec::new();
+        let names: Vec<_> = adaptive::sections(&model, &origins.organization)
+            .into_iter()
+            .flat_map(|s| s.names)
+            .collect();
         for item in model.entries.into_iter().filter(|item| item.eligible) {
             if !current.contains(&(self.root.join(&item.path).as_path(), item.name.as_str())) {
                 return Err(STALE.into());
             }
-            names.push(item.name);
         }
         if names.is_empty() {
             return Err(MISSING.into());
@@ -364,6 +394,7 @@ impl Project {
         scope: &str,
         layout: &str,
         order: &[usize],
+        organization: Option<settings::Organization>,
         digest: Option<String>,
     ) -> Result<Value, String> {
         if !self.scope.recursive() {
@@ -380,7 +411,11 @@ impl Project {
                 return Err(STALE.into());
             }
             let review = state.pending.take().ok_or(STALE)?;
-            if review.scope != scope || review.layout != layout || review.order != order {
+            if review.scope != scope
+                || review.layout != layout
+                || review.order != order
+                || review.organization != organization
+            {
                 return Err(STALE.into());
             }
             state.inverse = Some(review.tx.commit()?);
@@ -434,12 +469,21 @@ impl Project {
             "auto" | "stack" | "grid" | "sidebar" => Some(layout),
             _ => return Err("Select a layout or reset to the inherited setting.".into()),
         };
-        let candidate = settings::plan_scope(&symbols, text, scope, preference, &keys)?;
+        let candidate = match &organization {
+            Some(org) if scope.ends_with(".py") => {
+                settings::plan_module(&symbols, text, scope, preference, &keys, org)?
+            }
+            Some(_) => return Err("Choose a module to group or hide functions.".into()),
+            None => settings::plan_scope(&symbols, text, scope, preference, &keys)?,
+        };
         if candidate == text {
             return Err("There are no project layout changes to save.".into());
         }
         let adaptive = Overview::relative(&symbols, Ok(candidate.clone()), None)
             .view(&self.root, &targets, scope, false, None)?;
+        if adaptive["sections"].as_array().is_some_and(Vec::is_empty) {
+            return Err("Keep at least one visible function in this module.".into());
+        }
         if adaptive["editable"] != true {
             return Err("Choose a project with at least two eligible forms.".into());
         }
@@ -451,6 +495,7 @@ impl Project {
             token,
             layout: layout.into(),
             order: order.to_vec(),
+            organization,
             tx,
         });
         Ok(response)

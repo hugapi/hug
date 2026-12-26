@@ -1,5 +1,5 @@
 //! Explicitly trusted local module launches from an adaptive overview.
-//! A saved file may contain several tools. Review the entire eligible set
+//! A saved file may contain several tools. Review the visible forms
 //! and bind it to the same source and package revision as the CLI.
 use super::{child_command, installation, nonce, Runner, Running, Surface, STALE, TTL};
 use hug_source::adaptive;
@@ -65,12 +65,11 @@ impl Runner {
         }
         let bytes = crate::transaction::read_layout(root)?.unwrap_or_default();
         let text = std::str::from_utf8(&bytes).map_err(|_| STALE)?;
-        let plan = adaptive::settings::module_with_settings(&symbols, text, file)?;
-        let functions: Vec<_> = plan
-            .entries
+        let (plan, origins) =
+            adaptive::settings::resolve_model(adaptive::project(&symbols), text, file, true)?;
+        let functions: Vec<_> = adaptive::sections(&plan, &origins.organization)
             .into_iter()
-            .filter(|e| e.eligible)
-            .map(|e| e.name)
+            .flat_map(|s| s.names)
             .collect();
         if functions.is_empty()
             || functions != expected
