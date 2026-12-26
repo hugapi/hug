@@ -1,0 +1,69 @@
+// Only static field facts and synthetic inputs reach the shared widget.
+typedef Data = Map<String, dynamic>;
+typedef Request = Future<Data> Function(Data);
+
+List<String> orderOf(Data doc, Data draft) =>
+    ((draft['order'] ?? doc['defaults']['order']['value']) as List)
+        .cast<String>();
+
+String? inputKind(Data field) {
+  final control = field['control'];
+  if (control is! String) return null;
+  return switch (control) {
+    'number' =>
+      (field['type'] ?? '').toString().startsWith('int') ? 'int' : 'float',
+    'integer' => 'int',
+    'text' || 'email' => 'str',
+    'checkbox' => 'bool',
+    'select'
+        when (field['choices'] as List).isNotEmpty || field['type'] == 'bool' =>
+      'choice',
+    _ => null,
+  };
+}
+
+Data projection(Data doc, Data draft) {
+  final defaults = doc['defaults'];
+  final title = defaults['button']['value'];
+  final byName = {
+    for (final field in (doc['fields'] as List).cast<Data>())
+      field['name']: field,
+  };
+  final fields = <Data>[];
+  for (final name in orderOf(doc, draft)) {
+    final field = byName[name]!;
+    final kind = inputKind(field);
+    final props = draft['fields']?[name];
+    final inferred = defaults['fields'][name];
+    final choices = kind == 'choice' && field['type'] == 'bool'
+        ? ['true', 'false']
+        : (field['choices'] as List).cast<String>();
+    final selected = doc['preview_choices']?[name] ?? 0;
+    if (kind == null || props?['rows'] != null || name.startsWith('_')) {
+      throw const FormatException(
+        'Open this form with hug design to preview all its controls.',
+      );
+    }
+    fields.add({
+      'name': name,
+      'label': props?['label'] ?? inferred['label']['value'],
+      'hint': props?['hint'] ?? inferred['hint']['value'],
+      'kind': kind,
+      'required': field['required'],
+      'choices': choices,
+      'default': switch (kind) {
+        'bool' => false,
+        'choice' => choices[selected],
+        'int' || 'float' => 10,
+        _ => 'Example',
+      },
+    });
+  }
+  return {
+    'id': doc['name'],
+    'title': draft['title'] ?? title,
+    'description': doc['description'],
+    'button': draft['button'] ?? title,
+    'fields': fields,
+  };
+}

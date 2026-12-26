@@ -1,0 +1,344 @@
+"""Use an installed beta pair and disposable local assets. Never launch a browser."""
+
+import io
+import json
+import os
+import sys
+import sysconfig
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from http.client import HTTPConnection
+from pathlib import Path
+from threading import Thread
+from unittest.mock import Mock, patch
+
+from hug_studio import PROTOCOL_TAG
+from hug_studio.session import Session, StudioError
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from launch import Forms
+from web_host import _Server, serve
+
+SOURCE = b"""from pathlib import Path
+Path(__file__).with_name("imported").touch()
+
+def fee(weight: float):
+    Path(__file__).with_name("ran").touch()
+    return weight * 3
+"""
+
+
+class WebHost(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.web = self.root / "build"
+        self.web.mkdir()
+        (self.web / "index.html").write_bytes(
+            b'<script src="flutter_bootstrap.js"></script>'
+        )
+        self.pipe = Mock(spec=Session)
+        self.pipe.request.return_value = {"fields": []}
+        self.server = self.enterContext(_Server(self.web, self.pipe))
+        worker = Thread(target=self.server.serve_forever, args=(0.01,), daemon=True)
+        worker.start()
+        self.addCleanup(worker.join, 2)
+        self.addCleanup(self.server.shutdown)
+
+    def send(self, method, path, body=b"", *, change=None, extra=()):
+        headers = {"Host": self.server.host}
+        if method == "POST":
+            headers.update(
+                {
+                    "Content-Type": "application/json; charset=utf-8",
+                    "Content-Length": str(len(body)),
+                    "X-GuiBuilder": self.server.token,
+                    "Origin": self.server.origin,
+                }
+            )
+        headers.update(change or {})
+        client = HTTPConnection(*self.server.server_address, timeout=5)
+        try:
+            client.putrequest(method, path, skip_host=True)
+            for name, value in [*headers.items(), *extra]:
+                if value is not None:
+                    client.putheader(name, value)
+            client.endheaders(body)
+            response = client.getresponse()
+            data = response.read()
+            self.assertEqual(response.getheader("Cache-Control"), "no-store")
+            self.assertEqual(response.getheader("Referrer-Policy"), "no-referrer")
+            self.assertEqual(response.getheader("X-Content-Type-Options"), "nosniff")
+            self.assertEqual(
+                response.getheader("Cross-Origin-Resource-Policy"), "same-origin"
+            )
+            self.assertIsNone(response.getheader("Access-Control-Allow-Origin"))
+            self.assertNotIn(self.server.token.encode(), data)
+            if response.status != 200:
+                envelope = json.loads(data)
+                self.assertEqual(set(envelope), {"ok", "error"})
+                self.assertIs(envelope["ok"], False)
+            return response.status, response.headers, data
+        finally:
+            client.close()
+
+    def api(self, op, *, expected=200, **fields):
+        body = json.dumps({"op": op, **fields}, ensure_ascii=False).encode()
+        status, headers, data = self.send("POST", "/api", body)
+        self.assertEqual(status, expected, data)
+        self.assertEqual(headers["Content-Type"], "application/json")
+        envelope = json.loads(data)
+        if status != 200:
+            return envelope["error"]
+        self.assertIs(envelope["ok"], True)
+        self.assertIsInstance(envelope["result"], dict)
+        return envelope["result"]
+
+    def test_print_one_fragment_no_automatic_browser_and_close_only_listener(self):
+        self.assertEqual(self.server.server_address[0], "127.0.0.1")
+        addresses = set()
+        for no_open in (True, False):
+            out, err = io.StringIO(), io.StringIO()
+            with (
+                patch.object(_Server, "serve_forever", side_effect=KeyboardInterrupt),
+                patch("subprocess.Popen") as start,
+                redirect_stdout(out),
+                redirect_stderr(err),
+            ):
+                serve(self.web, self.pipe, no_open)
+            start.assert_not_called()
+            self.assertRegex(
+                out.getvalue(), r"\Ahttp://127\.0\.0\.1:[0-9]+/#[a-f0-9]{64}\n\Z"
+            )
+            addresses.add(out.getvalue().split("#")[1])
+            self.assertEqual(bool(err.getvalue()), not no_open)
+            self.assertNotIn("#", err.getvalue())
+        self.assertEqual(len(addresses), 2)
+        self.pipe.close.assert_not_called()
+        self.pipe.request.assert_not_called()
+
+    def test_packaged_flutter_assets_and_offline_policy(self):
+        for path, mime in [
+            ("/", "text/html"),
+            ("/flutter_bootstrap.js", "text/javascript"),
+            ("/main.dart.js", "text/javascript"),
+            ("/canvaskit/chromium/canvaskit.wasm", "application/wasm"),
+            ("/assets/fonts/Roboto-Medium.ttf", "font/ttf"),
+            ("/assets/FontManifest.json", "application/json"),
+            ("/assets/AssetManifest.bin", "application/octet-stream"),
+        ]:
+            file = self.web / (path[1:] or "index.html")
+            if path != "/":
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(b"PACKAGED")
+            status, headers, data = self.send("GET", path)
+            self.assertEqual(status, 200, path)
+            self.assertEqual(file.read_bytes(), data)
+            self.assertEqual(headers.get_content_type(), mime)
+            policy = headers["Content-Security-Policy"]
+            for rule in (
+                "default-src 'none'",
+                "connect-src 'self'",
+                "frame-ancestors 'none'",
+                "script-src 'self' 'wasm-unsafe-eval'",
+            ):
+                self.assertIn(rule, policy)
+            self.assertNotIn("https:", policy)
+        self.pipe.request.assert_not_called()
+
+    def test_paths_are_literal_packaged_files_and_never_logged(self):
+        (self.root / "secret.js").write_text("LOCAL_ASSET_SENTINEL")
+        for name in (
+            "source.py",
+            "flutter_service_worker.js",
+            "secret.js",
+            "main.dart.js.map",
+        ):
+            (self.web / name).write_text("LOCAL_ASSET_SENTINEL")
+        with redirect_stderr(io.StringIO()) as err:
+            for path in (
+                "/../secret.js",
+                "//index.html",
+                "/assets/../../secret.js",
+                "/assets/%2e%2e/secret.js",
+                "/assets/..\\secret.js",
+                "/assets/",
+                "/.env",
+                "/source.py",
+                "/flutter_service_worker.js",
+                "/secret.js",
+                "/main.dart.js.map",
+                "/api",
+                "/?private",
+            ):
+                status, _, data = self.send("GET", path)
+                self.assertGreaterEqual(status, 400, path)
+                self.assertNotIn(b"LOCAL_ASSET_SENTINEL", data)
+            self.assertEqual(err.getvalue(), "")
+        self.pipe.request.assert_not_called()
+
+    def test_no_symlink_files_or_directories(self):
+        private = self.root / "project"
+        private.mkdir()
+        (private / "fee.js").write_text("LOCAL_ASSET_SENTINEL")
+        try:
+            (self.web / "assets").symlink_to(private, target_is_directory=True)
+            (self.web / "main.dart.js").symlink_to(private / "fee.js")
+        except OSError as exc:
+            self.skipTest(f"Symlinks unavailable: {exc}")
+        for path in ("/assets/fee.js", "/main.dart.js"):
+            self.assertEqual(self.send("GET", path)[0], 404)
+        with self.assertRaises(StudioError):
+            _Server(self.web / "assets", self.pipe)
+
+    def test_authority_and_origin_are_exact_and_single(self):
+        body = b'{"op":"project"}'
+        for name, value in (
+            ("Host", self.server.host),
+            ("Origin", self.server.origin),
+            ("X-GuiBuilder", self.server.token),
+        ):
+            for invalid in (None, "", "null", value + ".invalid"):
+                with self.subTest(name=name, invalid=bool(invalid)):
+                    self.assertEqual(
+                        self.send("POST", "/api", body, change={name: invalid})[0], 403
+                    )
+            self.assertEqual(
+                self.send("POST", "/api", body, extra=[(name, value)])[0], 403
+            )
+        for name in ("Host", "Origin"):
+            self.assertEqual(
+                self.send("GET", "/", change={name: "http://invalid"})[0], 403
+            )
+        self.assertEqual(self.send("GET", "/api")[0], 403)
+        self.assertGreaterEqual(self.send("OPTIONS", "/api")[0], 400)
+        self.assertEqual(self.send("POST", "/api?op=project", body)[0], 404)
+        self.pipe.request.assert_not_called()
+
+    def test_reject_ambiguous_framing_invalid_json_and_excess_bytes(self):
+        body = b'{"op":"project"}'
+        for key, value in (
+            ("Content-Type", "text/plain"),
+            ("Content-Type", "application/json; charset=utf-16"),
+            ("Content-Type", None),
+            ("Content-Length", None),
+            ("Content-Length", "-1"),
+            ("Content-Length", "x"),
+            ("Transfer-Encoding", "chunked"),
+            ("Content-Encoding", "gzip"),
+        ):
+            self.assertGreaterEqual(
+                self.send("POST", "/api", body, change={key: value})[0], 400
+            )
+        for duplicate in (
+            ("Content-Length", str(len(body))),
+            ("Content-Type", "application/json"),
+        ):
+            self.assertGreaterEqual(
+                self.send("POST", "/api", body, extra=[duplicate])[0], 400
+            )
+        for bad in (
+            b"[]",
+            b"\xff",
+            b'{"op":"run","op":"project"}',
+            b'{"op":"project","self":0}',
+            b'{"op":"preview","overrides":{"x":0,"x":1}}',
+            b'{"op":"preview","x":NaN}',
+            b'{"op":"preview","x":1e400}',
+            b"[" * 2000,
+        ):
+            self.assertEqual(self.send("POST", "/api", bad)[0], 400)
+        large = body.ljust(256 * 1024)
+        self.assertEqual(
+            self.send("POST", "/api", change={"Content-Length": str(len(large) + 1)})[
+                0
+            ],
+            413,
+        )
+        self.pipe.request.assert_not_called()
+        self.assertEqual(self.send("POST", "/api", large)[0], 200)
+        self.pipe.request.assert_called_once_with("project")
+
+    def test_no_runtime_or_other_editor_authority_and_no_replayed_errors(self):
+        for op in (
+            "run",
+            "libraryrun",
+            "adaptive_run",
+            "interfacetest",
+            "exampletest",
+            "create",
+            "manage",
+            "repair",
+            "stop",
+            "unknown",
+            None,
+            [],
+        ):
+            self.api(op, expected=403, trust=True)
+        self.pipe.request.assert_not_called()
+        self.pipe.request.side_effect = StudioError("The source changed.")
+        self.assertEqual(self.api("save", expected=409), "The source changed.")
+        self.pipe.request.assert_called_once_with("save")
+        self.pipe.request.side_effect = RuntimeError("private traceback")
+        self.assertNotIn("private", self.api("open", expected=500))
+        self.assertEqual(self.pipe.request.call_count, 2)
+
+    def test_real_forms_review_conflict_save_and_reopen_without_import(self):
+        project = self.root / "project"
+        project.mkdir()
+        source = project / "rates.py"
+        source.write_bytes(SOURCE)
+        scripts = Path(sysconfig.get_path("scripts"))
+        suffix = ".exe" if os.name == "nt" else ""
+        session = self.enterContext(
+            Session(
+                scripts / ("hug-studio" + suffix),
+                [
+                    "--project",
+                    str(project),
+                    "--hug",
+                    str(scripts / ("hug" + suffix)),
+                    "--hug-protocol",
+                    PROTOCOL_TAG,
+                ],
+                native=True,
+            )
+        )
+        self.server.session = Forms(session)
+        self.assertEqual(self.api("project")["targets"][0]["name"], "fee")
+        self.api("status", expected=409, target=0)
+        original = self.api("open", target=0)
+        draft = {
+            "target": 0,
+            "revision": original["revision"],
+            "overrides": {"button": "Calculer · €"},
+        }
+        self.assertEqual(self.api("preview", **draft), {})
+        plan = self.api("review", **draft)
+        self.assertIn("Calculer · €", plan["diff"])
+        self.assertEqual(list(project.iterdir()), [source])
+        source.write_bytes(SOURCE + b"\n# External edit\n")
+        self.api("save", expected=409, digest=plan["digest"], **draft)
+        self.assertEqual(list(project.iterdir()), [source])
+        draft["revision"] = self.api("open", target=0)["revision"]
+        digest = self.api("review", **draft)["digest"]
+        self.api("save", expected=409, digest=plan["digest"], **draft)
+        saved = self.api("save", digest=digest, **draft)
+        self.assertEqual(self.api("status", target=0)["revision"], saved["revision"])
+        self.api("rescan")
+        self.assertEqual(self.api("open", target=0)["overrides"], draft["overrides"])
+        self.assertEqual(source.read_bytes(), SOURCE + b"\n# External edit\n")
+        self.assertEqual(set(project.iterdir()), {source, project / "rates.hug.toml"})
+        # The same name now belongs to a registered application. A stale
+        # plain form must not bypass the launcher's restricted target policy.
+        source.write_bytes(
+            SOURCE.replace(b"def fee", b'import hug\n@hug.ui("/fee")\ndef fee')
+        )
+        self.assertEqual(self.api("rescan")["targets"][0]["surfaces"], ["ui"])
+        self.api("preview", expected=409, **draft)
+        self.api("open", target=0, expected=409)
+        self.assertEqual(set(project.iterdir()), {source, project / "rates.hug.toml"})
+
+
+if __name__ == "__main__":
+    unittest.main()
