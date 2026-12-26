@@ -207,23 +207,17 @@ impl Library {
                             .into(),
                     );
                 }
-                let declared = field
-                    .annotation
-                    .as_deref()
-                    .filter(|_| !field.inferred_from_default && symbol.evidence != "stub");
-                let user = types.get(&field.name).map(String::as_str);
-                if declared.is_some_and(|d| !scalar(d) || user.is_some_and(|u| u != d)) {
-                    return Err(
-                        "The declared input type must be preserved. Select a scalar function."
-                            .into(),
-                    );
-                }
-                if declared.is_none() && user.is_none() && !field.inferred_from_default {
+                if symbol.evidence == "stub" && !types.contains_key(&field.name) {
                     return Err(format!(
                         "Choose an explicit scalar type for {} before running.",
                         field.name
                     ));
                 }
+            }
+            // A declaration stub can inform a choice but never imposes a
+            // runtime type. Check Python defaults separately from annotations.
+            if symbol.evidence != "stub" {
+                hug_author::check_library_inputs(symbol, types)?;
             }
         }
         let receipt = library::review(&self.root, &self.kind, &target, call, &catalog)?;

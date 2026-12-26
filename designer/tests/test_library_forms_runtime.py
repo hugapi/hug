@@ -223,6 +223,9 @@ class LibraryForms(Project):
             (b"weight: int, international=False", False),
             (b"weight, worldwide=False", False),
             (b"weight, international=1", False),
+            (b"weight, international: bool = 1", False),
+            (b"weight, international: bool = None", False),
+            (b"weight, international=None", False),
         ):
             with self.subTest(parameters=parameters):
                 changed = original.replace(signature, parameters)

@@ -124,6 +124,9 @@ def positional(*weights): pass
 def named(**options): pass
 def sensitive(password: str): pass
 def inferred(token=False): pass
+def inconsistent(enabled: bool = 1): pass
+def incompatible(enabled: bool = None): pass
+def missing(enabled=None): pass
 """)
         url = self.start_library(self.project, "tools", "--library")
         catalog = api(url, "library")
@@ -134,6 +137,9 @@ def inferred(token=False): pass
             ("named", {"options": "str"}),
             ("sensitive", {}),
             ("inferred", {}),
+            ("inconsistent", {}),
+            ("incompatible", {"enabled": "bool"}),
+            ("missing", {"enabled": "bool"}),
         ):
             with self.subTest(name=name):
                 self.assertIn(name, [call["name"] for call in catalog["callables"]])
