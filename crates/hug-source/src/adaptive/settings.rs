@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use toml::Spanned;
 
 mod edit;
-pub use edit::{plan, plan_organization, plan_scope};
+pub use edit::{plan, plan_module, plan_organization, plan_scope};
 
 /// Module-local presentation by project-relative file.py:name. Hidden tools
 /// retain their group when restored. Neither choice changes eligibility.

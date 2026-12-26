@@ -36,7 +36,7 @@ pub fn plan_scope(
     layout: Option<&str>,
     order: &[String],
 ) -> Result<String, String> {
-    update(symbols, text, scope, Change::Layout(layout, order))
+    update(symbols, text, scope, Some((layout, order)), None)
 }
 
 /// Plan a module organization edit without altering order or inherited layout.
@@ -47,25 +47,38 @@ pub fn plan_organization(
     scope: &str,
     org: &Organization,
 ) -> Result<String, String> {
-    if !scope.ends_with(".py") {
-        return Err("Select a Python module.".into());
-    }
-    org.check(scope)?;
-    update(symbols, text, scope, Change::Organization(org))
+    update(symbols, text, scope, None, Some(org))
 }
 
-enum Change<'a> {
-    Layout(Option<&'a str>, &'a [String]),
-    Organization(&'a Organization),
+/// Plan one complete module edit, checking the final identities together so
+/// a rename can be repaired in order, hidden and groups in the same diff.
+/// Use `None` to inherit layout, `Some("auto")` to override an inherited layout.
+/// Returns candidate TOML only. No files are read or written.
+pub fn plan_module(
+    symbols: &[Symbol],
+    text: &str,
+    scope: &str,
+    layout: Option<&str>,
+    order: &[String],
+    org: &Organization,
+) -> Result<String, String> {
+    update(symbols, text, scope, Some((layout, order)), Some(org))
 }
 
 fn update(
     symbols: &[Symbol],
     text: &str,
     scope: &str,
-    change: Change<'_>,
+    arrangement: Option<(Option<&str>, &[String])>,
+    organization: Option<&Organization>,
 ) -> Result<String, String> {
     check_scope(scope)?;
+    if let Some(org) = organization {
+        if !scope.ends_with(".py") {
+            return Err("Select a Python module.".into());
+        }
+        org.check(scope)?;
+    }
     let document = parse(text)?;
     let defaults = Settings::default();
     let old = document
@@ -82,81 +95,79 @@ fn update(
             missing.push_str(&format!("{key} = {value}{newline}"));
         }
     };
-    match change {
-        Change::Layout(layout, order) => {
-            let layout = if scope == "project" && old.layout.is_some() {
-                Some(layout.unwrap_or("auto"))
-            } else {
-                layout
-            };
-            if old.layout() != layout {
-                if let Some(layout) = layout {
-                    set(
-                        "layout",
-                        old.layout.as_ref().map(Spanned::span),
-                        serde_json::to_string(layout).unwrap(),
-                    );
-                } else if let Some(field) = &old.layout {
-                    let span = field.span();
-                    let start = text[..span.start].rfind('\n').map_or(0, |i| i + 1);
-                    if text[start..span.start]
-                        .trim_end()
-                        .strip_suffix('=')
-                        .map(str::trim)
-                        != Some("layout")
-                    {
-                        return Err("Reset layout manually to preserve this declaration.".into());
-                    }
-                    let end = span.end
-                        + usize::from(text[span.end..].starts_with(newline)) * newline.len();
-                    set("layout", Some(start..end), String::new());
+    if let Some((layout, order)) = arrangement {
+        let layout = if scope == "project" && old.layout.is_some() {
+            Some(layout.unwrap_or("auto"))
+        } else {
+            layout
+        };
+        if old.layout() != layout {
+            if let Some(layout) = layout {
+                set(
+                    "layout",
+                    old.layout.as_ref().map(Spanned::span),
+                    serde_json::to_string(layout).unwrap(),
+                );
+            } else if let Some(field) = &old.layout {
+                let span = field.span();
+                let start = text[..span.start].rfind('\n').map_or(0, |i| i + 1);
+                if text[start..span.start]
+                    .trim_end()
+                    .strip_suffix('=')
+                    .map(str::trim)
+                    != Some("layout")
+                {
+                    return Err("Reset layout manually to preserve this declaration.".into());
                 }
-            }
-            if old.order() != order {
-                let span = old.order.as_ref().map(Spanned::span);
-                if span.clone().is_some_and(|range| text[range].contains('#')) {
-                    return Err("Edit order manually to preserve comments inside the list.".into());
-                }
-                set("order", span, serde_json::to_string(order).unwrap());
+                let end =
+                    span.end + usize::from(text[span.end..].starts_with(newline)) * newline.len();
+                set("layout", Some(start..end), String::new());
             }
         }
-        Change::Organization(org) => {
-            let saved = old.organization();
-            if org.hidden != saved.hidden {
-                let span = old.hidden.as_ref().map(Spanned::span);
-                if span.clone().is_some_and(|range| {
-                    text[range.clone()].contains('\n') && text[range].contains('#')
-                }) {
-                    return Err("Edit hidden manually to preserve comments inside the list.".into());
-                }
-                set("hidden", span, serde_json::to_string(&org.hidden).unwrap());
+        if old.order() != order {
+            let span = old.order.as_ref().map(Spanned::span);
+            if span.clone().is_some_and(|range| text[range].contains('#')) {
+                return Err("Edit order manually to preserve comments inside the list.".into());
             }
-            if org.groups != saved.groups {
-                let span = old.groups.as_ref().map(Spanned::span);
-                if span.clone().is_some_and(|range| {
-                    let raw = &text[range];
-                    !raw.starts_with('{') || !raw.ends_with('}') || raw.contains('\n')
-                }) {
-                    return Err("Use a single inline groups table to preserve manual edits.".into());
-                }
-                let values = org
-                    .groups
-                    .iter()
-                    .map(|(id, label)| {
-                        format!(
-                            "{} = {}",
-                            serde_json::to_string(id).unwrap(),
-                            serde_json::to_string(label).unwrap()
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                let value = if values.is_empty() {
-                    "{}".into()
-                } else {
-                    format!("{{ {} }}", values.join(", "))
-                };
-                set("groups", span, value);
+            set("order", span, serde_json::to_string(order).unwrap());
+        }
+    }
+    if let Some(org) = organization {
+        let saved = old.organization();
+        if org.hidden != saved.hidden {
+            let span = old.hidden.as_ref().map(Spanned::span);
+            if span.clone().is_some_and(|range| {
+                text[range.clone()].contains('\n') && text[range].contains('#')
+            }) {
+                return Err("Edit hidden manually to preserve comments inside the list.".into());
             }
+            set("hidden", span, serde_json::to_string(&org.hidden).unwrap());
+        }
+        if org.groups != saved.groups {
+            let span = old.groups.as_ref().map(Spanned::span);
+            if span.clone().is_some_and(|range| {
+                let raw = &text[range];
+                !raw.starts_with('{') || !raw.ends_with('}') || raw.contains('\n')
+            }) {
+                return Err("Use a single inline groups table to preserve manual edits.".into());
+            }
+            let values = org
+                .groups
+                .iter()
+                .map(|(id, label)| {
+                    format!(
+                        "{} = {}",
+                        serde_json::to_string(id).unwrap(),
+                        serde_json::to_string(label).unwrap()
+                    )
+                })
+                .collect::<Vec<_>>();
+            let value = if values.is_empty() {
+                "{}".into()
+            } else {
+                format!("{{ {} }}", values.join(", "))
+            };
+            set("groups", span, value);
         }
     }
     let mut candidate = text.to_owned();
