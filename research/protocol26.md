@@ -11,6 +11,12 @@ separate directories and use `hug --protocol` to identify an installation.
 | Protocol 25, f36dd98f trial | `a6eeb20472e2f42f000b462d48edb2412c6e748a2992f3e4637e30b518cf6d18` |
 | Protocol 26, desktop32 | `a2cf83e9b31c50d49034edef9245b4c8263ae427b0a4ae473d5ae8e8c2c47369` |
 
+The [hosted migration matrix](https://github.com/hugapi/hug/actions/runs/51851276357)
+used `fbe5a2c1` and `a9ac8a21` instead. Both directions and rollback
+passed on Ubuntu 24.04 with CPython 3.12 and 3.13, Windows with 3.12,
+and Intel and Apple silicon Macs with 3.12. The jobs used the locally
+built wheels on each platform. They did not install hug studio or Qt.
+
 ## Repeat the round trip
 
 With the trusted local wheels above and a Python interpreter with

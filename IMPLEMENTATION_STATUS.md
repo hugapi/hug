@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at d5060fa](https://github.com/hugapi/HOPE/tree/d5060faa0e3f72c97917502ad9fe30f54f1649a9/all).
+Source of truth for the specifications is [HOPE at 9a5ca12](https://github.com/hugapi/HOPE/tree/9a5ca121071827754cb523ebb5a4a743b76d0d01/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 The [owner walkthrough](research/usability/owner.md) supersedes earlier
@@ -61,6 +61,26 @@ remain separate release gates.
 | 326 | M4–7 native and web | Prove shared descriptions, validation, authorization, editing, desktop accessibility, launch and packaging for applications and studio. |
 
 ## Evidence log
+
+### 25 December 2026 · Native interface fixtures and CLI arguments
+
+HOPE 320 and 326. The [fixture guide](docs/fixtures.md) exercises the
+same shipping function through Python, CLI, HTTP, browser and opt-in
+offscreen Qt. The installed Linux CPython 3.12 wheel at this checkpoint
+passed seven fixture tests per engine on Chromium, Firefox and WebKit.
+The combined fixture suite ran 22 tests with one skip and the desktop
+suite ran 123 with three skips. Manual and documentation checks passed.
+Both UI adapters use the same bounded presentation snapshot. Missing
+requested engines fail before importing the application. Tests exercise
+field focus, label, hint, correction code and result text. This covers
+standalone scalar forms. Files, repeated controls, full pages and
+screen-reader speech remain outside this fixture adapter.
+
+HOPE 306. A missing named argument could consume a following switch
+and call a writer with the wrong defaults. Installed tests check the
+writer stays untouched, and that explicit literal values still work.
+The [previous full platform run](https://github.com/hugapi/hug/actions/runs/51852843430)
+covers the desktop filter fix. It predates these fixture and CLI changes.
 
 ### Desktop and web · 25 December 2026
 

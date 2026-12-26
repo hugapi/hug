@@ -8,7 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-_ADAPTERS = ("python", "cli", "http", "browser")
+_ADAPTERS = ("python", "cli", "http", "browser", "native")
 
 
 def _unique(pairs):
@@ -60,7 +60,7 @@ def _validate(case):
         or not set(case).intersection(_ADAPTERS)
         or set(case) - {*_ADAPTERS, "expect", "error"}
     ):
-        raise ValueError("Choose explicit python, cli, http or browser inputs.")
+        raise ValueError("Choose explicit python, cli, http, browser or native inputs.")
     http_only = set(case).intersection(_ADAPTERS) == {"http"}
     if "http" in case and not isinstance(case["http"], dict):
         raise ValueError("Give http a JSON object of inputs.")
@@ -69,14 +69,16 @@ def _validate(case):
         or not all(_scalar(v) for v in case["python"].values())
     ):
         raise ValueError("Give python an object of scalar inputs.")
-    if "browser" in case:
-        values = case["browser"]
+    for adapter in ("browser", "native"):
+        if adapter not in case:
+            continue
+        values = case[adapter]
         if not isinstance(values, dict) or not all(
             k.isidentifier() and not k.startswith("_") and type(v) in (str, bool)
             for k, v in values.items()
         ):
             raise ValueError(
-                "Give browser public input names and text or boolean values."
+                f"Give {adapter} public input names and text or boolean values."
             )
     if "cli" in case:
         args = case["cli"]
@@ -126,7 +128,7 @@ def _equal(actual, expected):
 
 
 def _exercise(adapter, name, case):
-    """Called only in the fresh Python or in-process HTTP child."""
+    """Run one declared check inside its own disposable child."""
     from . import _worker
 
     module = _worker._load(Path("case.py").resolve())
@@ -134,7 +136,11 @@ def _exercise(adapter, name, case):
     if adapter == "browser":
         from ._browser_fixture import run
 
-        return run(function, case)
+        return run(function, case, Path("case.py"))
+    if adapter == "native":
+        from ._native_fixture import run
+
+        return run(function, case, Path("case.py"))
     if adapter == "python":
         value = function(**case["python"])
         if inspect.isawaitable(value):
@@ -179,19 +185,16 @@ def _cli_matches(proc, case, name):
     return _equal(json.loads(proc.stdout), expected)
 
 
-def _check(cli, source, name, adapter, case):
-    target = f"case.py:{name}"
-    if adapter == "cli":
-        cmd = [cli, "run", target, *case["cli"]]
-    elif adapter in ("docs", "test"):
-        cmd = [cli, adapter, target]
-    else:
-        cmd = [sys.executable, "-I", "-B", "-m", "hug._fixtures", adapter, name]
-
+def _process(cmd, adapter, source=None, payload="", presentation=None):
     with tempfile.TemporaryDirectory(prefix="hug fixture ") as root:
-        Path(root, "case.py").write_bytes(source)
+        if source is not None:
+            Path(root, "case.py").write_bytes(source)
+        if presentation is not None and adapter in ("native", "browser"):
+            Path(root, "case.hug.toml").write_bytes(presentation)
         keys = ("SYSTEMROOT", "WINDIR", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "LANG")
         env = {k: os.environ[k] for k in keys if k in os.environ}
+        if adapter == "native":
+            env["QT_QPA_PLATFORM"] = "offscreen"
         if adapter == "browser":
             from ._browser_fixture import browser_name
 
@@ -217,16 +220,45 @@ def _check(cli, source, name, adapter, case):
             TMPDIR=root,
             HUG_PYTHON=sys.executable,
         )
-        proc = subprocess.run(
+        return subprocess.run(
             cmd,
             cwd=root,
             env=env,
             check=False,
             capture_output=True,
-            input=json.dumps(case) if adapter in ("python", "http", "browser") else "",
+            input=payload,
             encoding="utf-8",
             timeout=35 if adapter == "browser" else 10,
         )
+
+
+def _ready(adapter):
+    # Test the platform in a clean child, before copying any project files.
+    # Import checks alone miss missing browser binaries and Qt plugins.
+    probe = (
+        "from hug._native_fixture import QApplication; app = QApplication([]); "
+        "raise SystemExit(app.platformName() != 'offscreen')"
+        if adapter == "native"
+        else "from hug._browser_fixture import probe; probe()"
+    )
+    try:
+        cmd = [sys.executable, "-I", "-B", "-c", probe]
+        return _process(cmd, adapter).returncode == 0
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return False
+
+
+def _check(cli, source, name, adapter, case, presentation):
+    target = f"case.py:{name}"
+    payload = ""
+    if adapter == "cli":
+        cmd = [cli, "run", target, *case["cli"]]
+    elif adapter in ("docs", "test"):
+        cmd = [cli, adapter, target]
+    else:
+        cmd = [sys.executable, "-I", "-B", "-m", "hug._fixtures", adapter, name]
+        payload = json.dumps(case)
+    proc = _process(cmd, adapter, source, payload, presentation)
     if adapter == "test":
         if proc.returncode == 2 and "no runnable examples" in proc.stderr:
             return None
@@ -244,6 +276,19 @@ def run(path: Path, name: str, cli: Path) -> int:
     try:
         fixture = _read(sidecar)
         source = path.read_bytes()
+        selected = {adapter for case in fixture["cases"] for adapter in case}
+        presentation = None
+        if selected.intersection(("native", "browser")):
+            from . import _native
+
+            if not hasattr(_native, "presentation_source"):
+                print(
+                    "UI fixture support is missing from the installed extension. "
+                    "Reinstall the matching Hug wheel.",
+                    file=sys.stderr,
+                )
+                return 2
+            presentation = _native.presentation_source(path)
     except FileNotFoundError:
         print(
             f"Missing {sidecar.name}. Declare disposable test cases before using --interfaces.",
@@ -259,9 +304,7 @@ def run(path: Path, name: str, cli: Path) -> int:
         checks.append(("docs", "docs", fixture))
     else:
         print("docs: SKIP (not declared)")
-    if any("browser" in case for case in fixture["cases"]):
-        from importlib.util import find_spec
-
+    if "browser" in selected:
         from ._browser_fixture import browser_name
 
         try:
@@ -269,12 +312,19 @@ def run(path: Path, name: str, cli: Path) -> int:
         except ValueError as error:
             print(str(error), file=sys.stderr)
             return 2
-        if find_spec("playwright") is None:
+        if not _ready("browser"):
             print(
-                f"Install Hug with the browser extra and run python -m playwright install {engine}.",
+                f"Cannot start {engine}. Install hug[browser] and run python -m playwright install {engine}. No examples ran.",
                 file=sys.stderr,
             )
             return 2
+    if "native" in selected and not _ready("native"):
+        print(
+            "Native fixtures need hug[native] with working Qt offscreen support "
+            "in this environment. No examples ran.",
+            file=sys.stderr,
+        )
+        return 2
     for index, case in enumerate(fixture["cases"], 1):
         for key in _ADAPTERS:
             label = f"case {index} {key}"
@@ -283,9 +333,10 @@ def run(path: Path, name: str, cli: Path) -> int:
             else:
                 print(f"{label}: SKIP (not declared)")
     failed = False
+    check_settings = False
     for label, adapter, case in checks:
         try:
-            result = _check(cli, source, name, adapter, case)
+            result = _check(cli, source, name, adapter, case, presentation)
         except (OSError, ValueError, subprocess.TimeoutExpired):
             result = False
         if result is None:
@@ -294,7 +345,14 @@ def run(path: Path, name: str, cli: Path) -> int:
             print(f"{label}: PASS")
         else:
             failed = True
+            if presentation is not None and adapter in ("browser", "native"):
+                check_settings = True
             print(f"{label}: FAIL", file=sys.stderr)
+    if check_settings:
+        print(
+            f"Check form overrides with hug inspect {path.name}:{name} --presentation",
+            file=sys.stderr,
+        )
     if failed:
         print(f"Reproduce: hug test {path.name}:{name} --interfaces", file=sys.stderr)
     return int(failed)

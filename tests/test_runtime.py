@@ -163,6 +163,39 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(p.returncode, code, p.stderr)
         return p
 
+    def test_missing_cli_value_cannot_consume_a_switch_and_call_the_writer(self):
+        self.script.write_text(
+            """from pathlib import Path
+
+def publish(*, title: str, dry_run: bool = False):
+    if not dry_run:
+        Path("published").touch()
+    return [title, dry_run]
+
+def collect(*, labels: list[str], send: bool = True):
+    if send:
+        Path("published").touch()
+    return labels
+"""
+        )
+        for target, option, following in (
+            ("publish", "--title", "--dry-run"),
+            ("publish", "--title", "--help"),
+            ("publish", "--title", "--other=private-value"),
+            ("collect", "--labels", "--no-send"),
+        ):
+            with self.subTest(target=target, following=following):
+                result = self.cli(target, option, following, code=2)
+                self.assertFalse(result.stdout)
+                self.assertIn(f"Missing value for {option}", result.stderr)
+                self.assertIn(f"{option}=VALUE", result.stderr)
+                self.assertNotIn("private-value", result.stderr)
+        result = self.cli("publish", "--title=--dry-run", "--dry-run")
+        self.assertEqual(json.loads(result.stdout), ["--dry-run", True])
+        result = self.cli("collect", "--labels=--no-send", "--labels", "-", "--no-send")
+        self.assertEqual(json.loads(result.stdout), ["--no-send", "-"])
+        self.assertFalse((self.root / "published").exists())
+
     def test_server_output_cannot_block_requests(self):
         self.script.write_text(
             "import sys\n"

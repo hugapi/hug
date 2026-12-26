@@ -1,7 +1,7 @@
 //! Local forms use the same compiled plan, binding rules and public projection
 //! as browser forms. The Python launcher selects unguarded actions only.
 use super::{prepare_form, web, Handler, Outcome, PlanError, PreparedForm};
-use hug_core::{Inputs, Kind, Source, MAX_ITEMS};
+use hug_core::{FieldError, Inputs, Kind, Source, MAX_ITEMS};
 use pyo3::{
     exceptions::PyPermissionError,
     prelude::*,
@@ -95,6 +95,26 @@ fn input(value: &Bound<'_, PyAny>) -> Option<Value> {
     }
 }
 
+fn invalid(
+    py: Python<'_>,
+    issues: impl IntoIterator<Item = FieldError>,
+) -> PyResult<Bound<'_, PyDict>> {
+    let errors = PyDict::new(py);
+    let codes = PyDict::new(py);
+    for issue in issues {
+        // Keep the first correction and its code together for each field.
+        if !errors.contains(&issue.field)? {
+            errors.set_item(&issue.field, issue.message)?;
+            codes.set_item(issue.field, issue.code)?;
+        }
+    }
+    let response = PyDict::new(py);
+    response.set_item("status", "invalid")?;
+    response.set_item("errors", errors)?;
+    response.set_item("codes", codes)?;
+    Ok(response)
+}
+
 #[pymethods]
 impl PreparedForm {
     #[pyo3(signature = (values, *, validate_only=false))]
@@ -105,13 +125,6 @@ impl PreparedForm {
     ) -> PyResult<Bound<'py, PyDict>> {
         let file = self.check_desktop()?;
         let py = values.py();
-        let response = PyDict::new(py);
-        let errors = PyDict::new(py);
-        let invalid = || -> PyResult<_> {
-            response.set_item("status", "invalid")?;
-            response.set_item("errors", &errors)?;
-            Ok(response.clone())
-        };
         let mut fields = Inputs::new();
         let mut selection = None;
         for (key, raw) in values.iter() {
@@ -123,15 +136,31 @@ impl PreparedForm {
                 continue;
             }
             let Some(value) = input(&raw) else {
-                errors.set_item(name, "Expected text or up to 128 text values.")?;
-                return invalid();
+                return invalid(
+                    py,
+                    [FieldError {
+                        field: name,
+                        code: if raw.is_instance_of::<PyList>() {
+                            "invalid_string_list"
+                        } else {
+                            "invalid_text"
+                        },
+                        message: "Expected text or up to 128 text values.".into(),
+                    }],
+                );
             };
             fields.insert(name, value);
         }
         let app = &self.0;
         if web::fields::normalize(&app.plan, &mut fields, true).is_err() {
-            errors.set_item("", "Check repeated values and list selections.")?;
-            return invalid();
+            return invalid(
+                py,
+                [FieldError {
+                    field: String::new(),
+                    code: "invalid_form",
+                    message: "Check repeated values and list selections.".into(),
+                }],
+            );
         }
         let selected = file.zip(selection.as_ref().map(|bytes| bytes.as_bytes()));
         let args = match app.plan.bind_with_file(
@@ -140,13 +169,9 @@ impl PreparedForm {
             selected.map(|(name, data)| (name, data.len())),
         ) {
             Ok(args) => args,
-            Err(issues) => {
-                for issue in issues {
-                    errors.set_item(issue.field, issue.message)?;
-                }
-                return invalid();
-            }
+            Err(issues) => return invalid(py, issues),
         };
+        let response = PyDict::new(py);
         let status = if validate_only {
             response.set_item("value", py.None())?;
             "ok"
@@ -169,10 +194,7 @@ impl PreparedForm {
                     response.set_item("value", output(py, value)?)?;
                     "ok"
                 }
-                Ok(Outcome::Rejected(issue)) => {
-                    errors.set_item(issue.field, issue.message)?;
-                    return invalid();
-                }
+                Ok(Outcome::Rejected(issue)) => return invalid(py, [issue]),
                 Ok(Outcome::Busy) => "busy",
                 Err(e) if e.is_instance_of::<PyPermissionError>(py) => "denied",
                 Err(_) => "failed",

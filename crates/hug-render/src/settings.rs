@@ -29,11 +29,11 @@ fn open(path: &Path) -> io::Result<File> {
     options.open(path)
 }
 
-fn read(path: &Path, file: &str) -> Result<Table, String> {
+fn read(path: &Path, file: &str) -> Result<Option<Vec<u8>>, String> {
     let unreadable = |_| format!("{file}: cannot read presentation settings.");
     let irregular = || format!("{file}: use a regular file beside the Python file.");
     match fs::symlink_metadata(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Table::new()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(unreadable(error)),
         Ok(info) if !info.is_file() => return Err(irregular()),
         Ok(_) => {}
@@ -47,7 +47,24 @@ fn read(path: &Path, file: &str) -> Result<Table, String> {
         .take(LIMIT + 1)
         .read_to_end(&mut raw)
         .map_err(unreadable)?;
-    parse_bytes(&raw, file)
+    if raw.len() as u64 > LIMIT {
+        return Err(format!("{file}: limit presentation settings to 64 KiB."));
+    }
+    Ok(Some(raw))
+}
+
+/// Snapshot the same bounded regular file used at launch for disposable UI tests.
+pub fn presentation_source(source: &Path) -> Result<Option<Vec<u8>>, String> {
+    let path = source.with_extension("hug.toml");
+    read(&path, &display_name(&path))
+}
+
+fn display_name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .escape_debug()
+        .to_string()
 }
 
 fn parse_bytes(raw: &[u8], file: &str) -> Result<Table, String> {
@@ -140,13 +157,11 @@ fn check_order(order: &Setting, location: &str, fields: &BTreeSet<&str>) -> Resu
 /// input order and the Python source are never changed.
 pub fn load_presentation(source: &Path, name: &str, fields: &[String]) -> Result<Value, String> {
     let path = source.with_extension("hug.toml");
-    let file = path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .escape_debug()
-        .to_string();
-    selected(read(&path, &file)?, &file, name, fields)
+    let file = display_name(&path);
+    let Some(raw) = read(&path, &file)? else {
+        return Ok(serde_json::json!({}));
+    };
+    selected(parse_bytes(&raw, &file)?, &file, name, fields)
 }
 
 #[cfg(feature = "preview")]

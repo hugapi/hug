@@ -137,6 +137,12 @@ flags take no value. Help shows defaults drawn from public choices while
 keeping arbitrary string defaults hidden. See [nullable inputs](nullable.md), [string lists](string-lists.md),
 [enums](enums.md) and [dates and times](temporal.md) for more examples.
 
+If a named value starts with `--` or equals `-h`, attach it with `=`.
+For example, `--title=--dry-run` sets the title to the text `--dry-run`.
+Writing `--title --dry-run` leaves the title missing, so Hug stops before
+calling the function. To pass a positional value that looks like a flag,
+put `--` before it. For negative numbers, `--offset -2` works as usual.
+
 For `email: Annotated[str, hug.Email()]`, help shows an example address.
 For `text: Annotated[str, hug.NonEmpty(), hug.TextArea(rows=6)]`, help
 explains that the text must contain more than whitespace. The row count
@@ -153,7 +159,9 @@ hug test calculate_shipping
 
 `hug test TARGET --interfaces` additionally uses a companion case file.
 For this example the filename is `file.calculate_shipping.hug.json`.
-Follow [the interface fixture guide](fixtures.md) to supply cases. Only
+Follow [the interface fixture guide](fixtures.md) to supply cases.
+Request `native` for the offscreen desktop form or `browser` for Playwright.
+Include both in a case to check the same answer on both forms. Only
 run trusted tests. A disposable copy does not isolate external effects.
 
 ## hug ui
@@ -381,8 +389,12 @@ for this shell. The command prints the function for inspection and
 does not change your shell startup files.
 
 With the shipping example in the current directory, type `hug ui calc`
-and press Tab. Then try `hug run calculate_shipping 10 --int` and press
-Tab. For a function with a literal speed choice, try completing
+and press Tab. Try `hug ui --web calc` or `hug design --web calc` for
+the browser. Completing `hug ui --native --` suggests only compatible
+options. Type the path after `--page` yourself. Completion does not
+enumerate routes.
+
+Try `hug run calculate_shipping 10 --int` and press Tab. For a function with a literal speed choice, try completing
 `--speed=e` to see matching choices. Suggestions read saved Python source without starting Python.
 They skip private names and ambiguous functions. Use `hug list` to see
 qualified targets. A syntax error can prevent a complete index.

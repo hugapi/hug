@@ -19,6 +19,17 @@ trusted files. Keep sessions and input values outside any shared plan.
 See [the roadmap](ROADMAP.md) for component dependencies and [the scorecard](BENCHMARKS.md)
 for measurements. Record behavior changes with a focused example and a failing test.
 
+## Test an interface without publishing it
+
+An explicit `hug test TARGET --interfaces` case runs once per named adapter
+in a fresh process. The launcher checks the requested UI runtimes before
+importing project code. Only form cases get the same bounded presentation
+snapshot beside their copy of the script. The native path submits through
+Qt and the compiled form plan. The browser path intercepts the form in a
+headless browser and runs the in-memory Rust router. Neither adapter needs
+a running service. Ordinary Python may still access external resources.
+Use [disposable examples](docs/fixtures.md).
+
 ## One application, two interfaces
 
 A trusted `hug ui --web board.py` launch selects the module's registered
@@ -40,7 +51,7 @@ See [destination identity](research/native-destinations.md) and
 [concurrent edits](research/native-coexistence.md).
 
 The optional hug studio wheel uses the same protocol tag as the launcher.
-A [paired install](research/studio-pair.md) can render static descriptions
+A [paired install](research/studio-pair26.md) can render static descriptions
 without loading application code. Inert widgets have no live submission
 handler. A trusted run is a separate decision. A package version alone
 cannot establish protocol compatibility or identify the tested artifact.

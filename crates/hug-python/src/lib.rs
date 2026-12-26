@@ -8,7 +8,7 @@ use hug_core::{Field, FieldError, Inputs, Kind, Plan};
 use pyo3::{
     exceptions::PyValueError,
     prelude::*,
-    types::{PyBool, PyDict, PyFloat, PyInt, PyList},
+    types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList},
 };
 use serde_json::Value;
 
@@ -423,9 +423,20 @@ fn fixture_http(py: Python<'_>, handler: Handler, body: String) -> PyResult<(u16
     Ok(py.detach(move || web::Client::new(app, true)?.send(Some(body)))?)
 }
 
+fn apply_presentation(app: &mut App, settings: Option<&str>) -> Result<(), String> {
+    if let Some(settings) = settings {
+        app.presentation = serde_json::from_str(settings).map_err(|e| e.to_string())?;
+        app.presentation.validate_plan(&app.plan)?;
+    }
+    Ok(())
+}
+
 #[pyfunction]
-fn fixture_ui(py: Python<'_>, handler: Handler) -> PyResult<web::Client> {
-    Ok(web::Client::new(compile(py, handler)?, false)?)
+#[pyo3(signature = (handler, settings=None))]
+fn fixture_ui(py: Python<'_>, handler: Handler, settings: Option<&str>) -> PyResult<web::Client> {
+    let mut app = compile(py, handler)?;
+    apply_presentation(&mut app, settings).map_err(PyValueError::new_err)?;
+    Ok(web::Client::new(app, false)?)
 }
 
 #[pyclass(frozen)]
@@ -444,6 +455,16 @@ fn check_plan(py: Python<'_>, handler: Handler, cli: bool) -> PyResult<Option<St
     } else {
         None
     })
+}
+
+#[pyfunction]
+fn presentation_source(
+    py: Python<'_>,
+    source: std::path::PathBuf,
+) -> PyResult<Option<Bound<'_, PyBytes>>> {
+    hug_render::presentation_source(&source)
+        .map(|data| data.map(|bytes| PyBytes::new(py, &bytes)))
+        .map_err(PyValueError::new_err)
 }
 
 #[pyfunction]
@@ -553,13 +574,9 @@ fn execute(
             }
         }
         "ui" => {
-            if let Some(settings) = settings {
-                app.presentation = serde_json::from_str(settings)
-                    .map_err(|e| PyValueError::new_err(e.to_string()))?;
-                if let Err(error) = app.presentation.validate_plan(&app.plan) {
-                    eprintln!("{error}");
-                    return Ok(2);
-                }
+            if let Err(error) = apply_presentation(&mut app, settings) {
+                eprintln!("{error}");
+                return Ok(2);
             }
             py.detach(move || web::serve(app, false, args.is_empty()))?
         }
@@ -600,6 +617,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(openapi_operation, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_http, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_ui, module)?)?;
+    module.add_function(wrap_pyfunction!(presentation_source, module)?)?;
     module.add_function(wrap_pyfunction!(presentation, module)?)?;
     module.add_function(wrap_pyfunction!(execute, module)?)
 }

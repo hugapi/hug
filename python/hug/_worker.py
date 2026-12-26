@@ -948,32 +948,49 @@ def _adapter(
     return invoke, name, inspect.getdoc(function) or "", fields
 
 
-def fixture_ui(function, exercise):
-    def execute(await_result=None):
+def _fixture_plan(function, action, exercise):
+    def execute(await_result):
         plan = _handler(
-            function,
-            resolved_signature(function),
-            "fixture",
-            None,
-            await_result,
+            function, resolved_signature(function), action, None, await_result
         )
-        return exercise(_native.fixture_ui(plan))
+        return exercise(plan)
 
     return _async_worker(execute)
+
+
+def _fixture_settings(source, plan):
+    if source is None:
+        return "{}"
+    return _native.presentation(source, plan[1], [field[0] for field in plan[3]])
+
+
+def fixture_ui(function, exercise, source=None):
+    import json
+
+    def check(plan):
+        settings = _fixture_settings(source, plan)
+        return exercise(_native.fixture_ui(plan, settings), json.loads(settings))
+
+    return _fixture_plan(function, "fixture", check)
+
+
+def fixture_native(function, exercise, source=None):
+    import json
+
+    from . import _desktop
+
+    def check(plan):
+        form = _native.desktop_form(plan)
+        settings = json.loads(_fixture_settings(source, plan))
+        return exercise(_desktop._describe(*plan[1:], settings), form.submit)
+
+    return _fixture_plan(function, "ui", check)
 
 
 def fixture_http(function, body: str) -> tuple[int, str, str]:
-    def execute(await_result=None):
-        plan = _handler(
-            function,
-            resolved_signature(function),
-            "serve",
-            None,
-            await_result,
-        )
-        return _native.fixture_http(plan, body)
-
-    return _async_worker(execute)
+    return _fixture_plan(
+        function, "serve", lambda plan: _native.fixture_http(plan, body)
+    )
 
 
 def _async_worker(execute):

@@ -11,7 +11,34 @@ const BASH: &str = r#"_hug_complete() {
     local word current="${COMP_WORDS[COMP_CWORD]-}" context=()
     COMPREPLY=()
     if (( COMP_CWORD > 1 )); then context+=("${COMP_WORDS[1]}"); fi
-    if (( COMP_CWORD > 2 )); then context+=("${COMP_WORDS[2]}"); fi
+    if (( COMP_CWORD > 2 )); then
+        case ${COMP_WORDS[1]} in
+            ui|design)
+                # Only flags and the target kind are needed. Keep page paths local.
+                local i
+                for (( i=2; i<COMP_CWORD; i++ )); do
+                    case ${COMP_WORDS[i]} in
+                        --page)
+                            (( i+1 < COMP_CWORD )) || return 0
+                            [[ ${COMP_WORDS[i+1]} == /* ]] || return 0
+                            context+=(--page /)
+                            i=$((i+1)) ;;
+                        --web|--native|--preview|--no-open|--sign-in) context+=("${COMP_WORDS[i]}") ;;
+                        -*) return 0 ;;
+                        *.py)
+                            # Bash splits file.py:function at the colon by default.
+                            if (( i+2 < COMP_CWORD )) && [[ ${COMP_WORDS[i+1]} == : ]]; then
+                                context+=(target)
+                                i=$((i+2))
+                            else
+                                context+=(file.py)
+                            fi ;;
+                        *) context+=(target) ;;
+                    esac
+                done ;;
+            *) context+=("${COMP_WORDS[2]}") ;;
+        esac
+    fi
     local request="$current" previous strip=
     if (( COMP_CWORD > 2 )) && [[ ${COMP_WORDS[1]} == run ]]; then
         # Bash normally splits --speed=e at '='. A custom COMP_WORDBREAKS
@@ -47,7 +74,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
     match args.split_first() {
         Some((cmd, [])) if cmd == "bash" => println!("{BASH}"),
         Some((cmd, [])) if cmd == "-h" || cmd == "--help" => println!("{USAGE}"),
-        Some((cmd, words)) if cmd == "--" && (1..=3).contains(&words.len()) => {
+        Some((cmd, words)) if cmd == "--" && (1..=7).contains(&words.len()) => {
             let (prefix, context) = words.split_last().unwrap();
             let root = env::current_dir()
                 .and_then(|p| p.canonicalize())
@@ -130,14 +157,67 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         ("test", Some(_)) => add("--interfaces"),
         ("docs", Some("--manual")) => add("--build --no-open"),
         ("docs", Some(".")) => add("--build --explain --no-open"),
-        ("ui", None | Some("--no-open" | "--preview"))
-        | ("inspect" | "run" | "docs" | "serve" | "test" | "design", None) => {
-            if command == "design" {
-                add("--no-open .");
+        ("ui" | "design", _) => {
+            let ui = command == "ui";
+            let args = &context[1..];
+            let mut words = args.iter();
+            let mut is_file = None;
+            let mut flags = BTreeSet::new();
+            while let Some(arg) = words.next() {
+                match arg.as_str() {
+                    "--page" if ui => {
+                        if !words.next().is_some_and(|path| path.starts_with('/')) {
+                            return out;
+                        }
+                    }
+                    "--sign-in" | "--preview" if ui => {}
+                    "--native" | "--web" | "--no-open" => {}
+                    name if !name.starts_with('-') && is_file.is_none() => {
+                        is_file = Some(name.ends_with(".py"));
+                        continue;
+                    }
+                    _ => return out,
+                }
+                if !flags.insert(arg.as_str()) {
+                    return out;
+                }
             }
-            if command == "ui" {
-                add("--no-open --preview");
+            let has = |flag: &str| flags.contains(flag);
+            let page = has("--page") || has("--sign-in");
+            let native = has("--native") || page;
+            let web = has("--web") || has("--no-open") || has("--preview");
+            if (native && web) || (page && is_file == Some(false)) {
+                return out;
             }
+            for (flag, allowed) in [
+                ("--native", !web),
+                ("--web", !native),
+                ("--no-open", !native),
+                ("--preview", ui && !native),
+                ("--page", ui && !web && is_file != Some(false)),
+                ("--sign-in", ui && !web && is_file != Some(false)),
+            ] {
+                if allowed && !has(flag) {
+                    out.insert(flag.to_owned());
+                }
+            }
+            if is_file.is_none() && !prefix.starts_with('-') {
+                if !ui {
+                    out.insert(".".into());
+                }
+                let mode = if page {
+                    Targets::Pages
+                } else if !ui || has("--preview") {
+                    Targets::Functions
+                } else if has("--no-open") && !has("--web") {
+                    Targets::Forms
+                } else {
+                    Targets::FormsAndPages
+                };
+                targets(root, &mut out, mode);
+            }
+        }
+        ("inspect" | "run" | "docs" | "serve" | "test", None) => {
             if command == "inspect" {
                 add("--runtime");
             }
@@ -145,17 +225,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                 add(". --manual");
             }
             if !prefix.starts_with('-') {
-                // Avoid choosing a namesake, even when both modules parse.
-                if let Ok(symbols) = hug_source::discover(root) {
-                    let mut seen = BTreeSet::new();
-                    for s in symbols {
-                        if seen.insert(s.name.clone()) {
-                            out.insert(s.name);
-                        } else {
-                            out.remove(&s.name);
-                        }
-                    }
-                }
+                targets(root, &mut out, Targets::Functions);
             }
         }
         ("check", None) => add("--json --stdin --strict --runtime"),
@@ -164,4 +234,43 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         _ => {}
     }
     out
+}
+
+enum Targets {
+    Functions,
+    Forms,
+    FormsAndPages,
+    Pages,
+}
+
+fn targets(root: &Path, out: &mut BTreeSet<String>, mode: Targets) {
+    let Ok(symbols) = hug_source::discover(root) else {
+        return;
+    };
+    let mut seen = BTreeSet::new();
+    for s in symbols {
+        if matches!(mode, Targets::Pages | Targets::FormsAndPages)
+            && s.authored_surfaces.contains(&"page")
+        {
+            if let Some(file) = s.path.strip_prefix(root).ok().and_then(|p| p.to_str()) {
+                if inert(file) && !file.starts_with(['_', '-']) {
+                    out.insert(file.to_owned());
+                }
+            }
+        }
+        if !matches!(mode, Targets::Pages) {
+            // Avoid choosing a namesake, even when both modules parse.
+            if seen.insert(s.name.clone()) {
+                if !matches!(mode, Targets::Functions)
+                    && !s.authored_surfaces.is_empty()
+                    && !s.authored_surfaces.contains(&"ui")
+                {
+                    continue;
+                }
+                out.insert(s.name);
+            } else {
+                out.remove(&s.name);
+            }
+        }
+    }
 }

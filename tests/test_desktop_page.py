@@ -346,6 +346,8 @@ def home():
         self.until(lambda: table.rows.rowCount() == 1)
         choice = table.choices["area"]
         self.assertEqual(table.width(), 320)
+        # A side-by-side label takes space from the last line at large fonts.
+        self.assertEqual(choice.width(), table.rows.width())
         short = choice.height()
         palette = choice.palette()
         palette.setColor(QPalette.ColorRole.ButtonText, QColor("yellow"))

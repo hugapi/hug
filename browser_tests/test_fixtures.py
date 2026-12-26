@@ -1,5 +1,6 @@
 """Verify disposable browser cases in the selected Playwright engine."""
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -17,12 +18,14 @@ HUG = Path(sysconfig.get_path("scripts")) / ("hug.exe" if os.name == "nt" else "
 
 
 class BrowserFixtures(unittest.TestCase):
-    def interfaces(self, source, cases):
+    def interfaces(self, source, cases, presentation=None, **extra):
         with tempfile.TemporaryDirectory() as root:
             Path(root, "file.py").write_text(source, encoding="utf-8")
             Path(root, "file.calculate_shipping.hug.json").write_text(
-                json.dumps({"version": 1, "cases": cases}), encoding="utf-8"
+                json.dumps({"version": 1, "cases": cases, **extra}), encoding="utf-8"
             )
+            if presentation is not None:
+                Path(root, "file.hug.toml").write_text(presentation, encoding="utf-8")
             before = set(Path(root).iterdir())
             result = subprocess.run(
                 [HUG, "test", "calculate_shipping", "--interfaces"],
@@ -52,7 +55,7 @@ class BrowserFixtures(unittest.TestCase):
 
         calls = []
 
-        def intercept(function, exercise):
+        def intercept(function, exercise, source):
             def request(body=None):
                 calls.append(body)
                 return (
@@ -60,7 +63,7 @@ class BrowserFixtures(unittest.TestCase):
                     '<form action="/unexpected" method="post"><button>Demo</button></form>',
                 )
 
-            return exercise(request)
+            return exercise(request, {})
 
         with patch("hug._browser_fixture._worker.fixture_ui", intercept):
             self.assertFalse(run(demo, {"browser": {}, "expect": "unused"}))
@@ -81,6 +84,59 @@ class BrowserFixtures(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         for index in range(1, 4):
             self.assertIn(f"case {index} browser: PASS", result.stdout)
+
+    @unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires hug[native]")
+    def test_documented_cases_across_five_interfaces(self):
+        guide = (SHIPPING.parents[2] / "docs/fixtures.md").read_text(encoding="utf-8")
+        section = guide.split("## Check the same case across interfaces")[1]
+        fixture = json.loads(section.split("```json")[1].split("```")[0])
+        result = self.interfaces(
+            SHIPPING.read_text(encoding="utf-8"), fixture["cases"], docs=fixture["docs"]
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("docs: PASS", result.stdout)
+        for adapter in ("python", "cli", "http", "browser", "native"):
+            self.assertIn(f"case 1 {adapter}: PASS", result.stdout)
+        for adapter in ("browser", "native"):
+            self.assertIn(f"case 2 {adapter}: PASS", result.stdout)
+
+    def test_presentation_and_stale_field_match_the_real_form(self):
+        cases = [
+            {"browser": {"weight": "10", "international": True}, "expect": 45},
+            {
+                "browser": {"weight": ""},
+                "error": {"field": "weight", "code": "required"},
+            },
+        ]
+        settings = """
+[calculate_shipping]
+order = ["international", "weight"]
+result_label = "Quote"
+button = "Get quote"
+
+[calculate_shipping.fields.weight]
+label = "Weight (kg)"
+hint = "Include packaging."
+"""
+        result = self.interfaces(SHIPPING.read_text(encoding="utf-8"), cases, settings)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("case 2 browser: PASS", result.stdout)
+        with tempfile.TemporaryDirectory() as root:
+            marker = Path(root, "called")
+            source = f"""from pathlib import Path
+def calculate_shipping(weight: float, international: bool = False):
+    Path({str(marker)!r}).touch()
+    return 45
+"""
+            result = self.interfaces(
+                source, cases[:1], settings.replace("fields.weight", "fields.old")
+            )
+            self.assertEqual(result.returncode, 1, result)
+            self.assertIn("case 1 browser: FAIL", result.stderr)
+            self.assertIn(
+                "hug inspect file.py:calculate_shipping --presentation", result.stderr
+            )
+            self.assertFalse(marker.exists())
 
     def test_mismatch_reports_only_case(self):
         result = self.interfaces(

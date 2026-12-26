@@ -380,9 +380,16 @@ impl Plan {
                 } else if negated {
                     return Err(format!("Unknown option {arg}"));
                 } else {
+                    // Never consume a switch such as --dry-run as a missing
+                    // text value. Attached values are always literal data.
                     let value = attached
                         .or_else(|| iter.next().map(String::as_str))
                         .ok_or_else(|| format!("Missing value for {arg}"))?;
+                    if attached.is_none() && (value.starts_with("--") || value == "-h") {
+                        return Err(format!(
+                            "Missing value for {arg}. Use {arg}=VALUE for text that looks like an option."
+                        ));
+                    }
                     Value::String(value.to_owned())
                 };
                 (f, v)
@@ -569,6 +576,36 @@ mod tests {
         assert!(p
             .command(&["2".into(), "--large=".into(), "--large".into(), "x".into()])
             .is_err());
+    }
+
+    #[test]
+    fn a_named_value_cannot_swallow_an_option_or_terminator() {
+        let mut p = plan();
+        p.fields[0].kind = Kind::Text;
+        p.fields[0].keyword_only = true;
+        for option in [
+            "--large",
+            "--no-large",
+            "--help",
+            "-h",
+            "--",
+            "--old=private",
+        ] {
+            let error = p.command(&["--weight".into(), option.into()]).unwrap_err();
+            assert!(error.starts_with("Missing value for --weight"));
+            assert!(error.contains("--weight=VALUE"));
+            assert!(!error.contains("private"));
+            let input = p.command(&[format!("--weight={option}")]).unwrap();
+            assert_eq!(input["weight"], option);
+        }
+        for value in ["-", "", "-4", "-12.5", "text=--large"] {
+            let input = p.command(&["--weight".into(), value.into()]).unwrap();
+            assert_eq!(input["weight"], value);
+        }
+        p.fields[0].keyword_only = false;
+        let input = p.command(&["--".into(), "--no-large".into()]).unwrap();
+        assert_eq!(input["weight"], "--no-large");
+        assert!(!input.contains_key("large"));
     }
 
     #[test]

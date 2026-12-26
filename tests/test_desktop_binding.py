@@ -64,6 +64,15 @@ class DesktopBinding(unittest.TestCase):
         self.assertEqual(
             set(issue["errors"]), {"parcel.quantity", "email", "note", "service"}
         )
+        self.assertEqual(
+            issue["codes"],
+            {
+                "parcel.quantity": "required",
+                "email": "invalid_email",
+                "note": "empty",
+                "service": "invalid_choice",
+            },
+        )
         self.assertEqual(form.submit(wrong, validate_only=True), issue)
         self.assertEqual(
             form.submit(fields, validate_only=True), {"status": "ok", "value": None}
@@ -81,6 +90,21 @@ class DesktopBinding(unittest.TestCase):
                     False,
                 )
             ],
+        )
+
+    def test_first_correction_and_code_stay_paired(self):
+        # Exercise the bridge directly with two checks on the same field.
+        fields = [
+            ("value", kind, [], None, False, False, True) for kind in ("int", "float")
+        ]
+        form = _native.desktop_form((self.fail, "check", "", fields))
+        self.assertEqual(
+            form.submit({"value": "invalid"}),
+            {
+                "status": "invalid",
+                "errors": {"value": "value must be an integer."},
+                "codes": {"value": "invalid_integer"},
+            },
         )
 
     def test_null_empty_and_repeated_form_values(self):
@@ -106,7 +130,11 @@ class DesktopBinding(unittest.TestCase):
             {"_hug_list.tags": "false", "title": ""},
         ):
             with self.subTest(wrong=wrong):
-                self.assertEqual(submit(**wrong)["status"], "invalid")
+                result = submit(**wrong)
+                self.assertEqual(result["status"], "invalid")
+                self.assertEqual(result["codes"].keys(), result["errors"].keys())
+        self.assertEqual(submit(tags=[3])["codes"], {"tags": "invalid_string_list"})
+        self.assertEqual(submit(tags=[], title=["bad"])["codes"], {"": "invalid_form"})
         self.assertEqual(calls, [])
         self.assertEqual(submit(tags="one", title="")["value"], [["one"], ""])
         self.assertEqual(
@@ -186,6 +214,7 @@ class DesktopBinding(unittest.TestCase):
             "correct": {
                 "status": "invalid",
                 "errors": {"code": "Choose another code."},
+                "codes": {"code": "input_error"},
             },
             "unknown": {"status": "failed"},
             "busy": {"status": "busy"},
@@ -227,6 +256,7 @@ class DesktopBinding(unittest.TestCase):
             {
                 "status": "invalid",
                 "errors": {"data": "Choose a file of at most 4 bytes."},
+                "codes": {"data": "file_too_large"},
             },
         )
         fields = {"data": b"\xff\x00\nZ", "copies": "2"}

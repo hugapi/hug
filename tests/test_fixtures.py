@@ -106,6 +106,28 @@ class Fixtures(unittest.TestCase):
         )
         self.assertFalse(marker.exists())
 
+    def test_only_ui_cases_snapshot_regular_presentation_files(self):
+        marker = self.root / "imported"
+        self.file.write_text(
+            f"from pathlib import Path\nPath({str(marker)!r}).touch()\ndef quote(): return 1\n",
+            encoding="utf-8",
+        )
+        settings = self.root / "file.hug.toml"
+        settings.mkdir()
+        for adapter in ("browser", "native"):
+            self.configure({"python": {}, "expect": 1}, {adapter: {}, "expect": 1})
+            error = self.invoke("quote", "--interfaces", status=2).stderr
+            self.assertIn("regular file", error)
+            self.assertFalse(marker.exists())
+        settings.rmdir()
+        settings.write_bytes(b"x" * (65536 + 1))
+        self.assertIn("64 KiB", self.invoke("quote", "--interfaces", status=2).stderr)
+        self.assertFalse(marker.exists())
+        self.configure({"python": {}, "expect": 1})
+        self.assertIn(
+            "case 1 python: PASS", self.invoke("quote", "--interfaces").stdout
+        )
+
     def test_http_records_match_the_documented_public_projection(self):
         guide = (SHIPPING.parents[1] / "docs/fixtures.md").read_text(encoding="utf-8")
         example = guide.split("## Check a JSON record")[1]

@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | Protocol 26 desktop default | Check native and browser launches, build paired owner kit, verify CI |
-| Access | Upgrade and rollback | Reject crossed protocol 25/26 installations and restore working pairs |
-| Parity | Installed onboarding | Exercise packaged guides and renderer selection |
-| Numbers | Source metadata | Compare authored surfaces and page recognition after repeated imports |
+| Lead | HOPE 320 and 326 | Check installed fixtures on hosted platforms and repeat the paired editor workflow. |
+| Access | Native board | Clear stale errors during edits without invoking a provider or action |
+| Parity | CLI argument handling | Show help for -h and prevent unintended calls for mixed arguments |
+| Numbers | HTTP load generator | Compare one and two clients and account for every scheduled request |
 | hug studio team | Native workspace and browser editor | Share inert widgets, review, save, rollback, run and verify both interfaces |
 
 Next native gates include desktop accessibility on each platform,
