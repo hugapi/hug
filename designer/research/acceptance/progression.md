@@ -6,7 +6,32 @@ apply to every studio host. This is an acceptance plan and a measured
 baseline. It does not specify a Python spelling, testing library or new
 editor file format.
 
-## What the private beta does today
+## Explicit selection in private beta 1
+
+On 26 December 2026, Linux core `de808743` and studio `41bf69fa`
+(protocol 28, Flutter preview `9496e208db188509`) opened `greeting(name)`
+with no annotation. Choose the local function by name or select it in
+the project editor. Preview supplies sample text and identifies the Python
+type as unknown. No annotation, registration or configuration is required.
+Automatic layout and library discovery keep their existing eligibility rules.
+
+- The installed project session accepted a raw name alongside an integer
+  repetition count. It refused a computed default, unknown annotation,
+  password and variadic inputs. Changing the name parameter to an integer
+  invalidated a reviewed save. Reopening showed a numeric control.
+- Offscreen Qt and the browser editor reviewed and saved a label without
+  importing the project. After explicit Run, Chromium, Firefox and WebKit
+  returned the greeting with `007`, surrounding spaces and empty text intact.
+- The Linux Flutter editor under private KWin saved the same label with
+  Ctrl+S, Tab and Return. Chromium Flutter reviewed and saved the label
+  before a separate app launch returned `Hello 007!`. The import marker
+  stayed absent through each editor save.
+
+Reproduce with the named greeting tests in `tests/test_runtime.py`,
+`tests/qt_desktop.py`, `tests/test_editor.py` and `flutter/rehearse.py`.
+The private compositor exercise is separate from the widget tests.
+
+## Before the fix
 
 On 26 December 2026 the installed Linux pair `2ee3b782` and `ec223895`
 (protocol 28) ran these checks through its Rust editor session in fresh

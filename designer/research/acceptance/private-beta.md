@@ -12,8 +12,10 @@ from the design. Recheck each host with its revision before closing a gate.
 
 - [x] Verify typed label-only save, reset, comment preservation, stale
   refusal and import-free inspection in the installed editor session.
-- [ ] Start with `greeting(name)` without an annotation. Keep raw text,
-  distinguish empty from omitted, add an input and reset across hosts.
+- [x] Open `greeting(name)` without an annotation in Qt, HTML and both
+  Flutter previews. Review and save a label without importing the project.
+  Keep leading zeroes, spaces and empty text on browser Run.
+- [ ] Check omission separately, add an input and reset across hosts.
 - [ ] Bind nonnegative shipping weight once. Verify zero, refusal before
   invocation, broken output and impact on examples across adapters.
 - [ ] Check a synthetic log correction with competing edits and failed

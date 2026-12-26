@@ -2055,7 +2055,7 @@ def greeting(name):
         p = self.page
         expect(p.locator("#properties")).to_contain_text("Unknown")
         expect(p.locator("#properties")).to_contain_text("raw text")
-        expect(self.preview.locator('[name="name"]')).to_be_disabled()
+        expect(self.preview.locator('[name="name"]')).to_have_attribute("type", "text")
         p.locator("#prop-label").fill("Who")
         self.review()
         self.assertFalse(self.settings.exists())

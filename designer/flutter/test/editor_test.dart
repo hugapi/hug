@@ -22,7 +22,7 @@ class _Session {
     'revision': 'current',
     'settings': 'rates.hug.toml',
     'fields': [
-      {
+      <String, dynamic>{
         'name': 'weight',
         'control': 'number',
         'type': 'float',

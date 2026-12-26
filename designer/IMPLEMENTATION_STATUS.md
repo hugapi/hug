@@ -4,8 +4,9 @@
 production checks. The framework tracks shared acceptance in `PRIVATE_BETA.md`.
 
 [26 December 2026 · Progressive complexity and invariants](research/acceptance/progression.md)
-records a first-use gap. The installed project chooser finds an untyped
-greeting but the editor session requires an annotation for preview.
+records the fix for an explicitly selected untyped greeting. Both studio
+hosts and the Flutter preview accept raw text and show the unknown Python
+type. Automatic project layout still requires static control evidence.
 Known nonempty validation is visible in source facts. General invariant
 coverage, impact review and stateful generation remain acceptance work.
 

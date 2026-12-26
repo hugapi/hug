@@ -5,6 +5,15 @@ sets the direction for apps and studio. This private preview covers Linux
 desktop and web. The beta launcher supplies the renderer and a matched
 installed pair. The Python project needs no Dart files or Flutter SDK.
 
+## Try an existing untyped function
+
+For `def greeting(name): return f"Hello {name}!"`, open
+`hug design --flutter greeting` or `hug design --web --flutter greeting`.
+The preview explains why the field accepts text. Review a label change
+and save it to the sibling TOML file. To try the actual function in a
+trusted project, run `hug ui --flutter greeting` or
+`hug web --flutter greeting` and enter `007`. Expect `Hello 007!`.
+
 ## Try a blank project locally
 
 The preview is installed in the private launcher. Use
