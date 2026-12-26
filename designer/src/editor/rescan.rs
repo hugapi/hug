@@ -511,7 +511,16 @@ label = "Weight (kg)"
         assert_eq!(project.open_target(1).unwrap()["page"]["route"], "/");
         let review = project.history(1, None).unwrap();
         let approval = review["digest"].as_str().unwrap().to_owned();
-        project.history(1, Some(approval)).unwrap();
+        fs::write(&path, "# external edit").unwrap();
+        assert!(project.history(1, Some(approval.clone())).is_err());
+        fs::write(&path, &saved).unwrap();
+        assert!(project.history(1, Some(approval)).is_err());
+        assert_eq!(fs::read(&path).unwrap(), saved);
+        let fresh = project.history(1, None).unwrap()["digest"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        project.history(1, Some(fresh)).unwrap();
         fs::write(&path, &saved).unwrap();
         assert_eq!(scan(&project)["added"], json!([]));
         assert!(project.target(1).is_err());

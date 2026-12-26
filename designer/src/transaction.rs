@@ -21,6 +21,21 @@ const BUSY: &str = "Another save may be in progress. Retry after it finishes.";
 pub const RECOVERY: &str = "Wait for any active save to finish. For an interrupted save on desktop, cancel the dialog and choose File → Recovery. On the web, open the project picker and choose Refresh list, then Review recovery steps.";
 const MANIFEST: &str = "review.json";
 
+// Retire a matched approval before checking files. After a conflict, even
+// restoring the bytes requires fresh review. A stale tab cannot invalidate
+// another tab's current approval.
+pub(crate) fn begin_inverse(
+    reviewed: &mut Option<String>,
+    digest: Option<&str>,
+    acknowledged: bool,
+) -> Result<(), String> {
+    if acknowledged != digest.is_some() || (acknowledged && reviewed.as_deref() != digest) {
+        return Err("Review the latest undo or redo and confirm the change.".into());
+    }
+    *reviewed = None;
+    Ok(())
+}
+
 pub struct Change {
     pub path: PathBuf,
     pub before: Option<Vec<u8>>,

@@ -378,17 +378,6 @@ impl Project {
         Ok(target)
     }
 
-    fn test_review(&self, target: usize, revision: &str, mut summary: Value) -> Value {
-        if let Some(line) = self.unfinished_line(target, revision) {
-            let note = summary["review"].as_str().unwrap_or_default();
-            let warning = format!(
-                "This function is unfinished. Its body raises NotImplementedError on line {line}."
-            );
-            summary["review"] = json!(format!("{warning} {note}"));
-        }
-        summary
-    }
-
     pub fn handle(
         &self,
         action: Action,
@@ -425,11 +414,7 @@ impl Project {
             } => {
                 let mut runner = control()?;
                 let t = self.target(target)?;
-                let mut summary = runner.review(target, &t.source, &t.name, &revision, surface)?;
-                if let Some(note) = self.unfinished_notice(target) {
-                    summary["unfinished"] = json!(note);
-                }
-                return Ok(summary);
+                return runner.review(target, &t.source, &t.name, &revision, surface);
             }
             Action::Run {
                 target,
@@ -658,9 +643,9 @@ impl Project {
                 let mut runner = grouped()?;
                 let t = self.target(target)?;
                 return match (approval, case, adapter, trust) {
-                    (None, None, None, false) => runner
-                        .plan_interfaces(target, &t.source, &t.name, &revision)
-                        .map(|summary| self.test_review(target, &revision, summary)),
+                    (None, None, None, false) => {
+                        runner.plan_interfaces(target, &t.source, &t.name, &revision)
+                    }
                     (Some(token), case, adapter, trust) => runner.test_interface(
                         target,
                         &revision,
@@ -686,9 +671,9 @@ impl Project {
                 let t = self.target(target)?;
                 let check = || examples::selected(&t, &revision, &id);
                 return match (approval, trust) {
-                    (None, false) if !show_result => runner
-                        .review_example(target, &t.source, &t.name, &revision, &id, check()?)
-                        .map(|summary| self.test_review(target, &revision, summary)),
+                    (None, false) if !show_result => {
+                        runner.review_example(target, &t.source, &t.name, &revision, &id, check()?)
+                    }
                     (Some(token), trust) => runner.test_example(
                         target,
                         &revision,

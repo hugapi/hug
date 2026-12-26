@@ -62,7 +62,59 @@ fn version(path: &Path, snapshot: &Snapshot, page: bool) -> Result<String, Strin
     }
 }
 
+fn placeholder(file: &str, name: &str, line: usize) -> String {
+    format!("{name} in {file} has a placeholder body. Replace raise NotImplementedError on line {line} and save before trying the function.")
+}
+
+fn page_placeholder(
+    source: &Path,
+    name: &str,
+    snapshot: &Snapshot,
+    revision: &str,
+) -> Option<String> {
+    // Only inspect the page's reviewed workspace. Never follow a filename
+    // taken from a control, or assume the first same-named function is it.
+    let (current, files) = pages::workspace(source, snapshot).ok()?;
+    if current != revision || !files.values().any(|s| s.contains("NotImplementedError")) {
+        return None;
+    }
+    let path = Path::new(source.file_name()?);
+    let text = files.get(path.to_str()?)?;
+    let catalog = hug_source::control_section_catalog(path, text, &files).ok()?;
+    let page = catalog
+        .guarded
+        .iter()
+        .map(|p| &p.layout)
+        .chain(&catalog.pages)
+        .find(|p| p.name == name)?;
+    let mut stack = vec![&page.root];
+    let mut inspected = std::collections::BTreeMap::new();
+    while let Some(node) = stack.pop() {
+        stack.extend(node.children.iter().rev());
+        let (Some(file), Some(target)) = (node.form_source(), node.target.as_deref()) else {
+            continue;
+        };
+        let Some(body) = files.get(file) else {
+            continue;
+        };
+        if !body.contains("NotImplementedError") {
+            continue;
+        }
+        let functions = inspected.entry(file).or_insert_with(|| {
+            hug_source::symbols_from_text(Path::new(file), body).unwrap_or_default()
+        });
+        let mut matches = functions.iter().filter(|s| s.name == target);
+        if let Some(line) = matches.next().and_then(|s| s.placeholder_line) {
+            if matches.next().is_none() {
+                return Some(placeholder(file, target, line));
+            }
+        }
+    }
+    None
+}
+
 struct Review {
+    unfinished: Option<String>,
     imports: Vec<libraries::Import>,
     target: usize,
     source: PathBuf,
@@ -77,6 +129,13 @@ struct Review {
 }
 
 impl Review {
+    fn test_notice(&self, review: &str) -> String {
+        match &self.unfinished {
+            Some(note) => format!("{note} {review}"),
+            None => review.to_owned(),
+        }
+    }
+
     fn describe(&self) -> Value {
         let file = env::current_dir()
             .ok()
@@ -492,6 +551,15 @@ impl Runner {
         } else {
             None
         };
+        // A placeholder is a source fact, independent of this editor's undo
+        // history. It never authorizes a handoff or a change to the function.
+        let unfinished = if page {
+            page_placeholder(source, name, &snapshot, revision)
+        } else {
+            symbol
+                .placeholder_line
+                .map(|line| placeholder(file, name, line))
+        };
         if version(source, &Snapshot::read(source)?, page)? != revision {
             return Err(STALE.into());
         }
@@ -499,6 +567,7 @@ impl Runner {
             && page
             && native::sign_in(source, name, route.as_deref().ok_or(STALE)?, &snapshot)?;
         let review = Review {
+            unfinished,
             imports: if page {
                 libraries::imports(source, &self.hug)?
             } else {
@@ -516,6 +585,9 @@ impl Runner {
             issued: Instant::now(),
         };
         let mut response = review.describe();
+        if let Some(note) = &review.unfinished {
+            response["unfinished"] = json!(note);
+        }
         response["approval"] = json!(review.approval);
         self.review = Some(review);
         Ok(response)
@@ -638,6 +710,7 @@ mod tests {
     fn pending() -> Runner {
         let mut runner = Runner::new(Path::new("unavailable"));
         runner.review = Some(Review {
+            unfinished: None,
             imports: Vec::new(),
             target: 0,
             source: "never.py".into(),

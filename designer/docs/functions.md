@@ -70,6 +70,13 @@ box off if the function needs protection and configure the identity
 provider in the page workflow. Saving neither runs the app nor implements
 the calculation. Use **Go to function** to find the placeholder.
 
+After a restart, Run checks the saved function or the selected page’s
+direct forms for a bare `raise NotImplementedError`. A warning identifies
+the first matching action, file and line. This works for simple local
+functions and directly imported sibling functions. Dynamic code can hide a
+placeholder. Reading the warning never imports the project or restores an
+earlier session’s undo history.
+
 Check both files during undo and redo. A changed module, new consumer or
 pending recovery can prevent removal. Stop local servers first. See the
 [grouped save limits](transaction.md) before using a shared directory.

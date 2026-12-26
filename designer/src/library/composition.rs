@@ -72,6 +72,7 @@ pub(super) struct History {
     request: Form,
     plan: Plan,
     review: Vec<String>,
+    reviewed: Option<String>,
     redo: bool,
 }
 
@@ -374,6 +375,7 @@ impl Library {
             plan,
             token,
             review: proposal.review,
+            reviewed: None,
             redo: false,
         }));
         Ok(response)
@@ -382,9 +384,14 @@ impl Library {
     pub(crate) fn undo(&self, undo: Undo) -> Result<Value, String> {
         let mut history = self.history.lock().map_err(|_| STALE)?;
         let item = history
-            .as_ref()
+            .as_mut()
             .filter(|h| h.token == undo.token)
             .ok_or(STALE)?;
+        crate::transaction::begin_inverse(
+            &mut item.reviewed,
+            undo.digest.as_deref(),
+            undo.acknowledged,
+        )?;
         let request = &item.request;
         let (path, page) = request.location();
         let (files, _) = editor::workspace_inputs(self.directory()?)?;
@@ -399,27 +406,140 @@ impl Library {
             return Err(STALE.into());
         }
         self.imports(&files, request, &item.plan)?;
-        let review = if item.redo {
-            item.review.clone()
-        } else {
-            vec!["Remove the library form and restore the exact previous application files. This does not reverse effects from running Python.".to_owned()]
-        };
-        let digest = request.digest(&item.plan, &item.inverse, &review);
-        if !undo.acknowledged && undo.digest.is_none() {
-            return Ok(
-                json!({"diff":diff(&item.inverse)?,"review":review,"digest":digest,"file":path,"page":page}),
+        if undo.digest.is_none() {
+            let review = if item.redo {
+                item.review.clone()
+            } else {
+                vec!["Remove the library form and restore the exact previous application files. This does not reverse effects from running Python.".to_owned()]
+            };
+            let digest = format!(
+                "{:x}",
+                Sha256::new()
+                    .chain_update(crate::run::nonce()?)
+                    .chain_update(request.digest(&item.plan, &item.inverse, &review))
+                    .finalize()
             );
-        }
-        if !undo.acknowledged || undo.digest.as_deref() != Some(&digest) {
-            return Err(STALE.into());
+            let response = json!({"diff":diff(&item.inverse)?,"review":review,"digest":digest,"file":path,"page":page});
+            item.reviewed = Some(digest);
+            return Ok(response);
         }
         let token = crate::run::nonce()?;
         let response = json!({"reverse":token,"file":path,"page":page});
-        let mut item = history.take().ok_or(STALE)?;
-        item.inverse = item.inverse.commit()?;
+        item.inverse.commit_in_place()?;
         item.redo = !item.redo;
         item.token = token;
-        *history = Some(item);
         Ok(response)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, path::PathBuf};
+
+    fn created() -> (tempfile::TempDir, Library, PathBuf, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        fs::write(
+            root.join("rates.py"),
+            "def quote(weight: float): return weight\n",
+        )
+        .unwrap();
+        let library = Library::open(&root, "project", "rates.quote")
+            .unwrap()
+            .with_project(&root)
+            .unwrap();
+        let view = library.catalog(None).unwrap();
+        let mut draft = json!({
+            "module":"rates","name":"quote","types":{"weight":"float"},
+            "revision":view["revision"],"mode":"review","action":"calculate",
+            "binding":"calculator","destination":{
+                "kind":"new","path":"app.py","page":"home","route":"/","title":"Rates"
+            }
+        });
+        let runner = crate::run::Runner::new(&root.join("unused"));
+        let form = |data: Value| {
+            library
+                .form(serde_json::from_value(data).unwrap(), &runner)
+                .unwrap()
+        };
+        draft["digest"] = form(draft.clone())["digest"].clone();
+        draft["mode"] = json!("save");
+        draft["acknowledged"] = json!(true);
+        let saved = form(draft);
+        let token = saved["reverse"].as_str().unwrap().to_owned();
+        (dir, library, root.join("app.py"), token)
+    }
+
+    fn review(library: &Library, token: &str) -> String {
+        library
+            .undo(Undo {
+                token: token.into(),
+                digest: None,
+                acknowledged: false,
+            })
+            .unwrap()["digest"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    fn confirm(library: &Library, token: &str, digest: &str) -> Result<String, String> {
+        let result = library.undo(Undo {
+            token: token.into(),
+            digest: Some(digest.into()),
+            acknowledged: true,
+        })?;
+        Ok(result["reverse"].as_str().unwrap().to_owned())
+    }
+
+    #[test]
+    fn a_stale_tab_cannot_confirm_or_cancel_the_latest_review() {
+        let (_dir, library, file, mut token) = created();
+        let saved = fs::read(&file).unwrap();
+        for expected in [None, Some(saved)] {
+            let prior = fs::read(&file).ok();
+            let stale = review(&library, &token);
+            fs::write(&file, b"# hand edit\n").unwrap();
+            assert!(confirm(&library, &token, &stale).is_err());
+            assert_eq!(fs::read(&file).unwrap(), b"# hand edit\n");
+            if let Some(data) = &prior {
+                fs::write(&file, data).unwrap();
+            } else {
+                fs::remove_file(&file).unwrap();
+            }
+            assert!(confirm(&library, &token, &stale).is_err());
+            let first = review(&library, &token);
+            let latest = review(&library, &token);
+            assert_ne!(first, latest);
+            assert!(confirm(&library, &token, &first).is_err());
+            assert_eq!(fs::read(&file).ok(), prior);
+            let next = confirm(&library, &token, &latest).unwrap();
+            assert!(confirm(&library, &token, &latest).is_err());
+            assert_eq!(fs::read(&file).ok(), expected);
+            token = next;
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn busy_directory_keeps_history_for_fresh_undo_and_redo_review() {
+        let (_dir, library, file, mut token) = created();
+        let saved = fs::read(&file).unwrap();
+        for expected in [None, Some(saved)] {
+            let prior = fs::read(&file).ok();
+            let approval = review(&library, &token);
+            let lock = fs::File::open(file.parent().unwrap()).unwrap();
+            lock.try_lock().unwrap();
+            assert!(confirm(&library, &token, &approval)
+                .unwrap_err()
+                .contains("Another save"));
+            drop(lock);
+            assert!(confirm(&library, &token, &approval).is_err());
+            assert_eq!(fs::read(&file).ok(), prior);
+            let fresh = review(&library, &token);
+            token = confirm(&library, &token, &fresh).unwrap();
+            assert_eq!(fs::read(&file).ok(), expected);
+        }
     }
 }

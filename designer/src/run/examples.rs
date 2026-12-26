@@ -34,7 +34,7 @@ impl Runner {
         }
         review.kind = "example";
         let mut summary = review.describe();
-        summary["review"] = json!(REVIEW);
+        summary["review"] = json!(review.test_notice(REVIEW));
         summary["approval"] = json!(review.approval);
         summary["expectation"] = json!(example.expectation);
         summary["inputs"] = json!(example.inputs);

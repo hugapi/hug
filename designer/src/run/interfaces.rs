@@ -119,7 +119,7 @@ impl Runner {
         if Inputs::read(&review)? != inputs {
             return Err(STALE.into());
         }
-        let result = json!({"approval":review.approval,"review":REVIEW,"cases":plan.cases,
+        let result = json!({"approval":review.approval,"review":review.test_notice(REVIEW),"cases":plan.cases,
             "docs":plan.docs,"doctest":plan.doctest,"presentation":plan.presentation});
         review.issued = Instant::now();
         self.interfaces = Some(Approval {

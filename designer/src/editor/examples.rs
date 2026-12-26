@@ -362,8 +362,8 @@ impl super::Project {
             .as_mut()
             .filter(|u| u.target == target && u.token == token)
             .ok_or(CHANGED)?;
-        if digest.is_none() && !acknowledged {
-            undo.reviewed = None;
+        crate::transaction::begin_inverse(&mut undo.reviewed, digest.as_deref(), acknowledged)?;
+        if digest.is_none() {
             undo.inverse.verify_current()?;
             // A stale tab cannot confirm another review of the same bytes.
             let id = format!(
@@ -377,11 +377,6 @@ impl super::Project {
             undo.reviewed = Some(id);
             return Ok(proposal);
         }
-        if !acknowledged || digest.is_none() || undo.reviewed != digest {
-            return Err(REVIEW.into());
-        }
-        // A refused commit consumes consent but keeps the exact inverse.
-        undo.reviewed = None;
         let token = super::reversal::nonce()?;
         undo.inverse.commit_in_place()?;
         undo.token.clone_from(&token);

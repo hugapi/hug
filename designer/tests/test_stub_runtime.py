@@ -99,6 +99,48 @@ class NewFunction(unittest.TestCase):
         for target in [saved["target"], saved["function_target"]]:
             self.assertNotIn("unfinished", review(target, "native"))
 
+    def test_reopened_run_warns_only_for_the_selected_placeholder(self):
+        page = {"path": "desk.py", "name": "home", "heading": "Shipping", "route": "/"}
+        plan = self.propose(page=page)
+        self.propose("save", page=page, digest=plan["digest"], acknowledged=True)
+        self.path.write_text(
+            SOURCE
+            + '\ndef available(weight: float):\n    return "raise NotImplementedError"\n'
+            + '\nraise AssertionError("must not import on reopen")\n'
+        )
+        with server(
+            self.root, HUG, "design", "--no-open", python=sys.executable
+        ) as other:
+            targets = {
+                item["name"]: index
+                for index, item in enumerate(api(other, "project")["targets"])
+            }
+
+            def review(name, surface):
+                target = targets[name]
+                doc = api(other, "open", target=target)
+                # Static evidence doesn't restore another editor's undo or handoff.
+                self.assertNotIn("body_line", doc)
+                return api(
+                    other,
+                    "runreview",
+                    target=target,
+                    revision=doc["revision"],
+                    surface=surface,
+                )
+
+            for surface in ("native", "web"):
+                self.assertNotIn("unfinished", review("available", surface))
+                for name in ("calculate_shipping", "home"):
+                    notice = review(name, surface).get("unfinished", "")
+                    self.assertIn("NotImplementedError on line 6", notice)
+                    self.assertIn("actions.py", notice)
+            self.path.write_text(
+                SOURCE.replace("raise NotImplementedError", "return weight")
+            )
+            for name in ("calculate_shipping", "home"):
+                self.assertNotIn("unfinished", review(name, "native"))
+
     def test_implement_in_code_then_reopen_and_run_with_hug_alone(self):
         saved = self.create()
         page = api(self.editor, "open", target=saved["target"])

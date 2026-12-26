@@ -100,6 +100,8 @@ impl Project {
         let mut slot = self.reversal.lock().map_err(|_| STALE)?;
         let entry = slot.as_mut().filter(|e| e.token == token).ok_or(STALE)?;
 
+        crate::transaction::begin_inverse(&mut entry.reviewed, digest.as_deref(), acknowledged)?;
+
         // An exact source match is insufficient when a later refresh
         // retired a participating page. A removal has no current focus.
         {
@@ -175,12 +177,8 @@ impl Project {
             style.as_ref(),
             &entry.affected,
         )?;
-        if let Some(digest) = digest {
-            if !acknowledged || entry.reviewed.as_deref() != Some(&digest) {
-                return Err(CHECK.into());
-            }
+        if digest.is_some() {
             let token = nonce()?;
-            entry.reviewed = None;
             entry.inverse = tx.commit()?;
             entry.token = token;
             entry.redo = !entry.redo;
@@ -352,6 +350,28 @@ def archive():
         assert_eq!(project.target(1).unwrap().name, "second");
         assert_eq!(project.targets.lock().unwrap().len(), 2);
         assert_eq!(fs::read(&file).unwrap(), after);
+    }
+
+    #[test]
+    fn restoring_source_after_a_conflict_requires_another_undo_review() {
+        let (_dir, file) = fixture();
+        let project = Project::one(&file, "home").unwrap();
+        let saved = change(&project, 0, json!({"kind":"route","route":"/first"}));
+        let token = saved["reverse"].as_str().unwrap();
+        let digest = || {
+            project.reverse(token, None, false).unwrap()["digest"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let first = digest();
+        let original = fs::read(&file).unwrap();
+        fs::write(&file, "# external edit").unwrap();
+        assert!(project.reverse(token, Some(first.clone()), true).is_err());
+        fs::write(&file, &original).unwrap();
+        assert!(project.reverse(token, Some(first), true).is_err());
+        assert_eq!(fs::read(&file).unwrap(), original);
+        project.reverse(token, Some(digest()), true).unwrap();
     }
 
     #[test]

@@ -28,6 +28,12 @@ undo provides the corresponding redo proposal. Callers must retain
 these proposals in memory to offer them again. Closing the process
 discards that history.
 
+If a conflicting file or a busy directory prevents undo, review the
+change again after resolving the conflict. The original confirmation
+cannot be reused. If two tabs review the same undo, only the latest
+review can be confirmed. A rejected older confirmation leaves that
+review available.
+
 ## Create a function and a page together
 
 When starting [a shipping function](functions.md), you can include a new

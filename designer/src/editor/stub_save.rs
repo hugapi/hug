@@ -331,26 +331,6 @@ impl Project {
             .then(|| signature::body_line(&stub))
     }
 
-    // A paired page can open while its action is still a placeholder.
-    // Limit the reminder to the last authored pair and exact stub bytes.
-    pub(super) fn unfinished_notice(&self, id: usize) -> Option<String> {
-        let (file, stub) = {
-            let slot = self.stub_reversal.lock().ok()?;
-            let entry = slot
-                .as_ref()
-                .filter(|e| !e.redo && (e.target == id || e.page_target == Some(id)))?;
-            (
-                entry.signature.path.clone(),
-                signature::generate(&entry.signature).ok()?,
-            )
-        };
-        let snapshot = Snapshot::read(&self.root.join(&file)).ok()?;
-        let line = signature::body_line(&stub);
-        (snapshot.source_bytes().ok()?==stub.source.as_bytes()).then(||format!(
-            "The function created in {file} is unfinished. Replace raise NotImplementedError on line {line} and save the file before trying the calculation."
-        ))
-    }
-
     pub fn stub(
         &self,
         signature: Signature,
@@ -412,13 +392,14 @@ impl Project {
             .as_mut()
             .filter(|state| state.token == key)
             .ok_or(STALE)?;
+        crate::transaction::begin_inverse(&mut entry.reviewed, digest.as_deref(), acknowledged)?;
         let removing = !entry.redo;
         let (tx, mut response) =
             proposal(&self.root, &entry.signature, entry.page.as_ref(), removing)?;
         if tx.digest() != entry.expected {
             return Err(STALE.into());
         }
-        let Some(digest) = digest else {
+        if digest.is_none() {
             let id = format!(
                 "{:x}",
                 Sha256::new()
@@ -430,9 +411,6 @@ impl Project {
             response["redo"] = json!(entry.redo);
             entry.reviewed = Some(id);
             return Ok(response);
-        };
-        if !acknowledged || entry.reviewed.as_ref() != Some(&digest) {
-            return Err(REVIEW.into());
         }
         let next = token()?;
         let targets = self.targets.lock().map_err(|_| STALE)?;
@@ -452,7 +430,6 @@ impl Project {
             .as_ref()
             .map(|p| matched(entry.page_target.ok_or(STALE)?, &p.path, &p.name))
             .transpose()?;
-        entry.reviewed = None;
         let inverse = tx.commit()?;
         function.removed.store(removing, Ordering::Relaxed);
         if let Some(t) = page {
@@ -609,6 +586,29 @@ mod tests {
         let changed = project.open_target(0).unwrap();
         assert!(changed.get("body_line").is_none());
         assert_eq!(changed["line"], 2);
+    }
+
+    #[test]
+    fn restoring_stub_after_a_conflict_requires_another_undo_review() {
+        let (_dir, project) = empty();
+        let saved = save(&project);
+        let key = saved["reverse"].as_str().unwrap();
+        let digest = || {
+            project.reverse_stub(key, None, false).unwrap()["digest"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let first = digest();
+        let file = project.root.join("actions.py");
+        fs::write(&file, "# external edit").unwrap();
+        assert!(project
+            .reverse_stub(key, Some(first.clone()), true)
+            .is_err());
+        fs::write(&file, SOURCE).unwrap();
+        assert!(project.reverse_stub(key, Some(first), true).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), SOURCE);
+        project.reverse_stub(key, Some(digest()), true).unwrap();
     }
 
     #[test]

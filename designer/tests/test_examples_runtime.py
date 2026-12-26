@@ -365,6 +365,35 @@ class Examples(Project):
         self.assertEqual(self.source.read_bytes(), SHIPPING)
         self.assertEqual(list(self.project.iterdir()), [self.source])
 
+    def test_rename_preserves_neighbor_bytes_and_windows_line_endings(self):
+        neighbor = (
+            b'    {"id":"other", "name":null, "inputs":{"weight":7.00}, '
+            b'"expectation":{"kind":"input"}}'
+        )
+        prefix = b'{\r\n  "version": 1,\r\n  "cases": [\r\n' + neighbor + b",\r\n    "
+        before = prefix + json.dumps(ZERO).encode() + b"\r\n  ]\r\n}\r\n"
+        self.companion.write_bytes(before)
+        choice = self.catalog()["examples"][-1]
+        case = ZERO | {"name": "Renamed"}
+        self.assertEqual(case.pop("id"), choice["case_id"])
+        change = self.edit({"kind": "replace", "selection": choice["id"], "case": case})
+        saved = api(self.url, "examplechange", **change)
+        updated = self.companion.read_bytes()
+        self.assertTrue(updated.startswith(prefix))
+        self.assertNotIn(b"\n", updated.replace(b"\r\n", b""))
+        self.assertEqual(json.loads(updated)["cases"][1]["name"], "Renamed")
+        selected = {"target": 0, "token": saved["reverse"]}
+        proposal = api(self.url, "exampleundo", **selected)
+        api(
+            self.url,
+            "exampleundo",
+            **selected,
+            digest=proposal["digest"],
+            acknowledged=True,
+        )
+        self.assertEqual(self.companion.read_bytes(), before)
+        self.assertFalse((self.project / "imported").exists())
+
     def test_repair_one_case_keeps_literals_and_rejects_unrelated_fields(self):
         original = (
             b"def calculate_shipping(weight:float, boxes:int): return weight * boxes\n"

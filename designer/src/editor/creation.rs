@@ -481,12 +481,13 @@ impl Project {
     pub fn history(&self, target: usize, digest: Option<String>) -> Result<Value, String> {
         let mut slot = self.history.lock().map_err(|_| STALE)?;
         let entry = slot.as_mut().filter(|h| h.target == target).ok_or(STALE)?;
+        crate::transaction::begin_inverse(
+            &mut entry.reviewed,
+            digest.as_deref(),
+            digest.is_some(),
+        )?;
         let (mut proposal, fresh, store) = entry.verify(self)?;
-        if let Some(digest) = digest {
-            if entry.reviewed.as_deref() != Some(&digest) {
-                return Err(REVIEW.into());
-            }
-            entry.reviewed = None;
+        if digest.is_some() {
             let removed = entry.removing;
             entry.inverse = fresh.commit()?;
             entry.removing = !removed;

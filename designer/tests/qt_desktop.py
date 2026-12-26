@@ -336,6 +336,34 @@ class Desktop(unittest.TestCase):
         decide(True)
         self.assertEqual(path.read_bytes(), original)
 
+    def test_reopened_placeholder_warns_before_either_run_without_import(self):
+        from PySide6.QtWidgets import QCheckBox, QLabel
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        path = root / "quote.py"
+        path.write_bytes(
+            MARKER + b"def shipping(weight: float):\n    raise NotImplementedError\n"
+        )
+        w = self.project(root)
+        self.wait(lambda: w.draft and not w.pending)
+        self.assertNotIn("body_line", w.draft.opened)
+        for action in (w.runner.action, w.runner.web_action):
+            action.trigger()
+            self.wait(lambda: self.app.activeModalWidget() is not None)
+            dialog = self.app.activeModalWidget()
+            labels = [item.text() for item in dialog.findChildren(QLabel)]
+            self.assertTrue(
+                any(
+                    "quote.py" in label and "NotImplementedError on line 4" in label
+                    for label in labels
+                ),
+                labels,
+            )
+            self.assertFalse(dialog.findChild(QCheckBox).isChecked())
+            dialog.reject()
+            self.wait(lambda: not w.runner.busy)
+            self.assertFalse((root / "imported").exists())
+
     def test_native_run(self):
         from unittest.mock import patch
 
