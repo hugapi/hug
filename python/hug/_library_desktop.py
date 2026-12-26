@@ -1,4 +1,4 @@
-"""Read the selected library catalog in a CLI child. Import only in a trusted form."""
+"""Read source in a CLI child. Require separate trust for inspection and launch."""
 
 import json
 import os
@@ -113,6 +113,14 @@ class Browser(QWidget):
         self.review.setAccessibleName("Selection details")
         self.review.setFixedHeight(self.review.fontMetrics().lineSpacing() * 6 + 14)
         layout.addWidget(self.review)
+        self.inspect_trust = QCheckBox("I trust this import for inspection")
+        self.inspect_button = QPushButton("Inspect signature")
+        for control in (self.inspect_trust, self.inspect_button):
+            control.hide()
+            layout.addWidget(control)
+        self.inspect_button.setEnabled(False)
+        self.inspect_trust.toggled.connect(self.inspect_button.setEnabled)
+        self.inspect_button.clicked.connect(self.inspect_signature)
         self.fields = QFormLayout()
         layout.addLayout(self.fields)
         layout.addWidget(label("Opening a form runs the module's top-level code."))
@@ -153,6 +161,29 @@ class Browser(QWidget):
         self.mode = None
         self.catalog = None
         self.fetch()
+
+    def inspect_signature(self):
+        if self.mode or not self.inspect_trust.isChecked() or None not in self.inputs:
+            return
+        item = self.items.currentItem().data(Qt.ItemDataRole.UserRole)
+        self.inspect_trust.setChecked(False)
+        self.trust.setChecked(False)
+        self.status.setText("Importing for inspection…")
+        self.setProperty("hugPending", True)
+        self.start(
+            "inspect",
+            [
+                "library",
+                self.function,
+                "--root",
+                self.root,
+                "--library-review",
+                item["review"],
+                "--inspect",
+                "--trust-library",
+                "--json",
+            ],
+        )
 
     def invalidate(self):
         self.catalog = None
@@ -221,7 +252,8 @@ class Browser(QWidget):
     def message(self, text, control):
         self.status.setText(text)
         hint = "" if control is self.address else control.accessibleDescription()
-        control.setAccessibleDescription(f"{text} {hint}".strip())
+        if not hint.startswith(text):
+            control.setAccessibleDescription(f"{text} {hint}".strip())
         control.setFocus()
 
     def finished(self, code, status):
@@ -255,6 +287,19 @@ class Browser(QWidget):
             if failed:
                 raise ValueError
             data = json.loads(bytes(self.child.readAllStandardOutput()))
+            if mode == "inspect":
+                item = self.items.currentItem().data(Qt.ItemDataRole.UserRole)
+                if (
+                    data["version"] != 1
+                    or data["status"] != "inspected"
+                    or data["target"] != self.function
+                    or data["origin"] != item["origin"]
+                    or data["kind"] != self.catalog["kind"]
+                ):
+                    raise ValueError
+                self.select(receipt=data)
+                self.message("Signature inspected. Review before opening.", self.review)
+                return
             if data["version"] != 1 or data["target"] != self.address.text().strip():
                 raise ValueError
             if mode == "verify" and data == self.catalog:
@@ -267,6 +312,12 @@ class Browser(QWidget):
                     self.items,
                 )
         except (ValueError, TypeError, KeyError):
+            if mode == "inspect":
+                self.message(
+                    "Cannot inspect this function. Browse again to check for changes.",
+                    self.inspect_trust,
+                )
+                return
             self.invalidate()
             self.message(
                 "Cannot read this selection. Check the library directory and public name.",
@@ -321,10 +372,14 @@ class Browser(QWidget):
         else:
             self.trust.setFocus()
 
-    def select(self):
+    def select(self, *, receipt=None):
         self.function = None
         self.inputs = {}
         self.review.clear()
+        self.review.setAccessibleDescription("")
+        self.inspect_trust.setChecked(False)
+        self.inspect_trust.hide()
+        self.inspect_button.hide()
         while self.fields.rowCount():
             self.fields.removeRow(0)
         self.trust.setEnabled(False)
@@ -356,10 +411,34 @@ class Browser(QWidget):
                 f"{suggestion['style']} suggestion for {suggestion['name']}: {suggestion['annotation']}{conflict}"
             )
         self.review.setPlainText("\n".join(filter(None, details)))
-        if item["evidence"] == "unverified":
+        fields = item["fields"]
+        previous = self.review
+        if receipt is not None:
+            self.review.appendPlainText("Live signature from trusted inspection.")
+            fields = receipt["fields"]
+            for field in fields:
+                required = "required" if field["required"] else "optional"
+                binding = field["binding"].replace("_", " ")
+                self.review.appendPlainText(
+                    f"{field['name']} · {field['annotation'] or 'choose type'} · {binding} · {required}"
+                )
+            self.review.moveCursor(self.review.textCursor().MoveOperation.Start)
+        elif item["evidence"] == "unverified":
             self.review.appendPlainText(
-                "The compiled function is unverified. Enter name=type for each parameter, separated by commas."
+                "The compiled function is unverified. "
+                "To skip inspection, enter name=type for each parameter, separated by commas."
             )
+            if item.get("review"):
+                warning = (
+                    f"Inspecting {self.function} runs the module's top-level code."
+                )
+                self.review.appendPlainText(warning)
+                self.inspect_trust.setAccessibleDescription(warning)
+                self.inspect_trust.show()
+                self.inspect_button.show()
+                QWidget.setTabOrder(self.review, self.inspect_trust)
+                QWidget.setTabOrder(self.inspect_trust, self.inspect_button)
+                previous = self.inspect_button
             types = QLineEdit()
             types.setPlaceholderText("x=float, y=float")
             types.setAccessibleName("Confirm parameter types")
@@ -368,8 +447,11 @@ class Browser(QWidget):
             types.textChanged.connect(self.changed)
         else:
             self.review.appendPlainText(f"Evidence from {item['evidence']}.")
-        for field in item["fields"]:
-            if field.get("type") in _TYPES and item["evidence"] != "stub":
+        for field in fields:
+            if (
+                field.get("type" if receipt is None else "annotation") in _TYPES
+                and item["evidence"] != "stub"
+            ):
                 continue
             name = field["name"]
             choice = Choice()
@@ -380,7 +462,6 @@ class Browser(QWidget):
             self.fields.addRow(name, choice)
             self.inputs[name] = choice
             choice.currentIndexChanged.connect(self.changed)
-        previous = self.review
         for control in self.inputs.values():
             QWidget.setTabOrder(previous, control)
             previous = control
@@ -388,6 +469,7 @@ class Browser(QWidget):
         self.buttons()
 
     def changed(self):
+        self.inspect_trust.setChecked(False)
         self.trust.setChecked(False)
         self.buttons()
         self.status.setText(
@@ -448,7 +530,8 @@ class Browser(QWidget):
 
     def end_session(self):
         if self.mode:
-            if self.mode != "form":
+            # Inspection owns its worker's 10 second timeout and process cleanup.
+            if self.mode not in ("form", "inspect"):
                 self.mode = None
                 _stop(self.child)
             self.child.waitForFinished(-1)

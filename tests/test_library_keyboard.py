@@ -3,6 +3,7 @@
 import importlib.util
 import math
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -175,6 +176,7 @@ class LibraryKeyboard(unittest.TestCase):
         browser = self.browse("math.sqrt", Path(math.__file__).parent, "stdlib")
         self.press(self.key.Key_Tab, browser.review)
         self.assertIn("unverified", browser.review.toPlainText())
+        self.press(self.key.Key_Tab, browser.inspect_trust)
         self.press(self.key.Key_Tab, browser.inputs[None])
         self.timer.keyClicks(self.app.focusWidget(), "x=float,x=int")
         self.assertFalse(browser.trust.isEnabled())
@@ -184,3 +186,82 @@ class LibraryKeyboard(unittest.TestCase):
         self.press(self.key.Key_Tab, browser.trust)
         self.assertFalse(browser.trust.isChecked())
         self.assertIn("math.sqrt", self.description())
+
+    def inspect(self, browser):
+        key = self.key
+        self.press(key.Key_Tab, browser.review)
+        self.press(key.Key_Tab, browser.inspect_trust)
+        self.assertIn("top-level code", self.description())
+        self.assertFalse(browser.inspect_button.isEnabled())
+        self.press(key.Key_Space)
+        self.press(key.Key_Tab, browser.inspect_button)
+        self.assertNotIn("--inspect", browser.child.arguments())
+        self.press(key.Key_Space)
+        self.wait(lambda: browser.mode is None)
+        args = browser.child.arguments()
+        self.assertIn("--inspect", args)
+        self.assertIn("--trust-library", args)
+        self.assertEqual(
+            args[args.index("--library-review") + 1],
+            browser.catalog["callables"][0]["review"],
+        )
+        self.assertFalse(browser.inspect_trust.isChecked())
+        self.assertFalse(browser.trust.isChecked())
+        self.assertFalse(browser.open_form.isEnabled())
+
+    @unittest.skipUnless(getattr(math, "__file__", None), "No math extension")
+    def test_inspection_discloses_parameter_and_requires_second_approval(self):
+        browser = self.browse("math.sqrt", Path(math.__file__).parent, "stdlib")
+        self.inspect(browser)
+        self.assertIs(self.app.focusWidget(), browser.review)
+        self.assertIn(
+            "x · choose type · positional only · required", browser.review.toPlainText()
+        )
+        self.assertFalse(browser.inspect_trust.isVisible())
+        self.assertFalse(browser.trust.isEnabled())
+        key = self.key
+        self.press(key.Key_Tab, browser.inputs["x"])
+        for _ in range(3):
+            self.press(key.Key_Down)
+        self.assertEqual(browser.types(), {"x": "float"})
+        self.press(key.Key_Tab, browser.trust)
+        self.assertFalse(browser.trust.isChecked())
+        self.assertFalse(browser.open_form.isEnabled())
+        self.press(key.Key_Space)
+        self.press(key.Key_Tab, browser.open_form)
+        self.assertIn("--inspect", browser.child.arguments())
+
+    @unittest.skipUnless(getattr(math, "__file__", None), "No math extension")
+    def test_inspection_failure_keeps_manual_entry(self):
+        browser = self.browse("math.nonexistent", Path(math.__file__).parent, "stdlib")
+        self.inspect(browser)
+        self.assertIs(self.app.focusWidget(), browser.inspect_trust)
+        self.assertIn("Cannot inspect", self.description())
+        self.press(self.key.Key_Tab, browser.inputs[None])
+
+    @unittest.skipUnless(getattr(math, "__file__", None), "No math extension")
+    def test_inspected_parameters_cannot_reopen_changed_package(self):
+        package = self.root / "estimates"
+        package.mkdir()
+        shutil.copy(math.__file__, package)
+        source = package / "__init__.py"
+        source.write_text(
+            'from pathlib import Path\nPath(__file__).with_name("seen").touch()\n'
+        )
+        browser = self.browse("estimates.math.sqrt", self.root, "project")
+        self.assertFalse((package / "seen").exists())
+        self.inspect(browser)
+        self.assertTrue((package / "seen").exists())
+        key = self.key
+        self.press(key.Key_Tab, browser.inputs["x"])
+        self.press(key.Key_Down)
+        self.press(key.Key_Tab, browser.trust)
+        self.press(key.Key_Space)
+        self.press(key.Key_Tab, browser.open_form)
+        source.write_text(source.read_text().replace("seen", "changed"))
+        self.press(key.Key_Space)
+        self.wait(lambda: browser.mode is None)
+        self.assertIn("Library changed", self.description())
+        self.assertFalse((package / "changed").exists())
+        self.assertFalse(browser.trust.isChecked())
+        self.assertEqual(list(browser.inputs), [None])
