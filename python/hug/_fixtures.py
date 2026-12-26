@@ -46,12 +46,146 @@ def _read(sidecar):
     cases = fixture.get("cases")
     if not isinstance(cases, list) or not cases:
         raise ValueError("Declare at least one disposable case.")
+    return fixture
+
+
+def _prepare(cases, cli, path, source, name):
+    description = None
     for index, case in enumerate(cases, 1):
         try:
+            if isinstance(case, dict) and "example" in case:
+                if description is None:
+                    description = _examples(cli, path, source, name)
+                case = cases[index - 1] = _expand(case, description)
             _validate(case)
         except ValueError as error:
             raise ValueError(f"case {index}: {error}") from None
-    return fixture
+    return description is not None
+
+
+def _examples(cli, path, source, name):
+    # Inspect exactly the bytes the children will get, before any trusted import.
+    suffix = f".{name}.examples.json"
+    companion = path.with_suffix(suffix)
+    extra = None
+    if companion.is_symlink() or (companion.exists() and not companion.is_file()):
+        raise ValueError("Use a regular example companion file.")
+    if companion.is_file():
+        with companion.open("rb") as stream:
+            contents = stream.read(65537)
+        if len(contents) > 65536:
+            raise ValueError("Limit the example companion to 64 KiB.")
+        extra = ("case" + suffix, contents)
+    try:
+        result = _process(
+            [cli, "inspect", f"case.py:{name}", "--json", "--examples"],
+            "examples",
+            source,
+            companion=extra,
+        )
+        if result.returncode:
+            raise ValueError
+        description = _json(result.stdout)
+        examples = description["examples"]
+        if (
+            examples["version"] != 1
+            or examples.get("issues")
+            or description.get("authored_surfaces")
+        ):
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        raise ValueError(
+            "Use valid public examples on an unregistered function. Check hug inspect TARGET --json --examples."
+        ) from None
+    return description
+
+
+def _arguments(fields, inputs):
+    # Keep options separate from positional text, including a literal "--help".
+    flags, positional = [], []
+    reserved = {"help"}
+    for field in fields:
+        key = field["name"]
+        flag = key.replace("_", "-")
+        nullable = field["control"].startswith("nullable_")
+        named = not field["required"] or field["binding"] == "keyword_only" or nullable
+        if named:
+            spellings = {flag}
+            if nullable:
+                spellings.add("null-" + flag)
+            if not field["required"] and field["control"].endswith("checkbox"):
+                spellings.add("no-" + flag)
+            if reserved.intersection(spellings):
+                raise ValueError(
+                    "Resolve conflicting CLI flags before reusing examples."
+                )
+            reserved.update(spellings)
+        if key not in inputs:
+            continue
+        value = inputs[key]
+        text = str(value).lower() if type(value) is bool else str(value)
+        if value is None:
+            flags.append(f"--null-{flag}")
+        elif type(value) is bool and not field["required"]:
+            flags.append(f"--{flag}" if value else f"--no-{flag}")
+        elif not named:
+            positional.append(text)
+        else:
+            flags.append(f"--{flag}={text}")
+    return flags + (["--", *positional] if positional else [])
+
+
+def _expand(case, description):
+    selector = case.get("example")
+    adapters = case.get("adapters")
+    if (
+        set(case) != {"example", "adapters"}
+        or not isinstance(selector, str)
+        or not selector.strip()
+        or not isinstance(adapters, list)
+        or not adapters
+        or not all(item in _ADAPTERS for item in adapters)
+        or len(set(adapters)) != len(adapters)
+    ):
+        raise ValueError(
+            "Choose an example name or id and a nonempty list of distinct adapters."
+        )
+    matches = [
+        item
+        for item in description["examples"]["cases"]
+        if selector in (item.get("id"), item.get("name"))
+    ]
+    if len(matches) != 1:
+        raise ValueError("Choose one matching public example by its exact name or id.")
+    example = matches[0]
+    expected = example["expectation"]
+    if expected["kind"] != "returns" or "value" not in expected:
+        raise ValueError("Select an example with an independent returns expectation.")
+    fields = description["fields"]
+    inputs = example["inputs"]
+    if any(
+        not field.get("control")
+        or field["control"] == "file"
+        or field["binding"] not in ("positional_or_keyword", "keyword_only")
+        for field in fields
+    ):
+        raise ValueError(
+            "Use a supported scalar signature or specify explicit wire cases."
+        )
+    expanded = {"expect": expected["value"]}
+    for adapter in adapters:
+        if adapter == "cli":
+            expanded[adapter] = _arguments(fields, inputs)
+        elif adapter in ("native", "browser"):
+            if None in inputs.values():
+                raise ValueError("Use explicit form cases for nullable controls.")
+            expanded[adapter] = {
+                key: value if type(value) is bool else str(value)
+                for key, value in inputs.items()
+            }
+        else:
+            expanded[adapter] = inputs
+    return expanded
 
 
 def _public_path(name):
@@ -177,9 +311,13 @@ def _cli_matches(proc, case, name):
         # The first diagnostic carries the target, subsequent fields do not.
         prefix = f"{error['field']} / {error['code']} · "
         header = f"{name}: "
-        if not proc.stderr.startswith(header):
+        # A source-only decorator advisory can precede runtime corrections.
+        stderr = proc.stderr.removeprefix(
+            "Decorators may change the signature at runtime.\n"
+        )
+        if not stderr.startswith(header):
             return False
-        diagnostics = proc.stderr[len(header) :]
+        diagnostics = stderr[len(header) :]
         if error["code"] == "input_error":
             return diagnostics.startswith(f"{error['field']} (input_error): ")
         return any(line.startswith(prefix) for line in diagnostics.splitlines())
@@ -191,14 +329,21 @@ def _cli_matches(proc, case, name):
     return _equal(json.loads(proc.stdout), expected)
 
 
-def _process(cmd, adapter, source=None, payload="", presentation=None):
+def _process(
+    cmd, adapter, source=None, payload="", presentation=None, *, companion=None
+):
     with tempfile.TemporaryDirectory(prefix="hug fixture ") as root:
         if source is not None:
             Path(root, "case.py").write_bytes(source)
+        if companion is not None:
+            filename, contents = companion
+            Path(root, filename).write_bytes(contents)
         if presentation is not None and adapter in ("native", "browser"):
             Path(root, "case.hug.toml").write_bytes(presentation)
         keys = ("SYSTEMROOT", "WINDIR", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "LANG")
         env = {k: os.environ[k] for k in keys if k in os.environ}
+        if adapter == "test":
+            env["HUG_INTERNAL_DOCTESTS_ONLY"] = "1"
         if adapter == "native":
             env["QT_QPA_PLATFORM"] = "offscreen"
             if sys.platform == "win32" and "SYSTEMROOT" in env:
@@ -285,6 +430,7 @@ def run(path: Path, name: str, cli: Path) -> int:
     try:
         fixture = _read(sidecar)
         source = path.read_bytes()
+        named = _prepare(fixture["cases"], cli, path, source, name)
         selected = {adapter for case in fixture["cases"] for adapter in case}
         presentation = None
         if selected.intersection(("native", "browser")):
@@ -308,7 +454,11 @@ def run(path: Path, name: str, cli: Path) -> int:
         print(f"Invalid {sidecar.name}: {error}", file=sys.stderr)
         return 2
 
-    checks = [("doctest", "test", {})]
+    checks = []
+    if named:
+        print("doctest: SKIP (explicit example selection)")
+    else:
+        checks.append(("doctest", "test", {}))
     if "docs" in fixture:
         checks.append(("docs", "docs", fixture))
     else:

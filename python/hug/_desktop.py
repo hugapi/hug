@@ -411,6 +411,7 @@ def form_widget(
     description,
     *,
     submit=None,
+    examples=(),
     confirm=None,
     validate=None,
     heading_level=1,
@@ -436,6 +437,11 @@ def form_widget(
     descriptions = {}
     errors = {}
     nulls = {}
+    picker = None
+    if examples and submit is not None:
+        from . import _desktop_examples
+
+        picker = _desktop_examples.picker(stack, description["fields"], examples)
     for field in description["fields"]:
         key = field["name"]
         group, control, toggle, error = _field(field)
@@ -485,6 +491,22 @@ def form_widget(
         if key in nulls and nulls[key].isChecked():
             return nulls[key]
         return controls[key]
+
+    if picker is not None:
+
+        def loaded():
+            for key, error in errors.items():
+                error.clear()
+                error.hide()
+                controls[key].setAccessibleDescription(descriptions[key])
+                if key in nulls:
+                    nulls[key].setAccessibleDescription("")
+            result.clear()
+            output.hide()
+            status.setText("Example loaded.")
+            _focus(focus_target(next(iter(controls))))
+
+        _desktop_examples.connect(picker, form, controls, nulls, loaded)
 
     def check(key, *_):
         # Bind just this edit locally. Never read other drafts, pick up files
@@ -802,7 +824,7 @@ def _run_window(app, window, build):
             body.end_session()
 
 
-def launch(plan, settings):
+def launch(plan, settings, *, examples=()):
     from . import _native
 
     prepared = _native.desktop_form(plan)
@@ -811,6 +833,7 @@ def launch(plan, settings):
         lambda: form_widget(
             description,
             submit=prepared.submit,
+            examples=examples,
             validate=partial(prepared.submit, validate_only=True),
         )
     )

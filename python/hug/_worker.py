@@ -16,7 +16,7 @@ from ._errors import Busy
 from ._lifespan import registered, resources
 from ._projection import ProjectionError, compile_result, planning
 from ._registry import prepare_site
-from ._signatures import shape
+from ._signatures import _hide_default, _sensitive, shape
 from ._signatures import signature as resolved_signature
 
 try:
@@ -268,6 +268,8 @@ def _examples(target, function, name):
     # walks the module would also execute unrelated docstrings.
     import doctest
 
+    from ._examples import examples, run_examples
+
     runner = doctest.DocTestRunner()
     try:
         test = doctest.DocTestParser().get_doctest(
@@ -281,15 +283,21 @@ def _examples(target, function, name):
         print(f"{name}: {exc}", file=sys.stderr)
         return 2
     results = runner.run(test, out=sys.stderr.write)
-    if not results.attempted:
+    attempted, failed = results.attempted, results.failed
+    if not os.environ.get("HUG_INTERNAL_DOCTESTS_ONLY") and examples(function):
+        for label, passed in run_examples(function):
+            print(f"{label}: {'passed' if passed else 'failed'}")
+            attempted += 1
+            failed += not passed
+    if not attempted:
         print(
             f"{name}: no runnable examples. Add a >>> call and its expected "
             "output to the function docstring.",
             file=sys.stderr,
         )
         return 2
-    print(f"{name}: {results.attempted} examples, {results.failed} failed")
-    return int(bool(results.failed))
+    print(f"{name}: {attempted} examples, {failed} failed")
+    return int(bool(failed))
 
 
 def _proxy(origin, filename):
@@ -360,6 +368,7 @@ def main():
                     file=sys.stderr,
                 )
 
+    drafts = os.environ.pop("HUG_INTERNAL_EXAMPLES", None)
     source = os.environ.pop("HUG_INTERNAL_SIGNATURE", None)
     script = os.environ.pop("HUG_INTERNAL_SCRIPT", None)
     if script:
@@ -402,7 +411,7 @@ def main():
                 file=sys.stderr,
             )
             return 1
-    return _application(filename, name, action, args, profile, proxy, source)
+    return _application(filename, name, action, args, profile, proxy, source, drafts)
 
 
 def _desktop_help(name, args):
@@ -423,7 +432,9 @@ def _desktop_help(name, args):
     )
 
 
-def _application(filename, name, action, args, profile, proxy, source=None):
+def _application(
+    filename, name, action, args, profile, proxy, source=None, drafts=None
+):
     if action in ("run", "command") and args == ["-h"]:
         args = ["--help"]
     pages_only = action == "web-pages"
@@ -656,8 +667,15 @@ def _application(filename, name, action, args, profile, proxy, source=None):
                 settings = _native.presentation(
                     Path(filename), name, [field[0] for field in plan[3]]
                 )
+                cases = ()
+                if drafts:
+                    import json
+
+                    cases = json.loads(drafts)
                 if desktop:
-                    return _desktop.launch(plan, settings)
+                    return _desktop.launch(plan, settings, examples=cases)
+                if cases:
+                    settings = json.dumps(dict(json.loads(settings), examples=cases))
             except ValueError as exc:
                 print(str(exc), file=sys.stderr)
                 return 2
@@ -785,28 +803,6 @@ def _inspect(selected):
                     print(f"      {path}   {field_type}")
     print("Effects and access rules unknown. No handlers invoked.")
     return 0
-
-
-def _hide_default(name):
-    return _sensitive(name) or "key" in name.lower().replace(".", "_").split("_")
-
-
-def _sensitive(name):
-    lower = name.lower().replace(".", "_")
-    return any(
-        word in lower
-        for word in (
-            "password",
-            "token",
-            "secret",
-            "credential",
-            "api_key",
-            "apikey",
-            "passphrase",
-            "passcode",
-            "passwd",
-        )
-    ) or any(word in lower.split("_") for word in ("pin", "otp", "pwd"))
 
 
 def _handler(function, signature, action, binding, await_result, *, destinations=()):
@@ -1005,7 +1001,11 @@ def _adapter(
         return formatted, binding.name, inspect.getdoc(function) or "", fields
 
     name = binding.name if binding and binding.kind == "cli" else function.__name__
-    return invoke, name, inspect.getdoc(function) or "", fields
+    doc = inspect.getdoc(function) or ""
+    if action == "ui":
+        # Keep the example transcript out of a live form's description.
+        doc = doc.partition(">>>")[0].rstrip()
+    return invoke, name, doc, fields
 
 
 def _fixture_plan(function, action, exercise):

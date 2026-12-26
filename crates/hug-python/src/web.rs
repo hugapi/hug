@@ -309,10 +309,22 @@ fn access_required(site: &Site) -> Response {
         .into_response()
 }
 
-async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response, StatusCode> {
+async fn show(
+    State(site): State<Shared>,
+    headers: HeaderMap,
+    uri: axum::http::Uri,
+) -> Result<Response, StatusCode> {
     let actor = match form_actor(&site, &headers, "GET").await {
         Err(StatusCode::FORBIDDEN) => return Ok(access_required(&site)),
         result => result?,
+    };
+    let values = match uri.query().and_then(|s| s.strip_prefix("example=")) {
+        None => Inputs::new(),
+        Some(raw) => raw
+            .parse::<usize>()
+            .ok()
+            .and_then(|n| site.app.presentation.example_inputs(n))
+            .ok_or(StatusCode::NOT_FOUND)?,
     };
     let (id, token) = match session(&site, &headers, actor) {
         Ok(pair) => pair,
@@ -323,7 +335,7 @@ async fn show(State(site): State<Shared>, headers: HeaderMap) -> Result<Response
             &site.app.plan,
             &FormState {
                 token: &token,
-                values: &Inputs::new(),
+                values: &values,
                 edit: None,
                 errors: &Fields::new(),
                 codes: &BTreeMap::new(),

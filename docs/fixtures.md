@@ -38,12 +38,62 @@ report identifies each failed adapter by case number and prints a command
 to reproduce the failure. It leaves input and result values out of the
 report.
 
+## Reuse a named example
+
+In a fresh directory, save this as `file.py`.
+
+```python
+import hug
+
+
+@hug.example(weight=10, international=True).named("International").returns(45)
+def quote(weight: float, international: bool = False):
+    return weight * (4.50 if international else 1.25)
+```
+
+Save the following as `file.quote.hug.json`.
+
+```json
+{
+  "version": 1,
+  "cases": [
+    {"example": "International", "adapters": ["python", "cli", "http"]},
+    {
+      "http": {"weight": "heavy"},
+      "error": {"field": "weight", "code": "invalid_float"}
+    }
+  ]
+}
+```
+
+Run `hug inspect quote --json --examples` to review the public inputs and
+expected price without importing the file. Run `hug test quote --interfaces`
+on trusted code to check the quote once per selected adapter. Change the
+rate in Python and rerun. Each adapter still expects 45. Restore the rate,
+then add `"native"` or `"browser"` to the list to exercise the same case
+on a prepared machine.
+
+Use an exact name or ID from inspection. Prefer a named decorator or a
+stable ID from `file.quote.examples.json` so line edits keep working.
+The example supplies both the inputs and its independent `returns` value.
+Keep a separate explicit case for invalid input, error codes or a specific
+wire representation. Input-only examples and expected exceptions cannot
+supply a successful result.
+
+Reuse requires a public, unregistered function with unambiguous scalar
+inputs. Hug rejects stale or ambiguous examples before executing any case.
+It supplies no credentials or live data. Omitted arguments stay omitted.
+Forms use decimal text for numbers and keep booleans as booleans. Choose
+Python, CLI or HTTP for an explicit null input.
+
 ## What runs
 
-`hug test TARGET` continues to run only the selected function's authored
-doctests. Adding `--interfaces` requires a valid fixture before Hug imports
-the target. It runs the doctests in a disposable copy, then checks the
-explicitly selected adapters.
+`hug test TARGET` runs the selected function's doctests and example
+assertions. Adding `--interfaces` requires a valid fixture before Hug imports
+the target. A fixture that selects any example runs only its declared cases
+and adapters. Fixtures with only explicit wire inputs keep the separate
+doctest check. Neither mode of `--interfaces` automatically runs other
+decorator assertions.
 
 - `python` supplies keyword arguments to the function. An empty object
   explicitly requests a call with no arguments.

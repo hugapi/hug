@@ -464,6 +464,9 @@ fn dispatch() -> Result<u8, String> {
         }
         println!("{}{}\n{}", s.name, s.signature, s.doc);
         requirements(&s);
+        if action == "docs" {
+            print_examples(&s)?;
+        }
         if examples {
             println!(
                 "{}",
@@ -515,6 +518,34 @@ fn dispatch() -> Result<u8, String> {
         &action
     };
     let mut cmd = command(&interpreter()?, mode, &s.path, &s.name, s.script.as_ref())?;
+    if mode == "run"
+        && args
+            .peek()
+            .is_some_and(|arg| arg == "--help" || arg == "-h")
+        && args.len() == 1
+    {
+        print_examples(&s)?;
+        io::stdout().flush().map_err(|e| e.to_string())?;
+    }
+    if ui && s.example_eligible {
+        let catalog = source::read_examples(&s)?;
+        if !catalog.issues.is_empty() {
+            eprintln!("Examples unavailable. Review hug inspect TARGET --examples.");
+        } else if !catalog.cases.is_empty() {
+            // The form receives inputs only. Never pass an expected answer to the app.
+            let drafts: Vec<_> = catalog
+                .cases
+                .iter()
+                .map(|c| serde_json::json!({"name":c.example.name,"inputs":c.example.inputs}))
+                .collect();
+            let encoded = serde_json::to_string(&drafts).map_err(|e| e.to_string())?;
+            if encoded.len() <= 8192 {
+                cmd.env("HUG_INTERNAL_EXAMPLES", encoded);
+            } else {
+                eprintln!("Examples exceed the 8 KiB interactive limit. Use hug inspect TARGET --examples.");
+            }
+        }
+    }
     if !s.warnings.is_empty() && matches!(mode, "run" | "ui" | "serve" | "desktop") {
         // Carry only public input shape across the worker boundary.
         // In particular, Literal annotations may contain application values.
@@ -546,6 +577,33 @@ fn dispatch() -> Result<u8, String> {
         cmd.arg("--no-open");
     }
     launch(cmd, args)
+}
+
+fn print_examples(symbol: &Symbol) -> Result<(), String> {
+    if !symbol.example_eligible {
+        return Ok(());
+    }
+    let catalog = source::read_examples(symbol)?;
+    if !catalog.issues.is_empty() {
+        return Err("Review the examples with hug inspect TARGET --examples.".into());
+    }
+    for case in catalog.cases {
+        let e = case.example;
+        let inputs = serde_json::to_string(&e.inputs).map_err(|e| e.to_string())?;
+        let outcome = match e.expectation {
+            source::ExampleExpectation::Unspecified => String::new(),
+            source::ExampleExpectation::Returns(value) => format!(
+                "  Expected {}",
+                serde_json::to_string(&value).map_err(|e| e.to_string())?
+            ),
+            source::ExampleExpectation::Raises(error) => format!("  Expected exception {error}"),
+        };
+        println!(
+            "{}  {inputs}{outcome}",
+            e.name.as_deref().unwrap_or("Example")
+        );
+    }
+    Ok(())
 }
 
 fn print_output_fields(fields: &[source::OutputField], prefix: &str) {
@@ -584,6 +642,7 @@ fn command(
     cmd.env_remove("HUG_INTERNAL_CLI");
     cmd.env_remove("HUG_INTERNAL_STARTED");
     cmd.env_remove("HUG_INTERNAL_SIGNATURE");
+    cmd.env_remove("HUG_INTERNAL_EXAMPLES");
     if action == "profile" {
         if let Ok(timestamp) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
             cmd.env("HUG_INTERNAL_STARTED", timestamp.as_nanos().to_string());
