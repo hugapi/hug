@@ -1155,6 +1155,124 @@ def pair(note: str, active: bool, urgent: bool | None, count: int | None = None,
         self.assertEqual(self.source.read_bytes(), changed)
         self.assertFalse(self.settings.exists())
 
+    def test_observed_example_result_requires_opt_in_for_one_test_only(self):
+        import re
+
+        source = b"""import hug
+from pathlib import Path
+
+@hug.example(weight=1).named("Fee").returns(45)
+@hug.example(weight=2).named("Refusal").raises(ValueError)
+@hug.example(weight=3).named("Other text").returns("expected")
+@hug.example(weight=4).named("Literal text").returns("<b>literal</b>")
+@hug.example(weight=5).named("Large integer").returns(0)
+def calculate_shipping(weight: int):
+    with Path("called").open("a") as log:
+        print(weight, file=log)
+    if weight == 2:
+        raise ValueError("PRIVATE-MESSAGE")
+    return {1: 47.5, 3: "PRIVATE-TEXT", 4: "<b>literal</b>", 5: 9007199254740993}[weight]
+"""
+        self.source.write_bytes(source)
+        self.start()
+        p = self.page
+        p.locator("#try").click()
+        picker = p.get_by_role("combobox", name="Source example")
+        trial = self.preview.locator('[name="weight"]')
+        trial.fill("17")
+        test = p.get_by_role("button", name="Test example")
+        dialog = p.get_by_role("dialog")
+        disclose = dialog.get_by_role("checkbox", name="Show the observed result")
+        trust = dialog.get_by_role("checkbox", name="I trust this Python project")
+        run = dialog.get_by_role("button", name="Trust and test")
+        called = self.project / "called"
+        picker.select_option(label="Fee")
+        test.press("Enter")
+        expect(disclose).not_to_be_checked()
+        expect(disclose).to_have_accessible_description(
+            re.compile("private data.*matches the saved return.*built-in exception")
+        )
+        disclose.press("Space")
+        expect(run).to_be_disabled()
+        p.keyboard.press("Escape")
+        expect(p.locator("#body")).to_be_empty()
+        self.assertFalse(called.exists())
+
+        def value(label):
+            return dialog.locator(".row").filter(has_text=label).locator("code")
+
+        for name, expected, actual, result in (
+            ("Fee", "45", "Observed return", "47.5"),
+            ("Refusal", "ValueError", "Observed exception", "ValueError"),
+            ("Other text", '"expected"', "Observed result", "Withheld"),
+            ("Literal text", '"<b>literal</b>"', "Observed return", '"<b>literal</b>"'),
+            ("Large integer", "0", "Observed return", "Withheld"),
+        ):
+            with self.subTest(name=name):
+                picker.select_option(label=name)
+                test.press("Enter")
+                expect(disclose).not_to_be_checked()
+                expect(trust).not_to_be_checked()
+                disclose.press("Space")
+                trust.press("Space")
+                with p.expect_request(
+                    lambda r: r.url.endswith("/api") and r.post_data_json.get("trust")
+                ) as sent:
+                    run.press("Enter")
+                self.assertIs(sent.value.post_data_json.get("show_result"), True)
+                label = "Expected exception" if name == "Refusal" else "Expected return"
+                expect(value(label)).to_have_text(expected)
+                expect(value(actual)).to_have_text(result)
+                expect(dialog.locator("b")).to_have_count(0)
+                expect(dialog).not_to_contain_text("PRIVATE-")
+                expect(dialog).not_to_contain_text("9007199254740992")
+                if name == "Fee":
+                    expect(dialog.get_by_role("status")).to_contain_text(
+                        "Example failed."
+                    )
+                    dialog.get_by_role("button", name="Back to preview").press("Enter")
+                else:
+                    p.keyboard.press("Escape")
+                expect(p.locator("#body")).to_be_empty()
+                expect(p.locator("body")).not_to_contain_text("47.5")
+                expect(trial).to_have_value("17")
+        self.assertEqual(called.read_text().splitlines(), ["1", "2", "3", "4", "5"])
+        self.assertCountEqual(self.project.iterdir(), [self.source, called])
+        self.assertEqual(self.source.read_bytes(), source)
+
+    def test_unsolicited_example_result_cannot_appear_in_the_dialog(self):
+        from test_examples_runtime import SHIPPING
+
+        self.source.write_bytes(SHIPPING)
+        self.start()
+        p = self.page
+        p.locator("#try").click()
+        p.get_by_role("combobox", name="Source example").select_option(
+            label="International"
+        )
+
+        def unsolicited(route):
+            data = route.request.post_data_json
+            if data["op"] == "exampletest" and data.get("trust"):
+                route.fulfill(
+                    json={
+                        "passed": False,
+                        "observed": {"kind": "returns", "value": 321.25},
+                    }
+                )
+            else:
+                route.continue_()
+
+        p.route("**/api", unsolicited)
+        p.get_by_role("button", name="Test example").click()
+        dialog = p.get_by_role("dialog")
+        dialog.get_by_role("checkbox", name="I trust this Python project").check()
+        dialog.get_by_role("button", name="Trust and test").click()
+        expect(dialog.get_by_role("status")).to_contain_text("Example failed.")
+        expect(dialog).not_to_contain_text("321.25")
+        expect(dialog).not_to_contain_text("Observed")
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
     def test_synthetic_examples_do_not_validate_submit_or_persist(self):
         self.source.write_bytes(TRIPWIRE)
         self.start()

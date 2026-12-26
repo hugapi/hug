@@ -138,6 +138,8 @@ pub enum Action {
         approval: Option<String>,
         #[serde(default)]
         trust: bool,
+        #[serde(default)]
+        show_result: bool,
     },
     ExamplePreview {
         target: usize,
@@ -621,17 +623,24 @@ impl Project {
                 id,
                 approval,
                 trust,
+                show_result,
             } => {
                 let mut runner = grouped()?;
                 let t = self.target(target)?;
                 let check = || examples::selected(&t, &revision, &id);
                 return match (approval, trust) {
-                    (None, false) => {
+                    (None, false) if !show_result => {
                         runner.review_example(target, &t.source, &t.name, &revision, &id, check()?)
                     }
-                    (Some(token), trust) => {
-                        runner.test_example(target, &revision, &id, &token, trust, check)
-                    }
+                    (Some(token), trust) => runner.test_example(
+                        target,
+                        &revision,
+                        &id,
+                        &token,
+                        trust,
+                        show_result,
+                        check,
+                    ),
                     _ => Err("Review one example before running it.".into()),
                 };
             }

@@ -4,6 +4,7 @@ mod examples;
 mod inspection;
 mod libraries;
 mod native;
+mod receipt;
 
 use crate::{pages, storage::Snapshot};
 use serde::Deserialize;

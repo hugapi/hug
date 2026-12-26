@@ -1167,6 +1167,36 @@ function exampleConflict() {
   return true;
 }
 
+// JSON.parse can round large integer receipts. Never show a rounded value
+// as the answer from Python or as the saved expectation.
+function exampleReturn(value) {
+  return Number.isInteger(value) && !Number.isSafeInteger(value)
+    ? "Withheld"
+    : JSON.stringify(value);
+}
+
+function observedExample({ observed, passed }, expected) {
+  const { kind, value } = observed ?? {};
+  if (
+    kind === "raises" &&
+    typeof value === "string" &&
+    /^[A-Za-z][A-Za-z0-9_]*$/.test(value)
+  )
+    return row("Observed exception", value);
+  if (
+    kind === "returns" &&
+    (value === null ||
+      typeof value === "boolean" ||
+      Number.isFinite(value) ||
+      (typeof value === "string" &&
+        passed &&
+        expected.kind === "returns" &&
+        expected.value === value))
+  )
+    return row("Observed return", exampleReturn(value));
+  return row("Observed result", "Withheld");
+}
+
 async function testExample(entry) {
   if (saving || entry.expectation === "input" || exampleConflict()) return;
   const current = model;
@@ -1182,10 +1212,10 @@ async function testExample(entry) {
   buttons.append(cancel);
   cancel.focus();
 
-  function finish(message, error) {
+  function finish(message, error, comparison = []) {
     const verdict = el("p", "", message);
     verdict.setAttribute("role", "status");
-    dialog("Example test", row("Example", entry.name), verdict);
+    dialog("Example test", row("Example", entry.name), verdict, ...comparison);
     if (error) failure(error);
     const back = button("Back to preview", close, "primary");
     buttons.append(back);
@@ -1204,9 +1234,28 @@ async function testExample(entry) {
       review.expectation?.kind !== entry.expectation
     )
       throw Error("Could not verify this example. Reopen the function.");
+    const expected = row(
+      entry.expectation === "raises" ? "Expected exception" : "Expected return",
+      entry.expectation === "raises"
+        ? review.expectation.value
+        : exampleReturn(review.expectation.value),
+    );
+    const disclosure = el(
+      "p",
+      "note",
+      "Results may reveal private data in this browser. Text appears only when it matches the saved return and the test passes. Only recognized built-in exception types are shown. Closing this dialog clears the display without changing the example.",
+    );
+    disclosure.id = "example-disclosure";
+    const reveal = el("input");
+    reveal.type = "checkbox";
+    reveal.autocomplete = "off";
+    reveal.setAttribute("aria-describedby", disclosure.id);
+    const option = el("label", "ack");
+    option.append(reveal, "Show the observed result for this test");
     const label = el("label", "ack");
     const trust = el("input");
     trust.type = "checkbox";
+    trust.autocomplete = "off";
     label.append(
       trust,
       "I trust this Python project and authorize one test with the saved inputs.",
@@ -1217,26 +1266,22 @@ async function testExample(entry) {
       row("Example", entry.name),
       el("h3", "", "Saved inputs"),
       el("pre", "", JSON.stringify(review.inputs, null, 2)),
-      row(
-        entry.expectation === "raises"
-          ? "Expected exception"
-          : "Expected return",
-        entry.expectation === "raises"
-          ? review.expectation.value
-          : JSON.stringify(review.expectation.value),
-      ),
+      expected,
       el("p", "warning", review.review),
       el(
         "p",
         "note",
         "This checks the saved example. Any changes to preview inputs stay in this tab.",
       ),
+      option,
+      disclosure,
       label,
     );
     const run = button(
       "Trust and test",
       async () => {
         if (!ready(run) || !trust.checked || run.disabled || saving) return;
+        const showResult = reveal.checked;
         const progress = el("p", "", "Running the selected example once…");
         progress.setAttribute("role", "status");
         saving = $("close").disabled = true;
@@ -1246,6 +1291,7 @@ async function testExample(entry) {
             ...selection,
             approval: review.approval,
             trust: true,
+            ...(showResult ? { show_result: true } : {}),
           });
           if (!ready(progress)) return;
           if (typeof result.passed !== "boolean")
@@ -1254,6 +1300,10 @@ async function testExample(entry) {
             result.passed
               ? "Example passed."
               : "Example failed. Check the saved expectation and the Python implementation.",
+            null,
+            showResult
+              ? [expected, observedExample(result, review.expectation)]
+              : [],
           );
         } catch (e) {
           if (ready(progress))

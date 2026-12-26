@@ -1,6 +1,6 @@
 //! Private child of the native editor. No greeting or listener. The parent
 //! owns both ends and closes stdin to stop the session and any trusted run.
-use crate::{run::Runner, Action, Workspace, BODY_LIMIT, INVALID_REQUEST};
+use crate::{run::Runner, Workspace, BODY_LIMIT, INVALID_REQUEST};
 use serde_json::{json, Value};
 use std::{
     io::{self, BufRead, BufWriter, Read, Write},
@@ -46,10 +46,7 @@ fn dispatch(project: &Workspace, runner: &Mutex<Runner>, body: &[u8]) -> Value {
     if body.len() > BODY_LIMIT {
         return json!({"ok":false, "error":TOO_LONG});
     }
-    let Some(action) = std::str::from_utf8(body)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Action>(text).ok())
-    else {
+    let Some(action) = crate::decode_action(body) else {
         return json!({"ok":false, "error":INVALID_REQUEST});
     };
     match project.handle(action, runner) {

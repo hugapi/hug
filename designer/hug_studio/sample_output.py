@@ -35,6 +35,21 @@ def _expectation(expected):
     return "Expected return · " + json.dumps(expected["value"], ensure_ascii=False)
 
 
+def _observed(result):
+    """Show only an explicitly released scalar or exception name."""
+    match result:
+        case {"kind": "raises", "value": str(name)} if name.isidentifier():
+            return "Observed exception · " + name
+        case {"kind": "returns", "value": value} if value is None or type(value) in (
+            str,
+            int,
+            float,
+            bool,
+        ):
+            return "Observed return · " + json.dumps(value, ensure_ascii=False)
+    return "Observed result · Withheld"
+
+
 class ExampleTest(QDialog):
     """Only an explicit decision in this modal can use the approval once."""
 
@@ -49,16 +64,29 @@ class ExampleTest(QDialog):
             "id": case["id"],
         }
         self.approval = None
+        self.expected = None
         self.running = self.closed = False
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setWindowTitle("Review Python test")
-        self.resize(580, 390)
+        self.resize(580, 470)
         box = QVBoxLayout(self)
         self.summary = QPlainTextEdit("Checking the saved example…")
         self.summary.setAccessibleName("Python test review")
         self.summary.setReadOnly(True)
+        self.summary.setUndoRedoEnabled(False)
         self.summary.setTabChangesFocus(True)
         box.addWidget(self.summary)
+        self.show_result = QCheckBox("Show the observed result for this run")
+        self.show_result.setEnabled(False)
+        self.warning = QLabel(
+            "Results may contain private data. Studio shows them here without saving or changing the expectation. "
+            "Returned text is shown only when it matches the expected text and the test passes. "
+            "For exceptions, only recognized built-in names are shown."
+        )
+        self.warning.setWordWrap(True)
+        self.show_result.setAccessibleDescription(self.warning.text())
+        box.addWidget(self.show_result)
+        box.addWidget(self.warning)
         self.trust = QCheckBox("I trust this project, its imports and this one test.")
         self.trust.setEnabled(False)
         box.addWidget(self.trust)
@@ -75,6 +103,8 @@ class ExampleTest(QDialog):
         buttons.addWidget(self.cancel)
         buttons.addWidget(self.run)
         box.addLayout(buttons)
+        self.setTabOrder(self.summary, self.show_result)
+        self.setTabOrder(self.show_result, self.trust)
         self.setTabOrder(self.trust, self.run)
         self.open()
         self.studio.request("exampletest", self.selection, self.reviewed)
@@ -96,11 +126,13 @@ class ExampleTest(QDialog):
             self.verdict(None, error)
             return
         self.approval = data["approval"]
+        self.expected = _expectation(data["expectation"])
         values = json.dumps(data["inputs"], ensure_ascii=False, indent=2)
         self.summary.setPlainText(
             f"{data['file']} · {data['name']} · {self.name}\n\n{data['review']}\n\n"
-            f"{_expectation(data['expectation'])}\n\nInputs\n{values}"
+            f"{self.expected}\n\nInputs\n{values}"
         )
+        self.show_result.setEnabled(True)
         self.trust.setEnabled(True)
         self.summary.setFocus()
 
@@ -112,19 +144,25 @@ class ExampleTest(QDialog):
             self.verdict(None, "Reopen the saved function and review it again.")
             return
         self.running = True
+        self.show_result.setEnabled(False)
         self.trust.setEnabled(False)
         self.run.setEnabled(False)
         self.cancel.setEnabled(False)
         self.summary.setPlainText("Running one Python test…")
-        self.studio.request(
-            "exampletest",
-            self.selection | {"approval": approval, "trust": True},
-            self.verdict,
-        )
+        payload = self.selection | {"approval": approval, "trust": True}
+        if self.show_result.isChecked():
+            payload["show_result"] = True
+        else:
+            self.expected = None
+        self.studio.request("exampletest", payload, self.verdict)
 
     def verdict(self, data, error):
         self.running = False
         self.approval = None
+        expected, self.expected = self.expected, None
+        self.show_result.setChecked(False)
+        self.show_result.hide()
+        self.warning.hide()
         self.trust.hide()
         self.run.hide()
         self.cancel.setText("Close")
@@ -137,15 +175,18 @@ class ExampleTest(QDialog):
                 error + "\n\nReview the saved example before trying again."
             )
         else:
-            self.summary.setPlainText(
-                "Test passed." if data["passed"] else "Test failed."
-            )
+            text = "Test passed." if data["passed"] else "Test failed."
+            if expected:
+                text += f"\n\n{expected}\n\n{_observed(data.get('observed'))}"
+            self.summary.setPlainText(text)
         self.cancel.setFocus()
 
     def reject(self):
         if not self.running:
             self.closed = True
             self.approval = None
+            self.expected = None
+            self.show_result.setChecked(False)
             self.summary.clear()
             super().reject()
 

@@ -144,9 +144,21 @@ file and function. Only approve trusted Python with disposable data.
 Importing a module can have effects before the function runs. A fresh
 worker does not reset databases, files or external services.
 
-The editor shows a pass or fail verdict and withholds actual output
-and exception text. Close the result, change the international rate to
-`4.75` in Python, reopen and run the same case again. The saved expectation
-stays `45`, so the comparison should fail. Restore `4.50` afterward.
+By default the editor reports only a verdict. To compare values, choose
+**Show the observed result** for this run. A result may reveal private
+data. The option resets after one test. Closing the dialog clears the
+comparison without changing the saved example or preview.
+
+Try this with [the four shipping examples](../../examples/quotes/file.py).
+Change the international rate from `4.50` to `4.75` in a disposable
+copy, reopen and test **International** again. The saved expectation
+stays `45`. The test should fail and, with disclosure enabled, show
+`47.5` as the observed return. Restore `4.50` afterward.
+
+A reviewed matching string can appear when the test passes. Other strings,
+collections, exception messages and tracebacks stay hidden. A recognized
+built-in exception can show its type. Browsers withhold integers outside
+their exact range. Choose **Negative** to compare the expected and
+observed `ValueError`.
 An input-only case has no assertion to run. For multiple adapters,
 review the [interface fixture](../../docs/fixtures.md) and its reset requirements.

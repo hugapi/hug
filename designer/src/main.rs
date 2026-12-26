@@ -145,8 +145,18 @@ async fn guard(State(session): State<Arc<Session>>, req: Request, next: Next) ->
     res
 }
 
+// serde_json may turn an oversized integer token into a float. Check
+// original tokens before accepting edits to an independent expectation.
+fn decode_action(body: &[u8]) -> Option<Action> {
+    let action = serde_json::from_slice::<Action>(body).ok()?;
+    if matches!(action, Action::ExampleChange { .. }) && !hug_source::example_integers_fit(body) {
+        return None;
+    }
+    Some(action)
+}
+
 async fn api(State(session): State<Arc<Session>>, body: axum::body::Bytes) -> Response {
-    let Ok(action) = serde_json::from_slice::<Action>(&body) else {
+    let Some(action) = decode_action(&body) else {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({"error":INVALID_REQUEST})),

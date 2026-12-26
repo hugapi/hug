@@ -207,6 +207,58 @@ class Examples(Project):
         self.assertEqual(len(called.read_text().splitlines()), 5)
         self.assertEqual(self.load(self.catalog(), 0)["expectation"]["value"], 45)
 
+    def test_result_disclosure_is_explicit_single_use_and_does_not_change_expectations(
+        self,
+    ):
+        self.write(ZERO)
+        original = self.companion.read_bytes()
+
+        def review(index):
+            opened = self.catalog()
+            case = {
+                "target": 0,
+                "revision": opened["revision"],
+                "id": opened["examples"][index]["id"],
+            }
+            api(self.url, "exampletest", **case, show_result=True, status=409)
+            proposal = api(self.url, "exampletest", **case)
+            self.assertNotIn("observed", proposal)
+            return case | {"approval": proposal["approval"], "trust": True}
+
+        for i, kind, value in [
+            (0, "returns", 45),
+            (1, "raises", "ValueError"),
+            (3, "returns", 12.5),
+            (-1, "returns", 0),
+        ]:
+            request = review(i)
+            if i == 0:
+                self.assertFalse((self.project / "imported").exists())
+            result = api(self.url, "exampletest", **request, show_result=True)
+            self.assertEqual(
+                result, {"passed": True, "observed": {"kind": kind, "value": value}}
+            )
+            api(self.url, "exampletest", **request, status=409)
+        self.source.write_bytes(SHIPPING.replace(b"4.50", b"4.75"))
+        self.assertEqual(
+            api(self.url, "exampletest", **review(0), show_result=True),
+            {"passed": False, "observed": {"kind": "returns", "value": 47.5}},
+        )
+        self.assertEqual(api(self.url, "exampletest", **review(0)), {"passed": False})
+        self.assertNotIn("47.5", json.dumps(self.catalog()))
+        self.assertEqual(self.load(self.catalog(), 0)["expectation"]["value"], 45)
+        self.source.write_bytes(
+            SHIPPING.replace(
+                b"return weight *",
+                b'print("private output")\n    return "private result"\n    return weight *',
+            )
+        )
+        self.assertEqual(
+            api(self.url, "exampletest", **review(0), show_result=True),
+            {"passed": False, "observed": {"kind": "withheld"}},
+        )
+        self.assertEqual(self.companion.read_bytes(), original)
+
     def test_same_id_changed_input_or_source_invalidates_selection(self):
         self.write(ZERO)
         opened = self.catalog()
@@ -252,6 +304,19 @@ class Examples(Project):
             self.assertIn(self.companion.name, review["diff"])
             return args | {"digest": review["digest"], "acknowledged": True}
         return review
+
+    def test_large_integer_edits_cannot_be_silently_converted_to_floats(self):
+        for field in ("inputs", "expectation"):
+            for number in (2**100, -(2**100)):
+                draft = ZERO.copy()
+                draft[field] = (
+                    {"weight": number}
+                    if field == "inputs"
+                    else {"kind": "returns", "value": number}
+                )
+                self.edit({"kind": "create", "id": draft.pop("id"), "case": draft}, 400)
+        self.assertFalse(self.companion.exists())
+        self.assertFalse((self.project / "imported").exists())
 
     def test_companion_review_replace_delete_undo_and_redo(self):
         entry = ZERO.copy()

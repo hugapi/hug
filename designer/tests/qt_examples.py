@@ -4,6 +4,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
@@ -46,12 +47,18 @@ Path(__file__).with_name("imported").touch()
 @hug.example(weight=0).named("Price drift").returns(0)
 @hug.example(weight=-1).named("Negative").raises(ValueError)
 @hug.example(weight=2).named("Preview")
+@hug.example(weight=3).named("Label").returns("Parcel <b>A</b>")
+@hug.example(weight=4).named("Flag").returns(False)
+@hug.example(weight=5).named("Nothing").returns(None)
+@hug.example(weight=6).named("Count").returns(0)
 def home(weight: float):
     with Path(__file__).with_name("called").open("ab") as output:
         output.write(b"x")
     print("PRIVATE_LOG")
     if weight < 0:
         raise ValueError("PRIVATE_EXCEPTION")
+    if weight in (3,4,5,6):
+        return {3:"Parcel <b>A</b>", 4:False, 5:None, 6:0}[weight]
     return weight * 1.25 if weight else "PRIVATE_RESULT"
 """
 
@@ -225,6 +232,8 @@ def home(tag: str, note: str="Unselected source text", fee: float | None=10.0, r
         d = QApplication.activeModalWidget()
         self.assertIsInstance(d, ExampleTest)
         self.assertFalse(d.trust.isChecked() or d.run.isEnabled())
+        self.assertFalse(d.show_result.isChecked())
+        self.assertIn("private", d.show_result.accessibleDescription())
         text = d.summary.toPlainText()
         self.assertIn("app.py · home", text)
         self.assertIn("disposable", text)
@@ -270,11 +279,121 @@ def home(tag: str, note: str="Unselected source text", fee: float | None=10.0, r
             self.assertNotIn(verdict, self.panel.details.toPlainText())
             self.assertIsNone(self.panel.inputs)
 
+    def test_observation_requires_one_run_opt_in_and_keeps_the_saved_expectation(self):
+        w = self.open(SHIPPING.replace(b"4.50", b"4.75"))
+        w.select("@result")
+        output = w.inspector.findChild(QPlainTextEdit, "sample-output")
+        output.setPlainText("Manual example")
+        self.press(self.panel.load)
+        self.assertEqual(w.sample.expected, "Expected return · 45")
+        d = self.review_case("International")
+        QTest.keyClick(d.summary, KEY.Key_Tab)
+        self.assertTrue(d.show_result.hasFocus())
+        self.press(d.show_result)
+        self.assertFalse(d.run.isEnabled())
+        QTest.keyClick(d.show_result, KEY.Key_Tab)
+        self.assertTrue(d.trust.hasFocus())
+        self.press(d.trust)
+        self.press(d.run)
+        self.files.update(imported=b"", called=b"")
+        self.assertEqual(
+            d.summary.toPlainText(),
+            "Test failed.\n\nExpected return · 45\n\nObserved return · 47.5",
+        )
+        self.assertFalse(d.show_result.isChecked() or d.show_result.isVisible())
+        self.assertTrue(d.summary.isReadOnly())
+        self.assertFalse(d.summary.isUndoRedoEnabled())
+        self.press(d.cancel)
+        self.assertEqual(w.sample.expected, "Expected return · 45")
+        self.assertEqual(output.toPlainText(), "Manual example")
+        self.assertEqual(
+            w.canvas.findChild(QPlainTextEdit, "result").toPlainText(), "Manual example"
+        )
+        self.assertNotIn("47.5", self.panel.details.toPlainText())
+        self.assertFalse(w.draft.dirty or w.draft.can_undo)
+        d = self.review_case("International")
+        self.assertIn("Expected return · 45", d.summary.toPlainText())
+        self.assertNotIn("47.5", d.summary.toPlainText())
+        QTest.keyClick(d, KEY.Key_Escape)
+        self.press(self.panel.clear)
+        new = self.dialog(self.panel.new)
+        self.assertEqual(new.expected.kind.currentIndex(), -1)
+        self.assertEqual(new.expected.text.text(), "")
+        self.press(new.cancel)
+        self.unchanged()
+
+    def test_opt_in_observes_released_scalars_and_exception_type_only(self):
+        self.open(ASSERTIONS)
+        for name, expected, observed in (
+            ("Negative", "exception · ValueError", "exception · ValueError"),
+            ("Price drift", "return · 0", "result · Withheld"),
+            ("Label", 'return · "Parcel <b>A</b>"', 'return · "Parcel <b>A</b>"'),
+            ("Flag", "return · false", "return · false"),
+            ("Nothing", "return · null", "return · null"),
+            ("Count", "return · 0", "return · 0"),
+        ):
+            with self.subTest(name=name):
+                d = self.review_case(name)
+                self.press(d.show_result)
+                self.press(d.trust)
+                self.press(d.run)
+                self.files["imported"] = b""
+                self.files["called"] = self.files.get("called", b"") + b"x"
+                verdict = "failed" if name == "Price drift" else "passed"
+                self.assertEqual(
+                    d.summary.toPlainText(),
+                    f"Test {verdict}.\n\nExpected {expected}\n\nObserved {observed}",
+                )
+                self.press(d.cancel)
+                self.unchanged()
+
+    def test_unsolicited_and_unrecognized_results_stay_hidden(self):
+        w = self.open(ASSERTIONS)
+        # Exercise response shapes independently of worker safety filters,
+        # including an unsolicited value in a verdict-only response.
+        for allow, observed, shown in (
+            (False, {"kind": "returns", "value": "PRIVATE"}, None),
+            (
+                True,
+                {"kind": "withheld", "value": "PRIVATE"},
+                "Observed result · Withheld",
+            ),
+            (
+                True,
+                {"kind": "raises", "value": "ValueError: PRIVATE"},
+                "Observed result · Withheld",
+            ),
+            (True, {"kind": "returns"}, "Observed result · Withheld"),
+        ):
+            with self.subTest(allow=allow, shown=shown):
+                d = self.review_case("Price drift")
+                if allow:
+                    self.press(d.show_result)
+                self.press(d.trust)
+                with patch.object(w, "request") as request:
+                    self.press(d.run)
+                    request.assert_called_once()
+                    op, payload, reply = request.call_args.args
+                    self.assertEqual(op, "exampletest")
+                    if allow:
+                        self.assertIs(payload["show_result"], True)
+                    else:
+                        self.assertNotIn("show_result", payload)
+                    reply({"passed": False, "observed": observed}, None)
+                self.assertEqual(
+                    d.summary.toPlainText(),
+                    "Test failed."
+                    + ("\n\nExpected return · 0\n\n" + shown if shown else ""),
+                )
+                self.press(d.cancel)
+                self.unchanged()
+
     def test_external_edit_after_test_review_prevents_any_call(self):
         self.open(ASSERTIONS)
         d = self.review_case("Standard")
         self.files["app.py"] += b"\n# changed outside studio\n"
         (self.root / "app.py").write_bytes(self.files["app.py"])
+        self.press(d.show_result)
         self.press(d.trust)
         self.press(d.run)
         self.assertIsNone(d.approval)

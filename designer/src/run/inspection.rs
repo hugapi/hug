@@ -1,15 +1,12 @@
 //! Explicit permission to inspect one live signature. Keep the CLI receipt
 //! in this session. Neither review nor inspection starts an application.
-use super::{child_command, installation, nonce, Runner, Running, TTL};
+use super::{child_command, installation, nonce, Runner, TTL};
 use crate::library::{Library, Plan};
 use hug_source::library::inspection::validate;
 use serde_json::{json, Value};
 use std::{
-    io::Read,
     path::{Path, PathBuf},
     process::Command,
-    sync::mpsc,
-    thread,
     time::{Duration, Instant, SystemTime},
 };
 
@@ -19,7 +16,6 @@ const FAILED: &str =
     "Could not inspect the function. Check the installation, library origin and live signature.";
 const TIMEOUT: &str =
     "Inspection timed out. Check for effects from importing the library before retrying.";
-const LIMIT: u64 = 64 * 1024;
 
 // Preserve the selected venv path while detecting a replaced interpreter
 // or a retargeted symlink. Never expose either path in a receipt.
@@ -177,58 +173,17 @@ impl Runner {
     }
 }
 
-fn read_receipt(output: impl Read) -> Result<Vec<u8>, &'static str> {
-    let mut bytes = Vec::new();
-    output
-        .take(LIMIT + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| FAILED)?;
-    if bytes.len() as u64 > LIMIT {
-        return Err(FAILED);
+fn collect(command: Command, timeout: Duration) -> Result<Vec<u8>, String> {
+    let (code, bytes) = super::receipt::collect(command, timeout, FAILED, TIMEOUT)?;
+    if code != 0 {
+        return Err(FAILED.into());
     }
     Ok(bytes)
-}
-
-fn collect(mut command: Command, timeout: Duration) -> Result<Vec<u8>, String> {
-    // Running owns shutdown and reaping on every early return, including a
-    // full pipe, a stalled read, or shutdown that blocks after closing stdout.
-    let mut worker = Running {
-        id: String::new(),
-        details: Value::Null,
-        child: command.spawn().map_err(|_| FAILED)?,
-    };
-    let start = Instant::now();
-    let stdout = worker.child.stdout.take().ok_or(FAILED)?;
-    let (tx, rx) = mpsc::sync_channel(1);
-    thread::Builder::new()
-        .spawn(move || {
-            let _ = tx.send(read_receipt(stdout));
-        })
-        .map_err(|_| FAILED)?;
-    let bytes = rx.recv_timeout(timeout).map_err(|error| match error {
-        mpsc::RecvTimeoutError::Timeout => TIMEOUT,
-        mpsc::RecvTimeoutError::Disconnected => FAILED,
-    })??;
-    loop {
-        match worker.child.try_wait().map_err(|_| FAILED)? {
-            Some(status) if status.success() => return Ok(bytes),
-            Some(_) => return Err(FAILED.into()),
-            None if start.elapsed() >= timeout => return Err(TIMEOUT.into()),
-            None => thread::sleep(Duration::from_millis(10)),
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn bounded_output() {
-        let content = vec![b'x'; LIMIT as usize];
-        assert_eq!(read_receipt(&content[..]).unwrap(), content);
-        assert!(read_receipt(std::io::repeat(b'x')).is_err());
-    }
 
     #[cfg(unix)]
     #[test]
