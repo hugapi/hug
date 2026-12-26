@@ -49,7 +49,7 @@ jobs:
       - name: Prepare the build environment
         run: |
           rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
-          python -m pip install --only-binary=:all: setuptools==84.2.1 setuptools-rust==1.14.0 wheel==0.48.0 packaging==26.4 ruff==0.17.8
+          python -m pip install --only-binary=:all: setuptools==84.2.1 setuptools-rust==1.14.0 wheel==0.48.0 packaging==26.4 build==1.6.1 ruff==0.17.8
       - name: Check editor sources
         if: runner.os == 'Linux'
         working-directory: designer
@@ -70,8 +70,17 @@ jobs:
         run: python -IB -m unittest discover -s designer/tests -p test_source_package.py -v
       - name: Check trial scoring on synthetic records
         run: python -IB -m unittest discover -s designer/tests -p test_trials.py -v
-      - name: Build both wheels, verify separate offline installs, reinstall and remove the editor
-        run: python -IB designer/tools/check_install.py --build designer/wheelhouse
+      - name: Build hug and stage the editor source archive from the tested commit
+        run: |
+          python -IB -m pip wheel --no-index --no-deps --no-build-isolation --no-cache-dir --wheel-dir designer/wheelhouse .
+          python -IB designer/tools/source.py HEAD --outdir designer/artifacts/source
+      - name: Build the editor wheel from its source archive
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/studio-target
+          CARGO_NET_OFFLINE: "true"
+        run: python -IB -m pip wheel --no-index --no-deps --no-build-isolation --no-cache-dir --pre --find-links designer/artifacts/source --no-binary=hug-studio --wheel-dir designer/wheelhouse hug-studio
+      - name: Verify separate offline installs, reinstall and remove the editor
+        run: python -IB designer/tools/check_install.py designer/wheelhouse
       - name: Install shared libraries required by Qt on the headless runner
         if: runner.os == 'Linux'
         run: |

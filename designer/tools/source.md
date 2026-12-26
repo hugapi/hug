@@ -191,3 +191,28 @@ General discovery on 3.12 ran 327 tests with seven Qt skips. CPython
 and all 12 native run checks. The [application exercises](../research/acceptance/README.md)
 passed 14 native and 33 browser tests, with Chromium and a second Firefox
 board reader. These automated local results apply only to this pair.
+
+## Hosted installation path
+
+The [studio workflow](../../.github/workflows/hug-studio.yml) builds the
+editor wheel from the verified source archive on each runner. Git tree
+entries and blob bytes come from the selected commit. A developer's
+line-ending settings or export attributes cannot omit or rewrite files.
+The separate `check_install.py --build` shortcut still uses the working
+checkout for testing local changes.
+
+On Linux, the two source builds at `8fe970cd` produced matching editor
+wheels with SHA-256
+`a9a0ac71debe3d367013b0df33499df86122e9782e0bf41fd09e32686ccd6406`.
+The 175 installation checks ran on each of the five interpreters above.
+The editor dispatch test now passes on all five, including the long
+3.13 path. Seven checks per interpreter required a separate Qt environment.
+
+The local rehearsal of the workflow's archive selection at `fe151837`
+used the 157-file source archive and an empty offline Cargo target.
+The editor wheel
+`add8dc6fed353994166de155c8abd41d02580ccb9a912f65235e243377bd5341`
+and hug wheel from `af06f3cd`
+`5236e85740cdcb0b8da481fe0c7b6412b3c29f1eb738e4d67d4fe0b536b9c727`
+passed installation, reinstall and removal on CPython 3.12.16, with
+the same seven Qt skips. Hosted results must be checked separately.
