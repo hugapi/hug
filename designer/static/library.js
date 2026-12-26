@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { showOperation } from "./management.js";
 import { $, el, button, row } from "./controls.js";
 
 let catalog,
@@ -108,6 +109,7 @@ function filter() {
       continue;
     const item = button(call.name, () => describe(call), "", "code");
     item.dataset.target = call.target;
+    dragSource(item, call);
     item.setAttribute("aria-current", String(chosen === call));
     results.append(item);
   }
@@ -187,6 +189,7 @@ let running,
 
 function updateRun() {
   run.disabled = busy || (!running && (loading || !chosen));
+  updatePageButtons();
   run.textContent = running ? "Running · Stop" : "Run locally";
 }
 
@@ -240,7 +243,7 @@ const types = {
   bool: "bool · Yes or no",
 };
 
-function chooseTypes(panel, call) {
+function chooseTypes(panel, call, forPage = false) {
   const rows = new Map();
   let index = 0;
   const manual = call.evidence === "unverified";
@@ -248,7 +251,7 @@ function chooseTypes(panel, call) {
   none.type = "checkbox";
   const list = el("div", "type-list");
   panel.append(list);
-  function add(name) {
+  function add(name, allowed = types) {
     const group = el("div", "type-row");
     const row = ++index;
     let input;
@@ -262,7 +265,11 @@ function chooseTypes(panel, call) {
       label.append(input);
       group.append(label);
     }
-    const choice = picker(group, "Type for " + (name ?? "input " + row), types);
+    const choice = picker(
+      group,
+      "Type for " + (name ?? "input " + row),
+      allowed,
+    );
     rows.set(group, { name, input, choice });
     if (manual) {
       const remove = button(
@@ -295,13 +302,21 @@ function chooseTypes(panel, call) {
     panel.append(more, noInputs);
   } else {
     for (const field of call.fields) {
-      if (field.type || field.inferred_type) continue;
-      add(field.name);
+      if (!forPage && (field.type || field.inferred_type)) continue;
+      if (field.type && !Object.hasOwn(types, field.type))
+        throw Error(
+          "Choose a function with scalar inputs. " +
+            field.name +
+            " has a different declared type.",
+        );
+      add(field.name, field.type ? { [field.type]: types[field.type] } : types);
     }
     if (rows.size)
       panel.prepend(
         note(
-          "Choose each missing type yourself. Suggestions and stubs are hints only.",
+          forPage
+            ? "Choose a type for every input, including defaults. The form shows all listed inputs."
+            : "Choose each missing type yourself. Suggestions and stubs are hints only.",
         ),
       );
   }
@@ -592,6 +607,353 @@ async function restoreRun() {
     }
   } catch (e) {
     $("notice").textContent = e.message;
+  }
+}
+
+// A drop carries no code, path or import text. Only a drag started from
+// this catalog can select a function. The keyboard path uses the same draft.
+const addPage = $("page-add"),
+  pageTools = $("page-tools"),
+  historyButton = $("page-history");
+let dragging, inverse;
+
+function updatePageButtons() {
+  const unavailable = busy || loading || Boolean(running);
+  addPage.disabled = unavailable || !(dragging || chosen);
+  historyButton.disabled = unavailable;
+  $("drop-hint").textContent = running
+    ? "Stop the running form before changing pages."
+    : "Drop a function here or add the selected function.";
+}
+
+function clearDrag() {
+  dragging = null;
+  pageTools.classList.remove("over");
+  updatePageButtons();
+}
+
+function dragSource(item, call) {
+  item.draggable = true;
+  item.ondragstart = (event) => {
+    if (busy || loading || running) return event.preventDefault();
+    dragging = call;
+    event.dataTransfer.setData("text/plain", "Library function");
+    event.dataTransfer.effectAllowed = "copy";
+    updatePageButtons();
+  };
+  item.ondragend = clearDrag;
+}
+
+pageTools.ondragover = (event) => {
+  if (!dragging || addPage.disabled) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "copy";
+  pageTools.classList.add("over");
+};
+pageTools.ondragleave = () => pageTools.classList.remove("over");
+pageTools.ondrop = (event) => {
+  event.preventDefault();
+  const call = dragging;
+  clearDrag();
+  if (!call || loading || running || !catalog?.callables.includes(call)) return;
+  describe(call);
+  addPage.focus();
+  beginPage(call);
+};
+addPage.onclick = () => beginPage(chosen);
+historyButton.onclick = () =>
+  reviewPage("libraryundo", { token: inverse.token }, inverse);
+
+async function beginPage(call) {
+  if (
+    call.evidence === "unverified" ||
+    call.evidence === "stub" ||
+    !call.fields.length ||
+    call.fields.length > 32
+  )
+    return message(
+      "Cannot add this function",
+      "Choose a Python source function with 1–32 public scalar inputs. Compiled functions and stubs alone cannot create a page form.",
+    );
+  const checking = note("Finding pages in the current project…");
+  dialog("Add to page", checking);
+  try {
+    const { pages } = await api("librarypages");
+    if (!current(checking)) return;
+    pageDraft(call, pages);
+  } catch (e) {
+    if (current(checking)) message("Cannot add this function", e.message);
+  }
+}
+
+function textField(panel, label, value = "") {
+  const group = el("label", "library-option", label);
+  const input = el("input");
+  input.autocomplete = "off";
+  input.value = value;
+  group.append(input);
+  panel.append(group);
+  return input;
+}
+
+function pageDraft(call, pages) {
+  const panel = el("div", "manage");
+  const destination = picker(panel, "Destination", { new: "New page" });
+  for (const [i, p] of pages.entries()) {
+    const access = p.guarded ? "Guarded" : "Public";
+    destination.add(
+      new Option([p.path, p.page, p.route, access].join(" · "), String(i)),
+    );
+  }
+  const location = el("div", "type-list"),
+    fresh = el("div", "page-names");
+  const file = textField(fresh, "Python file", "app.py"),
+    name = textField(fresh, "Page name", "home");
+  const route = textField(fresh, "Route", "/"),
+    title = textField(fresh, "Heading");
+  let placement;
+  destination.onchange = () => {
+    location.replaceChildren();
+    if (!destination.value) return;
+    if (destination.value === "new") {
+      location.append(
+        fresh,
+        note("The new page is public. Its route has no access guard."),
+      );
+      return;
+    }
+    const page = pages[destination.value];
+    placement = picker(
+      location,
+      "Placement",
+      page.placements.map((p) => p.label),
+    );
+    location.append(
+      note(
+        page.guarded
+          ? "The existing access guard stays in place. The library function receives no account."
+          : "This page is public. The library function receives no account.",
+      ),
+    );
+  };
+  const names = el("div", "page-names");
+  const action = textField(names, "Action name", call.name + "_action");
+  const binding = textField(names, "Form name", call.name + "_form");
+  panel.append(location, names);
+  const submit = textField(panel, "Button text (optional)");
+  panel.append(inputs(call));
+  const resolve = chooseTypes(panel, call, true);
+
+  function plan() {
+    if (!destination.value) {
+      destination.focus();
+      return error("Choose a new page or an existing destination.");
+    }
+    let target;
+    if (destination.value === "new") {
+      target = {
+        kind: "new",
+        path: file.value,
+        page: name.value,
+        title: title.value,
+        route: route.value,
+      };
+    } else {
+      const page = pages[destination.value];
+      const gap = page.placements[placement.value];
+      if (!gap) {
+        placement.focus();
+        return error("Choose a placement on this page.");
+      }
+      target = {
+        kind: "insert",
+        path: page.path,
+        page: page.page,
+        parent: gap.parent,
+        index: gap.index,
+      };
+    }
+    try {
+      const request = {
+        module: catalog.module,
+        name: call.name,
+        revision: catalog.revision,
+        types: resolve(),
+        action: action.value,
+        binding: binding.value,
+        button: submit.value || undefined,
+        destination: target,
+      };
+      const selected =
+        target.kind === "new"
+          ? { route: target.route, guarded: false }
+          : pages[destination.value];
+      reviewPage(
+        "libraryform",
+        request,
+        {
+          file: target.path,
+          page: target.page,
+          route: selected.route,
+          guarded: selected.guarded,
+        },
+        edit,
+      );
+    } catch (e) {
+      error(e.message);
+    }
+  }
+
+  function edit() {
+    dialog(
+      "Add to page",
+      row("Import", call.target),
+      row("Defined by", call.origin),
+      row("Source", sources[catalog.kind]),
+      panel,
+    );
+    actions.append(
+      button("Cancel", close, "secondary"),
+      button("Review page", plan, "primary", "diff"),
+    );
+    destination.focus();
+  }
+  edit();
+}
+
+function pageDiff(diff) {
+  const pre = el("pre", "page-diff");
+  pre.setAttribute("role", "region");
+  pre.tabIndex = 0;
+  for (const line of diff.split(/(?<=\n)/))
+    pre.append(
+      el(
+        "span",
+        line.startsWith("+") ? "plus" : line.startsWith("-") ? "minus" : "",
+        line,
+      ),
+    );
+  return pre;
+}
+
+async function reviewPage(op, request, expected, edit) {
+  const change = edit ? "page" : expected.redo ? "redo" : "undo";
+  const checking = note("Checking the application and library…");
+  dialog("Review " + change, checking);
+  const back = edit
+    ? button("Back to form", edit, "secondary")
+    : button("Cancel", close, "secondary");
+  actions.append(back);
+  back.focus();
+  try {
+    const result = await api(
+      op,
+      edit ? { ...request, mode: "review" } : request,
+    );
+    if (!current(checking)) return;
+    if (
+      !result.digest ||
+      !result.diff ||
+      !result.review?.length ||
+      result.file !== expected.file ||
+      result.page !== expected.page
+    )
+      throw Error(
+        "The reviewed page changed. Reopen the library and try again.",
+      );
+    if (
+      edit &&
+      (result.layout?.route !== expected.route ||
+        result.guarded !== expected.guarded)
+    )
+      throw Error(
+        "The page route or access changed. Close this dialog and choose the destination again.",
+      );
+    const review = [
+      ...result.review,
+      "Saving changes Python on disk. The editor will not run or publish the app.",
+    ];
+    if (edit)
+      review.unshift(
+        "Page " +
+          result.page +
+          " · " +
+          result.layout.route +
+          " · " +
+          (result.guarded ? "Guarded" : "Public"),
+      );
+    if (edit && inverse)
+      review.push(
+        "Saving replaces the previous page undo or redo in this tab.",
+      );
+    const ack = showOperation(
+      body,
+      { ...result, settings: result.file, review },
+      pageDiff,
+      actions,
+    );
+    ack.parentElement.replaceChildren(
+      ack,
+      change === "undo"
+        ? "I reviewed the removal and the changes to this file."
+        : "I reviewed the access and effects, and trust this import for the app.",
+    );
+    const save = button(
+      "Save " + change,
+      async () => {
+        if (busy || !ack.checked || !current(save)) return;
+        lock(true);
+        ack.disabled = back.disabled = save.disabled = true;
+        try {
+          const payload = {
+            ...request,
+            digest: result.digest,
+            acknowledged: true,
+          };
+          if (edit) payload.mode = "save";
+          const saved = await api(op, payload);
+          if (
+            !saved.reverse ||
+            saved.file !== result.file ||
+            saved.page !== result.page
+          )
+            throw Error("Could not verify the saved page.");
+          const redo = change === "undo";
+          inverse = {
+            token: saved.reverse,
+            file: saved.file,
+            page: saved.page,
+            redo,
+          };
+          historyButton.textContent = redo
+            ? "Redo page change"
+            : "Undo page change";
+          historyButton.title = saved.file + " · " + saved.page;
+          historyButton.hidden = false;
+          $("notice").textContent =
+            "Saved " + historyButton.title + ". The editor did not launch it.";
+          close();
+        } catch (e) {
+          error(e.message + " Check the file before reviewing again.");
+          back.disabled = false;
+          back.focus({ preventScroll: true });
+        } finally {
+          lock(false);
+          if (!modal.open) historyButton.focus();
+        }
+      },
+      "primary",
+    );
+    save.disabled = true;
+    ack.onchange = () => {
+      save.disabled = !ack.checked;
+    };
+    actions.append(save);
+  } catch (e) {
+    if (current(checking)) {
+      checking.remove();
+      error(e.message);
+    }
   }
 }
 

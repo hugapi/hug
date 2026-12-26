@@ -50,6 +50,51 @@ nav {
   overflow: auto;
   padding: clamp(18px, 4vw, 60px);
 }
+#page-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  max-width: 780px;
+  margin: 0 auto 20px;
+  gap: 8px 12px;
+  border: 1px dashed #89a7c2;
+  background: white;
+  padding: 10px;
+  border-radius: 10px;
+}
+#drop-hint {
+  font-size: 13px;
+  flex: 1 1 130px;
+  color: var(--muted);
+}
+@media (min-width: 721px) and (min-height: 540px) {
+  #page-tools {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+}
+#modal {
+  scroll-padding-block: 68px 82px;
+}
+#page-tools.over {
+  outline: 2px solid var(--primary);
+  background: var(--soft);
+}
+#results button[draggable="true"] {
+  cursor: grab;
+}
+.page-names {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(195px, 100%), 1fr));
+  gap: 10px;
+}
+.page-diff span {
+  display: inline;
+}
+#body:has(.change-summary) > .caution {
+  grid-column: 1/-1;
+}
 #content {
   max-width: 780px;
   margin: auto;
