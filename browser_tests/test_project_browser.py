@@ -280,12 +280,118 @@ def double(value: int):
             )
         self.inert()
 
+    def test_excluded_packages_cannot_supply_reexports_or_search_results(self):
+        excluded = '''
+from pathlib import Path
+Path(__file__).with_name("imported").touch()
+
+def measure(internal_dimension: int):
+    """Generated workflow canary."""
+    return internal_dimension
+'''
+        for name in ("build", "tools/env"):
+            directory = self.root / name
+            directory.mkdir(parents=True)
+            (directory / "__init__.py").touch()
+            (directory / "hidden.py").write_text(excluded)
+        (self.root / "tools/env/pyvenv.cfg").touch()
+        (self.root / "bridge.py").write_text(
+            "from tools.env.hidden import measure as converted\n"
+        )
+        (self.root / "public.py").write_text(
+            "from build.hidden import measure as generated\n"
+            "from bridge import converted as environment\n"
+            "from fees import cost as estimate\n"
+        )
+        page = self.page
+        page.reload()
+        self.follow("public")
+        expect(page.locator("article details summary")).to_have_text(
+            ["estimate(weight: float)"]
+        )
+        self.assertNotIn("internal_dimension", page.content())
+        self.assertNotIn("Generated workflow canary", page.content())
+        page.get_by_role("searchbox", name="Search this level").fill(
+            "internal_dimension"
+        )
+        page.get_by_role("button", name="Search project").press("Enter")
+        expect(page.get_by_text("No matching public functions.")).to_be_visible()
+        for module in ("build.hidden", "tools.env.hidden"):
+            self.assertEqual(page.goto(self.url + "module/" + module).status, 404)
+        self.assertFalse(list(self.root.rglob("imported")))
+        self.inert()
+
+    def test_search_and_focus_follow_a_local_alias_in_literal_exports(self):
+        source = self.root / "rates.py"
+        source.write_text(
+            'from pathlib import Path\nPath(__file__).with_name("unrelated").touch()\n'
+            "def calculate_rate(distance: int): return 2 * distance\n"
+            "delivery = calculate_rate\n"
+            '__all__ = ["delivery"]\n'
+        )
+        page = self.page
+        page.get_by_role("searchbox", name="Search this level").fill("calculate_rate")
+        page.get_by_role("button", name="Search project").press("Enter")
+        expect(page.get_by_text("No matching public functions.")).to_be_visible()
+        search = page.get_by_role("searchbox", name="Find a function")
+        search.fill("rates.delivery")
+        search.press("Enter")
+        expect(page.locator("article")).to_have_count(1)
+        page.get_by_role("link", name="rates.delivery").press("Enter")
+        expect(page).to_have_url(self.url + "module/rates?function=delivery")
+        expect(page.locator("article details[open] summary")).to_have_text(
+            "delivery(distance: int)"
+        )
+        source.write_text(
+            source.read_text().replace('["delivery"]', '["calculate_rate"]')
+        )
+        page.reload()
+        expect(
+            page.get_by_text("This search result changed.", exact=False)
+        ).to_be_visible()
+        expect(page.locator('form[method="post"], input[name="review"]')).to_have_count(
+            0
+        )
+        self.inert()
+
+    def test_trust_only_the_exported_alias_then_submit_once(self):
+        (self.root / "rates.py").write_text("""
+from pathlib import Path
+def calculate_rate(distance: int):
+    with Path(__file__).with_name("events").open("a") as log:
+        log.write("called")
+    return 2 * distance
+delivery = calculate_rate
+__all__ = ["delivery"]
+""")
+        events = self.root / "events"
+        self.page.goto(self.url + "module/rates?function=delivery")
+        ready = self.trust("Trust and open form in a new tab")
+        ready.get_by_role("link", name="Open the form").press("Enter")
+        field = ready.get_by_label("Distance")
+        field.fill("9")
+        self.assertFalse(events.exists())
+        field.press("Enter")
+        expect(ready.locator("#hug-result")).to_have_text("18")
+        self.assertEqual(events.read_text(), "called")
+        self.inert()
+
     def test_stale_reexport_is_rejected_before_import_and_requires_new_review(self):
         self.follow("parcel")
         self.page.locator("summary").filter(has_text="quote(").press("Enter")
         self.source.write_text(self.source.read_text().replace("1.25", "2.50"))
         self.refused("Trust and open form in a new tab", 409)
         self.refused("Trust and open form in a new tab", 403)
+
+    def test_review_rechecks_reexport_after_its_origin_becomes_excluded(self):
+        (self.root / "front.py").write_text(
+            "from parcel.pricing import cost as shipping\n"
+        )
+        self.page.reload()
+        self.follow("front")
+        self.page.locator("summary").filter(has_text="shipping(").press("Enter")
+        (self.root / "parcel/pyvenv.cfg").touch()
+        self.refused("Trust and open form in a new tab", 409)
 
     def test_module_launch(self):
         self.follow("parcel")

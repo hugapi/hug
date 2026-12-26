@@ -301,9 +301,16 @@ def _load(root, target, origin):
         _verify(sys.modules.get(module), path)
     source = sys.modules[defining]
     function = _member(loaded, name)
+    # A local alias can be the sole export. Check the original binding for
+    # identity, and require its own export when crossing a module boundary.
+    definition = (
+        vars(source).get(original)
+        if selected == defining
+        else _member(source, original)
+    )
     if (
         not (inspect.isfunction(function) or inspect.isbuiltin(function))
-        or function is not _member(source, original)
+        or function is not definition
         or function.__module__ != defining
         or function.__name__ != original
         or (inspect.isfunction(function) and function.__globals__ is not vars(source))

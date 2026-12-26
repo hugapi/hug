@@ -32,7 +32,8 @@ When you remember a parameter or a phrase from the documentation, try
 signature and summary. Browse the selected module again before opening it.
 
 Search checks public Python definitions in the chosen directory, including
-package initializers. It skips re-export aliases, type stubs and compiled
+package initializers and exported local aliases such as `shipping = quote`.
+It skips re-exports from other modules, type stubs and compiled
 extensions. Browse a package directly to see its exports. Queries match
 case-insensitively against qualified names, relative file paths, public
 signatures and the first line of documentation. Use 1 to 128 printable
@@ -42,6 +43,16 @@ Check `report["truncated"]` before treating the list as complete. Search
 returns up to 100 matches. `report["skipped"]` counts problems encountered
 along the way, such as ambiguous module names and unreadable sources.
 The default root is the current directory. No project Python runs.
+
+To follow a search hit in the terminal, browse the module with the same
+project scope as the native and web browsers. For example, run
+`hug library parcels.prices --project --root src --json` for a function in
+`src/parcels/prices.py`. Use `hug library "" --project --root src --json`
+to list the top level. Both search and project browsing skip `build`,
+`dist`, `node_modules` and environments marked by `pyvenv.cfg`. Project
+browsing also applies these exclusions when following re-exports.
+`--project` requires a root and reads module metadata only. It cannot
+be combined with trusted inspection or a focused function lookup.
 
 ## Choose the search directory
 

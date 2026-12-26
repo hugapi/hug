@@ -214,8 +214,8 @@ async fn submit(
         }
         // The displayed exports can include siblings outside the module
         // launch receipt. Also check the catalog the user actually saw.
-        let current =
-            library::browse(&data.selected.root.path, &review.target).map_err(|_| stale)?;
+        let current = hug_source::adaptive::browse(&data.selected.root.path, &review.target)
+            .map_err(|_| stale)?;
         if serde_json::to_string(&current.revisions).map_err(|_| stale)? != **catalog {
             return Err(stale);
         }
@@ -225,8 +225,16 @@ async fn submit(
         .running
         .try_lock()
         .map_err(|_| (StatusCode::CONFLICT, "Another form is starting."))?;
-    let chosen =
-        crate::library::locate(data.selected.root.clone(), &review.target).map_err(|_| stale)?;
+    let chosen = if data.project() {
+        let (module, function) = review.target.rsplit_once('.').ok_or(stale)?;
+        let mut selected = crate::library::project_module(data.selected.root.clone(), module)
+            .map_err(|_| stale)?;
+        selected.function = Some(function.to_owned());
+        selected.target.clone_from(&review.target);
+        selected
+    } else {
+        crate::library::locate(data.selected.root.clone(), &review.target).map_err(|_| stale)?
+    };
     if serde_json::to_string(&chosen.catalog.revisions).map_err(|_| stale)? != *review.revision
         || !chosen
             .catalog
@@ -381,30 +389,6 @@ fn breadcrumbs(html: &mut String, module: &str) {
     html.push_str("</nav>");
 }
 
-fn project_directory(path: &std::path::Path) -> bool {
-    !matches!(
-        path.file_name().and_then(|v| v.to_str()),
-        Some("build" | "dist" | "node_modules")
-    ) && !path.join("pyvenv.cfg").is_file()
-}
-
-fn project_destination(root: &std::path::Path, module: &library::Module) -> bool {
-    // Direct links respect the same exclusions as browsing one level at a time.
-    let directories = match module.kind {
-        "source" => module
-            .name
-            .rsplit_once('.')
-            .map_or("", |(parent, _)| parent),
-        "namespace" | "package" => &module.name,
-        _ => return false,
-    };
-    let mut path = root.to_owned();
-    directories.split_terminator('.').all(|part| {
-        path.push(part);
-        project_directory(&path)
-    })
-}
-
 async fn page(
     State(data): State<Arc<Browser>>,
     headers: HeaderMap,
@@ -425,18 +409,24 @@ async fn page(
         if module.is_empty() || (!project && !module.starts_with(&format!("{}.", current.module))) {
             return Err(StatusCode::NOT_FOUND);
         }
-        child = library::browse(&selected.root.path, module).map_err(|_| StatusCode::NOT_FOUND)?;
+        child = if project {
+            hug_source::adaptive::browse(&selected.root.path, module)
+        } else {
+            library::browse(&selected.root.path, module)
+        }
+        .map_err(|_| StatusCode::NOT_FOUND)?;
         if project
             && !child
                 .selected
                 .as_ref()
-                .is_some_and(|m| project_destination(&selected.root.path, m))
+                .is_some_and(|m| matches!(m.kind, "source" | "namespace" | "package"))
         {
             return Err(StatusCode::NOT_FOUND);
         }
         current = &child;
     } else if project {
-        child = library::browse(&selected.root.path, "").map_err(|_| StatusCode::NOT_FOUND)?;
+        child = hug_source::adaptive::browse(&selected.root.path, "")
+            .map_err(|_| StatusCode::NOT_FOUND)?;
         current = &child;
     }
     let query = uri.query().and_then(|q| q.strip_prefix("q=")).unwrap_or("");
@@ -469,7 +459,7 @@ async fn page(
             focused = current
                 .callables
                 .iter()
-                .find(|c| c.name == name && c.evidence == "source");
+                .find(|c| c.name == name && matches!(c.evidence, "source" | "alias"));
             if focused.is_none() {
                 write!(html, r#"<p>This search result changed. <a href="/module/{}">Review the module again</a>.</p></main></html>"#, escape(&current.module)).unwrap();
                 return Ok((REVIEW_HEADERS, Html(html)));
@@ -515,12 +505,6 @@ async fn page(
     .unwrap();
     let mut count = 0;
     for module in &current.modules {
-        if project
-            && matches!(module.kind, "namespace" | "package")
-            && !project_directory(&selected.root.path.join(module.name.replace('.', "/")))
-        {
-            continue;
-        }
         if module.name.to_lowercase().contains(&q) {
             let label = escape(&module.name);
             if project && !matches!(module.kind, "namespace" | "package" | "source") {

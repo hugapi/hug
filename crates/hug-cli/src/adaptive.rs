@@ -14,7 +14,7 @@ fn browse(root: &Path, desktop: bool, no_open: bool) -> Result<u8, String> {
         );
         return super::launch(command, std::iter::empty());
     }
-    let selected = super::library::locate(
+    let selected = super::library::project_module(
         source::library::Root {
             path: root.to_owned(),
             kind: "project",
