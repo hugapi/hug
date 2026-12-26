@@ -1,5 +1,6 @@
 """Compare exported route counters with independently observed HTTP outcomes."""
 
+import importlib.util
 import json
 import os
 import re
@@ -68,6 +69,28 @@ class ProfileOutcomes(unittest.TestCase):
                     return item
             time.sleep(0.01)
         self.fail(f"Missing {method} {route} snapshot at {count} requests")
+
+    @unittest.skipUnless(importlib.util.find_spec("jinja2"), "requires hug[templates]")
+    def test_template_binding_counts_invalid_input_before_admission(self):
+        templates = self.root / "templates"
+        templates.mkdir()
+        (templates / "quote.html").write_text("<p>{{ total }}</p>")
+        self.profile("""
+import hug
+
+@hug.page("/books/{book}", template="quote.html")
+def quote(book: str, units: int):
+    return {"total": units * 2}
+""")
+        path = "/books/private-title?units="
+        status, _, page = request(self.host, path=path + "3")
+        self.assertEqual((status, page), (200, "<p>6</p>"))
+        self.assertEqual(request(self.host, path=path + "private-draft")[0], 400)
+        stages = self.snapshot("GET", "/books/{book}", 2)["stages"]
+        self.assertEqual(stages["binding"]["n"], 2)
+        self.assertEqual(stages["admission"]["n"], 1)
+        self.assertEqual(stages["callback"]["n"], 1)
+        self.assertNotIn("private-", self.output.read_text())
 
     def test_completed_identity_checks_do_not_report_lost_writes(self):
         self.profile(test_form_identity.APP)

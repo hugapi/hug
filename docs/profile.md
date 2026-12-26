@@ -16,9 +16,13 @@ The routing stage runs from service entry through route selection and
 host and origin checks on accepted routes. Unknown paths and rejected
 origins do not contribute samples. Routing is included in total time.
 
-For JSON routes, binding measures typed field conversion after parsing.
+For JSON routes and template pages, `binding` measures typed field
+conversion after parsing. Invalid typed inputs contribute a binding
+sample even when they prevent admission.
 Admission includes time waiting for capacity. Callback includes
 interpreter attachment, providers, invocation and public result projection.
+On a template page, `callback` also includes Jinja template loading and
+rendering. Those operations have no separate timings.
 Serialization measures creating a successful JSON response. For component
 pages the page stage includes the entire blocking task, from interpreter
 attachment through rendering. On a generated form, `render` times HTML generation.
