@@ -10,7 +10,7 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | [Private beta 1](PRIVATE_BETA.md) and M7 | Rehearse the grouped project update and rollback without switching owner sessions |
+| Lead | [Private beta 1](PRIVATE_BETA.md) and M7 | Keep the installed large-project pair stable while verifying follow-up changes |
 | Access | Browser and CI | Check exported aliases after review, including one deliberate call and stale refusals |
 | Parity | Project catalogs | Verify directory exclusions and clear guidance for alias-only modules |
 | Numbers | Native navigation | Confirm one reviewed export can open without authorizing a module |
