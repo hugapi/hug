@@ -29,6 +29,33 @@ These results precede the desktop keyboard paging change. Physical
 display and speech checks, owner feedback and candidate artifact
 verification remain open.
 
+## Desktop platform rerun
+
+All seven [hosted jobs at 59914a06](https://github.com/hugapi/hug/actions/runs/51879380263)
+passed. The Python 3.12 matrix exercised Qt offscreen on Windows,
+Ubuntu, Intel macOS and Apple silicon macOS. The fix supplies the
+Windows system directory during isolated startup and lets the Python
+thread execute while Qt processes events. The two other Linux wheels
+used Python 3.11 and 3.14. The [portable Linux run](https://github.com/hugapi/hug/actions/runs/51879380344)
+checked the repaired artifact separately.
+
+A later local Linux x86-64 build, SHA-256
+`f393237b18824dc2bfe111a1dde621c3dfd40bf4603a2404d156a88a618ebe66`,
+passed 249 of 253 targeted checks on CPython 3.12.16. Four skips
+covered missing Qt twice, a source archive and an external wheel pair.
+All nine browser fixture tests passed on each of Chromium, Firefox and
+WebKit. The [two-zone example](../docs/fixtures.md#test-a-field-inside-a-record)
+distinguishes the destination from the origin even after relabeling.
+A JSON boolean supplied to a text choice failed without invoking the
+function. The empty text choice submitted successfully.
+
+A separate offline installation verified the installed bytes on initial
+install and forced reinstall. A one-byte change in a copy of the wheel
+failed comparison. The [protocol 25 baseline](protocol26.md) upgraded
+to this wheel and rolled back with byte comparisons, pre-import
+refusals, the stored quote and clean removal checked independently.
+The later changes still need platform and repaired-wheel verification.
+
 ## Earlier review
 
 The previous 25 December 2026 review covers

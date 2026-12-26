@@ -17,6 +17,13 @@ passed both preview checks. See [upgrade and rollback](research/protocol26.md)
 for the development wheel. Platform checks and the owner walkthrough
 remain separate release gates.
 
+**Platform and fixture follow-up.** [Hosted checks](research/release-evidence.md#desktop-platform-rerun)
+passed on Windows, Intel and Apple silicon Macs, and Linux for
+`59914a06`. Later Linux builds cover explicit [nested field corrections](docs/fixtures.md#test-a-field-inside-a-record)
+across four adapters, [table outcomes](docs/profile.md), Qt startup before
+project import and [installed file verification](packaging/upgrade.md).
+These checks do not replace a candidate run.
+
 | HOPE | Gate and owner | Required evidence and documentation still owed |
 | --- | --- | --- |
 | 0, 1 | M0 process | Keep index and decisions in HOPE. Record substantive design changes before implementation. |
