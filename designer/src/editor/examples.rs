@@ -217,7 +217,7 @@ pub(super) struct Undo {
     target: usize,
     inverse: Transaction,
     token: String,
-    reviewed: bool,
+    reviewed: Option<String>,
 }
 
 fn candidate(
@@ -281,7 +281,7 @@ fn checked_candidate(symbol: &Symbol, text: String) -> Result<Option<String>, St
     Ok(Some(text))
 }
 
-fn review(tx: &Transaction) -> Result<Value, String> {
+fn review(tx: &Transaction, digest: &str) -> Result<Value, String> {
     let [file] = tx.changes() else {
         return Err(INVALID.into());
     };
@@ -295,7 +295,7 @@ fn review(tx: &Transaction) -> Result<Value, String> {
         .header(path, path)
         .to_string();
     Ok(
-        json!({"file":path,"digest":tx.digest(),"diff":diff,"delete":file.after.is_none(),"review":REVIEW}),
+        json!({"file":path,"digest":digest,"diff":diff,"delete":file.after.is_none(),"review":REVIEW}),
     )
 }
 
@@ -333,7 +333,7 @@ impl super::Project {
             next.map(String::into_bytes),
         )?;
         if digest.is_none() && !acknowledged {
-            return review(&tx);
+            return review(&tx, tx.digest());
         }
         if !acknowledged || digest.as_deref() != Some(tx.digest()) {
             return Err(REVIEW.into());
@@ -344,7 +344,7 @@ impl super::Project {
             target,
             inverse: tx.commit()?,
             token: token.clone(),
-            reviewed: false,
+            reviewed: None,
         });
         Ok(json!({"reverse":token}))
     }
@@ -363,21 +363,90 @@ impl super::Project {
             .filter(|u| u.target == target && u.token == token)
             .ok_or(CHANGED)?;
         if digest.is_none() && !acknowledged {
+            undo.reviewed = None;
             undo.inverse.verify_current()?;
-            undo.reviewed = true;
-            return review(&undo.inverse);
+            // A stale tab cannot confirm another review of the same bytes.
+            let id = format!(
+                "{:x}",
+                Sha256::new()
+                    .chain_update(super::reversal::nonce()?)
+                    .chain_update(undo.inverse.digest())
+                    .finalize()
+            );
+            let proposal = review(&undo.inverse, &id)?;
+            undo.reviewed = Some(id);
+            return Ok(proposal);
         }
-        if !undo.reviewed || !acknowledged || digest.as_deref() != Some(undo.inverse.digest()) {
+        if !acknowledged || digest.is_none() || undo.reviewed != digest {
             return Err(REVIEW.into());
         }
+        // A refused commit consumes consent but keeps the exact inverse.
+        undo.reviewed = None;
         let token = super::reversal::nonce()?;
-        let inverse = last.take().ok_or(CHANGED)?.inverse.commit()?;
-        *last = Some(Undo {
-            target,
-            inverse,
-            token: token.clone(),
-            reviewed: false,
-        });
+        undo.inverse.commit_in_place()?;
+        undo.token.clone_from(&token);
         Ok(json!({"reverse":token}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{editor::Project, run::Runner};
+    use std::{fs, sync::Mutex};
+
+    #[test]
+    fn undo_and_redo_survive_a_refused_commit_but_require_fresh_review() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().canonicalize().unwrap().join("quotes.py");
+        let companion = source.with_extension("quote.examples.json");
+        fs::write(&source, "def quote(weight: float): return weight\n").unwrap();
+        let original = br#"{"version":1,"cases":[
+            {"id":"keep","inputs":{"weight":0},"expectation":{"kind":"returns","value":0}},
+            {"id":"remove","inputs":{"weight":1},"expectation":{"kind":"input"}}
+        ]}"#;
+        fs::write(&companion, original).unwrap();
+        let project = Project::one(&source, "quote").unwrap();
+        let runner = Mutex::new(Runner::new(&project.root.join("unused")));
+        let ask =
+            |data: &Value| project.handle(serde_json::from_value(data.clone()).unwrap(), &runner);
+        let opened = project.open_target(0).unwrap();
+        let mut remove = json!({
+            "op":"examplechange", "target":0, "revision":opened["revision"],
+            "example_revision":opened["example_revision"],
+            "edit":{"kind":"remove", "selection":opened["examples"][1]["id"]}
+        });
+        remove["digest"] = ask(&remove).unwrap()["digest"].clone();
+        remove["acknowledged"] = json!(true);
+        let mut saved = ask(&remove).unwrap();
+        let edited = fs::read(&companion).unwrap();
+        let kept: Value = serde_json::from_slice(&edited).unwrap();
+        let initial: Value = serde_json::from_slice(original).unwrap();
+        assert_eq!(kept["cases"], json!([initial["cases"][0]]));
+
+        for expected in [original.as_slice(), edited.as_slice()] {
+            let review = json!({"op":"exampleundo","target":0,"token":saved["reverse"]});
+            let mut confirm = review.clone();
+            confirm["acknowledged"] = json!(true);
+            for changed in [&source, &companion] {
+                let unchanged = fs::read(changed).unwrap();
+                confirm["digest"] = ask(&review).unwrap()["digest"].clone();
+                fs::write(changed, b"external edit").unwrap();
+                assert!(ask(&confirm).is_err());
+                assert_eq!(fs::read(changed).unwrap(), b"external edit");
+                // Restoring the same file permits review, never automatic retry.
+                fs::write(changed, unchanged).unwrap();
+                assert!(ask(&confirm).is_err());
+            }
+            let stale_tab = confirm.clone();
+            confirm["digest"] = ask(&review).unwrap()["digest"].clone();
+            assert_ne!(stale_tab["digest"], confirm["digest"]);
+            assert!(ask(&stale_tab).is_err());
+            saved = ask(&confirm).unwrap();
+            assert_ne!(saved["reverse"], review["token"]);
+            assert!(ask(&confirm).is_err());
+            assert!(ask(&review).is_err());
+            assert_eq!(fs::read(&companion).unwrap(), expected);
+        }
     }
 }

@@ -277,12 +277,19 @@ impl Transaction {
 
     /// Commit only after checking the reviewed digest. The returned inverse
     /// is a new proposal and requires its own review before undo or redo.
-    pub fn commit(self) -> Result<Self, String> {
+    pub fn commit(mut self) -> Result<Self, String> {
+        self.commit_in_place()?;
+        Ok(self)
+    }
+
+    /// Keep a pending inverse available after a refused write. On success
+    /// this becomes the opposite transaction, requiring a new review.
+    pub(crate) fn commit_in_place(&mut self) -> Result<(), String> {
         self.commit_with(|_| Ok(()))
     }
 
     #[cfg(test)]
-    pub(crate) fn interrupt_after_first_file(self) -> ! {
+    pub(crate) fn interrupt_after_first_file(mut self) -> ! {
         let _ = self.commit_with(|index| {
             if index == 1 {
                 std::process::exit(62);
@@ -293,9 +300,9 @@ impl Transaction {
     }
 
     fn commit_with(
-        mut self,
+        &mut self,
         mut between: impl FnMut(usize) -> Result<(), String>,
-    ) -> Result<Self, String> {
+    ) -> Result<(), String> {
         let dir = Directory::open(&self.root).map_err(|_| UNSAFE)?;
         let _lock = dir.lock().map_err(|_| BUSY)?;
         dir.require_clear()?;
@@ -342,6 +349,9 @@ impl Transaction {
             .and_then(|_| dir.sync())
             .map_err(|_| recover())?;
         result?;
+        // After publication the old digest must never authorize an inverse,
+        // even if a concurrent edit prevents sealing the new one.
+        self.digest.clear();
         for (i, change) in self.changes.iter_mut().enumerate() {
             std::mem::swap(&mut change.before, &mut change.after);
             self.original[i] = slots[i].identity.take();
@@ -354,7 +364,7 @@ impl Transaction {
         self.digest = self.seal(&dir).map_err(|_| {
             "Changes saved. Reopen the project because another edit prevented undo."
         })?;
-        Ok(self)
+        Ok(())
     }
 
     fn manifest(&self, slots: &[Slot]) -> String {
@@ -1267,7 +1277,7 @@ mod tests {
             for staged in [false, true] {
                 let (_dir, root) = project();
                 let target = root.join(file);
-                let initial = create(&root);
+                let mut initial = create(&root);
                 if staged {
                     assert!(initial
                         .commit_with(|_| {
@@ -1306,7 +1316,7 @@ mod tests {
         for extra in ["caller.py", "policy", "POLICY.abi3.so", "quote.pyd", "hug"] {
             for boundary in [None, Some(0), Some(1)] {
                 let (_dir, root) = project();
-                let tx = managed(&root);
+                let mut tx = managed(&root);
                 let path = root.join(extra);
                 let add = || {
                     if path.extension().is_none() {
@@ -1341,7 +1351,7 @@ mod tests {
             fs::write(root.join("notes.txt"), b"unrelated").unwrap();
             fs::write(root.join("other.so"), b"unrelated").unwrap();
             let undo = tx.commit().unwrap();
-            let inverse = if redo { undo.commit().unwrap() } else { undo };
+            let mut inverse = if redo { undo.commit().unwrap() } else { undo };
             let before = fs::read(root.join("quote.py")).unwrap();
             let result = inverse.commit_with(|index| {
                 if index == 0 {
